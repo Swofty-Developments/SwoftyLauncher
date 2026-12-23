@@ -176,7 +176,7 @@ public:
     // For the tests.
     void set_gone_after(int64_t ms) { gone_ms_ = ms; }
     void set_doubt_for(int64_t ms) { doubt_ms_ = ms; }
-    // race.puppet stand {"clock": seconds | null}: the host's session clock while its session stands, for a game that shows
+    // race.puppet stand {"clock": seconds | null, "paused": bool}: the host's session clock while its session stands, for a game that shows
     // it, which plays up to there and stops with the player's own pause on; null goes on. From the first call on until the
     // puppet's end nothing else pauses this game's session.
     Status puppet_stand(std::string_view json, Done done);
@@ -497,7 +497,7 @@ private:
     Status pause_command(const Command &c, int32_t car, std::string_view args, Done done, uint64_t conn);
     // Follows the host's session with the player's own pause.
     void follow_stand();
-    std::atomic<bool> with_host_{false};
+    std::atomic<bool> with_host_{false}, stands_paused_{true};
     // race.standing {on, clock, layers, replay}: whether this game's own session stands, whatever holds it, where, the
     // pause layers that do, and whether a replay runs meanwhile. Sent when it changes.
     void report_standing(uintptr_t sim);

@@ -5091,6 +5091,13 @@ static void puppet_stand()
     room.run(2);
     expect(room.same_picture() && room.paused(), "and stops where the host does");
 
+    // A red flag holds the session and leaves the world running.
+    Answer flag;
+    room.r.l.puppet_stand("{\"clock\": " + swofty::json::dump(swofty::json::Value(double(room.clock))) + ", \"paused\": false}",
+                          flag.done());
+    room.run(1);
+    expect(flag.status.ok() && room.same_picture() && !room.paused(), "a session can stand without the pause button");
+
     // The player's own pauses, and a screen's, while the room runs.
     room.hold(false);
     room.run(1.5f);

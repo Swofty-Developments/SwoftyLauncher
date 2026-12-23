@@ -1275,6 +1275,7 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
     finish_weekend_ = weekend;
     finish_ms_ = now_ms;
     finish_ = Finish::ending;
+    stand_.reset();
     return Status::good();
 }
 
