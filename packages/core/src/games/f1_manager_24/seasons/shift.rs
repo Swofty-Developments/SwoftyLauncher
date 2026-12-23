@@ -213,7 +213,6 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             .collect::<Vec<_>>()
             .join(" AND ")
     };
-    let numeric = |a: &str, c: &str| format!("typeof({a}.{c}) IN ('integer', 'real')");
     let foreign = foreign_columns(conn, table)?;
     let links: Vec<_> = foreign
         .iter()
@@ -240,19 +239,9 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             touched += 1;
             continue;
         }
-        let reference = foreign.iter().any(|l| &l.0 == c);
         let c = quote(c);
-        let shifted = match reference {
-            true => String::new(),
-            false => format!(
-                "WHEN {} AND {} AND {} THEN m.{c} + (ss.{c} - vv.{c}) ",
-                numeric("m", &c),
-                numeric("ss", &c),
-                numeric("vv", &c)
-            ),
-        };
         conn.execute_batch(&format!(
-            "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} THEN ss.{c} {shifted}ELSE m.{c} END \
+            "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} THEN ss.{c} ELSE m.{c} END \
              FROM v.{q} AS vv, s.{q} AS ss WHERE {} AND {} AND ss.{c} IS NOT vv.{c}",
             on("m", "ss"),
             on("vv", "ss"),
@@ -1794,7 +1783,7 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
          AND EXISTS (SELECT 1 FROM main.Teams WHERE TeamID = 32) \
          AND NOT EXISTS (SELECT 1 FROM main.Player WHERE TeamID = 32)",
     )?;
-    if wrong == 0 {
+    if wrong == 0 || custom_team::is_custom(conn)? {
         return Ok(0);
     }
     conn.execute_batch(CADILLAC_REPAIR).map_err(sql)?;

@@ -400,6 +400,17 @@ impl Shell {
         self.rooms.copied = Some(Instant::now());
         cx.notify();
     }
+
+    /// Shows the player the game's own menus while the room's game starts under its cover.
+    pub(super) fn room_show_game(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = &self.rooms.session {
+            match diag::show_game(session.game_dir()) {
+                Ok(()) => crate::app::app_log::note("multiplayer: asked f1 25 to show its menus"),
+                Err(e) => crate::app::app_log::action("show f1 25").failed(&e),
+            }
+        }
+        cx.notify();
+    }
 }
 
 impl Multiplayer {
@@ -797,7 +808,7 @@ impl Multiplayer {
         }
         let (m, needs) = <H as Host<Self>>::split(host);
         // The room list shows under the room strip while a room is joined too, so it keeps refreshing.
-        if needs.rooms && m.lobby.rooms_due(now) {
+        if needs.rooms && m.lobby.rooms_due(now, m.in_room()) {
             Self::poll_rooms(host, cx);
         }
         // Only an account with Co-op access asks for its careers: the room server refuses anyone else.

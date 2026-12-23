@@ -195,6 +195,7 @@ fn open(data: &Path, token: Option<&str>) -> Result<(Library, String, Option<Str
         "data": data,
         "server": api.server(),
         "launcher": crate::updates::release::current_version().to_string(),
+        "module": module.version,
     });
     let hooks = Hooks {
         call: Box::new(answer),
@@ -414,6 +415,14 @@ pub fn game_status(game_dir: &Path, ask: bool) -> Option<GameStatus> {
 /// Drops the game's last report, before a game is started.
 pub fn forget_status(game_dir: &Path) {
     call("game.forget_status", json!({ "game_dir": game_dir })).ok();
+}
+
+/// The file the running game's core looks for under its launch cover, in the game folder.
+pub const SHOW_GAME_FILE: &str = "swofty/show_game";
+
+/// Asks the running game to lift its launch cover, so the player sees its own menus.
+pub fn show_game(game_dir: &Path) -> std::io::Result<()> {
+    std::fs::write(game_dir.join(SHOW_GAME_FILE), "")
 }
 
 /// The environment a game started for sessions gets; empty while the module isn't loaded.

@@ -1,6 +1,8 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "사용자 이름으로 친구를 추가해서 채팅하고 누가 팀을 운영 중인지 확인하세요.",
   "_language": "한국어",
+  "See F1 25's own menus while it starts": "시작하는 동안 F1 25의 메뉴를 봅니다",
+  "Show F1 25": "F1 25 보기",
   "Using the room software saved on this PC, because the server didn't answer. It may be an older version.": "서버가 응답하지 않아 이 PC에 저장된 방 소프트웨어를 사용합니다. 이전 버전일 수 있습니다.",
   "Cancel build was pressed on this PC": "이 PC에서 빌드 취소 버튼을 눌렀습니다",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "지금 참여한 방을 위해 F1 25를 빌드하고 있습니다. 취소하면 게임이 시작되지 않으며, 방 페이지에서 다시 시도 버튼을 누를 때까지 방이 기다립니다.",
@@ -1807,5 +1809,11 @@
   "The last start ran out of memory. Free up space on drive {drive}: before you start.": "지난번 실행에서 메모리가 부족했습니다. 시작하기 전에 {drive}: 드라이브의 공간을 확보하세요.",
   "The last start ran out of memory. Close other programs, or let Windows manage the page file.": "지난번 실행에서 메모리가 부족했습니다. 다른 프로그램을 닫거나 Windows가 페이징 파일을 관리하도록 하세요.",
   "The page file is too small for this game. Let Windows manage the page file before you start.": "페이징 파일이 이 게임에 비해 너무 작습니다. 시작하기 전에 Windows가 페이징 파일을 관리하도록 하세요.",
-  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "페이징 파일이 더 커질 공간이 없습니다. 시작하기 전에 {drive}: 드라이브의 공간을 확보하세요."
+  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "페이징 파일이 더 커질 공간이 없습니다. 시작하기 전에 {drive}: 드라이브의 공간을 확보하세요.",
+  "Your room's career is saved up to {day}.": "방의 커리어가 {day}까지 저장되었습니다.",
+  "Your room's career is on the server without its last days.": "방의 커리어가 마지막 며칠을 제외하고 서버에 있습니다.",
+  "Your room's career is saved.": "방의 커리어가 저장되었습니다.",
+  "Your room's career is still being saved.": "방의 커리어를 아직 저장하는 중입니다.",
+  "Open the room again to go on. Continue in the game opens your own career.": "계속하려면 방을 다시 여세요. 게임의 계속하기는 내 개인 커리어를 엽니다.",
+  "Join the room again to go on with it. Continue in the game opens your own career.": "계속하려면 방에 다시 참여하세요. 게임의 계속하기는 내 개인 커리어를 엽니다."
 }
