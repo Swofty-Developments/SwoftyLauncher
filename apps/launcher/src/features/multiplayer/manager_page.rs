@@ -214,6 +214,7 @@ impl Shell {
             .children(refused.map(Callout::error))
             .children(error.map(Callout::error))
             .children(older.map(Callout::info))
+            .children(self.manager_left_line(p, cx))
             .child(main);
         let rail = v_flex().gap(px(16.)).children(rail);
         let body = match wide {

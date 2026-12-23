@@ -37,6 +37,8 @@ pub const MODULE: &str = "mp-f1m-launcher";
 pub const MODULE_ABI: u32 = 1;
 /// The game a room plays, as rooms, careers and the account's multiplayer access name it.
 pub const GAME: &str = "f1_manager_24";
+/// Where the module keeps the server's save of the career this computer hosts, in the data folder.
+const KEPT_SAVE: &str = "games/f1_manager_24/mp/base.sav";
 /// How long a failed load stands for the same sign-in before the server is asked again: [`RETRY_SOON`] for a load
 /// asked for directly, [`RETRY_LATER`] for one started in the background.
 const RETRY_SOON: Duration = Duration::from_secs(30);
@@ -754,6 +756,33 @@ pub struct Career {
     pub members: Vec<CareerPlayer>,
     /// The invite code of the open room that plays it.
     pub room: Option<String>,
+    /// Its save on the server.
+    pub save: Option<StoredSave>,
+}
+
+/// The save the server keeps of a career.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct StoredSave {
+    pub sha256: String,
+}
+
+/// The server's save of the room's career as the host last sent or took it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptSave {
+    pub day: i64,
+    pub sha256: String,
+}
+
+/// The copy of the server's save the module keeps while this computer hosts a room, as the server names it by its
+/// checksum. None in no room, for a player who isn't the host, and when it can't be read.
+pub fn kept_save(root: &Path) -> Option<KeptSave> {
+    let bytes = std::fs::read(root.join(KEPT_SAVE)).ok()?;
+    let day = super::saves::Save::parse(&bytes).ok()?.meta()?.day;
+    (day > 0).then(|| KeptSave {
+        day,
+        sha256: crate::game_folder::baseline::sha256_bytes(&bytes),
+    })
 }
 
 /// A player in a career the server keeps.
