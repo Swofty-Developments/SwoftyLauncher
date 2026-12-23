@@ -3012,6 +3012,9 @@ static void humans_day()
     expect(lines.size() == 2, "a day end with no manager writes nothing");
 
     lines.clear();
+    expect(l.set_human_teams("{\"teams\": [1, 3], \"daily\": false}", &result, 11).ok(), "a room that turns the daily list off");
+    l.on_day_begin(113, later);
+    expect(now(later) == Teams({1, 4, 5}) && lines.empty(), "leaves the list as it is");
     expect(l.set_human_teams("[3]", &result, 11).ok(), "that guest leaves");
     put(scores, 0x770, int64_t{77});
     l.on_day_begin(114, later);

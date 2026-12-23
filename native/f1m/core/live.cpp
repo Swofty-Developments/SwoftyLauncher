@@ -1538,6 +1538,7 @@ void Live::on_day_begin(int32_t day, uintptr_t manager)
     if (!p_ || !manager)
         return;
     std::set<int64_t> off, back;
+    bool daily;
     {
         std::lock_guard<std::mutex> lock(m_);
         // Another list than the last one, and none the filter saw: what was off that one says nothing about it.
@@ -1545,11 +1546,12 @@ void Live::on_day_begin(int32_t day, uintptr_t manager)
             humans_applied_.clear();
         list_seen_.clear();
         off = humans_;
+        daily = humans_daily_;
         std::set_difference(humans_applied_.begin(), humans_applied_.end(), off.begin(), off.end(),
                             std::inserter(back, back.end()));
     }
     ai_manager_ = manager;
-    if (off.empty() && back.empty())
+    if (!daily || (off.empty() && back.empty()))
         return;
     std::string why;
     if (!back.empty()) {
@@ -2504,6 +2506,9 @@ Status Live::set_human_teams(std::string_view json, std::string *result, uint64_
         arr = v["teams"].if_array();
     if (!arr)
         return Status::refused("set_human_teams takes [team_id, ...] or {\"teams\": [team_id, ...]}");
+    bool daily = true;
+    if (v.if_object() && v["daily"].is_bool())
+        daily = v["daily"].as_bool();
     std::set<int64_t> teams;
     for (const auto &t : *arr) {
         if (!t.is_int())
@@ -2514,6 +2519,7 @@ Status Live::set_human_teams(std::string_view json, std::string *result, uint64_
     {
         std::lock_guard<std::mutex> lock(m_);
         humans_ = std::move(teams);
+        humans_daily_ = daily;
         humans_conn_ = conn;
         humans_left_ = false;
         humans_played_ = state_.career_loaded;

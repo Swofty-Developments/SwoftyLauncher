@@ -283,6 +283,7 @@ public:
     Status looks_probe(std::string json, Done done);
     // career.humans
     // They are the players' until other teams are named, also after `conn` closed for as long as the career it had runs.
+    // {"teams": [...], "daily": false} leaves a list the game has built alone, as a room's way to turn on_day_begin off.
     Status set_human_teams(std::string_view json, std::string *result, uint64_t conn = 0);
     Status human_teams(std::string *json);
     // What the game's AI evaluated for the human teams (score entries per team); answers on the game thread.
@@ -530,6 +531,7 @@ private:
     uint64_t humans_conn_ = 0;
     // Whether that connection is gone, whether a career ran under it, and the last one's CareerID.
     bool humans_left_ = false, humans_played_ = false;
+    bool humans_daily_ = true;
     std::string humans_career_;
     void watch_humans(uintptr_t handler);
     TeamGuard team_guard_;
