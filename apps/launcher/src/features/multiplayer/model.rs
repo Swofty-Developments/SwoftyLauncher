@@ -365,6 +365,11 @@ pub(crate) fn room_status(state: &SessionState) -> Status {
     }
 }
 
+/// Whether the room offers to show the game: it starts under its cover, which hides whatever the game asks.
+pub(crate) fn shows_game_button(state: &SessionState) -> bool {
+    state.game.as_ref().is_some_and(GameStatus::covered)
+}
+
 /// What the player does next once everyone is in F1 25's lobby.
 pub(crate) fn lobby_hint(host: bool, phase: &Phase) -> &'static str {
     match (host, phase) {
@@ -693,11 +698,25 @@ pub(crate) fn member_word(m: &MemberState) -> (&'static str, Tone) {
     if !m.connected {
         return ("Disconnected", Tone::Blocked);
     }
+    if m.frozen {
+        return ("Game seems to have frozen", Tone::Blocked);
+    }
     match m.stage {
         Some(MemberStage::InLobby) => (MemberStage::InLobby.word(), Tone::Good),
         Some(stage) => (stage.word(), Tone::Working),
         None => ("Joining\u{2026}", Tone::Working),
     }
+}
+
+/// Which other players' games have frozen, so the room doesn't wait for them in silence.
+pub(crate) fn frozen_members(state: &SessionState) -> Option<String> {
+    let lines: Vec<String> = state
+        .members
+        .iter()
+        .filter(|m| !m.me && m.connected && m.frozen)
+        .map(|m| trf!("{name}'s game seems to have frozen", name = m.name))
+        .collect();
+    (!lines.is_empty() && !state.phase.is_over()).then(|| lines.join(" · "))
 }
 
 /// The smoothed round trip to a connected member other than this player, through the relay, in whole

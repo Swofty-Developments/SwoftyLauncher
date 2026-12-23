@@ -105,7 +105,7 @@ The **PEOPLE** sections show **Cards** or a **Table**. The cards are grouped by 
 ![Technical chiefs as cards](/screenshots/f1-manager-2024/db-editor-chiefs.png)
 <!-- TODO(docs): screenshot shows the pre-1.13 frame; retake -->
 
-The cards show each person's face and flag, and each team's logo, from your copy of the game. A person the game has no face for shows their initials on their team's colour. A driver's card shows their race number, such as `#44`. **Teams**, **Pit crew** and **Constructors** show each team's logo beside its row, and **Race results** and **Career records** each driver's face.
+The cards show each person's face and flag, and each team's logo, from your copy of the game. A career of a season addon that is on shows that season's team names and logos in the editor, in Formula 1 and the junior series; your own created team keeps its name, and nothing is written into the save. A person the game has no face for shows their initials on their team's colour. A driver's card shows their race number, such as `#44`. **Teams**, **Pit crew** and **Constructors** show each team's logo beside its row, and **Race results** and **Career records** each driver's face.
 
 <!-- TODO(docs): faces, logos and flags from the career lane's career/art.rs and save_editor/people.rs (6c89329be, b137d56f5, a0ad66217); future contracts from 923437442. -->
 

@@ -24,8 +24,8 @@ use super::career_edits::CareerEditor;
 use super::career_set::{NewCareer, SetChange};
 use super::fix::RoomFix;
 use super::model::{
-    Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, form_on, is_coop_room, kept_form,
-    leaves_on_exit, room_fit, room_focus, room_tiles,
+    Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, form_on, frozen_members, is_coop_room,
+    kept_form, leaves_on_exit, room_fit, room_focus, room_tiles,
 };
 use super::preview::{self, RoomPreview};
 use super::room_game::RoomGame;
@@ -724,6 +724,21 @@ pub(super) fn unasked(urls: Vec<String>, asked: &HashSet<String>) -> Vec<String>
 }
 
 impl Multiplayer {
+    /// This player is in a room that goes on when their game closes.
+    pub(crate) fn stays_open(&self) -> bool {
+        self.session.is_some()
+            && self
+                .state
+                .as_ref()
+                .is_some_and(|s| !s.phase.is_over() && !leaves_on_exit(Some(s)))
+    }
+
+    /// The other players of this room whose games have frozen, in words.
+    pub(crate) fn frozen_members(&self) -> Option<String> {
+        self.session.as_ref()?;
+        frozen_members(self.state.as_ref()?)
+    }
+
     /// Drops a held room launch once its prompt closed without Play. True when one was dropped.
     pub(crate) fn drop_held(&mut self) -> bool {
         self.game.drop_held(self.session.as_ref())
@@ -772,6 +787,7 @@ impl Multiplayer {
         if self.session.is_none() {
             return false;
         }
+        self.game.follow_start(self.session.as_ref(), running);
         let exited = self.game.exited(running, busy);
         let over = self.state.as_ref().is_some_and(|s| s.phase.is_over());
         if over || self.leaving || !exited || !leaves_on_exit(self.state.as_ref()) {
