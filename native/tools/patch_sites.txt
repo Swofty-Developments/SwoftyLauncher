@@ -241,6 +241,11 @@ core/guards/frontend/mfd_pip_guard.cpp: auto first = runtime::loader::install(h_
 core/guards/frontend/mfd_pip_guard.cpp: auto second = runtime::loader::install(h_leave, count + pip::LEAVE_HOOK_AT, S_COUNT_CHANGED.what, in_rcx); => mid sig S_COUNT_CHANGED
 core/guards/frontend/mfd_pip_guard.cpp: auto third = runtime::loader::install(h_page, page + pip::PAGE_HOOK_AT, S_PAGE_CHANGED.what, in_rdi); => mid sig S_PAGE_CHANGED
 core/guards/session/option_condition_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_KIND
+core/guards/session/overtake_log_guard.cpp: runtime::loader::Installed r = install(h_frame, frame_at, S_FRAME.what, reinterpret_cast<void *>(&write_frame)); => inline sig S_FRAME
+core/guards/session/overtake_log_guard.cpp: r = install(h_keyframe, keyframe_at, S_KEYFRAME.what, reinterpret_cast<void *>(&write_keyframe)); => inline sig S_KEYFRAME
+core/guards/session/overtake_log_guard.cpp: r = install(h_frame_buffer, frame_buffer_at, S_FRAME_BUFFER.what, before_frame); => mid sig S_FRAME_BUFFER
+core/guards/session/overtake_log_guard.cpp: r = install(h_before, before_at, S_BEFORE.what, before_keyframe); => mid sig S_BEFORE
+core/guards/session/overtake_log_guard.cpp: r = install(h_after, after_at, S_AFTER.what, after_keyframe); => mid sig S_AFTER
 core/guards/session/replay_grid_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot_hook, at, s.what, fn); => via
 core/guards/session/replay_grid_guard.cpp: runtime::loader::install(h_reset, at, S_RESET_READ.what, reinterpret_cast<void *>(&reset_read)); => inline sig S_RESET_READ
 core/guards/session/replay_grid_guard.cpp: if (arm_read(h_full, S_FULL, full_at, read_full) && arm_read(h_delta, S_DELTA, delta_at, read_delta)) => mid sig S_FULL S_DELTA

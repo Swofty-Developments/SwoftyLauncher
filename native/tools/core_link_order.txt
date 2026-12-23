@@ -179,6 +179,7 @@ src/core/guards/ai/ai_ers_guard.cpp
 src/core/guards/ai/ai_curves_guard.cpp
 src/core/guards/engine/placed_record.cpp
 src/core/guards/session/replay_grid_guard.cpp
+src/core/guards/session/overtake_log_guard.cpp
 src/core/guards/career/rnd_suppliers_guard.cpp
 src/core/guards/frontend/fe_tile_guard.cpp
 src/core/guards/career/myteam_vehicle_guard.cpp
