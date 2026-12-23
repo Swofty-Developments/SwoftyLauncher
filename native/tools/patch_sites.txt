@@ -194,6 +194,8 @@ core/guards/session/empty_stints_guard.cpp: runtime::loader::Installed r = runti
 core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/session/race_strategy_plan_guard.cpp: if (arm(h_plan, plan, S_PLAN.what, plan_loaded) && arm(h_age, age_at, S_AGE.what, age_store) && => mid sig S_PLAN S_AGE S_WEAR
 core/guards/session/race_strategy_plan_guard.cpp: arm(h_wear, wear_at, S_WEAR.what, wear_store)) { => via
+core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::install(h_weekend, weekend, S_WEEKEND.what, reinterpret_cast<void *>(&weekend_start)); => inline sig S_WEEKEND
+core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::install(h_restore, restoring, S_RESTORE.what, reinterpret_cast<void *>(&restore)); => inline sig S_RESTORE
 core/guards/career/activity_resume_guard.cpp: if (arm(h_first, S_FIRST, first) && arm(h_second, S_SECOND, second)) => mid sig S_FIRST S_SECOND
 core/guards/career/calendar_track_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_CALENDAR_FILLED
 core/guards/tracks/track_list_guard.cpp: const guards::MidHookSpec weekend_spec{ => mid sig S_CURRENT_WEEKEND_STATE
