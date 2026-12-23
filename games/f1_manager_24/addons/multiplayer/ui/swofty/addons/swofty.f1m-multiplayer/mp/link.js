@@ -115,7 +115,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     // One line for a choice that did not go through, for any screen that sent it.
     var SAYS = {
         removed: "The host removed you from the room.",
-        replaced: "Your account is in the room from another PC now.",
+        replaced: "Your room is open in another launcher now.",
         away_too_long: "You were away too long and lost your place in the room.",
         sign_in: "Sign in again in Swofty Launcher.",
         no_access: "Your account can't use F1 Manager 2024 multiplayer yet.",
@@ -196,10 +196,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             body: "Your save stays on this PC, but it gets no more of the room's days. You can join another room in the launcher."
         },
         "closed:replaced": {
-            tone: "lost", head: "On another PC", line: "You joined from another PC",
-            way: "To play here, join again",
-            title: "You joined from another PC",
-            body: "Nothing is lost: go on there. To play here instead, join the room again in the launcher."
+            tone: "lost", head: "Open elsewhere", line: "It's in another launcher window",
+            way: "Or on another PC. Go on there",
+            title: "Your room is open in another launcher",
+            body: "Nothing is lost: go on in the other launcher window, or on the other PC. To play here instead, see the room page in the launcher."
         },
         "closed:away_too_long": {
             tone: "lost", head: "Away too long", line: "You lost your place in the room",
