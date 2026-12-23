@@ -657,6 +657,8 @@ static void core_start()
                    hello["capabilities"]["race.control.session_setup"].as_string() ==
                        "unavailable: not proven in a race weekend yet",
                "no room is told that another player's car can be set up between runs");
+        c.stop();
+        f1m::log().close();
     }
     {
         Game g(STEAM);
