@@ -709,6 +709,14 @@ fn the_room_says_who_runs_older_room_software() {
     );
     state.members[other].connected = false;
     assert!(said(&state, here).is_empty());
+    let all_behind = Here {
+        own_fix: OwnFix::Restart,
+        ..here
+    };
+    assert_eq!(
+        said(&state, all_behind),
+        ["Newer room software is out. Restart the launcher after this session to get it."]
+    );
     let me = state.members.iter_mut().find(|m| m.me).unwrap();
     (me.connected, me.outdated) = (true, true);
     let with = |own_fix| Here { own_fix, ..here };

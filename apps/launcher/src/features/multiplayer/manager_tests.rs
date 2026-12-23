@@ -265,6 +265,24 @@ fn the_room_names_the_connected_players_whose_module_is_older() {
         ..View::default()
     };
     assert_eq!(view.older_line(), None);
+    let before = View {
+        own_fix: OwnFix::Restart,
+        ..View::default()
+    };
+    view.own_fix = OwnFix::Restart;
+    for view in [&before, &view] {
+        assert_eq!(
+            view.older_line().as_deref(),
+            Some("Newer room software is out. Restart the launcher to get it."),
+            "nobody in the room is behind the others, and all of them are behind the server"
+        );
+    }
+    view.running = true;
+    assert_eq!(
+        view.older_line().as_deref(),
+        Some("Newer room software is out. Restart the launcher after this session to get it.")
+    );
+    (view.running, view.own_fix) = (false, OwnFix::Nothing);
     view.outdated = vec!["2".into(), "3".into()];
     assert_eq!(
         view.older_line().as_deref(),
