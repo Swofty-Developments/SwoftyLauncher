@@ -36,14 +36,6 @@ fn embeds_the_posts_in_full_and_the_release_notes_newest_first() {
 }
 
 #[test]
-fn future_release_notes_are_hidden_from_cache_and_downloads() {
-    let future = post("release/999.0.1", "2026-12-01");
-    let news = post("news/hello", "2026-12-01");
-    assert!(merge(vec![future.clone()], vec![]).is_empty());
-    assert_eq!(merge(vec![news], vec![future]).len(), 1);
-}
-
-#[test]
 fn merges_by_id_and_sorts_by_date_then_version() {
     let mut base = vec![
         post("release/1.2.9", "2026-10-21"),

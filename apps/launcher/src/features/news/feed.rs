@@ -80,15 +80,6 @@ pub fn merge(mut base: Vec<Post>, newer: Vec<Post>) -> Vec<Post> {
         posts.push(post);
     }
     posts.extend(base);
-    // The feed can arrive before the corresponding platform builds.
-    let installed = swofty_core::updates::release::current_version();
-    posts.retain(|p| {
-        !p.release()
-            || p.id
-                .strip_prefix("release/")
-                .and_then(swofty_core::updates::release::parse_version)
-                .is_some_and(|version| version <= installed)
-    });
     posts.sort_by(|a, b| {
         b.date
             .cmp(&a.date)
