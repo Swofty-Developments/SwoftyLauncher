@@ -601,10 +601,11 @@ impl Shell {
             .gap(px(12.))
             .overflow_y_scroll()
             .child(Field::new(tr("Career type"), kinds))
-            .child(Field::new(
+            // The cards clip what doesn't fit, so in a low window they would shrink instead of the dialog scrolling.
+            .child(div().flex_shrink_0().child(Field::new(
                 tr("Team"),
                 div().w_full().grid().grid_cols(5).gap(px(8.)).children(teams),
-            ))
+            )))
             .child(Field::new(
                 tr("Manager"),
                 h_flex()
