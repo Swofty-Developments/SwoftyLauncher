@@ -74,6 +74,13 @@ fn layout_matches_header() {
     assert_eq!(std::mem::offset_of!(SwoftyAssets, overlay_file), 56);
     assert_eq!(std::mem::size_of::<SwoftyFragment>(), 24);
     assert_eq!(std::mem::size_of::<SwoftyEvent>(), 48);
+    assert_eq!(std::mem::size_of::<SwoftyAddonAction>(), 32);
+    assert_eq!(std::mem::offset_of!(SwoftyAddonAction, action_id), 16);
+    assert_eq!(std::mem::offset_of!(SwoftyAddonAction, in_session), 24);
+    assert!(HEADER.contains(&format!(
+        "#define SWOFTY_EVENT_ADDON_ACTION \"{}\"",
+        EVENT_ADDON_ACTION.to_str().unwrap()
+    )));
     assert_eq!(std::mem::size_of::<SwoftyEvents>(), 32);
     assert_eq!(std::mem::size_of::<SwoftyOverlay>(), 88);
     assert_eq!(std::mem::size_of::<SwoftyCarState>(), 192);
@@ -95,6 +102,16 @@ fn layout_matches_header() {
     assert_eq!(std::mem::offset_of!(SwoftyApi, watch_setting), 64);
     assert_eq!(std::mem::size_of::<SwoftyMixin>(), 32);
     assert_eq!(std::mem::size_of::<SwoftySettingValue>(), 24);
+    assert_eq!(std::mem::size_of::<SwoftySettingGraphRequest>(), 64);
+    assert_eq!(std::mem::offset_of!(SwoftySettingGraphRequest, id), 16);
+    assert_eq!(std::mem::size_of::<SwoftySettingGraphs>(), 24);
+    assert_eq!(std::mem::offset_of!(SwoftySettingGraphs, publish), 16);
+    assert!(HEADER.contains(&format!(
+        "#define SWOFTY_SETTING_GRAPHS_VERSION {SETTING_GRAPHS_VERSION}"
+    )));
+    assert!(HEADER.contains(&format!(
+        "#define SWOFTY_SETTING_GRAPH_POINTS {SETTING_GRAPH_POINTS}"
+    )));
     assert_eq!(std::mem::offset_of!(SwoftySettingValue, slider), 8);
     assert_eq!(std::mem::offset_of!(SwoftySettingValue, choice), 16);
     assert!(HEADER.contains(&format!("#define SWOFTY_API_VERSION {SWOFTY_API_VERSION}")));
@@ -307,12 +324,20 @@ fn template_headers_match() {
         HUD_SLOT_HEADER
     );
     assert_eq!(
+        include_str!("../../../templates/addon/native/include/swofty/keybind.hpp"),
+        KEYBIND_HEADER
+    );
+    assert_eq!(
         include_str!("../../../templates/addon/native/include/swofty/log_csv.hpp"),
         LOG_CSV_HEADER
     );
     assert_eq!(
         include_str!("../../../templates/addon/native/include/swofty/settings_struct.hpp"),
         SETTINGS_STRUCT_HEADER
+    );
+    assert_eq!(
+        include_str!("../../../templates/addon/native/include/swofty/setting_graphs.hpp"),
+        SETTING_GRAPHS_HEADER
     );
     assert_eq!(
         include_str!("../../../templates/addon/native/include/swofty/timing.hpp"),

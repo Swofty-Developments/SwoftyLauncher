@@ -1,5 +1,6 @@
 #include "core/hud/overlay/input.hpp"
 
+#include "core/frontend/keybind_capture.hpp"
 #include "core/guards/overlay/pad_focus.hpp"
 #include "core/hud/overlay/joy.hpp"
 #include "core/hud/overlay/overlay.hpp"
@@ -63,7 +64,8 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     Input &in = overlay.input;
     using hud::input::Ev;
-    bool held = in.focus_held.load(std::memory_order_relaxed);
+    bool binding = frontend::keybind::capture().holding(GetTickCount64());
+    bool held = in.focus_held.load(std::memory_order_relaxed) || binding;
     bool mouse = held || in.mouse_held(GetTickCount64());
     hud::input::Event e{};
     bool record = true, block = false;
@@ -96,6 +98,17 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_MBUTTONUP:
         e = {Ev::up, SWOFTY_MOUSE_MIDDLE, x, y};
+        break;
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONDBLCLK:
+    case WM_XBUTTONUP:
+        if (!frontend::keybind::wanted.load(std::memory_order_relaxed)) {
+            record = false;
+            break;
+        }
+        e = {msg == WM_XBUTTONUP ? Ev::up : Ev::down, GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? SWOFTY_MOUSE_X1 : SWOFTY_MOUSE_X2, x,
+             y};
+        block = mouse && msg != WM_XBUTTONUP;
         break;
     case WM_MOUSEWHEEL:
         if (in.key_log.take())
@@ -167,7 +180,7 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                         UINT(-1)) {
                         bool release = ri.data.keyboard.Flags & RI_KEY_BREAK;
                         uint32_t vk = ri.data.keyboard.VKey & 0xff;
-                        kept = in.keys.raw(vk, release, held);
+                        kept = in.keys.raw(vk, release, held) && !(binding && binding_release(ri));
                         pad_focus::key(vk, release, kept);
                     }
                 }
@@ -215,13 +228,14 @@ void Input::frame(const std::vector<hud::drawlist::Paintsub> &subs, float fb_w, 
 {
     uint32_t cs = client_size.load(std::memory_order_relaxed);
     float sx = 1, sy = 1, cw = float(cs & 0xffff), ch = float(cs >> 16);
-    frame_size.store(uint32_t(fb_w) & 0xffff | (uint32_t(fb_h) & 0xffff) << 16, std::memory_order_relaxed);
+    frame_size.store((uint32_t(fb_w) & 0xffff) | (uint32_t(fb_h) & 0xffff) << 16, std::memory_order_relaxed);
     if (cw > 0 && ch > 0) {
         sx = fb_w / cw;
         sy = fb_h / ch;
     }
     std::string expired;
-    bool pads_wanted = now - read_ms.load(std::memory_order_relaxed) < 2000 && !settings().killed("pad");
+    bool binding = frontend::keybind::capture().listening(now);
+    bool pads_wanted = (binding || now - read_ms.load(std::memory_order_relaxed) < 2000) && !settings().killed("pad");
     if (pads_wanted)
         poll_pads(now);
     {
@@ -232,6 +246,9 @@ void Input::frame(const std::vector<hud::drawlist::Paintsub> &subs, float fb_w, 
         else
             snap.pad_pressed = 0;
         hud::input::fold_joy(snap, joy::devices(), now);
+        if (binding)
+            frontend::keybind::capture().sample(
+                snap, game_wnd.load() && game_wnd.load() == GetForegroundWindow() && !focus.held(), now);
         events.clear();
         for (const auto &s : subs)
             focus.painted(s.owner, now);
