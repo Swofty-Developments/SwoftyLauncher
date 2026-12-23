@@ -19,6 +19,7 @@ use swofty_core::online::multiplayer::edits::{
     TrackPick, read_report, track_picks, wrong_tracks,
 };
 use swofty_core::online::multiplayer::matching::CAREER_PROFILE;
+use swofty_core::online::multiplayer::types::SetCandidate;
 use swofty_core::store::Store;
 use swofty_core::tracks::SetTracks;
 use swofty_i18n::{tr, trf, trn};
@@ -199,7 +200,23 @@ fn read_tracks(
 ) -> Result<LocalTracks, &'static str> {
     let game = Game::locate(data, dir)
         .map_err(|_| tr("Modded tracks aren't offered: the game folder couldn't be read."))?;
-    let set = career_tracks(data, &game, token, career_id, report.at)?;
+    let set = diag::career_set(token, career_id).map_err(|e| {
+        diag::line(format!(
+            "launcher: couldn't read career {career_id}'s addons: {e}"
+        ));
+        tr("Modded tracks aren't offered now: the career's addons couldn't be read. Try again in a moment.")
+    })?;
+    tracks_for(data, &game, set, report)
+}
+
+/// The tracks a career with the addons in `set` can race by its game's `report` and the build on this PC.
+fn tracks_for(
+    data: &Path,
+    game: &Game,
+    set: Option<Vec<SetCandidate>>,
+    report: &CareerReport,
+) -> Result<LocalTracks, &'static str> {
+    let set = career_tracks(data, game, set, report.at)?;
     let complete = set.in_game.is_empty();
     Ok(LocalTracks {
         picks: track_picks(&set.tracks, &season_of(report)),
@@ -219,18 +236,12 @@ fn read_tracks(
 fn career_tracks(
     data: &Path,
     game: &Game,
-    token: &str,
-    career_id: &str,
+    set: Option<Vec<SetCandidate>>,
     shown_at: u64,
 ) -> Result<SetTracks, &'static str> {
-    let set = diag::career_set(token, career_id)
-        .map_err(|e| {
-            diag::line(format!("launcher: couldn't read career {career_id}'s addons: {e}"));
-            tr("Modded tracks aren't offered now: the career's addons couldn't be read. Try again in a moment.")
-        })?
-        .ok_or_else(|| {
-            tr("Modded tracks aren't offered: this career was made before careers kept their own addons.")
-        })?;
+    let set = set.ok_or_else(|| {
+        tr("Modded tracks aren't offered: this career was made before careers kept their own addons.")
+    })?;
     let addons: BTreeMap<String, String> = set
         .into_iter()
         .filter(|a| !a.builtin)
@@ -1194,16 +1205,191 @@ fn preview_report(missed: bool) -> CareerReport {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use serde_json::json;
+    use swofty_core::game_folder::baseline::Identity;
+    use swofty_formats::gvdb::{Gvdb, Record};
+
     use swofty_core::online::multiplayer::edits::{Refusal, TrackPick};
 
     use super::super::preview::{EDITS, career_edits};
-    use super::{PREVIEW_CAREER, preview_editor, refusal_text, shown_since};
+    use super::{
+        CAREER_PROFILE, Game, PREVIEW_CAREER, SetCandidate, Store, preview_editor, read_report, refusal_text,
+        shown_since, tracks_for,
+    };
 
     #[test]
     fn a_build_made_after_the_career_was_last_shown_is_not_its_own() {
         assert!(shown_since(2_000_500, 2_000.));
         assert!(!shown_since(1_999_900, 2_000.));
         assert!(!shown_since(0, 2_000.));
+    }
+
+    /// A data folder with one build of the career profile, made at 2,000 s from Okayama 1.2.0 (id 43) and, when
+    /// `in_game`, a track only the game adds. Its game folder is `game`.
+    fn built_career(name: &str, in_game: bool) -> (PathBuf, Game) {
+        let data = std::env::temp_dir().join(format!("swofty-career-edits-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        let store = Store::new(data.clone());
+        let build = data.join("cache/overlay").join(CAREER_PROFILE).join("one");
+        let db = build.join(swofty_core::build::GVDB);
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let mut rows = vec![
+            ("tracks._Track_instancecount_".to_owned(), "2"),
+            ("content_sets._content_set_instancecount_".to_owned(), "1"),
+            ("content_sets.content_set_0._metadata_".to_owned(), "2025"),
+            (
+                "content_sets.content_set_0._available_tracks_instancecount_".to_owned(),
+                "1",
+            ),
+            (
+                "content_sets.content_set_0.available_tracks_0.tracks".to_owned(),
+                "suzuka,okayama",
+            ),
+            (
+                "schedule.all_track_events._fixed_event_instancecount_".to_owned(),
+                "1",
+            ),
+            (
+                "schedule.all_track_events.fixed_event_0._metadata_".to_owned(),
+                "rw_suzuka",
+            ),
+            (
+                "schedule.all_track_events.fixed_event_0.activity".to_owned(),
+                "suzuka",
+            ),
+        ];
+        for (i, [code, id, resource]) in [["suzuka", "13", "2019"], ["okayama", "43", "swofty_okayama"]]
+            .into_iter()
+            .enumerate()
+        {
+            rows.push((format!("tracks.Track_{i}._metadata_"), code));
+            rows.push((format!("tracks.Track_{i}.statId"), id));
+            rows.push((format!("tracks.Track_{i}.track_resource"), resource));
+        }
+        let records = rows.iter().map(|(path, v)| Record::new(path, 2, *v)).collect();
+        std::fs::write(&db, Gvdb::new(records).to_bytes()).unwrap();
+        let mut tracks = vec![json!({"code": "okayama", "name": "Okayama", "addon": "mod.okayama"})];
+        if in_game {
+            tracks.push(json!({"code": "sepang", "name": "Sepang", "addon": "mod.okayama"}));
+        }
+        let plan = json!({
+            "buildhash": name,
+            "addons": {"mod.okayama": "1.2.0"},
+            "tracks": tracks,
+        });
+        std::fs::write(build.join("plan.json"), plan.to_string()).unwrap();
+        let built = json!({"profile": CAREER_PROFILE, "built_at": 2_000., "pairs": []});
+        std::fs::write(
+            swofty_core::profile::conflicts::path(&store, CAREER_PROFILE),
+            built.to_string(),
+        )
+        .unwrap();
+        let game = Game {
+            dir: data.join("game"),
+            user_reg: None,
+            identity: Identity {
+                build_id: "1".into(),
+                exe_sha256: "0".repeat(64),
+            },
+        };
+        (data, game)
+    }
+
+    /// The report the game writes at `at` (Unix ms) for a season at Okayama with `okayama` as its track id, at Suzuka
+    /// and at a track with the id 60.
+    fn written_report(game: &Game, at: u64, okayama: u32) -> super::CareerReport {
+        let round = |n: u32, weekend: &str, id: u32| {
+            json!({"round": n, "weekend": weekend, "track": "", "track_stat_id": id,
+                   "completed": false, "current": false, "editable": true})
+        };
+        let report = json!({
+            "career_id": "4411", "role": "host", "version": 3, "at": at,
+            "calendar": {"ready": true, "current_round": null, "rounds": [
+                round(1, "rw_okayama", okayama), round(2, "rw_suzuka", 13), round(3, "rw_sepang", 60),
+            ]},
+        });
+        let path = swofty_core::online::multiplayer::edits::report_path(&game.dir, "4411");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, report.to_string()).unwrap();
+        read_report(&game.dir, "4411").expect("the report reads")
+    }
+
+    fn career_set(version: &str) -> Option<Vec<SetCandidate>> {
+        let set = json!([
+            {"id": "mod.okayama", "name": "Okayama", "version": version},
+            {"id": "swofty.core", "name": "SWOFTY", "version": "9.9.9", "builtin": true},
+        ]);
+        Some(serde_json::from_value(set).unwrap())
+    }
+
+    #[test]
+    fn a_report_and_the_careers_build_give_its_tracks_and_its_wrong_rounds() {
+        let (data, game) = built_career("tracks", false);
+        let right = tracks_for(
+            &data,
+            &game,
+            career_set("1.2.0"),
+            &written_report(&game, 2_500_000, 43),
+        )
+        .unwrap_or_else(|why| panic!("{why}"));
+        let picks: Vec<_> = right
+            .picks
+            .iter()
+            .map(|t| (t.weekend.as_str(), t.track_stat_id, t.modded))
+            .collect();
+        assert_eq!(picks, [("rw_suzuka", 13, false), ("rw_okayama", 43, true)]);
+        assert_eq!(right.no_modded, None);
+        assert!(right.in_game.is_empty());
+        assert_eq!(right.wrong, ["rw_sepang"], "no track of this build has its id");
+
+        let wrong = tracks_for(
+            &data,
+            &game,
+            career_set("1.2.0"),
+            &written_report(&game, 2_500_000, 44),
+        )
+        .unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!(wrong.wrong, ["rw_okayama", "rw_sepang"]);
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_track_only_the_game_adds_is_named_and_its_round_not_marked() {
+        let (data, game) = built_career("in-game", true);
+        let tracks = tracks_for(
+            &data,
+            &game,
+            career_set("1.2.0"),
+            &written_report(&game, 2_500_000, 43),
+        )
+        .unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!(tracks.in_game, ["Sepang"]);
+        assert!(tracks.wrong.is_empty());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_build_that_is_not_the_careers_offers_no_modded_track_and_says_why() {
+        let (data, game) = built_career("reasons", false);
+        let why = |set: Option<Vec<SetCandidate>>, at: u64| {
+            tracks_for(&data, &game, set, &written_report(&game, at, 43))
+                .err()
+                .expect("no modded track")
+        };
+        let load = "Modded tracks aren't offered yet: load this career in its room once with its current addons, then open this again.";
+        assert_eq!(
+            why(career_set("1.2.0"), 1_999_000),
+            load,
+            "built after the report"
+        );
+        assert_eq!(why(career_set("1.3.0"), 2_500_000), load, "another version");
+        assert_eq!(
+            why(None, 2_500_000),
+            "Modded tracks aren't offered: this career was made before careers kept their own addons."
+        );
+        std::fs::remove_dir_all(&data).ok();
     }
 
     #[test]

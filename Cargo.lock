@@ -8524,6 +8524,7 @@ dependencies = [
  "swofty-ads",
  "swofty-builtins",
  "swofty-core",
+ "swofty-formats",
  "swofty-i18n",
  "swofty-preview",
  "swofty-shaders",
