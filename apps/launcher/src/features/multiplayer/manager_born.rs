@@ -28,7 +28,7 @@ use crate::shell::games::{Begin, begin};
 use crate::shell::notices::{Notification, post};
 use crate::ui::scale::{Hit, fixed, font_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::{Callout, Field, SeatCard, Segmented, badge, rail_card, rail_note};
+use crate::ui::{Callout, Field, SeatCard, Segmented, badge, rail_card, rail_note, side_scroll_on};
 
 use super::manager_shown::team_colour;
 
@@ -81,6 +81,9 @@ pub(crate) const STOCK_TEAMS: [(i64, &str); 10] = [
 
 /// The game's difficulty options, by value.
 pub(crate) const LEVELS: [&str; 5] = ["Very easy", "Easy", "Medium", "Hard", "Very hard"];
+
+/// The width the five difficulty options need beside each other; two such rows stack when the dialog is narrower.
+const LEVELS_WIDTH: f32 = 380.;
 
 /// The New Career a room starts from, as the dialog has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +174,7 @@ pub(crate) fn rooms_of<'a>(rooms: &'a [Listed], user: &str, current: Option<&str
 impl Shell {
     pub(crate) fn manager_open_create(&mut self, cx: &mut Context<Self>) {
         self.manager.error = None;
+        self.manager.kinds_scroll = ScrollHandle::new();
         self.manager.dialog = Some(Dialog::Create(Create::default()));
         cx.notify();
     }
@@ -566,26 +570,30 @@ impl Shell {
             );
         let busy = working.is_some();
         let column = |field: Field| div().flex_1().min_w_0().child(field);
+        let wide = |field: Field| {
+            div()
+                .flex_grow(1.)
+                .flex_basis(px(LEVELS_WIDTH))
+                .min_w_0()
+                .child(field)
+        };
+        let sideways =
+            |id: &'static str, row: Segmented| h_flex().id(id).w_full().overflow_x_scroll().child(row);
+        let kinds = side_scroll_on(
+            "f1m-mp-kind-more",
+            sideways("f1m-mp-kind-row", kinds),
+            &self.manager.kinds_scroll,
+            p.surface,
+            p,
+            cx,
+        );
         let body = v_flex()
             .id("f1m-mp-create-body")
             .flex_1()
             .min_h_0()
             .gap(px(12.))
             .overflow_y_scroll()
-            .child(
-                h_flex()
-                    .gap(px(12.))
-                    .items_start()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .child(Field::new(tr("Career type"), h_flex().child(kinds))),
-                    )
-                    .child(column(Field::new(
-                        tr("First-time guidance"),
-                        h_flex().child(guidance),
-                    ))),
-            )
+            .child(Field::new(tr("Career type"), kinds))
             .child(Field::new(
                 tr("Team"),
                 div().w_full().grid().grid_cols(5).gap(px(8.)).children(teams),
@@ -607,15 +615,16 @@ impl Shell {
             ))
             .child(
                 h_flex()
+                    .flex_wrap()
                     .gap(px(12.))
                     .items_start()
-                    .child(column(Field::new(
+                    .child(wide(Field::new(
                         tr("Race simulation AI difficulty"),
-                        h_flex().child(race_ai),
+                        sideways("f1m-mp-race-ai-row", race_ai),
                     )))
-                    .child(column(Field::new(
+                    .child(wide(Field::new(
                         tr("Car development difficulty"),
-                        h_flex().child(car_dev),
+                        sideways("f1m-mp-car-dev-row", car_dev),
                     ))),
             )
             .child(
@@ -623,11 +632,15 @@ impl Shell {
                     .gap(px(12.))
                     .items_start()
                     .child(column(Field::new(
-                        tr("Room name"),
-                        Input::new(&self.manager.room_name).disabled(busy),
+                        tr("First-time guidance"),
+                        h_flex().child(guidance),
                     )))
                     .child(column(Field::new(tr("Who can join"), who))),
             )
+            .child(Field::new(
+                tr("Room name"),
+                Input::new(&self.manager.room_name).disabled(busy),
+            ))
             .child(div().text_size(font_px(12.)).text_color(p.text_muted).child(tr(
                 "The room plays with the addons you have on now. Players get them before they play.",
             )))
