@@ -212,7 +212,7 @@ function stage(state, data, extra) {
     let reply = () => Promise.resolve({ ok: true, reason: null });
     const timer = (list, ms, fn) => { const t = { ms, fn, remove() { const i = list.indexOf(t); if (i >= 0) list.splice(i, 1); } }; list.push(t); return t; };
     const std = {
-        h: env.h, every: (ms, fn) => timer(timers, ms, fn), after: (ms, fn) => timer(timers, ms, fn),
+        screen: { view: "TeamManagement" }, h: env.h, every: (ms, fn) => timer(timers, ms, fn), after: (ms, fn) => timer(timers, ms, fn),
         ui: { mount(area, C, props) {
             const e = { area, C, props, update(p) { Object.assign(e.props, p); }, remove() { const i = mounts.indexOf(e); if (i >= 0) mounts.splice(i, 1); } };
             mounts.push(e);
@@ -650,5 +650,74 @@ test("an offer and its result are each told once with the game's toast", () => {
     assert.equal(s.env.kit.toasts.length, 2);
     assert.match(s.env.kit.toasts[1].join(" "), /Expired/);
     assert.equal(s.mounts.length, 0);
+    s.undo();
+});
+
+// The game's own message box, as far as the page sees it. It stays until it is told that its closing has ended.
+async function boxed(state) {
+    const box = { props: null };
+    const DIALOG = "project/modules/dialogsModule/components/HorizontalDialogBox";
+    const s = stage(state, null, { game: { require: (id) => id === DIALOG
+        ? Promise.resolve({ DefaultDialogButtons: { ConfirmCancel: 1 }, ModalHorizontalDialogBox: (p) => { box.props = p; return null; } }) : Promise.reject(new Error("not here")) } });
+    await settle();
+    s.env.mod.open(1);
+    s.look = () => { box.props = null; const page = s.draw("hub"); return { page, box: box.props }; };
+    s.guards = () => s.timers.filter((t) => t.ms === 1000);
+    return s;
+}
+
+test("the game's message box is taken out a second after the answer, whatever its animation says", async () => {
+    for (const [press, sent] of [["onDefaultOK", 1], ["onDefaultCancel", 0]]) {
+        const s = await boxed(room([deal()]));
+        s.look().page.buttons.Accept();
+        const open = s.look().box;
+        assert.equal(open.showDialog, true);
+        assert.equal(s.guards().length, 0, "an open question has no time limit");
+        open[press]();
+        open.onDefaultOK();
+        open.onDefaultCancel();
+        assert.equal(s.look().box.showDialog, false, "it closes with its own animation first");
+        assert.equal(s.guards().length, 1);
+        s.guards()[0].fn();
+        assert.equal(s.look().box, null);
+        assert.equal(s.sent.length, sent, press);
+        s.undo();
+    }
+});
+
+test("a box that closed by itself, or a new question, is left alone by the timer of the one before", async () => {
+    const s = await boxed(room([deal()]));
+    s.look().page.buttons.Accept();
+    s.look().box.onDefaultCancel();
+    s.look().box.onCloseAnimationFinished();
+    assert.equal(s.look().box, null);
+    const old = s.guards()[0];
+    s.look().page.buttons.Decline();
+    old.fn();
+    const next = s.look().box;
+    assert.deepEqual([next.showDialog, next.title, next.description], [true, "Decline this deal?", "The offer ends and nothing changes."]);
+    s.set(room([deal({ status: "expired" })]));
+    s.guards().slice(-1)[0].fn();
+    assert.equal(s.look().box, null, "an offer that went away under the question takes it along");
+    s.undo();
+});
+
+test("after a question that was cancelled the focus goes to the button that asked it", async () => {
+    const s = await boxed(room([deal()]));
+    const drawn = s.env.kit.Button;
+    let first = [];
+    s.env.kit.Button = (p) => { if (p.defaultFocus) first.push(p.label); return drawn(p); };
+    const lead = () => { first = []; s.look(); return first; };
+    assert.deepEqual(lead(), ["Accept"]);
+    for (const label of ["Decline", "Accept"]) {
+        s.look().page.buttons[label]();
+        s.look().box.onDefaultCancel();
+        s.look().box.onCloseAnimationFinished();
+        assert.deepEqual(lead(), [label]);
+    }
+    s.look().page.buttons.Decline();
+    s.look().box.onDefaultCancel();
+    s.env.mod.open(1);
+    assert.deepEqual(lead(), ["Accept"], "a deal opened anew starts at its first button");
     s.undo();
 });

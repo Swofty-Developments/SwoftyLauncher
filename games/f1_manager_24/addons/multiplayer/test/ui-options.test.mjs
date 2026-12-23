@@ -105,7 +105,9 @@ function world(first, opts) {
     const store = { get: () => w.now, watch: (pick, fn) => { watch = () => fn(plain(pick(w.now))); watch(); return () => { watch = null; }; } };
     const act = { topic: (t) => { w.sent.push(plain(t)); return Promise.resolve({ ok: w.accept }); } };
     const stopWaiting = o.waiting ? Waiting.mount(std, { get: () => w.now, watch: () => () => {} }, act) : () => {};
-    const stop = Lane.mount(std, store, act);
+    let stop = Lane.mount(std, store, act);
+    // The room goes and comes back: the loader takes the screen out and puts it in again.
+    w.again = async () => { stop(); stop = Lane.mount(std, store, act); await settle(); w.page.forceUpdate(); };
     w.stop = () => { stop(); stopWaiting(); };
     w.label = () => { const b = Waiting.model.button(Waiting.model.pickState(w.now), { view: "RaceWeekend", screen: "PreSession", stage: w.stage, order: o.order || null, kept: false }); return b && (b.label || b.subLabel); };
     w.set = (s) => { w.now = s; watch(); };
@@ -460,5 +462,43 @@ test("the set-up page is asked for under the name the game loads it by, or a sec
     for (const file of ["options.js", "waiting.js"]) {
         const ids = [...fs.readFileSync(path.join(mp, file), "utf8").matchAll(/"(project\/[^"]*presessionview)"/gi)].map((m) => m[1]);
         assert.deepEqual([...new Set(ids)], ["project/modules/raceWeekend/PreSessionView"], file);
+    }
+});
+
+test("a short gap in the room starts no new countdown for the session he wants to start himself", async () => {
+    const gaps = {
+        "no live word": (w) => w.set(state("a", null, {}, { live: null })),
+        "no session named yet": (w) => w.set(state("a")),
+        "the link is down": (w) => w.set(state("a", runs(1), {}, { link: { state: "down" } })),
+        "the room is gone and back": (w) => { w.set({ room: null, live: null, link: null, topics: [], notices: [] }); return w.again(); },
+    };
+    for (const [name, gap] of Object.entries(gaps)) {
+        const w = await world(state("a", runs(1)), { screen: "PreSession" }).ready();
+        w.pass(3000);
+        w.stopButton().onSelect();
+        await gap(w);
+        await settle();
+        w.pass(5000);
+        w.set(state("a", runs(1)));
+        await settle();
+        w.pass(60000);
+        assert.deepEqual(starts(w), [], name);
+        w.next(2);
+        w.set(state("a", runs(2)));
+        w.pass(10000);
+        assert.equal(starts(w).length, 1, name + ": the next session is a new one");
+        w.stop();
+    }
+});
+
+test("another room, or the same session asked for anew by its host, counts down again", async () => {
+    for (const change of [(w) => w.set(state("a", gate(1))), (w) => w.set(state("a", null, {}, { room: { code: "XYZ" }, live: null }))]) {
+        const w = await world(state("a", runs(1)), { screen: "PreSession" }).ready();
+        w.stopButton().onSelect();
+        change(w);
+        w.set(state("a", runs(1), {}, { room: { code: w.now.room.code } }));
+        w.pass(10000);
+        assert.equal(starts(w).length, 1);
+        w.stop();
     }
 });

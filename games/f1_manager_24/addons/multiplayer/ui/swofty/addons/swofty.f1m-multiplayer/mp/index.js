@@ -24,8 +24,13 @@ define([], function () {
         { id: "race" },
         { id: "season" },
         { id: "orders" },
+        { id: "back" },
         { id: "tell", css: false },
+        { id: "news", css: false },
+        { id: "replay", css: false },
         { id: "keepteam", css: false },
+        // After waiting, whose words in the same button it replaces.
+        { id: "loadlock", css: false },
         // The game still has the room's career after the room.
         { id: "ownsaves", css: false, when: STAYS },
         { id: "here", css: false },
@@ -36,8 +41,7 @@ define([], function () {
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {
         "strip.link": ["link"],
-        notices: ["inbox"],
-        "page.chat": ["chat"]
+        notices: ["inbox"]
     };
     // What one screen draws inside another, while both are in.
     var JOINS = [];
@@ -134,7 +138,7 @@ define([], function () {
 
     // What a module takes from std: every handle is kept so leaving the room removes it, and an error in a render,
     // a timer or a listener reaches fail().
-    function scope(std, fail, sheet, mounted, deny, inside) {
+    function scope(std, fail, sheet, mounted, deny, inside, shows) {
         var handles = [];
         var types = typeof WeakMap === "function" ? new WeakMap() : null;
         var closed = false;
@@ -250,7 +254,8 @@ define([], function () {
             };
         }
 
-        var changes = { inside: !!inside };
+        // shows(id): whether another of the room's screens is in, for a part that only stands in for it.
+        var changes = { inside: !!inside, shows: shows || function () { return false; } };
         if (typeof std.h === "function") {
             var h = std.h;
             changes.h = function (type) {
@@ -440,6 +445,10 @@ define([], function () {
             return list.indexOf(m.id) < 0 && (m.on || list.indexOf("+" + m.id) >= 0);
         }
 
+        function shows(id) {
+            return list.some(function (m) { return m.id === id && wanted(m); });
+        }
+
         function wanted(m) {
             return !stopped && m.state !== "failed" && switchedOn(m) && (m.when === ALWAYS || inRoom || (m.when === STAYS && m.state !== "out"));
         }
@@ -472,7 +481,7 @@ define([], function () {
         function start(m) {
             var turn = m.turn;
             m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null,
-                function (area, handle) { return stack.add(m.id, area, handle); }, m.deny, m.inside);
+                function (area, handle) { return stack.add(m.id, area, handle); }, m.deny, m.inside, shows);
             try {
                 if (m.css)
                     m.scope.std.css("mp/" + m.id + ".css", true);

@@ -292,8 +292,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function mount(std, store, act) {
-        // The race weekend's Continue belongs to waiting.js.
-        if (std.screen && std.screen.view === "RaceWeekend")
+        // The race weekend's Continue belongs to waiting.js, and what this asks of the game draws the whole career page.
+        if (!std.screen || std.screen.view !== "TeamManagement")
             return function () { };
         var gone = false;
         var native = Native.create(std);

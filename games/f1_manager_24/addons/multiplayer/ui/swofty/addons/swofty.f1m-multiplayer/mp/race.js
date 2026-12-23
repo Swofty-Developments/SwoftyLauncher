@@ -1,7 +1,7 @@
 // Race control for a room: messages in the game's own race control banner, and the host's race control panel.
 // The game's message queue belongs to its engine and is never written to. A message of ours waits until the game's own
 // place is empty, and leaves at once when the game has something to say.
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
     "use strict";
 
     var RW = "project/modules/raceWeekend/";
@@ -32,6 +32,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var SEEN_MS = 3000;
     var TEXT_MAX = 90;
     var NAME_MAX = 20;
+    var NAMES_MAX = 11;
 
     var REASONS = { contact: "contact", track_limits: "track limits", pit_lane: "a pit lane incident", unsafe: "unsafe driving", other: "an incident" };
     // Only what the room says and nothing in the career follows. The room module can't give penalties rightly yet.
@@ -54,6 +55,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function joined(names) {
         if (names.length > 3)
             return names.length + " players";
+        // The banner has the room between the timing tower and the buttons at the top.
+        if (names.length > 1)
+            names = names.map(function (n) { return clean(n, NAMES_MAX); });
         return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
     }
 
@@ -675,9 +679,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function gameSpeaks() {
             if (Date.now() < gameUntil || hiddenUi)
                 return true;
-            var root = document.querySelector(".NotificationsContainer_root");
-            var first = root && root.firstElementChild;
-            return !!(first && (first.className || first.firstElementChild)) || !!document.querySelector(".PitOptionsRedFlagModal_content");
+            // A toast reaches into the banner, and a line of ours may have the place while a page of the game is open.
+            return Place.bannerUp() || Place.toastUp() || Place.lineOnPage() || !!document.querySelector(".PitOptionsRedFlagModal_content");
         }
 
         var banner = std.ui.mount("raceweekend", Banner, { shown: null, Texture: null, official: official }, { live: false });
@@ -762,8 +765,18 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         off(std.events.on("screen", function () { close(); }));
 
         var looks = 0;
+        var seenAt = null;
         off(std.events.on("poll", function () {
             looks += 1;
+            if (Place.toastUp())
+                stage.yieldNow();
+            var where = Place.view(std);
+            if (where !== seenAt) {
+                seenAt = where;
+                if (page && where === "page")
+                    close();
+                entry.update(entryProps());
+            }
             if (looks % 4)
                 return;
             meet();
@@ -830,6 +843,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function open() {
             if (page || !Kit.Panel || !before || !before.isHost || !inSession(before))
                 return;
+            Place.opening("race");
             if (!Panel)
                 Panel = buildPanel(std, store, act, { close: close, shown: function (p) { panel = p; } });
             if (act.entrants)
@@ -854,7 +868,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var host = !!(before && before.isHost);
             var s = std.race && std.race.session;
-            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + (elsewhere.indexOf("ask") < 0 ? before.asks.length : 0) : 0, loaded: loaded, open: open };
+            return { on: host && !!Kit.Panel && !page && !hiddenUi && Place.view(std) !== "page" && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + (elsewhere.indexOf("ask") < 0 ? before.asks.length : 0) : 0, loaded: loaded, open: open };
         }
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
@@ -866,6 +880,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (alive)
                 entry.update(entryProps());
         });
+        undo.push(Place.panel("race", close));
         meet();
 
         function remove() {

@@ -215,10 +215,14 @@ define(["./kit", "./native"], function (Kit, Native) {
             return typeof document === "undefined" || !document.querySelector(".ReplayNotification_root.show");
         }
 
-        function view() {
+        // `page`: the game's data or strategy page is open and leaves room for one row. The word about the last change takes
+        // the row of the last suggestion.
+        function view(page) {
             var role = roleOf(state());
+            var text = role ? line() : "";
             return {
-                role: role, busy: busy, offers: role === "host" ? offers : [], text: role ? line() : "",
+                role: role, busy: busy, page: !!page, text: text,
+                offers: role !== "host" ? [] : offers.slice(0, page ? (text ? 0 : 1) : text ? OFFERS - 1 : OFFERS),
                 key: !!names && keyFree()
             };
         }
@@ -238,7 +242,7 @@ define(["./kit", "./native"], function (Kit, Native) {
         function Row(props) {
             var h = Kit.h;
             var v = props.view;
-            return h("div", { className: "f1m-speed" },
+            return h("div", { className: "f1m-speed" + (v.page ? " f1m-speed-page" : "") },
                 !v.text ? null : h("div", { key: "said", className: "ControlPanel_hideUIBox" },
                     h("div", { className: "ControlPanel_hideUIBoxBackground" }),
                     h("div", { className: "ControlPanel_hideUILabel" }, v.text)),
@@ -252,7 +256,8 @@ define(["./kit", "./native"], function (Kit, Native) {
         var panel = native.wrap(PANEL, "ControlPanel", {
             inner: true,
             render: function (vnode, at) {
-                var v = view();
+                // The panel itself knows: only the race view has the row for hiding the game's screens.
+                var v = view(at.props.showHideUIToggle === false);
                 if (at.props.hideUI || /\bhidden\b/.test(at.props.modifiers || "") || (!v.offers.length && !v.text))
                     return undefined;
                 return Native.append(vnode, at.h(Row, { key: "f1m-speed", view: v }));

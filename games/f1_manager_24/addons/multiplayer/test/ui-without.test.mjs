@@ -9,7 +9,7 @@ import { createStage } from "./ui-rules-stage.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mp = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
 const NAMES = { Cancel: "UI_Cancel", Select: "UI_Select", Thumb_Right_Press: "R3" };
-const BOX = "project/modules/DialogsModule/components/HorizontalDialogBox";
+const BOX = "project/modules/dialogsModule/components/HorizontalDialogBox";
 
 async function world({ room = "paused-player", screen, change, answer = { ok: true }, box = true } = {}) {
     const doc = JSON.parse(fs.readFileSync(path.join(here, "rooms", room + ".json"), "utf8"));
@@ -116,6 +116,19 @@ test("a controller opens the question, and the game doesn't get that press", asy
     assert.equal(w.blockers.size, 0);
 });
 
+test("the chat covers the page, so the button waits until it is closed", async () => {
+    const w = await world({ screen: "hub" });
+    await w.stage.run(5000);
+    const panel = w.stage.document.createElement("div");
+    panel.className = "mp-chat-panel";
+    w.stage.document.body.appendChild(panel);
+    await w.stage.run(300);
+    assert.deepEqual([w.button(), await w.press("R3")], ["", [false, false]]);
+    w.stage.document.body.removeChild(panel);
+    await w.stage.run(300);
+    assert.equal(w.button(), "Go on without Sky");
+});
+
 test("without the game's message box there is no button", async () => {
     const w = await world({ box: false });
     await w.stage.run(6000);
@@ -176,6 +189,7 @@ test("who the host can go on without", async () => {
     assert.equal(say(day()).label, "Go on without 2 players");
     assert.match(say(day()).text, /^Jo and Kim aren't ready yet\./);
     assert.match(say(day({ waiting_for: ["c"] })).text, /^Kim is away\./);
+    assert.match(say(day()).text, /The day moves on without them\. What they changed since the last day isn't included\.$/);
     assert.equal(say({ race: { gate: { can_start_without: ["b"] } } }).label, "Start without Jo");
     assert.equal(say({ race: { gate: { can_start_without: ["b"], why: "Jo's car is missing a part" } } }).text, "Jo's car is missing a part. The session starts without them.");
     const parts = [{ member: "b", car: 1, part: "FrontWing", why: "destroyed" }, { member: "b", car: 2, part: "FrontWing", why: "destroyed" }];

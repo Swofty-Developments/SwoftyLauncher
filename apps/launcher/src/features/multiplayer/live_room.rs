@@ -21,7 +21,7 @@ use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::{Callout, SeatCard, fit_columns, rail_card, rail_note, team_mark};
+use crate::ui::{Callout, SeatCard, Toggle, fit_columns, rail_card, rail_note, team_mark};
 
 /// How long the launcher waits to send its live-ready check again after it didn't reach the room.
 const REPORT_RETRY: Duration = Duration::from_secs(15);
@@ -246,6 +246,10 @@ impl Shell {
                     (true, _) => tr("The day waits for you: press Continue in the game.").to_owned(),
                     (false, true) => trf!(
                         "The day waits for {names}. The host's Continue moves everyone to the next day.",
+                        names = names_line
+                    ),
+                    (false, false) if room.host && day.can_advance_without => trf!(
+                        "The day waits for {names}. If you advance without them, what they changed since the last day isn't included.",
                         names = names_line
                     ),
                     (false, false) => trf!("The day waits for {names}", names = names_line),
@@ -521,9 +525,37 @@ impl Shell {
                 .child(div().text_size(font_px(12.)).text_color(colour).child(word))
                 .children(skip)
         });
+        let days = room.days_in_place.map(|on| {
+            v_flex()
+                .py(px(8.))
+                .gap(px(4.))
+                .child(
+                    h_flex()
+                        .gap(px(10.))
+                        .items_center()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(font_px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(tr("Days arrive without loading (new)")),
+                        )
+                        .child(
+                            Toggle::new("f1m-live-days-in-place", on)
+                                .disabled(busy)
+                                .on_change(cx.listener(|this, on: &bool, _, cx| this.manager_days_in_place(*on, cx))),
+                        ),
+                )
+                .child(rail_note(
+                    tr("A new day goes straight into each player's open game. Games that can't do that yet load it as before. What a player changes after getting ready still isn't in the new day."),
+                    p,
+                ))
+        });
         Some(
             rail_card(tr("HOST CONTROLS"), p)
                 .children(rows)
+                .children(days)
                 .child(hint(
                     tr("The days wait for a player whose game can't play in the room. Advance without them to go on; they're back once their game works."),
                     p,
@@ -568,6 +600,19 @@ impl Shell {
                 if let Err(e) = done {
                     this.manager.error = Some(e);
                 }
+            },
+            cx,
+        );
+    }
+
+    /// The host's choice whether days go into each player's game without a load.
+    fn manager_days_in_place(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.manager_run(
+            Work::DaysInPlace,
+            move |_ask, client| client.days_in_place(on),
+            |this, got: Result<Room, String>, _| match got {
+                Ok(room) => this.manager.view.room = Some(room),
+                Err(e) => this.manager.error = Some(e),
             },
             cx,
         );

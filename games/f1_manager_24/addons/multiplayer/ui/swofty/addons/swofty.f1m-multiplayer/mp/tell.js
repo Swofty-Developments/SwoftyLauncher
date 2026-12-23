@@ -1,6 +1,6 @@
 // What a player must hear in the race weekend, told by the game's own toast: that their stops are theirs to order, and what the
 // stewards decided about their own cars. One queue for every screen that uses toasts there, so they never pile up.
-define([], function () {
+define(["./place"], function (Place) {
     "use strict";
 
     var SERVICE = "project/utils/NotificationsService";
@@ -194,7 +194,7 @@ define([], function () {
 
         function pump() {
             var now = Date.now();
-            if (ended || !service || quiet(now) || now < freeAt)
+            if (ended || !service || quiet(now) || now < freeAt || Place.taken() || Place.lineOnPage() || Place.opened())
                 return;
             while (queue.length) {
                 var next = queue.shift();
