@@ -314,15 +314,25 @@ pub fn update_set(
 /// The set of the saved career `career_id` as the candidates that make it again, each at its recorded version,
 /// or `None` for a career from before sets.
 pub fn career_set(token: &str, career_id: &str) -> Result<Option<Vec<SetCandidate>>, String> {
+    career_addons(token, career_id).map(|(set, _)| set)
+}
+
+/// [`career_set`], with whether every row those addons add has the id it keeps in the career. `None` when the room
+/// server doesn't know: it doesn't keep ids for addons that joined later, or the career was played before it kept any.
+pub fn career_addons(
+    token: &str,
+    career_id: &str,
+) -> Result<(Option<Vec<SetCandidate>>, Option<bool>), String> {
     let career: Value = Api::new(token)
         .get_json(&format!("/v1/mp/careers/{career_id}"))
         .map_err(|e| e.message)?;
-    match career.pointer("/addons/set") {
-        None | Some(Value::Null) => Ok(None),
+    let set = match career.pointer("/addons/set") {
+        None | Some(Value::Null) => None,
         Some(set) => serde_json::from_value(set.clone())
             .map(Some)
-            .map_err(|e| format!("the room server's set for career {career_id} doesn't read: {e}")),
-    }
+            .map_err(|e| format!("the room server's set for career {career_id} doesn't read: {e}"))?,
+    };
+    Ok((set, career["ids_fixed"].as_bool()))
 }
 
 /// The newest copy of the saved career `career_id`'s addon shared state as the room server answers it, its

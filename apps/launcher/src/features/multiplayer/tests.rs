@@ -2835,8 +2835,8 @@ mod career_sets {
 
     use super::super::career::{Careers, Pick, career_meta};
     use super::super::career_set::{
-        NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, dropped_names, kind_blocked,
-        left_out_reason,
+        NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, conflicting_track, dropped_names,
+        kind_blocked, left_out_reason, lost_addons, refused_track, unfixed_track,
     };
     use super::super::fix::{FixFailure, FixView, Target, patch, seed_sources, target};
     use super::super::preview::{DIALOGS, career_dialog, fixture, room};
@@ -3138,9 +3138,64 @@ mod career_sets {
     fn an_update_names_what_it_drops() {
         let (dialog, _, change) = career_dialog(true, Some("update".into()));
         assert_eq!(dialog, Some(RoomDialog::CareerAddons));
-        let (_, update): &(Vec<SetCandidate>, SetUpdate) = change.answer().unwrap();
+        let update: &SetUpdate = &change.answer().unwrap().update;
         assert_eq!(dropped_names(&update.dropped_with_data, update), ["Seats"]);
         assert_eq!(dropped_names(&["x.gone".into()], update), ["x.gone"]);
+    }
+
+    #[test]
+    fn a_picked_track_joins_a_career_only_when_nothing_else_leaves_it() {
+        let (_, _, change) = career_dialog(true, Some("update".into()));
+        let offer = change.answer().unwrap();
+        let picked = &change.added;
+        assert_eq!(offer.with(&Default::default()), offer.candidates);
+        let with = offer.with(picked);
+        assert_eq!(with.len(), offer.candidates.len() + 1);
+        assert!(with.iter().any(|c| c.id == "x.sepang"));
+        assert!(with.iter().all(|c| c.id != "x.okayama"));
+        assert!(with.iter().enumerate().all(|(i, c)| c.order == Some(i)));
+
+        let mut check = offer.update.clone();
+        assert_eq!(lost_addons(offer, &check), None, "shown as dropped before");
+        check.dropped.push("x.gone".into());
+        assert_eq!(
+            lost_addons(offer, &check).as_deref(),
+            Some("This would take x.gone out of the career. Open this again to see what the career has now.")
+        );
+        let sepang = SetEntry {
+            id: "x.sepang".into(),
+            name: "Sepang".into(),
+            ..SetEntry::default()
+        };
+        check.verdict.uses.push(sepang.clone());
+        assert_eq!(refused_track(picked, &check), None);
+        assert_eq!(unfixed_track(picked, &check), None);
+        assert_eq!(conflicting_track(picked, &check), None);
+        let answer = |doc| serde_json::from_value::<SetUpdate>(doc).unwrap();
+        for doc in [json!({}), json!({"later_ids": false})] {
+            assert!(unfixed_track(picked, &answer(doc.clone())).is_some());
+            assert_eq!(unfixed_track(&Default::default(), &answer(doc)), None);
+        }
+        let clash = answer(json!({"later_ids": true, "conflicts": [{"addon": "Sepang", "other": "Seats"}]}));
+        assert_eq!(
+            conflicting_track(picked, &clash).as_deref(),
+            Some("Sepang conflicts with Seats. A career can't use both.")
+        );
+        check.verdict.uses.pop();
+        check.verdict.cosmetic.push(sepang.clone());
+        assert_eq!(
+            refused_track(picked, &check).as_deref(),
+            Some("Sepang can't join this career: each player keeps it for themselves.")
+        );
+        check.verdict.left_out.push(SetEntry {
+            why: Some("needs".into()),
+            needs_names: vec!["Pit Crew".into()],
+            ..sepang
+        });
+        assert_eq!(
+            refused_track(picked, &check).as_deref(),
+            Some("Sepang can't join this career (Needs Pit Crew).")
+        );
     }
 
     fn listed(json: serde_json::Value) -> Career {
