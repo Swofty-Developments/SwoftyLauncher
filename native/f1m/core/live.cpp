@@ -626,6 +626,10 @@ void Live::list_replay(const events::Event &e)
 
 void Live::report_replay()
 {
+    // A clip that began later here than on the host ends later too: once the host's seconds stop, its end may never come.
+    if (p_ && puppet_.shows(sim()) && puppet_.spent(*p_))
+        if (const uintptr_t from = replay_manager(); replay::plays_on(*p_, from))
+            cut_.now(*p_, from);
     const bool shares = p_ && shares_replays() && (controlled_ || puppet_.on());
     if (!p_ || (!shares && !replay_on_ && !cut_.pending())) {
         puppet_.replays(false);
