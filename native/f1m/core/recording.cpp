@@ -698,6 +698,7 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     if (last + MAX_BEHIND < newest_ || (moved && !goes_on)) {
         buffer_.clear();
         newest_ = written_ = 0;
+        moves_++;
         under_way_ = skip_ = false;
         next_ = attached();
         stand_.reset();
@@ -799,6 +800,8 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
         stand_.reset();
     played_ = 0;
     float clock = 0, game = 0;
+    if (replays_)
+        return delta;
     if (!attached_ || attached_ != sim || quiet() || finish_ != Finish::none || next_ || !p.get(sim + CLOCK, &clock) ||
         !std::isfinite(clock))
         return delta;

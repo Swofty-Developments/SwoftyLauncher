@@ -298,10 +298,12 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 24, "twenty-four capabilities (std-native 1.0, career.import_file, race.control.no_pause, "
-                              "race.control.practice_drivers, race.control.line_up, race.puppet.writes, track.ai_base, "
-                              "career.looks, career.guard, track.guard, "
-                              "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
+    expect(defs.size() == 27,
+           "twenty-seven capabilities (std-native 1.0, career.import_file, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, race.puppet.knowledge, race.puppet.events, race.puppet.replays, "
+           "track.ai_base, "
+           "career.looks, career.guard, track.guard, "
+           "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");

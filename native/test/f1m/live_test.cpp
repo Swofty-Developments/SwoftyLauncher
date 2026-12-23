@@ -30,6 +30,7 @@
 #include "car_setup.hpp"
 #include "career.hpp"
 #include "core.hpp"
+#include "knowledge.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "queue.hpp"
@@ -359,9 +360,9 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 24,
-           "twenty-four capabilities, with career.import_file, race.control.no_pause, "
-           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, career.humans, "
+    expect(capability_defs().size() == 27,
+           "twenty-seven capabilities, with career.import_file, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, race.puppet.knowledge, race.puppet.events, race.puppet.replays, career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
            "career.advance_lock and string.guard");
@@ -387,6 +388,15 @@ static void database()
     expect(t.status("race.control.practice_drivers").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.practice_drivers").ok(),
            "race.control.practice_drivers is told with race.control, and only with it");
+    expect(t.status("race.puppet.knowledge").ok() && table(arm_of({"race.puppet"})).status("race.puppet.knowledge").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.knowledge").ok(),
+           "race.puppet.knowledge is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.events").ok() && table(arm_of({"race.puppet"})).status("race.puppet.events").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.events").ok(),
+           "race.puppet.events is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.replays").ok() && table(arm_of({"race.puppet"})).status("race.puppet.replays").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.replays").ok(),
+           "race.puppet.replays is told with race.puppet, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -5072,7 +5082,7 @@ struct RoomClock {
         stands = on;
         send_stand();
     }
-    void frame()
+    void frame(const std::function<void(const std::string &, const std::string &)> &heard = {})
     {
         using namespace f1m::recording;
         time += FRAME;
@@ -5104,6 +5114,9 @@ struct RoomClock {
             r.l.on_sim_step(guest.at());
         r.tick(guest.at());
         r.l.on_engine_tick();
+        if (heard)
+            for (const auto &[event, json] : r.ev.got)
+                heard(event, json);
         r.ev.got.clear();
         if (!shows)
             return;
@@ -5230,6 +5243,240 @@ static void puppet_stand()
     expect(room.r.l.puppet_stand("{}", a.done()).code == Code::refused &&
                room.r.l.puppet_stand("{\"clock\": -1}", a.done()).code == Code::refused,
            "and a clock or null");
+}
+
+// The game's replays as URaceSimReplayManager has them: a list of clips, a fade, the clock set back, the clip, a fade.
+struct Replays {
+    static constexpr int32_t CLIPS = 8;
+    static constexpr float BEFORE = 3, AFTER = 2, FADE = 0.4f;
+    RoomClock &room;
+    uintptr_t at = 0, messages = 0;
+    std::vector<uint8_t> clips = std::vector<uint8_t>(f1m::replay::STRIDE * CLIPS, 0);
+    std::vector<uint8_t> chunk = std::vector<uint8_t>(f1m::ue::ITEM_SIZE, 0);
+    uintptr_t chunks = 0;
+    float saved = 0, fades = 0;
+    std::vector<std::string> told;
+
+    explicit Replays(RoomClock &clock) : room(clock)
+    {
+        using namespace f1m;
+        World &w = room.r.world;
+        messages = w.obj(0x600, w.cls("RaceSimNotificationsManager"), "RaceSimNotificationsManager_0");
+        at = w.obj(0x300, w.cls("RaceSimReplayManager"), "RaceSimReplayManager_0");
+        w.put(w.race_mode + state::SIM_MODE_COMMS, messages);
+        w.put(messages + events::MANAGER_SIM, room.guest.at());
+        w.put(messages + replay::OF_MESSAGES, at);
+        w.put(at + replay::SIM, room.guest.at());
+        w.put(at + replay::CLIPS, SimImage::address(clips));
+        w.put(at + replay::INDEX, int32_t(-1));
+        const uintptr_t takes = w.obj(0x60, w.cls("Function"), "OnRaceSimEventReceived");
+        w.put(takes + ue::OBJ_OUTER, w.cls("RaceSimReplayManager"));
+        chunks = SimImage::address(chunk);
+        std::memcpy(chunk.data(), &takes, sizeof takes);
+        w.put(SimImage::address(w.arr) + ue::ARRAY_OBJECTS, reinterpret_cast<uintptr_t>(&chunks));
+        w.put(SimImage::address(w.arr) + ue::ARRAY_COUNT, int32_t(1));
+        w.allow_all(room.r.p);
+        room.r.p.allow(clips.data(), clips.size());
+        room.r.p.allow(chunk.data(), chunk.size());
+        room.r.p.allow(&chunks, sizeof chunks);
+        room.r.p.fns[::at(room.r.rows, "ue.process_event")] = [this, takes](uintptr_t object, uintptr_t function, uintptr_t e) {
+            expect(object == at && function == takes, "the game's list of replays takes the event itself");
+            std::memcpy(clips.data() + size_t(count()) * replay::STRIDE, reinterpret_cast<const void *>(e), events::EVENT_SIZE);
+            put_clip(count(), room.shown(), room.shown() + AFTER);
+            put(replay::COUNT, count() + 1);
+            return uintptr_t(0);
+        };
+        room.r.p.fns[::at(room.r.rows, "race.puppet.replay_play")] = [this](uintptr_t object, uintptr_t index, uintptr_t before) {
+            expect(object == at && before == replay::PLAIN, "the game's own function starts it, with nothing before it");
+            press(static_cast<int32_t>(index));
+            return uintptr_t(0);
+        };
+    }
+    template <class T> T get(uintptr_t off) const
+    {
+        T v{};
+        std::memcpy(&v, reinterpret_cast<const void *>(at + off), sizeof v);
+        return v;
+    }
+    template <class T> void put(uintptr_t off, T v) { room.r.world.put(at + off, v); }
+    int32_t count() const { return get<int32_t>(f1m::replay::COUNT); }
+    uint8_t state() const { return get<uint8_t>(f1m::replay::STATE); }
+    void put_clip(int32_t index, float start, float end)
+    {
+        const uintptr_t clip = SimImage::address(clips) + static_cast<uintptr_t>(index) * f1m::replay::STRIDE;
+        room.r.world.put(clip + f1m::replay::START, start);
+        room.r.world.put(clip + f1m::replay::END, end);
+    }
+    float end_of(int32_t index) const
+    {
+        float v = 0;
+        std::memcpy(&v, clips.data() + static_cast<size_t>(index) * f1m::replay::STRIDE + f1m::replay::END, sizeof v);
+        return v;
+    }
+    // Its own banner's button.
+    void press(int32_t index)
+    {
+        put(f1m::replay::INDEX, index);
+        put(f1m::replay::STATE, uint8_t(1));
+        saved = room.shown();
+        fades = FADE;
+    }
+    void frame()
+    {
+        using namespace f1m;
+        const int32_t index = get<int32_t>(replay::INDEX);
+        if (state() == 1 && (fades -= RoomClock::FRAME) <= 0) {
+            float start = 0;
+            std::memcpy(&start, clips.data() + static_cast<size_t>(index) * replay::STRIDE + replay::START, sizeof start);
+            room.guest.put(recording::CLOCK, start - BEFORE);
+            put(replay::STATE, uint8_t(3));
+            put(replay::RUNS, uint8_t(1));
+        } else if (state() == 3 && room.shown() >= end_of(index)) {
+            put(replay::STATE, uint8_t(4));
+            put(replay::RUNS, uint8_t(0));
+            fades = FADE;
+        } else if (state() == 4 && (fades -= RoomClock::FRAME) <= 0) {
+            room.guest.put(recording::CLOCK, std::max(room.shown(), saved));
+            put(replay::STATE, uint8_t(0));
+            put(replay::INDEX, int32_t(-1));
+        }
+        room.frame([this](const std::string &event, const std::string &json) {
+            if (event == "race.replay")
+                told.push_back(json);
+        });
+    }
+    void run(float seconds)
+    {
+        for (float to = room.time + seconds; room.time < to;)
+            frame();
+    }
+};
+
+// A guest watches the host's replay while both sessions stand, and both go on from the same second.
+static void race_replays()
+{
+    using namespace f1m;
+    const events::Event spin{1, 6, 0x1a, 5, events::NO_CAR, 0, {}};
+    const std::string ask = "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": 6.4}";
+    auto play = [](RoomClock &room, const std::string &json) {
+        Answer a;
+        const Status now = room.r.l.replay_play(json, a.done());
+        room.r.l.on_engine_tick();
+        return a.called ? a.status : now;
+    };
+    auto stop = [](RoomClock &room) {
+        Answer a;
+        const Status now = room.r.l.replay_stop(a.done());
+        room.r.l.on_engine_tick();
+        return a.called ? a.status : now;
+    };
+    for (float rate : {1.0f, 4.0f}) {
+        RoomClock room(rate);
+        Replays clips(room);
+        room.run(6 / rate + 1);
+        room.r.l.list_replay(spin);
+        expect(clips.count() == 1 && clips.clips[events::TYPE] == 0x1a && clips.clips[events::CAR] == 5,
+               "what happened in the host's race is in the guest's list of replays");
+        const std::string ask_now =
+            "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": " + std::to_string(room.shown() + 1) + "}";
+        clips.run(2);
+        room.hold(true);
+        clips.run(1);
+        const float stood = room.shown();
+        expect(room.paused() && stood == room.clock, "the guest stands with the host, whose game shows the replay");
+        expect(play(room, ask_now).ok() && !room.paused(), "and its game takes the same clip, without the pause");
+        expect(play(room, ask_now).code == Code::refused, "one at a time");
+        clips.run(1);
+        const float early = room.shown();
+        clips.run(0.5f);
+        expect(early < stood && room.shown() > early && !room.paused(), "it plays from before the second everyone stands at");
+        clips.run(8);
+        expect(clips.state() == 0 && room.paused() && room.shown() == stood && room.same_picture(),
+               "then the guest stands at the host's exact second again");
+        expect(clips.told.size() == 2 && has(clips.told[0], "\"on\":true") && has(clips.told[0], "\"asked\":true") &&
+                   has(clips.told[0], "\"car\":5") && has(clips.told[1], "\"on\":false") && has(clips.told[1], "\"asked\":true"),
+               "the room is told when it began and when it was over");
+        room.hold(false);
+        clips.run(2);
+        expect(!room.paused() && room.shown() > stood && room.every, "and goes on with the host");
+    }
+
+    RoomClock room(1);
+    Replays clips(room);
+    room.run(7);
+    expect(play(room, ask).code == Code::refused && clips.state() == 0, "a clip this game doesn't have is refused");
+    room.r.l.list_replay(spin);
+    const float end = clips.end_of(0);
+    room.hold(true);
+    clips.run(1);
+    const float stood = room.shown();
+    for (float after : {0.1f, 1.5f}) {
+        clips.told.clear();
+        expect(play(room, ask).ok(), "the clip starts");
+        clips.run(after);
+        expect(stop(room).ok() && stop(room).ok(), "and is ended for everyone");
+        clips.run(1.5f);
+        expect(clips.state() == 0 && room.paused() && room.shown() == stood && clips.end_of(0) == end,
+               "in its first fade and in the middle alike, and it is whole for the next time");
+        expect(clips.told.size() == 2, "which is told as well");
+    }
+    clips.told.clear();
+    clips.press(0);
+    clips.run(1);
+    expect(!room.paused() && room.shown() < stood && !clips.told.empty() && has(clips.told[0], "\"asked\":false"),
+           "a replay the guest starts from its own banner plays too, and is told as the player's own");
+    // The host goes on, or is gone, while the clip still plays.
+    room.hold(false);
+    clips.run(8);
+    expect(clips.state() == 0 && !room.paused() && room.shown() > stood, "a race that went on meanwhile is caught up with");
+    expect(stop(room).ok(), "ending none is no fault");
+
+    // The room is gone while its replay is up, ended too late or not at all; the next one is told as what it is.
+    for (const bool stops : {false, true}) {
+        RoomClock left(1);
+        Replays up(left);
+        left.run(7);
+        left.r.l.list_replay(spin);
+        const float whole = up.end_of(0);
+        left.hold(true);
+        up.run(1);
+        expect(play(left, ask).ok(), "the room's replay starts");
+        up.run(1);
+        left.r.l.puppet(false);
+        up.run(0.1f);
+        expect(up.told.size() == 2 && has(up.told[1], "\"on\":false") && has(up.told[1], "\"asked\":true"),
+               "a replay is over for the room when the room is over for the game");
+        expect(!stops || stop(left).ok(), "it can still be ended");
+        up.run(8);
+        expect(up.state() == 0 && up.end_of(0) == whole && up.told.size() == 2,
+               "and its clip is whole once it is off the screen");
+        left.r.l.puppet(true);
+        up.run(0.1f);
+        up.press(0);
+        up.run(0.1f);
+        expect(up.told.size() == 3 && has(up.told[2], "\"on\":true") && has(up.told[2], "\"asked\":false"),
+               "the player's own replay after that isn't taken for the room's");
+    }
+    // A host's own pause would hold the replay as well.
+    RoomClock host(1);
+    Replays own(host);
+    host.run(7);
+    host.r.l.list_replay(spin);
+    host.r.l.puppet(false);
+    host.r.l.on_engine_tick();
+    const auto pause = host.r.p.fns[at(host.r.rows, "race.cmd.sim_pause")];
+    pause(0, 1, USER_PAUSE);
+    expect(host.paused() && play(host, ask).code == Code::refused && own.state() == 0 && host.paused(),
+           "a host whose game is paused keeps its pause and shows no replay");
+    pause(0, 0, USER_PAUSE);
+    expect(play(host, ask).ok() && own.state() == 1, "and shows one once it runs");
+
+    expect(room.r.l.replays(false, 9).ok(), "turned off");
+    room.r.l.list_replay(spin);
+    expect(clips.count() == 1 && play(room, ask).code == Code::refused, "a guest gets no replays");
+    room.r.l.closed(9);
+    room.r.l.list_replay(spin);
+    expect(clips.count() == 2, "until the connection that turned them off is gone");
 }
 
 // What a host's core says about its own session.
@@ -5972,7 +6219,7 @@ struct RoomGame {
     uintptr_t weekend = 0;
     std::vector<uint8_t> screen = std::vector<uint8_t>(0x100, 0);
 
-    explicit RoomGame(const Layout &layout) : r(layout), own(r.p, 20, 200)
+    explicit RoomGame(const Layout &layout, uint8_t weekend_stage = 9) : r(layout), own(r.p, 20, 200)
     {
         using namespace f1m;
         using namespace f1m::recording;
@@ -5983,7 +6230,7 @@ struct RoomGame {
         w.put(weekend + state::WEEKEND_STAGES + state::STAGES_ARRAY, stages);
         w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{0});
         w.put(stages, stage);
-        w.put(stage + state::STAGE_VALUE, uint8_t{9});
+        w.put(stage + state::STAGE_VALUE, weekend_stage);
         w.put(weekend + WEEKEND_SIM, own.at());
         w.put(weekend + WEEKEND_STATE, uint8_t(STATE_RUNS));
         w.put(weekend + WEEKEND_PHASE, uint8_t(PHASE_RUNS));
@@ -6014,6 +6261,385 @@ struct RoomGame {
     }
     float rate() const { return own.get<float>(r.p.layout.rate); }
 };
+
+// What happens in the host's race comes to a guest once, in its second, whatever becomes of a frame.
+static void race_events(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    using events::Event;
+    const std::string who = std::string(host_build.build) + " hosts " + guest_build.build + ": ";
+    auto ok = [&](bool good, const char *what) { expect(good, (who + what).c_str()); };
+    constexpr uint8_t RED = 0x36, SPIN = 0x1a, WALL = 0x1c, LEAVES = 0x12, TYRE = 0x1e, ERS = 0x4f;
+    std::array<uint8_t, 16> raw{};
+    RoomGame host(host_build), guest(guest_build);
+    for (RoomGame *g : {&host, &guest}) {
+        g->own.session[sim::TEAM_COUNT] = 10;
+        for (unsigned i = 0; i < 20; i++)
+            g->own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+        for (unsigned team = 0; team < 10; team++) {
+            const int64_t id = team == 1 ? 4 : 20 + team;
+            std::memcpy(g->own.session.data() + sim::TEAMS + team * sim::TEAM_STRIDE, &id, sizeof id);
+        }
+    }
+    host.r.p.allow(raw.data(), raw.size());
+    guest.r.p.allow(raw.data(), raw.size());
+    guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
+    std::vector<Event> got;
+    guest.r.l.on_host_event([&](const Event &e) { got.push_back(e); });
+    auto happens = [&](RoomGame &g, uint8_t type, uint8_t car, uint8_t other = 0xff, uint64_t data = 0) {
+        std::memcpy(raw.data() + events::DATA, &data, sizeof data);
+        raw[events::TYPE] = type;
+        raw[events::CAR] = car;
+        raw[events::OTHER] = other;
+        g.r.l.on_race_event(reinterpret_cast<uintptr_t>(raw.data()));
+    };
+    auto shows = [&](RoomGame &g) {
+        g.r.l.on_sim_step(g.own.at());
+        g.r.tick(g.own.at());
+        g.r.l.on_engine_tick();
+    };
+    auto types = [&] {
+        std::string s;
+        for (const Event &e : std::exchange(got, {}))
+            s += std::to_string(e.type) + "@" + std::to_string(e.second) + " ";
+        return s;
+    };
+    auto listed = [](const std::string &frame) {
+        swofty::json::Error err;
+        const auto f = swofty::json::parse(frame, &err);
+        const auto *list = err.ok() ? f["events"]["list"].if_array() : nullptr;
+        return list ? list->size() : size_t(0);
+    };
+    auto run_of = [](const std::string &frame) {
+        swofty::json::Error err;
+        const auto run = swofty::json::parse(frame, &err)["events"]["run"];
+        return run.is_int() ? run.as_int() : int64_t(0);
+    };
+    host.own.commit(1, 900000, 1);
+    host.r.tick(host.own.at());
+    happens(host, RED, 0xff);
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    unsigned n = 2;
+    auto second = [&] {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        n++;
+        return host.finished();
+    };
+
+    std::string frame = second();
+    ok(!has(frame, "\"events\""), "a frame without anything new has no field, nor is what came before the room in it");
+    ok(guest.r.apply(frame).ok(), "the guest takes it");
+    shows(guest);
+    happens(host, SPIN, 2, 0xff, 0x1122334455667788);
+    happens(host, ERS, 0);
+    happens(host, 0xf0, 0);
+    frame = second();
+    ok(listed(frame) == 1, "an event of the list goes with the next frame, one that is not on it does not");
+    ok(guest.r.apply(frame).ok() && guest.r.apply(frame).ok(), "the same frame may come twice");
+    shows(guest);
+    shows(guest);
+    ok(got.size() == 1 && got[0].type == SPIN && got[0].car == 2 && got[0].other == 0xff && got[0].data == 0x1122334455667788,
+       "the event is handed out once, whole");
+    got.clear();
+
+    happens(host, RED, 200, 77);
+    second();
+    frame = second();
+    ok(guest.r.apply(frame).ok(), "a frame was lost");
+    shows(guest);
+    ok(got.size() == 1 && got[0].type == RED && got[0].car == 0xff && got[0].other == 0xff,
+       "the next one still brings its event, without a car that is not there");
+    got.clear();
+    for (unsigned i = 0; i < 6; i++) {
+        frame = second();
+        if (i < 5 && guest.r.apply(frame).ok())
+            shows(guest);
+    }
+    ok(got.empty() && !has(frame, "\"events\""), "after some seconds the host stops repeating it");
+    ok(guest.r.apply(frame).ok(), "the guest goes on");
+    shows(guest);
+
+    happens(host, TYRE, 2);
+    happens(host, TYRE, 4);
+    ok(guest.r.apply(second()).ok(), "damage to two teams' tyres");
+    shows(guest);
+    ok(got.size() == 1 && got[0].car == 2, "only the car's own player is told");
+    got.clear();
+    for (unsigned i = 0; i < 6; i++) {
+        guest.r.apply(second());
+        shows(guest);
+    }
+    for (uint8_t type : {uint8_t(0x49), uint8_t(0x4a)})
+        for (uint8_t car = 0; car < 20; car++)
+            happens(host, type, car, 0xff, 0x402);
+    frame = second();
+    ok(listed(frame) == 4, "wear goes out for the guest's two cars alone");
+    ok(guest.r.apply(frame).ok(), "worn parts and tyres");
+    shows(guest);
+    ok(got.size() == 4 && got[0].type == 0x49 && got[0].car == 2 && got[1].car == 3 && got[3].type == 0x4a && got[3].car == 3 &&
+           got[0].data == 0x402,
+       "are the guest's to know");
+    got.clear();
+
+    // The guest leaves and is back in the same room at once.
+    happens(host, WALL, 4);
+    frame = second();
+    ok(guest.r.apply(frame).ok(), "a crash");
+    shows(guest);
+    ok(types() == std::to_string(WALL) + "@" + std::to_string(n - 2) + " ", "is handed out");
+    guest.r.l.puppet(false, 4);
+    guest.r.l.puppet(true, 5);
+    guest.r.l.on_engine_tick();
+    ok(guest.r.apply(frame).ok() && guest.r.apply(second()).ok(), "back in the room");
+    shows(guest);
+    ok(got.empty(), "the crash does not come again");
+
+    // The chassis (part 7) and the engine cover (part 4) of car 2.
+    host.own.put(sim::CARS + 2 * sim::CAR_STRIDE + events::CAR_LEVELS, uint8_t(2));
+    host.own.put(sim::CARS + 2 * sim::CAR_STRIDE + events::CAR_LEVELS + 3, uint8_t(3));
+    happens(host, events::BODY_DAMAGE, 2, 0xff, 0x3207);
+    happens(host, events::BODY_DAMAGE, 2, 0xff, 0x3204);
+    ok(guest.r.apply(second()).ok(), "damage to the body");
+    shows(guest);
+    ok(got.size() == 2 && got[0].level == uint8_t(2) && got[1].level == uint8_t(3), "comes with the level the host's car has");
+    got.clear();
+    host.own.put(sim::CARS + 2 * sim::CAR_STRIDE + events::CAR_LEVELS, uint8_t(9));
+    happens(host, events::BODY_DAMAGE, 2, 0xff, 0x3207);
+    happens(host, events::BODY_DAMAGE, 0xff, 0xff, 0x3207);
+    ok(guest.r.apply(second()).ok(), "a level that isn't one");
+    shows(guest);
+    ok(got.empty(), "or no car: nothing is sent");
+    for (unsigned i = 0; i < 6; i++) {
+        ok(guest.r.apply(second()).ok(), "the race goes on");
+        shows(guest);
+    }
+
+    // Many at once.
+    for (unsigned i = 0; i < 100; i++)
+        happens(host, LEAVES, uint8_t(i % 20));
+    happens(host, WALL, 2);
+    happens(host, RED, 0xff);
+    for (unsigned i = 0; i < 100; i++)
+        happens(host, SPIN, uint8_t(4 + i % 16));
+    frame = second();
+    ok(listed(frame) == events::MAX_EVENTS && has(frame, "," + std::to_string(WALL) + ",2,") &&
+           has(frame, "," + std::to_string(RED) + ",255,"),
+       "of too many the host keeps the red flag and the crash of a player's car");
+    ok(guest.r.apply(frame).ok(), "the second goes in");
+    shows(guest);
+    ok(got.size() == events::MAX_EVENTS, "the guest gets those");
+    for (const uint8_t type : {0x15, 0x24, 0x25, 0x67})
+        ok(events::rank(type, true) > events::rank(WALL, false), "what only makes a replay goes before any message");
+    got.clear();
+    ok(guest.r.apply(second()).ok(), "and");
+    shows(guest);
+    ok(got.empty(), "none of them twice");
+
+    // Nothing of the guest's own goes anywhere.
+    happens(guest, RED, 0xff);
+    ok(!has(guest.finished(), "\"events\"") && got.empty(), "a guest sends none of its own");
+
+    // The host's game starts again, in the same second.
+    const int64_t before = run_of(frame);
+    events::Sender other;
+    std::memset(raw.data(), 0xff, raw.size());
+    raw[events::TYPE] = RED;
+    other.saw(host.r.p, host.own.at(), reinterpret_cast<uintptr_t>(raw.data()), [](uint8_t) { return false; });
+    std::string again = "{\"events\":" + other.due(host.r.p, host.own.at()) + "}";
+    ok(before > 0 && run_of(again) > before && has(again, "\"list\":[[1,"), "a host's game that was started again counts anew");
+    events::Receiver in;
+    std::string why;
+    in.take(guest.r.p, guest.own.at(), frame, n, &why);
+    in.reached(n);
+    in.take(guest.r.p, guest.own.at(), again, n, &why);
+    ok(why.empty() && in.reached(n).size() == 1, "and the guest takes its events at once");
+
+    auto give = [&](const std::string &field) {
+        for (unsigned i = 0; i < 6; i++) {
+            frame = second();
+            if (i < 5 && guest.r.apply(frame).ok())
+                shows(guest);
+        }
+        ok(!has(frame, "\"events\""), "none is due");
+        frame.insert(frame.size() - 1, ",\"events\":" + field);
+        const bool in = guest.r.apply(frame).ok();
+        shows(guest);
+        return in;
+    };
+    const std::string far = "[100,1,54,255,255,0,0]";
+    for (const std::string &bad :
+         {std::string("3"), std::string("{}"), "{\"run\":0,\"list\":[" + far + "]}", "{\"run\":\"1\",\"list\":[" + far + "]}",
+          "[" + far + "]", std::string("{\"run\":7,\"list\":[[1,2,54,255,255,0]]}"),
+          std::string("{\"run\":7,\"list\":[[1,2,54,255,255,0,0,0]]}"),
+          std::string("{\"run\":7,\"list\":[[1,2,300,255,255,0,0]]}"), std::string("{\"run\":7,\"list\":[[1,2,54,30,255,0,0]]}"),
+          std::string("{\"run\":7,\"list\":[[1,2,54,255,-1,0,0]]}"), std::string("{\"run\":7,\"list\":[[1,2.5,54,255,255,0,0]]}"),
+          std::string("{\"run\":7,\"list\":[[1,2,54,255,255,4294967296,0]]}"),
+          std::string("{\"run\":7,\"list\":[[1,2,32,2,255,7,0]]}"), std::string("{\"run\":7,\"list\":[[1,2,32,2,255,7,0,4]]}"),
+          std::string("{\"run\":7,\"list\":[[1,2,32,255,255,7,0,1]]}")})
+        ok(give(bad) && got.empty(), "events that are not laid out as expected are left out, and the second still goes in");
+    // One good event with a bad one after it.
+    auto at = [&](int64_t number, int64_t second_of, unsigned type) {
+        return "[" + std::to_string(number) + "," + std::to_string(second_of) + "," + std::to_string(type) + ",2,255,0,0]";
+    };
+    const int64_t soon = n + 5;
+    ok(give("{\"run\":7,\"list\":[" + at(1, soon, SPIN) + ",[2,1]]}") && got.empty(), "all of them or none");
+    ok(give("{\"run\":7,\"list\":[" + at(2, n + 5, SPIN) + "," + at(1, n + 5, RED) + "]}") && got.empty(), "and in their order");
+    ok(give("{\"run\":7,\"list\":[" + at(1, n + 5, ERS) + "," + at(2, n + 5, 0xf0) + "," + at(3, n + 5, RED) + "]}") &&
+           got.size() == 1 && got[0].type == RED,
+       "a type this core does not hand out is passed over, as from a newer host");
+    got.clear();
+    ok(give("{\"run\":7,\"list\":[" + at(3, n + 5, SPIN) + "]}") && got.empty(), "a number that was there is not taken again");
+    ok(give("{\"run\":7,\"list\":[" + at(4, n - 2, SPIN) + "]}") && got.empty(), "one that comes too late is not shown");
+    ok(give("{\"run\":7,\"list\":[" + at(5, n + 9, SPIN) + "]}") && got.empty(), "one ahead of the race on screen waits");
+    for (unsigned i = 0; i < 3; i++) {
+        ok(guest.r.apply(second()).ok(), "the race goes on");
+        shows(guest);
+    }
+    ok(got.empty(), "and goes on waiting");
+    ok(guest.r.apply(second()).ok(), "until its second");
+    shows(guest);
+    ok(got.size() == 1 && got[0].second == int64_t(n - 1), "which is when it is handed out");
+    got.clear();
+    ok(give("{\"run\":" + std::to_string(before) + ",\"list\":[" + at(9000, n + 5, RED) + "]}") && got.empty(),
+       "nothing comes of a run that was left behind");
+}
+
+// The guest's game tells what happens in the host's race, and no message of it holds the guest's race.
+static void race_messages(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame host(layout), guest(layout);
+    World &w = guest.r.world;
+    const uintptr_t manager = w.obj(0x600, w.cls("RaceSimNotificationsManager"), "RaceSimNotificationsManager_0");
+    w.put(w.race_mode + state::SIM_MODE_COMMS, manager);
+    w.put(manager + events::MANAGER_SIM, guest.own.at());
+    w.allow_all(guest.r.p);
+    std::vector<std::array<uint8_t, 16>> told;
+    const uintptr_t row = at(guest.r.rows, "race.puppet.events");
+    guest.r.p.fns[row] = [&](uintptr_t m, uintptr_t event, uintptr_t) {
+        std::array<uint8_t, 16> e{};
+        std::memcpy(e.data(), reinterpret_cast<const void *>(event), e.size());
+        expect(m == manager, "the game's own message manager gets it");
+        told.push_back(e);
+        // As a question of the engineer's does.
+        expect(!guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0) &&
+                   !guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1),
+               "a message neither holds nor slows the guest's race");
+        expect(!guest.r.l.on_time_scale_push(PAUSE_PIT_OPTIONS_UI, true, 0), "nor do the pit options it can open");
+        return uintptr_t(0);
+    };
+    std::array<uint8_t, 16> raw{};
+    host.r.p.allow(raw.data(), raw.size());
+    auto happens = [&](uint8_t type) {
+        const uint64_t data = 0x1122334455667788;
+        std::memcpy(raw.data(), &data, sizeof data);
+        raw[events::TYPE] = type;
+        raw[events::CAR] = 5;
+        raw[events::OTHER] = 0xff;
+        host.r.l.on_race_event(reinterpret_cast<uintptr_t>(raw.data()));
+    };
+    // The game's time-scale map with the message's layer, or nothing.
+    struct {
+        uint8_t layer = events::MESSAGE_LAYER;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } held;
+    static_assert(sizeof held == 0x14);
+    guest.r.p.allow(&held, sizeof held);
+    const uintptr_t layers = guest.r.p.layout.rate - LAYERS_BEFORE_RATE;
+    guest.own.put(layers, reinterpret_cast<uintptr_t>(&held));
+    guest.own.put(layers + 0x48, int32_t(1));
+    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0) &&
+               guest.r.l.on_time_scale_push(PAUSE_PIT_OPTIONS_UI, true, 0),
+           "the player's own race before the room pauses as ever");
+    expect(!guest.r.l.keeps_answers(), "and an answer to its radio is told");
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    expect(guest.r.l.keeps_answers() && !host.r.l.keeps_answers(), "a guest's answer goes no further than its own game");
+    host.own.commit(1, 900000, 1);
+    host.r.tick(host.own.at());
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    unsigned n = 2;
+    auto second = [&] {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        n++;
+        const bool in = guest.r.apply(host.finished()).ok();
+        guest.r.l.on_sim_step(guest.own.at());
+        guest.r.tick(guest.own.at());
+        guest.r.l.on_engine_tick();
+        return in;
+    };
+    expect(second() && told.empty(), "nothing happened yet");
+    expect(!guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1),
+           "a message that held the game before the room and is gone keeps no later one at normal speed");
+    guest.own.put(layers + 0x8, int32_t(1));
+    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1), "one that still holds it lets go");
+    guest.own.put(layers + 0x8, int32_t(0));
+    happens(0x1a);
+    expect(second() && second() && told.size() == 1 && told[0] == raw,
+           "the guest's game is given the host's event, once and whole");
+    told.clear();
+    happens(0x4d);
+    expect(second() && told.empty(), "the session's start it has told itself");
+    guest.r.l.messages(false, 9);
+    happens(0x1a);
+    expect(second() && told.empty(), "a page can turn the messages off");
+    guest.r.l.closed(9);
+    happens(0x1a);
+    expect(second() && told.size() == 1, "and they are back when it is gone, without the one from before");
+    told.clear();
+    const uintptr_t chassis = sim::CARS + 5 * sim::CAR_STRIDE + events::CAR_LEVELS;
+    host.own.put(chassis, uint8_t(3));
+    guest.own.put(chassis, uint8_t(1));
+    uint8_t during = 0;
+    const auto tells = guest.r.p.fns[row];
+    guest.r.p.fns[row] = [&](uintptr_t m, uintptr_t event, uintptr_t c) {
+        during = guest.own.get<uint8_t>(chassis);
+        return tells(m, event, c);
+    };
+    happens(events::BODY_DAMAGE);
+    expect(second() && told.size() == 1 && during == 3 && guest.own.get<uint8_t>(chassis) == 1,
+           "body damage is told with the host's level, and the guest's car keeps its own");
+    told.clear();
+    w.put(manager + events::MANAGER_SIM, host.own.at());
+    happens(0x1a);
+    expect(second() && told.empty(), "a manager of another session is left alone");
+    w.put(manager + events::MANAGER_SIM, guest.own.at());
+    guest.r.p.fns.erase(row);
+    happens(0x1a);
+    expect(second(), "a function that faults does no harm to the second");
+    guest.r.p.fns[row] = tells;
+    for (size_t i = 0; i < events::MAX_EVENTS; i++)
+        happens(0x1a);
+    expect(second() && !told.empty() && told.size() <= events::MAX_MESSAGES, "no host can flood a guest with messages");
+}
+
+// A guest whose core has the field turned off, or a frame of a core without it: all else stays as it was.
+static void race_events_off()
+{
+    using namespace f1m;
+    RoomGame host(game);
+    host.r.t.set_unavailable("race.puppet.events", "no match");
+    host.r.control(4);
+    std::array<uint8_t, 16> raw{};
+    raw.fill(0xff);
+    raw[events::TYPE] = 0x36;
+    host.r.p.allow(raw.data(), raw.size());
+    host.own.commit(1, 900000, 1);
+    host.r.tick(host.own.at());
+    host.r.l.on_race_event(reinterpret_cast<uintptr_t>(raw.data()));
+    host.own.commit(2, 0, 2, 40000);
+    const std::string frame = host.finished();
+    expect(has(frame, "\"recording\":{") && !has(frame, "\"events\""),
+           "a build without the row sends its seconds as before, and no events");
+}
 
 // The host's result comes while the session stands: the pause that came from the host goes, and one the game makes as its
 // session ends stays.
@@ -6209,6 +6835,240 @@ static void whole_session(const Layout &host_build, const Layout &guest_build)
     for (unsigned n = 1; n <= 5; n++)
         again = again && second(n);
     ok(again, "the next session shows too");
+}
+
+// What practice taught the cars, from the host's game to the guest's. Cars 2 and 3 are the guest's.
+static void practice_knowledge(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    const std::string who = std::string(host_build.build) + " hosts " + guest_build.build + ": ";
+    auto ok = [&](bool good, const char *what) { expect(good, (who + what).c_str()); };
+    std::array<uint8_t, 0x40> asset{};
+    const float weights[2] = {0.25f, 0.5f};
+    std::memcpy(asset.data() + knowledge::TRACK_WEIGHT, weights, sizeof weights);
+    RoomGame host(host_build), guest(guest_build), apart(guest_build, 1), late(guest_build);
+    auto block = [](const RoomGame &g, unsigned car) { return setup::block(g.weekend, car) - setup::IN_BLOCK; };
+    auto team_of = [](const RoomGame &g, unsigned car) { return g.weekend + setup::BLOCK - 8 + (car >> 1) * setup::TEAM_STRIDE; };
+    auto teach = [&](RoomGame &g, unsigned car, float track, float part, float confidence = 0.5f) {
+        g.r.world.put(block(g, car) + knowledge::CONFIDENCE, confidence);
+        g.r.world.put(block(g, car) + knowledge::TRACK, track);
+        for (size_t i = 0; i < knowledge::PART_COUNT; i++)
+            g.r.world.put(block(g, car) + knowledge::PARTS + i * knowledge::PART_STRIDE, part * float(i + 1));
+    };
+    auto value = [&](const RoomGame &g, unsigned car, uintptr_t off) {
+        float v = -1;
+        std::memcpy(&v, reinterpret_cast<const void *>(block(g, car) + off), sizeof v);
+        return v;
+    };
+    auto changed = [&](unsigned car) { return *reinterpret_cast<uint8_t *>(block(guest, car) + knowledge::CHANGED); };
+    // As the game does it when a car gets a driver: the track's value comes from the driver's own place in the team.
+    auto place = [&](const RoomGame &g, unsigned car, unsigned n) { return team_of(g, car) + knowledge::DRIVER_TRACK + n * 4; };
+    auto kept = [&](unsigned car, unsigned n) { return *reinterpret_cast<const float *>(place(guest, car, n)); };
+    auto drives = [&](RoomGame &g, unsigned car, uint32_t driver, unsigned n) {
+        g.r.world.put(block(g, car) + knowledge::DRIVER, driver);
+        g.r.world.put(block(g, car) + knowledge::RESERVE, uint8_t(driver >= knowledge::RESERVES_FROM));
+        g.r.world.put(block(g, car) + knowledge::TRACK, *reinterpret_cast<const float *>(place(g, car, n)));
+    };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.0001f; };
+    auto shows = [&](unsigned car, float track, float part) {
+        bool same = near(value(guest, car, knowledge::TRACK), track);
+        for (size_t i = 0; i < knowledge::PART_COUNT; i++)
+            same = same && near(value(guest, car, knowledge::PARTS + i * knowledge::PART_STRIDE), part * float(i + 1));
+        return same;
+    };
+    for (RoomGame *g : {&host, &guest, &apart, &late}) {
+        g->r.p.allow(asset.data(), asset.size());
+        std::memcpy(g->screen.data() + setup::WEEKEND, &g->weekend, sizeof g->weekend);
+        g->own.session[sim::TEAM_COUNT] = 10;
+        for (unsigned i = 0; i < 20; i++) {
+            g->own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+            g->r.world.put(block(*g, i) + knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
+            g->r.world.put(block(*g, i) + knowledge::TEAM, team_of(*g, i));
+            g->r.world.put(block(*g, i) + knowledge::DRIVER, uint32_t(i));
+        }
+        for (unsigned team = 0; team < 10; team++) {
+            const int64_t id = team == 1 ? 4 : 20 + team;
+            std::memcpy(g->own.session.data() + sim::TEAMS + team * sim::TEAM_STRIDE, &id, sizeof id);
+        }
+    }
+    const int64_t host_team = 20, guest_team = 4;
+    std::memcpy(host.own.session.data() + sim::PLAYER_TEAM_ID, &host_team, sizeof host_team);
+    std::memcpy(guest.own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
+    guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    teach(host, 0, 0.9f, 0.1f);
+    teach(host, 2, 0.42f, 0.1f);
+    teach(host, 3, 1.0f, 0.05f);
+    teach(host, 4, 0.8f, 0.1f);
+
+    auto second = [&](unsigned n) {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        return host.finished();
+    };
+    const std::string first = second(2);
+    swofty::json::Error err;
+    const auto sent = swofty::json::parse(first, &err)["knowledge"];
+    ok(err.ok() && sent.if_array() && sent.if_array()->size() == 2 && (*sent.if_array())[0]["car"].as_int() == 2 &&
+           (*sent.if_array())[1]["car"].as_int() == 3 && (*sent.if_array())[0]["track"].as_int() == 4200 &&
+           (*sent.if_array())[0]["driver"].as_int() == 2 && (*sent.if_array())[0]["confidence"].as_int() == 5000,
+       "the host sends what practice taught the other players' cars, and no other car");
+    ok(swofty::json::dump(sent).size() < 240, "in under 120 bytes a car");
+    ok(!has(second(3), "\"knowledge\"") && !has(second(4), "\"knowledge\""), "not with every second");
+
+    ok(guest.r.apply(first).ok() && value(guest, 2, knowledge::TRACK) == 0 && kept(2, 0) == 0 && changed(2) == 0,
+       "nothing is written before the host's race is on the guest's screen");
+    guest.r.l.on_sim_step(guest.own.at());
+    guest.r.tick(guest.own.at());
+    ok(shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && changed(2) == 1,
+       "the guest's game shows it for its own two cars, and fills their screen again");
+    ok(near(value(guest, 2, knowledge::TRACK_SHARE), 0.105f) && near(value(guest, 2, knowledge::PARTS_SHARE), 0.175f),
+       "with the shares of the set-up confidence the game would work out");
+    ok(near(value(guest, 2, knowledge::CONFIDENCE), 0.5f) && near(kept(2, 0), 0.42f) && near(kept(2, 1), 1.0f),
+       "with the driver's confidence, and the track's value in his own place too");
+    ok(value(guest, 0, knowledge::TRACK) == 0 && value(guest, 4, knowledge::TRACK) == 0, "no other car is written");
+
+    unsigned n = 5;
+    auto give = [&](const std::string &known) {
+        std::string frame = second(n++);
+        ok(!has(frame, "\"knowledge\""), "none is due yet");
+        if (!known.empty())
+            frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
+        return guest.r.apply(frame).ok();
+    };
+    auto one = [](const std::string &car, const std::string &track, const std::string &last) {
+        return "[{\"car\":" + car + ",\"driver\":" + car + ",\"track\":" + track + ",\"confidence\":5000,\"parts\":[1,2,3,4,5," +
+               last + "]}]";
+    };
+    ok(give("") && shows(2, 0.42f, 0.1f), "a host with an older core sends none, and what is there stays");
+    for (const std::string &bad : {one("2", "10001", "6"), one("2", "-1", "6"), one("2", "0.5", "6"), one("2", "\"1\"", "6"),
+                                   one("2", "1", "10001"), one("2", "1", "null"), one("2", "1", "6,7"), one("20", "1", "6"),
+                                   one("-1", "1", "6"), one("4", "1", "6"), std::string("{}"), std::string("[3]")})
+        ok(give(bad) && shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && value(guest, 4, knowledge::TRACK) == 0,
+           "a value out of range, a car that is not there or another team's writes nothing, and the second still goes in");
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    guest.r.world.put(block(guest, 3) + knowledge::TRACK, nan);
+    ok(give(one("3", "5", "6")) && std::isnan(value(guest, 3, knowledge::TRACK)),
+       "a game whose own values are not what is expected there is left alone");
+    guest.r.world.put(block(guest, 2) + knowledge::DATA, uintptr_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "nor is one without the weights written by half");
+    guest.r.world.put(block(guest, 2) + knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
+    guest.own.put(sim::SESSION_TYPE, uint8_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "nothing is written before a session");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(2));
+    guest.r.world.put(guest.weekend + WEEKEND_SIM, uintptr_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "or into the weekend of another session");
+    guest.r.world.put(guest.weekend + WEEKEND_SIM, guest.own.at());
+
+    auto known = [](unsigned driver, unsigned track, unsigned confidence, unsigned part = 1000) {
+        std::string s = "[{\"car\":2,\"driver\":" + std::to_string(driver) + ",\"track\":" + std::to_string(track) +
+                        ",\"confidence\":" + std::to_string(confidence) + ",\"parts\":[";
+        for (unsigned i = 1; i <= knowledge::PART_COUNT; i++)
+            s += std::to_string(part * i) + (i < knowledge::PART_COUNT ? "," : "]}]");
+        return s;
+    };
+    auto fills = [&](const std::string &values) {
+        guest.r.world.put(block(guest, 2) + knowledge::CHANGED, uint8_t(0));
+        return give(values) && changed(2) == 1;
+    };
+    ok(!fills(known(2, 4210, 5010)) && near(value(guest, 2, knowledge::TRACK), 0.421f) && near(kept(2, 0), 0.421f),
+       "a value that moved by less than the screen shows goes in and leaves the screen alone");
+    ok(fills(known(2, 4260, 5010)) && fills(known(2, 4260, 5060)) && fills(known(2, 4260, 5060, 1100)) &&
+           fills(known(2, 4200, 5000)),
+       "the next whole percent of the track, the confidence or the parts fills it again, up or down");
+    ok(give(known(2, 4200, 10001)) && near(value(guest, 2, knowledge::CONFIDENCE), 0.5f), "a confidence out of range does not");
+
+    // The team's seventh place is its fifth reserve driver's.
+    drives(guest, 2, 36, 6);
+    ok(value(guest, 2, knowledge::TRACK) == 0 && give(known(2, 9000, 5000)) && value(guest, 2, knowledge::TRACK) == 0 &&
+           near(kept(2, 0), 0.42f) && kept(2, 6) == 0,
+       "another driver in the car: what the host still sends of the one before is not his");
+    ok(give(known(36, 3000, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.3f) && near(kept(2, 6), 0.3f) &&
+           near(kept(2, 0), 0.42f),
+       "his own goes in and to his own place");
+    drives(guest, 2, 2, 0);
+    ok(near(value(guest, 2, knowledge::TRACK), 0.42f), "the first driver is back and still knows what he knew");
+    drives(guest, 2, 36, 6);
+    ok(near(value(guest, 2, knowledge::TRACK), 0.3f), "and so does the reserve driver");
+    guest.r.world.put(place(guest, 2, 6), 0.1f);
+    ok(give(known(36, 3000, 5000)) && near(kept(2, 6), 0.3f), "a driver's own place that fell behind is put right by itself");
+    guest.r.world.put(block(guest, 2) + knowledge::RESERVE, uint8_t(0));
+    ok(give(known(36, 3100, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.3f) && near(kept(2, 6), 0.3f),
+       "nothing is written when the game counts the driver among the others");
+    drives(guest, 2, 2, 0);
+    guest.r.world.put(block(guest, 2) + knowledge::TEAM, team_of(guest, 4));
+    ok(give(known(2, 5000, 5000)) && shows(2, 0.42f, 0.1f) && kept(4, 0) == 0, "or when the car's team is not the one it is in");
+    guest.r.world.put(block(guest, 2) + knowledge::TEAM, team_of(guest, 2));
+
+    guest.r.l.knowledge(false, 4);
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "turned off, a guest's game takes none");
+    guest.r.l.knowledge(true, 4);
+    ok(give(one("2", "5", "6")) && near(value(guest, 2, knowledge::TRACK), 0.0005f), "and turned on again it does");
+
+    guest.own.put(sim::SESSION_TYPE, uint8_t(0));
+    ok(give(known(2, 5000, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.0005f), "before a session it takes none");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    ok(give(known(2, 5000, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.5f) && near(kept(2, 0), 0.5f),
+       "what the host counted last goes in although the guest's session is over already");
+
+    teach(host, 2, nan, 0.1f);
+    host.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    const std::string last = second(n++);
+    ok(has(last, "\"knowledge\":[{\"car\":3,"), "the last second has them at once, without a car whose own do not read");
+    host.r.l.knowledge(false, 9);
+    ok(!has(second(n++), "\"knowledge\""), "turned off, a host sends none");
+    host.r.l.closed(9);
+    ok(has(second(n++), "\"knowledge\""), "until the connection that turned it off is gone");
+
+    host.r.l.knowledge(false, 4);
+    host.own.put(sim::SESSION_TYPE, uint8_t(2));
+    auto teaches = [&](std::string frame) {
+        ok(!has(frame, "\"knowledge\""), "the test's own values are the only ones");
+        return frame.insert(frame.size() - 1, ",\"knowledge\":" + known(2, 9000, 9000));
+    };
+    // A guest in the same room whose own practice goes on while the host is in another session.
+    for (RoomGame *g : {&apart, &late}) {
+        std::memcpy(g->own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
+        g->own.put(sim::PLAYER_TEAM, uint8_t(1));
+    }
+    apart.r.l.puppet(true, 4);
+    apart.r.l.on_engine_tick();
+    apart.own.commit(1, 900000, 1);
+    apart.r.tick(apart.own.at());
+    teach(apart, 2, 0.2f, 0.1f);
+    bool own_goes_on = true;
+    for (unsigned i = 0; i < 4; i++) {
+        own_goes_on = apart.r.apply(teaches(second(n++))).ok() && apart.r.l.on_sim_step(apart.own.at()) && own_goes_on;
+        apart.r.tick(apart.own.at());
+    }
+    ok(own_goes_on && near(value(apart, 2, knowledge::TRACK), 0.2f) && near(value(apart, 2, knowledge::CONFIDENCE), 0.5f),
+       "a practice of the guest's own takes nothing from a host in another session");
+
+    // The host is in its next session, and the guest's game still shows the last one.
+    RoomGame next(host_build);
+    next.r.control(4);
+    next.own.commit(1, 900000, 1);
+    next.r.tick(next.own.at());
+    next.own.commit(2, 0, 2, 40000);
+    const std::string begun = next.finished();
+    ok(guest.r.apply(teaches(begun)).ok() && near(value(guest, 2, knowledge::TRACK), 0.5f),
+       "what comes of the host's next session waits");
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    guest.r.tick(guest.own.at());
+    ok(near(value(guest, 2, knowledge::TRACK), 0.5f), "and goes with the session it waited in");
+
+    // The host's session ends before the guest's game shows any of it.
+    late.r.l.puppet(true, 4);
+    late.own.commit(1, 900000, 1);
+    late.r.tick(late.own.at());
+    ok(late.r.apply(teaches(second(n++))).ok() && late.r.apply(begun).ok() && !late.r.l.on_sim_step(late.own.at()),
+       "the next one is shown");
+    late.r.tick(late.own.at());
+    ok(value(late, 2, knowledge::TRACK) == 0, "without what came for the one before");
 }
 
 // The orders a guest gives in a session of its own, while the room is there and the host's is not on screen.
@@ -6660,17 +7520,23 @@ int main()
         puppet_pace();
         puppet_stand();
         race_standing();
+        race_replays();
         real_practice();
         puppet_guards();
         puppet_finish();
         own_session_orders();
         room_gone();
+        race_messages(layout);
         puppet_stand_ends();
     }
     game = STEAM;
+    race_events_off();
     for (const Layout &host : {STEAM, EPIC})
-        for (const Layout &guest : {STEAM, EPIC})
+        for (const Layout &guest : {STEAM, EPIC}) {
             whole_session(host, guest);
+            practice_knowledge(host, guest);
+            race_events(host, guest);
+        }
     battery_log();
     career();
     career_file();

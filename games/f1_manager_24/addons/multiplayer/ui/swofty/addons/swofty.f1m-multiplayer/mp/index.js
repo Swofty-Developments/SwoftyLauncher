@@ -27,6 +27,7 @@ define([], function () {
         { id: "back" },
         { id: "tell", css: false },
         { id: "news", css: false },
+        { id: "replay", css: false },
         { id: "keepteam", css: false },
         // The game still has the room's career after the room.
         { id: "ownsaves", css: false, when: STAYS },

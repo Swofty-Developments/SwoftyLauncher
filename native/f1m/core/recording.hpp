@@ -182,6 +182,14 @@ public:
     void set_on(bool on, End end = End::ended);
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
+    // Whether the session `sim` runs shows the host's: only then has one of the host's seconds gone in.
+    bool shows(uintptr_t sim) const { return attached_ && attached_ == sim; }
+    // Whether the sim is no longer the one, or not in the session, that was attached.
+    bool replaced(Platform &p, uintptr_t sim) const;
+    // Changes with every session, this game's or the host's, that the other's no longer belongs to.
+    unsigned pairing() const { return drops_ + moves_; }
+    // The host is in its next session already, and what it sends waits for this game's.
+    bool host_ahead() const { return next_; }
     // A session failed its check: nothing more goes in, and the feed says why. One that shows the host's stands still.
     void bar(std::string why) { barred_ = std::move(why); }
     bool barred() const { return !barred_.empty(); }
@@ -214,6 +222,10 @@ public:
         ended_ = false;
         stand_ = clock;
     }
+    // A replay is on this game's screen: its clock is the replay's until that is
+    // over.
+    void replays(bool on) { replays_ = on; }
+    bool shows_replay() const { return replays_; }
     // Whether the shown session has come to where the host's stands.
     bool stands(Platform &p) const;
     // Then, once the session was looked at: writes what the clock may need before the game next asks for a step. A frame
@@ -269,8 +281,6 @@ private:
     // Why the second is not in; empty once it is.
     std::string write(Platform &p, uintptr_t sim, const Buffered &b, unsigned behind);
     void attach(uintptr_t sim, unsigned stands);
-    // Whether the sim is no longer the one, or not in the session, that was attached.
-    bool replaced(Platform &p, uintptr_t sim) const;
     void drop(const char *why);
 
     enum class Finish { none, ending, ended, failed };
@@ -294,6 +304,7 @@ private:
     int64_t finish_ms_ = 0;
     float host_rate_ = 0, rate_ = 0, played_ = 0;
     std::optional<float> stand_;
+    bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;
     uint8_t state_before_ = 0;
@@ -302,6 +313,8 @@ private:
     // The host's session: its stage, its state, the newest second it sent and the last one written.
     std::optional<int64_t> host_stage_, host_state_;
     unsigned newest_ = 0, written_ = 0;
+    // How often the host began another session.
+    unsigned moves_ = 0;
     // The buffered seconds are of a session after the one attached.
     bool next_ = false, under_way_ = false;
     const char *dropped_ = "";
