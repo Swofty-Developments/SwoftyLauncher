@@ -635,6 +635,8 @@ struct FakeHost {
     launching: bool,
     launched: Option<std::time::Instant>,
     heroic_open: bool,
+    /// When the open Heroic started; none for one that ran all along.
+    heroic_since: Option<std::time::SystemTime>,
     room: bool,
 }
 
@@ -652,6 +654,10 @@ impl play::Host for FakeHost {
 
     fn heroic_open(&mut self) -> bool {
         self.heroic_open
+    }
+
+    fn heroic_open_since_before(&mut self, time: std::time::SystemTime) -> bool {
+        self.heroic_open && self.heroic_since.is_none_or(|since| since < time)
     }
 
     fn room_waits(&mut self) -> bool {
@@ -3140,6 +3146,14 @@ fn a_heroic_start_with_native_on_has_heroic_give_wine_the_version_override() {
     assert_eq!(read(), ours);
     assert!(notes.iter().any(|n| n.contains(set)), "{notes:?}");
 
+    let mut again = host(true);
+    let err = play::start_with(&data, &game, &route, true, &mut again, &mut |_| {}).unwrap_err();
+    assert!(
+        err.to_string().starts_with(play::HEROIC_OPEN),
+        "the same Heroic still holds what it read: {err}"
+    );
+    assert!(again.asked.is_empty());
+
     std::fs::write(&settings, serde_json::to_vec_pretty(&theirs).unwrap()).unwrap();
     let mut closed = host(false);
     let mut notes = Vec::new();
@@ -3155,7 +3169,11 @@ fn a_heroic_start_with_native_on_has_heroic_give_wine_the_version_override() {
 
     let written = std::fs::read(&settings).unwrap();
     let mut notes = Vec::new();
-    let started = play::start_with(&data, &game, &route, true, &mut host(true), &mut |n| {
+    let mut restarted = FakeHost {
+        heroic_since: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
+        ..host(true)
+    };
+    let started = play::start_with(&data, &game, &route, true, &mut restarted, &mut |n| {
         notes.push(format!("{n:?}"))
     })
     .unwrap();
