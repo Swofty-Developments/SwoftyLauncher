@@ -28,6 +28,11 @@ off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
 failed [career] leverage event guard: the hook failed: %s
 armed [career] leverage event guard armed: a leverage entry whose event is not on the season's calendar list is skipped instead of walking off the list
 
+[hook pit_route]
+off [session] pit stop route guard off (SWOFTY_PIT_ROUTE_GUARD=%s)
+failed [session] pit stop route guard: the hook failed: %s
+armed [session] pit stop route guard armed: a track whose finish line lies next to the pit entry or exit loads instead of running out of memory
+
 [hook audio_cue_route]
 off [audio] track limits cue guard off (SWOFTY_AUDIO_CUE_ROUTE_GUARD=%s)
 failed [audio] track limits cue guard: the hook failed: %s

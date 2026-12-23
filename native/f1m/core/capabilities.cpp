@@ -85,7 +85,8 @@ static std::string_view armed_with(std::string_view capability)
         capability == "race.puppet.restart_camera")
         return "race.puppet";
     if (capability == "race.control.no_pause" || capability == "race.control.practice_drivers" ||
-        capability == "race.control.line_up" || capability == "race.control.session_setup")
+        capability == "race.control.line_up" || capability == "race.control.session_setup" ||
+        capability == "race.control.start_tyres")
         return "race.control";
     return capability;
 }

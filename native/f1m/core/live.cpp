@@ -82,6 +82,7 @@ const std::vector<Need> &needs()
          "race.read.car_actor_update",
          {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events", "race.puppet.laps"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
+        {Hook::start_tyre, "race.control.start_tyre", {"race.control.start_tyres"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
         {Hook::race_event, "race.puppet.events", {"race.puppet.events"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
@@ -130,6 +131,8 @@ const char *hook_name(Hook h)
         return "CarActor_UpdateCarData";
     case Hook::controller_for:
         return "RaceSim_ControllerForCar";
+    case Hook::start_tyre:
+        return "RaceTeamStrategy_FirstTyreSet";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
     case Hook::race_event:
@@ -257,8 +260,8 @@ void Live::install_hooks(bool first)
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build ||
-                 n.hook == Hook::team_row_copy)
+        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::ai_team_filter ||
+                 n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -937,6 +940,8 @@ bool Live::on_sim_step(uintptr_t sim)
     if (writes_ok_ && controlled_ && !puppeted())
         recorder_.see(*p_, sim);
     keep_drivers(sim);
+    if (!start_tyres_.empty() && !orders::before_session(*p_, sim))
+        start_tyres_.clear();
     check_session(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
     say_problem();
@@ -1055,6 +1060,27 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
         return game_value;
     applied_[car] = it->second;
     return controller_value(it->second, car);
+}
+
+uint8_t Live::on_start_tyre(uint8_t car, uint8_t game_value)
+{
+    const auto ordered = start_tyres_.find(car);
+    if (!p_ || ordered == start_tyres_.end() || puppeted())
+        return game_value;
+    const uint8_t set = ordered->second;
+    const uintptr_t s = sim();
+    const auto has = s ? car_setup::stored(*p_, command_handlers(), car) : std::nullopt;
+    if (!has || has->tyre_id != set || orders::own_car(*p_, s, car))
+        return game_value;
+    bool given = false;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        given = drivers_.take(*p_, s, controllers_.teams, car);
+    }
+    if (log_)
+        log_("race.control.start_tyres: car " + std::to_string(car) +
+             (given ? " starts on its set " + std::to_string(set) : ": the game picks its set, no player drives it"));
+    return given ? set : game_value;
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
@@ -1899,6 +1925,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                 done(Status::refused(*refusal), {});
                 return;
             }
+            if (orders::before_session(*p_, s))
+                start_tyres_[static_cast<uint8_t>(car)] = params.car->tyre_id;
             swofty::json::Object said;
             said["via"] = std::string("handler");
             if (!orders::own_car(*p_, s, u_car))
