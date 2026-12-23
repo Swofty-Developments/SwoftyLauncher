@@ -155,6 +155,8 @@ std::string dump(const Values &v)
     }
     if (v.submit)
         o["submit"] = true;
+    if (!v.start_tyre)
+        o["start_tyre"] = false;
     return swofty::json::dump(swofty::json::Value(std::move(o)));
 }
 
@@ -205,6 +207,7 @@ std::optional<Values> parse(std::string_view args, std::string *why)
         v.plan = out;
     }
     v.submit = o["submit"].is_bool() && o["submit"].as_bool();
+    v.start_tyre = !o["start_tyre"].is_bool() || o["start_tyre"].as_bool();
     return v;
 }
 

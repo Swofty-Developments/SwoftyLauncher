@@ -45,7 +45,7 @@ A name this launcher doesn't know is left out: `yourname.tracks asks for the nat
 
 `race.control` `setup_answer` takes `{ "car": n, "args": <the args of its race.local_command>, "ok": true | false }` in the same game, once the game that runs the race answered such a confirm. A game that shows another's race never fits a confirmed set-up itself: `ok` puts it on the player's own car, and `false` puts the car's set-up screen back to what the car has. What the player changed since the confirm stays. A core that has `race.control.session_setup` has this method.
 
-A car of another player starts a session on the tyre set its last `car_setup` before it gave. The `hello` of a game that can do this has `race.control.start_tyres`; without it, the game picks the set such a car starts on.
+A car of another player starts a session on the tyre set its last `car_setup` before it gave. The `hello` of a game that can do this has `race.control.start_tyres`; without it, the game picks the set such a car starts on. With `"start_tyre": false` in its args, a `car_setup` leaves that choice to the game.
 
 The answer to a `car_setup` order for another player's car has `setup` with what the car has now: `fuel`, `tyre`, `tyre_type`, `toe`, `camber`, `anti_roll`, `front_wing` and `rear_wing`.
 
