@@ -614,7 +614,7 @@ private:
         uintptr_t world = 0;
         bool told = false;
         // How often the page had said whether it is free when it was asked once more, right before the import.
-        std::optional<uint64_t> asked;
+        std::optional<uint64_t> asked = std::nullopt;
     };
     std::optional<InPlace> in_place_;
     // The image of the last export, which an import in place compares the running career with.
