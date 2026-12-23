@@ -387,6 +387,9 @@ pub struct Room {
     /// The host's save of the room is gone from the saves folder, and the module can put one back
     /// ([`Client::career_put_back`]). An older module doesn't say so.
     pub save_missing: bool,
+    /// The host lets a plain next day go into each game that can take it without a load
+    /// ([`Client::days_in_place`]). None from a module that doesn't have the choice.
+    pub days_in_place: Option<bool>,
 }
 
 /// Two saves of the room's career of which neither carries on from the other.
@@ -1255,6 +1258,11 @@ impl Client {
     /// The host's advance without `member`: the days, or the session start, go on without them.
     pub fn live_without(&self, member: &str) -> Result<(), String> {
         self.call("live.without", json!({ "member": member })).map(drop)
+    }
+
+    /// The host's choice whether days go into each game without a load, from the next day on. It stays with the room.
+    pub fn days_in_place(&self, on: bool) -> Result<Room, String> {
+        self.read("room.days_in_place", json!({ "on": on }))
     }
 
     /// Gets the room ready before the launcher starts the game for it in the copy `game_dir`: the room's save synced
