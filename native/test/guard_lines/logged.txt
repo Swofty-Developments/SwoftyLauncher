@@ -497,6 +497,16 @@
 [options] restriction condition guard off: this build does not resolve the condition walk
 [options] restriction condition guard off: the condition walk's exit is not the code expected on this build
 
+[log session/overtake_log_guard.cpp]
+[replay] test: SWOFTY_TEST_OVERTAKE_LOG_FILL filled the overtake log of %zu cars to %llu entries
+[replay] test: a keyframe of %llu overtakes wrote %llu bytes
+%s
+%s
+[replay] overtake log guard off: its addresses are confirmed on the Steam build only
+[replay] overtake log guard off: this build does not resolve its sites
+[replay] overtake log guard off: a hook failed, the ones placed are removed: %s
+[replay] overtake log guard armed: more overtakes than a replay can hold no longer overwrite the game's memory%s
+
 [log session/penalty_car_guard.cpp]
 [session] penalty car: a penalty for car %u, which this session has not made, is left out of the multiple warnings penalty
 [session] penalty car guard off: this build does not resolve the car walk
