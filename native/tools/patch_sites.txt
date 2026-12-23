@@ -179,6 +179,7 @@ core/guards/engine/reflect_delay_guard.cpp: const swofty_core::guards::MidHookSp
 core/guards/session/results_points_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_STORE
 core/guards/session/grid_reveal_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_TEAM
 core/guards/session/track_probe_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ENTRY
+core/guards/cars/tyre_compounds_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_build, at, S_BUILD.what, reinterpret_cast<void *>(&build)); => inline sig S_BUILD
 core/guards/session/compound_notice_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_MODE
 core/guards/career/leverage_event_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_KEY_TEST
 core/guards/ai/ai_ers_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_READ
