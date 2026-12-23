@@ -830,7 +830,7 @@ pub(super) fn fixture(name: &str) -> Option<Value> {
         }
         // An older session module at a career room: the server turns the create or the join away.
         "module-outdated" => {
-            refused("this room needs a newer session module; restart the launcher to update it")
+            refused("this room needs a newer session module; restarting or updating the launcher may help")
         }
         // A career room joined by its code from an account without Co-op access.
         "join-refused" => refused("your Discord account does not have Multiplayer Access"),
