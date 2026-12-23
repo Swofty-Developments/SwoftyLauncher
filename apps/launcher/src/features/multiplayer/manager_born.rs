@@ -217,7 +217,10 @@ impl Shell {
         {
             return;
         }
-        if let Some(why) = self.manager_live_refusal() {
+        if let Some(why) = self
+            .manager_live_refusal()
+            .or_else(|| self.manager_careers_full())
+        {
             self.manager.error = Some(why);
             cx.notify();
             return;

@@ -1211,3 +1211,20 @@ fn the_hosts_kept_save_is_named_by_its_day_and_checksum() {
     assert_eq!(super::kept_save(&root), None);
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn the_careers_come_with_their_limit_and_an_older_modules_list_without_one() {
+    let career = json!({ "career_id": "1", "owned": true, "can": "delete" });
+    let new =
+        super::careers_of(json!({ "careers": [career], "limit": 30, "storage": { "used": 5, "limit": 9 } }))
+            .unwrap();
+    assert_eq!((new.careers.len(), new.limit), (1, Some(30)));
+    assert_eq!(new.storage.map(|s| (s.used, s.limit)), Some((5, 9)));
+    assert_eq!(new.careers[0].can.as_deref(), Some("delete"));
+    let old = super::careers_of(json!([{ "career_id": "1" }, { "career_id": "2" }])).unwrap();
+    assert_eq!((old.careers.len(), old.limit), (2, None));
+    assert_eq!(old.careers[0].can, None);
+    let unsaid = super::careers_of(json!({ "careers": [], "limit": null })).unwrap();
+    assert_eq!((unsaid.limit, unsaid.storage), (None, None));
+    assert!(super::careers_of(json!("no")).is_err());
+}
