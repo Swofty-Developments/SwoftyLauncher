@@ -34,6 +34,7 @@ async function page(name, { off = "", setup = false, ms = 8000 } = {}) {
     const screen = { current: "other", view: "RaceWeekend", weekend: "PreSession", covered: false, is: (id) => id === "other" };
     const parts = {
         "project/modules/dialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: (p) => stage.std.h("div", { className: "TestDialogBox" }, p.title) },
+        "project/modules/DialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: (p) => (p.showDialog ? stage.std.h("div", { className: "TestDialogBox" }, p.title) : null) },
         "project/modules/dialogsModule/data/DialogTypes": { EDialogStatus: {} },
         "project/utils/VoltaLayerPriority": { VoltaLayerPriority: {} },
     };
@@ -127,7 +128,7 @@ for (const name of ["session-start-host", "session-start-guest", "session-start-
 for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
     test("as released, " + f.replace(".json", "") + ": nothing but one line lies over the game, and nothing takes its keys", async () => {
         for (const setup of [false, true]) {
-            const p = await page(f.replace(".json", ""), { setup, off: "without" });
+            const p = await page(f.replace(".json", ""), { setup, off: "without back" });
             assert.deepEqual(p.errors, []);
             assert.ok(p.ours.length <= 1 && p.ours.every((c) => /^f1m-link/.test(c)), p.ours.join(" | "));
             assert.equal(p.listeners, 0);
@@ -143,12 +144,13 @@ for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
         for (const setup of [false, true]) {
             const p = await page(f.replace(".json", ""), { setup });
             assert.deepEqual(p.errors, []);
-            assert.ok(p.ours.every((c) => /^f1m-(?:link|without)/.test(c)), p.ours.join(" | "));
+            const chooses = !!(live && (live.older || live.undo_back) && me.host);
+            assert.ok(p.ours.every((c) => (chooses ? /^f1m-(?:link|without|back)/ : /^f1m-(?:link|without)/).test(c)), p.ours.join(" | "));
             const button = p.ours.some((c) => /^f1m-without/.test(c));
             assert.ok(!button || (me && me.host), "a guest has no such button");
             if (/^(?:host-can-go-on|paused-player)\.json$/.test(f))
                 assert.ok(button, "the host is never stuck");
-            assert.equal(p.box, "");
+            assert.equal(p.box !== "", !!(chooses && live.older && !setup), "only an older day asks at once");
         }
     });
 

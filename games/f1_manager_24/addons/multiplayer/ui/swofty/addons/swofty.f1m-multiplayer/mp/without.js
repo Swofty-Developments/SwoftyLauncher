@@ -67,6 +67,8 @@ define(["./kit", "./race"], function (Kit, Race) {
         return !e.button || typeof e.button.isPressed !== "function" || e.button.isPressed();
     }
 
+    var up = null;
+
     function mount(std, store, act) {
         var screen = std.screen;
         if (!screen || screen.view === "Frontend" || !act || typeof act.advance !== "function")
@@ -193,6 +195,8 @@ define(["./kit", "./race"], function (Kit, Race) {
             draw();
         }
 
+        up = visible;
+        undo.push(function () { if (up === visible) up = null; });
         undo.push(store.watch(waitsFor, take, { now: true }));
         if (std.events && std.events.on) {
             var poll = std.events.on("poll", function () { if (player) draw(); });
@@ -226,5 +230,6 @@ define(["./kit", "./race"], function (Kit, Race) {
         };
     }
 
-    return { id: "without", model: { waitsFor: waitsFor, wording: wording }, mount: mount };
+    // Whether the button is on screen, for others that would stand in its place.
+    return { id: "without", isUp: function () { return !!up && up(); }, model: { waitsFor: waitsFor, wording: wording }, mount: mount };
 });

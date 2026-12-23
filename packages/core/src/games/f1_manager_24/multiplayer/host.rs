@@ -16,9 +16,9 @@ use crate::games::f1_manager_24::saves::gvas::{Text, Value as G};
 use crate::games::f1_manager_24::saves::{self, Save};
 use crate::{Result, io_err};
 
-/// The in-game Multiplayer addon the launcher installs while the player is in a room: a page in the SWOFTY menu
-/// with the room code, the players and a sync button, which talks to the module's bridge. Its files are in the
-/// repository's `games/f1_manager_24/addons/multiplayer/` and built into the launcher.
+/// The in-game Multiplayer addon the launcher installs while the player is in a room: the room on the
+/// game's own screens, which talks to the module's bridge. Its files are in the repository's
+/// `games/f1_manager_24/addons/multiplayer/` and built into the launcher.
 pub const ADDON_ID: &str = "swofty.f1m-multiplayer";
 
 macro_rules! addon_file {
@@ -38,8 +38,9 @@ pub(super) const FILES: &[(&str, &str)] = &[
     addon_file!("registry/multiplayer.json"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/main.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/main.css"),
-    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/deals.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/racecontrol.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/back.css"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/back.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/chat.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/chat.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/days.css"),
@@ -66,6 +67,7 @@ pub(super) const FILES: &[(&str, &str)] = &[
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/motion.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/motion.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/native.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/news.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/orders.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/orders.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/ownsaves.js"),
