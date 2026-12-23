@@ -86,7 +86,7 @@ impl Shell {
 
     /// The line under the game's name: the copy's store, or what Play is doing.
     fn launch_line(&self, p: Palette) -> (String, Hsla) {
-        let quiet = p.text_placeholder;
+        let quiet = p.text_muted;
         if let Some(side) = self.games.side() {
             let (text, colour) = match side.state() {
                 SideState::Running => (tr("Running"), p.success),
@@ -167,7 +167,7 @@ impl Shell {
                         ),
                 )
             })
-            .when(!name && tone != p.text_placeholder, |d| {
+            .when(!name && tone != p.text_muted, |d| {
                 d.child(
                     div()
                         .absolute()
@@ -176,7 +176,7 @@ impl Shell {
                         .size(px(9.))
                         .rounded_full()
                         .border_2()
-                        .border_color(p.surface)
+                        .border_color(p.elevated)
                         .bg(tone),
                 )
             })

@@ -44,7 +44,6 @@ impl Shell {
                 .p(px(22.))
                 .rounded(px(10.))
                 .bg(rgba(0x15101fe8))
-                .text_color(p.on_accent)
                 .child(
                     h_flex()
                         .flex_shrink_0()
