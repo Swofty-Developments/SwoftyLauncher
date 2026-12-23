@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "recording.hpp"
+
 namespace f1m::replay {
 namespace {
 
@@ -46,6 +48,16 @@ bool shows(Platform &p, uintptr_t manager)
 {
     uint8_t state = 0;
     return manager && p.get(manager + STATE, &state) && state > 0 && state <= LAST_STATE;
+}
+
+bool plays_on(Platform &p, uintptr_t manager)
+{
+    uint8_t runs = 0;
+    uintptr_t sim = 0;
+    float clock = 0, end = 0;
+    const uintptr_t at = shows(p, manager) ? clip_at(p, manager, index(p, manager)) : 0;
+    return at && p.get(manager + RUNS, &runs) && runs && p.get(manager + SIM, &sim) && sim &&
+           p.get(sim + recording::CLOCK, &clock) && p.get(at + END, &end) && end > clock;
 }
 
 std::optional<Clip> current(Platform &p, uintptr_t manager)

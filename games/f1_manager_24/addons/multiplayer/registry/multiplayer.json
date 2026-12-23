@@ -66,6 +66,17 @@
     },
     {
       "registry": "option",
+      "key": "utc_offset",
+      "data": {
+        "type": "text",
+        "label": "Minutes ahead of UTC",
+        "description": "How far this PC's clock is ahead of UTC. The launcher fills it in while the game runs.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "option",
       "key": "news_seen",
       "data": {
         "type": "text",

@@ -40,6 +40,8 @@ struct Clip {
 uintptr_t manager(Platform &p, uintptr_t messages, uintptr_t sim);
 // Whether a replay is on screen, with its fades.
 bool shows(Platform &p, uintptr_t manager);
+// Whether the clip that is up plays and its end is still to come.
+bool plays_on(Platform &p, uintptr_t manager);
 // The clip that is up.
 std::optional<Clip> current(Platform &p, uintptr_t manager);
 // The clip this game has of what `like` is of: the nearest one of that event,

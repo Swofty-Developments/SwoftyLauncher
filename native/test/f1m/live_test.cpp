@@ -4961,9 +4961,18 @@ static void game_state()
     expect(a.called && a.status.code == Code::unavailable && in_db == today, "another career's event manager is told nothing");
     in_db = mine;
     order.clear();
-    plays(fifth);
     p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
     l.set_settle(0, 0, 0, 60000, 0);
+    plays(fifth);
+    expect(autosave() == 0, "the career a received day went into is held for as long as it is in the game");
+    receive(db_image);
+    wait();
+    expect(a.called && a.status.code == Code::failed && autosave() == 0 && !ev.has(FAILED),
+           "a load over it that does not arrive gives it no autosaves and is not told as the player's own career");
+    opens(menu);
+    l.on_engine_tick();
+    plays(fifth);
+    expect(autosave() == 1, "the player's own career after the main menu has its autosaves");
     receive(db_image);
     expect(!a.called && autosave() == 0, "a load that does not arrive");
     wait();
@@ -5046,11 +5055,11 @@ static void game_state()
     set_autosave(handler, 1);
     guest.on_engine_tick();
     expect(autosave() == 0, "the hold goes on while the game has no way to its save handler but the last one still lives");
-    std::memset(chunk.data(), 0, 8);
+    std::memset(both.data(), 0, sizeof handler);
     set_autosave(handler, 1);
     guest.on_engine_tick();
     expect(autosave() == 1, "a save handler the game has thrown away is not written");
-    std::memcpy(chunk.data(), &handler, sizeof handler);
+    std::memcpy(both.data(), &handler, sizeof handler);
     w.put(world + state::WORLD_GAME_MODE, sim_mode);
     guest.on_engine_tick();
     expect(autosave() == 0, "and the hold is there when it has one again");
@@ -5384,6 +5393,8 @@ struct RoomClock {
         int32_t next = -1, bucket = 0;
     } layer;
     float rate, clock = 50, delay = 0.06f, time = 0, guest_rate = 1;
+    // How far past the host's clock its seconds are out.
+    float out = 1.5f;
     unsigned next = 51, jitter = 0;
     bool stands = false, every = true;
     struct Sent {
@@ -5439,11 +5450,14 @@ struct RoomClock {
     void frame(const std::function<void(const std::string &, const std::string &)> &heard = {})
     {
         using namespace f1m::recording;
+        const auto before_ms = static_cast<int64_t>(time * 1000);
         time += FRAME;
+        check::pass_time(static_cast<int64_t>(time * 1000) - before_ms);
         if (!stands)
             clock += FRAME * rate;
         host.put(hp.layout.rate, stands ? 0.0f : rate);
-        while (float(next) < clock + 1) {
+        // As the game's own Tick has it: the next second once the clock is within half a second of the last one's end.
+        while (float(next) < clock + out) {
             host.commit(next, 0, uint8_t(next), 40000);
             host.put(CLOCK, clock);
             send(recorded_frame(host), {});
@@ -5580,8 +5594,8 @@ static void puppet_stand()
         return uintptr_t(0);
     };
     room.hold(false);
-    room.run(1);
-    expect(asked >= 1 && asked < 20, "a pause the game does not take is tried now and then");
+    room.run(2);
+    expect(asked >= 2 && asked < 20, "a pause the game does not take is tried now and then");
     press = takes;
     check::pass_time(300);
     room.run(0.1f);
@@ -5711,7 +5725,10 @@ static void race_replays()
 {
     using namespace f1m;
     const events::Event spin{1, 6, 0x1a, 5, events::NO_CAR, 0, {}};
-    const std::string ask = "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": 6.4}";
+    // The host's clip of what this guest has just listed; theirs begin a little apart.
+    auto asks = [](RoomClock &room) {
+        return "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": " + std::to_string(room.shown() + 1) + "}";
+    };
     auto play = [](RoomClock &room, const std::string &json) {
         Answer a;
         const Status now = room.r.l.replay_play(json, a.done());
@@ -5731,15 +5748,14 @@ static void race_replays()
         room.r.l.list_replay(spin);
         expect(clips.count() == 1 && clips.clips[events::TYPE] == 0x1a && clips.clips[events::CAR] == 5,
                "what happened in the host's race is in the guest's list of replays");
-        const std::string ask_now =
-            "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": " + std::to_string(room.shown() + 1) + "}";
+        const std::string ask = asks(room);
         clips.run(2);
         room.hold(true);
         clips.run(1);
         const float stood = room.shown();
         expect(room.paused() && stood == room.clock, "the guest stands with the host, whose game shows the replay");
-        expect(play(room, ask_now).ok() && !room.paused(), "and its game takes the same clip, without the pause");
-        expect(play(room, ask_now).code == Code::refused, "one at a time");
+        expect(play(room, ask).ok() && !room.paused(), "and its game takes the same clip, without the pause");
+        expect(play(room, ask).code == Code::refused, "one at a time");
         clips.run(1);
         const float early = room.shown();
         clips.run(0.5f);
@@ -5758,9 +5774,11 @@ static void race_replays()
     RoomClock room(1);
     Replays clips(room);
     room.run(7);
+    const std::string ask = asks(room);
     expect(play(room, ask).code == Code::refused && clips.state() == 0, "a clip this game doesn't have is refused");
     room.r.l.list_replay(spin);
     const float end = clips.end_of(0);
+    clips.run(2.5f);
     room.hold(true);
     clips.run(1);
     const float stood = room.shown();
@@ -5791,7 +5809,10 @@ static void race_replays()
         Replays up(left);
         left.run(7);
         left.r.l.list_replay(spin);
+        const std::string ask = asks(left);
         const float whole = up.end_of(0);
+        // The game offers a clip only once the race is past its end.
+        up.run(2.5f);
         left.hold(true);
         up.run(1);
         expect(play(left, ask).ok(), "the room's replay starts");
@@ -5811,19 +5832,63 @@ static void race_replays()
         expect(up.told.size() == 3 && has(up.told[2], "\"on\":true") && has(up.told[2], "\"asked\":false"),
                "the player's own replay after that isn't taken for the room's");
     }
+    // This guest's clip ends later than the last second the host sent before it stood, then stayed away or left the room.
+    for (const bool leaves : {false, true}) {
+        RoomClock late(1);
+        Replays up(late);
+        late.run(7);
+        late.r.l.list_replay(spin);
+        const std::string ask = asks(late);
+        const float whole = up.end_of(0);
+        late.hold(true);
+        up.run(1);
+        const float stood = late.shown();
+        expect(whole > late.guest.get<float>(recording::PUBLISHED), "the clip's end is past all this guest has");
+        expect(play(late, ask).ok(), "the room's replay starts all the same");
+        up.run(1);
+        expect(up.state() == 3 && late.shown() < stood, "and plays");
+        if (leaves)
+            late.r.l.puppet(false);
+        up.run(8);
+        expect(up.state() == 0 && up.end_of(0) == whole, "a replay whose end never comes doesn't stay on the screen");
+        expect(up.told.size() == 2 && has(up.told[1], "\"on\":false"), "which is told once");
+        expect(leaves || (late.paused() && late.shown() == stood), "and the guest stands where the host does");
+        if (leaves)
+            continue;
+        late.hold(false);
+        up.run(3);
+        expect(!late.paused() && late.shown() > stood && late.every, "until the host goes on");
+    }
     // A host's own pause would hold the replay as well.
     RoomClock host(1);
     Replays own(host);
     host.run(7);
     host.r.l.list_replay(spin);
+    const std::string hosts = asks(host);
     host.r.l.puppet(false);
     host.r.l.on_engine_tick();
     const auto pause = host.r.p.fns[at(host.r.rows, "race.cmd.sim_pause")];
     pause(0, 1, USER_PAUSE);
-    expect(host.paused() && play(host, ask).code == Code::refused && own.state() == 0 && host.paused(),
+    expect(host.paused() && play(host, hosts).code == Code::refused && own.state() == 0 && host.paused(),
            "a host whose game is paused keeps its pause and shows no replay");
     pause(0, 0, USER_PAUSE);
-    expect(play(host, ask).ok() && own.state() == 1, "and shows one once it runs");
+    expect(play(host, hosts).ok() && own.state() == 1, "and shows one once it runs");
+
+    // The host stands on the last frame its game has, with its next second not out yet.
+    RoomClock edge(1);
+    edge.run(6);
+    edge.out = 0;
+    const float last = float(edge.next - 1) - 1.0f / 30;
+    while (edge.clock + RoomClock::FRAME < last)
+        edge.frame();
+    edge.clock = last;
+    edge.hold(true);
+    edge.run(2);
+    expect(edge.paused() && std::fabs(edge.shown() - last) < 0.001f, "a guest stands with a host at the end of its seconds");
+    edge.out = 1.5f;
+    edge.hold(false);
+    edge.run(3);
+    expect(!edge.paused() && edge.shown() > last && edge.every, "and goes on with it");
 
     expect(room.r.l.replays(false, 9).ok(), "turned off");
     room.r.l.list_replay(spin);
@@ -6638,6 +6703,9 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
     }
     host.r.p.allow(raw.data(), raw.size());
     guest.r.p.allow(raw.data(), raw.size());
+    const int64_t host_team = 20, guest_team = 4;
+    std::memcpy(host.own.session.data() + sim::PLAYER_TEAM_ID, &host_team, sizeof host_team);
+    std::memcpy(guest.own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
     guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
     std::vector<Event> got;
     guest.r.l.on_host_event([&](const Event &e) { got.push_back(e); });
@@ -6648,9 +6716,14 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
         raw[events::OTHER] = other;
         g.r.l.on_race_event(reinterpret_cast<uintptr_t>(raw.data()));
     };
+    // The guest's race plays on to where the host's is: its seconds go in as its clock gets near them.
     auto shows = [&](RoomGame &g) {
-        g.r.l.on_sim_step(g.own.at());
-        g.r.tick(g.own.at());
+        for (float was = -1; was != g.own.get<float>(PUBLISHED);) {
+            was = g.own.get<float>(PUBLISHED);
+            g.own.put(CLOCK, host.own.get<float>(CLOCK));
+            g.r.l.on_sim_step(g.own.at());
+            g.r.tick(g.own.at());
+        }
         g.r.l.on_engine_tick();
     };
     auto types = [&] {

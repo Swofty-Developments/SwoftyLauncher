@@ -1,7 +1,7 @@
 // The host's game opened an older day than the room's: the game's own message box asks which day the room goes on from,
 // and asks once more before anybody loses days. After going back, one of the game's buttons between the page title and
 // Continue takes the room to the later day again, until the next day passes.
-define(["./kit", "./without"], function (Kit, Without) {
+define(["./kit", "./without", "./place"], function (Kit, Without, Place) {
     "use strict";
 
     var INPUT = "common/core/Input";
@@ -169,7 +169,7 @@ define(["./kit", "./without"], function (Kit, Without) {
 
         // The way on without a player comes first: both stand in the same place and have the same key.
         function button() {
-            return visible() && !asking && !(Without && Without.isUp && Without.isUp());
+            return visible() && !asking && !Place.opened() && !(Without && Without.isUp && Without.isUp());
         }
 
         function draw() {

@@ -31,6 +31,8 @@ constexpr float TRAILS = 2, TRAILS_REAL = 1.5f;
 // The clock is set back when it is past the host's by no more than this, in the player's own time.
 constexpr float MAX_BACK_REAL = 4;
 constexpr float STANDS_WITHIN = 0.001f;
+// The game's Tick stops its clock a thirtieth before the last second it has.
+constexpr float LAST_FRAME = 1.0f / 30;
 constexpr float MAX_RATE = 16, MAX_BEST_LAP = 3600, MAX_HOST_RATE = 64;
 constexpr unsigned KEY_STEP = 3;
 constexpr unsigned RPM_BITS = 0x3fff, SPEED_SHIFT = 4, SPEED_BITS = 0x1ff;
@@ -829,6 +831,13 @@ bool Puppet::stands(Platform &p) const
 {
     float clock = 0;
     return stand_ && attached_ && p.get(attached_ + CLOCK, &clock) && clock >= *stand_ - STANDS_WITHIN;
+}
+
+bool Puppet::spent(Platform &p) const
+{
+    float clock = 0, last = 0;
+    return attached_ && (buffer_.empty() || quiet() || finish_ != Finish::none || next_) && p.get(attached_ + CLOCK, &clock) &&
+           p.get(attached_ + PUBLISHED, &last) && clock >= last - LAST_FRAME - STANDS_WITHIN;
 }
 
 bool Puppet::ahead(Platform &p, uintptr_t sim) const
