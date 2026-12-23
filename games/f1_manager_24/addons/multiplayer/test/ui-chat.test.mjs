@@ -665,19 +665,72 @@ test("switching sending off while typing gives the keys back", async () => {
     assert.equal(p.document.activeElement?.tag, "input");
 });
 
-test("the hub entry follows the game's cog when a tab is added", async () => {
+// The page as the browser lays it out: the entry stands at the stylesheet's place until its own style says another.
+// again() is what the game's Preact does when the player leaves the career's home and comes back: another element, or
+// the same one with its style cleared, and nobody is told.
+function bar(p, { rem = 18, from = 0 } = {}) {
+    const cog = { left: from + 860, width: Math.round(rem * 2.3333), there: true };
+    const make = () => ({
+        style: {},
+        get offsetLeft() { return this.style.left ? parseInt(this.style.left, 10) : Math.round(54.5 * rem); },
+        getBoundingClientRect() { return { left: this.offsetLeft, right: this.offsetLeft + cog.width, width: cog.width }; },
+    });
+    let el = make();
+    p.document.querySelector = (q) => {
+        if (q.includes("MainNavigationBar_settingsButton"))
+            return cog.there ? { getBoundingClientRect: () => ({ left: cog.left, right: cog.left + cog.width, width: cog.width }) } : null;
+        return q === ".mp-chat-entry-hub" ? el : null;
+    };
+    return {
+        cog, get left() { return el.offsetLeft; }, get beside() { return Math.round(cog.left + cog.width * 1.35); },
+        again(same) { if (same) el.style = {}; else el = make(); }, away() { el = null; },
+    };
+}
+const near = (b) => assert.ok(Math.abs(b.left - b.beside) <= 1 && b.left >= b.cog.left + b.cog.width, `the entry at ${b.left}, the cog at ${b.cog.left}-${b.cog.left + b.cog.width}`);
+
+for (const [name, rem, from] of [["1280x720", 12, 0], ["1920x1080", 18, 0], ["2560x1440", 24, 0], ["3440x1440", 24, 440], ["3840x2160", 36, 0]])
+    test(`the hub entry follows the game's cog when a tab is added, ${name}`, async () => {
+        const p = await started();
+        const b = bar(p, { rem, from });
+        await p.wait(1000);
+        near(b);
+        b.cog.left += Math.round(rem * 3.4444);
+        await p.wait(1000);
+        near(b);
+    });
+
+for (const same of [false, true])
+    test(`the hub entry still follows the cog after the career's home was left and opened again, ${same ? "same" : "other"} element`, async () => {
+        const p = await started();
+        const b = bar(p);
+        await p.wait(1000);
+        b.away();
+        await p.wait(1000);
+        b.again(false);
+        await p.wait(1000);
+        near(b);
+        b.again(same);
+        b.cog.left = 922;
+        await p.wait(1000);
+        near(b);
+        b.cog.there = false;
+        await p.wait(1000);
+        b.cog.there = true;
+        b.cog.left = 1100;
+        await p.wait(1000);
+        near(b);
+    });
+
+test("the hub entry goes on following the cog after one failed look", async () => {
     const p = await started();
-    let cog = 900;
-    const entry = () => p.find("hub", "mp-chat-entry-hub")[0];
-    const left = () => parseInt(entry().props.style?.left ?? "980", 10);
-    p.document.querySelector = () => ({ getBoundingClientRect: () => ({ right: cog, width: 40 }) });
-    entry().el.offsetLeft = 980;
-    entry().el.getBoundingClientRect = () => ({ left: left() + 100 });
+    const b = bar(p);
+    const look = p.document.querySelector;
+    p.document.querySelector = () => { throw new Error("the page is being drawn"); };
+    await assert.rejects(p.wait(450), /being drawn/);
+    p.document.querySelector = look;
+    b.cog.left = 922;
     await p.wait(1000);
-    assert.equal(left() + 100, 914);
-    cog = 962;
-    await p.wait(1000);
-    assert.equal(left() + 100, 976);
+    near(b);
 });
 
 test("leaving the room while typing removes everything", async () => {

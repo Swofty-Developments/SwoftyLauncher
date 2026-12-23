@@ -23,6 +23,9 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
     var FEED_CUT_TEXT = 36;
     var COG = ".MainNavigationBar_footerBar .MainNavigationBar_settingsButton";
     var COG_GAP = 0.35;
+    var FOLLOW_MS = 400;
+    var HUB_ENTRY = "mp-chat-entry-hub";
+    var RACE_ENTRY = "mp-chat-entry-race";
     var OPEN_HOLD_MS = 300;
     var CLOSE_HOLD_MS = 500;
     var UP_HOLD_MS = 120;
@@ -319,9 +322,6 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             live: !(std.option && std.option("chat_live", true) === false),
             send: !!(std.option && std.option("chat_send", false) === true)
         };
-        var hubEl = null;
-        var raceEl = null;
-        var hubLeft = null;
 
         function canType() {
             return !!gameInput && ui.send;
@@ -986,39 +986,40 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             if (gone || ui.hidden)
                 return null;
             return h(Kit.IconButton, {
-                className: Kit.cls("mp-chat mp-chat-entry", props && props.className), style: props && props.style, elRef: props && props.elRef,
+                className: Kit.cls("mp-chat mp-chat-entry", props && props.className),
                 icon: "chat", count: unread(state(), seen, muted), selected: !!panel, modifiers: inSession() ? RACE_BUTTON : undefined, onSelect: toggle
             });
         }
 
-        function setHub(el) {
-            hubEl = el;
-        }
-
-        function setRace(el) {
-            raceEl = el;
+        // The game's Preact doesn't name an element again that it takes out and puts back, so it is looked up each time.
+        function onScreen(name_) {
+            return document.querySelector ? document.querySelector("." + name_) : null;
         }
 
         function HubEntry() {
-            return placed ? null : h(Entry, { className: "mp-chat-entry-hub", elRef: setHub, style: hubLeft === null ? undefined : { left: hubLeft + "px" } });
+            return placed ? null : h(Entry, { className: HUB_ENTRY });
         }
 
-        // The cog moves when a tab is added to the bar, so the entry follows it.
-        function followCog() {
+        // The cog moves when a tab is added to the bar, so the entry follows it. Set on the element itself: that Preact
+        // clears the style of one it puts back, and doesn't write an equal style again.
+        function besideCog() {
             var cog = document.querySelector && document.querySelector(COG);
-            var at = cog && hubEl ? cog.getBoundingClientRect() : null;
-            if (at && at.width > 0) {
-                var off = Math.round(at.right + at.width * COG_GAP - hubEl.getBoundingClientRect().left);
-                if (Math.abs(off) > 1) {
-                    hubLeft = (hubLeft === null ? hubEl.offsetLeft : hubLeft) + off;
-                    draw();
-                }
-            }
-            later(400, followCog);
+            var el = cog && onScreen(HUB_ENTRY);
+            var at = el ? cog.getBoundingClientRect() : null;
+            if (!at || !(at.width > 0))
+                return;
+            var off = Math.round(at.right + at.width * COG_GAP - el.getBoundingClientRect().left);
+            if (Math.abs(off) > 1)
+                el.style.left = el.offsetLeft + off + "px";
+        }
+
+        function followCog() {
+            later(FOLLOW_MS, followCog);
+            besideCog();
         }
 
         function RaceEntry() {
-            return placed ? null : h(Entry, { className: "mp-chat-entry-race", elRef: setRace });
+            return placed ? null : h(Entry, { className: RACE_ENTRY });
         }
 
         function toggle() {
@@ -1070,8 +1071,9 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             draw();
             toEnd();
             var count = unread(s, seen, muted);
-            if (count > shownUnread && (inSession() ? raceEl : hubEl))
-                Motion.enter(inSession() ? raceEl : hubEl, "pulse");
+            var way = count > shownUnread ? onScreen(inSession() ? RACE_ENTRY : HUB_ENTRY) : null;
+            if (way)
+                Motion.enter(way, "pulse");
             shownUnread = count;
         }
 
