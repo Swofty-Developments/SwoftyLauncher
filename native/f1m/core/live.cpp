@@ -2923,8 +2923,13 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
         }
         if (t->seconds) {
             second_at_ms_ = now_ms();
-            if (check_session(sim()))
-                echo_.show(*p_, sim(), frame);
+            if (check_session(sim())) {
+                // Until the host's session is on screen this one is the player's own, and so are its orders.
+                if (t->attached)
+                    echo_.show(*p_, sim(), frame);
+                else
+                    echo_.clear();
+            }
         }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);

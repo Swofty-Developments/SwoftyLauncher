@@ -4869,13 +4869,16 @@ static void puppet_guards()
         expect(show(2) && !guest.get<uint8_t>(PACE), "nor while the sim computes, which is no time to check it");
         guest.task[TASK_PENDING] = 0;
         r.tick(guest.at());
-        expect(show(3) && guest.get<uint8_t>(PACE) == 4, "once it passed they do");
+        expect(show(3) && !guest.get<uint8_t>(PACE), "nor before the host's race is on screen");
+        expect(!r.l.on_sim_step(guest.at()) && show(4) && guest.get<uint8_t>(PACE) == 4, "once it is they do");
         guest.reset();
         guest.put(PACE, uint8_t(0));
-        expect(show(4) && !guest.get<uint8_t>(PACE), "the next session in the same sim is checked anew");
+        expect(show(5) && !guest.get<uint8_t>(PACE), "the next session in the same sim is checked anew");
+        r.tick(guest.at());
+        r.l.puppet(true);
         guest.put(ORDER + 5, uint8_t(20));
         guest.commit(1, 0, 1);
-        host.commit(5, 0, 1);
+        host.commit(6, 0, 1);
         Answer a;
         const auto spoilt = guest.sim;
         expect(r.l.apply(recorded_frame(host), a.done()).ok(), "an apply is taken before the session's check");
@@ -5013,8 +5016,10 @@ static void puppet_guards()
         r.tick(guest.at());
         host.commit(61, 0, 1);
         expect(r.apply(recorded_frame(host)).ok() && !r.l.on_sim_step(guest.at()) && guest.get<float>(PUBLISHED) == 61 &&
-                   guest.get<uint8_t>(PACE) == 4 && has(r.feed(), "\"state\":\"showing\""),
+                   has(r.feed(), "\"state\":\"showing\""),
                "and the healthy one after it shows the host's race");
+        host.commit(62, 0, 1);
+        expect(r.apply(recorded_frame(host)).ok() && guest.get<uint8_t>(PACE) == 4, "and the host's orders");
     }
     {
         PuppetRig r;
@@ -5546,6 +5551,71 @@ static void whole_session(const Layout &host_build, const Layout &guest_build)
     ok(again, "the next session shows too");
 }
 
+// The orders a guest gives in a session of its own, while the room is there and the host's is not on screen.
+static void own_session_orders()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    constexpr uintptr_t PACE = sim::DRIVER_COMMANDS + 0x3;
+    constexpr unsigned SECONDS = orders::Echo::PATIENCE * 2;
+    struct Room {
+        RoomGame guest{game};
+        Fake hp;
+        SimImage host{hp, 20};
+        unsigned n = 50;
+
+        Room()
+        {
+            host.put(PACE, uint8_t(1));
+            guest.r.l.puppet(true, 4);
+            guest.own.commit(1, 900000, 1);
+            guest.r.tick(guest.own.at());
+        }
+        bool frame(int64_t stage, float distance)
+        {
+            host.commit(++n, 0, 1, distance);
+            return guest.r.apply(recorded_frame(host, stage)).ok();
+        }
+        void order(uint8_t pace)
+        {
+            guest.own.put(PACE - 1, uint8_t(1));
+            guest.own.put(PACE, pace);
+        }
+        bool ordered(uint8_t pace) { return guest.own.get<uint8_t>(PACE) == pace && guest.own.get<uint8_t>(PACE - 1); }
+        // The host's seconds come while the guest's own session goes on.
+        bool own_goes_on(int64_t stage, float distance, uint8_t pace)
+        {
+            bool good = true;
+            for (unsigned at = 2; at < 2 + SECONDS; at++) {
+                good = frame(stage, distance) && guest.r.l.on_sim_step(guest.own.at()) && ordered(pace) && good;
+                guest.own.commit(at, 900000, 1);
+                guest.r.tick(guest.own.at());
+            }
+            return good;
+        }
+    };
+    {
+        Room room;
+        room.order(4);
+        expect(room.own_goes_on(5, 1000, 4), "an order in a guest's own session stays while the host is in another stage");
+        room.guest.own.put(PACE - 1, uint8_t(0));
+        expect(room.frame(5, 1000) && room.guest.own.get<uint8_t>(PACE) == 4, "one its game carried out too");
+    }
+    {
+        Room room;
+        room.order(4);
+        expect(room.own_goes_on(9, Puppet::START_METRES - 100, 4), "an order in a guest's own start of the race stays");
+        expect(room.frame(9, 1000) && !room.guest.r.l.on_sim_step(room.guest.own.at()) && room.ordered(4),
+               "and is still there as the host's race comes on screen");
+        bool waits = true;
+        for (unsigned i = 1; i < orders::Echo::PATIENCE; i++)
+            waits = room.frame(9, 1000) && room.ordered(4) && waits;
+        expect(waits, "from then on the host's game has its usual time to take it");
+        expect(room.frame(9, 1000) && room.guest.own.get<uint8_t>(PACE) == 1 && !room.guest.own.get<uint8_t>(PACE - 1),
+               "and what the host's game has shows after that");
+    }
+}
+
 // What a room leaves behind in the game when its connection goes.
 static void room_gone()
 {
@@ -5929,6 +5999,7 @@ int main()
         real_practice();
         puppet_guards();
         puppet_finish();
+        own_session_orders();
         room_gone();
     }
     game = STEAM;
