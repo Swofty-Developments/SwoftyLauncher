@@ -1801,5 +1801,8 @@
   "A game sound file is damaged": "Eine Sounddatei des Spiels ist beschädigt",
   "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "Im Spielordner beschädigt (audio/2025/bundles): {files}. F1 25 stürzt ab, wenn es ein Auto lädt, das eine solche Sounddatei verwendet. Prüfe die Spieldateien in Steam oder repariere F1 25 in der EA app.",
   "An add-on texture is incomplete": "Eine Add-on-Textur ist unvollständig",
-  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 kann abstürzen oder die Grafik kann ausfallen, wenn es eine unvollständige Textur lädt. Aktualisiere das Add-on oder schalte es aus und sag seinem Autor Bescheid."
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 kann abstürzen oder die Grafik kann ausfallen, wenn es eine unvollständige Textur lädt. Aktualisiere das Add-on oder schalte es aus und sag seinem Autor Bescheid.",
+  "F1 25 seems to have frozen. If nothing happens for another minute, you can close it.": "F1 25 scheint eingefroren zu sein. Wenn eine weitere Minute lang nichts passiert, kannst du es schließen.",
+  "F1 25 seems to have frozen. If nothing happens for another minute, you can close it. The room stays open.": "F1 25 scheint eingefroren zu sein. Wenn eine weitere Minute lang nichts passiert, kannst du es schließen. Der Raum bleibt offen.",
+  "{name}'s game seems to have frozen": "Das Spiel von {name} scheint eingefroren zu sein"
 }
