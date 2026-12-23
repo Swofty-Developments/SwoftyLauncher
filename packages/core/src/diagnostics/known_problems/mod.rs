@@ -60,8 +60,8 @@ use career::{
 pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
-pub use evidence::Evidence;
 pub(crate) use evidence::read_perf;
+pub use evidence::{Evidence, copy_capped, read_capped};
 use evidence::{evidence, evidence_with};
 pub use game_version::{LATEST_GAME_VERSION, older_game, outdated_exe, outdated_game};
 use graphics::graphics_mods;

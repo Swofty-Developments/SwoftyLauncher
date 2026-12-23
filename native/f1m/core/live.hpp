@@ -71,6 +71,9 @@ public:
     void on_car_updated(uintptr_t actor);
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
+    // The tyre set a car starts the session on that the game builds: the one another player's car_setup gave it, else
+    // the game's.
+    uint8_t on_start_tyre(uint8_t car, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
     // The game hands the event at `event` on to its messages.
     void on_race_event(uintptr_t event);
@@ -464,6 +467,8 @@ private:
     // Who drives each car of the session, for the frame.
     std::map<uint8_t, Controller> driving(uintptr_t sim);
     orders::Drivers drivers_;
+    // The tyre sets the cars were given before the session, until it runs; on the game thread.
+    std::map<uint8_t, uint8_t> start_tyres_;
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.
