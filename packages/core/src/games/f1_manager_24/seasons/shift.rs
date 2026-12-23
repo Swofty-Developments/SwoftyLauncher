@@ -1794,7 +1794,7 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
          AND EXISTS (SELECT 1 FROM main.Teams WHERE TeamID = 32) \
          AND NOT EXISTS (SELECT 1 FROM main.Player WHERE TeamID = 32)",
     )?;
-    if wrong == 0 {
+    if wrong == 0 || custom_team::is_custom(conn)? {
         return Ok(0);
     }
     conn.execute_batch(CADILLAC_REPAIR).map_err(sql)?;
