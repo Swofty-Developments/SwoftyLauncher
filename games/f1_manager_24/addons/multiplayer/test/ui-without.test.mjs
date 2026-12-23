@@ -9,7 +9,7 @@ import { createStage } from "./ui-rules-stage.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mp = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
 const NAMES = { Cancel: "UI_Cancel", Select: "UI_Select", Thumb_Right_Press: "R3" };
-const BOX = "project/modules/DialogsModule/components/HorizontalDialogBox";
+const BOX = "project/modules/dialogsModule/components/HorizontalDialogBox";
 
 async function world({ room = "paused-player", screen, change, answer = { ok: true }, box = true } = {}) {
     const doc = JSON.parse(fs.readFileSync(path.join(here, "rooms", room + ".json"), "utf8"));

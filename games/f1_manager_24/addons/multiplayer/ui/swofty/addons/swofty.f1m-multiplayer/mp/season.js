@@ -502,8 +502,8 @@ define(["./kit", "./native"], function (Kit, Native) {
             }, p.me ? "You" : p.name);
         }
 
-        function raceRow(id) {
-            wrap(RACE_ROWS + id, id, {
+        function raceRow(id, part) {
+            wrap(id, part, {
                 inner: true,
                 when: function (props) { return !!props.item && !!owners[props.item.teamID]; },
                 render: function (vnode, at) {
@@ -519,8 +519,8 @@ define(["./kit", "./native"], function (Kit, Native) {
 
         own(players(store.get()));
         if (std.screen.view === "RaceWeekend") {
-            raceRow("DataViewStandingsDriversRow");
-            raceRow("DataViewStandingsConstructorsRow");
+            raceRow(RACE_ROWS + "DataViewStandingsDriversRow", "DataViewStandingsDriversRow");
+            raceRow(RACE_ROWS + "DataViewStandingsConstructorsRow", "DataViewStandingsConstructorsRow");
         }
         else if (std.screen.view === "TeamManagement") {
             wrap(CELLS + "DSCollectionTableCellTeam", "DSCollectionTableCellTeam", {

@@ -208,7 +208,7 @@ const PARTS = {
     "project/components/IconButton": { IconButton: stock("IconButton") },
     "project/components/IconLabel": { IconLabel: stock("IconLabel") },
     "project/components/InfoPanel": { InfoPanel: stock("InfoPanel") },
-    "project/modules/DialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: stock("Dialog") },
+    "project/modules/dialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: stock("Dialog") },
 };
 const is = (type) => (n) => n.type === type;
 

@@ -6,7 +6,7 @@ define(["./kit", "./race"], function (Kit, Race) {
     var INPUT = "common/core/Input";
     var INPUT_TYPES = "common/core/InputTypes";
     var ICON = "common/components/InputIcon";
-    var BOX = "project/modules/DialogsModule/components/HorizontalDialogBox";
+    var BOX = "project/modules/dialogsModule/components/HorizontalDialogBox";
     var NAME_MAX = 20;
     // The connection line needs its time first. A question nobody answers goes away, also one that can't be seen.
     var SHOW_MS = 4000;

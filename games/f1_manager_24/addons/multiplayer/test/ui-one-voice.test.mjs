@@ -33,7 +33,7 @@ async function page(name, { off = "", setup = false, ms = 8000 } = {}) {
     // The set-up before a session: in the race weekend's view, but not on the race screen.
     const screen = { current: "other", view: "RaceWeekend", weekend: "PreSession", covered: false, is: (id) => id === "other" };
     const parts = {
-        "project/modules/dialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: (p) => stage.std.h("div", { className: "TestDialogBox" }, p.title) },
+        "project/modules/dialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: (p) => p.showDialog ? stage.std.h("div", { className: "TestDialogBox" }, p.title) : null },
         "project/modules/dialogsModule/data/DialogTypes": { EDialogStatus: {} },
         "project/utils/VoltaLayerPriority": { VoltaLayerPriority: {} },
     };

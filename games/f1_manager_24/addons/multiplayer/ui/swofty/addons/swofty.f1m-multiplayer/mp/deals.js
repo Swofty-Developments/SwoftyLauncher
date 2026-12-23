@@ -1576,7 +1576,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         peekGame("RowStepper", "project/components/RowStepper", "RowStepper");
         peekGame("StaffTile", "project/modules/staff/StaffTile", "StaffTileSkin");
         peekGame("TeamLogoBig", "project/components/TeamLogo", "TeamLogoBig");
-        peekGame("Dialog", "project/modules/DialogsModule/components/HorizontalDialogBox");
+        peekGame("Dialog", "project/modules/dialogsModule/components/HorizontalDialogBox");
         peekGame("format", "common/util/LocalisationUtil");
         peekGame("words", "common/core/Localisation");
         if (Kit.ready)
