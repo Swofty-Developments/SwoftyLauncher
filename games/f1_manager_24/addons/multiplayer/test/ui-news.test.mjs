@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { Note } from "./note-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp/news.js"), "utf8");
@@ -20,7 +21,7 @@ async function world({ me = "b", view = "TeamManagement", session = null, tell =
     const queued = [];
     const Tell = { say: (args) => { if (tell) queued.push(args); return tell; } };
     let module = null;
-    vm.runInNewContext(source, { define: (_d, f) => { module = f(Tell); }, Date: FakeDate, Promise, setTimeout: (f, ms) => later(f, ms), clearTimeout: (id) => jobs.delete(id) });
+    vm.runInNewContext(source, { define: (_d, f) => { module = f(Tell, Note); }, Date: FakeDate, Promise, setTimeout: (f, ms) => later(f, ms), clearTimeout: (id) => jobs.delete(id) });
     const told = [];
     const line = (args) => args[0] + " | " + args[4].description;
     const members = [{ id: "a", name: "Hana", host: true, connected: true, ping_ms: 20 }, { id: "b", name: "Ari", connected: true }, { id: "c", name: "Bea", connected: true, ping_ms: 30 }];
@@ -112,7 +113,7 @@ test("a long notice is told whole, one part after the other", async () => {
     assert.equal(w.told.length, 1);
     w.run(40000);
     assert.equal(w.told.map((t) => t.split(" | ")[1]).join(" "), text);
-    assert.ok(w.told.every((t) => t.split(" | ")[1].length <= 110));
+    assert.ok(w.told.every((t) => Note.clip("The host", t.split(" | ")[1]) === t.split(" | ")[1]));
 });
 
 test("players who go, come back or can't play are named; the newest of a player counts", async () => {

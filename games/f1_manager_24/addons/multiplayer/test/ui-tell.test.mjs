@@ -5,6 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { placeIn } from "./place-module.mjs";
 import { fileURLToPath } from "node:url";
+import { Note } from "./note-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp/tell.js"), "utf8");
@@ -14,7 +15,7 @@ async function world({ host = false, toast = true, view = "RaceWeekend", kind = 
     let now = 1000000;
     let module = null;
     class FakeDate extends Date { static now() { return now; } }
-    vm.runInNewContext(source, { define: (_d, f) => { module = f(placeIn({ document: { querySelector: (what) => what.split(", ").find((one) => page.includes(one)) || null } })); }, Date: FakeDate, Promise });
+    vm.runInNewContext(source, { define: (_d, f) => { module = f(placeIn({ document: { querySelector: (what) => what.split(", ").find((one) => page.includes(one)) || null } }), Note); }, Date: FakeDate, Promise });
     const shown = [];
     const polls = new Set();
     const topics = new Set();

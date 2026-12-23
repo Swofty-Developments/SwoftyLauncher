@@ -1,4 +1,4 @@
-define([], function () {
+define(["./note"], function (Note) {
     "use strict";
 
     var PREACT = "common/lib/preact";
@@ -596,7 +596,13 @@ define([], function () {
         read(String(title));
         read(o.text);
         try {
-            game.show(String(title), TOASTS[toneOf(o.tone) || "text"], iconPath(o.icon), undefined, o.text ? { description: String(o.text) } : undefined);
+            var tone = TOASTS[toneOf(o.tone) || "text"];
+            if (!o.text)
+                game.show(Note.title(title, true), tone, iconPath(o.icon));
+            else
+                Note.pieces(title, o.text).forEach(function (part) {
+                    game.show(Note.title(title), tone, iconPath(o.icon), undefined, Note.description(h, part));
+                });
             return true;
         }
         catch (e) {

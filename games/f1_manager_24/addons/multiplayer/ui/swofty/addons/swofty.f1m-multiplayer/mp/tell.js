@@ -1,6 +1,6 @@
 // What a player must hear in the race weekend, told by the game's own toast: that their stops are theirs to order, and what the
 // stewards decided about their own cars. One queue for every screen that uses toasts there, so they never pile up.
-define(["./place"], function (Place) {
+define(["./place", "./note"], function (Place, Note) {
     "use strict";
 
     var SERVICE = "project/utils/NotificationsService";
@@ -222,7 +222,7 @@ define(["./place"], function (Place) {
         }
 
         function toast(title, text, icon, still) {
-            add([title, YELLOW, "img/icons/" + icon + ".svg", undefined, { description: text }, { duration: SHOW_MS }], still);
+            add([Note.title(title), YELLOW, "img/icons/" + icon + ".svg", undefined, Note.description(std.h, Note.clip(title, text)), { duration: SHOW_MS }], still);
         }
 
         function once(key) {
@@ -322,7 +322,7 @@ define(["./place"], function (Place) {
                 var early = c.lap < lap;
                 if (!once(reminder(c.car, lap, early)))
                     return;
-                toast(c.name + (early ? " is due to stop next lap" : " is due to stop"), "No stop is ordered yet. Order it now.", "timer", function () {
+                toast(Note.about(c.name, early ? " is due to stop next lap" : " is due to stop"), "No stop is ordered yet. Order it now.", "timer", function () {
                     var now = cars.filter(function (o) { return o.car === c.car; })[0];
                     return !!now && !now.done && (!early || now.lap < lap) && !stopOrdered(data, c.car) && plannedStop(data, c.car, made.of(c.car)) === lap;
                 });

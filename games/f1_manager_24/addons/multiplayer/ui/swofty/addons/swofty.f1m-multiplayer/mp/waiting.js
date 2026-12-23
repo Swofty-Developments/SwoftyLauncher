@@ -1,7 +1,7 @@
 // The race weekend up to the start of each session: who is ready, who is not, what happens next, and a shared start.
 // The game's own Continue button says it. What it has no room for stands in the game's own right column: under the session's
 // details on the overview, as the last panel on the set-up screen. Nothing here moves while a player waits.
-define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
+define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Native, Note) {
     "use strict";
 
     var LONG_MS = 60000;
@@ -189,12 +189,19 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }).sort(function (a, b) { return weight[a.tone] - weight[b.tone] || a.at - b.at; });
     }
 
+    function partOf(p) {
+        return String(p.part || "part").replace(/_/g, " ") + " on car " + (p.player_car || p.car);
+    }
+
     function partsLine(parts, whose) {
-        var said = parts.slice(0, 2).map(function (p) {
-            return String(p.part || "part").replace(/_/g, " ") + " on car " + (p.player_car || p.car);
-        });
+        var said = parts.slice(0, 2).map(partOf);
         var more = parts.length > 2 ? " and " + (parts.length - 2) + " more" : "";
         return whose + " set-up still needs: " + said.join(", ") + more + ".";
+    }
+
+    // For the toast, which has two short rows.
+    function partsShort(parts) {
+        return "Fit first: " + partOf(parts[0]) + (parts.length > 1 ? " and " + (parts.length - 1) + " more" : "") + ".";
     }
 
     // title is drawn only while the game's button doesn't say it. later: shown only once the wait is long.
@@ -319,7 +326,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (!v)
             return null;
         var mine = partsOf(r, r.me.id);
-        return { title: "The room is waiting for you", text: mine.length ? partsLine(mine, "Your") : v.kind === "unready" ? "Go back and press I'm ready." : "Finish here, go back and press the start button." };
+        return { title: "The room is waiting for you", text: mine.length ? partsShort(mine) : v.kind === "unready" ? "Go back and press I'm ready." : "Finish here, go back and press the start button." };
     }
 
     // What stands in the game's right column, or null. ctx: view, screen (the game's weekend screen), stage, order, kept (this
@@ -727,7 +734,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (!says)
                 return;
             dropToast();
-            var mine = toast = { wanted: true, description: { description: says.text } };
+            var mine = toast = { wanted: true, description: Note.description(std.h, Note.clip(says.title, says.text)) };
             var args = [says.title, 0, "img/icons/timer.svg", undefined, mine.description, { duration: TOAST_MS }];
             try {
                 if (!sayFirst || !sayFirst(args, function () { return mine.wanted; }))
