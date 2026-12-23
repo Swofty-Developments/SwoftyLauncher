@@ -646,9 +646,11 @@ static void core_start()
         c.stop();
         f1m::log().close();
     }
-    {
+    for (const char *replays : {"", "0", "off"}) {
         Game g(STEAM);
-        check::write(g.env.native_dir / "arm.json", arm_json("[\"race.control\"]", "{\"swofty.mp\": [\"race.control\"]}"));
+        check::write(g.env.native_dir / "arm.json",
+                     arm_json("[\"race.control\", \"race.puppet\"]", "{\"swofty.mp\": [\"race.control\", \"race.puppet\"]}"));
+        g.env.replays_env = g.env.messages_env = replays;
         Core c;
         c.start(g.env);
         swofty::json::Error err;
@@ -657,6 +659,13 @@ static void core_start()
                    hello["capabilities"]["race.control.session_setup"].as_string() ==
                        "unavailable: not proven in a race weekend yet",
                "no room is told that another player's car can be set up between runs");
+        for (const char *kept : {"race.puppet.knowledge", "race.puppet.laps"})
+            expect(hello["capabilities"][kept].as_string() == "unavailable: it would stay in a career a guest saves",
+                   "nor that a guest's game takes what its save would keep");
+        expect(hello["capabilities"]["race.puppet.replays"].as_string() ==
+                   (*replays ? "unavailable: SWOFTY_F1M_REPLAYS turns it off" : "unavailable: ue.guobjectarray"),
+               "the environment turns the shared replays off");
+        expect(has(check::read(c.log_path()), "SWOFTY_F1M_MESSAGES") == (*replays != 0), "and the messages, and the log says so");
         c.stop();
         f1m::log().close();
     }

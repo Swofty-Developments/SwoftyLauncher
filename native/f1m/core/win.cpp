@@ -12,6 +12,7 @@
 #include <ctime>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <safetyhook.hpp>
@@ -749,6 +750,12 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     char looks_env[64] = {};
     if (GetEnvironmentVariableA("SWOFTY_F1M_LOOKS", looks_env, sizeof looks_env) < sizeof looks_env)
         env.looks_env = looks_env;
+    for (auto [name, into] :
+         {std::pair{"SWOFTY_F1M_MESSAGES", &env.messages_env}, std::pair{"SWOFTY_F1M_REPLAYS", &env.replays_env}}) {
+        char value[16] = {};
+        if (GetEnvironmentVariableA(name, value, sizeof value) < sizeof value)
+            *into = value;
+    }
     env.loader_log = boot->loader_log ? boot->loader_log : "";
     env.hash_seconds = boot->hash_seconds;
     if (boot->track_slots)
