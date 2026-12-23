@@ -1919,5 +1919,20 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "As sessões da sala ativam exatamente os addons da sala, e os seus voltam depois.",
   "Off while you play in this room: {list}. They come back on after.": "Desativados enquanto você joga nesta sala: {list}. Depois eles voltam a ser ativados.",
   "Update room addons": "Atualizar os addons da sala",
-  "Update room addons sets the room's addons from the ones you have on.": "“Atualizar os addons da sala” define os addons da sala a partir dos que você tem ativados."
+  "Update room addons sets the room's addons from the ones you have on.": "“Atualizar os addons da sala” define os addons da sala a partir dos que você tem ativados.",
+  "Delete this career? {career}": "Excluir esta carreira? {career}",
+  "This deletes the career for all players. Nobody can open it again.": "Isto exclui a carreira para todos os jogadores. Ninguém poderá abri-la de novo.",
+  "Delete for everyone": "Excluir para todos",
+  "Leave this career? {career}": "Sair desta carreira? {career}",
+  "The other players keep the career, and the AI takes over your team. To play it again, you need a new invite from the host.": "Os outros jogadores ficam com a carreira, e a IA assume a sua equipe. Para jogá-la de novo, você precisa de um novo convite do anfitrião.",
+  "Leave career": "Sair da carreira",
+  "Your save of it on this PC goes to a \"deleted\" folder and stays there for 30 days. Your own careers aren't touched.": "Seu save dela neste PC vai para uma pasta chamada \"deleted\" e fica lá por 30 dias. Suas próprias carreiras não são alteradas.",
+  "The career is deleted for all players.": "A carreira foi excluída para todos os jogadores.",
+  "You left the career.": "Você saiu da carreira.",
+  "These saves of it are still in the game: {saves}. Delete them there if you don't need them.": "Estes saves dela ainda estão no jogo: {saves}. Exclua-os lá se não precisar deles.",
+  "You are in {count} F1 Manager 2024 careers, the most an account can have. Leave or delete a career first.": "Você está em {count} carreiras do F1 Manager 2024, o máximo que uma conta pode ter. Saia de uma carreira ou exclua uma primeiro.",
+  "Your F1 Manager 2024 careers have used up your space on the server. Leave or delete a career first.": "Suas carreiras do F1 Manager 2024 usaram todo o seu espaço no servidor. Saia de uma carreira ou exclua uma primeiro.",
+  "Delete this career": "Excluir esta carreira",
+  "Leave this career": "Sair desta carreira",
+  "Close F1 Manager 2024 first": "Feche o F1 Manager 2024 primeiro"
 }

@@ -1922,5 +1922,20 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "Sitzungen im Raum schalten genau die Addons des Raums ein, danach kommen deine eigenen zurück.",
   "Off while you play in this room: {list}. They come back on after.": "Aus, während du in diesem Raum spielst: {list}. Danach sind sie wieder an.",
   "Update room addons": "Raum-Addons aktualisieren",
-  "Update room addons sets the room's addons from the ones you have on.": "„Raum-Addons aktualisieren“ legt die Addons des Raums anhand deiner eingeschalteten Addons fest."
+  "Update room addons sets the room's addons from the ones you have on.": "„Raum-Addons aktualisieren“ legt die Addons des Raums anhand deiner eingeschalteten Addons fest.",
+  "Delete this career? {career}": "Diese Karriere löschen? {career}",
+  "This deletes the career for all players. Nobody can open it again.": "Damit wird die Karriere für alle Spieler gelöscht. Niemand kann sie wieder öffnen.",
+  "Delete for everyone": "Für alle löschen",
+  "Leave this career? {career}": "Diese Karriere verlassen? {career}",
+  "The other players keep the career, and the AI takes over your team. To play it again, you need a new invite from the host.": "Die anderen Spieler behalten die Karriere, und die KI übernimmt dein Team. Um sie wieder zu spielen, brauchst du eine neue Einladung vom Host.",
+  "Leave career": "Karriere verlassen",
+  "Your save of it on this PC goes to a \"deleted\" folder and stays there for 30 days. Your own careers aren't touched.": "Dein Spielstand davon auf diesem PC kommt in einen Ordner namens „deleted“ und bleibt dort 30 Tage. Deine eigenen Karrieren bleiben unberührt.",
+  "The career is deleted for all players.": "Die Karriere ist für alle Spieler gelöscht.",
+  "You left the career.": "Du hast die Karriere verlassen.",
+  "These saves of it are still in the game: {saves}. Delete them there if you don't need them.": "Diese Spielstände davon sind noch im Spiel: {saves}. Lösche sie dort, wenn du sie nicht brauchst.",
+  "You are in {count} F1 Manager 2024 careers, the most an account can have. Leave or delete a career first.": "Du bist in {count} Karrieren von F1 Manager 2024, mehr kann ein Konto nicht haben. Verlasse oder lösche zuerst eine Karriere.",
+  "Your F1 Manager 2024 careers have used up your space on the server. Leave or delete a career first.": "Deine Karrieren von F1 Manager 2024 haben deinen Platz auf dem Server aufgebraucht. Verlasse oder lösche zuerst eine Karriere.",
+  "Delete this career": "Diese Karriere löschen",
+  "Leave this career": "Diese Karriere verlassen",
+  "Close F1 Manager 2024 first": "Schließe zuerst F1 Manager 2024"
 }
