@@ -196,6 +196,8 @@ pub(crate) struct ManagerRooms {
     rooms_loading: bool,
     rooms_read: Option<Instant>,
     pub(super) kept: super::manager_careers::Kept,
+    /// The room the player left or that closed, until one is open again.
+    pub(super) left: Option<super::manager_left::Left>,
     /// Why the server refuses F1 Manager 2024 rooms: an older server, or no access.
     pub(crate) refused: Option<String>,
     pub(crate) working: Option<Work>,
@@ -243,6 +245,7 @@ impl ManagerRooms {
             rooms_loading: false,
             rooms_read: None,
             kept: Default::default(),
+            left: None,
             refused: None,
             working: None,
             error: None,
@@ -636,6 +639,7 @@ impl Shell {
             self.career_room_check(cx);
             cx.notify();
         }
+        self.manager_left_tick(cx);
         self.career_lease(cx);
         self.manager_trades_poll(cx);
         self.manager_born_tick(cx);
@@ -651,7 +655,8 @@ impl Shell {
         if shown && due && self.manager.view.room.is_none() {
             self.manager_list(cx);
         }
-        if shown && self.manager.view.room.is_none() && self.manager.kept.due() {
+        let roomless = self.manager.view.room.is_none() || self.manager_room_closed();
+        if shown && roomless && self.manager.kept.due() {
             self.manager_read_careers(cx);
         }
     }
@@ -989,6 +994,7 @@ impl Shell {
         }
         let closed = matches!(self.manager.view.link, Some(Link::Closed(_)));
         let stays = super::manager_careers::stays_line(&room);
+        let old = room.clone();
         self.manager.dialog = Some(Dialog::Join(Join::default()));
         self.manager_run(
             Work::Look,
@@ -997,22 +1003,25 @@ impl Shell {
                     client.forget(&ask.token, &code).ok();
                     return Err(e);
                 }
-                ask.with(|here| {
+                // Leaving takes the kept save away.
+                let held = mp::kept_save(&ask.root);
+                let moved = ask.with(|here| {
                     let rooms = Signed {
                         client,
                         token: &ask.token,
                         here,
                     };
                     switch::switch(&rooms, &ask.root, &room, &code, closed)
-                })
+                })?;
+                Ok((moved, held))
             },
-            move |this, got: Result<Moved, String>, cx| match got {
-                Ok(Moved::Back(room)) => {
+            move |this, got: Result<(Moved, Option<mp::KeptSave>), String>, cx| match got {
+                Ok((Moved::Back(room), _)) => {
                     this.manager.dialog = None;
                     post(Notification::success(sentence(&room.status)), cx);
                 }
-                Ok(Moved::Left { look, last }) => {
-                    this.manager_left(last, stays, cx);
+                Ok((Moved::Left { look, last }, held)) => {
+                    this.manager_left(Some(old), last, held, stays, cx);
                     match look {
                         Ok(look) => match this.manager.dialog.as_mut() {
                             Some(Dialog::Join(j)) => j.look = Some(look),
@@ -1154,17 +1163,17 @@ impl Shell {
     }
 
     pub(crate) fn manager_leave(&mut self, cx: &mut Context<Self>) {
-        let stays = self
-            .manager
-            .view
-            .room
-            .as_ref()
-            .and_then(super::manager_careers::stays_line);
+        let room = self.manager.view.room.clone();
+        let stays = room.as_ref().and_then(super::manager_careers::stays_line);
         self.manager_run(
             Work::Leave,
-            |ask, client| client.leave(&ask.token).map_err(|e| sentence(&e)),
-            move |this, left: Result<Option<mp::LastDays>, String>, cx| match left {
-                Ok(last) => this.manager_left(last, stays, cx),
+            |ask, client| {
+                let held = mp::kept_save(&ask.root);
+                let last = client.leave(&ask.token).map_err(|e| sentence(&e))?;
+                Ok((last, held))
+            },
+            move |this, left: Result<(Option<mp::LastDays>, Option<mp::KeptSave>), String>, cx| match left {
+                Ok((last, held)) => this.manager_left(room, last, held, stays, cx),
                 Err(e) => this.manager.error = Some(e),
             },
             cx,
@@ -1174,11 +1183,16 @@ impl Shell {
     /// Says what became of the career of the room just left: `stays`, or that the host's last days aren't on the server.
     fn manager_left(
         &mut self,
+        room: Option<Room>,
         last: Option<mp::LastDays>,
+        held: Option<mp::KeptSave>,
         stays: Option<&'static str>,
         cx: &mut Context<Self>,
     ) {
         self.manager.kept.look_again();
+        self.manager.left = room
+            .and_then(|r| super::manager_left::Left::of(&r, Instant::now()))
+            .map(|l| l.after(last.as_ref(), held));
         if let Some(last) = last.filter(|l| !l.saved) {
             note(&format!(
                 "F1 Manager 2024: multiplayer: left without the last days: {}",
