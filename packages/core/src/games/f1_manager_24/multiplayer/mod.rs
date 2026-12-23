@@ -923,7 +923,19 @@ pub struct Live {
     /// The account ids of the players whose module is older than another player's.
     pub outdated: Vec<String>,
     /// The live room's state for this player, while a live session runs.
+    #[serde(deserialize_with = "live_page")]
     pub live: Option<LivePage>,
+}
+
+/// The live page. One this launcher can't read is none, and the log says why: the room's connection beside it stands.
+fn live_page<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<LivePage>, D::Error> {
+    let page = Value::deserialize(d)?;
+    Ok(serde_json::from_value(page).unwrap_or_else(|e| {
+        lock(&LINES).add(format!(
+            "the room's live page is not what the launcher reads: {e}"
+        ));
+        None
+    }))
 }
 
 /// Which launcher flow a room from a link opens.

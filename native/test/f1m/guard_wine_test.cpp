@@ -202,6 +202,42 @@ static void check(bool ok, const char *what)
 
 static int answered = 0;
 
+// Faults writing to 0x2000, which no guard answers, with the two given values in r10 and r11, as a damaged pointer would leave them.
+extern "C" void fault_holding(uint64_t r10, uint64_t r11);
+__asm__(".text\n"
+        ".globl fault_holding\n"
+        "fault_holding:\n"
+        "  mov %rcx, %r10\n"
+        "  mov %rdx, %r11\n"
+        "  mov $0x2000, %eax\n"
+        "  mov %eax, (%rax)\n"
+        "  ret\n");
+
+static DWORD faults_holding(uint64_t r10, uint64_t r11)
+{
+    DWORD code = 0;
+    __try {
+        fault_holding(r10, r11);
+    } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    return code;
+}
+
+static std::string file_text(const std::wstring &path)
+{
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    std::string out;
+    if (h == INVALID_HANDLE_VALUE)
+        return out;
+    char buf[4096];
+    DWORD got = 0;
+    while (ReadFile(h, buf, sizeof buf, &got, nullptr) && got)
+        out.append(buf, got);
+    CloseHandle(h);
+    return out;
+}
+
 static uint64_t flag_bytes(const std::wstring &path)
 {
     HANDLE h =
@@ -357,6 +393,23 @@ int main()
     check(faults_at(0x2000ull, &got) == EXCEPTION_ACCESS_VIOLATION && flag_bytes(flag) == 1,
           "and one it does not exempt is written");
     f1m::crash::disarm_fault_flag(flag.c_str());
+    {
+        f1m::crash::reset();
+        auto *pages = static_cast<uint8_t *>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        DWORD old = 0;
+        VirtualProtect(pages + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+        const std::wstring log = dir + L"\\crash-context.log";
+        const size_t before = file_text(log).size();
+        check(faults_holding(0x10000000000ull, reinterpret_cast<uint64_t>(pages + 0x1000 - 8)) == EXCEPTION_ACCESS_VIOLATION,
+              "a fault with an unmapped pointer in a register reaches the game's own handler");
+        const std::string first = file_text(log).substr(before);
+        check(first.find("r10=0x10000000000") != std::string::npos && first.find("[r10]") == std::string::npos,
+              "its record is written, with nothing peeked through the unmapped pointer");
+        check(first.find("[r11] 0000000000000000\n") != std::string::npos, "a pointer at a page's end is peeked up to it");
+        check(faults_at(0x3000ull, &got) == EXCEPTION_ACCESS_VIOLATION && file_text(log).size() > before + first.size(),
+              "and the next fault is recorded too");
+        VirtualFree(pages, 0, MEM_RELEASE);
+    }
     std::printf("f1m track guard (wine): %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }

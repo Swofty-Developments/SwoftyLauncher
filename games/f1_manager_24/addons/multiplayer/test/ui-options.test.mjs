@@ -212,10 +212,12 @@ test("the host goes back and chooses again", async () => {
     w.stop();
 });
 
-test("a press the game lost is made once more, then the button is his", async () => {
+test("the press is made once: when the game stays on the page the button is his", async () => {
     const w = await world(state("a", gate(1))).ready();
+    w.pass(4600);
+    assert.equal(w.text(), "Joining Practice 1");
     w.pass(60000);
-    assert.equal(w.events.length, 2);
+    assert.equal(w.events.length, 1);
     assert.equal(w.kids()[1].nodeName, "Buttons");
     w.stop();
 });
@@ -314,6 +316,29 @@ test("the host's page is left alone and tells its choice, again only to somebody
     assert.equal(w.sent.at(-1).body.weekend.choice, null, "nothing is left over for the next weekend");
     assert.deepEqual(w.events, []);
     w.stop();
+});
+
+test("a guest who comes back, or is in a room opened again, hears the host's choice again under its old number", async () => {
+    const alone = { members: [JO, { ...ARI, connected: false }] };
+    const reopened = { room: { code: "XYZ" } };
+    for (const [away, back, why] of [
+        [state("h", {}, alone), state("h", {}), "the guest's launcher started again"],
+        [{ room: null, live: null }, state("h", {}, {}, reopened), "the room opened again with the guest in it at once"],
+        [state("h", {}, { members: [JO] }, reopened), state("h", {}, {}, reopened), "the room opened again and the guest came"],
+    ]) {
+        const w = await world(state("h", {}), { screen: "PreSession" }).ready();
+        assert.equal(w.sent.length, 1);
+        w.set(away);
+        await settle();
+        w.set(back);
+        await settle();
+        assert.equal(w.sent.length, 2, why);
+        assert.deepEqual(w.sent[1].body.weekend, w.sent[0].body.weekend, why);
+        w.set(back);
+        await settle();
+        assert.equal(w.sent.length, 2, "once each");
+        w.stop();
+    }
 });
 
 test("a word the room didn't take is said again, and nobody is told when the host is alone", async () => {
