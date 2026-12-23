@@ -7,7 +7,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
 
     var PAGE = "project/modules/raceWeekend/simulatingSessions/SessionOptions";
     var NAME = "SessionOptions";
-    var SETUP_PAGE = "project/modules/raceWeekend/PresessionView";
+    var SETUP_PAGE = "project/modules/raceWeekend/PreSessionView";
     var SETUP = "PreSession";
     var FIA = "racecontrol.fia";
     var MANAGE = "manage";

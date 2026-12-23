@@ -17,7 +17,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var CONTINUE = "project/components/ContinueButton";
     var TOASTS = "project/utils/NotificationsService";
     var TOAST_BOX = "project/modules/teamManagement/NotificationsContainer";
-    var SETUP_VIEW = "project/modules/raceWeekend/PresessionView";
+    var SETUP_VIEW = "project/modules/raceWeekend/PreSessionView";
     var OVERVIEW_VIEW = "project/modules/raceWeekend/SessionOverview/SessionOverviewContent";
     var WEEKEND_VIEW = "RaceWeekend";
     // While one of these is on screen, the room link's line stays quiet.
