@@ -31,6 +31,7 @@
 #include "practice.hpp"
 #include "race.hpp"
 #include "recording.hpp"
+#include "replay.hpp"
 #include "track_fallback.hpp"
 #include "sites.hpp"
 #include "state.hpp"
@@ -179,6 +180,17 @@ public:
     // it, which plays up to there and stops with the player's own pause on; null goes on. From the first call on until the
     // puppet's end nothing else pauses this game's session.
     Status puppet_stand(std::string_view json, Done done);
+    // race.puppet replay {"type", "car", "other", "second"}: this game plays the
+    // clip it has of that, as its own banner would. Its end is the game's own.
+    Status replay_play(std::string_view json, Done done);
+    // race.puppet replay_stop: ends the one on screen.
+    Status replay_stop(Done done);
+    // race.puppet replays {"on"}: off keeps the host's race out of a guest's list
+    // of replays, until the connection that turned it off is gone.
+    Status replays(bool on, uint64_t conn);
+    bool shares_replays() const;
+    // Gives this game's list of replays what happened in the host's race.
+    void list_replay(const events::Event &e);
     // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet, left}, which also goes out
     // as race.puppet_feed when state, why, quiet or left changes. left: the room is gone and this session stands still.
     Status puppet_feed(Done done);
@@ -309,6 +321,17 @@ private:
     void take_events(const std::string &frame, int64_t shown);
     void hand_out_events();
     void show_message(const events::Event &e);
+    // race.replay {on, asked, type, car, other, second}: a replay is on this
+    // game's screen, and whether it was asked for by replay_play or by its
+    // player. Sent when it changes, also in a game that shows a host's race.
+    void report_replay();
+    uintptr_t replay_manager();
+    std::atomic<bool> replays_off_{false};
+    std::atomic<uint64_t> replays_conn_{0};
+    uintptr_t replay_function_ = 0;
+    bool replay_looked_ = false, replay_on_ = false, replay_asked_ = false;
+    std::string replays_why_;
+    replay::Cut cut_;
     std::atomic<bool> messages_off_{false};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;

@@ -222,6 +222,10 @@ public:
         ended_ = false;
         stand_ = clock;
     }
+    // A replay is on this game's screen: its clock is the replay's until that is
+    // over.
+    void replays(bool on) { replays_ = on; }
+    bool shows_replay() const { return replays_; }
     // Whether the shown session has come to where the host's stands.
     bool stands(Platform &p) const;
     // Then, once the session was looked at: writes what the clock may need before the game next asks for a step. A frame
@@ -298,6 +302,7 @@ private:
     int64_t finish_ms_ = 0;
     float host_rate_ = 0, rate_ = 0, played_ = 0;
     std::optional<float> stand_;
+    bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;
     uint8_t state_before_ = 0;

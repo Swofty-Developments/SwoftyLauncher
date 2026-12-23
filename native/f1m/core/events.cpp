@@ -17,7 +17,8 @@ namespace {
 
 constexpr uint8_t SESSION_START = 0x4d;
 
-enum class Of : uint8_t { race, crash, car, own };
+// `replay`: only the game's list of replays takes it.
+enum class Of : uint8_t { race, crash, car, own, replay };
 
 struct Known {
     uint8_t type;
@@ -69,6 +70,10 @@ constexpr Known KNOWN[] = {
     {0x1e, Of::own},           // DamageToTyre
     {0x49, Of::own},           // PartWearWarning
     {0x4a, Of::own},           // TyreWearWarning
+    {0x15, Of::replay},        // the race won
+    {0x24, Of::replay},        // a place lost
+    {0x25, Of::replay},        // a place gained
+    {0x67, Of::replay},        // an overtake that failed
 };
 
 const Known *known(uint8_t type)
@@ -142,18 +147,28 @@ unsigned rank(uint8_t type, bool players_car)
     return !players_car ? 3 : k && k->of == Of::crash ? 1 : 2;
 }
 
-bool has_message(uint8_t type) { return allowed(type) && type != SESSION_START; }
+bool has_message(uint8_t type)
+{
+    const auto *k = known(type);
+    return k && k->of != Of::replay && type != SESSION_START;
+}
+
+std::array<uint8_t, EVENT_SIZE> raw_of(const Event &e)
+{
+    std::array<uint8_t, EVENT_SIZE> raw{};
+    std::memcpy(raw.data() + DATA, &e.data, sizeof e.data);
+    raw[TYPE] = e.type;
+    raw[CAR] = e.car;
+    raw[OTHER] = e.other;
+    return raw;
+}
 
 std::string show(Platform &p, uintptr_t row, uintptr_t manager, uintptr_t sim, const Event &e)
 {
     uintptr_t of = 0, ret = 0;
     if (!row || !manager || !sim || !p.get(manager + MANAGER_SIM, &of) || of != sim)
         return "this game's messages are not those of the session on screen";
-    alignas(16) std::array<uint8_t, EVENT_SIZE> raw{};
-    std::memcpy(raw.data() + DATA, &e.data, sizeof e.data);
-    raw[TYPE] = e.type;
-    raw[CAR] = e.car;
-    raw[OTHER] = e.other;
+    alignas(16) auto raw = raw_of(e);
     const auto call = [&] { return p.call(row, manager, reinterpret_cast<uintptr_t>(raw.data()), 0, &ret); };
     constexpr char FAULT[] = "the game's message function faulted";
     if (e.type != BODY_DAMAGE)

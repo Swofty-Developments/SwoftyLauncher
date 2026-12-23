@@ -4559,6 +4559,33 @@
    "expect": "0F B6 CA E8"
   },
   {
+   "id": "race.puppet.replay_play",
+   "section": ".xtext",
+   "pattern": "40 53 41 56 41 57 48 83 EC 40 4C 63 FA 48 89 CB 44 89 FA 45 0F B6 F0 E8 ?? ?? ?? ?? 84 C0 75 45 38 83 DD 01 00 00 0F 85",
+   "match": "0x153ab1640",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x153ab1640",
+   "kind": "func_start",
+   "names": [
+    "RaceSimReplayManager_Play"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.replays",
+   "match_count": 1,
+   "expect": "40 53 41 56"
+  },
+  {
    "id": "race.puppet.finish",
    "section": ".udata",
    "pattern": "80 BF 4F 0B 00 00 03 75 ?? 4A 8B 04 3F 80 B8 C0 45 A0 00 05 75 ?? 80 BF 08 01 00 00 02 75 ?? 48 8B CE E8 ?? ?? ?? ?? 0F B6 D0 45 33 C9 45 33 C0 48 8B CF E8 ?? ?? ?? ?? C6 87 4D 0B 00 00 02",

@@ -360,6 +360,10 @@
   "race.puppet.events_level": {
    "match": "0x14228c67e",
    "target": "0x14228c67e"
+  },
+  "race.puppet.replay_play": {
+   "match": "0x151e7e940",
+   "target": "0x151e7e940"
   }
  },
  "unresolvable": {
@@ -480,6 +484,7 @@
   "race.control.no_pause": false,
   "race.control.practice_drivers": false,
   "race.puppet.knowledge": false,
-  "race.puppet.events": false
+  "race.puppet.events": false,
+  "race.puppet.replays": false
  }
 }

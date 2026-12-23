@@ -800,6 +800,8 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
         stand_.reset();
     played_ = 0;
     float clock = 0, game = 0;
+    if (replays_)
+        return delta;
     if (!attached_ || attached_ != sim || quiet() || finish_ != Finish::none || next_ || !p.get(sim + CLOCK, &clock) ||
         !std::isfinite(clock))
         return delta;

@@ -392,6 +392,9 @@ static void database()
     expect(t.status("race.puppet.events").ok() && table(arm_of({"race.puppet"})).status("race.puppet.events").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.events").ok(),
            "race.puppet.events is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.replays").ok() && table(arm_of({"race.puppet"})).status("race.puppet.replays").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.replays").ok(),
+           "race.puppet.replays is told with race.puppet, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -4974,7 +4977,7 @@ struct RoomClock {
         stands = on;
         send_stand();
     }
-    void frame()
+    void frame(const std::function<void(const std::string &, const std::string &)> &heard = {})
     {
         using namespace f1m::recording;
         time += FRAME;
@@ -5006,6 +5009,9 @@ struct RoomClock {
             r.l.on_sim_step(guest.at());
         r.tick(guest.at());
         r.l.on_engine_tick();
+        if (heard)
+            for (const auto &[event, json] : r.ev.got)
+                heard(event, json);
         r.ev.got.clear();
         if (!shows)
             return;
@@ -5108,6 +5114,200 @@ static void puppet_stand()
     expect(room.r.l.puppet_stand("{}", a.done()).code == Code::refused &&
                room.r.l.puppet_stand("{\"clock\": -1}", a.done()).code == Code::refused,
            "and a clock or null");
+}
+
+// The game's replays as URaceSimReplayManager has them: a list of clips, a fade, the clock set back, the clip, a fade.
+struct Replays {
+    static constexpr int32_t CLIPS = 8;
+    static constexpr float BEFORE = 3, AFTER = 2, FADE = 0.4f;
+    RoomClock &room;
+    uintptr_t at = 0, messages = 0;
+    std::vector<uint8_t> clips = std::vector<uint8_t>(f1m::replay::STRIDE * CLIPS, 0);
+    std::vector<uint8_t> chunk = std::vector<uint8_t>(f1m::ue::ITEM_SIZE, 0);
+    uintptr_t chunks = 0;
+    float saved = 0, fades = 0;
+    std::vector<std::string> told;
+
+    explicit Replays(RoomClock &clock) : room(clock)
+    {
+        using namespace f1m;
+        World &w = room.r.world;
+        messages = w.obj(0x600, w.cls("RaceSimNotificationsManager"), "RaceSimNotificationsManager_0");
+        at = w.obj(0x300, w.cls("RaceSimReplayManager"), "RaceSimReplayManager_0");
+        w.put(w.race_mode + state::SIM_MODE_COMMS, messages);
+        w.put(messages + events::MANAGER_SIM, room.guest.at());
+        w.put(messages + replay::OF_MESSAGES, at);
+        w.put(at + replay::SIM, room.guest.at());
+        w.put(at + replay::CLIPS, SimImage::address(clips));
+        w.put(at + replay::INDEX, int32_t(-1));
+        const uintptr_t takes = w.obj(0x60, w.cls("Function"), "OnRaceSimEventReceived");
+        w.put(takes + ue::OBJ_OUTER, w.cls("RaceSimReplayManager"));
+        chunks = SimImage::address(chunk);
+        std::memcpy(chunk.data(), &takes, sizeof takes);
+        w.put(SimImage::address(w.arr) + ue::ARRAY_OBJECTS, reinterpret_cast<uintptr_t>(&chunks));
+        w.put(SimImage::address(w.arr) + ue::ARRAY_COUNT, int32_t(1));
+        w.allow_all(room.r.p);
+        room.r.p.allow(clips.data(), clips.size());
+        room.r.p.allow(chunk.data(), chunk.size());
+        room.r.p.allow(&chunks, sizeof chunks);
+        room.r.p.fns[::at(room.r.rows, "ue.process_event")] = [this, takes](uintptr_t object, uintptr_t function, uintptr_t e) {
+            expect(object == at && function == takes, "the game's list of replays takes the event itself");
+            std::memcpy(clips.data() + size_t(count()) * replay::STRIDE, reinterpret_cast<const void *>(e), events::EVENT_SIZE);
+            put_clip(count(), room.shown(), room.shown() + AFTER);
+            put(replay::COUNT, count() + 1);
+            return uintptr_t(0);
+        };
+        room.r.p.fns[::at(room.r.rows, "race.puppet.replay_play")] = [this](uintptr_t object, uintptr_t index, uintptr_t before) {
+            expect(object == at && before == replay::PLAIN, "the game's own function starts it, with nothing before it");
+            press(static_cast<int32_t>(index));
+            return uintptr_t(0);
+        };
+    }
+    template <class T> T get(uintptr_t off) const
+    {
+        T v{};
+        std::memcpy(&v, reinterpret_cast<const void *>(at + off), sizeof v);
+        return v;
+    }
+    template <class T> void put(uintptr_t off, T v) { room.r.world.put(at + off, v); }
+    int32_t count() const { return get<int32_t>(f1m::replay::COUNT); }
+    uint8_t state() const { return get<uint8_t>(f1m::replay::STATE); }
+    void put_clip(int32_t index, float start, float end)
+    {
+        const uintptr_t clip = SimImage::address(clips) + static_cast<uintptr_t>(index) * f1m::replay::STRIDE;
+        room.r.world.put(clip + f1m::replay::START, start);
+        room.r.world.put(clip + f1m::replay::END, end);
+    }
+    float end_of(int32_t index) const
+    {
+        float v = 0;
+        std::memcpy(&v, clips.data() + static_cast<size_t>(index) * f1m::replay::STRIDE + f1m::replay::END, sizeof v);
+        return v;
+    }
+    // Its own banner's button.
+    void press(int32_t index)
+    {
+        put(f1m::replay::INDEX, index);
+        put(f1m::replay::STATE, uint8_t(1));
+        saved = room.shown();
+        fades = FADE;
+    }
+    void frame()
+    {
+        using namespace f1m;
+        const int32_t index = get<int32_t>(replay::INDEX);
+        if (state() == 1 && (fades -= RoomClock::FRAME) <= 0) {
+            float start = 0;
+            std::memcpy(&start, clips.data() + static_cast<size_t>(index) * replay::STRIDE + replay::START, sizeof start);
+            room.guest.put(recording::CLOCK, start - BEFORE);
+            put(replay::STATE, uint8_t(3));
+            put(replay::RUNS, uint8_t(1));
+        } else if (state() == 3 && room.shown() >= end_of(index)) {
+            put(replay::STATE, uint8_t(4));
+            put(replay::RUNS, uint8_t(0));
+            fades = FADE;
+        } else if (state() == 4 && (fades -= RoomClock::FRAME) <= 0) {
+            room.guest.put(recording::CLOCK, std::max(room.shown(), saved));
+            put(replay::STATE, uint8_t(0));
+            put(replay::INDEX, int32_t(-1));
+        }
+        room.frame([this](const std::string &event, const std::string &json) {
+            if (event == "race.replay")
+                told.push_back(json);
+        });
+    }
+    void run(float seconds)
+    {
+        for (float to = room.time + seconds; room.time < to;)
+            frame();
+    }
+};
+
+// A guest watches the host's replay while both sessions stand, and both go on from the same second.
+static void race_replays()
+{
+    using namespace f1m;
+    const events::Event spin{1, 6, 0x1a, 5, events::NO_CAR, 0, {}};
+    const std::string ask = "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": 6.4}";
+    auto play = [](RoomClock &room, const std::string &json) {
+        Answer a;
+        const Status now = room.r.l.replay_play(json, a.done());
+        room.r.l.on_engine_tick();
+        return a.called ? a.status : now;
+    };
+    auto stop = [](RoomClock &room) {
+        Answer a;
+        const Status now = room.r.l.replay_stop(a.done());
+        room.r.l.on_engine_tick();
+        return a.called ? a.status : now;
+    };
+    for (float rate : {1.0f, 4.0f}) {
+        RoomClock room(rate);
+        Replays clips(room);
+        room.run(6 / rate + 1);
+        room.r.l.list_replay(spin);
+        expect(clips.count() == 1 && clips.clips[events::TYPE] == 0x1a && clips.clips[events::CAR] == 5,
+               "what happened in the host's race is in the guest's list of replays");
+        const std::string ask_now =
+            "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": " + std::to_string(room.shown() + 1) + "}";
+        clips.run(2);
+        room.hold(true);
+        clips.run(1);
+        const float stood = room.shown();
+        expect(room.paused() && stood == room.clock, "the guest stands with the host, whose game shows the replay");
+        expect(play(room, ask_now).ok() && !room.paused(), "and its game takes the same clip, without the pause");
+        expect(play(room, ask_now).code == Code::refused, "one at a time");
+        clips.run(1);
+        const float early = room.shown();
+        clips.run(0.5f);
+        expect(early < stood && room.shown() > early && !room.paused(), "it plays from before the second everyone stands at");
+        clips.run(8);
+        expect(clips.state() == 0 && room.paused() && room.shown() == stood && room.same_picture(),
+               "then the guest stands at the host's exact second again");
+        expect(clips.told.size() == 2 && has(clips.told[0], "\"on\":true") && has(clips.told[0], "\"asked\":true") &&
+                   has(clips.told[0], "\"car\":5") && has(clips.told[1], "\"on\":false") && has(clips.told[1], "\"asked\":true"),
+               "the room is told when it began and when it was over");
+        room.hold(false);
+        clips.run(2);
+        expect(!room.paused() && room.shown() > stood && room.every, "and goes on with the host");
+    }
+
+    RoomClock room(1);
+    Replays clips(room);
+    room.run(7);
+    expect(play(room, ask).code == Code::refused && clips.state() == 0, "a clip this game doesn't have is refused");
+    room.r.l.list_replay(spin);
+    const float end = clips.end_of(0);
+    room.hold(true);
+    clips.run(1);
+    const float stood = room.shown();
+    for (float after : {0.1f, 1.5f}) {
+        clips.told.clear();
+        expect(play(room, ask).ok(), "the clip starts");
+        clips.run(after);
+        expect(stop(room).ok() && stop(room).ok(), "and is ended for everyone");
+        clips.run(1.5f);
+        expect(clips.state() == 0 && room.paused() && room.shown() == stood && clips.end_of(0) == end,
+               "in its first fade and in the middle alike, and it is whole for the next time");
+        expect(clips.told.size() == 2, "which is told as well");
+    }
+    clips.told.clear();
+    clips.press(0);
+    clips.run(1);
+    expect(!room.paused() && room.shown() < stood && !clips.told.empty() && has(clips.told[0], "\"asked\":false"),
+           "a replay the guest starts from its own banner plays too, and is told as the player's own");
+    // The host goes on, or is gone, while the clip still plays.
+    room.hold(false);
+    clips.run(8);
+    expect(clips.state() == 0 && !room.paused() && room.shown() > stood, "a race that went on meanwhile is caught up with");
+    expect(stop(room).ok(), "ending none is no fault");
+
+    expect(room.r.l.replays(false, 9).ok(), "turned off");
+    room.r.l.list_replay(spin);
+    expect(clips.count() == 1 && play(room, ask).code == Code::refused, "a guest gets no replays");
+    room.r.l.closed(9);
+    room.r.l.list_replay(spin);
+    expect(clips.count() == 2, "until the connection that turned them off is gone");
 }
 
 // What a host's core says about its own session.
@@ -7086,6 +7286,7 @@ int main()
         puppet_pace();
         puppet_stand();
         race_standing();
+        race_replays();
         real_practice();
         puppet_guards();
         puppet_finish();
