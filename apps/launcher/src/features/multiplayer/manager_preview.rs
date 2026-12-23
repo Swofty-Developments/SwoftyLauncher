@@ -410,7 +410,12 @@ fn start_page(name: &str, host: bool) -> Option<LivePage> {
         true => "this computer's game is not held yet; career.flow is unavailable: a hook is missing",
         false => "this computer's game is not held yet; connection timed out",
     };
-    let words = format!("the room can't start live yet ({why}) and this game's Continue is not held");
+    let words = [
+        "the room can't start live yet (",
+        why,
+        ") and this game's Continue is not held",
+    ]
+    .concat();
     let mut page = json!({"phase": 2, "me": ME});
     let own = match name {
         "start-closed-host" | "start-closed-player" => return None,

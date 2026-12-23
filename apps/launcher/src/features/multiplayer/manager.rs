@@ -1506,11 +1506,16 @@ pub(crate) fn before_start(
         )?;
     }
     if let Some(c) = client {
+        let me = room
+            .as_ref()
+            .and_then(|r| r.members.iter().find(|m| m.user == r.user))
+            .map(|m| m.name.clone())
+            .unwrap_or_default();
         let lines = c.session_start(copy).map_err(|e| {
             note(&format!(
                 "play: F1 Manager 2024: multiplayer: the room's start was refused: {e}"
             ));
-            start_refusal(&e)
+            start_refusal(&e, &me)
         })?;
         for line in lines {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));

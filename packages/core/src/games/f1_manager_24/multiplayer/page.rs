@@ -31,6 +31,26 @@ pub struct LivePage {
     pub blocked_kind: Option<String>,
 }
 
+/// The players a refused start names, and what is wrong with each one's game: none when the room only has no report of it.
+/// The module's lines are `<name>: no live report yet` and `<name>: <capability> (<status>), ...`.
+pub fn refused_players(why: &str) -> Vec<(String, Option<Fault>)> {
+    let Some((_, who)) = why.split_once("until every game is ready: ") else {
+        return Vec::new();
+    };
+    who.split("; ")
+        .filter_map(|line| {
+            if let Some(name) = line.strip_suffix(": no live report yet") {
+                return Some((name.to_owned(), None));
+            }
+            let at = report::LIVE
+                .iter()
+                .filter_map(|c| line.find(&format!(": {c} (")))
+                .min()?;
+            Some((line[..at].to_owned(), Some(lacking(&line[at..]))))
+        })
+        .collect()
+}
+
 /// What a room can't play with in a player's game; the launcher words it for the players.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fault {
@@ -54,9 +74,12 @@ fn is_starting(kind: Option<&str>, text: Option<&str>) -> bool {
     }
 }
 
-/// The room's capability `text` says the game lacks, as `career.flow is unavailable`.
+/// Whether `text` says that the game lacks a capability of the room, as `career.flow is unavailable: why`. A passing state
+/// of one is no fault.
 fn names_lacking(text: &str) -> bool {
-    report::LIVE.iter().any(|c| text.contains(&format!("{c} is ")))
+    report::LIVE
+        .iter()
+        .any(|c| text.contains(&format!("{c} is unavailable")))
 }
 
 fn lacking(text: &str) -> Fault {
@@ -223,6 +246,14 @@ impl LivePage {
         self.not_live.as_deref().or(self.blocked.as_deref())
     }
 
+    /// Whether this game only waits for the host to be in the room.
+    pub fn waits_for_host(&self) -> bool {
+        self.starting()
+            && self
+                .why()
+                .is_some_and(|w| w.contains("the host is not in the room") || w.contains("has no host yet"))
+    }
+
     /// What keeps this player's own game out of the room for good; none while it is only starting.
     pub fn own_fault(&self) -> Option<Fault> {
         let refused = match self.starting() {
@@ -330,6 +361,31 @@ mod tests {
         older.blocked_kind = None;
         assert!(older.starting(), "a module that sends no code");
         assert_eq!(older.own_fault(), None);
+    }
+
+    #[test]
+    fn a_passing_state_of_a_capability_is_no_fault_and_a_missing_host_is_told_apart() {
+        let page = starting_page("career.live is pending");
+        assert_eq!(page.own_fault(), None);
+        assert!(!page.waits_for_host());
+        assert!(starting_page("the host is not in the room").waits_for_host());
+        assert!(starting_page("the room's career has no host yet").waits_for_host());
+    }
+
+    #[test]
+    fn a_refused_start_tells_a_silent_player_from_one_whose_game_can_not_play() {
+        let why = "the room can't start live until every game is ready: Ari: no live report yet; \
+                   Bo: Two: career.flow (unavailable: a hook; is missing), race.read (missing); \
+                   Cy: race.read (unavailable: unknown build)";
+        assert_eq!(
+            refused_players(why),
+            vec![
+                ("Ari".to_owned(), None),
+                ("Bo: Two".to_owned(), Some(Fault::Core)),
+                ("Cy".to_owned(), Some(Fault::Version)),
+            ]
+        );
+        assert_eq!(refused_players("the room is closed"), vec![]);
     }
 
     #[test]

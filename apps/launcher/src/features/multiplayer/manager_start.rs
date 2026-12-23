@@ -1,13 +1,14 @@
 //! What F1 Manager 2024's room page says from Play until the player's game is in the room: one calm line while it
 //! starts, and a warning with what to do only when something is really wrong. The technical reasons go to the log.
 
+use std::fmt;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::multiplayer::{Fault, LivePage, Notice, Room};
+use swofty_core::games::f1_manager_24::multiplayer::{Fault, LivePage, Notice, Room, refused_players};
 use swofty_i18n::{tr, trf};
 
 use super::manager::sentence;
@@ -20,6 +21,9 @@ use crate::ui::theme::Palette;
 /// How long the running game may take into the room before the page says that it takes long. In 240 starts from logs the
 /// game's core answered after 101 s at the latest, 11 s at the median, and its main menu was up after 128 s.
 const SLOW: Duration = Duration::from_secs(240);
+/// How long the running game may look for what the room needs in it before a lack counts: the core looks again for what it
+/// doesn't find at first.
+const SETTLES: Duration = Duration::from_secs(20);
 /// How long a game that was in the room may be out of it before the page says so: the module starts its session again
 /// when a player joins, which takes a moment.
 const BLINK: Duration = Duration::from_secs(5);
@@ -33,6 +37,29 @@ pub(super) enum Way {
     Slow,
     /// It closed before it was in the room.
     Closed,
+}
+
+/// What the log hears of a start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Told {
+    /// Why the game isn't in the room yet, in the module's words.
+    Waits(String),
+    /// The game came into the room this many seconds after Play.
+    In(u64),
+    /// It runs for this many seconds without being in the room.
+    Slow(u64),
+    Closed,
+}
+
+impl fmt::Display for Told {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Told::Waits(why) => write!(f, "the game isn't in the room yet: {why}"),
+            Told::In(secs) => write!(f, "the game is in the room after {secs} s"),
+            Told::Slow(secs) => write!(f, "the game runs and isn't in the room after {secs} s"),
+            Told::Closed => write!(f, "the game closed before it was in the room"),
+        }
+    }
 }
 
 /// The launcher's view of the room's game: whether Play is starting it, and whether it runs.
@@ -54,6 +81,8 @@ pub(crate) struct Start {
     /// It was in the room since this Play.
     joined: bool,
     way: Option<Way>,
+    /// It runs for [`SETTLES`], so what it lacks counts.
+    settled: bool,
     /// The technical reasons this start's log has already.
     logged: Vec<String>,
 }
@@ -63,12 +92,18 @@ impl Start {
     pub(super) fn preview(way: Way) -> Self {
         Self {
             way: Some(way),
+            settled: true,
             ..Self::default()
         }
     }
 
     pub(super) fn way(&self) -> Option<Way> {
         self.way
+    }
+
+    /// Whether a lack of the game may still pass, because it has only begun to run.
+    pub(super) fn unsettled(&self) -> bool {
+        matches!(self.way, Some(Way::Starting | Way::Returning)) && !self.settled
     }
 
     /// The launcher closes the game itself to start it again for the room it made.
@@ -78,13 +113,7 @@ impl Start {
 
     /// Takes in how things are at `at` and gives the lines for the log. `page` is the live document, none until the
     /// module has one.
-    pub(super) fn look(
-        &mut self,
-        at: Instant,
-        in_room: bool,
-        on: On,
-        page: Option<&LivePage>,
-    ) -> Vec<String> {
+    pub(super) fn look(&mut self, at: Instant, in_room: bool, on: On, page: Option<&LivePage>) -> Vec<Told> {
         if !in_room {
             *self = Self::default();
             return Vec::new();
@@ -100,7 +129,7 @@ impl Start {
                 ..Self::default()
             };
             return match lost {
-                true => vec!["the game closed before it was in the room".into()],
+                true => vec![Told::Closed],
                 false => Vec::new(),
             };
         }
@@ -108,12 +137,10 @@ impl Start {
         let mut lines = Vec::new();
         if on.playing && page.is_some_and(|p| !p.starting()) {
             if let Some(since) = self.since.take() {
-                lines.push(format!(
-                    "the game is in the room after {} s",
-                    at.duration_since(since).as_secs()
-                ));
+                lines.push(Told::In(at.duration_since(since).as_secs()));
             }
             self.running = None;
+            self.settled = true;
             self.joined = true;
             self.way = None;
             return lines;
@@ -122,23 +149,21 @@ impl Start {
             && !self.logged.iter().any(|l| l == why)
         {
             self.logged.push(why.to_owned());
-            lines.push(format!("the game isn't in the room yet: {why}"));
+            lines.push(Told::Waits(why.to_owned()));
         }
         self.since.get_or_insert(at);
         if on.playing {
             self.running.get_or_insert(at);
         }
         let gone = self.running.map(|t| at.duration_since(t)).unwrap_or_default();
+        self.settled = gone >= SETTLES;
         let way = match (gone >= SLOW, self.joined) {
             (true, _) => Some(Way::Slow),
             (false, false) => Some(Way::Starting),
             (false, true) => (gone >= BLINK).then_some(Way::Returning),
         };
         if way == Some(Way::Slow) && self.way != way {
-            lines.push(format!(
-                "the game runs and isn't in the room after {} s",
-                gone.as_secs()
-            ));
+            lines.push(Told::Slow(gone.as_secs()));
         }
         self.way = way;
         lines
@@ -237,6 +262,13 @@ const LOADS_BY_ITSELF: [&str; 2] = [
     "your game is loading the host's career",
 ];
 
+fn waits_for_host(room: &Room) -> Line {
+    Line::Loading(match room.members.iter().find(|m| m.host) {
+        Some(host) => trf!("Waiting for {name}'s game to join the room.", name = host.name),
+        None => tr("Waiting for the host's game to join the room.").to_owned(),
+    })
+}
+
 /// What keeps a player's game, which is in the room, from playing along with the host's.
 fn along_line(room: &Room, page: &LivePage) -> Option<Line> {
     let why = page.not_live.as_deref()?;
@@ -252,10 +284,7 @@ fn along_line(room: &Room, page: &LivePage) -> Option<Line> {
             Some((name, false)) => {
                 Line::Loading(trf!("Waiting for {name}'s game to join the room.", name = name))
             }
-            None => Line::Loading(match room.members.iter().find(|m| m.host) {
-                Some(host) => trf!("Waiting for {name}'s game to join the room.", name = host.name),
-                None => tr("Waiting for the host's game to join the room.").to_owned(),
-            }),
+            None => waits_for_host(room),
         },
         Some("importing") if LOADS_BY_ITSELF.iter().any(|t| why.starts_with(t)) => {
             Line::Loading(tr("Your game is loading the host's career. It opens by itself.").to_owned())
@@ -266,9 +295,14 @@ fn along_line(room: &Room, page: &LivePage) -> Option<Line> {
 }
 
 /// The one line about the player's own game.
-pub(super) fn own_line(room: &Room, way: Option<Way>, page: Option<&LivePage>) -> Option<Line> {
-    if let Some(fault) = page.and_then(LivePage::own_fault) {
+pub(super) fn own_line(room: &Room, start: &Start, page: Option<&LivePage>) -> Option<Line> {
+    let way = start.way();
+    if let Some(fault) = page.and_then(LivePage::own_fault).filter(|_| !start.unsettled()) {
         return Some(Line::Warning(own_fault_text(&fault)));
+    }
+    // Starting this game again can't help while it is the host who is missing.
+    if !room.host && way != Some(Way::Closed) && page.is_some_and(LivePage::waits_for_host) {
+        return Some(waits_for_host(room));
     }
     way.map(way_line)
         .or_else(|| page.filter(|p| !p.starting()).and_then(|p| along_line(room, p)))
@@ -296,17 +330,32 @@ pub(super) fn other_lines(page: &LivePage) -> Vec<Line> {
     lines
 }
 
-/// Why the room's start was refused, as the player reads it; `why` is the module's reason.
-pub(super) fn start_refusal(why: &str) -> String {
-    if let Some((_, who)) = why.split_once("until every game is ready: ") {
-        let names: Vec<&str> = who
-            .split("; ")
-            .filter_map(|w| Some(w.split_once(": ")?.0))
-            .collect();
-        return trf!(
+/// Why the room's start was refused, as the player `me` reads it; `why` is the module's reason.
+pub(super) fn start_refusal(why: &str, me: &str) -> String {
+    let players = refused_players(why);
+    let mut lines: Vec<String> = players
+        .iter()
+        .filter_map(|(name, fault)| {
+            let fault = fault.as_ref()?;
+            Some(match name == me {
+                true => own_fault_text(fault),
+                false => fault_text(name, fault),
+            })
+        })
+        .collect();
+    let silent: Vec<&str> = players
+        .iter()
+        .filter(|(_, fault)| fault.is_none())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !silent.is_empty() {
+        lines.push(trf!(
             "The room can't start yet, because it doesn't know whether these players' games can play in it: {names}. They need to update their launcher and keep it open.",
-            names = names.join(", ")
-        );
+            names = silent.join(", ")
+        ));
+    }
+    if !lines.is_empty() {
+        return lines.join(" ");
     }
     match why.contains("grant was refused") {
         true => tr("The room couldn't start. Press Play again. If that doesn't help, restart the launcher.")
@@ -356,7 +405,7 @@ impl Shell {
         page: Option<&LivePage>,
         p: Palette,
     ) -> Option<AnyElement> {
-        let line = own_line(room, self.manager.start.way(), page)?;
+        let line = own_line(room, &self.manager.start, page)?;
         let calm = matches!(line, Line::Loading(_));
         Some(
             div()
@@ -411,7 +460,12 @@ mod tests {
     }
 
     fn starting(why: &str) -> LivePage {
-        let blocked = format!("the room can't start live yet ({why}) and this game's Continue is not held");
+        let blocked = [
+            "the room can't start live yet (",
+            why,
+            ") and this game's Continue is not held",
+        ]
+        .concat();
         page(json!({
             "not_live": why, "not_live_kind": "starting", "blocked": blocked, "blocked_kind": "starting",
             "members": [
@@ -447,12 +501,12 @@ mod tests {
         assert_eq!(start.way(), Some(Way::Starting));
         let doc = starting(HELD);
         let lines = start.look(after(t, 20), true, RUNS, Some(&doc));
-        assert_eq!(lines, vec![format!("the game isn't in the room yet: {HELD}")]);
+        assert_eq!(lines, vec![Told::Waits(HELD.into())]);
         assert!(
             start.look(after(t, 21), true, RUNS, Some(&doc)).is_empty(),
             "each reason is logged once"
         );
-        let Some(Line::Loading(text)) = own_line(&room(), start.way(), Some(&doc)) else {
+        let Some(Line::Loading(text)) = own_line(&room(), &start, Some(&doc)) else {
             panic!("a normal start isn't calm");
         };
         for word in ["held", "Continue", "live check", "timed out"] {
@@ -460,9 +514,9 @@ mod tests {
         }
         assert_eq!(other_lines(&doc), vec![], "and nothing says it twice");
         let lines = start.look(after(t, 60), true, RUNS, Some(&page(json!({}))));
-        assert_eq!(lines, vec!["the game is in the room after 59 s".to_owned()]);
+        assert_eq!(lines, vec![Told::In(59)]);
         assert_eq!(start.way(), None);
-        assert_eq!(own_line(&room(), None, Some(&page(json!({})))), None);
+        assert_eq!(own_line(&room(), &Start::default(), Some(&page(json!({})))), None);
     }
 
     #[test]
@@ -477,7 +531,7 @@ mod tests {
         start.look(after(t, 541), true, RUNS, Some(&starting(HELD)));
         assert_eq!(start.way(), Some(Way::Slow));
         assert!(matches!(
-            own_line(&room(), start.way(), Some(&starting(HELD))),
+            own_line(&room(), &start, Some(&starting(HELD))),
             Some(Line::Warning(_))
         ));
         start.look(after(t, 550), true, RUNS, Some(&page(json!({}))));
@@ -534,7 +588,7 @@ mod tests {
     fn a_game_the_room_can_not_play_with_is_warned_of_at_once_in_plain_words() {
         let doc =
             starting("this computer's game is not held yet; career.flow is unavailable: a hook is missing");
-        let Some(Line::Warning(text)) = own_line(&room(), Some(Way::Starting), Some(&doc)) else {
+        let Some(Line::Warning(text)) = own_line(&room(), &Start::preview(Way::Starting), Some(&doc)) else {
             panic!("no warning");
         };
         assert!(!text.contains("career.flow"), "{text}");
@@ -558,7 +612,7 @@ mod tests {
         let line = |kind: &str, why: &str| {
             own_line(
                 &room(),
-                None,
+                &Start::default(),
                 Some(&page(json!({"not_live": why, "not_live_kind": kind}))),
             )
             .unwrap()
@@ -607,14 +661,45 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_start_names_the_players_and_not_the_capabilities() {
-        let why = "the room can't start live until every game is ready: Ari: race.control (unavailable); Bo: no live report yet";
-        let text = start_refusal(why);
+    fn a_refused_start_says_who_is_silent_and_whose_game_can_not_play() {
+        let why = "the room can't start live until every game is ready: Ari: race.control (unavailable: no hook); Bo: no live report yet; Cy: race.read (missing)";
+        let text = start_refusal(why, "Ari");
+        assert!(text.starts_with(&own_fault_text(&Fault::Core)), "{text}");
+        assert!(text.contains(&fault_text("Cy", &Fault::Core)), "{text}");
         assert!(
-            text.contains("Ari, Bo") && !text.contains("race.control"),
-            "{text}"
+            text.contains("can play in it: Bo."),
+            "only the silent one is unknown: {text}"
         );
-        assert!(!start_refusal("the session's grant was refused: no such copy").contains("grant"));
-        assert_eq!(start_refusal("the room is closed"), "The room is closed.");
+        assert!(!text.contains("race."), "{text}");
+        assert!(!start_refusal("the session's grant was refused: no such copy", "Ari").contains("grant"));
+        assert_eq!(start_refusal("the room is closed", "Ari"), "The room is closed.");
+    }
+
+    #[test]
+    fn a_lack_right_after_the_games_start_waits_until_the_core_has_looked_again() {
+        let doc = starting("this computer's game is not held yet; career.flow is unavailable: no match");
+        let (t, mut start) = (Instant::now(), Start::default());
+        start.look(t, true, RUNS, Some(&doc));
+        assert!(matches!(
+            own_line(&room(), &start, Some(&doc)),
+            Some(Line::Loading(_))
+        ));
+        start.look(after(t, 21), true, RUNS, Some(&doc));
+        assert!(matches!(
+            own_line(&room(), &start, Some(&doc)),
+            Some(Line::Warning(_))
+        ));
+    }
+
+    #[test]
+    fn a_guest_whose_host_is_gone_waits_for_the_host_however_long_it_takes() {
+        for why in ["the host is not in the room", "the room's career has no host yet"] {
+            for way in [Way::Starting, Way::Slow] {
+                assert_eq!(
+                    own_line(&room(), &Start::preview(way), Some(&starting(why))),
+                    Some(Line::Loading("Waiting for Bo's game to join the room.".into()))
+                );
+            }
+        }
     }
 }

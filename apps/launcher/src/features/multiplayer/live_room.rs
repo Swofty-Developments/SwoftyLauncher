@@ -393,6 +393,9 @@ impl Shell {
                 Some(Way::Starting | Way::Slow) if seat.user == room.user && state == Shown::InRoom => {
                     Shown::Live(Seat::Starting)
                 }
+                _ if seat.user == room.user && state == Shown::Live(Seat::Blocked) && m.start.unsettled() => {
+                    Shown::Live(Seat::Starting)
+                }
                 _ => state,
             };
             let who = crate::features::social::people::Person {
