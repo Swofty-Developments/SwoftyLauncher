@@ -52,8 +52,15 @@ impl Shell {
             return;
         }
         self.rooms.notice = None;
+        // The list may have got the player's own room while they were asked about the restart.
+        let start = self.own_start(start);
         Multiplayer::start(self, start, cx);
         self.rooms.home = self.rooms.starting.is_some().then(|| self.asked_home());
+    }
+
+    fn own_start(&self, start: Start) -> Start {
+        let me = self.account.session.as_ref().and_then(|s| s.id.as_deref());
+        own_room(start, me, &self.rooms.lobby.rooms)
     }
 
     /// The Online page a room that is being opened is expected under, until the room says what it is: the one
@@ -99,8 +106,7 @@ impl Shell {
         if self.rooms.busy() {
             return;
         }
-        let me = self.account.session.as_ref().and_then(|s| s.id.as_deref());
-        let start = own_room(start, me, &self.rooms.lobby.rooms);
+        let start = self.own_start(start);
         self.rooms.from_coop = self.navigation.page == Page::Coop;
         if self.rooms.demo && self.account.session.is_none() {
             self.rooms.home = Some(self.asked_home());
