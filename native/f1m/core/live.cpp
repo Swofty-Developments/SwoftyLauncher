@@ -558,7 +558,7 @@ void Live::on_race_tick(uintptr_t sim)
         if (shares_laps())
             laps = laps_.due(*p_, sim, who);
     }
-    std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded);
+    std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded, command_handlers());
     if (!known.empty())
         frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
     if (!happened.empty())
