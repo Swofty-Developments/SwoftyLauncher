@@ -119,6 +119,9 @@ impl Shell {
             }
             return;
         }
+        if race.is_some() {
+            super::kept_room::forget(&self.store.root);
+        }
         let manager = self.manager_still_in().then(|| self.manager_token()).flatten();
         let mut rooms = ROOMS.lock().unwrap_or_else(|e| e.into_inner());
         rooms.race = race.or(rooms.race.take());

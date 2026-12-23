@@ -8,8 +8,8 @@ use swofty_core::online::multiplayer::types::{
 
 use super::model::{
     GameState, OwnPrint, RETURN_WAIT, Start, Tile, Tone, content_check, content_word, exit_leaves,
-    exit_notice, frozen_members, joined, member_word, refusal, refusal_text, restart_ok_text, return_failed,
-    room_meta_players, room_tiles, round_trip_ms,
+    exit_notice, frozen_members, joined, member_word, own_room, refusal, refusal_text, restart_ok_text,
+    return_failed, room_meta_players, room_tiles, round_trip_ms,
 };
 use super::model::{
     ROOM_NAME_MAX, RoomFocus, StepCard, StepRow, closed_subtitle, default_room_name, fit_room_name,
@@ -535,6 +535,17 @@ fn a_host_back_after_a_restart_gives_up_on_a_room_that_is_gone() {
         .unwrap(),
     );
     assert!(!return_failed(&trying, late));
+}
+
+#[test]
+fn joining_ones_own_listed_room_goes_back_to_hosting_it() {
+    let rooms = [room(1, 8, None)];
+    let code = rooms[0].code.to_lowercase();
+    let start = |me, code: &str| own_room(Start::Join(code.to_owned()), me, &rooms);
+    assert!(matches!(start(Some("u1"), &code), Start::Return(c) if c == code));
+    assert!(matches!(start(Some("u2"), &code), Start::Join(_)));
+    assert!(matches!(start(None, &code), Start::Join(_)));
+    assert!(matches!(start(Some("u1"), "F1-ABC123"), Start::Join(_)));
 }
 
 #[test]
