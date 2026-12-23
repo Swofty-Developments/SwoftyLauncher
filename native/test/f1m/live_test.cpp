@@ -4852,7 +4852,7 @@ static void game_state()
     // A day in place: it waits for the page, then goes in, and whoever listens for a table that differs is told, once each.
     struct Listener {
         uint32_t name[2];
-        uint64_t calls[2];
+        uint64_t calls[3];
         int32_t next, hash;
     };
     static_assert(sizeof(Listener) == career::LISTENER);
