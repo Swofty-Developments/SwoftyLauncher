@@ -16,7 +16,7 @@ use super::career_edits::CareerEditor;
 use super::career_set::{
     Checked, NewCareer, Offered, Owns, Rnd, Seasons, SetChange, companion_label, season_label,
 };
-use super::model::Mark;
+use super::model::{Mark, OwnFix};
 use super::state::RoomDialog;
 use super::tracker::Here;
 
@@ -366,6 +366,7 @@ fn here_of(v: &Value) -> Here {
             .unwrap_or(0),
         entered: flag("entered"),
         saved_copy: flag("saved_copy"),
+        own_fix: OwnFix::default(),
     }
 }
 
