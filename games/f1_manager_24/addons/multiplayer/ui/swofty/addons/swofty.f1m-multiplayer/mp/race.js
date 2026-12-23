@@ -22,6 +22,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         left: { rank: 7, ms: 4000, ttl: 20000 }
     };
     var OFFICIAL_RANK = 1;
+    // Who paused, and whose game stands still, stays on the line at the top for as long as it is so.
+    var elsewhere = ["pause", "stands"];
     var QUEUE_MAX = 12;
     var UNROLL_MS = 600;
     var HIDE_MS = 400;
@@ -745,9 +747,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         off(store.watch(facts, function (next) {
             var said = changes(before, next);
             before = next;
-            // Who paused, and whose game stands still, stays on the line at the top for as long as it is so.
             if (inSession(next))
-                said.filter(function (m) { return m.kind !== "pause" && m.kind !== "stands"; }).forEach(stage.say);
+                said.filter(function (m) { return elsewhere.indexOf(m.kind) < 0; }).forEach(stage.say);
             entry.update(entryProps());
         }));
         if (store.on)
@@ -894,5 +895,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return remove;
     }
 
-    return { id: "race", model: model, mount: mount, isOpen: isOpen };
+    return { id: "race", model: model, mount: mount, isOpen: isOpen,
+        speedSays: function (on) { elsewhere = ["pause", "stands"].concat(on ? ["rate"] : []); } };
 });

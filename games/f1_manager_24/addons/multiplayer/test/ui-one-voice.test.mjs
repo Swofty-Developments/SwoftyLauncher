@@ -140,7 +140,8 @@ for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
             assert.equal(new Set(parts).size, parts.length, parts.join());
             assert.ok(!parts.includes("finish") || /^finish/.test(f), "the result's line only after a session");
             assert.ok(p.speakers.length <= 1);
-            assert.equal((await page(f.replace(".json", ""), { setup, off: "without chat" })).listeners, 0);
+            // deals, race and without keep one listener each: Escape out of their own page, and only while that is stuck.
+            assert.equal((await page(f.replace(".json", ""), { setup, off: "without chat deals race" })).listeners, 0);
         }
     });
 
