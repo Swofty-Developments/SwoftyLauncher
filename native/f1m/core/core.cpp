@@ -755,7 +755,7 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "begin" || m == "end")) {
-        s = live().puppet(m == "begin", call.conn);
+        s = live().puppet(m == "begin", call.conn, args["frees"].is_bool() && args["frees"].as_bool());
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "knowledge") {
         if (!args["on"].is_bool()) {
             reply(Status::refused("knowledge takes {\"on\": true | false}"), {});

@@ -196,8 +196,9 @@ public:
     // race.control gate_state: {armed, held, passed (proceeds that ran untouched while armed), hooked}.
     Status gate_state(Done done);
     // race.puppet begin and end, from the bridge connection `conn` (0: none). A game that shows the host's race already
-    // does not go back to its own: after an end it stands still until its session is left.
-    Status puppet(bool on, uint64_t conn = 0);
+    // does not go back to its own: after an end it stands still until its session is left. begin {"frees": true}: whoever
+    // begins it ends it when nothing comes from the host any more. Only then does a guest's own race stand with the host's.
+    Status puppet(bool on, uint64_t conn = 0, bool frees = false);
     // A bridge connection closed: a puppet it began is ended, its controller map is dropped, and what it held of Continue
     // goes on for GONE_MS, for a launcher that starts again.
     void closed(uint64_t conn);

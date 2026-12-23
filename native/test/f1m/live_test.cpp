@@ -7193,8 +7193,13 @@ static void race_stand_before_shown(const Layout &layout)
 {
     using namespace f1m;
     using namespace f1m::recording;
-    enum class Ends { drives, ended, gone };
-    for (auto [ends, loads] : {std::pair(Ends::drives, false), {Ends::drives, true}, {Ends::ended, true}, {Ends::gone, true}}) {
+    enum class Ends { drives, ended, gone, swapped, crossed };
+    for (auto [ends, loads] : {std::pair(Ends::drives, false),
+                               {Ends::drives, true},
+                               {Ends::ended, true},
+                               {Ends::gone, true},
+                               {Ends::swapped, true},
+                               {Ends::crossed, true}}) {
         RoomGame host(layout), guest(layout);
         const uintptr_t at = guest.own.at();
         unsigned n = 1;
@@ -7225,7 +7230,7 @@ static void race_stand_before_shown(const Layout &layout)
         guest.own.commit(1, 0, 1);
         guest.r.tick(at);
         guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
-        guest.r.l.puppet(true, 4);
+        guest.r.l.puppet(true, 4, true);
         // A game that still loads the race has no cars, and takes none of the host's seconds.
         const uint8_t cars = guest.own.session[sim::COUNT];
         if (loads)
@@ -7255,15 +7260,46 @@ static void race_stand_before_shown(const Layout &layout)
             guest.r.l.puppet(false, 4);
         if (ends == Ends::gone)
             guest.r.l.closed(4);
+        // An older module takes over, after the newer one closed its connection or before.
+        if (ends == Ends::swapped)
+            guest.r.l.closed(4);
+        if (ends == Ends::swapped || ends == Ends::crossed)
+            guest.r.l.puppet(true, 5);
+        if (ends == Ends::crossed)
+            guest.r.l.closed(4);
         if (ends != Ends::drives)
-            expect(near(runs(1), 1), "a guest whose room is over has its race back");
+            expect(near(runs(1), 1), "a guest whose room is over, or whose module can't free it, has its race back");
+        if (ends == Ends::swapped || ends == Ends::crossed) {
+            expect(guest.r.apply(second(100)).ok() && stand("{\"clock\": 7.5}") && near(runs(1), 1),
+                   "an older module's pause holds no race of its own");
+            guest.r.l.closed(5);
+            guest.r.l.puppet(true, 6, true);
+            expect(guest.r.apply(second(100)).ok() && stand("{\"clock\": 7.5}") && runs(1) == 0, "and a newer one's does again");
+        }
+    }
+    // An older module never says that it frees its guest.
+    {
+        RoomGame host(layout), guest(layout);
+        host.r.control(4);
+        guest.own.commit(1, 0, 1);
+        guest.r.tick(guest.own.at());
+        guest.r.l.puppet(true, 4);
+        host.own.commit(1, 0, 1, 100);
+        Answer a;
+        expect(guest.r.apply(host.finished()).ok(), "a guest of an older module takes the host's race");
+        guest.r.l.puppet_stand("{\"clock\": 1}", a.done());
+        guest.own.put(sim::SESSION_TYPE, STATE_RACES);
+        guest.own.put(sim::CLOCK, 5.0f);
+        guest.r.l.on_engine_tick();
+        guest.r.l.on_sim_step(guest.own.at());
+        expect(a.status.ok() && guest.r.l.race_delta(guest.own.at(), 0.02f) == 0.02f, "and its own start goes on as before");
     }
     // Another session than the host's is the guest's own affair.
     RoomGame host(layout), guest(layout, 7);
     host.r.control(4);
     guest.own.commit(1, 0, 1);
     guest.r.tick(guest.own.at());
-    guest.r.l.puppet(true, 4);
+    guest.r.l.puppet(true, 4, true);
     host.own.commit(1, 0, 1, 100);
     Answer a;
     expect(guest.r.apply(host.finished()).ok(), "a guest in qualifying hears of the host's race");

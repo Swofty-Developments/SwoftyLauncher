@@ -818,7 +818,7 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
     if (waits_at_lights(p, sim))
         return 0;
     // Before its lights the race goes on: the host may wait for this game to get there.
-    if (uint8_t state = 0; !attached_ && on_ && !quiet() && stand_ && own_race_ == sim &&
+    if (uint8_t state = 0; !attached_ && on_ && frees_ && !quiet() && stand_ && own_race_ == sim &&
                            p.get(sim + sim::SESSION_TYPE, &state) && state == STATE_RACES && p.get(sim + CLOCK, &clock) &&
                            std::isfinite(clock))
         return std::min(delta, std::max(*stand_ - clock, 0.0f));

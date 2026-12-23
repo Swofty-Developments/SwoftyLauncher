@@ -182,6 +182,8 @@ public:
 
     enum class End { ended, closed };
     void set_on(bool on, End end = End::ended);
+    // Whoever feeds it ends it when the host is gone for good. Without that this game's own race never stands for a pause.
+    void freed(bool frees) { frees_ = frees; }
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
     // Whether the session `sim` runs shows the host's: only then has one of the host's seconds gone in.
@@ -324,7 +326,7 @@ private:
     std::map<unsigned, float> rates_;
     // The host's state from the second on it was first sent with.
     std::map<unsigned, uint8_t> states_;
-    std::atomic<bool> follow_state_{true}, hold_start_{false};
+    std::atomic<bool> follow_state_{true}, hold_start_{false}, frees_{false};
     // The newest frame is of a race that runs.
     bool host_races_ = false;
     bool state_failed_ = false, start_over_ = false;
