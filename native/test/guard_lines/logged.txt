@@ -343,6 +343,11 @@
 [ui] walk guard off: the walk's exit is not readable
 [ui] walk guard off: %s is not preceded by the walk's exit
 
+[log engine/slow_load_guard.cpp]
+[boot] slow load guard: the startup job waited on at F1_25.exe+0x%llx had not finished after %llu ms; ending the game with its own abort
+[boot] slow load guard: the startup job waited on at F1_25.exe+0x%llx finished after %llu ms, past the game's 15 s limit; the load goes on instead of closing
+[boot] slow load guard off: swofty_core loaded after the game's startup sequence had begun (no early stage), so a slow startup job can still close this start
+
 [log engine/watchdog_grace.cpp]
 [core] boot watchdog grace declined: the game's shutdown flag is set (rdi low byte 0x%02x), the frame tick was silent %u ms
 [core] boot watchdog grace declined: the frame tick was silent %u ms, past the %u ms cap

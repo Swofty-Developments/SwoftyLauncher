@@ -246,6 +246,7 @@ UNITS = [
     Unit('track_record', 'Round track record guard unit test'),
     Unit('season_track', 'Season document missing track event unit test'),
     Unit('camera_target_key', 'Camera target key guard unit test'),
+    Unit('slow_load', 'Slow load guard unit test'),
     Unit('track_select', 'Track select guard confirm decision unit test'),
     Unit('track_tabs', 'Track select Base / Addon tabs unit test'),
     Unit('build_proof', 'Per-build proof gates unit test'),
