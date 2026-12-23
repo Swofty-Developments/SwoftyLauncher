@@ -207,6 +207,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         var stranded = false;
         var choice = null;
         var word = "";
+        var toldOf = "";
         var wordId = "";
         var retry = null;
         var setup = null;
@@ -360,16 +361,20 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             retry = null;
             var live = state && state.live;
             var me = live ? list(live.members).filter(function (m) { return m.id === live.me; })[0] : null;
+            var others = me ? live.members.filter(function (m) { return m.connected && m.id !== me.id; }).map(function (m) { return m.id; }).sort() : [];
+            // Who comes back, or into the next room, has not heard it.
+            if (!others.length)
+                word = "";
             if (gone || !me || !me.host || !screen || !act || typeof act.topic !== "function" || !model.isSession(stage))
                 return;
-            var others = live.members.filter(function (m) { return m.connected && m.id !== me.id; }).map(function (m) { return m.id; }).sort();
             var key = stage + "|" + choice;
-            var full = key + "|" + others.join();
+            var full = key + "|" + codeOf() + "|" + others.join();
             if (!others.length || full === word)
                 return;
             // Somebody who joins hears it again under the same number, so nobody follows one choice twice.
-            if (word.indexOf(key + "|") !== 0)
+            if (toldOf !== key)
                 wordId = String(Date.now());
+            toldOf = key;
             word = full;
             var failed = function () {
                 if (gone || word !== full)
