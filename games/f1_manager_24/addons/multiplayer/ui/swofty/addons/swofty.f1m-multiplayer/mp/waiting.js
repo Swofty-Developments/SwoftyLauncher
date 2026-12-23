@@ -8,6 +8,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var AGAIN_MS = 60000;
     var TOAST_MS = 6000;
     var SILENT_MS = 6000;
+    var SAID_MS = 6000;
     var LIGHTS_MS = 1500;
     var LIGHTS_REDUCED_MS = 900;
     var PARTS_MIN = 3;
@@ -345,7 +346,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return v;
     }
 
-    // The words of the game's own start button, or null to leave them alone.
+    // The room starts by itself without those whose set-up asks for nothing. Only the host's launcher knows when.
+    function startsIn(r, others, left) {
+        return r.isHost && left && !others.some(function (m) { return partsOf(r, m.id).length; }) ? ", starts in " + left + " s" : "";
+    }
+
+    // The words of the game's own start button, or null to leave them alone. `ready`: what a press tells the room, for a
+    // player whose start the room already has.
     function button(state, ctx) {
         var r = read(state, ctx);
         if (!r || (r.kind !== "setup" && r.kind !== "overview") || (r.live.not_live && !r.gate) || r.live.host_left || r.me.spectator || ctx.silent)
@@ -359,11 +366,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return r.gate ? { subLabel: iAmReady(r) ? "Waiting for " + names(others) : r.hostName + " waits for you" }
                 : !r.isHost && r.ahead === 0 ? { subLabel: cap(stageName(r.hostStage)) + " is running, join it now" } : null;
         if (iAmReady(r) && r.gate)
-            return others.length ? { label: "Ready", subLabel: "Waiting for " + names(others) } : null;
+            return others.length ? { label: "Ready", subLabel: "Waiting for " + names(others) + startsIn(r, others, ctx.left), ready: r.isHost ? undefined : false } : null;
         if (!r.isHost && r.ahead !== null && r.ahead > 0)
             return null;
         if (!r.isHost && r.ahead === 0)
             return r.kept ? { label: "Ready", subLabel: "Joining " + stageName(r.hostStage) } : { subLabel: "Join it now, it already runs" };
+        if (r.kept && r.gate && !partsOf(r, r.me.id).length && !r.isHost)
+            return { label: "I'm ready", subLabel: r.hostName + " waits for you", ready: true };
         if (r.kept)
             return r.isHost ? null : { label: "Ready", subLabel: "Waiting for " + r.hostName };
         if (r.gate)
@@ -569,6 +578,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var countdown = null;
         var busy = false;
         var error = null;
+        var pressed = [];
+        var said = null;
+        var saidTimer = null;
+        var secondTimer = null;
         var native = Native.create(std);
         var patch = null;
         var places = {};
@@ -597,7 +610,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var Lights = buildLights(std);
 
         function context() {
-            return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent };
+            return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent,
+                left: typeof store.gateLeft === "function" ? store.gateLeft() : gateLeft(store.get()) };
         }
 
         function left() {
@@ -623,13 +637,55 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function redrawButton() {
+            clearTimeout(secondTimer);
             var next = weekend ? button(picked, context()) : null;
+            if (next && / in \d+ s$/.test(next.subLabel))
+                secondTimer = setTimeout(redrawButton, 1000);
+            if (next && said)
+                next = Object.assign({}, next, { subLabel: said });
             var text = JSON.stringify(next);
             if (text === JSON.stringify(words))
                 return;
             words = next;
             if (patch)
                 patch.redraw();
+        }
+
+        // The game's button answers a click and a key through its own onSelect, and reads what to do from the screen above it.
+        function takePress(button) {
+            if (!button || typeof button.onSelect !== "function" || pressed.some(function (p) { return p.button === button; }))
+                return;
+            var stock = button.onSelect;
+            var ours = function () {
+                return !gone && words && typeof words.ready === "boolean" ? setReady(words.ready) : stock.apply(button, arguments);
+            };
+            button.onSelect = ours;
+            pressed.push({ button: button, ours: ours });
+        }
+
+        function givePresses() {
+            pressed.splice(0).forEach(function (p) {
+                if (p.button.onSelect === p.ours)
+                    delete p.button.onSelect;
+            });
+        }
+
+        // A press on the game's button while the room has this player's start: it takes the ready back or gives it again.
+        function setReady(ready) {
+            if (busy)
+                return;
+            busy = true;
+            said = null;
+            clearTimeout(saidTimer);
+            var done = function (r) {
+                busy = false;
+                if (gone || (r && r.ok !== false))
+                    return;
+                said = String((r && r.reason) || "The room didn't take it. Press again.");
+                saidTimer = setTimeout(function () { said = null; redrawButton(); }, SAID_MS);
+                redrawButton();
+            };
+            Promise.resolve(act.ready({ ready: ready })).then(done, function () { done(null); });
         }
 
         // The game shows one toast after another and has no way to take one back: ours is skipped the moment it is on screen
@@ -824,8 +880,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (weekend && std.game && std.game.require)
             patch = native.wrap(CONTINUE, "_ContinueButton", {
                 when: function () { return !!words && !!screenKind(context()); },
-                props: function (props) {
-                    Object.keys(words).forEach(function (k) { props[k] = Kit.model.gameText(words[k]); });
+                props: function (props, self) {
+                    takePress(self);
+                    ["label", "subLabel"].forEach(function (k) { if (words[k]) props[k] = Kit.model.gameText(words[k]); });
                     props.rootClassName = Kit.cls(props.rootClassName, "f1m-wait-continue");
                     return props;
                 }
@@ -883,6 +940,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             clearTimeout(longTimer);
             clearTimeout(silentTimer);
             clearTimeout(clockTimer);
+            clearTimeout(secondTimer);
+            clearTimeout(saidTimer);
+            givePresses();
             if (turn)
                 clearTimeout(turn.timer);
             turn = null;
