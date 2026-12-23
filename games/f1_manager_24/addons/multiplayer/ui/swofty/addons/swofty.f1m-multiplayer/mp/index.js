@@ -8,27 +8,29 @@ define([], function () {
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
         { id: "menu" },
-        { id: "hub", on: false },
-        { id: "days", on: false },
-        { id: "deals", on: false },
-        { id: "inbox", on: false },
+        { id: "hub" },
+        { id: "days" },
+        { id: "deals" },
+        { id: "inbox" },
         // Only its words in the game's own start button: its band and lights are not drawn.
         { id: "waiting", inside: true },
+        { id: "options" },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
         { id: "link", deny: ["dialogsModule", "DialogsModule"].map(function (m) { return "project/modules/" + m + "/components/HorizontalDialogBox"; }) },
         { id: "without" },
-        { id: "chat", on: false },
-        { id: "live", on: false },
-        { id: "finish", on: false },
-        { id: "race", on: false },
-        { id: "season", on: false },
-        { id: "orders", on: false },
+        { id: "chat" },
+        { id: "live" },
+        { id: "finish" },
+        { id: "race" },
+        { id: "season" },
+        { id: "orders" },
         { id: "tell", css: false },
         { id: "keepteam", css: false },
         // The game still has the room's career after the room.
         { id: "ownsaves", css: false, when: STAYS },
         { id: "here", css: false },
         { id: "pause", css: false },
+        { id: "speed" },
         { id: "redflag", css: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
@@ -516,6 +518,11 @@ define([], function () {
             var tell = part("tell");
             if (waiting && waiting.tellWith)
                 waiting.tellWith((tell && tell.say) || null);
+            if (tell && tell.bannerSays)
+                tell.bannerSays(!!part("race"));
+            var race = part("race");
+            if (race && race.speedSays)
+                race.speedSays(!!part("speed"));
             joins.forEach(function (j) {
                 var from = part(j.from);
                 var to = part(j.to);

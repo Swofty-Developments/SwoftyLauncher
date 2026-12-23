@@ -22,6 +22,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         left: { rank: 7, ms: 4000, ttl: 20000 }
     };
     var OFFICIAL_RANK = 1;
+    // Who paused, and whose game stands still, stays on the line at the top for as long as it is so.
+    var elsewhere = ["pause", "stands"];
     var QUEUE_MAX = 12;
     var UNROLL_MS = 600;
     var HIDE_MS = 400;
@@ -32,17 +34,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var NAME_MAX = 20;
 
     var REASONS = { contact: "contact", track_limits: "track limits", pit_lane: "a pit lane incident", unsafe: "unsafe driving", other: "an incident" };
+    // Only what the room says and nothing in the career follows. The room module can't give penalties rightly yet.
     var RULINGS = [
         { id: "none", decision: "none", label: "No further action" },
         { id: "warning", decision: "warning", label: "Warning" },
-        { id: "time5", decision: "time_penalty", label: "5 seconds", seconds: 5, career: true },
-        { id: "time10", decision: "time_penalty", label: "10 seconds", seconds: 10, career: true },
-        { id: "drive", decision: "drive_through", label: "Drive-through", career: true },
-        { id: "stopgo", decision: "stop_go", label: "Stop-go", career: true },
-        { id: "grid3", decision: "position_drop", label: "3 places", grid_places: 3, career: true },
-        { id: "grid5", decision: "position_drop", label: "5 places", grid_places: 5, career: true },
-        { id: "lap", decision: "lap_deleted", label: "Delete the lap", lap: true, career: true },
-        { id: "dsq", decision: "disqualified", label: "Disqualify", career: true }
+        { id: "lap", decision: "lap_deleted", label: "Delete the lap", lap: true, career: true }
     ];
 
     function list(v) {
@@ -159,19 +155,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return {
             none: "No further action for " + name,
             warning: "Warn " + name,
-            time_penalty: "Give " + name + " a " + body.seconds + " second penalty",
-            drive_through: "Give " + name + " a drive-through penalty",
-            stop_go: "Give " + name + " a stop-go penalty",
-            position_drop: "Drop " + name + " " + plural(body.grid_places || 0, "place", "places") + " on the grid",
-            lap_deleted: "Delete lap " + body.lap + " of " + name,
-            disqualified: "Disqualify " + name
+            lap_deleted: "Delete lap " + body.lap + " of " + name
         }[body.decision];
     }
 
     function topicMessage(t, isHost, driverOf) {
         var body = (t && t.body) || {};
         var id = "topic-" + (t && t.id);
-        if (body.red_flag)
+        if (body.red_flag || body.weekend)
             return null;
         switch (t && t.topic) {
             case "racecontrol.decision":
@@ -179,7 +170,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             case "racecontrol.fia":
                 return body.text ? { kind: "fia", id: id, text: body.text } : null;
             case "racecontrol.proposal":
-                return isHost ? { kind: "report", id: id, text: body.text || "A penalty is proposed" } : null;
+                return isHost ? { kind: "report", id: id, text: body.text || "An incident to look at" } : null;
             case "racecontrol.report":
                 return isHost ? { kind: "report", id: id, text: clean(t.from, NAME_MAX) + " reports " + (REASONS[body.kind] || REASONS.other) + (body.lap ? ", lap " + body.lap : "") } : null;
             default:
@@ -410,7 +401,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (t.topic === "racecontrol.report" && !b.red_flag)
                 out.push({ key: "r" + t.id, topic: t.id, report: b.id, car: b.car, lap: b.lap || null, driver: null, text: clean(t.from, NAME_MAX) + " reports " + (REASONS[b.kind] || REASONS.other), note: clean(b.text, 200) });
             else if (t.topic === "racecontrol.proposal")
-                out.push({ key: "p" + t.id, topic: t.id, report: null, car: null, lap: null, driver: b.driver, race: b.race, text: clean(b.text, 120) || "A penalty is proposed", note: "", pick: b.seconds === 10 ? "time10" : "time5" });
+                out.push({ key: "p" + t.id, topic: t.id, report: null, car: null, lap: null, driver: b.driver, race: b.race, text: clean(b.text, 120) || "An incident to look at", note: "" });
             else if (t.topic === "racecontrol.decision")
                 out = out.filter(function (c) {
                     if (c.report !== null)
@@ -421,7 +412,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return out.filter(function (c) { return !(dismissed && dismissed[c.key]); });
     }
 
-    // A ruling that changes the results needs the career's race and driver ids; without them only words are left.
+    // A deleted lap names the career's race and driver.
     function rulingsFor(target, race) {
         var career = !!target && target.driver !== null && target.driver !== undefined && race !== null && race !== undefined;
         return RULINGS.filter(function (r) { return (!r.career || career) && (!r.lap || !!(target && target.lap)); });
@@ -433,10 +424,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             body.race = race;
             body.driver = target.driver;
         }
-        if (ruling.seconds)
-            body.seconds = ruling.seconds;
-        if (ruling.grid_places)
-            body.grid_places = ruling.grid_places;
         if (ruling.lap)
             body.lap = target.lap;
         return body;
@@ -452,7 +439,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return {
             sub: session && session.inSession ? [clean(session.label || session.stageName, 30), laps].filter(Boolean).join(", ") : "",
             cases: openCases(state && state.topics, dismissed),
-            asks: list(race.asks).filter(function (a) { return a.rate !== race.rate; }).map(function (a) {
+            asks: list(race.asks).filter(function (a) { return a.rate !== race.rate && elsewhere.indexOf("ask") < 0; }).map(function (a) {
                 return { id: a.member, name: names[a.member] || "A player", rate: a.rate };
             })
         };
@@ -543,15 +530,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 });
             }
 
-            choose(car, about, ruling) {
-                this.setState({ step: "decision", target: Object.assign({}, car, about), ruling: ruling || null, said: null });
+            choose(car, about) {
+                this.setState({ step: "decision", target: Object.assign({}, car, about), ruling: null, said: null });
             }
 
             chooseCase(c) {
                 var about = { key: c.key, report: c.report, lap: c.lap, race: c.race, proposed: c.report === null, text: c.text + (c.lap ? ", lap " + c.lap : ""), direct: true };
                 var car = this.cars().filter(function (x) { return c.car !== null ? x.car === c.car : x.driver === c.driver; })[0];
                 if (car)
-                    this.choose(car, about, c.pick);
+                    this.choose(car, about);
                 else
                     this.setState({ said: "That car isn't in this session.", wrong: true });
             }
@@ -590,6 +577,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 var rulings = rulingsFor(target, race);
                 var chosen = rulings.filter(function (r) { return r.id === st.ruling; })[0] || null;
                 var body = chosen ? rulingBody(target, chosen, race) : null;
+                var without = function (c) {
+                    var gone = Object.assign({}, st.dismissed);
+                    gone[c.key] = true;
+                    return gone;
+                };
                 return h("div", { key: "decision", className: "mp-rc-step" },
                     h("div", { className: "mp-rc-tiles" }, rulings.map(function (r) {
                         return h("div", { key: r.id, className: "mp-rc-tile-ruling" },
@@ -597,16 +589,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     })),
                     h("div", { className: "mp-rc-foot" },
                         target.proposed ? h(Kit.Button, { key: "dismiss", label: "Dismiss", onSelect: function () {
-                            var gone = Object.assign({}, st.dismissed);
-                            gone[target.key] = true;
-                            self.setState({ step: "reports", target: null, ruling: null, dismissed: gone });
+                            self.setState({ step: "reports", target: null, ruling: null, dismissed: without(target) });
                         } }) : null,
                         h(Kit.Button, { key: "send", label: body ? rulingOffer(body, target.name) : "Choose a decision", disabled: !body || st.sending,
-                            kind: chosen && chosen.id === "dsq" ? "danger" : "main",
+                            kind: "main",
                             onSelect: function () {
-                                self.send(act.topic({ topic: "racecontrol.decision", body: body }), { step: "reports", target: null, ruling: null, said: rulingText(body, target.name) });
+                                self.send(act.topic({ topic: "racecontrol.decision", body: body }), { step: "reports", target: null, ruling: null, dismissed: target.proposed ? without(target) : st.dismissed, said: rulingText(body, target.name) });
                             } })),
-                    chosen && chosen.career ? h(Kit.Text, { size: "s", dim: true }, "The results change when the room goes to the next day.") : null);
+                    h(Kit.Text, { size: "s", dim: true }, "Only a message to everyone. The results stay as they are."));
             }
 
             render() {
@@ -746,7 +736,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var said = changes(before, next);
             before = next;
             if (inSession(next))
-                said.forEach(stage.say);
+                said.filter(function (m) { return elsewhere.indexOf(m.kind) < 0; }).forEach(stage.say);
             entry.update(entryProps());
         }));
         if (store.on)
@@ -864,7 +854,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var host = !!(before && before.isHost);
             var s = std.race && std.race.session;
-            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, loaded: loaded, open: open };
+            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + (elsewhere.indexOf("ask") < 0 ? before.asks.length : 0) : 0, loaded: loaded, open: open };
         }
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
@@ -893,5 +883,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return remove;
     }
 
-    return { id: "race", model: model, mount: mount, isOpen: isOpen };
+    return { id: "race", model: model, mount: mount, isOpen: isOpen,
+        speedSays: function (on) { elsewhere = ["pause", "stands"].concat(on ? ["rate", "ask"] : []); } };
 });

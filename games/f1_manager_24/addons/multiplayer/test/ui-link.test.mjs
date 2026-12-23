@@ -251,6 +251,34 @@ test("a slow ping does not flicker around its limit", () => {
     assert.equal(w.at(9100, ping(250)).line, null);
 });
 
+test("a career on its way is no weak connection: not by its ping, not by its drops, nor right after it", () => {
+    const slow = (change) => room({ members: [member("a", "Ari", { host: true, ping_ms: 900 }), member("b", "Bea")], ...change });
+    const load = { not_live: "this game is taking the host's career", not_live_kind: "importing" };
+    const id = (r) => r.line && r.line.id;
+    let w = watch();
+    for (let t = 0; t <= 6000; t += 500)
+        assert.notEqual(id(w.at(t, slow(load))), "weak");
+    for (let t = 6500; t <= 25500; t += 500)
+        assert.notEqual(id(w.at(t, slow())), "weak");
+    w.at(26500, slow());
+    assert.equal(id(w.at(28500, slow())), "weak", "a connection that stays slow is still said");
+    w = watch();
+    let t = 0;
+    for (let i = 0; i < 3; i++, t += 8000) {
+        w.at(t, room(load));
+        w.at(t + 1000, down());
+        w.at(t + 2000, room(load));
+    }
+    for (; t <= 60000; t += 500)
+        assert.notEqual(id(w.at(t, room())), "weak");
+});
+
+test("no sheet takes a limit of the game's off with none, which the game's page keeps", () => {
+    const folder = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
+    for (const file of fs.readdirSync(folder).filter((f) => f.endsWith(".css")))
+        assert.doesNotMatch(fs.readFileSync(path.join(folder, file), "utf8"), /max-(width|height):\s*none/, file);
+});
+
 test("the host gone: line, then the screen, then what happens to the career", () => {
     const w = watch();
     const gone = (n) => room({ host_left: true }, { notices: n || [] });
