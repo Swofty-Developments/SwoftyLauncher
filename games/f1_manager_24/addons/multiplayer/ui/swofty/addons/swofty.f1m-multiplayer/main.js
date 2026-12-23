@@ -466,11 +466,15 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         if (!gate || !gate.onStartPressed)
             return;
         var quiet = function () { };
+        var warn = function (what, e) {
+            if (self.std.log && self.std.log.warn)
+                self.std.log.warn("room: " + what + ": " + ((e && e.message) || e));
+        };
         var held = function (r) { self.socket.call("gate.held", { held: !!r.held }); };
         self.gate = gate;
         self.socket.on("gate.hold", function (d) { gate.hold((d && d.reason) || "multiplayer").then(held, quiet); });
         self.socket.on("gate.release", function () { gate.release().then(held, quiet); });
-        self.socket.on("gate.start", function () { gate.start().catch(quiet); });
+        self.socket.on("gate.start", function () { gate.start().catch(function (e) { warn("the session start did not go through", e); }); });
         self.socket.on("gate.drop", function () { gate.drop("the room").catch(quiet); });
         if (gate.onAlone)
             gate.onAlone(function () { self.goneAt = Date.now(); });
@@ -487,9 +491,31 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         this.goneAt = Date.now();
     };
 
+    var SESSIONS = {
+        1: "Practice 1", 2: "Practice 2", 4: "Practice 3", 5: "Qualifying 1", 6: "Qualifying 2", 7: "Qualifying 3", 9: "Race",
+        12: "Sprint", 14: "Sprint Qualifying 1", 15: "Sprint Qualifying 2", 16: "Sprint Qualifying 3"
+    };
+
+    // The room says a session as the game does: a running one as the state of the host's game, an open start as its page's
+    // press. Every page here reads its name.
+    function named(session) {
+        if (!session || typeof session !== "object")
+            return session;
+        return SESSIONS[session.weekend_stage] || SESSIONS[session.session_type] || SESSIONS[session.stage] || "The session";
+    }
+
+    function nameSessions(race) {
+        if (!race)
+            return;
+        race.session = named(race.session);
+        if (race.gate)
+            race.gate.session = named(race.gate.session);
+    }
+
     Client.prototype.take = function (doc, pushed) {
         if (!doc || typeof doc !== "object")
             return;
+        nameSessions(doc.live && doc.live.race);
         this.leaveGate(doc);
         this.doc = doc;
         this.docAt = Date.now();
@@ -497,7 +523,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         this.noteDay(doc.live);
         if (pushed)
             this.pushed = Date.now();
-        var topics = Array.isArray(doc.topics) ? doc.topics : [];
+        var topics = (Array.isArray(doc.topics) ? doc.topics : []).concat((doc.live && doc.live.topics) || []);
         for (var k = 0; k < topics.length; k++)
             this.topic(topics[k]);
         var list = doc.live && Array.isArray(doc.live.notices) ? doc.live.notices : [];
