@@ -45,6 +45,8 @@ struct Values {
     std::optional<Plan> plan;
     // Given between runs of a running session, by the screen's confirm.
     bool submit = false;
+    // Whether the car starts the coming session on this tyre set; else the game picks the set.
+    bool start_tyre = true;
 };
 
 // The compound of a tyre set of the car, from the race handlers' `this`.

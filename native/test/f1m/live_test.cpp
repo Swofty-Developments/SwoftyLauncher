@@ -3786,6 +3786,17 @@ static void car_setups()
     expect(built(3) == 8 && decides(3) == GAME_DECIDES, "one without an order starts on the game's");
     expect(built(0) == 8 && decides(0) == GAME_DECIDES, "and so does every other car");
     expect(built(2) == 3, "a session that is built again gives it again");
+    p.thread++;
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "off the game thread the game picks every set");
+    p.thread--;
+    expect(built(2) == 3, "and on it the order still counts");
+    v->start_tyre = false;
+    expect(has(car_setup::dump(*v), "\"start_tyre\":false") && give(car_setup::dump(*v)).ok(),
+           "a set-up can leave the start set out");
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "then the game picks it, also over an earlier order");
+    v->start_tyre = true;
+    expect(!has(car_setup::dump(*v), "start_tyre") && give(car_setup::dump(*v)).ok() && built(2) == 3,
+           "the next one gives it back");
     stored[setup::TYRE_ID] = 1;
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "a set the car no longer has in its set-up is not used");
     stored[setup::TYRE_ID] = 3;

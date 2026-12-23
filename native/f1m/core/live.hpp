@@ -465,6 +465,7 @@ private:
     orders::Drivers drivers_;
     // The tyre sets the cars were given before the session, until it runs; on the game thread.
     std::map<uint8_t, uint8_t> start_tyres_;
+    std::atomic<bool> start_off_thread_{false};
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.

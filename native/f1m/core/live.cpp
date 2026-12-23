@@ -1027,8 +1027,14 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
 
 uint8_t Live::on_start_tyre(uint8_t car, uint8_t game_value)
 {
+    if (!on_game_thread()) {
+        if (!start_off_thread_.exchange(true) && log_)
+            log_("race.control.start_tyres: the session is built on thread " + std::to_string(p_ ? p_->thread_id() : 0) +
+                 ", not on the game thread " + std::to_string(game_thread_.load()) + ": the game picks every set");
+        return game_value;
+    }
     const auto ordered = start_tyres_.find(car);
-    if (!p_ || ordered == start_tyres_.end() || puppeted())
+    if (ordered == start_tyres_.end() || puppeted())
         return game_value;
     const uint8_t set = ordered->second;
     const uintptr_t s = sim();
@@ -1938,7 +1944,9 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                 done(Status::refused(*refusal), {});
                 return;
             }
-            if (orders::before_session(*p_, s))
+            if (!params.car->start_tyre)
+                start_tyres_.erase(static_cast<uint8_t>(car));
+            else if (orders::before_session(*p_, s))
                 start_tyres_[static_cast<uint8_t>(car)] = params.car->tyre_id;
             swofty::json::Object said;
             said["via"] = std::string("handler");
