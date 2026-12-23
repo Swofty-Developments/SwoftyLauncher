@@ -81,7 +81,8 @@ bool file_guard(std::string_view capability)
 static std::string_view armed_with(std::string_view capability)
 {
     if (capability == "race.puppet.writes" || capability == "race.puppet.knowledge" || capability == "race.puppet.events" ||
-        capability == "race.puppet.replays" || capability == "race.puppet.laps" || capability == "race.puppet.start")
+        capability == "race.puppet.replays" || capability == "race.puppet.laps" || capability == "race.puppet.start" ||
+        capability == "race.puppet.restart_camera")
         return "race.puppet";
     if (capability == "race.control.no_pause" || capability == "race.control.practice_drivers" ||
         capability == "race.control.line_up" || capability == "race.control.session_setup")

@@ -5338,6 +5338,33 @@
    "capability": "race.puppet.laps",
    "match_count": 1,
    "expect": "0F B6 86 10"
+  },
+  {
+   "id": "race.puppet.restart",
+   "section": ".udata",
+   "pattern": "48 8B 87 98 00 00 00 48 85 C0 75 08 48 8B CF E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 8D 8F 78 45 A0 00 48 8B D8 E8 ?? ?? ?? ?? 48 8B D0 45 33 C0 48 8B CB E8 ?? ?? ?? ?? 48 8B 8F 78 01 00 00 E8 ?? ?? ?? ?? 48 8B C7 48 8B 80 98 00 00 00 48 85 C0 75 08 48 8B CF E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 45 33 C0 B2 0D 48 8B C8 E8 ?? ?? ?? ?? 48 8B 8F 38 D4 A0 00 E8",
+   "match": "0x142286261",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142286261",
+   "kind": "mid",
+   "names": [
+    "site_RaceSim_RedFlagRestart_Show"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-restart",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.restart_camera",
+   "match_count": 1,
+   "expect": "48 8B 87 98"
   }
  ]
 }

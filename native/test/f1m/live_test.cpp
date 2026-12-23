@@ -391,10 +391,11 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 31,
-           "thirty-one capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 32,
+           "thirty-two capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, race.puppet.writes, "
-           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.start, career.humans, "
+           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.start, "
+           "race.puppet.restart_camera, career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
            "career.advance_lock and string.guard");
@@ -432,6 +433,10 @@ static void database()
     expect(t.status("race.puppet.start").ok() && table(arm_of({"race.puppet"})).status("race.puppet.start").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.start").ok(),
            "race.puppet.start is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.restart_camera").ok() &&
+               table(arm_of({"race.puppet"})).status("race.puppet.restart_camera").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.restart_camera").ok(),
+           "race.puppet.restart_camera is told with race.puppet, and only with it");
     expect(t.status("race.control.session_setup").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.session_setup").ok(),
            "race.control.session_setup is told with race.control, and only with it");
@@ -3990,10 +3995,13 @@ struct PuppetRig {
     std::vector<std::string> lines;
     unsigned grown = 0;
     World world;
+    // Where the game's handler of a restart is; RestartRig fills it.
+    std::vector<uint8_t> restart_code = std::vector<uint8_t>(0x400, 0);
     explicit PuppetRig(const Layout &layout = game, std::optional<uint32_t> operand = {}) : p(layout)
     {
         p.operand = operand.value_or(layout.rate);
         rows["race.puppet.rate"].address = reinterpret_cast<uintptr_t>(&p.operand);
+        rows["race.puppet.restart"].address = reinterpret_cast<uintptr_t>(restart_code.data());
         world.race(p, rows);
         l.start(&p, rows, t, ev.emit(), [this](const std::string &s) { lines.push_back(s); }, layout.build);
         // The seconds of a test take no time.
@@ -7102,6 +7110,130 @@ static void race_start_hold(const Layout &layout)
     }
 }
 
+// The game's side of a restart's camera: its handler's code and its views.
+struct RestartRig {
+    static constexpr uintptr_t VIEWS_AT = 0x5f, VIEW_AT = 0x6c, FAR = 0x100000, WORLD = 0x7000, VIEWS = 0x7100;
+    RoomGame &g;
+    unsigned looks = 0, views = 0;
+
+    uintptr_t code(uintptr_t off) const { return reinterpret_cast<uintptr_t>(g.r.restart_code.data()) + off; }
+    void state(uint8_t s) { g.own.put(f1m::sim::SESSION_TYPE, s); }
+    void fn(uintptr_t at, uintptr_t target, Fn does)
+    {
+        const auto rel = static_cast<int32_t>(target - at - 5);
+        g.r.restart_code[at] = 0xe8;
+        std::memcpy(g.r.restart_code.data() + at + 1, &rel, sizeof rel);
+        g.r.p.fns[code(target)] = std::move(does);
+    }
+    explicit RestartRig(RoomGame &game_) : g(game_)
+    {
+        g.r.p.allow(g.r.restart_code.data(), g.r.restart_code.size());
+        fn(VIEWS_AT, FAR, [this](uintptr_t w, uintptr_t, uintptr_t) {
+            looks++;
+            return w == WORLD ? VIEWS : uintptr_t(0);
+        });
+        fn(VIEW_AT, FAR * 2, [this](uintptr_t v, uintptr_t which, uintptr_t again) {
+            expect(v == VIEWS && which == f1m::restart::RESTART_VIEW && !again, "the camera takes the view of a restart");
+            views++;
+            return uintptr_t(1);
+        });
+        g.own.put(f1m::restart::WORLD, uintptr_t(WORLD));
+        g.own.put(f1m::restart::KIND, f1m::restart::KIND_RACE);
+    }
+    // The guest shows a race of the host's that runs.
+    void joins(RoomGame &host)
+    {
+        host.r.control(4);
+        g.own.commit(1, 0, 1);
+        g.r.tick(g.own.at());
+        g.r.l.puppet(true, 4);
+        for (unsigned n = 1; n <= 3; n++) {
+            host.own.put(f1m::sim::SESSION_TYPE, f1m::recording::STATE_RACES);
+            host.own.commit(n, 0, uint8_t(n), 400);
+            expect(g.r.apply(host.finished()).ok(), "the host's seconds come");
+        }
+        g.r.l.on_sim_step(g.own.at());
+        state(f1m::recording::STATE_RACES);
+        g.r.l.on_engine_tick();
+    }
+    // How often the view is set in a restart.
+    unsigned restarts()
+    {
+        const unsigned before = views;
+        for (uint8_t s : {f1m::recording::STATE_RACES, f1m::recording::STATE_LIGHTS, f1m::recording::STATE_LIGHTS}) {
+            state(s);
+            g.r.l.on_engine_tick();
+        }
+        return views - before;
+    }
+    long lines(std::string_view what) const
+    {
+        return std::count_if(g.r.lines.begin(), g.r.lines.end(),
+                             [&](const std::string &l) { return l.find(what) != std::string::npos; });
+    }
+};
+
+// A guest takes the camera view of a restart after a red flag, and nothing else of it.
+static void race_restart(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    using namespace f1m::restart;
+    {
+        RoomGame host(layout), guest(layout);
+        RestartRig rig(guest);
+        rig.joins(host);
+        expect(rig.restarts() == 0 && rig.looks == 0, "nobody asked for it, so nothing of the game is called");
+        guest.r.l.restart_camera(true, 9);
+        guest.r.l.on_engine_tick();
+        expect(rig.views == 0, "turned on at the lights it does not begin in the middle");
+        const int page = *reinterpret_cast<const uint8_t *>(guest.weekend + WEEKEND_STATE);
+        expect(rig.restarts() == 1, "the view is set once");
+        expect(*reinterpret_cast<const uint8_t *>(guest.weekend + WEEKEND_STATE) == page &&
+                   guest.own.get<uint8_t>(sim::SESSION_TYPE) == STATE_LIGHTS,
+               "the page and the session's state stay");
+        expect(rig.restarts() == 1 && rig.lines("restart camera is set") == 2, "the next restart has it as well");
+        guest.own.put(KIND, uint8_t(3));
+        expect(rig.restarts() == 0, "qualifying has none");
+        guest.own.put(KIND, KIND_SPRINT);
+        expect(rig.restarts() == 1, "a sprint has it");
+        rig.state(STATE_RACES);
+        guest.r.l.on_engine_tick();
+        guest.r.l.restart_camera(false, 9);
+        rig.state(STATE_LIGHTS);
+        guest.r.l.on_engine_tick();
+        guest.r.l.restart_camera(true, 9);
+        guest.r.l.on_engine_tick();
+        expect(rig.views == 3 && rig.restarts() == 1, "nor does one that came while it was off");
+        guest.r.l.closed(9);
+        expect(rig.restarts() == 0, "off with the connection that asked for it");
+        guest.r.l.restart_camera(true, 9);
+        rig.state(STATE_RACES);
+        guest.r.l.on_engine_tick();
+        guest.r.l.puppet(false, 4);
+        expect(rig.restarts() == 0, "a session closed in the middle has none");
+        expect(rig.lines("off for this session") == 0, "none of it is an error");
+    }
+    for (uintptr_t fault : {RestartRig::FAR, RestartRig::FAR * 2}) {
+        RoomGame host(layout), guest(layout);
+        RestartRig rig(guest);
+        rig.joins(host);
+        guest.r.l.restart_camera(true, 9);
+        const Fn works = std::exchange(guest.r.p.fns[rig.code(fault)], {});
+        guest.r.p.fns.erase(rig.code(fault));
+        expect(rig.restarts() == 0 && rig.lines("off for this session") == 1, "a fault turns it off");
+        guest.r.p.fns[rig.code(fault)] = works;
+        expect(rig.restarts() == 0 && rig.lines("off for this session") == 1, "for the rest of the session");
+    }
+    RoomGame host(layout), guest(layout);
+    RestartRig rig(guest);
+    rig.joins(host);
+    guest.r.l.restart_camera(true, 9);
+    guest.r.restart_code[RestartRig::VIEW_AT] = 0x90;
+    expect(rig.restarts() == 0 && rig.looks == 0 && rig.lines("not laid out as expected") == 1,
+           "code that is another is not called");
+}
+
 // The guest's game tells what happens in the host's race, and no message of it holds the guest's race.
 static void race_messages(const Layout &layout)
 {
@@ -8552,6 +8684,7 @@ int main()
         race_messages(layout);
         race_state(layout);
         race_start_hold(layout);
+        race_restart(layout);
         puppet_stand_ends();
     }
     game = STEAM;

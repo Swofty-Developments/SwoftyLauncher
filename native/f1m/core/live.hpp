@@ -33,6 +33,7 @@
 #include "race.hpp"
 #include "recording.hpp"
 #include "replay.hpp"
+#include "restart.hpp"
 #include "track_fallback.hpp"
 #include "sites.hpp"
 #include "state.hpp"
@@ -178,6 +179,9 @@ public:
     // race.puppet hold_start {"on"}: this game's own race stands before its lights until the host's runs, it is told to go
     // on, the connection is gone or HOLD_START_MS are over. Told again while it is at its lights, it stands again.
     Status hold_start(bool on, uint64_t conn = 0);
+    // race.puppet restart_camera {"on"}: a guest takes the camera view of a restart after a red flag (restart.hpp). Off
+    // unless a connection turned it on and is still there.
+    Status restart_camera(bool on, uint64_t conn = 0);
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
@@ -370,6 +374,10 @@ private:
     replay::Cut cut_;
     std::atomic<uint64_t> state_conn_{0}, start_conn_{0};
     void say_problem();
+    std::atomic<bool> restart_on_{false};
+    std::atomic<uint64_t> restart_conn_{0};
+    restart::Camera restart_;
+    void show_restart();
     std::atomic<bool> messages_off_{false}, messages_allowed_{true};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;

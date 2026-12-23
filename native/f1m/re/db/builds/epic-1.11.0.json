@@ -862,6 +862,10 @@
   "career.table_notice": {
    "match": "0x141f4fe0d",
    "target": "0x141f34b80"
+  },
+  "race.puppet.restart": {
+   "match": "0x1422df0f1",
+   "target": "0x1422df0f1"
   }
  },
  "unresolvable": {},
@@ -896,6 +900,7 @@
   "race.puppet.replays": true,
   "race.control.session_setup": true,
   "race.puppet.laps": true,
-  "race.puppet.start": true
+  "race.puppet.start": true,
+  "race.puppet.restart_camera": true
  }
 }
