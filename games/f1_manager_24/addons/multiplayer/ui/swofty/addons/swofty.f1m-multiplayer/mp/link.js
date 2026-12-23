@@ -1016,13 +1016,13 @@ define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
         function mayStand(next) {
             var trouble = !!next && TROUBLE.indexOf(next.id) >= 0;
             var race = !!std.screen && std.screen.view === "RaceWeekend";
-            Place.claim("link", next && race ? (trouble ? "trouble" : "note") : null);
+            Place.claim("link", next && race ? (trouble ? "trouble" : next.id === "weak" ? "weak" : "note") : null);
             if (!race)
                 return true;
             var where = Place.view(std);
             if (trouble)
                 return where !== "page" || !Place.taken();
-            return where !== "page" && where !== "hidden" && !outranked();
+            return where !== "page" && where !== "hidden" && !outranked() && !(next && next.id === "weak" && Place.claimed("line", "link"));
         }
 
         // The page's own line has something that goes before our smaller words.
@@ -1032,7 +1032,7 @@ define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
 
         function placeKey() {
             var where = Place.view(std);
-            return [where, outranked(), where === "page" && Place.taken()].join();
+            return [where, outranked(), Place.claimed("line", "link"), where === "page" && Place.taken()].join();
         }
 
         function look() {

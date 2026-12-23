@@ -755,6 +755,34 @@ test("in the race a red flag goes before all but real trouble, and only trouble 
     }
 });
 
+test("a weak connection waits for the end of a pause, and a lost one doesn't", () => {
+    const slow = room({ members: [member("a", "Ari", { host: true, ping_ms: 900 }), member("b", "Bea", { ping_ms: 900 })] });
+    const s = stage(slow, false);
+    s.std.screen = { view: "RaceWeekend", current: "weekend", is: (id) => id === "weekend" };
+    const poll = (ms) => { s.run(ms); s.listeners.poll(); s.run(1000); };
+    try {
+        s.listeners.screen({ id: "weekend" });
+        for (let i = 0; i < 10 && !s.line(); i++) { s.set(slow); poll(10000); }
+        assert.equal(s.line().id, "weak");
+        assert.deepEqual([place.claimed("weak"), place.claimed("note")], [true, false], "so the pause may stand");
+        place.claim("strip", "line");
+        poll(0);
+        assert.equal(s.line(), null);
+        poll(120000);
+        assert.equal(s.line(), null);
+        place.claim("strip", null);
+        poll(0);
+        assert.equal(s.line().id, "weak", "still weak when the race goes on");
+        place.claim("strip", "line");
+        s.set({ ...slow, link: { state: "down" } });
+        poll(5000);
+        assert.equal(s.line().id, "lost");
+    } finally {
+        place.claim("strip", null);
+        s.undo();
+    }
+});
+
 test("the line is the kit's banner, and still speaks when the game's banner style is missing", () => {
     const s = stage(room({ not_live: "the host's game has not started the live session" }), false);
     s.run(2000);

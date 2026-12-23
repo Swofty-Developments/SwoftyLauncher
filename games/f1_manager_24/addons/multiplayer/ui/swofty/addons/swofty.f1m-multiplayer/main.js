@@ -1560,7 +1560,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index", "./mp/place"], func
             : line === raceProblem(live, heard, now) ? "problem" : flag && line === shortNames(live, flag) ? "flag" : "line";
         var where = Place ? Place.view(props.std) : null;
         if (Place)
-            Place.claim("strip", at.view !== "RaceWeekend" ? null : kind === "trouble" ? "trouble" : kind === "flag" || kind === "problem" ? "must" : null);
+            Place.claim("strip", at.view !== "RaceWeekend" ? null : kind === "trouble" ? "trouble" : kind === "flag" || kind === "problem" ? "must" : kind);
         if (!stripMay(kind, where, !!(client && client.me() && client.me().host)))
             return null;
         var place = at.weekend === "SessionOptions" ? " f1m-mp-line-under" : where === "page" ? " f1m-mp-line-page" : where ? " f1m-mp-line-low" : "";
