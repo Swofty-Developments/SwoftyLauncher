@@ -76,10 +76,11 @@ define(["./kit", "./race"], function (Kit, Race) {
         var all = one ? w.names[0] : w.names.slice(0, -1).join(", ") + " and " + w.names[w.names.length - 1];
         var label = (w.why === "start" ? "Start without " : "Go on without ") + who;
         var state = w.reason ? w.reason + "." : all + (w.away ? one ? " is away." : " are away." : one ? " isn't ready yet." : " aren't ready yet.");
+        var left = " What they changed since the last day isn't included.";
         return {
             label: label, title: label + "?",
-            text: w.why === "paused" ? all + " stays in the room, but misses everything until their game works again."
-                : state + (w.why === "start" ? " The session starts without them." : " The day moves on without them.")
+            text: w.why === "paused" ? all + " stays in the room, but misses everything until their game works again." + left
+                : state + (w.why === "start" ? " The session starts without them." : " The day moves on without them." + left)
         };
     }
 
