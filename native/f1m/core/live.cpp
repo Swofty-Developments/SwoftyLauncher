@@ -1816,8 +1816,10 @@ void Live::watch_humans(uintptr_t handler)
         return;
     if (!humans_left_ || humans_career_.empty())
         humans_career_ = id;
-    else if (humans_career_ != id)
+    else if (humans_career_ != id) {
         humans_.clear();
+        humans_daily_ = true;
+    }
 }
 
 Status Live::set_controllers(std::string_view json, std::string *result, uint64_t conn)
@@ -2425,8 +2427,10 @@ void Live::closed(uint64_t conn)
         if (humans_conn_ == conn) {
             humans_left_ = true;
             humans_conn_ = 0;
-            if (!humans_played_)
+            if (!humans_played_) {
                 humans_.clear();
+                humans_daily_ = true;
+            }
         }
         if (pause_conn_ == conn) {
             pause_.set({});

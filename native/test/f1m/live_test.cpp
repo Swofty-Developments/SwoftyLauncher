@@ -2921,6 +2921,7 @@ static void humans_day()
     rows["ue.guobjectarray"].address = reinterpret_cast<uintptr_t>(w.arr.data());
     rows["ue.name_pool"].address = reinterpret_cast<uintptr_t>(w.pool.data());
     rows["ue.gengine"].address = reinterpret_cast<uintptr_t>(&w.gengine);
+    rows["career.humans.ai_team_filter_site"].address = at(rows, "career.humans.ai_team_filter");
     std::vector<std::string> lines;
     Live l;
     auto t = table(arm_of({"game", "career.humans"}));
@@ -3024,6 +3025,19 @@ static void humans_day()
     put(scores, 0x770, int64_t{2});
     l.on_day_begin(116, later);
     expect(now(later) == Teams({1, 4, 5, 2}) && lines.size() == 2 && has(lines[1], "gave team 2 back"), "with one it goes back");
+
+    // The player's own career after the room: the game builds its list before the core has seen which career it is.
+    expect(l.set_human_teams("{\"teams\": [1, 3], \"daily\": false}", &result, 12).ok(), "a last room, with the daily list off");
+    poll();
+    l.closed(12);
+    save_id(u'D');
+    list(later, others, build({1, 2, 3, 4, 5}));
+    expect(now(later) == Teams({2, 4, 5}), "the career's list is built without the last room's team");
+    poll();
+    lines.clear();
+    l.on_day_begin(117, later);
+    expect(now(later) == Teams({2, 4, 5, 1}) && lines.size() == 1 && has(lines[0], "gave team 1 back"),
+           "and its first day gives the team back, although the room had turned the daily list off");
 }
 
 static void humans_handback()
