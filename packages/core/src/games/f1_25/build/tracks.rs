@@ -630,10 +630,10 @@ impl Pipeline<'_, '_> {
         let season_ai = season_references(planner, &run, ai_teams);
         let mut height_tiles = None;
         let count = tracks.kept.len();
-        let checking = run.checking;
+        let (checking, data) = (run.checking, store.root.as_path());
         let cancel = move || match checking {
             true => Ok(()),
-            false => crate::game_folder::busy::check(&store.root),
+            false => crate::game_folder::busy::check(data),
         };
         for (i, ((dir, pkg, origin), slot)) in tracks.kept.iter().zip(&tracks.slots).enumerate() {
             crate::now_doing(format!(
