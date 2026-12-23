@@ -77,16 +77,22 @@ int main()
     site("laps to the stop", es::LAPS_TO_STOP, es::LAPS_TO_STOP_NONE, "C5 F8 28 C6");
     site("stint laps left", es::STINT_LAPS_LEFT, es::STINT_LAPS_LEFT_NONE, "48 83 C4 20");
 
-    for (uint8_t padding : {uint8_t(4), uint8_t(5), uint8_t(6)}) {
-        uint8_t code[0x80] = {};
-        uintptr_t none = 0x40 + padding;
+    {
+        auto loop = bytes_of(es::PIT_LAP_FLAG_LOOP);
+        expect(at(loop, es::PIT_LAP_FLAG_LOOP_NONE, bytes_of("C5 F8 28 C6")),
+               "pit lap flag: the no stint path is where it lands");
+    }
+    for (int padding : {0, 1, 2}) {
+        const uint8_t loads[] = {0x48, 0x8B, 0x8F, 0xD0, 0, 0, 0, 0x48, 0x8B, 0x97, 0xD8, 0, 0, 0};
+        const uint8_t step[] = {0x48, 0x83, 0xC1, 0x38};
+        uint8_t code[0x40] = {};
+        std::memcpy(code, loads, sizeof loads);
         code[14] = 0xEB;
-        code[15] = padding;
-        expect(es::pit_lap_flag_none(code) == 0, "a pit lap flag with other code after its loop is left alone");
-        std::memcpy(code + none - 8, "\xC5\xFA\x10\x35", 4);
-        std::memcpy(code + none, "\xC5\xF8\x28\xC6", 4);
-        expect(es::pit_lap_flag_none(code) == (padding == 6 ? 0 : none),
-               "the pit lap flag's no stint path follows the padding of its loop");
+        code[15] = uint8_t(4 + padding);
+        std::memset(code + 16, 0x90, padding);
+        std::memcpy(code + 16 + padding, step, sizeof step);
+        const uint8_t *found = es::pit_lap_flag_load(code + 20 + padding);
+        expect(found == (padding < 2 ? code : nullptr), "the pit lap flag's loads are found before its padded loop");
     }
 
     std::printf("%s\n", failed ? "FAILED" : "all passed");

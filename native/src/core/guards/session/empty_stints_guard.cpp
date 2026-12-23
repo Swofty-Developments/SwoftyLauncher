@@ -103,8 +103,7 @@ void predict(safetyhook::Context &c)
 
 using es::FINAL_LAP;
 using es::LAPS_TO_STOP;
-using es::PIT_LAP_FLAG;
-using es::PIT_LAP_FLAG_LOAD;
+using es::PIT_LAP_FLAG_LOOP;
 using es::PIT_LAP_VALUE;
 using es::RACING_LINE;
 using es::STINT_LAPS_LEFT;
@@ -120,7 +119,7 @@ const runtime::Sig S_FINAL_LAP{
 const runtime::Sig S_PIT_LAP{
     "site_Snd_GetIndexedEntryValue_140aa0740_StintListLoad", PIT_LAP_VALUE, 0xaa0793, runtime::Sig::addr, 0, 0, 0};
 const runtime::Sig S_PIT_LAP_FLAG{
-    "site_StintPitLapFlagValue_StintListLoad", PIT_LAP_FLAG, 0x90a9cff, runtime::Sig::addr, 0, PIT_LAP_FLAG_LOAD, 0};
+    "site_StintPitLapFlagValue_StintListLoop", PIT_LAP_FLAG_LOOP, 0x90a9d14, runtime::Sig::addr, 0, 0, 0};
 const runtime::Sig S_LAPS_TO_STOP{
     "site_StintLapsToStopValue_StintListLoad", LAPS_TO_STOP, 0x91679ce, runtime::Sig::addr, 0, 0, 0};
 const runtime::Sig S_LAPS_LEFT{"site_StintLapsLeftValue_StintListLoad", STINT_LAPS_LEFT, 0x91c6da2, runtime::Sig::addr, 0, 0, 0};
@@ -172,15 +171,16 @@ void laps_left(safetyhook::Context &c)
 
 void hook_pit_lap_flag()
 {
-    uintptr_t load = runtime::find(S_PIT_LAP_FLAG, "empty stint list guard", "session");
-    if (!load)
+    uintptr_t loop = runtime::find(S_PIT_LAP_FLAG, "empty stint list guard", "session");
+    if (!loop)
         return;
-    pit_lap_flag_none = es::pit_lap_flag_none(reinterpret_cast<const uint8_t *>(load));
-    if (!pit_lap_flag_none) {
-        swofty::log("[session] empty stint list guard: %s: the code after the load is not the one read, left unhooked",
+    auto load = reinterpret_cast<uintptr_t>(es::pit_lap_flag_load(reinterpret_cast<const uint8_t *>(loop)));
+    if (!load) {
+        swofty::log("[session] empty stint list guard: %s: the code before the loop is not the one read, left unhooked",
                     S_PIT_LAP_FLAG.what);
         return;
     }
+    pit_lap_flag_none = loop + es::PIT_LAP_FLAG_LOOP_NONE - load;
     r_pit_lap_flag.load = load;
     runtime::loader::Installed r = runtime::loader::install(r_pit_lap_flag.hook, load, S_PIT_LAP_FLAG.what, pit_lap_flag);
     if (!r)

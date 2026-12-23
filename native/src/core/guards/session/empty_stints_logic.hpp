@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 
 namespace runtime::empty_stints {
 
@@ -53,21 +54,26 @@ constexpr const char *PIT_LAP_VALUE =
     "79 14 FF 74 F1 83 79 08 FF 75 EB EB 07 48 83 C0 C8 48 89 C1 C5 FA 2A 71 1C C5 F8 28 C6";
 constexpr uintptr_t PIT_LAP_VALUE_NONE = 0x40;
 
-constexpr const char *PIT_LAP_FLAG = "0F B7 48 08 66 33 48 10 0F BF C1 FF C0 48 8B 8F D0 00 00 00 48 8B 97 D8 00 00 00 EB";
-constexpr int PIT_LAP_FLAG_LOAD = 13;
+constexpr const char *PIT_LAP_FLAG_LOOP =
+    "48 39 D1 74 17 83 79 14 FF 74 F1 83 79 08 FF 75 EB 3B 41 1C 74 12 C5 C8 57 F6 EB 14 48 83 C2 C8 48 89 D1 3B 41 1C "
+    "75 EE C5 FA 10 35 ?? ?? ?? ?? C5 F8 28 C6";
+constexpr uintptr_t PIT_LAP_FLAG_LOOP_NONE = 0x30;
 
-// The pit lap flag's loop is padded to another alignment in KB build 1.0.141 than in Steam build 26566308, so where
-// its no stint path starts is read from the jump into the loop.
-inline uintptr_t pit_lap_flag_none(const uint8_t *load)
+// The pit lap flag's loop is padded to another alignment in KB build 1.0.141 than in Steam build 26566308, so the
+// loads of the list are found by the jump into the loop, which lies before its step.
+inline const uint8_t *pit_lap_flag_load(const uint8_t *loop)
 {
-    uint8_t padding = load[15];
-    if (load[14] != 0xEB || (padding != 4 && padding != 5))
-        return 0;
-    uintptr_t none = 0x40 + padding;
-    constexpr uint8_t ONE[] = {0xC5, 0xFA, 0x10, 0x35}, RESULT[] = {0xC5, 0xF8, 0x28, 0xC6};
-    if (std::memcmp(load + none - 8, ONE, sizeof ONE) != 0 || std::memcmp(load + none, RESULT, sizeof RESULT) != 0)
-        return 0;
-    return none;
+    constexpr uint8_t BEGIN[] = {0x48, 0x8B, 0x8F, 0xD0, 0x00, 0x00, 0x00}, END[] = {0x48, 0x8B, 0x97, 0xD8, 0x00, 0x00, 0x00};
+    constexpr uint8_t STEP[] = {0x48, 0x83, 0xC1, 0x38};
+    if (std::memcmp(loop - sizeof STEP, STEP, sizeof STEP) != 0)
+        return nullptr;
+    for (const uint8_t *jump : {loop - 6, loop - 7}) {
+        const uint8_t *load = jump - sizeof BEGIN - sizeof END;
+        if (jump[0] == 0xEB && jump + 2 + jump[1] == loop && std::memcmp(load, BEGIN, sizeof BEGIN) == 0 &&
+            std::memcmp(load + sizeof BEGIN, END, sizeof END) == 0)
+            return load;
+    }
+    return nullptr;
 }
 
 constexpr const char *LAPS_TO_STOP =
