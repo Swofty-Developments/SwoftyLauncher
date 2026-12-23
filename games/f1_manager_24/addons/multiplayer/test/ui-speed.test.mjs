@@ -311,3 +311,13 @@ test("everything goes with the room", async () => {
         assert.deepEqual(w.engine, [2]);
     }
 });
+
+test("no line is longer than the room between the driver panels", async () => {
+    const { model } = await world();
+    const long = [{ id: "a", name: "W".repeat(40), connected: true }, { id: "b", name: "M".repeat(40), connected: true }, { id: "c", name: "Jo", connected: true }];
+    const asks = [{ member: "a", rate: 16, at: 5 }, { member: "b", rate: 16, at: 5 }, { member: "c", rate: 4, at: 5 }];
+    const [first, second] = model.offersOf({ members: long, race: { rate: 1, asks } }, 10).map(model.offerText);
+    assert.ok(first.length <= 50, first);
+    assert.equal(second, "Jo suggests 4x");
+    assert.match(fs.readFileSync(path.join(mp, "speed.css"), "utf8"), /\.f1m-speed-offers \{[^}]*flex-direction: column-reverse/, "one above the other, the most wanted next to the speed");
+});
