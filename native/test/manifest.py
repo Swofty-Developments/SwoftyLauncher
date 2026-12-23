@@ -300,6 +300,7 @@ UNITS = [
     Unit('entitlements', 'Entitlement check unit test', 'zig'),
     Unit('room_cover', 'Loading cover unit test', 'zig'),
     Unit('session_env', 'Loader session environment file unit test', 'zig'),
+    Unit('title_login', 'Title sign-in unit test', 'zig'),
     Unit('testagent', 'Test agent logic unit test', 'zig'),
     Unit('storage_logic', 'Storage library path unit test', 'zig'),
     Unit('crash_dir', 'Crash report folder unit test', 'zig'),
