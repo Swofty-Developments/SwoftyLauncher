@@ -4527,7 +4527,7 @@ static void game_state()
         int32_t next, hash;
     };
     static_assert(sizeof(Listener) == career::LISTENER);
-    std::vector<Listener> listeners{{{w.name("Player_State"), 0}, {}, -1, 0},
+    std::vector<Listener> listeners{{{w.name("player_state"), 0}, {}, -1, 0},
                                     {{w.name("Mail_Inbox"), 0}, {}, -1, 0},
                                     {{w.name("Finance_TeamBalance"), 0}, {}, -1, 0}};
     p.allow(listeners.data(), listeners.size() * sizeof(Listener));
@@ -4559,12 +4559,19 @@ static void game_state()
         game_queue().drain();
         expect(seen.called && seen.status.ok() && seen.result == today, "the caller sees the career first");
     };
+    bool answers = false;
+    auto answer = [&] {
+        l.page_free(true, 21);
+        l.on_engine_tick();
+    };
     auto goes_in = [&](uint64_t conn = 21) {
         noticed.clear();
         ev.got.clear();
         a = {};
         expect(l.import_in_place(tomorrow, a.done(), {}, "Swofty", conn).ok(), "a day in place is queued");
         game_queue().drain();
+        if (answers)
+            answer();
     };
     const char *LINE = "\"waiting\":true";
     l.set_free_wait(0, 60000);
@@ -4573,8 +4580,17 @@ static void game_state()
     expect(!a.called && in_db == today && ev.has("career.load_waits", LINE) && ev.has("career.load_waits", "\"from\":\"Swofty\""),
            "with something open on the page nothing goes in, and the player is told whose day waits");
     expect(l.career_export([](const Status &, std::string) {}).code == Code::busy, "no other career call runs meanwhile");
-    l.page_free(true, 21);
+    answer();
     l.on_engine_tick();
+    expect(!a.called && in_db == today && ev.has("career.page_ask", "{}"),
+           "a page that says it is free is asked once more right before the day goes in");
+    l.page_free(false, 21);
+    l.on_engine_tick();
+    expect(!a.called && in_db == today, "a dialog that opened meanwhile keeps the day out");
+    answer();
+    expect(!a.called, "and the page is asked again after it");
+    answers = true;
+    answer();
     expect(a.called && a.status.ok() && in_db == tomorrow && at_notice == tomorrow,
            "it goes in once the page is free, and the listeners hear of it only with the whole career in");
     expect(noticed == std::vector<std::string>{"Player_State"} && has(a.result, "\"told\":1") && has(a.result, "Player_State") &&
@@ -4595,9 +4611,11 @@ static void game_state()
     w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
     p.fns.erase(at(all, "career.table_notice"));
     l.on_engine_tick();
+    answer();
     expect(a.called && a.status.code == Code::failed && in_db == tomorrow,
            "a notice that does not get through is a failure, so the caller loads the career");
     sees();
+    answers = false;
     l.page_free(false, 21);
     l.set_free_wait(0, 0);
     goes_in();
@@ -4609,6 +4627,7 @@ static void game_state()
     expect(a.called && a.status.code == Code::busy && in_db == today, "so does the connection that asked");
     w.put(events + uintptr_t{0x248}, uintptr_t{1});
     l.page_free(true, 21);
+    answers = true;
     goes_in();
     expect(a.called && a.status.code == Code::unavailable && in_db == today, "another career's event manager is told nothing");
     in_db = mine;

@@ -314,6 +314,14 @@ Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const
     return st;
 }
 
+// Two names of the game's are the same whatever their case, and it keeps the spelling it saw first.
+static bool same_name(std::string_view a, std::string_view b)
+{
+    auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; };
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return lower(x) == lower(y); });
+}
+
 Status tell_tables(Platform &p, uintptr_t notice, const Reflection &r, uintptr_t dbm, uintptr_t events,
                    const std::vector<std::string> &tables, int *told)
 {
@@ -330,7 +338,8 @@ Status tell_tables(Platform &p, uintptr_t notice, const Reflection &r, uintptr_t
         std::array<uint32_t, 2> name{};
         if (!p.read(e.value - career::LISTENER_CALLS, name.data(), sizeof name))
             return Status::failed("a table listener's name does not read");
-        if (std::find(tables.begin(), tables.end(), r.name(name[0], name[1])) != tables.end())
+        const std::string listened = r.name(name[0], name[1]);
+        if (std::any_of(tables.begin(), tables.end(), [&](const std::string &t) { return same_name(t, listened); }))
             names.push_back(name);
     }
     for (auto &name : names) {
