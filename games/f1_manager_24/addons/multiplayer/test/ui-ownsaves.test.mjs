@@ -144,27 +144,29 @@ test("a save that only shows up late, two at once or one without the room's save
     assert.equal(unasked.open("save7"), false);
 });
 
-test("with a career of their own open, nothing can be overwritten, least of all the room's save", async () => {
+test("with a career of their own open, only the room's save can't be overwritten", async () => {
     const w = await mounted(room());
     w.list().attributes.onSelect();
     w.saves.save4 = at(23, 30);
     w.list();
-    assert.equal(w.open("save4"), true);
+    assert.equal(w.open("save4"), true, "a copy of the room's career");
     const held = room();
     held.live.career_held = true;
     w.set(held);
-    for (const slot of ["save1", "save3", "save4"])
-        assert.deepEqual([w.open(slot), w.info(slot).line], [false, "The room's career isn't the one open. Save this one as a new save instead."]);
+    for (const own of ["save1", "save2"])
+        assert.deepEqual([w.open(own), w.info(own).line], [true, null]);
+    for (const rooms of ["save3", "save4"])
+        assert.deepEqual([w.open(rooms), w.info(rooms).line], [false, "This save is the room's career. Save yours as a new save instead."]);
     w.list().attributes.onSelect();
     w.saves.save5 = at(23, 50);
     w.list();
-    assert.equal(w.open("save5"), false);
+    assert.equal(w.open("save5"), true);
+    w.set(room({ live: null, link: { state: "down" } }));
+    assert.deepEqual([w.open("save1"), w.open("save3")], [true, false], "a lost link changes nothing");
     w.set(room());
     w.list();
-    assert.deepEqual([w.open("save1"), w.open("save3"), w.open("save4"), w.open("save5")], [false, true, true, false], "back in the room's career, their own new save stays theirs");
+    assert.deepEqual(["save1", "save3", "save4", "save5"].map(w.open), [false, true, true, false], "back in the room's career, theirs are off again");
     w.set(held);
-    w.set(room({ live: null, link: { state: "down" } }));
-    assert.equal(w.open("save3"), false, "a lost link changes nothing");
     w.set({ room: null, live: null, link: null });
     assert.deepEqual([w.open("save1"), w.info("save1").line], [true, null], "without the room it is their own game");
 });

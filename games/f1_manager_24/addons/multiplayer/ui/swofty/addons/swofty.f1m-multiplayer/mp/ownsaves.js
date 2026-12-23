@@ -1,7 +1,7 @@
 // Keeps a guest's own careers: the game's save screen lists every save of the player, and overwriting one while the room's
 // career is loaded would replace it. Only the room's own save, which the launcher names after reading the file, and the new
 // saves this page saw the game make can be overwritten. The page can't read whose career any other save is, so those are
-// off and say why. "New save", deleting and the host's game stay as they are.
+// off and say why. With a career of the player's own open it is the other way round. "New save", deleting and the host's game stay as they are.
 define(["./native"], function (Native) {
     "use strict";
 
@@ -11,7 +11,7 @@ define(["./native"], function (Native) {
     var NEW = "[LOADSAVE_NEWSAVE]";
     var LOCK_ICON = "img/icons/lock.svg";
     var LINE = "This is the room's career. Save it as a new save instead.";
-    var OTHER = "The room's career isn't the one open. Save this one as a new save instead.";
+    var OTHER = "This save is the room's career. Save yours as a new save instead.";
 
     function isGuest(state) {
         var live = state && state.live;
@@ -19,7 +19,7 @@ define(["./native"], function (Native) {
         return !!(state && state.room) && !(me ? me.host : state.room.host);
     }
 
-    // The player has a career open that isn't the room's: then the room's own save is the one it must not go into. What
+    // The player has a career of their own open: their saves are theirs to overwrite, and only the room's is off. What
     // was so (`before`) holds while the room's engine says nothing.
     function otherOpen(state, before) {
         return !!(state && state.room) && (state.live ? state.live.career_held === true : !!before);
@@ -117,10 +117,10 @@ define(["./native"], function (Native) {
 
         function allowed(info) {
             var slot = info && info.context ? data.get(info.context, "slotName", null) : null;
-            if (!slot || other)
+            if (!slot)
                 return false;
             settle();
-            return made[slot] === true || roomSave() === String(slot);
+            return (made[slot] === true || roomSave() === String(slot)) !== other;
         }
 
         var saving = function (props) { return on && !!props.saveGameMode; };
