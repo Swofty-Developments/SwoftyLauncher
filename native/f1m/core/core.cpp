@@ -813,20 +813,6 @@ void Core::run(const Call &call, Reply reply)
         s = live().import_file(std::move(bytes), queued, std::move(as), call.conn);
         if (s.ok())
             return;
-    } else if (cap == SWOFTY_F1M_CAP_CAREER_IMPORT_IN_PLACE && m == "import") {
-        std::string bytes;
-        ImportAs as;
-        if (Status st = import_as(args, &as); !st.ok()) {
-            reply(st, {});
-            return;
-        }
-        if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
-            reply(Status::refused("import takes {\"bytes\": \"<base64>\"}"), {});
-            return;
-        }
-        s = live().import_in_place(std::move(bytes), queued, std::move(as), std::string(args["from"].as_string()), call.conn);
-        if (s.ok())
-            return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "import") {
         std::string bytes;
         std::string_view mode = args["mode"].as_string("live");
@@ -836,7 +822,13 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
-            reply(Status::refused("import takes {\"bytes\": \"<base64>\", \"mode\": \"live\" | \"reload\"}"), {});
+            reply(Status::refused("import takes {\"bytes\": \"<base64>\", \"mode\": \"live\" | \"reload\" | \"in_place\"}"), {});
+            return;
+        }
+        if (mode == "in_place") {
+            s = live().import_in_place(std::move(bytes), queued, std::move(as), std::string(args["from"].as_string()), call.conn);
+            if (!s.ok())
+                reply(s, {});
             return;
         }
         s = live().career_import(std::move(bytes),

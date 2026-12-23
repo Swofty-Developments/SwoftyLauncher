@@ -187,7 +187,7 @@ public:
     // career.import_file: the image as a save file in a std-owned slot, then the game's own load of it; answers
     // {name, slot} once the career is in. The reload mode of career_import is the same.
     Status import_file(std::string bytes, Done done, ImportAs as = {}, uint64_t conn = 0);
-    // career.import_in_place: a received career put in under the page the player is on, without a load, and the screens told
+    // career.import_in_place, the mode in_place of career.live's import: a received career put in under the page the player is on, without a load, and the screens told
     // of the tables that differ. It waits while the page has something open (page_free), and `from` is whose day it is, for
     // the line that says so. Answers {tables, told, waited_ms, took_ms}. busy: nothing was changed; one reason is that the
     // career is not the last exported one any more, for the player went on with it: the caller exports it again first. Any other failure means
