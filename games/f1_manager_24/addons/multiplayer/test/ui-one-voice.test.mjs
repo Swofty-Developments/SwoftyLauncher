@@ -126,7 +126,7 @@ for (const name of ["session-start-host", "session-start-guest", "session-start-
 // What may stand on screen beside the game's own parts, without anyone opening it: each is one line or one small button.
 const SMALL = {
     link: /^f1m-link/, without: /^f1m-without/, chat: /^mp-press mp-chat mp-chat-entry/, race: /^mp-rc-entry/, finish: /^f1m-finish-track/,
-    deals: /^(?:mp-press )?mp-deals?-line/, live: /^mp-live/,
+    deals: /^(?:mp-press )?mp-deals?-line/, live: /^mp-live/, speed: /^f1m-speed/,
 };
 const partOf = (c) => Object.keys(SMALL).find((k) => SMALL[k].test(c));
 

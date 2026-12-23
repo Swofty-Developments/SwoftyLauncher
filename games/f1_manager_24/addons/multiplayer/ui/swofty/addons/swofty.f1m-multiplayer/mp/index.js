@@ -30,6 +30,7 @@ define([], function () {
         { id: "ownsaves", css: false, when: STAYS },
         { id: "here", css: false },
         { id: "pause", css: false },
+        { id: "speed" },
         { id: "redflag", css: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.

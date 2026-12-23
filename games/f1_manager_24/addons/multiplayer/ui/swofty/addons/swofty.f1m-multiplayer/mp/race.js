@@ -896,5 +896,5 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     }
 
     return { id: "race", model: model, mount: mount, isOpen: isOpen,
-        speedSays: function (on) { elsewhere = ["pause", "stands"].concat(on ? ["rate"] : []); } };
+        speedSays: function (on) { elsewhere = ["pause", "stands"].concat(on ? ["rate", "ask"] : []); } };
 });
