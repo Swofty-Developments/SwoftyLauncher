@@ -178,7 +178,7 @@ fn a_copy_that_takes_over_waits_for_the_lock() {
 fn a_place_without_locks_still_opens_the_launcher() {
     let root = tmp("no-lock");
     let data = root.join("data");
-    std::fs::create_dir_all(OneLauncher::at(&data).lock).unwrap();
+    std::fs::create_dir_all(&OneLauncher::at(&data).lock).unwrap();
     assert!(matches!(
         OneLauncher::start(&data, None, SHORT),
         Start::Unguarded(..)
