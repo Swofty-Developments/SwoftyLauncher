@@ -186,6 +186,18 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_re_read_stops_a_flush_instead_of_writing_again() {
+        let t = Instant::now();
+        let mut auto = Autosave::default();
+        auto.edited(1, true, t);
+        let next = |auto: &Autosave| flush(true, false, true, auto.failed.is_some());
+        assert_eq!(next(&auto), Flush::Write);
+        auto.failed("unreadable".into());
+        assert_eq!(next(&auto), Flush::Stop);
+        assert_eq!(auto.tick(t + DEBOUNCE, true, true), Tick::Idle);
+    }
+
+    #[test]
     fn the_status_says_why_edits_wait() {
         let auto = Autosave::default();
         assert_eq!(auto.status(false, false, None), Status::Saved);

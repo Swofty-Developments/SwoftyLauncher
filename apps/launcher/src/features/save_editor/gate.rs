@@ -247,6 +247,14 @@ impl Shell {
             }
             Err(e) => {
                 crate::app::app_log::action("read a career again").failed(&e);
+                if let Some(open) = self
+                    .save_editor
+                    .open
+                    .as_mut()
+                    .filter(|o| o.career.as_ref().is_some_and(|c| c.path == path))
+                {
+                    open.auto.failed(e.clone());
+                }
                 post(Notification::error(e), cx);
                 return;
             }
