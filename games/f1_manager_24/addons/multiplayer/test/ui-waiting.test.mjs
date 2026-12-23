@@ -143,6 +143,42 @@ test("the late guest reads that the host waits; a ready one can take it back and
     assert.equal(see(s, { screen: "CarSetup" }), null, "nothing over the screens inside the set-up");
 });
 
+test("a player who is still on the set-up is named, and the countdown stands", () => {
+    const live = gate(["a", "b"], { working: ["a"], can_stop: true });
+    const button = (me, l) => plain(model.button(state(me, l), { ...AT, kept: true, left: 0 }));
+    assert.deepEqual(button("h", live), { label: "Ready", subLabel: "Ari is still on the set-up" });
+    assert.deepEqual(button("b", gate(["a"], { working: ["a"] })), { label: "Ready", subLabel: "Ari is still on the set-up", ready: false });
+    assert.equal(button("h", gate(["a", "b"], { working: ["a", "b"] })).subLabel, "Ari and Bo are still on the set-up");
+    assert.equal(see(state("h", live)).countdown, null);
+    assert.equal(see(state("h", gate(["a", "b"], { working: [] }))).countdown, "them");
+});
+
+test("the host stops the countdown and lets it go on, and the others read who did", () => {
+    const at = { ...AT, kept: true };
+    const running = state("h", gate(["a"], { can_stop: true }));
+    assert.deepEqual(see(running).actions, [{ id: "unready", label: "Stop the countdown" }]);
+    assert.equal(plain(model.button(running, at)).ready, undefined, "a second press on the start stops nothing");
+    for (const waiting of [["a"], []]) {
+        const stopped = state("h", gate(waiting, { stopped: true, can_stop: true }));
+        assert.deepEqual(plain(model.button(stopped, at)), { label: "Go on", subLabel: "You stopped the countdown", ready: true });
+        assert.deepEqual(see(stopped).actions, [{ id: "ready", label: "Let it go on" }]);
+    }
+    const guest = state("a", gate(["h"], { stopped: true }));
+    assert.deepEqual(plain(model.button(guest, at)), { label: "Ready", subLabel: "Jo stopped the countdown", ready: false });
+    assert.equal(see(guest).title, "Jo stopped the countdown");
+    const mark = model.startMark(state("h", gate([], { stopped: true })));
+    assert.equal(mark.clear, false, "no start lights while it stands");
+});
+
+test("a guest takes its ready back before the host has pressed, where the room can", () => {
+    const at = { ...AT, kept: true };
+    const button = (race) => plain(model.button(state("a", { race: { session: null, gate: null, ...race } }), at));
+    assert.deepEqual(button({ session_ready: true }), { label: "Ready", subLabel: "Waiting for Jo", ready: false });
+    assert.deepEqual(button({ session_ready: false }), { label: "I'm ready", subLabel: "Tell Jo when your cars are set", ready: true });
+    assert.deepEqual(button({ session_ready: null }), { label: "Ready", subLabel: "Waiting for Jo" }, "an older module");
+    assert.equal(see(state("a", { race: { session: null, gate: null, session_ready: false } }), { kept: true }), null);
+});
+
 test("a guest who comes in the middle of a session can go in; one behind is told how to catch up", () => {
     const running = state("a", { race: { session: { session_type: 1 }, gate: null } });
     assert.equal(see(running).silent, true);

@@ -145,7 +145,20 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
     function iAmReady(r) {
         if (r.isHost)
             return !!r.gate || r.kept;
-        return r.gate ? r.gate.ready === true && !has(r.gate.waiting_for, r.me.id) : r.kept;
+        return r.gate ? r.gate.ready === true && !has(r.gate.waiting_for, r.me.id) : r.kept && r.race.session_ready !== false;
+    }
+
+    // Who the start stands still for: players who still change their set-up. An older room names none.
+    function working(r) {
+        return r.waited.filter(function (m) { return m.id !== r.me.id && has(r.gate.working, m.id); });
+    }
+
+    // Why the start waits, in one line.
+    function waitLine(r, others) {
+        if (r.gate.stopped)
+            return (r.isHost ? "You" : r.hostName) + " stopped the countdown";
+        var busy = working(r);
+        return busy.length ? names(busy) + (busy.length > 1 ? " are" : " is") + " still on the set-up" : "Waiting for " + names(others);
     }
 
     function setupOf(r, id) {
@@ -167,6 +180,8 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
         if (r.gate) {
             if (partsOf(r, m.id).length)
                 return { tone: "warning", text: "Needs parts" };
+            if (r.gate.stopped && m.host)
+                return { tone: "waiting", text: "Stopped it" };
             var waits = mine ? !iAmReady(r) : has(r.gate.waiting_for, m.id);
             return waits ? { tone: "waiting", text: "Setting up" } : { tone: "ready", text: "Ready" };
         }
@@ -222,6 +237,8 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
         var g = r.gate;
         var others = r.waited.filter(function (m) { return m.id !== r.me.id; });
         var mine = partsOf(r, r.me.id);
+        if (g.stopped && r.isHost)
+            return say("stopped", "waiting", waitLine(r, others), "The session starts once you let it go on.", { actions: [{ id: "ready", label: "Let it go on" }] });
         if (!r.waited.length)
             return null;
         if (r.me.spectator)
@@ -243,11 +260,11 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
         var held = asking.filter(function (m) { return !has(g.can_start_without, m.id); });
         if (r.isHost && held.length)
             text.push("You can start without " + names(held) + " " + PARTS_MIN + " minutes after their game asked for parts.");
-        return say("gate", "waiting", "Waiting for " + names(others), text.join(" "), {
-            countdown: !r.isHost || !timed.length ? null : asking.length ? names(timed) : "them",
+        return say("gate", "waiting", waitLine(r, others), text.join(" "), {
+            countdown: !r.isHost || !timed.length || working(r).length ? null : asking.length ? names(timed) : "them",
             help: r.isHost ? "Ask " + names(others) + " what they need" + (may.length ? ", or start without them." : ".")
                 : "Ask " + names(others) + " what they need. " + r.hostName + " can also start without them.",
-            actions: r.isHost ? [] : [{ id: "unready", label: "I'm not ready yet" }]
+            actions: r.isHost ? g.can_stop ? [{ id: "unready", label: "Stop the countdown" }] : [] : [{ id: "unready", label: "I'm not ready yet" }]
         });
     }
 
@@ -268,7 +285,7 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
     }
 
     function beforeStart(r) {
-        if (r.isHost || r.me.spectator || !r.kept)
+        if (r.isHost || r.me.spectator || !iAmReady(r))
             return null;
         return say("forhost", "waiting", "Waiting for " + r.hostName, "", { later: true,
             help: "This takes long. Ask " + r.hostName + " how far they are: only they can start the session." });
@@ -370,13 +387,15 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
         if (!r.gate && (!r.others.length || r.members.some(cannotRace)))
             return null;
         var others = r.waited.filter(function (m) { return m.id !== r.me.id; });
+        if (r.gate && r.gate.stopped && r.isHost)
+            return r.kind === "overview" ? { subLabel: waitLine(r, others) } : { label: "Go on", subLabel: waitLine(r, others), ready: true };
         if (r.gate && !r.waited.length)
             return null;
         if (r.kind === "overview")
-            return r.gate ? { subLabel: iAmReady(r) ? "Waiting for " + names(others) : r.hostName + " waits for you" }
+            return r.gate ? { subLabel: iAmReady(r) ? waitLine(r, others) : r.hostName + " waits for you" }
                 : !r.isHost && r.ahead === 0 ? { subLabel: cap(stageName(r.hostStage)) + " is running, join it now" } : null;
         if (iAmReady(r) && r.gate)
-            return others.length ? { label: "Ready", subLabel: "Waiting for " + names(others) + startsIn(r, others, ctx.left), ready: r.isHost ? undefined : false } : null;
+            return others.length ? { label: "Ready", subLabel: waitLine(r, others) + startsIn(r, others, ctx.left), ready: r.isHost ? undefined : false } : null;
         if (!r.isHost && r.ahead !== null && r.ahead > 0)
             return null;
         if (!r.isHost && r.ahead === 0)
@@ -384,8 +403,10 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
                 : { subLabel: "Join it now, it already runs" };
         if (r.kept && r.gate && !partsOf(r, r.me.id).length && !r.isHost)
             return { label: "I'm ready", subLabel: r.hostName + " waits for you", ready: true };
+        if (r.kept && !r.isHost && r.race && r.race.session_ready === false)
+            return { label: "I'm ready", subLabel: "Tell " + r.hostName + " when your cars are set", ready: true };
         if (r.kept)
-            return r.isHost ? null : { label: "Ready", subLabel: "Waiting for " + r.hostName };
+            return r.isHost ? null : { label: "Ready", subLabel: "Waiting for " + r.hostName, ready: r.race && r.race.session_ready === true ? false : undefined };
         if (r.gate)
             return { subLabel: r.hostName + " waits for you" };
         var open = r.isHost ? r.others.filter(function (m) { return setupOf(r, m.id) !== "ready"; }) : [];
@@ -396,7 +417,7 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
     function startMark(state) {
         var race = (state && state.room && state.live && state.live.race) || null;
         var gate = (race && race.gate) || null;
-        return { gate: !!gate, clear: !!gate && !list(gate.waiting_for).length, stage: gate ? stageOf(gate.session) : null,
+        return { gate: !!gate, clear: !!gate && !gate.stopped && !list(gate.waiting_for).length, stage: gate ? stageOf(gate.session) : null,
             session: race ? stageOf(race.session) : null, running: !!race && race.in_session !== false };
     }
 
@@ -424,8 +445,9 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
                         blocked: m.blocked || null, live: m.live ? { missing: m.live.missing, capabilities: m.live.capabilities } : null };
                 }),
                 race: race ? {
-                    session: stageOf(race.session), in_session: race.in_session, setup: race.setup || null,
-                    gate: gate ? { session: stageOf(gate.session), waiting_for: gate.waiting_for, parts: gate.parts, ready: gate.ready, can_start_without: gate.can_start_without } : null
+                    session: stageOf(race.session), in_session: race.in_session, setup: race.setup || null, session_ready: race.session_ready,
+                    gate: gate ? { session: stageOf(gate.session), waiting_for: gate.waiting_for, parts: gate.parts, ready: gate.ready, can_start_without: gate.can_start_without,
+                        working: gate.working, stopped: gate.stopped === true, can_stop: gate.can_stop === true } : null
                 } : null
             } : null
         };
