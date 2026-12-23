@@ -895,6 +895,7 @@
   "race.puppet.events": true,
   "race.puppet.replays": true,
   "race.control.session_setup": true,
-  "race.puppet.laps": true
+  "race.puppet.laps": true,
+  "race.puppet.start": true
  }
 }

@@ -806,9 +806,33 @@ Status Live::knowledge(bool on, uint64_t conn)
     return Status::good();
 }
 
+void Live::say_problem()
+{
+    if (std::string why = puppet_.problem(); !why.empty() && log_)
+        log_("race.puppet: " + why);
+}
+
+Status Live::host_state(bool on, uint64_t conn)
+{
+    puppet_.follow_state(on);
+    state_conn_ = on ? 0 : conn;
+    return Status::good();
+}
+
+Status Live::hold_start(bool on, uint64_t conn)
+{
+    puppet_.hold_start(on);
+    start_conn_ = on ? conn : 0;
+    return Status::good();
+}
+
 float Live::race_delta(uintptr_t sim, float delta)
 {
-    return p_ && !(game_thread_ && p_->thread_id() != game_thread_) ? puppet_.advance(*p_, sim, delta) : delta;
+    if (!p_ || (game_thread_ && p_->thread_id() != game_thread_))
+        return delta;
+    delta = puppet_.advance(*p_, sim, delta);
+    say_problem();
+    return delta;
 }
 
 void Live::report_standing(uintptr_t sim)
@@ -893,8 +917,7 @@ bool Live::on_sim_step(uintptr_t sim)
     keep_drivers(sim);
     check_session(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
-    if (std::string why = puppet_.problem(); !why.empty() && log_)
-        log_("race.puppet: " + why);
+    say_problem();
     return runs;
 }
 
@@ -2356,6 +2379,10 @@ void Live::closed(uint64_t conn)
         knowledge_off_ = false;
     if (uint64_t off = conn; messages_conn_.compare_exchange_strong(off, 0))
         messages_off_ = false;
+    if (uint64_t off = conn; state_conn_.compare_exchange_strong(off, 0))
+        puppet_.follow_state(true);
+    if (uint64_t held = conn; start_conn_.compare_exchange_strong(held, 0))
+        puppet_.hold_start(false);
     if (uint64_t off = conn; replays_conn_.compare_exchange_strong(off, 0))
         replays_off_ = false;
     if (uint64_t off = conn; laps_conn_.compare_exchange_strong(off, 0))
