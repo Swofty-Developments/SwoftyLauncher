@@ -53,7 +53,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return kind === "race" || kind === "sprint";
     }
 
-    function sees(live, me, noun, short) {
+    function sees(live, me, noun) {
         var showing = live.race.showing;
         if (me && me.host)
             return { on: true, text: "Your game runs it", tone: null };
@@ -62,7 +62,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (live.not_live || (showing && showing.shows === false))
             return { on: false, text: "Your game doesn't show the host's " + noun + " right now", tone: "warning" };
         if (showing && showing.shows === true)
-            return { on: true, text: short ? "Live" : "You see the host's " + noun + " live", tone: "live" };
+            return { on: true, text: "You see the host's " + noun + " live", tone: "live" };
         return { on: true, text: "The host's game runs it", tone: null };
     }
 
@@ -88,11 +88,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             people.push(names(watching.map(call)) + (watching.length === 1 && !own(watching[0]) ? " watches" : " watch"));
         if (away.length)
             people.push(names(away.map(call)) + (away.length === 1 && !own(away[0]) ? " is away" : " are away"));
-        var by = live.race.rate_by && live.race.rate_by.member;
-        var setter = by ? find(function (m) { return m.id === by; }) : null;
         return {
             title: "Shared " + noun,
-            sees: sees(live, me, noun, !!setter && !!setter.host),
+            sees: sees(live, me, noun),
             people: people.join(". ")
         };
     }

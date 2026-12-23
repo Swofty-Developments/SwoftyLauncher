@@ -454,7 +454,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return {
             sub: session && session.inSession ? [clean(session.label || session.stageName, 30), laps].filter(Boolean).join(", ") : "",
             cases: openCases(state && state.topics, dismissed),
-            asks: list(race.asks).filter(function (a) { return a.rate !== race.rate; }).map(function (a) {
+            asks: list(race.asks).filter(function (a) { return a.rate !== race.rate && elsewhere.indexOf("ask") < 0; }).map(function (a) {
                 return { id: a.member, name: names[a.member] || "A player", rate: a.rate };
             })
         };
@@ -866,7 +866,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var host = !!(before && before.isHost);
             var s = std.race && std.race.session;
-            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, loaded: loaded, open: open };
+            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + (elsewhere.indexOf("ask") < 0 ? before.asks.length : 0) : 0, loaded: loaded, open: open };
         }
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
