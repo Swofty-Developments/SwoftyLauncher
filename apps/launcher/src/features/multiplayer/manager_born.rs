@@ -83,7 +83,7 @@ pub(crate) const STOCK_TEAMS: [(i64, &str); 10] = [
 pub(crate) const LEVELS: [&str; 5] = ["Very easy", "Easy", "Medium", "Hard", "Very hard"];
 
 /// The width the five difficulty options need beside each other; two such rows stack when the dialog is narrower.
-const LEVELS_WIDTH: f32 = 380.;
+const LEVELS_WIDTH: f32 = 410.;
 
 /// The New Career a room starts from, as the dialog has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -587,6 +587,13 @@ impl Shell {
             p,
             cx,
         );
+        // The wheel over the row turns the row, not the dialog behind it too.
+        let row = self.manager.kinds_scroll.clone();
+        let kinds = div().w_full().child(kinds).on_scroll_wheel(move |_, _, cx| {
+            if row.max_offset().x > px(0.) {
+                cx.stop_propagation();
+            }
+        });
         let body = v_flex()
             .id("f1m-mp-create-body")
             .flex_1()
@@ -620,11 +627,11 @@ impl Shell {
                     .items_start()
                     .child(wide(Field::new(
                         tr("Race simulation AI difficulty"),
-                        sideways("f1m-mp-race-ai-row", race_ai),
+                        sideways("f1m-mp-race-ai-row", race_ai).restrict_scroll_to_axis(),
                     )))
                     .child(wide(Field::new(
                         tr("Car development difficulty"),
-                        sideways("f1m-mp-car-dev-row", car_dev),
+                        sideways("f1m-mp-car-dev-row", car_dev).restrict_scroll_to_axis(),
                     ))),
             )
             .child(
@@ -645,7 +652,7 @@ impl Shell {
                 "The room plays with the addons you have on now. Players get them before they play.",
             )))
             .children(self.manager.error.clone().map(Callout::error));
-        dialog_card(820., p)
+        dialog_card(880., p)
             .gap(px(12.))
             .p(px(18.))
             .max_h((height - fixed(crate::shell::BAR_HEIGHT) - px(48.)).max(px(320.)))
