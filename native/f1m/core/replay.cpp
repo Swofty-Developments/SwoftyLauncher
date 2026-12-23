@@ -56,11 +56,11 @@ std::optional<Clip> current(Platform &p, uintptr_t manager)
 std::optional<int32_t> find(Platform &p, uintptr_t manager, const Clip &like)
 {
     std::optional<int32_t> same, close;
-    float same_by = NEAR, close_by = NEAR;
+    float same_by = WITHIN, close_by = WITHIN;
     for (int32_t i = 0, n = count(p, manager); i < n; i++) {
         const auto c = read(p, clip_at(p, manager, i));
-        const float by = c ? std::fabs(c->second - like.second) : NEAR + 1;
-        if (by > NEAR || like.car == events::NO_CAR)
+        const float by = c ? std::fabs(c->second - like.second) : WITHIN + 1;
+        if (by > WITHIN || like.car == events::NO_CAR)
             continue;
         if (c->type == like.type && c->car == like.car && by <= same_by) {
             same = i;

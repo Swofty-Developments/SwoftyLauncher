@@ -26,7 +26,7 @@ inline constexpr uint8_t LAST_STATE = 5;
 inline constexpr int32_t MAX_CLIPS = 4096;
 // How far apart, in seconds of the race, two games of a room may have the same
 // clip.
-inline constexpr float NEAR = 3;
+inline constexpr float WITHIN = 3;
 // Play's second argument when nothing plays before the clip.
 inline constexpr uintptr_t PLAIN = 0xff;
 
