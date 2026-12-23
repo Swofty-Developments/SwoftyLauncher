@@ -690,6 +690,7 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     if (last + MAX_BEHIND < newest_ || (moved && !goes_on)) {
         buffer_.clear();
         newest_ = written_ = 0;
+        moves_++;
         under_way_ = skip_ = false;
         next_ = attached();
     }
