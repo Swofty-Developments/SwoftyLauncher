@@ -12,6 +12,7 @@ pub mod launch;
 mod page;
 pub mod report;
 mod session;
+pub mod switch;
 #[cfg(test)]
 mod tests;
 
