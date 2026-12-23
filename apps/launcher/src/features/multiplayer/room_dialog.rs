@@ -127,6 +127,7 @@ impl Shell {
                     .children(steps.iter().enumerate().map(|(i, s)| join_step(i + 1, s, p))),
             )
             .children(stop)
+            .children(self.room_software_line().map(Callout::info))
             .children(self.rooms.error.clone().map(Callout::error))
             .child(self.dialog_foot(join, cx))
     }
@@ -195,6 +196,7 @@ impl Shell {
             ))
             .children(coop.then(|| Callout::info(career_code_hint()).icon(IconName::Trophy)))
             .child(Callout::info(addons).icon(IconName::Lock))
+            .children(self.room_software_line().map(Callout::info))
             .children(self.rooms.error.clone().map(Callout::error))
             .child(self.dialog_foot(join, cx))
     }
@@ -242,6 +244,7 @@ impl Shell {
             .child(Field::new(tr("Who can join"), who))
             .child(Field::new(tr("Players"), self.players_menu(cx)))
             .child(self.addons_check(p, cx))
+            .children(self.room_software_line().map(Callout::info))
             .children(m.error.clone().map(Callout::error))
             .child(self.dialog_foot(create, cx))
     }

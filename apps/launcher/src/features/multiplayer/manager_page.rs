@@ -774,6 +774,7 @@ impl Shell {
                     tr("Invite code"),
                     Input::new(&self.manager.code).large().disabled(working.is_some()),
                 ))
+                .children(self.manager.view.older_line().map(Callout::info))
                 .children(self.manager.error.clone().map(Callout::error))
                 .child(self.dialog_foot(find, cx));
         };
@@ -870,6 +871,7 @@ impl Shell {
                         p,
                     ))
             )
+            .children(self.manager.view.older_line().map(Callout::info))
             .children(self.manager.error.clone().map(Callout::error))
             .child(h_flex().child(spectate))
             .child(self.dialog_foot(join, cx))
@@ -978,6 +980,7 @@ impl Shell {
                 tr("Invite code"),
                 Input::new(&self.manager.code).large().disabled(working.is_some()),
             ))
+            .children(self.manager.view.older_line().map(Callout::info))
             .children(self.manager.error.clone().map(Callout::error))
             .child(self.dialog_foot(join, cx))
     }

@@ -176,6 +176,7 @@ impl Shell {
         self.manager.error = None;
         self.manager.kinds_scroll = ScrollHandle::new();
         self.manager.dialog = Some(Dialog::Create(Create::default()));
+        self.ask_room_software();
         cx.notify();
     }
 
@@ -655,6 +656,7 @@ impl Shell {
             .child(div().text_size(font_px(12.)).text_color(p.text_muted).child(tr(
                 "The room plays with the addons you have on now. Players get them before they play.",
             )))
+            .children(self.manager.view.older_line().map(Callout::info))
             .children(self.manager.error.clone().map(Callout::error));
         dialog_card(880., p)
             .gap(px(12.))

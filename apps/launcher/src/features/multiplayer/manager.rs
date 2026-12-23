@@ -23,7 +23,7 @@ use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
 use super::manager_start::{LAUNCHER_WAIT, NotStarted, fault_text, refused_start, wait_for_launchers};
-use super::model::{OwnFix, older_line};
+use super::model::{OwnFix, newer_line, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
@@ -111,9 +111,11 @@ impl View {
         }
     }
 
-    /// Says which connected players run an older version of the room's software.
+    /// Says which connected players run an older version of the room's software, or that the server has a newer one.
     pub(crate) fn older_line(&self) -> Option<String> {
-        let room = self.room.as_ref()?;
+        let Some(room) = self.room.as_ref() else {
+            return newer_line(self.own_fix, self.running).map(str::to_owned);
+        };
         let me = self.outdated.contains(&room.user).then_some(("", true));
         let others = room.members.iter().filter(|m| {
             m.user != room.user && self.outdated.contains(&m.user) && self.online.get(&m.user) == Some(&true)
@@ -282,6 +284,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) working: Option<Work>,
     pub(crate) error: Option<String>,
     pub(crate) dialog: Option<Dialog>,
+    /// Whether the section was on the screen a second ago.
+    shown_before: bool,
     pub(crate) pending: Option<Pending>,
     /// The window that starts the game again for the room once the game that made its career has closed.
     pub(crate) relaunch: Option<AnyWindowHandle>,
@@ -337,6 +341,7 @@ impl ManagerRooms {
             working: None,
             error: None,
             dialog: None,
+            shown_before: false,
             pending: None,
             relaunch: None,
             first: cx.new(|cx| InputState::new(window, cx).placeholder(tr("First name"))),
@@ -670,9 +675,12 @@ impl Shell {
             .as_ref()
             .zip(room.as_ref())
             .is_some_and(|(c, r)| c.replaced_own_save(r));
-        if let Some(t) = &token
-            && room.as_ref().is_some_and(|r| live.outdated.contains(&r.user))
-        {
+        let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
+        let opened = !std::mem::replace(&mut self.manager.shown_before, shown) && shown;
+        if opened {
+            self.ask_room_software();
+        }
+        if let Some(t) = token.as_ref().filter(|_| shown || room.is_some()) {
             mp::NEWER.ask(t);
         }
         let own_fix = OwnFix::of(self.updates.knows_newer_launcher(), mp::NEWER.newer());
@@ -780,7 +788,6 @@ impl Shell {
         {
             cx.notify();
         }
-        let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         if shown && swofty_core::online::modules::progress(mp::MODULE).is_some() {
             cx.notify();
         }
@@ -988,6 +995,7 @@ impl Shell {
 
     /// Opens the section: the open rooms read again.
     pub(crate) fn enter_manager_rooms(&mut self, cx: &mut Context<Self>) {
+        self.ask_room_software();
         self.manager.rooms_read = None;
         self.manager.kept.look_again();
         self.manager.copy_check.look_again();
@@ -1118,6 +1126,7 @@ impl Shell {
     pub(crate) fn manager_open_join(&mut self, cx: &mut Context<Self>) {
         self.manager.error = None;
         self.manager.dialog = Some(Dialog::Join(Join::default()));
+        self.ask_room_software();
         cx.notify();
     }
 
@@ -1535,6 +1544,7 @@ impl Shell {
     pub(crate) fn manager_open_rejoin(&mut self, cx: &mut Context<Self>) {
         self.manager.error = None;
         self.manager.dialog = Some(Dialog::Rejoin);
+        self.ask_room_software();
         cx.notify();
     }
 

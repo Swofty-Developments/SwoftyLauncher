@@ -1,5 +1,6 @@
 //! Whether the server offers a newer file of a module than the one this process loaded.
 
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -7,9 +8,13 @@ use super::fetch::{self, Source};
 use super::{Module, Server, platform};
 use crate::online::server::api::Api;
 
-/// How long an answer stands, and how long a server that gave none is left alone.
-const ANSWERED: Duration = Duration::from_secs(10 * 60);
-const UNANSWERED: Duration = Duration::from_secs(60);
+/// How long an answer stands. A server that gives none is left alone for as long, and twice as long each time after, up to
+/// [`LONGEST`]. Each wait gets up to [`SPREAD`] more, so the launchers don't all ask at once.
+const ANSWERED: Duration = Duration::from_secs(2 * 60);
+const LONGEST: Duration = Duration::from_secs(15 * 60);
+const SPREAD: Duration = Duration::from_secs(30);
+/// How long an answer stands for a player who opens a page or a window.
+const JUST_NOW: Duration = Duration::from_secs(10);
 const CALL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -32,15 +37,19 @@ struct Known {
     stood_in: bool,
     asking: bool,
     asked: Option<Instant>,
+    /// How many times in a row the server gave no answer.
+    unanswered: u32,
+    spread: Duration,
     newer: Newer,
 }
 
 impl Known {
-    fn due(&self, now: Instant) -> bool {
-        let wait = match self.newer {
-            Newer::Unknown => UNANSWERED,
-            _ => ANSWERED,
-        };
+    fn wait(&self) -> Duration {
+        let doubled = 1 << self.unanswered.saturating_sub(1).min(4);
+        (ANSWERED * doubled).min(LONGEST) + self.spread
+    }
+
+    fn due(&self, wait: Duration, now: Instant) -> bool {
         !self.asking
             && self
                 .asked
@@ -65,6 +74,8 @@ impl Watch {
                 stood_in: false,
                 asking: false,
                 asked: None,
+                unanswered: 0,
+                spread: Duration::ZERO,
                 newer: Newer::Unasked,
             }),
         }
@@ -91,12 +102,21 @@ impl Watch {
 
     /// Asks the server on its own thread, unless nothing is loaded or the last answer still stands. Returns at once.
     pub fn ask(&'static self, token: &str) {
+        self.ask_after(None, token);
+    }
+
+    /// [`Watch::ask`] for a player who opens a page or a window: only an answer from just now still stands.
+    pub fn ask_now(&'static self, token: &str) {
+        self.ask_after(Some(JUST_NOW), token);
+    }
+
+    fn ask_after(&'static self, wait: Option<Duration>, token: &str) {
         let version = {
             let mut known = self.known();
             let Some(version) = known.version.clone() else {
                 return;
             };
-            if !known.due(Instant::now()) {
+            if !known.due(wait.unwrap_or(known.wait()), Instant::now()) {
                 return;
             }
             known.asking = true;
@@ -115,6 +135,11 @@ impl Watch {
         let mut known = self.known();
         known.asking = false;
         known.asked = Some(Instant::now());
+        known.unanswered = match newer {
+            Newer::Unknown => known.unanswered.saturating_add(1),
+            _ => 0,
+        };
+        known.spread = SPREAD.mul_f64(RandomState::new().build_hasher().finish() as f64 / u64::MAX as f64);
         // A server that gives no answer takes no newer file back.
         if newer != Newer::Unknown || known.newer != Newer::Yes {
             known.newer = newer;
@@ -202,22 +227,45 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_stands_for_a_while_and_a_missing_one_for_less() {
+    fn an_answer_stands_for_a_while_and_a_silent_server_is_asked_less_and_less() {
         let now = Instant::now();
         let mut known = Known {
             version: None,
             stood_in: false,
             asking: false,
             asked: None,
+            unanswered: 0,
+            spread: Duration::ZERO,
             newer: Newer::Unasked,
         };
-        assert!(known.due(now));
+        assert!(known.due(known.wait(), now));
         known.asked = Some(now);
-        known.newer = Newer::No;
-        assert!(!known.due(now + UNANSWERED) && known.due(now + ANSWERED));
-        known.newer = Newer::Unknown;
-        assert!(!known.due(now) && known.due(now + UNANSWERED));
+        assert!(!known.due(known.wait(), now + JUST_NOW) && known.due(known.wait(), now + ANSWERED));
+        assert!(known.due(JUST_NOW, now + JUST_NOW), "a window was opened");
+        let mut minutes = Vec::new();
+        for unanswered in [1, 2, 3, 4, 5, u32::MAX] {
+            known.unanswered = unanswered;
+            minutes.push(known.wait().as_secs() / 60);
+        }
+        assert_eq!(minutes, [2, 4, 8, 15, 15, 15]);
+        known.spread = SPREAD;
+        assert_eq!(known.wait(), LONGEST + SPREAD);
         known.asking = true;
-        assert!(!known.due(now + ANSWERED));
+        assert!(!known.due(JUST_NOW, now + LONGEST));
+    }
+
+    #[test]
+    fn an_answer_ends_the_longer_waits_and_every_wait_is_spread() {
+        let watch = Watch::new("tt-game", 1);
+        watch.answered(Newer::Unknown);
+        watch.answered(Newer::Unknown);
+        assert!(watch.known().wait() >= ANSWERED * 2);
+        let mut waits = std::collections::BTreeSet::new();
+        for _ in 0..20 {
+            watch.answered(Newer::No);
+            waits.insert(watch.known().wait());
+        }
+        assert!(waits.len() > 1);
+        assert!(waits.iter().all(|w| (ANSWERED..=ANSWERED + SPREAD).contains(w)));
     }
 }
