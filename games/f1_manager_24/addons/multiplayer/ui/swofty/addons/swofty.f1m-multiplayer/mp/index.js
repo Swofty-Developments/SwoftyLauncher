@@ -24,6 +24,7 @@ define([], function () {
         { id: "tell", css: false },
         { id: "keepteam", css: false },
         { id: "here", css: false },
+        { id: "pause", css: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {

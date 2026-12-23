@@ -102,7 +102,8 @@ void listener_detour(void *el, void *input, int *range)
 {
     h_listener.call<void>(el, input, range);
     if (*reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(el) + NODE_ID) != START_KEY_LISTENER || !title_wanted.load() ||
-        title_engaged.load() || title_view.load() != 2 || !login.listening(GetTickCount64()))
+        title_engaged.load() || title_view.load() != 2 || runtime::pad::gate().blocked() ||
+        !login.listening(GetTickCount64()))
         return;
     const uint32_t event = EVENT_PRESSED, player = 0;
     const int32_t controller = -1;
@@ -112,12 +113,9 @@ void listener_detour(void *el, void *input, int *range)
 
 // While the title is wanted and signing in did nothing, or could not, the virtual pad holds a for 250 ms and lets go for
 // 1750 ms, until the title engages.
-constexpr uint64_t PRESS_HOLD = 250, PRESS_GAP = 1750;
 std::atomic<uint64_t> press_after{3000};
 std::atomic<uint64_t> wanted_at{0};
-uint64_t press_at = 0;
-bool pressing = false;
-int presses = 0;
+runtime::pad::Presser presser;
 
 void press_tick()
 {
@@ -125,24 +123,16 @@ void press_tick()
     if (!since || now - since < press_after.load() || !runtime::pad::why().empty())
         return;
     if (login_hooked && !login.pad_due(now)) {
-        if (pressing)
-            runtime::pad::release();
-        pressing = false;
+        presser.stop(runtime::pad::gate());
         return;
     }
-    if (pressing && now - press_at >= PRESS_HOLD) {
-        runtime::pad::release();
-        pressing = false;
-    } else if (!pressing && (!press_at || now - press_at >= PRESS_HOLD + PRESS_GAP)) {
-        runtime::pad::set(runtime::pad::A);
-        pressing = true;
-        press_at = now;
-        if (!presses++)
-            swofty::log("[title] pressing the virtual pad's a for the player: %d sign-in(s) through the title's key listener, "
-                        "which updated %llu time(s); the game is %s",
-                        login.tries(), (unsigned long long)login.updates(),
-                        runtime::game_in_front() ? "in front" : "not in front");
-    }
+    int before = presser.count();
+    presser.tick(now, runtime::pad::gate(), runtime::pad::A);
+    if (!before && presser.count())
+        swofty::log("[title] pressing the virtual pad's a for the player: %d sign-in(s) through the title's key listener, "
+                    "which updated %llu time(s); the game is %s",
+                    login.tries(), (unsigned long long)login.updates(),
+                    runtime::game_in_front() ? "in front" : "not in front");
 }
 
 uint8_t *addr_of(uintptr_t a) { return reinterpret_cast<uint8_t *>(a); }
@@ -263,6 +253,17 @@ void title_nodes(uint8_t *state)
                     int(reinterpret_cast<SyncComplete_t *>(ga.sync_complete)(sync)));
 }
 
+// Where the title waits, once per change, so a log of a start that never passed it names the condition that was missing.
+void log_state()
+{
+    static std::string last;
+    std::string now = runtime::title::state();
+    if (now == last)
+        return;
+    last = now;
+    swofty::log("[title] %s", now.c_str());
+}
+
 uint32_t *intro_detour(void *state, uint32_t *link)
 {
     auto *st = static_cast<uint8_t *>(state);
@@ -272,16 +273,15 @@ uint32_t *intro_detour(void *state, uint32_t *link)
         player_probe(st);
         title_nodes(st);
         press_tick();
+        log_state();
     }
     uint32_t *r = h_intro.call<uint32_t *>(state, link);
     if (st[INTRO_ENGAGED] && !title_engaged.exchange(true)) {
-        if (pressing || presses) {
+        if (presser.count())
             runtime::pad::release();
-            pressing = false;
-        }
         swofty::log("[title] engaged (StateIntro+0xef4 set by the title's request callback) after %d sign-in(s) through the "
                     "title's key listener and %d press(es) of the virtual pad's a; the front end comes next",
-                    login.tries(), presses);
+                    login.tries(), presser.count());
     }
     return r;
 }
@@ -366,6 +366,8 @@ void want(bool on)
         if (GetEnvironmentVariableA("SWOFTY_TITLE_PRESS_AFTER_MS", env, sizeof env))
             press_after = strtoull(env, nullptr, 10);
         wanted_at = GetTickCount64();
+        if (!runtime::pad::why().empty())
+            swofty::log("[title] the title is not pressed for the player, no virtual pad: %s", runtime::pad::why().c_str());
     } else {
         wanted_at = 0;
         runtime::pad::release();

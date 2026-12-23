@@ -24469,6 +24469,21 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Ai_MergeLine_WalkDone: Binding = Binding {
+        id: "site_Ai_MergeLine_WalkDone",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_MergeLine_WalkStart: Binding = Binding {
+        id: "site_Ai_MergeLine_WalkStart",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ai_MergeLine_WalkStep: Binding = Binding {
+        id: "site_Ai_MergeLine_WalkStep",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Ai_ScFollowFlagCmp: Binding = Binding {
         id: "site_Ai_ScFollowFlagCmp",
         kind: "site",

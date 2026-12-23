@@ -199,6 +199,48 @@ fn the_row_delta_takes_the_season_keeps_what_the_game_moved_and_leaves_career_on
     );
 }
 
+#[test]
+fn an_engine_supplier_is_taken_whole_and_never_shifted_like_a_number() {
+    let d = Dir::new("delta-supplier");
+    let make = |name: &str, rows: &str| {
+        let p = d.0.join(name);
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(&format!(
+            "CREATE TABLE Parts_Enum_EngineManufacturers (Value INTEGER PRIMARY KEY);\
+             INSERT INTO Parts_Enum_EngineManufacturers VALUES (1), (2), (3), (4);\
+             CREATE TABLE Parts_TeamHistory (SeasonID INTEGER, TeamID INTEGER, EngineManufacturer INTEGER NOT NULL \
+             REFERENCES Parts_Enum_EngineManufacturers (Value), PRIMARY KEY (SeasonID, TeamID)); {rows}"
+        ))
+        .unwrap();
+        p
+    };
+    let v = make(
+        "v.db",
+        "INSERT INTO Parts_TeamHistory VALUES (2024, 1, 2), (2024, 2, 2), (2024, 32, 2);",
+    );
+    let s = make(
+        "s.db",
+        "INSERT INTO Parts_TeamHistory VALUES (2024, 1, 1), (2024, 2, 1), (2024, 32, 1);",
+    );
+    let m = make(
+        "m.db",
+        "INSERT INTO Parts_TeamHistory VALUES (2024, 1, 2), (2024, 2, 4), (2024, 32, 1);",
+    );
+    let c = Connection::open(&m).unwrap();
+    c.execute("ATTACH DATABASE ?1 AS s", [s.to_str().unwrap()])
+        .unwrap();
+    c.execute("ATTACH DATABASE ?1 AS v", [v.to_str().unwrap()])
+        .unwrap();
+    delta_table(&c, "Parts_TeamHistory").unwrap();
+    let used = |team: i64| {
+        q(
+            &c,
+            &format!("SELECT EngineManufacturer FROM main.Parts_TeamHistory WHERE TeamID = {team}"),
+        )
+    };
+    assert_eq!((used(1), used(2), used(32)), (1, 4, 1));
+}
+
 struct Season {
     _dir: Dir,
     fx: PathBuf,

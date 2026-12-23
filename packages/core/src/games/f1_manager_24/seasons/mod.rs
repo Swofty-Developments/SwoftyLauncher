@@ -7,6 +7,9 @@ mod advance_tests;
 pub mod allocation;
 #[cfg(test)]
 mod allocation_tests;
+mod bonuses;
+#[cfg(test)]
+mod bonuses_tests;
 pub mod custom_team;
 pub mod dates;
 pub mod engineers;

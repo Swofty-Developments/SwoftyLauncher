@@ -1,6 +1,8 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "사용자 이름으로 친구를 추가해서 채팅하고 누가 팀을 운영 중인지 확인하세요.",
   "_language": "한국어",
+  "See F1 25's own menus while it starts": "시작하는 동안 F1 25의 메뉴를 봅니다",
+  "Show F1 25": "F1 25 보기",
   "Using the room software saved on this PC, because the server didn't answer. It may be an older version.": "서버가 응답하지 않아 이 PC에 저장된 방 소프트웨어를 사용합니다. 이전 버전일 수 있습니다.",
   "Cancel build was pressed on this PC": "이 PC에서 빌드 취소 버튼을 눌렀습니다",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "지금 참여한 방을 위해 F1 25를 빌드하고 있습니다. 취소하면 게임이 시작되지 않으며, 방 페이지에서 다시 시도 버튼을 누를 때까지 방이 기다립니다.",
@@ -1801,5 +1803,11 @@
   "A game sound file is damaged": "게임 사운드 파일이 손상되었습니다",
   "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "게임 폴더에서 손상된 파일(audio/2025/bundles): {files}. 이런 사운드 파일을 사용하는 차량을 불러오면 F1 25가 충돌합니다. Steam에서 게임 파일 무결성을 확인하거나 EA app에서 F1 25를 복구하세요.",
   "An add-on texture is incomplete": "애드온 텍스처가 불완전합니다",
-  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25는 불완전한 텍스처를 불러올 때 충돌하거나 그래픽 오류가 날 수 있습니다. 애드온을 업데이트하거나 끄고 제작자에게 알려 주세요."
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25는 불완전한 텍스처를 불러올 때 충돌하거나 그래픽 오류가 날 수 있습니다. 애드온을 업데이트하거나 끄고 제작자에게 알려 주세요.",
+  "Windows is almost out of memory. Free up space on drive {drive}: before you start.": "Windows의 메모리가 거의 부족합니다. 시작하기 전에 {drive}: 드라이브의 공간을 확보하세요.",
+  "Windows is almost out of memory. Close other programs before you start.": "Windows의 메모리가 거의 부족합니다. 시작하기 전에 다른 프로그램을 닫으세요.",
+  "The last start ran out of memory. Free up space on drive {drive}: before you start.": "지난번 실행에서 메모리가 부족했습니다. 시작하기 전에 {drive}: 드라이브의 공간을 확보하세요.",
+  "The last start ran out of memory. Close other programs, or let Windows manage the page file.": "지난번 실행에서 메모리가 부족했습니다. 다른 프로그램을 닫거나 Windows가 페이징 파일을 관리하도록 하세요.",
+  "The page file is too small for this game. Let Windows manage the page file before you start.": "페이징 파일이 이 게임에 비해 너무 작습니다. 시작하기 전에 Windows가 페이징 파일을 관리하도록 하세요.",
+  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "페이징 파일이 더 커질 공간이 없습니다. 시작하기 전에 {drive}: 드라이브의 공간을 확보하세요."
 }

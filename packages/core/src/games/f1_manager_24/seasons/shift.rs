@@ -214,8 +214,9 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             .join(" AND ")
     };
     let numeric = |a: &str, c: &str| format!("typeof({a}.{c}) IN ('integer', 'real')");
-    let links: Vec<_> = foreign_columns(conn, table)?
-        .into_iter()
+    let foreign = foreign_columns(conn, table)?;
+    let links: Vec<_> = foreign
+        .iter()
         .filter(|l| GUARDED_FOREIGN_COLUMNS.contains(&(table, l.0.as_str())))
         .collect();
     let mut touched = 1;
@@ -239,14 +240,20 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             touched += 1;
             continue;
         }
+        let reference = foreign.iter().any(|l| &l.0 == c);
         let c = quote(c);
+        let shifted = match reference {
+            true => String::new(),
+            false => format!(
+                "WHEN {} AND {} AND {} THEN m.{c} + (ss.{c} - vv.{c}) ",
+                numeric("m", &c),
+                numeric("ss", &c),
+                numeric("vv", &c)
+            ),
+        };
         conn.execute_batch(&format!(
-            "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} THEN ss.{c} \
-             WHEN {} AND {} AND {} THEN m.{c} + (ss.{c} - vv.{c}) ELSE m.{c} END \
+            "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} THEN ss.{c} {shifted}ELSE m.{c} END \
              FROM v.{q} AS vv, s.{q} AS ss WHERE {} AND {} AND ss.{c} IS NOT vv.{c}",
-            numeric("m", &c),
-            numeric("ss", &c),
-            numeric("vv", &c),
             on("m", "ss"),
             on("vv", "ss"),
         ))
@@ -370,6 +377,11 @@ fn run(conn: &Connection, base: i64, created: &str, custom: bool) -> Result<Done
             .prepare("SELECT SeasonID, RaceFormula, count(*) FROM Races_DriverStandings WHERE DriverID NOT IN (SELECT StaffID FROM Staff_DriverData) GROUP BY 1, 2")
             .and_then(|mut s| s.query_map([], |r| Ok(format!("{}/{}:{}", r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.collect())
             .unwrap_or_default();
+        let engines: Vec<String> = conn
+            .prepare("SELECT SeasonID, TeamID, EngineManufacturer FROM Parts_TeamHistory WHERE EngineManufacturer NOT IN (SELECT Value FROM Parts_Enum_EngineManufacturers) ORDER BY 1, 2")
+            .and_then(|mut s| s.query_map([], |r| Ok(format!("Parts_TeamHistory season {} team {} supplier {}", r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.collect())
+            .unwrap_or_default();
+        let by = [by, engines].concat();
         return Err(Error::Other(format!(
             "the rewrite leaves {after} foreign key violations ({before} before): {kinds} [{}]",
             by.join(" ")
@@ -481,7 +493,7 @@ fn body(
             }
             notes
         }
-        false => Vec::new(),
+        false => custom_team::suppliers(conn)?,
     };
     let paired = race_engineers(conn)?;
     conn.execute_batch(&format!(
@@ -1524,6 +1536,14 @@ pub fn repair_save_facts(
                 facts.extend(told);
             }
             skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
+            n
+        }),
+        (super::bonuses::NAME, {
+            let mut seen = Vec::new();
+            let n = guarded(conn, super::bonuses::NAME, skipped, |c| {
+                super::bonuses::repair(c, &mut seen)
+            })?;
+            facts.extend(seen);
             n
         }),
         (FIGURES, guarded(conn, FIGURES, skipped, figures::repair)?),

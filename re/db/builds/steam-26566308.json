@@ -10563,6 +10563,15 @@
   "site_Ai_Ers_NoCornerMatch": {
    "match": "0x649cff"
   },
+  "site_Ai_MergeLine_WalkDone": {
+   "match": "0x64c618"
+  },
+  "site_Ai_MergeLine_WalkStart": {
+   "match": "0x64c3fe"
+  },
+  "site_Ai_MergeLine_WalkStep": {
+   "match": "0x64c60d"
+  },
   "site_Ai_ScFollowFlagCmp": {
    "match": "0x642feb"
   },

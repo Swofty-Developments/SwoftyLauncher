@@ -15,6 +15,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{
     self as mp, AddonAt, Client, GAME, Here, Link, Listed, LivePage, Look, MissingAddon, Plays, Refusal, Room,
 };
 use swofty_core::games::f1_manager_24::saves;
+use swofty_core::online::server::sign_in::Session;
 use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
@@ -395,10 +396,17 @@ fn attach(root: &Path, copy: &Path, room: &Room, client: &Client) -> Attached {
     }
 }
 
+/// The sign-in the module's room connection runs on. While the room's game is `playing`, an answer that this account
+/// isn't cleared doesn't end it: the server can say so for a while after a restart, before it knows its players again,
+/// and it closes the room itself for a player it doesn't let in. A sign-in that ended or was banned is gone, so it ends.
+pub(crate) fn watch_token(session: Option<&Session>, playing: bool) -> Option<String> {
+    let s = session?;
+    (playing || s.allowed_in(GAME) != Some(false)).then(|| s.token.clone())
+}
+
 impl Shell {
     pub(crate) fn manager_token(&self) -> Option<String> {
-        let s = self.account.session.as_ref()?;
-        (s.allowed_in(GAME) != Some(false)).then(|| s.token.clone())
+        watch_token(self.account.session.as_ref(), false)
     }
 
     pub(super) fn manager_copy(&self) -> Option<PathBuf> {
@@ -497,7 +505,10 @@ impl Shell {
         }
         let client = mp::loaded();
         let room = client.as_ref().and_then(|c| c.room());
-        let want = room.as_ref().and(token);
+        let playing = self.manager.watching.is_some() && self.manager_running();
+        let want = room
+            .as_ref()
+            .and_then(|_| watch_token(self.account.session.as_ref(), playing));
         let live = client.as_ref().map(|c| c.live()).unwrap_or_default();
         let m = &mut self.manager;
         if want.is_none()
