@@ -162,10 +162,11 @@ inline size_t folder(const char *at)
 }
 
 // The length of a word-like run at `at` that reads as a token or Base64, else 0. Base64 takes '/', so a run with one
-// counts only with both cases in it, which keeps a source path in an assert readable.
+// counts only with both cases in it, which keeps a source path in an assert readable; failing that, the piece up to the
+// next '/' is judged on its own, so an id in a path or URL is still one.
 inline size_t secret_run(const char *at)
 {
-    size_t n = 0, digits = 0, upper = 0, lower_case = 0;
+    size_t n = 0, digits = 0, upper = 0, lower_case = 0, piece = 0, piece_digits = 0, piece_letters = 0;
     bool slash = false, plus = false;
     for (; word(at[n]) || at[n] == '/'; n++) {
         digits += digit(at[n]);
@@ -173,11 +174,16 @@ inline size_t secret_run(const char *at)
         lower_case += at[n] >= 'a' && at[n] <= 'z';
         slash = slash || at[n] == '/';
         plus = plus || at[n] == '+';
+        if (!slash) {
+            piece++;
+            piece_digits += digit(at[n]);
+            piece_letters += letter(at[n]);
+        }
     }
-    if (n < 20)
-        return 0;
     const bool mixed = upper && lower_case && (digits || plus);
-    return mixed || (!slash && digits >= 2 && upper + lower_case) ? n : 0;
+    if (n >= 20 && (mixed || (!slash && digits >= 2 && upper + lower_case)))
+        return n;
+    return piece >= 20 && piece_digits >= 2 && piece_letters ? piece : 0;
 }
 
 } // namespace detail
