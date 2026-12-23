@@ -1470,6 +1470,9 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             return pressed ? "You paused the session" : null;
         }
         var name = shortName((race.stand && race.stand.who) || (pressed && race.pause.who) || nameOf(live, by) || "The host");
+        // One that every player sees, not only the player who watches it.
+        if (why === "replay" && race.replay)
+            return name + " is showing a replay";
         if (text)
             return name + " " + text[0];
         if (why === "pause" || (pressed && !race.stand))

@@ -358,6 +358,11 @@ test("the line says what the session stands for", () => {
     assert.equal(says("b", "menu"), "Hana has a menu open");
     assert.equal(says("b", "overlay"), "Hana has the Steam overlay open");
     assert.equal(says("b", "replay"), "Hana is watching a replay");
+    assert.equal(says("b", "replay", "a", { replay: null }), "Hana is watching a replay");
+    const shared = { replay: { n: 1, by: "b", who: "Ari", clip: {} } };
+    assert.equal(says("a", "replay", "b", shared), "Ari is showing a replay");
+    assert.equal(says("b", "replay", "b", shared), null, "the player who shows it");
+    assert.equal(says("a", "setup", "b", shared), "Ari is changing the set-up");
     assert.equal(says("b", "red_flag"), "The session is stopped by a red flag");
     assert.equal(says("b", "pause", "b", { pause: pause(true, "b") }), "You paused the session");
     assert.equal(says("b", "pause"), "Hana paused the session");
