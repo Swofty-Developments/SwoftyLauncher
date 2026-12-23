@@ -403,6 +403,9 @@ void Live::on_engine_tick(float delta)
     hold_guest_save();
     follow_host_rate();
     follow_stand();
+    // The game may tick no session at all while it stands.
+    if (uintptr_t shown = p_ ? sim() : 0)
+        report_standing(shown);
     report_feed();
     report_battery();
     if (prune_pending_)
@@ -530,12 +533,14 @@ void Live::report_standing(uintptr_t sim)
     const int64_t now = now_ms();
     if (clock != std::exchange(standing_clock_, clock) || !moved_at_ms_)
         moved_at_ms_ = now;
+    const uintptr_t layers_at = sim + rate_at_ - LAYERS_BEFORE_RATE;
     const bool under_way = recording::published(*p_, sim) > 0 && state != recording::STATE_OVER,
-               replay = clock < top - REPLAY_BEHIND, on = under_way && (rate == 0 || replay || now - moved_at_ms_ >= STANDS_MS);
+               replay = clock < top - REPLAY_BEHIND && layer_scale(*p_, layers_at, PAUSE_REPLAY).value_or(-1) >= 0,
+               on = under_way && (rate == 0 || replay || now - moved_at_ms_ >= STANDS_MS);
     swofty::json::Array layers;
     if (on)
         for (uint8_t layer = 0; layer < PAUSE_LAYERS; layer++) {
-            const auto scale = layer_scale(*p_, sim + rate_at_ - LAYERS_BEFORE_RATE, layer);
+            const auto scale = layer_scale(*p_, layers_at, layer);
             if (scale && (*scale == 0 || (layer == PAUSE_REPLAY && *scale > 0)))
                 layers.emplace_back(static_cast<int64_t>(layer));
         }
@@ -546,7 +551,7 @@ void Live::report_standing(uintptr_t sim)
     if (on)
         o["clock"] = static_cast<double>(std::max(clock, top));
     std::string told = swofty::json::dump(swofty::json::Value(std::move(o)));
-    if (told == standing_told_ || (!on && standing_told_.empty()))
+    if (told == standing_told_)
         return;
     standing_told_ = std::move(told);
     emit_(STANDING_EVENT, standing_told_);
@@ -1691,7 +1696,7 @@ void Live::follow_stand()
     if (!p_ || !with_host_ || !puppet_.attached())
         return;
     const uintptr_t s = sim(), handlers = command_handlers();
-    const bool on = puppet_.on(), stands = on && puppet_.stands(*p_);
+    const bool on = puppet_.on(), stands = on && stands_paused_ && puppet_.stands(*p_);
     const auto paused = handlers ? user_paused(s) : std::nullopt;
     with_host_ = on;
     if (paused && *paused != stands && !order_pause(handlers, stands)) {
@@ -1714,12 +1719,15 @@ Status Live::puppet_stand(std::string_view json, Done done)
     if (!puppet_.on())
         return Status::refused("race.puppet stand needs race.puppet begin first");
     auto at = clock->is_null() ? std::nullopt : std::optional(static_cast<float>(clock->as_double()));
-    return game_queue().post([this, at, done = std::move(done)] {
+    const auto *held = args.find("paused");
+    const bool paused = !held || !held->is_bool() || held->as_bool();
+    return game_queue().post([this, at, paused, done = std::move(done)] {
         if (!puppet_.on()) {
             done(Status::refused("the puppet ended before the stand ran"), {});
             return;
         }
         with_host_ = true;
+        stands_paused_ = paused;
         puppet_.stand(at);
         done(Status::good(), {});
     });
