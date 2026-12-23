@@ -430,33 +430,56 @@ impl SetOffer {
 }
 
 /// Asks for the update with the tracks in `added` and makes it only when the room server takes every one of them and
-/// drops nothing the player hasn't been shown.
+/// drops nothing the player hasn't been shown. Answers the update, with why a track didn't join after all when the
+/// server judged it differently the second time.
 pub(crate) fn update_with_tracks(
     token: &str,
     career_id: &str,
     offer: &SetOffer,
     added: &BTreeSet<String>,
-) -> Result<SetUpdate, String> {
+) -> Result<(SetUpdate, Option<String>), String> {
     let candidates = offer.with(added);
-    if !added.is_empty() {
-        let check = diag::update_set(token, career_id, &candidates, true)?;
-        if let Some(why) = refused_track(offer, added, &check) {
-            return Err(why);
-        }
+    let check = diag::update_set(token, career_id, &candidates, true)?;
+    if let Some(why) = refused_track(added, &check).or_else(|| lost_addons(offer, &check)) {
+        return Err(why);
     }
-    diag::update_set(token, career_id, &candidates, false)
+    let update = diag::update_set(token, career_id, &candidates, false).map_err(|e| {
+        format!(
+            "{} {}",
+            capitalised(&e),
+            tr("Open this again to see what the career has now.")
+        )
+    })?;
+    let refused = refused_track(added, &update);
+    Ok((update, refused))
 }
 
-/// Why the update with the tracks in `added` can't go ahead by the room server's answer `check`.
-pub(super) fn refused_track(offer: &SetOffer, added: &BTreeSet<String>, check: &SetUpdate) -> Option<String> {
-    let left = check.verdict.left_out.iter().find(|e| added.contains(&e.id));
-    if let Some(entry) = left {
+/// Why the room server's `answer` doesn't have every track in `added` in the career's set.
+pub(super) fn refused_track(added: &BTreeSet<String>, answer: &SetUpdate) -> Option<String> {
+    let verdict = &answer.verdict;
+    let id = added
+        .iter()
+        .find(|id| verdict.uses.iter().all(|e| e.id != **id))?;
+    if let Some(entry) = verdict.left_out.iter().find(|e| e.id == *id) {
         return Some(trf!(
             "{name} can't join this career ({why}).",
             name = entry.label(),
-            why = left_out_reason(entry, &check.verdict)
+            why = left_out_reason(entry, verdict)
         ));
     }
+    let name = verdict
+        .cosmetic
+        .iter()
+        .find(|e| e.id == *id)
+        .map_or(id.as_str(), SetEntry::label);
+    Some(trf!(
+        "{name} can't join this career: each player keeps it for themselves.",
+        name = name
+    ))
+}
+
+/// Which addons the update would take out of the career beyond the ones `offer` showed.
+pub(super) fn lost_addons(offer: &SetOffer, check: &SetUpdate) -> Option<String> {
     let lost: Vec<String> = check
         .dropped
         .iter()
@@ -465,7 +488,7 @@ pub(super) fn refused_track(offer: &SetOffer, added: &BTreeSet<String>, check: &
         .collect();
     (!lost.is_empty()).then(|| {
         trf!(
-            "Adding this would take {names} out of the career.",
+            "This would take {names} out of the career. Open this again to see what the career has now.",
             names = dropped_names(&lost, check).join(", ")
         )
     })

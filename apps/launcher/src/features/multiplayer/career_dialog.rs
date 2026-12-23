@@ -229,19 +229,20 @@ impl Shell {
                 }
                 change.saving = false;
                 match result {
-                    Ok(update) => {
+                    Ok((update, refused)) => {
                         diag::line(format!(
                             "launcher: the career's addons are updated to set {} ({} addons)",
                             update.rev,
                             update.verdict.uses.len()
                         ));
                         s.rooms.dialog = None;
-                        s.rooms.notice = Some(match tracks {
-                            true => trf!(
+                        s.rooms.notice = Some(match (refused, tracks) {
+                            (Some(why), _) => trf!("The career's addons are updated, but {why}", why = why),
+                            (None, true) => trf!(
                                 "The career has its new tracks (set {rev}). Load it once with your partner, then put them on the calendar in Edit career.",
                                 rev = update.rev
                             ),
-                            false => trf!(
+                            (None, false) => trf!(
                                 "The career's addons are updated. Your partner gets them the next time you play it together (set {rev}).",
                                 rev = update.rev
                             ),
@@ -694,7 +695,7 @@ impl Shell {
                 "The career's addons move to the Addon Browser's newest versions. Your partner gets them the next time you play it together.",
             )))
             .child(body)
-            .children(change.error.clone().map(|e| Callout::error(e).title(tr("The career's addons weren't updated"))))
+            .children(change.error.clone().map(|e| Callout::error(e).title(tr("The update didn't finish"))))
             .child(self.career_foot(None, update, cx))
     }
 

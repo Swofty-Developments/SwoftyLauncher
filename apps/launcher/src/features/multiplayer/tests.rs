@@ -2830,7 +2830,7 @@ mod career_sets {
     use super::super::career::{Careers, Pick, career_meta};
     use super::super::career_set::{
         NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, dropped_names, kind_blocked,
-        left_out_reason, refused_track,
+        left_out_reason, lost_addons, refused_track,
     };
     use super::super::fix::{FixFailure, FixView, Target, patch, seed_sources, target};
     use super::super::preview::{DIALOGS, career_dialog, fixture, room};
@@ -3150,25 +3150,32 @@ mod career_sets {
         assert!(with.iter().enumerate().all(|(i, c)| c.order == Some(i)));
 
         let mut check = offer.update.clone();
-        assert_eq!(
-            refused_track(offer, picked, &check),
-            None,
-            "shown as dropped before"
-        );
+        assert_eq!(lost_addons(offer, &check), None, "shown as dropped before");
         check.dropped.push("x.gone".into());
         assert_eq!(
-            refused_track(offer, picked, &check).as_deref(),
-            Some("Adding this would take x.gone out of the career.")
+            lost_addons(offer, &check).as_deref(),
+            Some("This would take x.gone out of the career. Open this again to see what the career has now.")
         );
-        check.verdict.left_out.push(SetEntry {
+        let sepang = SetEntry {
             id: "x.sepang".into(),
             name: "Sepang".into(),
+            ..SetEntry::default()
+        };
+        check.verdict.uses.push(sepang.clone());
+        assert_eq!(refused_track(picked, &check), None);
+        check.verdict.uses.pop();
+        check.verdict.cosmetic.push(sepang.clone());
+        assert_eq!(
+            refused_track(picked, &check).as_deref(),
+            Some("Sepang can't join this career: each player keeps it for themselves.")
+        );
+        check.verdict.left_out.push(SetEntry {
             why: Some("needs".into()),
             needs_names: vec!["Pit Crew".into()],
-            ..SetEntry::default()
+            ..sepang
         });
         assert_eq!(
-            refused_track(offer, picked, &check).as_deref(),
+            refused_track(picked, &check).as_deref(),
             Some("Sepang can't join this career (Needs Pit Crew).")
         );
     }
