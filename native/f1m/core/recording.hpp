@@ -168,9 +168,11 @@ private:
 // but for set_on and on.
 class Puppet {
 public:
+    // Seconds of the host's a guest starts with at most, and how far a new session's lie below the old one's.
+    static constexpr unsigned MAX_BEHIND = 4;
     // Seconds the guest may trail the newest one before its clock jumps (at the normal rate), and the most kept: more than
-    // it may trail at the highest rate, or it would lose the oldest and never jump.
-    static constexpr unsigned MAX_BEHIND = 4, MAX_BUFFERED = 96;
+    // it may trail at the highest rate, or it would lose the oldest and never jump. A guest catches up long before that.
+    static constexpr unsigned MAX_LATE = 20, MAX_BUFFERED = 330;
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
     // How long the game has to begin a session's end after finish.
@@ -211,6 +213,17 @@ public:
     bool step(Platform &p, uintptr_t sim, std::optional<int64_t> stage);
     // After the game's Tick of `sim`.
     void ticked(Platform &p, uintptr_t sim);
+    // The time the game's Tick of `sim` gets instead of `delta`. Each second plays at the rate the host played it at, a
+    // guest that trails far plays faster, and a session that stands stops on the host's own clock.
+    float advance(Platform &p, uintptr_t sim, float delta);
+    // Where the host's clock stands; the guest plays up to it and stops there. nullopt while the host's session runs.
+    void stand(std::optional<float> clock)
+    {
+        ended_ = false;
+        stand_ = clock;
+    }
+    // Whether the shown session has come to where the host's stands.
+    bool stands(Platform &p) const;
     // Then, once the session was looked at: writes what the clock may need before the game next asks for a step. A frame
     // that takes the clock past the last second is lost to it.
     void top_up(Platform &p, uintptr_t sim);
@@ -254,6 +267,8 @@ private:
     };
     bool ready(std::optional<int64_t> stage);
     float rate(Platform &p, uintptr_t sim) const;
+    // The rate the host played the second at `clock` at; 0 when it never said.
+    float played_at(float clock) const;
     // Whether enough is written past the clock.
     bool ahead(Platform &p, uintptr_t sim) const;
     void write_buffered(Platform &p, uintptr_t sim);
@@ -269,6 +284,8 @@ private:
     // begin came again after the attach.
     std::atomic<bool> again_{false};
     std::atomic<End> end_{End::ended};
+    // The room's session is over for this game, and with it where that stands.
+    std::atomic<bool> ended_{false};
     std::string build_;
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
     uintptr_t grow_ = 0, grow_laps_ = 0, rate_at_ = 0, attached_ = 0, ticked_ = 0;
@@ -279,7 +296,10 @@ private:
     Finish finish_ = Finish::none;
     uintptr_t finish_weekend_ = 0;
     int64_t finish_ms_ = 0;
-    float host_rate_ = 0, rate_ = 0;
+    float host_rate_ = 0, rate_ = 0, played_ = 0;
+    std::optional<float> stand_;
+    // The host's rate in each second it sent, from the one on screen on.
+    std::map<unsigned, float> rates_;
     uint8_t state_before_ = 0;
     unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;

@@ -136,12 +136,13 @@ uintptr_t engine_tick(void *engine, float delta, bool idle)
     return r;
 }
 
-uintptr_t race_tick(void *sim, float delta)
+uintptr_t race_tick(void *sim, float delta, uintptr_t type, uintptr_t function)
 {
     f1m::Reentry in(f1m::ReentryDepth<RaceTickTag>::value);
     if (cut(in, "race tick"))
         return 0;
-    auto r = g_race_tick.call<uintptr_t>(sim, delta);
+    delta = f1m::live().race_delta(reinterpret_cast<uintptr_t>(sim), delta);
+    auto r = g_race_tick.call<uintptr_t>(sim, delta, type, function);
     f1m::LoadTimer timer(f1m::live().load());
     f1m::live().on_race_tick(reinterpret_cast<uintptr_t>(sim));
     return r;

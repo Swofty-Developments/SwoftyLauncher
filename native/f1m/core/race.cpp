@@ -238,8 +238,15 @@ std::optional<bool> command_pause(std::string_view args, std::string *why)
     return value->as_bool();
 }
 
+std::optional<bool> layer_pauses(Platform &p, uintptr_t map, uint8_t layer)
+{
+    const auto scale = layer_scale(p, map, layer);
+    return scale ? std::optional(*scale == 0.0f) : std::nullopt;
+}
+
 std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer)
 {
+    constexpr float NONE = -1;
     constexpr uintptr_t NUM = 0x8, FREE = 0x34, INLINE_HASH = 0x38, HASH = 0x40, HASH_SIZE = 0x48;
     constexpr uintptr_t ELEMENT = 0x14, SCALE = 0x4, NEXT_ID = 0xc;
     constexpr int32_t MAX_LAYERS = 256;
@@ -249,7 +256,7 @@ std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer)
         unused < 0 || unused > num)
         return std::nullopt;
     if (num == unused)
-        return 1.0f;
+        return NONE;
     if (!p.get(map + HASH, &hash) || !p.get(map + HASH_SIZE, &buckets) || buckets < 1 || buckets > MAX_LAYERS * 2 ||
         (buckets & (buckets - 1)))
         return std::nullopt;
@@ -269,13 +276,7 @@ std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer)
         if (!p.get(at + NEXT_ID, &id))
             return std::nullopt;
     }
-    return 1.0f;
-}
-
-std::optional<bool> layer_pauses(Platform &p, uintptr_t map, uint8_t layer)
-{
-    const auto scale = layer_scale(p, map, layer);
-    return scale ? std::optional(*scale == 0.0f) : std::nullopt;
+    return NONE;
 }
 
 std::optional<uint8_t> command_value(const Command &c, std::string_view args, std::string *why)

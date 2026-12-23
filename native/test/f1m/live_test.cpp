@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
@@ -4859,7 +4860,8 @@ static void puppet_pace()
             }
             // The game's own Tick: the clock up to the last second, then the step for the next one.
             const float published = guest.get<float>(PUBLISHED);
-            const float clock = std::min(guest.get<float>(CLOCK) + frame * c.rate, published - 1.0f / 30);
+            const float clock =
+                std::min(guest.get<float>(CLOCK) + r.l.race_delta(guest.at(), frame * c.rate), published - 1.0f / 30);
             guest.put(CLOCK, clock);
             if (guest.get<float>(NEXT) - clock < 0.5f)
                 r.l.on_sim_step(guest.at());
@@ -4878,7 +4880,7 @@ static void puppet_pace()
                                     (c.hitch > 0 ? " with hitches " : " ");
         expect(every, (game_at + "every frame is taken").c_str());
         expect(settled > 2, (game_at + "a guest is behind once its link stood still").c_str());
-        expect(trails < settled + 1, (game_at + "it does not fall further behind").c_str());
+        expect(trails < std::min(settled + 1, 3 + 1.5f * c.rate), (game_at + "it catches up again").c_str());
         expect(most <= 1 + c.rate / 4, (game_at + "its race does not come in lumps").c_str());
         expect(lead <= 2 + c.rate / 4, (game_at + "the standing never runs far ahead of the cars").c_str());
     }
@@ -4893,7 +4895,7 @@ static void puppet_pace()
         host.commit(50, 0, 1, 40000);
         r.apply(recorded_frame(host));
         r.l.on_sim_step(guest.at());
-        const unsigned last = 51 + Puppet::MAX_BEHIND * unsigned(rate);
+        const unsigned last = 51 + Puppet::MAX_LATE * unsigned(rate);
         for (unsigned n = 51; n <= last; n++) {
             host.commit(n, 0, 1, 40000);
             r.apply(recorded_frame(host));
@@ -4903,6 +4905,272 @@ static void puppet_pace()
         expect(guest.get<float>(PUBLISHED) == float(last) && guest.get<float>(CLOCK) == float(last) - 1,
                "a guest too far behind jumps to the host's newest second, its clock too");
     }
+}
+
+// A host and a guest of one room, each second of both played frame by frame: the host's session clock, what it sends
+// with the link's delay, and the guest's game with its own pause layer.
+struct RoomClock {
+    static constexpr float FRAME = 1.0f / 60;
+    PuppetRig r;
+    Fake hp;
+    SimImage host, guest;
+    std::vector<uint8_t> screen = std::vector<uint8_t>(0x60, 0);
+    struct {
+        uint8_t layer = f1m::USER_PAUSE;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } layer;
+    float rate, clock = 50, delay = 0.06f, time = 0, guest_rate = 1;
+    unsigned next = 51, jitter = 0;
+    bool stands = false, every = true;
+    struct Sent {
+        float at;
+        std::string frame, stand;
+    };
+    std::deque<Sent> link;
+    // Per frame of the guest's game: the furthest it moved on, for its own time, and back.
+    float fastest = 0, back = 0;
+    explicit RoomClock(float x) : host(hp, 20, 1500), guest(r.p, 20, 1500), rate(x)
+    {
+        using namespace f1m;
+        using namespace f1m::recording;
+        guest.commit(1, 0, 1);
+        r.p.allow(&layer, sizeof layer);
+        const uintptr_t layers = r.p.layout.rate - LAYERS_BEFORE_RATE;
+        guest.put(layers, reinterpret_cast<uintptr_t>(&layer));
+        guest.put(layers + 0x48, int32_t(1));
+        const uintptr_t shown_in = guest.at();
+        std::memcpy(screen.data() + sim::HANDLER_SIM, &shown_in, sizeof shown_in);
+        r.p.allow(screen.data(), screen.size());
+        r.l.on_registrar(SimImage::address(screen));
+        r.p.fns[at(r.rows, "race.cmd.set_playback_rate")] = [this](uintptr_t, uintptr_t, uintptr_t) {
+            guest_rate = r.p.last_float;
+            return uintptr_t(0);
+        };
+        r.p.fns[at(r.rows, "race.cmd.sim_pause")] = [this](uintptr_t, uintptr_t on, uintptr_t which) {
+            if (!on || r.l.on_time_scale_push(static_cast<uint8_t>(which), true, 0))
+                guest.put(r.p.layout.rate - LAYERS_BEFORE_RATE + 0x8, int32_t(on));
+            return uintptr_t(0);
+        };
+        r.tick(guest.at());
+        r.l.puppet(true);
+        send_stand();
+    }
+    bool paused() { return guest.get<int32_t>(r.p.layout.rate - f1m::LAYERS_BEFORE_RATE + 0x8) != 0; }
+    float shown() { return guest.get<float>(f1m::recording::CLOCK); }
+    void send(std::string frame, std::string stand)
+    {
+        // Late by up to a third more, and never before what was sent earlier.
+        const float at = time + delay * (1 + float(jitter++ % 5) / 12);
+        link.push_back({link.empty() ? at : std::max(at, link.back().at), std::move(frame), std::move(stand)});
+    }
+    void send_stand()
+    {
+        send({}, stands ? "{\"clock\": " + swofty::json::dump(swofty::json::Value(double(clock))) + "}" : "{\"clock\": null}");
+    }
+    void hold(bool on)
+    {
+        stands = on;
+        send_stand();
+    }
+    void frame()
+    {
+        using namespace f1m::recording;
+        time += FRAME;
+        if (!stands)
+            clock += FRAME * rate;
+        host.put(hp.layout.rate, stands ? 0.0f : rate);
+        while (float(next) < clock + 1) {
+            host.commit(next, 0, uint8_t(next), 40000);
+            host.put(CLOCK, clock);
+            send(recorded_frame(host), {});
+            next++;
+        }
+        host.put(CLOCK, clock);
+        for (; !link.empty() && link.front().at <= time; link.pop_front()) {
+            Answer a;
+            if (link.front().stand.empty())
+                every = r.apply(link.front().frame).ok() && every;
+            else
+                every = r.l.puppet_stand(link.front().stand, a.done()).ok() && every;
+        }
+        // The game's own Tick; its world stands while a layer pauses it.
+        const float rated = paused() ? 0 : guest_rate, before = shown(), published = guest.get<float>(PUBLISHED);
+        guest.put(r.p.layout.rate, rated);
+        const float delta = r.l.race_delta(guest.at(), FRAME * rated), from = shown();
+        if (delta > 0)
+            guest.put(CLOCK, std::max(0.0f, std::min(from + delta, published - 1.0f / 30)));
+        const bool shows = r.l.puppeted() && published >= 50;
+        if (guest.get<float>(NEXT) - shown() < 0.5f)
+            r.l.on_sim_step(guest.at());
+        r.tick(guest.at());
+        r.l.on_engine_tick();
+        r.ev.got.clear();
+        if (!shows)
+            return;
+        fastest = std::max(fastest, (shown() - before) / FRAME);
+        back = std::max(back, before - shown());
+    }
+    void run(float seconds)
+    {
+        for (float to = time + seconds; time < to;)
+            frame();
+    }
+    bool same_picture()
+    {
+        using namespace f1m::recording;
+        const auto at = static_cast<unsigned>(clock * float(FPS)), second = static_cast<unsigned>(clock);
+        bool same = shown() == clock && guest.get<float>(PUBLISHED) >= clock;
+        for (unsigned i = 0; i < 20; i++)
+            same = same && std::fabs(guest.x(at, i) - host.x(at, i)) < 0.1f;
+        for (unsigned n : {second, second + 1})
+            same =
+                same &&
+                !std::memcmp(&guest.sim[WEATHER + n * WEATHER_STRIDE], &host.sim[WEATHER + n * WEATHER_STRIDE], WEATHER_STRIDE) &&
+                !std::memcmp(&guest.sim[ROWS + n * ROW_SECOND], &host.sim[ROWS + n * ROW_SECOND], 20 * ROW_STRIDE) &&
+                guest.sim[TIMELINE + n * TIMELINE_STRIDE] == host.sim[TIMELINE + n * TIMELINE_STRIDE];
+        return same;
+    }
+};
+
+static void puppet_stand()
+{
+    using namespace f1m;
+    for (float rate : {1.0f, 2.0f, 4.0f, 8.0f, 16.0f}) {
+        const std::string at_rate = "at " + std::to_string(int(rate)) + "x ";
+        RoomClock room(rate);
+        room.run(6);
+        room.fastest = room.back = 0;
+        // Five pauses in twelve seconds, the shortest over before its answer can be.
+        bool same = true, paused = true, went_on = true;
+        for (float hold : {1.5f, 0.05f, 1.2f, 0.9f, 2.0f}) {
+            room.hold(true);
+            room.run(hold);
+            if (hold > 1) {
+                same = same && room.same_picture();
+                paused = paused && room.paused();
+            }
+            room.hold(false);
+            room.run(1.3f);
+            went_on = went_on && !room.paused() && room.shown() > room.clock - 2 - 1.5f * rate;
+        }
+        expect(room.every, (at_rate + "the guest takes all of it").c_str());
+        expect(same, (at_rate + "a guest stops on the host's exact clock, with the same cars, rows, weather and track").c_str());
+        expect(paused, (at_rate + "and its game shows the pause").c_str());
+        expect(went_on, (at_rate + "it goes on with the host").c_str());
+        expect(room.fastest <= rate * 2.01f, (at_rate + "without a jump").c_str());
+        expect(room.back <= rate * 0.1f, (at_rate + "and hardly ever a step back").c_str());
+
+        room.hold(true);
+        room.run(60);
+        same = room.same_picture();
+        room.hold(false);
+        room.fastest = 0;
+        room.run(3);
+        expect(same && room.fastest <= rate * 2.01f && !room.paused(), (at_rate + "nor after a long stop").c_str());
+    }
+    // From the fastest to the slowest and back: what the guest has not shown yet still plays at the rate it was made at.
+    RoomClock room(16);
+    room.delay = 0.8f;
+    room.run(6);
+    room.fastest = room.back = 0;
+    for (float rate : {1.0f, 16.0f, 2.0f, 8.0f, 1.0f}) {
+        room.rate = rate;
+        room.run(4);
+    }
+    expect(room.fastest <= 32.2f && room.back == 0, "a change of speed is no jump");
+    expect(room.shown() > room.clock - 3.5f && room.guest_rate == 1, "and the guest is as close as before after it");
+    room.hold(true);
+    room.run(2);
+    expect(room.same_picture() && room.paused(), "and stops where the host does");
+
+    // The player's own pauses, and a screen's, while the room runs.
+    room.hold(false);
+    room.run(1.5f);
+    room.r.p.fns[at(room.r.rows, "race.cmd.sim_pause")](0, 1, USER_PAUSE);
+    expect(!room.paused() && !room.r.l.on_time_scale_push(PAUSE_PIT_OPTIONS_UI, true, 0),
+           "nothing on the guest's side stops its picture alone");
+    expect(room.r.l.on_time_scale_push(0, true, 4) && room.r.l.on_time_scale_push(6, false, 0),
+           "a change of speed and the red flag's own pause go through");
+    room.hold(true);
+    room.run(2);
+    room.r.p.fns[at(room.r.rows, "race.cmd.sim_pause")](0, 0, USER_PAUSE);
+    const float stood = room.shown();
+    room.run(0.5f);
+    expect(room.paused() && room.shown() == stood, "nor does it go on alone");
+    room.r.l.puppet(false);
+    room.r.l.on_engine_tick();
+    expect(!room.paused(), "the pause ends with the room");
+    Answer a;
+    expect(room.r.l.puppet_stand("{\"clock\": null}", a.done()).code == Code::refused, "stand needs a begun puppet");
+    room.r.l.puppet(true);
+    expect(room.r.l.puppet_stand("{}", a.done()).code == Code::refused &&
+               room.r.l.puppet_stand("{\"clock\": -1}", a.done()).code == Code::refused,
+           "and a clock or null");
+}
+
+// What a host's core says about its own session.
+static void race_standing()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    PuppetRig r;
+    SimImage own(r.p, 20);
+    struct {
+        uint8_t layer = PAUSE_PIT_OPTIONS_UI;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } layer;
+    r.p.allow(&layer, sizeof layer);
+    const uintptr_t layers = r.p.layout.rate - LAYERS_BEFORE_RATE;
+    own.put(layers, reinterpret_cast<uintptr_t>(&layer));
+    own.put(layers + 0x48, int32_t(1));
+    own.put(r.p.layout.rate, 1.0f);
+    float clock = 41.25f;
+    auto tick = [&](bool moves) {
+        clock += moves ? 0.25f : 0;
+        own.put(CLOCK, clock);
+        own.put(CLOCK_MAX, std::max(own.get<float>(CLOCK_MAX), clock));
+        r.ev.got.clear();
+        r.tick(own.at());
+        for (const auto &[event, json] : r.ev.got)
+            if (event == "race.standing")
+                return json;
+        return std::string();
+    };
+    own.commit(43, 0, 1);
+    own.put(CLOCK_MAX, clock);
+    expect(tick(true).empty(), "a game of its own says nothing");
+    r.control();
+    expect(has(tick(true), "\"on\":false"), "a host's says that its session runs");
+    own.put(layers + 0x8, int32_t(1));
+    own.put(r.p.layout.rate, 0.0f);
+    std::string said = tick(false);
+    expect(has(said, "\"on\":true") && has(said, "\"clock\":41.75") && has(said, "\"layers\":[8]") &&
+               has(said, "\"replay\":false"),
+           "and where it stands, with what holds it");
+    expect(tick(false).empty(), "once");
+    own.put(layers + 0x8, int32_t(0));
+    own.put(r.p.layout.rate, 1.0f);
+    expect(has(tick(true), "\"on\":false"), "and that it goes on");
+    layer.layer = 5;
+    layer.scale = 1;
+    own.put(layers + 0x8, int32_t(1));
+    const float before = clock;
+    clock -= 10;
+    said = tick(true);
+    expect(has(said, "\"on\":true") && has(said, "\"clock\":42") && has(said, "\"layers\":[5]") && has(said, "\"replay\":true"),
+           "a replay runs over a session that stands");
+    clock = before;
+    own.put(layers + 0x8, int32_t(0));
+    expect(has(tick(true), "\"on\":false"), "until its clip is over");
+    std::this_thread::sleep_for(std::chrono::milliseconds(550));
+    said = tick(false);
+    expect(has(said, "\"on\":true") && has(said, "\"layers\":[]"), "a clock that stops without a cause stands too");
+    own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    expect(has(tick(false), "\"on\":false"), "a session that is over does not");
 }
 
 static void puppet_guards()
@@ -6816,6 +7084,8 @@ int main()
         std::printf("the live race on a sim laid out as %s has it\n", layout.build);
         puppet_apply();
         puppet_pace();
+        puppet_stand();
+        race_standing();
         real_practice();
         puppet_guards();
         puppet_finish();
