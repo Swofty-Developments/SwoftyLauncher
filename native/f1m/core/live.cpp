@@ -32,6 +32,9 @@ constexpr int64_t STATE_POLL_MS = 500;
 constexpr int64_t FEED_QUIET_MS = 5000;
 // A session whose clock has not moved for this long stands, also when no layer pauses it.
 constexpr int64_t STANDS_MS = 500;
+// A pause the game does not take is tried again after this long, and logged after so many tries.
+constexpr int64_t PAUSE_AGAIN_MS = 250;
+constexpr unsigned PAUSE_TRIES = 4;
 // The clock of a replay is further behind the session's than this.
 constexpr float REPLAY_BEHIND = 0.05f;
 constexpr int64_t PRUNE_RETRY_MS = 1000;
@@ -531,7 +534,9 @@ void Live::report_standing(uintptr_t sim)
         !p_->get(sim + rate_at_, &rate) || !p_->get(sim + sim::SESSION_TYPE, &state))
         return;
     const int64_t now = now_ms();
-    if (clock != std::exchange(standing_clock_, clock) || !moved_at_ms_)
+    // A stutter of the whole game says nothing of its session.
+    const bool stuttered = now - std::exchange(looked_ms_, now) > STANDS_MS / 2;
+    if (clock != std::exchange(standing_clock_, clock) || !moved_at_ms_ || stuttered)
         moved_at_ms_ = now;
     const uintptr_t layers_at = sim + rate_at_ - LAYERS_BEFORE_RATE;
     const bool under_way = recording::published(*p_, sim) > 0 && state != recording::STATE_OVER,
@@ -692,7 +697,8 @@ bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
         return true;
     if (layer == USER_PAUSE)
         ordered_pause_ = 0;
-    if (with_host_ && on && scale == 0 && puppet_.attached())
+    // The end of the session has pauses of its own.
+    if (with_host_ && on && scale == 0 && puppet_.attached() && !puppet_.finishing())
         return false;
     return pause_.push(layer, on, scale);
 }
@@ -1698,8 +1704,19 @@ void Live::follow_stand()
     const uintptr_t s = sim(), handlers = command_handlers();
     const bool on = puppet_.on(), stands = on && stands_paused_ && puppet_.stands(*p_);
     const auto paused = handlers ? user_paused(s) : std::nullopt;
-    with_host_ = on;
-    if (paused && *paused != stands && !order_pause(handlers, stands)) {
+    if (!paused || *paused == stands) {
+        // Only once the pause is off as well.
+        with_host_ = on;
+        pause_tries_ = 0;
+        return;
+    }
+    const int64_t now = now_ms();
+    if (pause_tries_ && now - pause_tried_ms_ < PAUSE_AGAIN_MS)
+        return;
+    pause_tried_ms_ = now;
+    if (++pause_tries_ == PAUSE_TRIES && log_)
+        log_("race.puppet: the game does not take the host's " + std::string(stands ? "pause" : "end of a pause"));
+    if (!order_pause(handlers, stands)) {
         with_host_ = false;
         if (log_)
             log_("race.puppet: the game's SimPauseChange faulted; the session no longer pauses with the host's");
