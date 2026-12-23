@@ -144,6 +144,8 @@ unsigned rank(uint8_t type, bool players_car)
     const auto *k = known(type);
     if (k && k->of == Of::race)
         return 0;
+    if (k && k->of == Of::replay)
+        return 4;
     return !players_car ? 3 : k && k->of == Of::crash ? 1 : 2;
 }
 

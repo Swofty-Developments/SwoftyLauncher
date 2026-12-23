@@ -614,18 +614,20 @@ void Live::list_replay(const events::Event &e)
 
 void Live::report_replay()
 {
-    if (!p_ || !shares_replays() || !(controlled_ || puppet_.on())) {
-        replay_on_ = false;
+    const bool shares = p_ && shares_replays() && (controlled_ || puppet_.on());
+    if (!p_ || (!shares && !replay_on_ && !cut_.pending())) {
         puppet_.replays(false);
         return;
     }
     const uintptr_t from = replay_manager();
-    const bool on = replay::shows(*p_, from);
+    const bool up = replay::shows(*p_, from), on = up && shares;
     puppet_.replays(on);
-    if (!on)
+    if (!up)
         cut_.put_back(*p_, from);
-    if (on == replay_on_)
+    if (on == replay_on_) {
+        replay_asked_ = replay_asked_ && on;
         return;
+    }
     const auto clip = replay::current(*p_, from);
     if (on && !clip)
         return;
@@ -674,6 +676,10 @@ Status Live::replay_play(std::string_view json, Done done)
         }
         if (!index) {
             done(Status::refused("this game has no replay of that"), {});
+            return;
+        }
+        if (!puppet_.on() && user_paused(sim()).value_or(false)) {
+            done(Status::refused("this game is paused, which would hold the replay too"), {});
             return;
         }
         // The pause it stands with would hold the replay too.
@@ -966,7 +972,7 @@ bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
             return false;
     }
     // A replay runs with its own layer, and the end of the session has pauses of its own.
-    if (with_host_ && on && scale == 0 && layer != PAUSE_REPLAY && puppet_.attached() && !puppet_.finishing())
+    if (with_host_ && on && scale == 0 && layer != PAUSE_REPLAY && puppet_.attached() && !puppet_.finish_asked())
         return false;
     return pause_.push(layer, on, scale);
 }
@@ -1972,10 +1978,12 @@ void Live::follow_stand()
     const uintptr_t s = sim(), handlers = command_handlers();
     const bool on = puppet_.on(), stands = on && stands_paused_ && puppet_.stands(*p_) && !puppet_.shows_replay();
     const auto paused = handlers ? user_paused(s) : std::nullopt;
-    if (!paused || *paused == stands) {
+    // At the end of a session only the pause that came from here is taken off.
+    if (!paused || *paused == stands || (puppet_.finish_asked() && !pressed_)) {
         // Only once the pause is off as well.
         with_host_ = on;
         pause_tries_ = 0;
+        pressed_ = pressed_ && paused && *paused;
         return;
     }
     const int64_t now = now_ms();
@@ -1984,6 +1992,7 @@ void Live::follow_stand()
     pause_tried_ms_ = now;
     if (++pause_tries_ == PAUSE_TRIES && log_)
         log_("race.puppet: the game does not take the host's " + std::string(stands ? "pause" : "end of a pause"));
+    pressed_ = pressed_ || stands;
     if (!order_pause(handlers, stands)) {
         with_host_ = false;
         if (log_)

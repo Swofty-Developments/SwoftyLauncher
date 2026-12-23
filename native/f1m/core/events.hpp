@@ -51,7 +51,7 @@ bool allowed(uint8_t type);
 // Whether it is of interest only to the car's own player.
 bool private_to_car(uint8_t type);
 // What goes first when there are too many: 0 for the whole race's, 1 for a crash or a retirement of a player's car, 2 for
-// what else a player's car does, 3 for the rest.
+// what else a player's car does, 3 for the rest with a message, 4 for what only makes a replay.
 unsigned rank(uint8_t type, bool players_car);
 
 // RaceSimNotificationsManager: the sim whose messages it shows.

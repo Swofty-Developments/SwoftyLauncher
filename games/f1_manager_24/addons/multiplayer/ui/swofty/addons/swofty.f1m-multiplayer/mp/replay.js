@@ -33,17 +33,26 @@ define(["./native"], function (Native) {
     function mount(std, store) {
         if (!std.screen || std.screen.view !== "RaceWeekend")
             return function () { };
+        var gone = false;
         var native = Native.create(std);
         var wrap = native.wrap(BANNER, "ReplayNotification", {
             when: function () { return plainIn(store.get()); },
             render: function (vnode, it) {
                 // The pad's button for it doesn't go through what is drawn.
-                it.self.onSelect = function () { };
+                if (!it.self.f1mPlain) {
+                    var own = it.self.onSelect;
+                    it.self.f1mPlain = true;
+                    it.self.onSelect = function () {
+                        // The same banner can offer its replay again.
+                        return !gone && plainIn(store.get()) ? undefined : own.apply(this, arguments);
+                    };
+                }
                 return plain(vnode);
             }
         });
         var off = store.watch(plainIn, function () { wrap.redraw(); });
         return function () {
+            gone = true;
             off();
             native.remove();
         };

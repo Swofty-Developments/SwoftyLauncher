@@ -86,6 +86,18 @@ test("a guest in a room that watches replays together has the button, and only t
     assert.equal(find(w.draw().tree, "ReplayNotification_watchLabel"), undefined);
 });
 
+test("a banner that is up when the room begins to watch together plays, also after more than one drawing", async () => {
+    const w = await world(room({ race: { session: "Race", replays: false } }));
+    const { self } = w.draw();
+    self.render({}, {});
+    self.onSelect();
+    assert.equal(w.played, 0);
+    w.state = room({ race: { session: "Race", replays: true } });
+    assert.ok(find(self.render({}, {}), "ReplayNotification_watchLabel"));
+    self.onSelect();
+    assert.equal(w.played, 1);
+});
+
 test("the replay is back once the room is left or the part is taken out", async () => {
     const w = await world(room());
     w.state = null;

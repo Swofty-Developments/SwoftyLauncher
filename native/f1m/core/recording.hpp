@@ -249,6 +249,8 @@ public:
     float rate_wanted() const;
     void rate_set(float rate) { rate_ = rate; }
     bool finishing() const { return finish_ == Finish::ending; }
+    // The session's end was asked for, whatever came of it.
+    bool finish_asked() const { return finish_ != Finish::none; }
     void set_grow_laps(uintptr_t fn) { grow_laps_ = fn; }
     // Why a second did not go in, once for each reason.
     std::string problem();

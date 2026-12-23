@@ -52,6 +52,8 @@ class Cut {
 public:
     bool now(Platform &p, uintptr_t manager);
     void put_back(Platform &p, uintptr_t manager);
+    // Whether a clip still waits for its end.
+    bool pending() const { return index_ >= 0; }
 
 private:
     uintptr_t manager_ = 0;

@@ -506,6 +506,7 @@ private:
     int64_t moved_at_ms_ = 0, looked_ms_ = 0;
     // The tries in a row to have the pause follow, and when the last one was.
     unsigned pause_tries_ = 0;
+    bool pressed_ = false;
     int64_t pause_tried_ms_ = 0;
     // Whether the player's pause is on in this session, whoever set it; nullopt when it does not read.
     std::optional<bool> user_paused(uintptr_t sim);

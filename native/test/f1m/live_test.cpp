@@ -5326,6 +5326,46 @@ static void race_replays()
     expect(clips.state() == 0 && !room.paused() && room.shown() > stood, "a race that went on meanwhile is caught up with");
     expect(stop(room).ok(), "ending none is no fault");
 
+    // The room is gone while its replay is up, ended too late or not at all; the next one is told as what it is.
+    for (const bool stops : {false, true}) {
+        RoomClock left(1);
+        Replays up(left);
+        left.run(7);
+        left.r.l.list_replay(spin);
+        const float whole = up.end_of(0);
+        left.hold(true);
+        up.run(1);
+        expect(play(left, ask).ok(), "the room's replay starts");
+        up.run(1);
+        left.r.l.puppet(false);
+        up.run(0.1f);
+        expect(up.told.size() == 2 && has(up.told[1], "\"on\":false") && has(up.told[1], "\"asked\":true"),
+               "a replay is over for the room when the room is over for the game");
+        expect(!stops || stop(left).ok(), "it can still be ended");
+        up.run(8);
+        expect(up.state() == 0 && up.end_of(0) == whole && up.told.size() == 2,
+               "and its clip is whole once it is off the screen");
+        left.r.l.puppet(true);
+        up.run(0.1f);
+        up.press(0);
+        up.run(0.1f);
+        expect(up.told.size() == 3 && has(up.told[2], "\"on\":true") && has(up.told[2], "\"asked\":false"),
+               "the player's own replay after that isn't taken for the room's");
+    }
+    // A host's own pause would hold the replay as well.
+    RoomClock host(1);
+    Replays own(host);
+    host.run(7);
+    host.r.l.list_replay(spin);
+    host.r.l.puppet(false);
+    host.r.l.on_engine_tick();
+    const auto pause = host.r.p.fns[at(host.r.rows, "race.cmd.sim_pause")];
+    pause(0, 1, USER_PAUSE);
+    expect(host.paused() && play(host, ask).code == Code::refused && own.state() == 0 && host.paused(),
+           "a host whose game is paused keeps its pause and shows no replay");
+    pause(0, 0, USER_PAUSE);
+    expect(play(host, ask).ok() && own.state() == 1, "and shows one once it runs");
+
     expect(room.r.l.replays(false, 9).ok(), "turned off");
     room.r.l.list_replay(spin);
     expect(clips.count() == 1 && play(room, ask).code == Code::refused, "a guest gets no replays");
@@ -6287,6 +6327,8 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
     ok(guest.r.apply(frame).ok(), "the second goes in");
     shows(guest);
     ok(got.size() == events::MAX_EVENTS, "the guest gets those");
+    for (const uint8_t type : {0x15, 0x24, 0x25, 0x67})
+        ok(events::rank(type, true) > events::rank(WALL, false), "what only makes a replay goes before any message");
     got.clear();
     ok(guest.r.apply(second()).ok(), "and");
     shows(guest);
@@ -6492,6 +6534,63 @@ static void race_events_off()
     const std::string frame = host.finished();
     expect(has(frame, "\"recording\":{") && !has(frame, "\"events\""),
            "a build without the row sends its seconds as before, and no events");
+}
+
+// The host's result comes while the session stands: the pause that came from the host goes, and one the game makes as its
+// session ends stays.
+static void puppet_stand_ends()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame guest(game);
+    Fake hp;
+    SimImage host(hp, 20, 200);
+    struct {
+        uint8_t layer = USER_PAUSE;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } layer;
+    guest.r.p.allow(&layer, sizeof layer);
+    const uintptr_t layers = guest.r.p.layout.rate - LAYERS_BEFORE_RATE;
+    guest.own.put(layers, reinterpret_cast<uintptr_t>(&layer));
+    guest.own.put(layers + 0x48, int32_t(1));
+    auto press = [&](bool on) {
+        if (!on || guest.r.l.on_time_scale_push(USER_PAUSE, true, 0))
+            guest.own.put(layers + 0x8, int32_t(on));
+    };
+    guest.r.p.fns[at(guest.r.rows, "race.cmd.sim_pause")] = [&](uintptr_t, uintptr_t on, uintptr_t) {
+        press(on != 0);
+        return uintptr_t(0);
+    };
+    auto paused = [&] { return guest.own.get<int32_t>(layers + 0x8) != 0; };
+    guest.own.commit(1, 0, 1);
+    guest.r.tick(guest.own.at());
+    guest.r.l.puppet(true);
+    host.commit(50, 0, 1);
+    expect(guest.r.apply(recorded_frame(host)).ok() && !guest.r.l.on_sim_step(guest.own.at()), "the guest shows the host's race");
+    guest.r.tick(guest.own.at());
+    guest.r.l.on_engine_tick();
+    Answer stand, end;
+    const double clock = guest.own.get<float>(CLOCK);
+    guest.r.l.puppet_stand("{\"clock\": " + swofty::json::dump(swofty::json::Value(clock)) + "}", stand.done());
+    guest.r.l.on_engine_tick();
+    expect(stand.status.ok() && paused(), "and stands with it");
+    press(false);
+    guest.r.l.on_engine_tick();
+    expect(paused(), "also when its player goes on");
+    std::string result = "{\"stage\": 9, \"cars\": [";
+    for (unsigned i = 0; i < 20; i++)
+        result += std::string(i ? ", " : "") + "{\"car\": " + std::to_string(i) + ", \"place\": " + std::to_string(20 - i) +
+                  ", \"best_lap\": 80.5}";
+    guest.r.l.puppet_finish(result + "]}", end.done());
+    guest.r.l.on_engine_tick();
+    guest.r.l.on_engine_tick();
+    expect(end.status.ok() && !paused(), "the host's result takes that pause off");
+    press(true);
+    for (int i = 0; i < 3; i++)
+        guest.r.l.on_engine_tick();
+    expect(paused(), "and leaves one that the game makes after it");
 }
 
 // The log has the battery of each player's car once a lap, on both PCs, and none outside a room.
@@ -7322,6 +7421,7 @@ int main()
         own_session_orders();
         room_gone();
         race_messages(layout);
+        puppet_stand_ends();
     }
     game = STEAM;
     race_events_off();
