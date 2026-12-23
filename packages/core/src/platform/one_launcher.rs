@@ -7,6 +7,8 @@ use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use super::process;
+
 /// How long a second start waits for the open launcher, which may still be starting or just closing.
 pub const PATIENCE: Duration = Duration::from_secs(10);
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
@@ -85,9 +87,10 @@ impl OneLauncher {
             Hold::Failed(why) => return Start::Unguarded(one, why),
             Hold::Taken => {}
         }
-        let asked = one.ask_for(page).is_ok();
+        let mut asked = false;
         let until = Instant::now() + patience;
         while Instant::now() < until {
+            asked = asked || one.ask_for(page).is_ok();
             if asked && matches!(one.ask.try_exists(), Ok(false)) {
                 return Start::Shown;
             }
@@ -116,8 +119,10 @@ impl OneLauncher {
         };
         match file.try_lock() {
             Ok(()) => {
-                // Meant for the launcher before this one.
-                std::fs::remove_file(&self.ask).ok();
+                // Another start that still waits is answered by this one; any other request was for a launcher before.
+                if self.waiting().is_none() {
+                    std::fs::remove_file(&self.ask).ok();
+                }
                 self.held = Some(file);
                 self.paused = false;
                 Hold::Got
@@ -127,7 +132,18 @@ impl OneLauncher {
         }
     }
 
+    /// The page of the request another start still waits on.
+    fn waiting(&self) -> Option<String> {
+        let text = std::fs::read_to_string(&self.ask).ok()?;
+        let (pid, page) = text.split_once('\n')?;
+        let pid = pid.parse().ok()?;
+        (pid != std::process::id() && process::alive(pid)).then(|| page.to_owned())
+    }
+
     fn ask_for(&self, page: Option<&str>) -> std::io::Result<()> {
+        if page.is_none() && self.waiting().is_some_and(|page| !page.is_empty()) {
+            return Ok(());
+        }
         let mut part = self.ask.clone().into_os_string();
         part.push(format!(".{}", std::process::id()));
         std::fs::write(&part, request(page))?;

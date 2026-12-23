@@ -37,7 +37,7 @@ pub(crate) fn take() -> Taken {
         }
         Start::Silent => {
             eprintln!("Swofty Launcher is already open, but it isn't answering.");
-            say_silent();
+            say_silent(finishing_a_move());
             return Taken::Elsewhere;
         }
     };
@@ -123,8 +123,14 @@ pub(crate) fn answer<V: 'static>(
     .detach();
 }
 
-/// A small window for a player whose open launcher hangs, instead of nothing at all.
-fn say_silent() {
+/// A launcher that starts finishes a move of the data folder before it has a window, which takes long for a big one.
+fn finishing_a_move() -> bool {
+    use swofty_core::data::{paths::platform_data_dir, relocate::journal_pending};
+    journal_pending(&platform_data_dir())
+}
+
+/// A small window for a player whose open launcher doesn't answer, instead of nothing at all.
+fn say_silent(moving: bool) {
     let config = swofty_core::store::Store::new(data_dir()).config();
     swofty_i18n::set_language(config.language.as_deref());
     gpui_kit::application()
@@ -146,13 +152,15 @@ fn say_silent() {
                 }),
                 ..TitleBar::window_options()
             };
-            super::open_primary_window(options, cx, |_, cx| cx.new(|_| Silent));
+            super::open_primary_window(options, cx, |_, cx| cx.new(|_| Silent { moving }));
         });
 }
 
 /// What the player can do about it on this system.
-fn way_out(windows: bool) -> &'static str {
-    if windows {
+fn way_out(moving: bool, windows: bool) -> &'static str {
+    if moving {
+        tr("Leave it running: it opens by itself when it is done. With many addons this can take a while.")
+    } else if windows {
         tr(
             "Close its window. If that doesn't work, end Swofty Launcher in Task Manager. Then start it again.",
         )
@@ -163,7 +171,17 @@ fn way_out(windows: bool) -> &'static str {
     }
 }
 
-struct Silent;
+fn headline(moving: bool) -> &'static str {
+    if moving {
+        tr("Swofty Launcher is finishing the move of your addons and saves")
+    } else {
+        tr("Swofty Launcher is already open, but it isn't answering")
+    }
+}
+
+struct Silent {
+    moving: bool,
+}
 
 impl Render for Silent {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -182,14 +200,14 @@ impl Render for Silent {
                         div()
                             .text_size(font_px(18.))
                             .line_height(line_px(24.))
-                            .child(tr("Swofty Launcher is already open, but it isn't answering")),
+                            .child(headline(self.moving)),
                     )
                     .child(
                         div()
                             .text_size(font_px(14.))
                             .line_height(line_px(20.))
                             .text_color(p.text_muted)
-                            .child(way_out(cfg!(windows))),
+                            .child(way_out(self.moving, cfg!(windows))),
                     )
                     .child(div().flex_1())
                     .child(
@@ -203,5 +221,19 @@ impl Render for Silent {
                         ),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{headline, way_out};
+
+    #[test]
+    fn a_launcher_that_finishes_a_move_is_never_to_be_ended() {
+        for windows in [true, false] {
+            assert!(way_out(true, windows).starts_with("Leave it running"));
+            assert!(way_out(false, windows).contains("end "));
+        }
+        assert!(headline(true).contains("the move") && headline(false).contains("isn't answering"));
     }
 }

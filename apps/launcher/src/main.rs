@@ -97,10 +97,15 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Self {
         app::one_launcher::answer(window, cx, |this, page, window, cx| {
-            if let Some(shell) = &this.shell {
-                shell.update(cx, |s, cx| s.open_asked(page, window, cx));
-            }
-            this.shell.is_some()
+            this.shell.as_ref().is_some_and(|shell| {
+                shell.update(cx, |s, cx| {
+                    let free = !s.data_move_locked();
+                    if free {
+                        s.open_asked(page, window, cx);
+                    }
+                    free
+                })
+            })
         });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = prepared.await;

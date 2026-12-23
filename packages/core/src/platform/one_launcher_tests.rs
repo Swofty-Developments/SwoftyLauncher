@@ -42,6 +42,7 @@ fn child_that_holds_the_lock() {
 }
 
 fn other_process(data: &Path) -> Child {
+    std::fs::create_dir_all(data).unwrap();
     let child = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
@@ -111,6 +112,40 @@ fn a_request_from_before_is_not_answered_by_the_next_launcher() {
     one.ask_for(Some("settings")).unwrap();
     drop(one);
     assert_eq!(first(&data).asked(), None);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_request_that_could_not_be_written_at_first_is_written_later() {
+    let root = tmp("late-request");
+    let data = root.join("data");
+    let one = first(&data);
+    // Nothing can be renamed over a folder that has something in it.
+    std::fs::create_dir_all(one.ask.join("in-the-way")).unwrap();
+    let at = data.clone();
+    let second = std::thread::spawn(move || OneLauncher::start(&at, Some("addons"), LONG));
+    std::thread::sleep(SHORT);
+    std::fs::remove_dir_all(&one.ask).unwrap();
+    assert_eq!(answer(&one), "addons");
+    assert!(matches!(second.join().unwrap(), Start::Shown));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_page_of_another_waiting_start_is_kept() {
+    let root = tmp("two-wait");
+    let data = root.join("data");
+    let mut other = other_process(&root.join("other"));
+    let one = OneLauncher::at(&data);
+    std::fs::write(&one.ask, format!("{}\nsettings", other.id())).unwrap();
+    one.ask_for(None).unwrap();
+    let next = first(&data);
+    assert_eq!(next.asked().as_deref(), Some("settings"));
+    std::fs::write(&one.ask, format!("{}\nsettings", other.id())).unwrap();
+    drop(next);
+    other.kill().unwrap();
+    other.wait().unwrap();
+    assert_eq!(first(&data).asked(), None, "nobody waits for it any more");
     std::fs::remove_dir_all(&root).ok();
 }
 
