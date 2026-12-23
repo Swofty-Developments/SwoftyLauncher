@@ -997,7 +997,10 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         }
 
         function HubEntry() {
-            return placed ? null : h(Entry, { className: HUB_ENTRY });
+            if (placed)
+                return null;
+            later(0, besideCog);
+            return h(Entry, { className: HUB_ENTRY });
         }
 
         // The cog moves when a tab is added to the bar, so the entry follows it. Set on the element itself: that Preact
