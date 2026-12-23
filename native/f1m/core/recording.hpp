@@ -141,6 +141,9 @@ std::string misfit(const Second &s, const Track &track);
 // A frame carries its new seconds and REPEATED older ones, at most FRAME_SECONDS.
 inline constexpr unsigned FRAME_SECONDS = 4, REPEATED = 1;
 
+// EWeekendStage: a part of a qualifying or of a sprint shootout.
+bool qualifying_stage(int64_t stage);
+
 // The host's side: keeps each second as it finishes. Game thread.
 class Recorder {
 public:

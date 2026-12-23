@@ -97,8 +97,8 @@ void reentry_report(const char *hook, int limit)
 
 bool cut(const f1m::Reentry &in, const char *hook) { return f1m::reentry_cut(in, hook, reentry_report); }
 
-safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_race_event, g_practice, g_registrar,
-    g_advance, g_day_end, g_can_advance, g_advance_days, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data,
+safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_race_event, g_practice, g_grid,
+    g_registrar, g_advance, g_day_end, g_can_advance, g_advance_days, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data,
     g_track_fallback_autogen, g_car_setup, g_string_guard;
 std::vector<safetyhook::Allocation> g_relays;
 uintptr_t g_controller_leaf = 0, g_first_tyre = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0;
@@ -110,6 +110,7 @@ struct CarUpdateTag;
 struct PushTag;
 struct RaceEventTag;
 struct PracticeTag;
+struct GridTag;
 struct RegistrarTag;
 struct AdvanceTag;
 struct StageTag;
@@ -204,6 +205,15 @@ uintptr_t practice_pick(void *manager, uint8_t team, void *car1, void *car2)
     auto r = g_practice.call<uintptr_t>(manager, team, car1, car2);
     f1m::live().practice_end(held, at, reinterpret_cast<uintptr_t>(car1), reinterpret_cast<uintptr_t>(car2));
     return r;
+}
+
+uintptr_t grid_place(void *sim, void *entry, uint8_t c)
+{
+    f1m::Reentry in(f1m::ReentryDepth<GridTag>::value);
+    if (cut(in, "grid place"))
+        return 0;
+    f1m::live().on_grid_place(reinterpret_cast<uintptr_t>(sim), reinterpret_cast<uintptr_t>(entry));
+    return g_grid.call<uintptr_t>(sim, entry, c);
 }
 
 uintptr_t registrar(void *handlers, void *view)
@@ -545,6 +555,8 @@ public:
             return inline_hook(g_race_event, at, reinterpret_cast<void *>(&race_event));
         case f1m::Hook::practice_pick:
             return inline_hook(g_practice, at, reinterpret_cast<void *>(&practice_pick));
+        case f1m::Hook::grid_place:
+            return inline_hook(g_grid, at, reinterpret_cast<void *>(&grid_place));
         case f1m::Hook::registrar:
             return inline_hook(g_registrar, at, reinterpret_cast<void *>(&registrar));
         case f1m::Hook::advance_handler:
