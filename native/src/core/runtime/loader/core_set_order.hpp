@@ -97,6 +97,7 @@ enum class CoreSetId : uint8_t {
     season_track,
     camera_target_key,
     slow_load,
+    pad_focus,
     count,
 };
 
@@ -187,6 +188,7 @@ constexpr std::array<std::string_view, CORE_SET_COUNT> CORE_SET_NAMES = {
     "season_track",
     "camera_target_key",
     "slow_load",
+    "pad_focus",
 };
 
 constexpr std::string_view core_set_name(CoreSetId id) { return CORE_SET_NAMES[size_t(id)]; }
@@ -276,6 +278,7 @@ constexpr std::array<CoreSetId, CORE_SET_COUNT - 1> COMMIT_ORDER = {
     CoreSetId::season_track,
     CoreSetId::camera_target_key,
     CoreSetId::slow_load,
+    CoreSetId::pad_focus,
 };
 
 constexpr bool settles(CoreSetId id) { return id != CoreSetId::garage_placement; }

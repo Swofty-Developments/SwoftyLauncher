@@ -316,3 +316,4 @@ src/core/guards/career/absent_team_guard.cpp
 src/core/guards/session/replay_page_guard.cpp
 src/core/guards/session/grid_portrait_guard.cpp
 src/core/guards/engine/slow_load_guard.cpp
+src/core/guards/overlay/pad_focus_guard.cpp
