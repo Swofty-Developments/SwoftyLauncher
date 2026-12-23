@@ -83,6 +83,8 @@ pub(crate) struct View {
     pub(crate) running: bool,
     /// The live room's state for this player, while a live session runs.
     pub(crate) live: Option<LivePage>,
+    /// The room's career replaced a save of the player's own.
+    pub(crate) replaced: bool,
 }
 
 impl View {
@@ -604,6 +606,10 @@ impl Shell {
             .as_ref()
             .and_then(|_| watch_token(self.account.session.as_ref(), playing));
         let live = client.as_ref().map(|c| c.live()).unwrap_or_default();
+        let replaced = client
+            .as_ref()
+            .zip(room.as_ref())
+            .is_some_and(|(c, r)| c.replaced_own_save(r));
         if let Some(t) = &token
             && room.as_ref().is_some_and(|r| live.outdated.contains(&r.user))
         {
@@ -638,6 +644,7 @@ impl Shell {
             own_fix,
             running,
             live: live.live,
+            replaced,
         };
         match (
             view.room.is_some(),
