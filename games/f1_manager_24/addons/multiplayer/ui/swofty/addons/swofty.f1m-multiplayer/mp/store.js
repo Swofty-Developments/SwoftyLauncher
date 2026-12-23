@@ -253,6 +253,7 @@ define([], function () {
                 link: (doc && doc.link) || null,
                 ui_off: String((doc && doc.ui_off) || ""),
                 live: (room && doc.live) || null,
+                transfer: (room && doc.transfer) || null,
                 topics: topics,
                 notices: client.notices,
                 moment: client.moment || null,

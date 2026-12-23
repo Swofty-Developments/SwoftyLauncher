@@ -475,6 +475,7 @@ impl Shell {
             .bg(p.surface)
             .child(
                 img(art(self.games.active))
+                    .rounded(px(12.))
                     .absolute()
                     .top_0()
                     .left_0()
@@ -488,10 +489,11 @@ impl Shell {
                     .left_0()
                     .h_full()
                     .w(relative(0.45))
+                    .rounded_l(px(12.))
                     .bg(linear_gradient(
                         90.,
                         linear_color_stop(fade(0xf0), 0.1),
-                        linear_color_stop(fade(0x8c), 1.),
+                        linear_color_stop(fade(0xb8), 1.),
                     )),
             )
             .child(
@@ -503,7 +505,7 @@ impl Shell {
                     .w(relative(0.30))
                     .bg(linear_gradient(
                         90.,
-                        linear_color_stop(fade(0x8c), 0.),
+                        linear_color_stop(fade(0xb8), 0.),
                         linear_color_stop(fade(0x00), 1.),
                     )),
             )
@@ -519,6 +521,7 @@ impl Shell {
                     .child(
                         div()
                             .display(if narrow || short { 52. } else { 76. })
+                            .text_color(p.on_accent)
                             .child(pitch.headline.to_uppercase())
                             .enter_nth(
                                 SharedString::from(format!("hero-title-{}", pitch.headline)),
@@ -533,7 +536,7 @@ impl Shell {
                             .mb(px(20.))
                             .text_size(font_px(15.))
                             .line_height(line_px(21.))
-                            .text_color(p.text.opacity(0.85))
+                            .text_color(p.on_accent)
                             .child(pitch.line)
                             .enter_nth(
                                 SharedString::from(format!("hero-line-{}", pitch.headline)),
