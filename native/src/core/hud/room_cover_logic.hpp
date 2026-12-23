@@ -193,9 +193,9 @@ private:
 class Unblock {
 public:
     // Both are true when the block goes with this.
-    bool over(Why why, bool menus_reached)
+    bool over(bool menus_reached)
     {
-        due_ = why != Why::shown && !menus_reached;
+        due_ = !menus_reached;
         return !due_;
     }
 

@@ -276,7 +276,7 @@ void CoverScreen::over()
     armed.store(false);
     if (kind != Kind::room)
         return;
-    if (unblock.over(cover.why(), watch.menus()))
+    if (unblock.over(watch.menus()))
         runtime::pad::gate().block(false);
     else
         unblock_due.store(true);

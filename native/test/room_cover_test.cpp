@@ -59,7 +59,7 @@ struct Start {
         }
         bool drawing = cover.drawing();
         cover.frame(now, signal);
-        if (drawing && !cover.drawing() && unblock.over(cover.why(), watch.menus()))
+        if (drawing && !cover.drawing() && unblock.over(watch.menus()))
             gate.block(false);
         presser.tick(now + 1, gate, 0x1000);
     }
@@ -424,7 +424,7 @@ int main()
             for (uint64_t t = at; t < at + 1000; t += 50)
                 s.frame(t);
             expect(!s.cover.drawing() && s.cover.why() == end, "the start ends");
-            if (end == rc::Why::shown || menus) {
+            if (menus) {
                 expect(!s.gate.blocked(), "the pad is free again after every end with the main menu up");
                 continue;
             }
