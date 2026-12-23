@@ -279,9 +279,9 @@ private:
     // The host's session: its stage, its state, the newest second it sent and the last one written.
     std::optional<int64_t> host_stage_, host_state_;
     unsigned newest_ = 0, written_ = 0;
-    // The buffered seconds are of a session after the one attached.
     // How often the host began another session.
     unsigned moves_ = 0;
+    // The buffered seconds are of a session after the one attached.
     bool next_ = false, under_way_ = false;
     const char *dropped_ = "";
     std::string problem_, last_reason_;
