@@ -42,6 +42,6 @@ mod trade_dialog;
 mod trade_dialog_tests;
 
 pub(crate) use career_set::kind_name;
-pub(crate) use manager::{ManagerRooms, before_start, session_over};
+pub(crate) use manager::{ManagerRooms, SEATS, before_start, session_over};
 pub(crate) use state::{Multiplayer, RoomLaunch};
 pub(crate) use tracker::PlayWord;
