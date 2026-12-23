@@ -230,7 +230,20 @@ pub(crate) fn can_free_team(room: &Room, member: &mp::Member) -> bool {
     room.host && room.keeps_teams && member.away && !member.host && member.team.is_some()
 }
 
+/// The player `asked` about whose team to free, while the room still lets the host free it: the question goes once they
+/// are back, and doesn't return by itself when they leave again.
+pub(crate) fn still_asked(asked: Option<String>, room: Option<&Room>) -> Option<String> {
+    let room = room?;
+    asked.filter(|user| {
+        room.members
+            .iter()
+            .any(|m| m.user == *user && can_free_team(room, m))
+    })
+}
+
 pub(crate) struct ManagerRooms {
+    /// The player whose team the host is being asked about before it is freed.
+    pub(super) freeing: Option<String>,
     /// The sign-in the module's room watcher runs with, while this launcher is in a room.
     watching: Option<String>,
     arming: bool,
@@ -320,6 +333,7 @@ impl ManagerRooms {
             left: None,
             refused: None,
             needs_role: false,
+            freeing: None,
             working: None,
             error: None,
             dialog: None,
@@ -753,6 +767,7 @@ impl Shell {
         self.manager_trades_poll(cx);
         self.manager_born_tick(cx);
         self.manager_look_at_copy(cx);
+        self.manager.freeing = still_asked(self.manager.freeing.take(), self.manager.view.room.as_ref());
         // The countdown for a player whose launcher was lost moves each second, and goes once it has passed.
         let now = crate::services::game::now_secs();
         let lost = |m: &mp::Member| m.lost_until.is_some_and(|until| until + 2 > now as u64);

@@ -1800,5 +1800,7 @@
   "Room open now": "房间现已开放",
   "Away, the AI runs the team": "已离开，车队由 AI 管理",
   "Free the team": "释放车队",
-  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "{name} 的启动器意外关闭。正在等待，{time}"
+  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "{name} 的启动器意外关闭。正在等待，{time}",
+  "Free {team}?": "释放 {team}？",
+  "Keep": "保留"
 }

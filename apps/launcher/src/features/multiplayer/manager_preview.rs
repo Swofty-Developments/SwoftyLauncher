@@ -45,6 +45,7 @@ pub(super) const NAMES: &[&str] = &[
     "live-host",
     "live-player",
     "live-away",
+    "live-free",
     "start-new",
     "start-host",
     "start-player",
@@ -236,7 +237,8 @@ fn show(shell: &mut Shell, name: &str) {
             m.view.online = online();
             m.view.live = live_page(true);
         }
-        "live-away" => {
+        "live-away" | "live-free" => {
+            m.freeing = (name == "live-free").then(|| "u-jordi".to_owned());
             let until = crate::services::game::now_secs() as u64 + 95;
             m.view.room = room(true).map(|mut r| {
                 r.keeps_teams = true;

@@ -7,7 +7,7 @@ use super::live_room::{Shown, loads_line, seat_of};
 use super::manager::{
     Access, FromInvite, Join, Leaving, Mood, View, access, can_free_team, can_get_addons, can_update_addons,
     from_invite, host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code,
-    sentence, watch_token,
+    sentence, still_asked, watch_token,
 };
 use super::model::OwnFix;
 
@@ -433,4 +433,33 @@ fn a_player_who_comes_back_finds_their_team_picked_and_only_an_away_ones_can_be_
     assert_eq!(can(read(true, true)), [false, true, false, false]);
     assert_eq!(can(read(false, true)), [false; 4], "an older module");
     assert_eq!(can(read(true, false)), [false; 4], "a guest");
+}
+
+#[test]
+fn the_question_before_freeing_a_team_goes_once_it_can_no_longer_be_freed() {
+    let read = |away: bool, team: Option<i64>| -> Room {
+        serde_json::from_value(serde_json::json!({
+            "host": true, "keeps_teams": true,
+            "members": [{ "user": "b", "team": team, "away": away }],
+        }))
+        .unwrap()
+    };
+    let asked = || Some("b".to_owned());
+    assert_eq!(still_asked(asked(), Some(&read(true, Some(2)))), asked());
+    assert_eq!(
+        still_asked(asked(), Some(&read(false, Some(2)))),
+        None,
+        "they are back"
+    );
+    assert_eq!(
+        still_asked(asked(), Some(&read(true, None))),
+        None,
+        "no team left"
+    );
+    assert_eq!(
+        still_asked(Some("c".to_owned()), Some(&read(true, Some(2)))),
+        None
+    );
+    assert_eq!(still_asked(asked(), None), None);
+    assert_eq!(still_asked(None, Some(&read(true, Some(2)))), None);
 }

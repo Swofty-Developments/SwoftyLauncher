@@ -1874,5 +1874,7 @@
   "Room open now": "지금 방이 열려 있음",
   "Away, the AI runs the team": "자리 비움, AI가 팀을 운영합니다",
   "Free the team": "팀 비우기",
-  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "{name}님의 런처가 예기치 않게 종료되었습니다. 기다리는 중, {time}"
+  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "{name}님의 런처가 예기치 않게 종료되었습니다. 기다리는 중, {time}",
+  "Free {team}?": "{team}을(를) 비울까요?",
+  "Keep": "유지"
 }

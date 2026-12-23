@@ -391,6 +391,56 @@ impl Shell {
         )
     }
 
+    /// Frees an away player's team, asking once in place first: a slip would take it from them.
+    fn manager_free_action(&self, seat: &Member, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let m = &self.manager;
+        let user = seat.user.clone();
+        let free = Button::new(SharedString::from(format!("f1m-live-free-{user}")))
+            .tap_sm()
+            .label(tr("Free the team"))
+            .loading(m.working == Some(Work::FreeTeam))
+            .disabled(m.working.is_some());
+        if m.freeing.as_deref() != Some(user.as_str()) {
+            return free
+                .outline()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.manager.freeing = Some(user.clone());
+                    cx.notify();
+                }))
+                .into_any_element();
+        }
+        let team = seat.team_name.clone().unwrap_or_default();
+        v_flex()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(font_px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(trf!("Free {team}?", team = team)),
+            )
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .flex_wrap()
+                    .child(free.danger().on_click(cx.listener(move |this, _, _, cx| {
+                        this.manager.freeing = None;
+                        this.manager_free_team(user.clone(), cx)
+                    })))
+                    .child(
+                        Button::new(SharedString::from(format!("f1m-live-keep-{}", seat.user)))
+                            .ghost()
+                            .tap_sm()
+                            .label(tr("Keep"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.manager.freeing = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
     /// Every seat with its team, who manages it, and its live state.
     pub(super) fn manager_live_seats(
         &self,
@@ -452,20 +502,7 @@ impl Shell {
                 .status(word, colour)
                 .muted(!free && matches!(state, Shown::Live(Seat::Away | Seat::Spectating)));
             let card = match free {
-                true => {
-                    let user = seat.user.clone();
-                    card.action(
-                        Button::new(SharedString::from(format!("f1m-live-free-{user}")))
-                            .outline()
-                            .tap_sm()
-                            .label(tr("Free the team"))
-                            .loading(m.working == Some(Work::FreeTeam))
-                            .disabled(m.working.is_some())
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.manager_free_team(user.clone(), cx)),
-                            ),
-                    )
-                }
+                true => card.action(self.manager_free_action(seat, p, cx)),
                 false => card,
             };
             let card = match member.as_ref().and_then(|x| x.ping_ms) {

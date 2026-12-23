@@ -1877,5 +1877,7 @@
   "Room open now": "Raum ist jetzt offen",
   "Away, the AI runs the team": "Abwesend, die KI führt das Team",
   "Free the team": "Team freigeben",
-  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "Der Launcher von {name} wurde unerwartet geschlossen. Es wird gewartet, {time}"
+  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "Der Launcher von {name} wurde unerwartet geschlossen. Es wird gewartet, {time}",
+  "Free {team}?": "{team} freigeben?",
+  "Keep": "Behalten"
 }
