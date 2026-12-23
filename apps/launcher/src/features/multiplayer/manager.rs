@@ -257,7 +257,7 @@ pub(crate) struct ManagerRooms {
     pub(crate) rooms_failed: bool,
     /// Why the last read of the rooms had no module to ask with.
     pub(super) no_module: Option<String>,
-    rooms_loading: bool,
+    pub(super) rooms_loading: bool,
     rooms_read: Option<Instant>,
     pub(super) kept: super::manager_careers::Kept,
     /// The room the player left or that closed, until one is open again.
