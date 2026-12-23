@@ -1,6 +1,7 @@
 //! Why a session failed: crash reports and exit codes, launches that started nothing, loader files an
 //! antivirus took, the crash causes triage keeps finding, and the Send Logs bundle.
 
+mod close_fault;
 pub mod crash;
 pub mod crash_report;
 pub mod ea_launch;

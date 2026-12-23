@@ -11,6 +11,8 @@ define([], function () {
     var KEPT = 6;
     var YELLOW = 0;
     var NO_STOP_ORDERED = 0;
+    // Tyre wear, in percent, that no drive through the pit lane explains: another set is on the car.
+    var OTHER_SET = 2;
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -26,11 +28,12 @@ define([], function () {
         return s && s.inSession ? s : null;
     }
 
-    // The player's own cars: [{ car, staff, name, lap }].
+    // The player's own cars: [{ car, staff, name, lap, done, inPit, tyre, wear }].
     function ownCars(race) {
         return list(race && race.cars).filter(function (c) { return c && c.isPlayer; }).map(function (c) {
             var d = c.driver || {};
-            return { car: c.carId, staff: d.staffId === undefined ? null : d.staffId, name: String(d.lastName || d.fullName || d.code || "Your car"), lap: whole(c.lap), done: !!(c.finished || c.inPit) };
+            return { car: c.carId, staff: d.staffId === undefined ? null : d.staffId, name: String(d.lastName || d.fullName || d.code || "Your car"), lap: whole(c.lap), done: !!(c.finished || c.inPit || c.status === "dnf"),
+                inPit: !!c.inPit, tyre: c.tyre || null, wear: whole(c.tyreWear) };
         });
     }
 
@@ -41,8 +44,36 @@ define([], function () {
         return !!(live && live.race && me && !me.host && !me.spectator);
     }
 
-    // The lap of the car's next planned stop, or null after the last one.
-    function plannedStop(data, car) {
+    // Counts each car's stops from what the host's race shows: into the pit lane on one set of tyres and out on another. The
+    // game's own count of them stands still on a guest, whose sim doesn't run.
+    function createStops() {
+        var known = {};
+
+        function look(cars) {
+            cars.forEach(function (c) {
+                var k = known[c.car];
+                if (!k)
+                    k = known[c.car] = { made: 0, from: c.lap !== null && c.lap > 1 ? c.lap : 0, on: null };
+                if (c.inPit)
+                    return void (k.pit = true);
+                if (k.pit && k.on && ((c.tyre && k.on.tyre && c.tyre !== k.on.tyre) ||
+                    (c.wear !== null && k.on.wear !== null && Math.abs(c.wear - k.on.wear) > OTHER_SET)))
+                    k.made += 1;
+                k.pit = false;
+                k.on = { tyre: c.tyre, wear: c.wear };
+            });
+        }
+
+        return {
+            look: look,
+            // { made, from }: stops seen, and the lap the car was first seen on when the race was already on.
+            of: function (car) { return known[car] || { made: 0, from: 0 }; }
+        };
+    }
+
+    // The lap of the car's next planned stop, or null after the last one. seen is what createStops() knows of the car: stops
+    // planned for before it was first seen count as made.
+    function plannedStop(data, car, seen) {
         var at = ["RaceSim", "CarStrategies", String(car)];
         var chosen = whole(data.get(at, "currentSelectedStrategy", null));
         if (chosen === null)
@@ -50,20 +81,34 @@ define([], function () {
         var plan = at.concat(String(chosen), "Current");
         var stint = whole(data.get(plan, "currentStint", null));
         var stints = whole(data.get(plan, "stintCount", null));
-        if (stint === null || stints === null || stint >= stints - 1)
+        if (stint === null || stints === null)
             return null;
-        var lap = whole(data.get(plan.concat("Stints", String(stint)), "pitLap", null));
+        function lapOf(n) {
+            return whole(data.get(plan.concat("Stints", String(n)), "pitLap", null));
+        }
+        var before = 0;
+        while (seen && before < stints - 1 && lapOf(before) !== null && lapOf(before) < seen.from)
+            before += 1;
+        stint = Math.max(stint, before + (seen ? seen.made : 0));
+        if (stint >= stints - 1)
+            return null;
+        var lap = lapOf(stint);
         return lap !== null && lap > 0 ? lap : null;
+    }
+
+    // The game's state of the order that calls this car in, or null when it can't be read.
+    function orderState(data, car) {
+        for (var n = 1; n <= 2; n++) {
+            var at = ["RaceSim", "PlayerCar" + n];
+            if (whole(data.get(at, "index", null)) === car)
+                return whole(data.get(at.concat("CarInteraction"), "pitStopState", null));
+        }
+        return null;
     }
 
     // Whether the player has already called this car in. Unknown counts as ordered: better no word than a wrong one.
     function stopOrdered(data, car) {
-        for (var n = 1; n <= 2; n++) {
-            var at = ["RaceSim", "PlayerCar" + n];
-            if (whole(data.get(at, "index", null)) === car)
-                return whole(data.get(at.concat("CarInteraction"), "pitStopState", null)) !== NO_STOP_ORDERED;
-        }
-        return true;
+        return orderState(data, car) !== NO_STOP_ORDERED;
     }
 
     function places(n) {
@@ -108,6 +153,9 @@ define([], function () {
         var quietUntil = 0;
         var cars = [];
         var told = {};
+        var made = createStops();
+        // Cars whose order has been taken for a planned stop. It can outlast that stop and is not one for the next.
+        var called = {};
         var undo = [];
 
         function quiet(now) {
@@ -116,6 +164,8 @@ define([], function () {
             if (id !== session) {
                 session = id;
                 told = {};
+                made = createStops();
+                called = {};
                 quietUntil = id === null ? 0 : now + QUIET_MS;
             }
             if (!s)
@@ -166,6 +216,28 @@ define([], function () {
             return true;
         }
 
+        // A planned stop that was ordered once is never told again, also when the stop itself goes unseen.
+        function orders(own) {
+            if (!data || typeof data.get !== "function")
+                return;
+            own.forEach(function (c) {
+                var state = orderState(data, c.car);
+                if (state === NO_STOP_ORDERED)
+                    called[c.car] = false;
+                if (state === null || state === NO_STOP_ORDERED || called[c.car])
+                    return;
+                var lap = plannedStop(data, c.car, made.of(c.car));
+                if (lap === null)
+                    return;
+                called[c.car] = true;
+                told[reminder(c.car, lap, true)] = told[reminder(c.car, lap, false)] = true;
+            });
+        }
+
+        function reminder(car, lap, early) {
+            return "stop-" + car + "-" + lap + (early ? "-early" : "");
+        }
+
         function stops() {
             var s = sessionOf(std.race);
             if (!s || s.kind !== "race" || s.state !== "active" || !racesForMe(store.get()))
@@ -175,11 +247,15 @@ define([], function () {
             if (!data || typeof data.get !== "function")
                 return;
             cars.forEach(function (c) {
-                var lap = c.done || c.lap === null ? null : plannedStop(data, c.car);
-                if (lap === null || c.lap < lap || stopOrdered(data, c.car) || !once("stop-" + c.car + "-" + lap))
+                var lap = c.done || c.lap === null ? null : plannedStop(data, c.car, made.of(c.car));
+                if (lap === null || c.lap < 1 || c.lap < lap - 1 || stopOrdered(data, c.car))
                     return;
-                toast(c.name + " is due to stop", "No stop is ordered yet. Order it now.", "timer", function () {
-                    return !stopOrdered(data, c.car) && plannedStop(data, c.car) === lap;
+                var early = c.lap < lap;
+                if (!once(reminder(c.car, lap, early)))
+                    return;
+                toast(c.name + (early ? " is due to stop next lap" : " is due to stop"), "No stop is ordered yet. Order it now.", "timer", function () {
+                    var now = cars.filter(function (o) { return o.car === c.car; })[0];
+                    return !!now && !now.done && (!early || now.lap < lap) && !stopOrdered(data, c.car) && plannedStop(data, c.car, made.of(c.car)) === lap;
                 });
             });
         }
@@ -189,6 +265,10 @@ define([], function () {
             if (own.length)
                 cars = own;
             pump();
+            if (own.length && sessionOf(std.race)) {
+                orders(own);
+                made.look(own);
+            }
             if (service && !quiet(Date.now()))
                 stops();
         }
@@ -221,5 +301,5 @@ define([], function () {
         };
     }
 
-    return { id: "tell", say: say, mount: mount, model: { ownCars: ownCars, racesForMe: racesForMe, plannedStop: plannedStop, stopOrdered: stopOrdered, decisionText: decisionText } };
+    return { id: "tell", say: say, mount: mount, model: { ownCars: ownCars, racesForMe: racesForMe, createStops: createStops, plannedStop: plannedStop, stopOrdered: stopOrdered, decisionText: decisionText } };
 });

@@ -266,3 +266,71 @@ fn another_crash_during_fsr_frame_generation_is_not_a_freeze_in_it() {
     e.loader = format!("{NVIDIA_CARD}{FSR_SWAPCHAIN}{SHORT}{}", crash_in("F1_25.exe"));
     assert!(diagnose(&e).is_none_or(|d| d.id != "hang_frame_generation" && d.id != "hang_watchdog"));
 }
+
+#[test]
+fn a_freeze_in_fsr_frame_generation_keeps_the_driver_steps_after_a_driver_error() {
+    let driver_error = "\
+2026-10-27 14:59:36.800 [9000] [crash] #1 first-chance (the game may still handle it) ACCESS_VIOLATION (0xc0000005) on thread 9000, 1050 s after load, at nvwgf2umx.dll+0x93d4c2
+2026-10-27 14:59:36.800 [9000] [crash]   stack:
+2026-10-27 14:59:36.800 [9000] [crash]   #0  nvwgf2umx.dll+0x93d4c2
+";
+    let steps = |memory: &str| {
+        let mut e = frozen(NVIDIA_CARD, memory, FSR_WAIT, JOB_WAIT);
+        e.loader = format!(
+            "{NVIDIA_CARD}{FSR_SWAPCHAIN}{driver_error}{memory}{}",
+            WATCHDOG.replace("#1 first-chance", "#2 first-chance")
+        );
+        let d = diagnose(&e).unwrap();
+        assert_eq!(d.id, "hang_frame_generation");
+        assert!(
+            d.what
+                .contains("nvwgf2umx.dll, part of the NVIDIA graphics driver"),
+            "{}",
+            d.what
+        );
+        assert!(
+            d.steps[0].starts_with("Turn Frame Generation off"),
+            "{:?}",
+            d.steps
+        );
+        assert!(!d.steps.iter().any(|s| s == FRAME_GEN_OFF), "{:?}", d.steps);
+        assert!(
+            d.steps
+                .iter()
+                .any(|s| s.starts_with("Update your graphics driver")),
+            "{:?}",
+            d.steps
+        );
+        d.steps
+    };
+    for memory in [SHORT, PLENTY] {
+        let steps = steps(memory);
+        assert_eq!(
+            steps.iter().filter(|s| s.contains("Texture Quality")).count(),
+            1,
+            "{steps:?}"
+        );
+    }
+    let d = diagnose(&frozen(NVIDIA_CARD, SHORT, FSR_WAIT, JOB_WAIT)).unwrap();
+    assert!(!d.text().contains("graphics driver"), "{}", d.text());
+}
+
+#[test]
+fn the_amd_note_follows_the_card_the_game_renders_on() {
+    let both = format!("{NVIDIA_CARD}{}", AMD_CARD.replace("gpu 0:", "gpu 1:"));
+    let on = |gpu: u32| {
+        format!(
+            "2026-10-27 14:59:47.605 [27080] [perf] last 61 s: gpu {gpu}: core 810-1845 MHz (max 2100), memory 7201 MHz\n{PLENTY}"
+        )
+    };
+    let noted = |cards: &str, memory: &str| {
+        diagnose(&frozen(cards, memory, FSR_WAIT, JOB_WAIT))
+            .unwrap()
+            .what
+            .contains("On AMD graphics cards")
+    };
+    assert!(!noted(&both, &on(0)));
+    assert!(noted(&both, &on(1)));
+    assert!(!noted(&both, PLENTY));
+    assert!(noted(AMD_CARD, PLENTY));
+}

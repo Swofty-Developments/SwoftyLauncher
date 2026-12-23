@@ -11,11 +11,18 @@ define(["./native"], function (Native) {
     var NEW = "[LOADSAVE_NEWSAVE]";
     var LOCK_ICON = "img/icons/lock.svg";
     var LINE = "This is the room's career. Save it as a new save instead.";
+    var OTHER = "The room's career isn't the one open. Save this one as a new save instead.";
 
     function isGuest(state) {
         var live = state && state.live;
         var me = ((live && live.members) || []).filter(function (m) { return m.id === live.me; })[0];
         return !!(state && state.room) && !(me ? me.host : state.room.host);
+    }
+
+    // The player has a career open that isn't the room's: then the room's own save is the one it must not go into. What
+    // was so (`before`) holds while the room's engine says nothing.
+    function otherOpen(state, before) {
+        return !!(state && state.room) && (state.live ? state.live.career_held === true : !!before);
     }
 
     // The game keeps the room's career after its room is closed or left, so a guest's page stays careful until it ends.
@@ -60,11 +67,11 @@ define(["./native"], function (Native) {
     }
 
     // The game's panel with its overwrite button off, and the line above its buttons in the look of the game's own warnings.
-    function lock(vnode, h) {
+    function lock(vnode, h, line) {
         return mapped(vnode, function (v) {
             if (!has(v, OVERWRITE))
                 return v;
-            return h("div", {}, h("div", { className: "SaveFileInfo_dlcError" }, LINE), Object.assign({}, v, {
+            return h("div", {}, h("div", { className: "SaveFileInfo_dlcError" }, line), Object.assign({}, v, {
                 children: [].concat(v.children).map(function (c) {
                     return c && c.attributes && c.attributes.label === OVERWRITE
                         ? Object.assign({}, c, { attributes: Object.assign({}, c.attributes, { icon: LOCK_ICON, disabled: true, onSelect: function () { } }) }) : c;
@@ -79,6 +86,7 @@ define(["./native"], function (Native) {
         var native = Native.create(std);
         var data = std.game.data;
         var on = guards(store.get(), false);
+        var other = otherOpen(store.get(), false);
         var made = {};
         var asked = null;
         var shown = {};
@@ -109,7 +117,7 @@ define(["./native"], function (Native) {
 
         function allowed(info) {
             var slot = info && info.context ? data.get(info.context, "slotName", null) : null;
-            if (!slot)
+            if (!slot || other)
                 return false;
             settle();
             return made[slot] === true || roomSave() === String(slot);
@@ -127,7 +135,7 @@ define(["./native"], function (Native) {
                     } catch (e) {
                         std.log.warn("own saves: the save's name can't be read, so it can't be overwritten", e);
                     }
-                    return ours ? vnode : lock(vnode, it.h);
+                    return ours ? vnode : lock(vnode, it.h, other ? OTHER : LINE);
                 }
             }),
             native.wrap(LIST, "SaveDataPanel", {
@@ -140,7 +148,7 @@ define(["./native"], function (Native) {
                         var make = v.attributes && v.attributes.label === NEW ? v.attributes.onSelect : null;
                         return typeof make !== "function" ? v : Object.assign({}, v, { attributes: Object.assign({}, v.attributes, { onSelect: function () {
                             // Without the room's save in the list it can't be told whether that list is whole.
-                            asked = roomSave() in shown ? shown : null;
+                            asked = !other && roomSave() in shown ? shown : null;
                             return make.apply(this, arguments);
                         } }) });
                     });
@@ -149,8 +157,11 @@ define(["./native"], function (Native) {
         ];
         var off = store.watch(function (state) { return state; }, function (state) {
             var before = on;
-            on = guards(state, before);
-            if (on !== before)
+            var had = other;
+            // With their own career open when the room ends, the game has nothing of the room's.
+            on = guards(state, before && !had);
+            other = otherOpen(state, had);
+            if (on !== before || other !== had)
                 panels.forEach(function (p) { p.redraw(); });
         });
         return function () {
@@ -160,5 +171,5 @@ define(["./native"], function (Native) {
         };
     }
 
-    return { id: "ownsaves", covers: [], mount: mount, model: { isGuest: isGuest, guards: guards, later: later, fresh: fresh, lock: lock }, LINE: LINE };
+    return { id: "ownsaves", covers: [], mount: mount, model: { isGuest: isGuest, guards: guards, later: later, fresh: fresh, lock: lock }, LINE: LINE, OTHER: OTHER };
 });

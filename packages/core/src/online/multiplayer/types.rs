@@ -909,6 +909,9 @@ pub struct MemberState {
     pub fingerprint: PrintMatch,
     pub relay: RelayStatus,
     pub stage: Option<MemberStage>,
+    /// The member's game has frozen, as their launcher says; never set by a module that doesn't say it.
+    #[serde(default)]
+    pub frozen: bool,
     pub traffic: Option<MemberStats>,
 }
 
