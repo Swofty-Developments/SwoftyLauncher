@@ -298,8 +298,8 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 23, "twenty-three capabilities (std-native 1.0, career.import_file, race.control.no_pause, "
-                              "race.control.practice_drivers, race.puppet.writes, track.ai_base, "
+    expect(defs.size() == 24, "twenty-four capabilities (std-native 1.0, career.import_file, race.control.no_pause, "
+                              "race.control.practice_drivers, race.control.line_up, race.puppet.writes, track.ai_base, "
                               "career.looks, career.guard, track.guard, "
                               "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
     auto *slots = capability_def("track.slots");
@@ -831,6 +831,9 @@ static void relay()
     auto a = call(page, 2, "swofty.mp", "", "local_command", "{\"car\": 1, \"command\": \"pace\", \"args\": {\"value\": 2}}");
     expect(a["status"].as_string() == "unavailable" && a["reason"].as_string() == "ue.guobjectarray",
            "local_command is a core method that answers race.control's status");
+    a = call(page, 2, "swofty.mp", "", "local_command",
+             "{\"car\": null, \"command\": \"car_driver\", \"args\": {\"seat\": 1, \"driver\": 11}}");
+    expect(a["status"].as_string() == "unavailable", "and so does the player's pick of a driver, which names a seat and no car");
     a = call(page, 8, "swofty.mp", "race.control", "frame_limit", "{\"on\": true}");
     expect(a["status"].as_string() == "unavailable", "frame_limit answers race.control's status");
     a = call(page, 2, "swofty.core", "", "screen", "{\"id\": \"hub\"}");

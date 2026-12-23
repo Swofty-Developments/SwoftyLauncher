@@ -291,6 +291,14 @@
    "match": "0x142336a1e",
    "target": "0x142336a1e"
   },
+  "race.practice.assign": {
+   "match": "0x141fb31f0",
+   "target": "0x141fb31f0"
+  },
+  "race.practice.seat": {
+   "match": "0x1422f40d0",
+   "target": "0x1422f40d0"
+  },
   "race.time_scale_push": {
    "match": "0x1422e6fe0",
    "target": "0x1422e6fe0"
@@ -764,6 +772,7 @@
   "string.guard": true,
   "race.puppet.writes": true,
   "race.control.no_pause": true,
-  "race.control.practice_drivers": true
+  "race.control.practice_drivers": true,
+  "race.control.line_up": true
  }
 }

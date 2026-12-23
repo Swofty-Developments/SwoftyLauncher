@@ -146,6 +146,13 @@ public:
     // The layers stop pausing until another list, or until the connection that gave them closes.
     Status no_pause_layers(std::string_view json, uint64_t conn = 0);
     Status practice_drivers(std::string_view json, uint64_t conn = 0);
+    // race.control line_up: before the first practice starts it puts the drivers into their cars; after that it changes
+    // nothing. Answers {"cars": [[car, driver id], ...]}, who sits in every car then.
+    Status line_up(std::string_view json, Done done);
+    // The order car_driver: one car's driver, only before the first practice starts.
+    Status car_driver(int32_t car, std::string_view args, Done done);
+    // The car_driver order the player's own pick for seat 1 or 2 is, as its page reports it: its car and args, or -1.
+    Status driver_picked(std::string_view args, std::function<void(int32_t, std::string)> done);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);

@@ -73,6 +73,9 @@ Status import_as(const swofty::json::Value &args, ImportAs *as)
     return Status::good();
 }
 
+// What puts a driver into another car, and the order for one.
+constexpr const char *LINE_UP = "race.control.line_up", *CAR_DRIVER = "car_driver";
+
 // The orders of a car's set-up screen, which go to another player's game as one car_setup.
 bool changes_setup(std::string_view command)
 {
@@ -520,6 +523,21 @@ void Core::core_method(const Call &call, Reply reply)
         if (s.ok() && (!args["command"].is_string() || !car || !(car->is_int() || car->is_null())))
             s = Status::refused("local_command takes {\"car\": n | null, \"command\": \"<name>\", \"args\": ...}");
         const std::string name(args["command"].as_string());
+        // The page knows the seat of its player's pick and not the car.
+        if (s.ok() && name == CAR_DRIVER && car->is_null()) {
+            const Status on = table_.status(LINE_UP);
+            s = on.ok() ? live().driver_picked(swofty::json::dump(args["args"]),
+                                               [this, conn = call.conn](int32_t n, std::string v) {
+                                                   if (n >= 0)
+                                                       emit("race.local_command",
+                                                            "{\"car\":" + std::to_string(n) + ",\"command\":\"" + CAR_DRIVER +
+                                                                "\",\"args\":" + v + "}",
+                                                            conn);
+                                               })
+                        : Status::good();
+            reply(s, {});
+            return;
+        }
         if (!s.ok() || !car->is_int()) {
             reply(s.ok() ? emit("race.local_command", call.args, call.conn) : s, {});
             return;
@@ -663,6 +681,11 @@ void Core::run(const Call &call, Reply reply)
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "practice_drivers") {
         const Status on = table_.status("race.control.practice_drivers");
         s = on.ok() ? live().practice_drivers(call.args, call.conn) : on;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "line_up") {
+        const Status on = table_.status(LINE_UP);
+        s = on.ok() ? live().line_up(call.args, queued) : on;
+        if (s.ok())
+            return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "frame_limit") {
         const auto *on = args.find("on");
         if (!on || !on->is_bool()) {
@@ -679,8 +702,12 @@ void Core::run(const Call &call, Reply reply)
             reply(Status::refused("command takes {\"car\": n | null, \"command\": \"<name>\", \"args\": ...}"), {});
             return;
         }
-        s = live().command(car->is_null() ? NO_CAR : static_cast<int32_t>(car->as_int()), args["command"].as_string(),
-                           swofty::json::dump(args["args"]), queued, call.conn);
+        const auto n = car->is_null() ? NO_CAR : static_cast<int32_t>(car->as_int());
+        const Status seats = table_.status(LINE_UP);
+        if (args["command"].as_string() == CAR_DRIVER)
+            s = seats.ok() ? live().car_driver(n, swofty::json::dump(args["args"]), queued) : seats;
+        else
+            s = live().command(n, args["command"].as_string(), swofty::json::dump(args["args"]), queued, call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "begin" || m == "end")) {

@@ -69,10 +69,12 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
         StopAutomaticMode: "auto_stop",
         QualifyingSetReplacePart: "quali_replace_part",
         CommsResponse: "radio",
+        CarDriverLoadoutUpdated: "car_driver",
         SetPlaybackRate: "playback_rate",
         SimPauseChange: "pause",
     };
-    const NO_CAR = ["SetPlaybackRate", "SimPauseChange"];
+    // The game names the seat (1 or 2) of the driver its player picks, and the core finds the car.
+    const NO_CAR = ["SetPlaybackRate", "SimPauseChange", "CarDriverLoadoutUpdated"];
 
     let wanted = false;
     let state = "idle";
@@ -393,6 +395,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
             case "CancelActiveSessionSetup":
             case "RevertToBestSetup":
             case "StopAutomaticMode": return {};
+            case "CarDriverLoadoutUpdated": return { seat: rest[0], driver: Number(rest[1]) };
             case "SimPauseChange": return { value: rest[0], layer: rest.length > 1 ? rest[1] : null };
             default:
                 return rest.length === 1 && (typeof rest[0] === "number" || typeof rest[0] === "boolean") ? { value: rest[0] } : { values: rest };

@@ -1148,6 +1148,58 @@
    "match_count": 1
   },
   {
+   "id": "race.practice.assign",
+   "section": ".udata",
+   "pattern": "48 89 5C 24 08 44 89 4C 24 20 48 89 54 24 10 55 56 57 41 56 41 57 48 8D 6C 24 C9 48 81 EC C0 00 00 00 48 8B FA 4C 8B F1 48 8D 15 ?? ?? ?? ?? 41 8B F1 48 8D 4D F7 49 8B D8",
+   "match": "0x141f5b5f0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x141f5b5f0",
+   "kind": "func_start",
+   "names": [
+    "Career_AssignDriverToSeat"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-join",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
+   "id": "race.practice.seat",
+   "section": ".udata",
+   "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 41 8B F1 49 8B D8 48 8B F9 84 D2 75 04 B0 FF EB",
+   "match": "0x14229b290",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14229b290",
+   "kind": "func_start",
+   "names": [
+    "RaceSimManager_SetSeatDriver"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-join",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
    "id": "race.time_scale_pop",
    "section": ".udata",
    "pattern": "E9 ?? ?? ?? ?? 0F 80 55 04 AB FE 0F 85",

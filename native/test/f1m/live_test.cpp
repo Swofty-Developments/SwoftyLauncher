@@ -358,11 +358,12 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 23, "twenty-three capabilities, with career.import_file, race.control.no_pause, "
-                                           "race.control.practice_drivers, race.puppet.writes, career.humans, "
-                                           "career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 24,
+           "twenty-four capabilities, with career.import_file, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, career.humans, "
+           "career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -380,6 +381,8 @@ static void database()
     expect(t.status("race.control.no_pause").ok() && table(arm_of({"race.control"})).status("race.control.no_pause").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.no_pause").ok(),
            "race.control.no_pause is told with race.control, and only with it");
+    expect(t.status("race.control.line_up").ok() && !table(arm_of({"race.puppet"})).status("race.control.line_up").ok(),
+           "race.control.line_up is told with race.control, and only with it");
     expect(t.status("race.control.practice_drivers").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.practice_drivers").ok(),
            "race.control.practice_drivers is told with race.control, and only with it");
@@ -1139,6 +1142,109 @@ static void race()
     l.on_engine_tick();
     expect(l.frame_limit(false).ok(), "a frame limit nobody asked for can be let go");
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
+}
+
+// The two teams' cars of a session, the drivers it knows, and the two functions the player's own pick calls.
+static void line_up()
+{
+    using namespace f1m;
+    Fake p;
+    auto t = table();
+    auto rows = all_rows();
+    std::vector<uint8_t> sim(sim::OBJECT_SIZE), state(0x5e000), handlers(0x100), career(0x10), more(practice::DRIVER_ROW * 2);
+    const auto at = [](auto &v) { return reinterpret_cast<uintptr_t>(v.data()); };
+    const auto put = [](std::vector<uint8_t> &v, size_t where, auto value) {
+        std::memcpy(v.data() + where, &value, sizeof value);
+    };
+    for (auto *v : {&sim, &state, &handlers, &career, &more})
+        p.allow(v->data(), v->size());
+    const uintptr_t s = at(sim), db = at(career);
+    const auto car_at = [](unsigned i, uintptr_t field) { return sim::CARS + i * sim::CAR_STRIDE + field; };
+    put(sim, sim::SESSION, at(state));
+    put(state, sim::COUNT, uint8_t{4});
+    put(state, sim::TEAM_COUNT, uint8_t{2});
+    put(state, sim::PLAYER_TEAM_ID, int64_t{4});
+    put(sim, sim::PLAYER_TEAM, uint8_t{1});
+    put(state, sim::TEAMS, int64_t{1});
+    put(state, sim::TEAMS + sim::TEAM_STRIDE, int64_t{4});
+    const std::array<int64_t, 6> ids{11, 22, 33, 44, 55, 66};
+    put(state, practice::STATE_DRIVER_COUNT, static_cast<int32_t>(ids.size()));
+    for (size_t i = 0; i < ids.size(); i++)
+        put(state, practice::STATE_DRIVERS + i * practice::DRIVER_ROW, ids[i]);
+    for (unsigned i = 0; i < 4; i++) {
+        put(sim, car_at(i, sim::CAR_INDEX), static_cast<uint8_t>(i));
+        put(sim, car_at(i, sim::CAR_TEAM), static_cast<uint8_t>(i / 2));
+        put(sim, car_at(i, practice::CAR_DRIVER), static_cast<uint8_t>(i));
+    }
+    put(handlers, sim::HANDLER_SIM, s);
+    put(handlers, practice::HANDLER_DB, db);
+
+    std::string why;
+    for (const char *bad : {"null", "{}", "{\"cars\":[]}", "{\"cars\":[[0]]}", "{\"cars\":[[0,11],[0,22]]}",
+                            "{\"cars\":[[0,11],[1,11]]}", "{\"cars\":[[32,11]]}", "{\"cars\":[[0,0]]}", "{\"cars\":[[0,\"a\"]]}"})
+        expect(!practice::parse_line_up(bad, &why), "line_up needs cars with a driver each, none twice");
+    expect(!practice::parse_driver("{\"driver\":0}", &why) && practice::parse_driver("{\"driver\":55}", &why) == 55,
+           "car_driver needs a driver's id");
+    expect(practice::seated(p, s, 1) == 22 && practice::seated(p, s, 4) == -1, "who sits in a car");
+    expect(practice::known(p, s, 66) && !practice::known(p, s, 77), "whom the session knows");
+    expect(practice::own_seat(p, s, 1) == 2u && practice::own_seat(p, s, 2) == 3u && !practice::own_seat(p, s, 3) &&
+               !practice::own_seat(p, s, 0),
+           "the seats of the game's own player are its team's two cars");
+
+    std::vector<std::array<uintptr_t, 5>> calls;
+    const practice::Calls fns{0x1000, 0x2000};
+    p.fns[fns.assign] = [&](uintptr_t a, uintptr_t b, uintptr_t c) {
+        calls.push_back({1, a, b, c, p.fourth});
+        return uintptr_t(0);
+    };
+    p.fns[fns.seat] = [&](uintptr_t a, uintptr_t b, uintptr_t c) {
+        calls.push_back({2, a, b, c, p.fourth});
+        const auto slot = b == 1 ? 0u : 1u;
+        const auto row = std::find(ids.begin(), ids.end(), static_cast<int64_t>(c)) - ids.begin();
+        put(sim, car_at(slot * 2 + static_cast<unsigned>(p.fourth) - 1, practice::CAR_DRIVER), static_cast<uint8_t>(row));
+        return uintptr_t(0);
+    };
+    const uintptr_t h = at(handlers);
+    using Calls = std::vector<std::array<uintptr_t, 5>>;
+    expect(!practice::put(p, s, h, fns, {{0, 11}, {1, 55}, {2, 33}, {3, 44}}) &&
+               calls == Calls{{1, db, 55, 1, 2}, {2, s, 1, 55, 2}},
+           "only the car with another driver changes, in the career and then in the sim, also of another team");
+    calls.clear();
+    expect(!practice::put(p, s, h, fns, {{2, 44}, {3, 33}}) && calls.size() == 4 && practice::seated(p, s, 2) == 44 &&
+               practice::seated(p, s, 3) == 33,
+           "two drivers change cars");
+    calls.clear();
+    auto refusal = practice::put(p, s, h, fns, {{0, 22}, {1, 77}});
+    expect(refusal && has(*refusal, "77") && calls.empty(), "a driver the session does not know changes no car at all");
+    expect(practice::put(p, s, 0, fns, {{0, 22}}).has_value() && calls.empty(), "nor does it without the handlers");
+    p.fns[fns.seat] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    expect(practice::put(p, s, h, fns, {{0, 22}}).has_value(), "a pick the game did not take is said");
+
+    expect(practice::open(p, s), "before the first practice");
+    put(sim, sim::SESSION_TYPE, uint8_t{1});
+    expect(!practice::open(p, s), "not once it runs");
+    put(sim, sim::SESSION_TYPE, uint8_t{5});
+    expect(!practice::open(p, s), "nor once it is over");
+    put(sim, sim::SESSION_TYPE, uint8_t{0});
+    put(state, car_setup::STAGE, uint8_t{1});
+    expect(!practice::open(p, s), "nor before a later session");
+
+    put(state, practice::STATE_DRIVER_COUNT, static_cast<int32_t>(practice::FIRST_ROWS));
+    put(state, practice::STATE_MORE_DRIVERS, at(more));
+    put(state, practice::STATE_MORE_COUNT, int32_t{2});
+    put(more, practice::DRIVER_ROW, int64_t{88});
+    put(sim, car_at(0, practice::CAR_DRIVER), static_cast<uint8_t>(practice::FIRST_ROWS + 1));
+    expect(practice::seated(p, s, 0) == 88 && practice::known(p, s, 88), "a driver past the first rows");
+
+    Live l;
+    l.start(&p, rows, t, nullptr, [](const std::string &) {});
+    Answer a;
+    expect(l.line_up("{\"cars\":[]}", a.done()).code == Code::refused && l.car_driver(0, "{}", a.done()).code == Code::refused &&
+               l.car_driver(NO_CAR, "{\"driver\":11}", a.done()).code == Code::refused && !a.called,
+           "what names no car or driver is refused at once");
+    expect(l.line_up("{\"cars\":[[0,11]]}", a.done()).ok(), "line_up is queued for the game's thread");
+    l.on_engine_tick();
+    expect(a.called && a.status.code == Code::refused, "and refused there without a session");
 }
 
 static void practice_drivers()
@@ -6190,6 +6296,7 @@ int main()
     time_scale_clears();
     race();
     practice_drivers();
+    line_up();
     race_fields();
     recording_wire();
     for (const Layout &layout : {STEAM, EPIC}) {

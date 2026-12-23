@@ -335,6 +335,8 @@
   }
  },
  "unresolvable": {
+  "race.practice.assign": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.practice.seat": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "game.db.get_day": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "game.db.owner_thread": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "game.player.cache": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
@@ -450,6 +452,7 @@
   "string.guard": false,
   "race.puppet.writes": false,
   "race.control.no_pause": false,
-  "race.control.practice_drivers": false
+  "race.control.practice_drivers": false,
+  "race.control.line_up": false
  }
 }

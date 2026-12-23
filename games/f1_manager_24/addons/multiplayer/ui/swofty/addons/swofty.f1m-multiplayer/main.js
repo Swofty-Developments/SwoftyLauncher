@@ -1131,7 +1131,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
 
     // What the page calls a player's orders. One that takes another's place shares its name.
     var ORDER_NAMES = {
-        car_setup: "Set-up", setup_submit: "Set-up", setup_update: "Set-up", setup_preview: "Set-up", setup_cancel: "Set-up", setup_best: "Set-up",
+        car_driver: "Driver", car_setup: "Set-up", setup_submit: "Set-up", setup_update: "Set-up", setup_preview: "Set-up", setup_cancel: "Set-up", setup_best: "Set-up",
         run_plan: "Run plan", auto_stop: "Run plan", tyre_select: "Tyres", fuel_load: "Fuel load", quali_replace_part: "New parts",
         pace: "Pace", lift_coast: "Fuel mode", ers: "ERS", ers_overtake: "Battle assist", clear_air: "Clear air", kerbs: "Kerbs",
         defend: "Defending", attack: "Overtaking", team_orders: "Team order", pit_request: "Pit stop", pit_call_in: "Pit stop", pit_cancel: "Pit stop",

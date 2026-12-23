@@ -1,4 +1,5 @@
 #include "race.hpp"
+#include "practice.hpp"
 #include "crash.hpp"
 
 #include "orders.hpp"
@@ -677,6 +678,8 @@ std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Contr
         c["index"] = static_cast<int64_t>(index);
         c["team"] = static_cast<int64_t>(team);
         c["team_id"] = i < career.size() ? Value(career[i]) : Value();
+        if (const int64_t driver = practice::seated(p, sim, i); driver > 0)
+            c["driver"] = driver;
         c["controller"] = static_cast<int64_t>(controller);
         auto it = applied.find(static_cast<uint8_t>(i));
         c["control"] = std::string(it != applied.end() ? controller_name(it->second)
