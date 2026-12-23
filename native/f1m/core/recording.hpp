@@ -179,7 +179,7 @@ public:
     void set_on(bool on, End end = End::ended);
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
-    // Whether the session `sim` runs shows the host's: only then has one of the host's seconds gone in.
+    // Whether the session `sim` runs shows the host's: one of its seconds went in, or its result did.
     bool shows(uintptr_t sim) const { return attached_ && attached_ == sim; }
     // Whether the sim is no longer the one, or not in the session, that was attached.
     bool replaced(Platform &p, uintptr_t sim) const;

@@ -6364,6 +6364,28 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
         took_other = shows(left, other.g.finished()) && took_other;
     }
     ok(took_other && !left.g.r.l.on_sim_step(left.g.own.at()) && nothing_new(), "nor once it shows the new host's race");
+    // The host goes on to another race before anything of the first one is on this game's screen.
+    RaceScreens late(guest_build, 1, 4), next(host_build, 0, 20);
+    joins(late);
+    late.lap(2, 31);
+    late.lap(3, 31);
+    for (unsigned i = 0; i < 3; i++)
+        late.g.r.apply(second());
+    next.g.r.control(4);
+    next.g.own.session[car_setup::STAGE] = 5;
+    next.g.own.commit(2, 0, 1, 40000);
+    std::string between = next.g.finished();
+    const size_t stage_at = between.find("\"stage\":9");
+    ok(stage_at != std::string::npos && !has(between, "\"laps\":"), "a session between two races has no laps");
+    between.replace(stage_at, 9, "\"stage\":5");
+    ok(late.g.r.apply(between).ok(), "and its seconds are taken");
+    next.g.own.session[car_setup::STAGE] = car_setup::RACE;
+    for (unsigned i = 0; i < 4; i++) {
+        next.g.own.commit(n + 50 + i, 0, 1, 40000);
+        shows(late, next.g.finished());
+    }
+    ok(!late.g.r.l.on_sim_step(late.g.own.at()) && untouched(late), "the race on screen takes nothing the one before it had");
+
     RaceScreens quali(guest_build, 1, 4);
     quali.g.own.session[car_setup::STAGE] = 5;
     joins(quali);

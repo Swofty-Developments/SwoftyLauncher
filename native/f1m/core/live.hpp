@@ -301,13 +301,13 @@ private:
     void show_knowledge(uintptr_t sim);
     laps::Sender laps_;
     laps::Pages pages_;
-    unsigned stints_told_ = 0, pages_drops_ = 0;
+    unsigned stints_told_ = 0, pages_pairing_ = 0;
     bool laps_told_ = false;
     std::atomic<bool> laps_off_{false};
     std::atomic<uint64_t> laps_conn_{0};
     bool shares_laps() const;
     void show_laps(uintptr_t sim);
-    // What was kept for a session the game has left goes with it.
+    // What was kept for a session that this game or the host's has left goes with it.
     void old_laps_go();
     recording::Recorder recorder_;
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
