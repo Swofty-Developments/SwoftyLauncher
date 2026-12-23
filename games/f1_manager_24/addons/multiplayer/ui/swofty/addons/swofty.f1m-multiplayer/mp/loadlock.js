@@ -2,7 +2,7 @@
 // set-up screens take no input until the load is over, and the game's own start button says why. It opens as soon as
 // anything is unclear: no room, no link, no word from the launcher, or a load that takes too long. The options menu and
 // every dialog of the game stay usable, and so does all that lies over the game's page, such as the chat.
-define(["./kit", "./native"], function (Kit, Native) {
+define(["./kit", "./native", "./note"], function (Kit, Native, Note) {
     "use strict";
 
     // The core gives a load's wait up after 100 s.
@@ -155,7 +155,7 @@ define(["./kit", "./native"], function (Kit, Native) {
                 return;
             toldAt = clock();
             try {
-                toasts.show(TITLE, 0, LOCK_ICON, undefined, { description: text }, { duration: SAY_AGAIN_MS });
+                toasts.show(TITLE, 0, LOCK_ICON, undefined, Note.description(std, text), { duration: SAY_AGAIN_MS });
             } catch (e) {
                 toasts = null;
                 std.log.warn("loadlock: the game's toast failed", e);

@@ -253,7 +253,7 @@ test("a career that waits for another save locks nothing, and has its own time o
 });
 
 test("what the guest changed before is said to be replaced, once, and only if there is something", async () => {
-    const texts = (w) => w.toasts.map((t) => t[4].description);
+    const texts = (w) => w.toasts.map((t) => t[4].description.attributes.said);
     const REPLACED = "It replaces what you changed here";
     const w = await world({ room: roomWith() });
     w.order("setup_preview");

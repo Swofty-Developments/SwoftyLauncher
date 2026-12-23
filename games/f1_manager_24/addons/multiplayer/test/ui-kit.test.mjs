@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { Note } from "./note-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
@@ -25,7 +26,7 @@ function h(type, attributes, ...children) {
 function kit({ body = {}, modules = {} } = {}) {
     let Kit = null;
     const document = { body: { style: { getPropertyValue: (n) => body[n] || "" } } };
-    vm.runInNewContext(source, { define: (_d, f) => { Kit = f(); }, document, Promise });
+    vm.runInNewContext(source, { define: (_d, f) => { Kit = f(Note); }, document, Promise });
     const log = { css: 0, removed: 0 };
     const std = {
         h,

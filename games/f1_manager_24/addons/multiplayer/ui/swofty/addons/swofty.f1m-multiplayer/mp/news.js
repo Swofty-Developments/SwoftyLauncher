@@ -1,6 +1,6 @@
 // What happens in the room, told by the game's own notifications: the room's notices, players who come, go or can't play,
 // a slow connection, orders without an answer and room messages. One at a time, and what belongs together is one.
-define(["./tell"], function (Tell) {
+define(["./tell", "./note"], function (Tell, Note) {
     "use strict";
 
     var SERVICE = "project/utils/NotificationsService";
@@ -11,8 +11,6 @@ define(["./tell"], function (Tell) {
     var OUT_MS = 1200;
     var TOPIC_MS = 1000;
     var AGAIN_MS = 60000;
-    // Two rows of the game's notification.
-    var FITS = 110;
     var WAITING_MAX = 12;
     // A view that opens tells what came while the game was loading, if the last one didn't.
     var LATE_S = 300;
@@ -163,23 +161,6 @@ define(["./tell"], function (Tell) {
         });
     }
 
-    // A sentence or a word further each time, so a long text is told whole.
-    function pieces(said) {
-        var out = [];
-        var left = text(said);
-        while (left.length > FITS) {
-            var part = left.slice(0, FITS + 1);
-            var at = Math.max(part.lastIndexOf(". ") + 1, part.lastIndexOf("; ") + 1);
-            if (at < FITS / 3)
-                at = part.lastIndexOf(" ");
-            if (at <= 0)
-                at = FITS;
-            out.push(left.slice(0, at).trim());
-            left = left.slice(at).trim();
-        }
-        return out.concat(left || []);
-    }
-
     function createQueue() {
         var waiting = [];
         var told = {};
@@ -196,7 +177,7 @@ define(["./tell"], function (Tell) {
                 Object.assign(one, { title: e.title, text: e.text, tone: e.tone, icon: e.icon, at: now, count: e.count ? (one.count || 1) + e.count : 0 });
                 return;
             }
-            if (one && one.title === e.title && (one.text + " " + e.text).length <= FITS) {
+            if (one && one.title === e.title && Note.pieces(one.title, one.text + " " + e.text).length < 2) {
                 one.text += " " + e.text;
                 one.at = now;
                 return;
@@ -305,12 +286,12 @@ define(["./tell"], function (Tell) {
 
         function out(e) {
             var say = shown(e);
-            var all = pieces(say.text);
+            var all = Note.pieces(say.title, say.text);
             parts = [];
             var total = 0;
             all.forEach(function (part) {
                 var ms = duration(part);
-                var args = [say.title, STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, { description: part }, { duration: ms }];
+                var args = [Note.title(say.title), STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, Note.description(std, part), { duration: ms }];
                 var show = function () {
                     if (gone || (Tell && Tell.say && Tell.say(args)))
                         return;
@@ -464,5 +445,5 @@ define(["./tell"], function (Tell) {
         return true;
     }
 
-    return { id: "news", show: show, mount: mount, model: { fromNotice: fromNotice, fromChat: fromChat, changes: changes, unanswered: unanswered, pieces: pieces, createQueue: createQueue, shown: shown } };
+    return { id: "news", show: show, mount: mount, model: { fromNotice: fromNotice, fromChat: fromChat, changes: changes, unanswered: unanswered, createQueue: createQueue, shown: shown } };
 });
