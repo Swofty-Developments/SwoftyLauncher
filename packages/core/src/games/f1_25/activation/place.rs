@@ -12,7 +12,7 @@ use super::ailine::{self, Spacing};
 use super::grid;
 use super::instances;
 use super::limits;
-use super::season_ai::{self, SeasonAi};
+use super::season_ai::{self, LATER_AI, SeasonAi};
 use crate::content::track_package::TrackPackage;
 use crate::tools::archive::safe_component;
 use crate::{Error, Result, io_err};
@@ -31,6 +31,8 @@ pub const SLOTS: &[&str] = &[
 ];
 const EAID: &str = "eaid://";
 const PLACEMENT_VERSION: u32 = 5;
+/// Changes what a season's own pace writes, so only placements with a season's cars are placed again.
+const SEASON_AI_VERSION: u32 = 2;
 const GRID_WORLD: &str = "f1_26_myteam";
 
 pub const WORLD_FALLBACKS: &[(&str, &[&str])] = &[
@@ -628,6 +630,19 @@ pub fn split_archive(
     write_split(&file, entries, code, files, out, archive)
 }
 
+/// The lap length along the racing line of the track's main AI spline, before anything is placed: the
+/// season's AI pace needs it to read the track's own speeds.
+fn main_lap_metres(file: &ErpFile, code: &str) -> Option<f32> {
+    let end = format!("/{code}_ai_track.aispline");
+    let r = file
+        .erp
+        .resources
+        .iter()
+        .find(|r| r.kind() == "AISplineData" && r.name.ends_with(&end))?;
+    let data = file.load(r).ok()?.fragments.first()?.data().ok()?;
+    limits::lap_metres(&Document::parse(&data).ok()?)
+}
+
 fn ai_dir(code: &str, package: &str, team: &str) -> String {
     format!("{EAID}environment_package/tracks/{code}/ai/{package}/{team}/")
 }
@@ -644,16 +659,35 @@ fn rename_strings(node: &mut Node, from: &str, to: &str) -> usize {
     }
 }
 
+/// The AI data `team` takes from the track's `package` folder of the team `from`, renamed to its own.
+fn team_stand_ins(
+    file: &ErpFile,
+    code: &str,
+    team: &AiTeam,
+    package: &str,
+    from: &str,
+    packer: &Packer,
+) -> Result<Vec<Resource>> {
+    let src = ai_dir(code, package, from);
+    file.erp
+        .resources
+        .iter()
+        .filter(|r| r.name.starts_with(&src))
+        .map(|r| ai_stand_in(file, r, code, team, package, from, packer))
+        .collect()
+}
+
 fn ai_stand_in(
     file: &ErpFile,
     res: &Resource,
     code: &str,
     team: &AiTeam,
+    package: &str,
     from: &str,
     packer: &Packer,
 ) -> Result<Resource> {
     let (src, dst) = (
-        ai_dir(code, &team.from_package, from),
+        ai_dir(code, package, from),
         ai_dir(code, &team.package, &team.team),
     );
     let rest = res.name.strip_prefix(&src).unwrap_or(&res.name);
@@ -784,14 +818,20 @@ fn stamp(input: &PlaceInput) -> Result<String> {
         );
     }
     for s in input.season_ai {
-        for r in &s.refs {
+        for r in s.refs.iter().chain(&s.later) {
             let at = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
             sha2::Digest::update(
                 &mut h,
-                format!("|season:{}/{}@{}:{:?}", s.package, s.team, r.track, at(&r.season)),
+                format!(
+                    "|season:{SEASON_AI_VERSION}:{}/{}@{}:{:?}",
+                    s.package,
+                    s.team,
+                    r.track,
+                    at(&r.season)
+                ),
             );
-            for (team, path) in &r.stock {
-                sha2::Digest::update(&mut h, format!("|{team}:{:?}", at(path)));
+            for (team, original) in &r.stock {
+                sha2::Digest::update(&mut h, format!("|{team}:{:?}", at(&original.path)));
             }
         }
     }
@@ -877,46 +917,58 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             .aliases
             .insert(format!("{code}_{v}"), format!("{code}_{from}"));
     }
+    let season_lap = match input.season_ai.is_empty() {
+        true => None,
+        false => main_lap_metres(&file, code),
+    };
     for team in input.ai_teams {
         let own = ai_dir(code, &team.package, &team.team);
         if file.erp.resources.iter().any(|r| r.name.starts_with(&own)) {
             continue;
         }
-        let found = std::iter::once(&team.from).chain(&team.or).find_map(|from| {
+        let found = std::iter::once(&team.from).chain(&team.or).find(|from| {
             let src = ai_dir(code, &team.from_package, from);
-            let res: Vec<&Resource> = file
-                .erp
-                .resources
-                .iter()
-                .filter(|r| r.name.starts_with(&src))
-                .collect();
-            (!res.is_empty()).then_some((from, res))
+            file.erp.resources.iter().any(|r| r.name.starts_with(&src))
         });
-        let Some((from, res)) = found else {
+        let Some(found) = found else {
             placement.notes.push(format!(
                 "no AI data can stand in for {}/{}: the track has none for {}/{}",
                 team.package, team.team, team.from_package, team.from
             ));
             continue;
         };
-        let mut standins = Vec::new();
-        for r in res {
-            standins.push(ai_stand_in(&file, r, code, team, from, packer)?);
-        }
+        let mut from = found.as_str();
+        let mut standins = team_stand_ins(&file, code, team, &team.from_package, from, packer)?;
+        let mut from_package = team.from_package.as_str();
         if let Some(season) = input
             .season_ai
             .iter()
             .find(|s| s.package == team.package && s.team == team.team)
-            && let Some(track) = season_ai::apply(&mut standins, season, from, packer)?
         {
-            placement
-                .ai_scaled
-                .insert(format!("{}/{}", team.package, team.team), track);
+            let mut scaled = season_ai::apply(&mut standins, season, from, season_lap, packer)?;
+            if scaled.is_none() && !season.later.is_empty() {
+                let own = std::iter::once(&team.from).chain(&team.or).map(String::as_str);
+                for later_from in own.chain(season_ai::STOCK_TEAMS.iter().copied()) {
+                    let mut later = team_stand_ins(&file, code, team, LATER_AI, later_from, packer)?;
+                    if let Some(track) =
+                        season_ai::apply_later(&mut later, season, later_from, season_lap, packer)?
+                    {
+                        (from, from_package, standins) = (later_from, LATER_AI, later);
+                        scaled = Some(track);
+                        break;
+                    }
+                }
+            }
+            if let Some(track) = scaled {
+                placement
+                    .ai_scaled
+                    .insert(format!("{}/{}", team.package, team.team), track);
+            }
         }
         owned.extend(standins);
         placement.ai_aliases.insert(
             format!("{}/{}", team.package, team.team),
-            format!("{}/{from}", team.from_package),
+            format!("{from_package}/{from}"),
         );
     }
     let mut layer_groups = Vec::new();
@@ -1371,6 +1423,7 @@ mod tests {
     use swofty_formats::erp::STORED;
 
     use super::*;
+    use crate::activation::season_ai::{Original, Reference};
 
     #[test]
     fn slot_paths_match_the_game_layout() {
@@ -1768,6 +1821,123 @@ mod tests {
             "{:?}",
             placement.notes
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The stamp 1.13.17 gave a track in its natural place, with `tail` for its AI teams and season.
+    fn stamp_of_1_13_17(input: &PlaceInput, tail: &str) -> String {
+        let erp = input.dir.join(&input.pkg.erp);
+        let meta = std::fs::metadata(&erp).unwrap();
+        let mtime = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let mut h = <sha2::Sha256 as sha2::Digest>::new();
+        sha2::Digest::update(&mut h, serde_json::to_vec(input.pkg).unwrap());
+        sha2::Digest::update(
+            &mut h,
+            format!(
+                "{}|{}|{mtime}|natural|5|{}|split:false|{{}}{tail}",
+                erp.display(),
+                meta.len(),
+                input.cars
+            ),
+        );
+        crate::game_folder::baseline::hex(&sha2::Digest::finalize(h))[..16].to_owned()
+    }
+
+    fn missing_season(dir: &Path) -> SeasonAi {
+        SeasonAi {
+            package: "sw_2013_vehicle_package".into(),
+            team: "cater".into(),
+            refs: vec![Reference {
+                track: "melbourne".into(),
+                season: dir.join("season.erp"),
+                stock: vec![("lotus".into(), Original::new(dir.join("stock.erp")))],
+            }],
+            later: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_placement_without_a_season_keeps_the_stamp_it_had() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-stamp-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = testring(&dir, |_| (-4.1, 3.0));
+        let teams = [lotus_and_cater()];
+        let shared = BTreeSet::new();
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &teams,
+            season_ai: &[],
+            split_ai: false,
+            shared_ai: &shared,
+        };
+        let ai = "|ai:f1_2025_vehicle_package/cater<f1_2025_vehicle_package/lotus|None";
+        assert_eq!(stamp(&input).unwrap(), stamp_of_1_13_17(&input, ai));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_placement_with_a_season_from_before_is_out_of_date() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-old-season-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = testring(&dir, |_| (-4.1, 3.0));
+        let season = [missing_season(&dir)];
+        let shared = BTreeSet::new();
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &[],
+            season_ai: &season,
+            split_ai: false,
+            shared_ai: &shared,
+        };
+        let old = "|season:sw_2013_vehicle_package/cater@melbourne:None|lotus:None";
+        assert_ne!(stamp(&input).unwrap(), stamp_of_1_13_17(&input, old));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn switching_a_season_on_and_off_places_in_the_folder_of_each() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-switch-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = testring(&dir, |_| (-4.1, 3.0));
+        let season = [missing_season(&dir)];
+        let shared = BTreeSet::new();
+        let placed = |season_ai: &[SeasonAi]| {
+            let input = PlaceInput {
+                pkg: &pkg,
+                dir: &dir,
+                game: &dir,
+                slot: None,
+                cars: 22,
+                worlds: &[],
+                ai_teams: &[],
+                season_ai,
+                split_ai: false,
+                shared_ai: &shared,
+            };
+            place(&input, &dir.join("cache"), &Packer::default()).unwrap().dir
+        };
+        let (off, on) = (placed(&[]), placed(&season));
+        assert_ne!(off, on);
+        assert_eq!(placed(&[]), off);
+        assert_eq!(placed(&season), on);
         std::fs::remove_dir_all(&dir).ok();
     }
 

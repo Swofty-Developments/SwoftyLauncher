@@ -61,6 +61,7 @@ const std::vector<std::string> OFFERED = {
     "estimate_laptime",
     "red_flag_recompute",
     "empty_stints",
+    "entrant_vehicle",
     "quali_tyres",
     "box_grid",
     "gp_continue",
@@ -102,6 +103,7 @@ const std::vector<std::string> OFFERED = {
     "season_track",
     "camera_target_key",
     "slow_load",
+    "pad_focus",
 };
 
 const std::vector<std::string> SETTLED = {
@@ -148,6 +150,7 @@ const std::vector<std::string> SETTLED = {
     "estimate_laptime",
     "red_flag_recompute",
     "empty_stints",
+    "entrant_vehicle",
     "box_grid",
     "box_videos",
     "quali_tyres",
@@ -188,6 +191,7 @@ const std::vector<std::string> SETTLED = {
     "season_track",
     "camera_target_key",
     "slow_load",
+    "pad_focus",
 };
 
 // The order 1.9.63 armed the hook guards in, each from its own SWOFTY_ON_LOAD entry, as the armed lines of a 1.9.63
