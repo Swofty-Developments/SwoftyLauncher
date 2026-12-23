@@ -192,19 +192,22 @@ std::string session_start_json(Platform &p, const GameState &s)
     o["phase"] = byte(s.weekend + state::WEEKEND_PHASE);
     o["weekend_stage"] = s.weekend_stage ? Value(*s.weekend_stage) : Value();
     o["session_state"] = s.session_state ? Value(*s.session_state) : Value();
-    int32_t step = 0, days = 0;
+    int32_t step = 0;
     o["stage_step"] = p.get(s.weekend + state::WEEKEND_STAGES + state::STAGES_STEP, &step) ? Value(int64_t{step}) : Value();
 
-    uintptr_t events = 0, cinematics = 0;
-    uint8_t busy = 0, playing = 0;
-    if (p.get(s.weekend + state::WEEKEND_EVENT_MANAGER, &events) && events) {
-        p.get(events + state::EVENT_MANAGER_DAYS_LEFT, &days);
-        p.get(events + state::EVENT_MANAGER_BUSY, &busy);
-    }
-    o["days_left"] = int64_t{days};
-    if (p.get(s.weekend + state::WEEKEND_CINEMATICS, &cinematics) && cinematics)
-        p.get(cinematics + state::CINEMATICS_STATE, &playing);
-    o["cinematic"] = playing != 0 && playing != state::CINEMATIC_OVER;
+    uintptr_t events = 0, cinematics = 0, view = 0;
+    int32_t days = 0;
+    uint8_t busy = 0, playing = 0, next = 0;
+    const bool counted = p.get(s.weekend + state::WEEKEND_EVENT_MANAGER, &events) && events &&
+                         p.get(events + state::EVENT_MANAGER_DAYS_LEFT, &days) &&
+                         p.get(events + state::EVENT_MANAGER_BUSY, &busy);
+    o["days_left"] = counted ? Value(int64_t{days}) : Value();
+    const bool seen = p.get(s.weekend + state::WEEKEND_CINEMATICS, &cinematics) && cinematics &&
+                      p.get(cinematics + state::CINEMATICS_STATE, &playing);
+    const bool plays = playing != 0 && playing != state::CINEMATIC_OVER;
+    o["cinematic"] = seen ? Value(plays) : Value();
+    const bool viewless = p.get(s.weekend + state::WEEKEND_VIEW, &view) && !view;
+    p.get(s.weekend + state::WEEKEND_STEP, &next);
 
     swofty::json::Array loading;
     const unsigned cars = s.sim ? std::min(car_count(p, s.sim), cardata::MAX_ACTORS) : 0;
@@ -217,10 +220,12 @@ std::string session_start_json(Platform &p, const GameState &s)
     }
     uint8_t entered = 1;
     p.get(s.weekend + state::WEEKEND_ENTERED, &entered);
-    o["waits_for"] = !entered           ? Value("not_entered")
-                     : days > 0 || busy ? Value("days")
-                     : !loading.empty() ? Value("cars")
-                                        : Value();
+    o["waits_for"] = !entered                                       ? Value("not_entered")
+                     : viewless                                     ? Value("no_view")
+                     : days > 0 || busy                             ? Value("days")
+                     : !loading.empty()                             ? Value("cars")
+                     : plays && next == state::STEP_AFTER_CINEMATIC ? Value("cinematic")
+                                                                    : Value();
     o["cars_loading"] = std::move(loading);
     return swofty::json::dump(Value(std::move(o)));
 }

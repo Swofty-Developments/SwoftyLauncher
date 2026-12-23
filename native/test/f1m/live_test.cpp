@@ -6700,6 +6700,7 @@ static void session_start(const Layout &layout)
     w.put(g.weekend + state::WEEKEND_EVENT_MANAGER, events);
     w.put(g.weekend + state::WEEKEND_CINEMATICS, cinematics);
     w.put(g.weekend + state::WEEKEND_ENTERED, uint8_t{1});
+    w.put(g.weekend + state::WEEKEND_VIEW, cinematics);
     w.put(g.weekend + state::WEEKEND_SCREEN, uint8_t{24});
     w.put(g.weekend + state::WEEKEND_STEP, uint8_t{0});
     g.own.put(state::SIM_SESSION_STATE, uint8_t{0});
@@ -6727,6 +6728,17 @@ static void session_start(const Layout &layout)
         w.put(cinematics + state::CINEMATICS_STATE, playing);
         expect(ask()["cinematic"].as_bool() == is, "a cinematic counts while it plays, not once it is over");
     }
+    actors[3][state::ACTOR_LOADED] = state::ACTOR_ALL_LOADED;
+    w.put(g.weekend + state::WEEKEND_STEP, state::STEP_AFTER_CINEMATIC);
+    expect(ask()["waits_for"].is_null(), "a cinematic that is over holds nothing");
+    w.put(cinematics + state::CINEMATICS_STATE, uint8_t{3});
+    expect(ask()["waits_for"].as_string() == "cinematic", "a step that waits for the cinematic says so");
+    w.put(g.weekend + state::WEEKEND_VIEW, uintptr_t{0});
+    expect(ask()["waits_for"].as_string() == "no_view", "a weekend without its view waits for that");
+    w.put(g.weekend + state::WEEKEND_CINEMATICS, uintptr_t{0});
+    w.put(g.weekend + state::WEEKEND_EVENT_MANAGER, uintptr_t{0});
+    v = ask();
+    expect(v["cinematic"].is_null() && v["days_left"].is_null(), "what does not read is null, not 0");
 
     static int64_t clock;
     clock = now_ms();
