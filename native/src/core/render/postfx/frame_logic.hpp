@@ -104,6 +104,15 @@ struct HudRead {
 // passes between the game's lists right after it, or wait for the list that closes the HUD-less step.
 enum PictureEnd : uint8_t { END_NONE, END_BETWEEN, END_DEFER };
 
+// Whether the picture's list can already hold the HUD's draw, so that no place is left for the passes. A barrier on
+// a UI image alone does not show that: the list can use one and still end inside the HUD-less step, with the back
+// buffer a render target and the HUD-less copy moved into UAV and never out of it. The HUD comes after that step
+// closes, so such a list is a split picture like any other and leaves the passes to the lists after it.
+inline bool hud_with_picture(bool ui, bool back_target, bool step_open, bool step_closed)
+{
+    return ui && !(back_target && step_open && !step_closed);
+}
+
 // What the submission of a picture's list asks BackPlace::picture_submitted. When the list ends with the HUD-less
 // copy still in UAV, the passes wait for the step's closing list while a Present can still fall back (not
 // game_frames), and otherwise run right after the list. In the HUD read's latch (HudRead::latch) they always wait:

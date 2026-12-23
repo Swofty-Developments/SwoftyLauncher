@@ -1008,6 +1008,16 @@ int main()
         CHECK(q.target_left(80, true, false) && !q.waits(80) && !q.presented(80));
     }
     {
+        // A picture list that uses a UI image and ends inside the HUD-less step holds no HUD: it is split like any
+        // other, and the HUD's list runs the passes. Counted as one with the HUD, that frame went without them.
+        CHECK(!hud_with_picture(true, true, true, false));
+        CHECK(!hud_with_picture(false, true, true, false) && !hud_with_picture(false, false, false, true));
+        // no step left open, a step closed and entered again, or the back buffer already handed on
+        CHECK(hud_with_picture(true, true, false, false));
+        CHECK(hud_with_picture(true, true, true, true));
+        CHECK(hud_with_picture(true, false, true, false));
+    }
+    {
         // The lines that explain a skipped frame: one block a window for each reason, and no more than
         // SKIP_SESSION_BLOCKS of each however long the session runs.
         SkipBlocks skips;

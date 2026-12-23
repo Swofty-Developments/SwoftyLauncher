@@ -438,18 +438,19 @@ void ListPlacement::on_exec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *co
                 back_use(m.target).place.moved(m.state == D3D12_RESOURCE_STATE_RENDER_TARGET);
             if (m.tonemap && m.slot < 0 && split == n && !hud_read.read_in(pipeline.frame_count) && !pipeline.killed_now() &&
                 !pipeline.config.passes.empty()) {
-                if (m.ui) {
+                bool open = m.hudless && (m.hudless_state & D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                bool target = m.target && m.state == D3D12_RESOURCE_STATE_RENDER_TARGET;
+                if (postfx::hud_with_picture(m.ui, target, open, m.closes)) {
                     pipeline.report.stats.ui_together++;
                     pipeline.report.trace.tried = postfx::IDLE_UI_TOGETHER;
                     pipeline.report.trace.why = postfx::idle_text(pipeline.report.trace.tried);
-                } else if (m.target && m.state == D3D12_RESOURCE_STATE_RENDER_TARGET) {
+                } else if (target) {
                     // The picture is in the back buffer. A list that ends with the HUD-less step still open
                     // leaves the passes to the list that closes the step, which may draw the rest of the
                     // picture first; while the game's own frames close the passes' frames there is no Present
                     // to fall back on, and the passes run right after this list. In the frame after a HUD read
                     // with none in this one yet, they wait too: the HUD's list may still read the picture and
                     // run them there, and without that read they run at the fallbacks (postfx::HudRead).
-                    bool open = m.hudless && (m.hudless_state & D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
                     postfx::PictureWait wait =
                         postfx::picture_wait(open, hud_read.latch(pipeline.frame_count),
                                              pipeline.frame_clock.game_frames(GetTickCount64(), pipeline.started));
