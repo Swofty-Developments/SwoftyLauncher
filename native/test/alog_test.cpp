@@ -114,6 +114,9 @@ static void hang()
     HANDLE out = CreateFileW(name, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     expect(in != INVALID_HANDLE_VALUE && out != INVALID_HANDLE_VALUE, "the pipe opens");
     alog_start(out);
+    // Before the writer runs a full queue is written by the caller, who would then hang with the pipe himself.
+    while (!alog_state.started)
+        Sleep(1);
     char b[128];
     const int N = 5000;
     ULONGLONG began = GetTickCount64();
