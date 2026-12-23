@@ -43,8 +43,10 @@ const DRS_REMOVED: &[&str] = &[
     "DRSFailTimeMin",
     "DRSFailTimeMax",
 ];
+/// F1 25 reads the pad button DRS shares with the handbrake as the handbrake while the flap angle is exactly 0.
+const DRS_ANGLE: &str = "DRSRotationAngleRadians";
 const DRS_SET: &[(&str, &str)] = &[
-    ("DRSRotationAngleRadians", "0.0"),
+    (DRS_ANGLE, "0.001"),
     ("DRSOpenCloseSpeed", "1"),
     ("m_aero_wing_front_drag", "1.0"),
     ("m_aero_wing_front_force", "1.0"),
@@ -220,7 +222,7 @@ pub fn resolve_path(path: &[&str], op: &Op) -> std::result::Result<Vec<Leaf>, St
         }
         ("f1_aero", ["drs", f]) => {
             let key = match *f {
-                "angle" => "DRSRotationAngleRadians",
+                "angle" => DRS_ANGLE,
                 "open_close_speed" => "DRSOpenCloseSpeed",
                 "hardware" => return Err("f1_aero.drs.hardware is a switch, not a value".into()),
                 other => return Err(format!("f1_aero.drs.{other} is not a DRS field")),
@@ -545,6 +547,14 @@ fn upgrade_blocks(root: &mut Element) -> impl Iterator<Item = &mut Element> {
 }
 
 impl Plan {
+    fn sets_drs_angle(&self) -> bool {
+        self.steps.iter().any(|s| {
+            matches!(s, Step::Leaf(l) if l.section == "F1Aero"
+                && norm(&l.key) == norm(DRS_ANGLE)
+                && matches!(l.op, Op::Set(_)))
+        })
+    }
+
     pub fn apply(&self, root: &mut Element) -> Applied {
         let mut out = Applied {
             changed: false,
@@ -566,7 +576,7 @@ impl Plan {
                 } => apply_upgrade(root, name, section, key, *op, *value, &mut out),
                 Step::DrsHardware(on) => {
                     if !*on {
-                        remove_drs(root, &mut out);
+                        remove_drs(root, self.sets_drs_angle(), &mut out);
                     }
                 }
             }
@@ -652,7 +662,7 @@ fn remove_section(root: &mut Element, section: &str, out: &mut Applied) {
     ));
 }
 
-fn remove_drs(root: &mut Element, out: &mut Applied) {
+fn remove_drs(root: &mut Element, keep_angle: bool, out: &mut Applied) {
     let Some(aero) = root.children.iter_mut().find(|c| is_el(c, "F1Aero")) else {
         out.notes.push("F1Aero: no such section for drs.hardware".into());
         return;
@@ -661,7 +671,7 @@ fn remove_drs(root: &mut Element, out: &mut Applied) {
     aero.children
         .retain(|c| !(c.kind == Kind::Element && DRS_REMOVED.iter().any(|k| c.name == k.as_bytes())));
     let removed = before - aero.children.len();
-    for (k, v) in DRS_SET {
+    for (k, v) in DRS_SET.iter().filter(|(k, _)| !(keep_angle && *k == DRS_ANGLE)) {
         match find_key(aero, k) {
             Some(i) => aero.children[i].set_attr(b"value", v.as_bytes()),
             None => out.notes.push(format!("F1Aero/{k}: missing")),
@@ -674,7 +684,7 @@ fn remove_drs(root: &mut Element, out: &mut Applied) {
     }
     out.changed = true;
     out.lines.push(format!(
-        "F1Aero: DRS hardware removed ({removed} keys dropped, flap and wing factors neutral)"
+        "F1Aero: DRS hardware removed ({removed} keys dropped, DRS wing factors neutral)"
     ));
 }
 
@@ -2691,6 +2701,39 @@ mod tests {
     }
 
     #[test]
+    fn a_drs_angle_the_record_sets_stays_when_the_hardware_is_off() {
+        for record in [
+            json!({ "f1_aero": { "drs": { "hardware": false, "angle": 0.2 } } }),
+            json!({ "f1_aero": { "drs": { "hardware": false } },
+                "edits": [{ "path": "f1_aero.drs.angle", "op": "set", "value": 0.2 }] }),
+            json!({ "f1_aero": { "drs": { "hardware": false } },
+                "edits": [{ "path": "f1_aero.DRSRotationAngleRadians", "op": "set", "value": 0.2 }] }),
+        ] {
+            let mut root = car();
+            let out = Plan::from_record(&record).apply(&mut root);
+            assert_eq!(
+                value(&root, "F1Aero", DRS_ANGLE),
+                "0.2",
+                "{record} {:?}",
+                out.notes
+            );
+            assert_eq!(value(&root, "F1Aero", "m_aero_wing_front_drag"), "1.0");
+        }
+    }
+
+    #[test]
+    fn a_car_that_keeps_drs_keeps_its_flap_angle() {
+        for record in [
+            json!({ "f1_aero": { "drs": { "hardware": true } } }),
+            json!({ "f1_aero": { "slipstream": { "drag": 0.65 } } }),
+        ] {
+            let mut root = car();
+            Plan::from_record(&record).apply(&mut root);
+            assert_eq!(value(&root, "F1Aero", DRS_ANGLE), "3.857", "{record}");
+        }
+    }
+
+    #[test]
     fn drs_hardware_off_takes_the_keys_out_and_neutralises_the_wings() {
         let plan = Plan::from_record(&json!({ "f1_aero": { "drs": { "hardware": false },
             "slipstream": { "drag": 0.65 } } }));
@@ -2699,7 +2742,7 @@ mod tests {
         assert!(out.changed, "{:?}", out.notes);
         let aero = root.child(b"F1Aero").unwrap();
         assert!(aero.child(b"DRSFailTimeMin").is_none());
-        assert_eq!(value(&root, "F1Aero", "DRSRotationAngleRadians"), "0.0");
+        assert_eq!(value(&root, "F1Aero", "DRSRotationAngleRadians"), "0.001");
         assert_eq!(value(&root, "F1Aero", "m_aero_wing_front_drag"), "1.0");
         assert_eq!(
             value(&root, "F1Aero", "m_aeroSlipStreamAirDensityScaleDrag"),
