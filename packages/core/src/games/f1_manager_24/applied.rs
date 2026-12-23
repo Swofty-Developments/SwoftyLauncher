@@ -467,24 +467,37 @@ pub fn apply(
     if take.iter().any(|f| native::is_native(&f.name)) {
         native::revoke_grant(game_dir)?;
     }
-    // Last placed first, past any that can't go: an addon's later paks need its earlier ones, so what a stop here
-    // leaves behind still has what it needs.
-    let mut failed = None;
-    for f in take.iter().rev() {
+    lines.extend(remove(game_dir, mods, &take, &|path| std::fs::remove_file(path))?);
+    after.write(store)?;
+    std::fs::remove_file(applying_path(store)).ok();
+    hashes.save();
+    Ok(lines)
+}
+
+/// Deletes the files `take` of the copy in `game_dir`, whose paks are in `mods`, with `delete`, the last placed first,
+/// and stops at the first that can't be deleted: an addon's later paks need its earlier ones, so the files left
+/// behind still have what they need. The error names every one of them. Gives a line for each deleted.
+pub(super) fn remove(
+    game_dir: &Path,
+    mods: &Path,
+    take: &[File],
+    delete: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for (at, f) in take.iter().enumerate().rev() {
         let path = target(game_dir, mods, &f.name);
-        if let Err(e) = std::fs::remove_file(&path).map_err(io_err(&path)) {
-            failed.get_or_insert(e);
-            continue;
+        if let Err(e) = delete(&path) {
+            let left: Vec<&str> = take[..=at].iter().map(|f| f.name.as_str()).collect();
+            return Err(Error::Other(format!(
+                "could not take {} out ({e}); close the program that uses it and press Play again. Still in the \
+                 game's folders: {}",
+                path.display(),
+                left.join(", ")
+            )));
         }
         prune(game_dir, &f.name);
         lines.push(format!("took {} out", path.display()));
     }
-    if let Some(e) = failed {
-        return Err(e);
-    }
-    after.write(store)?;
-    std::fs::remove_file(applying_path(store)).ok();
-    hashes.save();
     Ok(lines)
 }
 
@@ -509,15 +522,12 @@ fn take_out(store: &Store, applied: &Applied) -> Result<(Vec<String>, Vec<File>)
     }
     let mut lines = Vec::new();
     let mut kept = Vec::new();
+    let mut take = Vec::new();
     for f in &applied.files {
         let path = applied.target(&f.name);
         std::fs::remove_file(part_of(&path)).ok();
         match sha256_opt(&path)? {
-            Some(d) if applied.holds(&f.name, &d) || launchers_native(&f.name, &path) => {
-                std::fs::remove_file(&path).map_err(io_err(&path))?;
-                prune(&applied.game_dir, &f.name);
-                lines.push(format!("took {} out", path.display()));
-            }
+            Some(d) if applied.holds(&f.name, &d) || launchers_native(&f.name, &path) => take.push(f.clone()),
             Some(_) => {
                 lines.push(format!(
                     "left {}: it changed since the launcher placed it",
@@ -528,11 +538,10 @@ fn take_out(store: &Store, applied: &Applied) -> Result<(Vec<String>, Vec<File>)
             None => {}
         }
     }
-    for f in &strays {
-        let path = mods.join(&f.name);
-        std::fs::remove_file(&path).map_err(io_err(&path))?;
-        lines.push(format!("took {} out", path.display()));
-    }
+    take.extend(strays);
+    lines.extend(remove(&applied.game_dir, &mods, &take, &|path| {
+        std::fs::remove_file(path)
+    })?);
     if std::fs::remove_dir(&mods).is_ok() {
         lines.push(format!("removed the empty {}", mods.display()));
     }

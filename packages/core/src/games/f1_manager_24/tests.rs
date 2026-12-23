@@ -2121,7 +2121,10 @@ fn paks_the_launcher_took_out_before_come_out_again_and_a_changed_one_stays() {
     let lines = applied::apply(&store, &game, &mods, &season[..1], "stock").unwrap();
     assert_eq!(lines.len(), 3, "{lines:?}");
     for (line, name) in lines.iter().zip(["b_52_P.pak", "b_51_P.ucas", "b_50_P.pak"]) {
-        assert!(line.contains(name), "the pak the others need goes last: {lines:?}");
+        assert!(
+            line.contains(name),
+            "the pak the others need goes last: {lines:?}"
+        );
     }
     assert_eq!(names(), ["zzzz_swofty_P.pak"]);
 
@@ -2138,6 +2141,78 @@ fn paks_the_launcher_took_out_before_come_out_again_and_a_changed_one_stays() {
     std::fs::write(mods.join("zzzz_swofty_a.b_51_P.ucas"), b"chassis").unwrap();
     applied::restore(&store, "stock").unwrap();
     assert_eq!(names(), ["zzzz_swofty_a.b_52_P.pak"]);
+}
+
+#[test]
+fn a_file_that_cant_be_taken_out_keeps_the_ones_it_needs_and_the_error_names_them() {
+    let t = Tree::new("paks-take-locked");
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let names = ["a_50_P.pak", "a_51_P.ucas", "a_52_P.pak"];
+    let take = names.map(|name| {
+        t.file(&format!("game/F1Manager24/Content/Paks/~mods/{name}"), b"ours");
+        applied::File {
+            name: name.into(),
+            sha256: String::new(),
+        }
+    });
+    let asked = std::cell::RefCell::new(Vec::new());
+    let delete = |path: &Path| {
+        asked
+            .borrow_mut()
+            .push(path.file_name().unwrap().to_string_lossy().into_owned());
+        if path.ends_with("a_51_P.ucas") {
+            return Err(std::io::Error::other("in use"));
+        }
+        std::fs::remove_file(path)
+    };
+    let e = applied::remove(&game, &mods, &take, &delete)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(*asked.borrow(), ["a_52_P.pak", "a_51_P.ucas"]);
+    assert!(e.contains("(in use)"), "{e}");
+    assert!(e.ends_with("a_50_P.pak, a_51_P.ucas"), "{e}");
+    assert!(mods.join("a_50_P.pak").exists() && mods.join("a_51_P.ucas").exists());
+    assert!(!mods.join("a_52_P.pak").exists());
+}
+
+#[test]
+fn vanilla_leaves_a_pak_that_came_back_while_the_game_runs_and_takes_it_out_after() {
+    let t = Tree::new("profiles-vanilla-back-again");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let store = addons::Store::new(&data);
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    let placed = applied::Applied::read(&store).unwrap();
+    let pak = placed
+        .files
+        .iter()
+        .find(|f| f.name.starts_with("zzzz_swofty"))
+        .unwrap();
+    let path = placed.target(&pak.name);
+    let bytes = std::fs::read(&path).unwrap();
+
+    store.switch_profile("vanilla").unwrap();
+    applied::restore(&store, "older").unwrap();
+    assert!(applied::Applied::read(&store).unwrap().files.is_empty());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+
+    let asked = std::cell::Cell::new(0);
+    let starts = || {
+        asked.set(asked.get() + 1);
+        let game = play::Running {
+            pid: 9,
+            inner: true,
+            started: None,
+        };
+        if asked.get() == 1 { Vec::new() } else { vec![game] }
+    };
+    let lines = play::tidy_with(&data, &starts, Some(&game), Place::Mods);
+    assert!(lines.iter().any(|l| l == play::WAITS), "{lines:?}");
+    assert!(path.exists());
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(!path.exists());
 }
 
 #[test]
