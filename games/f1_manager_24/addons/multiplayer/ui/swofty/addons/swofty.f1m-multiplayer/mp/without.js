@@ -1,6 +1,6 @@
 // The host's way on without a player the room waits for: one of the game's buttons between the page title and Continue,
 // and the game's own message box that asks once more. The only place that offers this. Without that box there is no button.
-define(["./kit", "./race"], function (Kit, Race) {
+define(["./kit", "./race", "./place"], function (Kit, Race, Place) {
     "use strict";
 
     var INPUT = "common/core/Input";
@@ -177,9 +177,10 @@ define(["./kit", "./race"], function (Kit, Race) {
 
         var ui = std.ui.mount("screen.top", Way, { waits: null, asking: false, busy: false, said: null, under: false }, { live: false });
 
-        // Never over the race view: nothing waits for a player there, and the game's own panels fill it.
+        // Never over the race view: nothing waits for a player there, and the game's own panels fill it. Nor over the chat,
+        // which covers the page the button belongs to.
         function visible() {
-            return shown && std.screen.current !== "weekend" && box && !!player && !(std.menu && std.menu.isOpen)
+            return shown && std.screen.current !== "weekend" && box && !!player && !(std.menu && std.menu.isOpen) && !Place.opened()
                 && !(Race && Race.isOpen && Race.isOpen());
         }
 

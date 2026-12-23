@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { placeIn } from "./place-module.mjs";
+import { clockIn } from "./clock-module.mjs";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,6 +20,8 @@ class Signal {
     dispatch(e) { return this.list.reduce((hit, f) => f(e) || hit, false); }
 }
 
+const text = (n) => (!n ? "" : n.text !== undefined ? n.text : n.kids.map(text).join(" "));
+
 // A small page: elements stay the same between draws while their key and place do, as in the game's Preact.
 function page({ screen = "hub", view = "TeamManagement", options = {}, input = true } = {}) {
     options = { chat_send: true, ...options };
@@ -29,6 +32,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     const mounts = [];
     const saved = {};
     const played = [];
+    const logged = [];
     const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false) });
 
     function element(tag) {
@@ -64,13 +68,13 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     const gameInput = { onShouldBlockInput: new Signal(), isTextInputOccurring: () => document.activeElement?.tag === "input" };
     const modules = {
         "common/core/Input": gameInput,
-        "common/core/InputTypes": { InputName: { Cancel: "UI_Cancel" } },
+        "common/core/InputTypes": { InputName: { Cancel: "UI_Cancel", Select: "UI_Select", Up: "UI_Up", Down: "UI_Down" } },
         "project/modules/raceWeekend/RaceView": { onRaceScreenshotView: new Signal() },
     };
     const bus = {};
     const where = { current: screen, view, covered: false, is: (id) => where.current === id };
     const std = {
-        h, addon: { id: "a" }, screen: where, menu: { isOpen: false }, log: { warn(m) { played.push("WARN " + m); } },
+        h, addon: { id: "a" }, screen: where, menu: { isOpen: false }, log: { info(m) { logged.push(m); }, warn(m) { played.push("WARN " + m); } },
         option: (k, d) => (k in options ? options[k] : d),
         setOption: (k, v) => { saved[k] = v; options[k] = v; },
         after(ms, fn) {
@@ -106,7 +110,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     const reply = { value: { ok: true, reason: null } };
     const act = { chat: (a) => { sent.push(a.body); return Promise.resolve(reply.value); } };
 
-    const node = (tag) => (p) => h(tag, { className: "kit-" + tag, end: p.end, onClick: p.onSelect ? () => p.onSelect(p.userData) : undefined },
+    const node = (tag) => (p) => h(tag, { className: "kit-" + tag, end: p.end, disabled: p.disabled, onClick: p.onSelect && !p.disabled ? () => p.onSelect(p.userData) : undefined },
         ...[p.over, p.text, p.label, p.name, p.title, p.end, p.stateText].filter((x) => x !== undefined), p.children);
     const Kit = { cls: (...a) => a.filter(Boolean).join(" "), PlayerName: node("name"), Title: node("title"), Button: node("button"), Row: node("row"), Rule: node("rule"), Icon: node("icon"), TeamMark: node("mark") };
     Kit.h = h;
@@ -117,7 +121,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     let made = null;
     const place = placeIn({ document });
     vm.runInNewContext(source, {
-        define: (_d, f) => { made = f(Kit, Motion, place); }, document, Promise, Array, JSON,
+        define: (_d, f) => { made = f(Kit, Motion, place, clockIn()); }, document, Promise, Array, JSON,
         Date: class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } },
         window: {
             addEventListener(n, f) { (windowListeners[n] ||= []).push(f); },
@@ -125,7 +129,6 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
         },
     });
 
-    const text = (n) => (!n ? "" : n.text !== undefined ? n.text : n.kids.map(text).join(" "));
     const find = (n, cls, out = []) => {
         if (!n || n.text !== undefined) return out;
         if ((" " + (n.props.className || "") + " ").includes(" " + cls + " ")) out.push(n);
@@ -133,7 +136,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
         return out;
     };
     const p = {
-        chat: made, place, std, store, act, document, gameInput, modules, bus, where, saved, sent, reply, played, mounts, windowListeners, watchers, timers,
+        chat: made, place, std, store, act, document, gameInput, modules, bus, where, saved, sent, reply, played, logged, mounts, windowListeners, watchers, timers,
         get reads() { return reads; },
         set(next) { state = { ...state, ...next }; watchers.slice().forEach((w) => w.fn(w.select(state))); },
         lines(...ls) { p.set({ chat: { lines: ls, ready: true, error: null, send_error: null } }); },
@@ -321,6 +324,162 @@ test("a refused message keeps its text and says why, an accepted one clears", as
     await flush();
     assert.equal(p.document.activeElement.value, "");
     assert.deepEqual(p.sent, ["hello", "hello"]);
+});
+
+const press = (p, name) => { const e = [p.blocks(name, true)]; e.push(p.blocks(name, false)); return e; };
+// The ways one press of Enter can reach the page. "key" is what a browser does; the game's own field knows "button" too.
+const ENTER = {
+    "the page's key alone": async (p) => { p.key("keydown", 13); p.key("keyup", 13); },
+    "the page's key without a number": async (p) => { p.key("keydown", 0, { key: "Enter" }); p.key("keyup", 0, { key: "Enter" }); },
+    "the number pad": async (p) => { p.key("keydown", 0, { code: "NumpadEnter" }); p.key("keyup", 0, { code: "NumpadEnter" }); },
+    "the game's button alone": async (p) => { press(p, "UI_Select"); },
+    "the game's button, and only the key coming up": async (p) => { p.blocks("UI_Select"); await p.wait(80); p.key("keyup", 13); },
+    "the key coming up alone": async (p) => { p.key("keyup", 13); },
+    "the key, then the button": async (p) => { p.key("keydown", 13); await p.wait(17); p.blocks("UI_Select"); p.key("keyup", 13); p.blocks("UI_Select", false); },
+    "the button, then the key": async (p) => { p.blocks("UI_Select"); await p.wait(17); p.key("keydown", 13); p.key("keyup", 13); p.blocks("UI_Select", false); },
+    "the field's own event alone": async (p) => { p.document.activeElement.handlers.onKeyDown({ keyCode: 13, target: p.document.activeElement, stopPropagation() {}, stopImmediatePropagation() {}, preventDefault() {} }); },
+    "a held key": async (p) => { p.key("keydown", 13); for (let i = 0; i < 5; i++) { await p.wait(100); p.key("keydown", 13, { repeat: true }); } p.key("keyup", 13); },
+};
+for (const [way, enter] of Object.entries(ENTER))
+    test("Enter sends once by " + way, async () => {
+        for (const ok of [true, false]) {
+            const p = await started();
+            await pressT(p);
+            p.reply.value = ok ? { ok } : { ok, reason: "No." };
+            p.write("hello");
+            await enter(p);
+            await p.wait(400);
+            assert.deepEqual(p.sent, ["hello"]);
+            assert.equal(p.document.activeElement.value, ok ? "" : "hello");
+            p.write("again");
+            await enter(p);
+            await p.wait(400);
+            assert.deepEqual(p.sent, ["hello", "again"], "and the next message too");
+            assert.equal(p.logged.filter((m) => /Enter came/.test(m)).length, 1);
+        }
+    });
+
+test("Enter by the game's button closes the row in a session, and the game never gets it", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    await pressT(p);
+    p.write("box");
+    assert.deepEqual(press(p, "UI_Select"), [true, true]);
+    await p.wait(400);
+    assert.deepEqual(p.sent, ["box"]);
+    assert.equal(p.find("weekend.bottom", "mp-chat-input").length, 0);
+});
+
+test("Enter that is not for the field sends nothing", async () => {
+    const p = await started();
+    p.chat.open();
+    p.key("keydown", 13);
+    p.key("keyup", 13);
+    press(p, "UI_Select");
+    await p.wait(400);
+    await pressT(p);
+    p.write("\u304b");
+    p.key("keydown", 229, { key: "Process", code: "Enter", isComposing: true });
+    p.key("keyup", 13, { key: "Enter" });
+    await p.wait(400);
+    assert.deepEqual(p.sent, []);
+});
+
+test("Enter that settles a word sends nothing, also when the game's button comes first or last", async () => {
+    const p = await started();
+    await pressT(p);
+    p.write("\u304b");
+    p.key("compositionstart", 0);
+    p.blocks("UI_Select");
+    await p.wait(17);
+    p.key("keydown", 229, { key: "Process", code: "Enter" });
+    p.key("compositionend", 0);
+    p.blocks("UI_Select");
+    await p.wait(50);
+    p.key("keyup", 13);
+    p.blocks("UI_Select", false);
+    await p.wait(400);
+    assert.deepEqual(p.sent, []);
+    p.key("keyup", 13);
+    await p.wait(400);
+    assert.deepEqual(p.sent, ["\u304b"], "the next Enter sends, even as a key coming up alone");
+});
+
+test("after a controller's button the key coming up alone still sends", async () => {
+    const p = await started();
+    await pressT(p);
+    p.write("one");
+    press(p, "UI_Select");
+    await p.wait(700);
+    p.write("two");
+    p.key("keyup", 13);
+    await p.wait(100);
+    assert.deepEqual(p.sent, ["one", "two"]);
+});
+
+test("one button told of twice in a frame picks one phrase", async () => {
+    const p = await started();
+    await pressT(p);
+    p.blocks("UI_Down");
+    p.blocks("UI_Down");
+    await p.wait(100);
+    assert.equal(p.find("screen", "mp-chat-phrase").findIndex((n) => n.props.className.includes("mp-chat-phrase-on")), 0);
+});
+
+test("the arrows pick a phrase once by either way, and the game's W and S only type", async () => {
+    const p = await started();
+    await pressT(p);
+    const on = () => p.find("screen", "mp-chat-phrase").findIndex((n) => n.props.className.includes("mp-chat-phrase-on"));
+    p.key("keydown", 40);
+    p.blocks("UI_Down");
+    await p.wait(100);
+    assert.equal(on(), 0);
+    await p.wait(400);
+    press(p, "UI_Down");
+    await p.wait(100);
+    assert.equal(on(), 1);
+    await p.wait(400);
+    p.blocks("UI_Up");
+    p.write("w");
+    await p.wait(100);
+    assert.equal(on(), -1);
+});
+
+test("the Send button sends by mouse, in the panel and in a session", async () => {
+    for (const at of [{ area: "screen" }, { area: "weekend.bottom", opts: { screen: "weekend", view: "RaceWeekend" } }]) {
+        const p = await started(at.opts);
+        await pressT(p);
+        const button = () => p.find(at.area, "mp-chat-write")[0].kids.find((k) => text(k) === "Send");
+        assert.equal(button().props.onClick, undefined, "nothing to send yet");
+        p.write("hello");
+        // The mouse takes the focus from the field before the button acts.
+        (p.windowListeners.mousedown || []).forEach((f) => f({ target: { className: "SimpleButton_root", parentNode: { className: "mp-chat", parentNode: null } } }));
+        p.document.activeElement.blur();
+        assert.ok(p.find(at.area, "mp-chat-input").length, "the row stays for the click");
+        button().props.onClick();
+        await p.wait(300);
+        assert.deepEqual(p.sent, ["hello"]);
+        assert.equal(p.find(at.area, "mp-chat-input").length, at.area === "screen" ? 1 : 0);
+        assert.deepEqual(p.played.filter((x) => String(x).startsWith("WARN")), []);
+    }
+});
+
+test("the note under the field says what works right now", async () => {
+    const p = await started();
+    p.chat.open();
+    assert.match(p.text("screen"), /Click the field or press T to write/);
+    await pressT(p);
+    assert.match(p.text("screen"), /Enter sends/);
+});
+
+test("the time of a message follows the launcher's word, also when it comes later", async () => {
+    const p = await started({ options: { utc_offset: 0 } });
+    p.lines(line("Alex", "hi"));
+    p.chat.open();
+    const shown = (minutes) => new Date(NOW + minutes * 60000).toISOString().slice(11, 16);
+    assert.ok(p.text("screen").includes(shown(0)));
+    p.std.setOption("utc_offset", 390);
+    p.bus.option({ key: "utc_offset", value: 390 });
+    assert.ok(p.text("screen").includes(shown(390)));
 });
 
 test("a session shows new lines only: no old, system or muted ones, and they go by themselves", async () => {

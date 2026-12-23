@@ -116,6 +116,19 @@ test("a controller opens the question, and the game doesn't get that press", asy
     assert.equal(w.blockers.size, 0);
 });
 
+test("the chat covers the page, so the button waits until it is closed", async () => {
+    const w = await world({ screen: "hub" });
+    await w.stage.run(5000);
+    const panel = w.stage.document.createElement("div");
+    panel.className = "mp-chat-panel";
+    w.stage.document.body.appendChild(panel);
+    await w.stage.run(300);
+    assert.deepEqual([w.button(), await w.press("R3")], ["", [false, false]]);
+    w.stage.document.body.removeChild(panel);
+    await w.stage.run(300);
+    assert.equal(w.button(), "Go on without Sky");
+});
+
 test("without the game's message box there is no button", async () => {
     const w = await world({ box: false });
     await w.stage.run(6000);
