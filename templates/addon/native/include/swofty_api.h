@@ -145,8 +145,9 @@ typedef void (*SwoftyPaintFn)(SwoftyPaint *paint, void *user);
    ui_scale() exist when it returns 3 or more. A text style and an input snapshot are read and written
    up to their size field, so later fields can be added. The v4 entry after focus() exists when it returns 4 or
    more, and the v5 entries after load_image_rgba() and SwoftyTextStyle.font_id when it returns 5 or more. From 6 the
-   core fills SwoftyInput's joy_* fields and gives mouse buttons to every addon while nobody holds focus. */
-#define SWOFTY_OVERLAY_VERSION 6
+   core fills SwoftyInput's joy_* fields and gives mouse buttons to every addon while nobody holds focus. The v7 entry
+   after polygon_concave() exists when it returns 7 or more. */
+#define SWOFTY_OVERLAY_VERSION 7
 
 enum {
     SWOFTY_TEXT_LEFT = 0x00,
@@ -286,6 +287,9 @@ typedef struct SwoftyOverlay {
     int (*load_font)(const char *id, const char *file);
     int (*load_font_memory)(const char *id, const void *bytes, uint32_t size);
     void (*polygon_concave)(SwoftyPaint *paint, const float *xy, uint32_t count, uint32_t rgba);
+    /* v7: with on, the calling addon, which must hold focus, asks for the game to read controllers as untouched until
+       its focus ends. Never while the car can be driven. SWOFTY_ASSET_INVALID when it does not hold focus. */
+    int (*hold_pads)(int on);
 } SwoftyOverlay;
 
 #define SWOFTY_TELEMETRY_VERSION 2

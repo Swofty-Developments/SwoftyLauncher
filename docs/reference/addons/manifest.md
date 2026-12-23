@@ -163,6 +163,22 @@ An earlier launcher rejects a manifest with a `kind` it doesn't know.
 - Launchers from 1.5.3 read a category they don't know as no category. Earlier launchers refuse the manifest, so an addon that uses one of the 1.5.3 categories sets `compat.launcher` to `>=1.5.3`.
 - Launchers from 1.3.6 read the categories of earlier launchers: `liveries` as `cars`, and `drivers-teams`, `database`, `gameplay`, `ui`, `audio`, `tools` and `other` as no category.
 
+### coop
+
+`coop` (boolean, optional) says whether a Co-op career in F1 25 can use the addon. Both players get the career's addons at the same version, and the host picks the extra ones when starting the career.
+
+```json
+"coop": true
+```
+
+| Addon | Without `coop` |
+|---|---|
+| A track (`"category": "tracks"`) with no `operations.native` and no `launcher.build` | Can be used. Set `"coop": false` to keep it out |
+| Helmets, shaders, performance and other look-only addons | Each player keeps their own |
+| Anything else, and a track with native code | Can't be used until it says `"coop": true` |
+
+Set `true` only after two players have raced with the addon in a Co-op career: both games must reach the same result from the same save.
+
 ### origin
 
 `origin` (object, optional) records the tool that generated an addon and the file it came from. Tools set it; leave it out in an addon you write by hand.
@@ -313,7 +329,7 @@ An op's `when` can also name addons: `"when": { "addon": "track.istanbul_park" }
 
 #### Compatibility for interactive settings
 
-These features are **unreleased**. Before publishing, check the release notes for the first launcher version that supports every feature your addon uses. Set `compat.launcher` to that version or later. Older launchers reject unknown fields and option types. The launcher does not check whether you declared this minimum.
+These features need launcher **1.13.18** or later. Set `compat.launcher` to `>=1.13.18` or later if your addon uses any of them. Older launchers reject unknown fields and option types. The launcher does not check whether you declared this minimum.
 
 In F1 25, enabling an addon with a `keybind` or `graph` asks the core to install its Present hook even if the experimental overlay is off. This lets the settings page capture input or draw a graph. It does not turn on addon paint callbacks. If the hook is unavailable, you can still pick a binding from the list and adjust settings without a graph.
 
