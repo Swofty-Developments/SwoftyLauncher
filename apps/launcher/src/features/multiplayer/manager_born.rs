@@ -346,10 +346,12 @@ impl Shell {
                             note(&format!(
                                 "play: F1 Manager 2024: multiplayer: the career wasn't made at {step}: {why}"
                             ));
-                            Ok(Some(Err(tr(
-                                "The game couldn't make the career. Close it, then create the room again.",
-                            )
-                            .to_owned())))
+                            let said = if step == "season" {
+                                tr("The career was made, but it didn't open with its season. Close the game, then create the room again.")
+                            } else {
+                                tr("The game couldn't make the career. Close it, then create the room again.")
+                            };
+                            Ok(Some(Err(said.to_owned())))
                         }
                         _ => Ok(None),
                     }

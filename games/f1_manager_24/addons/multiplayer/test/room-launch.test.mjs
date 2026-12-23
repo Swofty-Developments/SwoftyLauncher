@@ -302,6 +302,31 @@ test("a season flow that failed is reported as failed at season", async () => {
     assert.deepEqual(plain(calls.posts), [["/room/failed", { step: "season", why: "no hub" }]]);
 });
 
+test("a season flow that fails while the menu is open is reported as failed at season", async () => {
+    let end = null;
+    const { launch, calls } = rig(season, {
+        api: () => ({
+            newCareer: () => { throw new Error("must not run again"); },
+            seasonFlow: () => Promise.resolve({ state: "running", stage: "born-start", ended: new Promise((r) => { end = r; }) }),
+            load: () => Promise.resolve(),
+        }),
+    });
+    assert.equal(await launch.run(), "resuming");
+    assert.deepEqual(plain(calls.posts), []);
+    end({ state: "failed", why: "no build" });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(plain(calls.posts), [["/room/failed", { step: "season", why: "no build" }]]);
+});
+
+test("at the hub a career that opened without its season fails at season, not at save", async () => {
+    const { launch, calls, state } = rig(season, {
+        api: () => ({ created: () => Promise.reject(Object.assign(new Error("it opened without its 2014 season"), { step: "season" })) }),
+    });
+    state.menu = false;
+    assert.equal(await launch.resume(), "failed");
+    assert.deepEqual(plain(calls.posts), [["/room/failed", { step: "season", why: "it opened without its 2014 season" }]]);
+});
+
 test("a season create on a std that can't make seasons fails at create", async () => {
     const { launch, calls } = rig(season, { api: () => ({ newCareer: () => Promise.resolve({}), load: () => Promise.resolve() }) });
     assert.equal(await launch.run(), "failed");
