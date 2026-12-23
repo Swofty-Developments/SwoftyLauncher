@@ -7,7 +7,7 @@ define(["./kit", "./without"], function (Kit, Without) {
     var INPUT = "common/core/Input";
     var INPUT_TYPES = "common/core/InputTypes";
     var ICON = "common/components/InputIcon";
-    var BOX = "project/modules/DialogsModule/components/HorizontalDialogBox";
+    var BOX = "project/modules/dialogsModule/components/HorizontalDialogBox";
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var OPEN_MS = 1500;
     // A question that can't be seen must not keep the game's buttons. The way back to it stays.

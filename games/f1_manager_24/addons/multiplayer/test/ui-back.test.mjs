@@ -8,7 +8,7 @@ import { createStage } from "./ui-rules-stage.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mp = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
-const BOX = "project/modules/DialogsModule/components/HorizontalDialogBox";
+const BOX = "project/modules/dialogsModule/components/HorizontalDialogBox";
 const older = { date: "2024-02-18", room_date: "2024-02-28", days: 10 };
 const read = (name) => JSON.parse(fs.readFileSync(path.join(here, "rooms", name + ".json"), "utf8"));
 
@@ -44,7 +44,7 @@ async function world({ room = "days-working", host = true, live = { older }, ans
     }
     const parts = {
         "common/core/Input": { onShouldBlockInput: { add: (f) => blockers.add(f), remove: (f) => blockers.delete(f) } }, "common/core/InputTypes": { InputName: { Thumb_Right_Press: "R3" } },
-        "common/components/SimpleButton": { SimpleButton: Button }, "project/components/SimpleButton": { SimpleButton: Button }, [BOX]: { ModalHorizontalDialogBox: Box },
+        "common/components/SimpleButton": { SimpleButton: Button }, "project/components/SimpleButton": { SimpleButton: Button }, [BOX]: { ModalHorizontalDialogBox: Box }, [BOX.replace("dialogsModule", "DialogsModule")]: { ModalHorizontalDialogBox: Box },
     };
     const game = Object.assign({}, stage.std.game, { require: (n) => Promise.resolve(parts[n] || null) });
     const sent = [];
