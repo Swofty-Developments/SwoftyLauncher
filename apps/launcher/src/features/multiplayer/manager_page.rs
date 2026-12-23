@@ -188,6 +188,7 @@ impl Shell {
         let notices = self.manager_copy_notices(cx);
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
+        let older = m.view.older_line();
         let content = self.layout.content_width;
         let wide = fits_rail(content);
         let width = content - 2. * GUTTER - if wide { RAIL_WIDTH + RAIL_GAP } else { 0. };
@@ -213,6 +214,8 @@ impl Shell {
             .children(notices)
             .children(refused.map(Callout::error))
             .children(error.map(Callout::error))
+            .children(older.map(Callout::info))
+            .children(self.manager_left_line(p, cx))
             .child(main);
         let rail = v_flex().gap(px(16.)).children(rail);
         let body = match wide {

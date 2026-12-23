@@ -126,6 +126,7 @@ fn member(connected: bool, stage: Option<MemberStage>) -> MemberState {
         stage,
         frozen: false,
         traffic: None,
+        outdated: false,
     }
 }
 
@@ -411,9 +412,9 @@ fn a_shown_page_polls_the_game_rooms_and_addons_at_once() {
         print: Some(own("abc", &[])),
         ..Lobby::default()
     };
-    assert!(!lobby.game_due(now) && !lobby.rooms_due(now) && !lobby.print_due());
+    assert!(!lobby.game_due(now) && !lobby.rooms_due(now, false) && !lobby.print_due());
     lobby.refresh();
-    assert!(lobby.game_due(now) && lobby.rooms_due(now) && lobby.print_due());
+    assert!(lobby.game_due(now) && lobby.rooms_due(now, false) && lobby.print_due());
 }
 
 #[test]
@@ -425,7 +426,7 @@ fn a_poll_already_running_is_not_due_again() {
         print_busy: true,
         ..Lobby::default()
     };
-    assert!(!lobby.game_due(now) && !lobby.rooms_due(now) && !lobby.print_due());
+    assert!(!lobby.game_due(now) && !lobby.rooms_due(now, false) && !lobby.print_due());
 }
 
 #[test]
@@ -436,7 +437,19 @@ fn a_previewed_room_list_is_never_polled_over() {
         ..Lobby::default()
     };
     lobby.refresh();
-    assert!(!lobby.rooms_due(now));
+    assert!(!lobby.rooms_due(now, false));
+}
+
+#[test]
+fn the_room_list_is_read_less_often_beside_a_joined_room() {
+    let now = Instant::now();
+    let lobby = Lobby {
+        rooms_at: Some(now),
+        ..Lobby::default()
+    };
+    let after = |s: u64| now + Duration::from_secs(s);
+    assert!(lobby.rooms_due(after(5), false) && !lobby.rooms_due(after(14), true));
+    assert!(lobby.rooms_due(after(15), true));
 }
 
 #[test]
@@ -2543,6 +2556,20 @@ mod career {
         state.steps = vec![step("game", "done"), step("lobby", "active")];
         state.game = game;
         state
+    }
+
+    #[test]
+    fn a_room_offers_to_show_the_game_only_while_its_cover_hides_it() {
+        use super::super::model::shows_game_button;
+        let mut state = at_lobby(true, None, None);
+        assert!(!shows_game_button(&state), "no game yet");
+        state.game = Some(game("other", false, true));
+        assert!(shows_game_button(&state), "the game starts under its cover");
+        let cover = state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap();
+        cover.step = swofty_core::online::multiplayer::types::LIFTED_STEP.into();
+        assert!(!shows_game_button(&state), "the player already sees the game");
+        state.game = Some(game("main_menu", false, false));
+        assert!(!shows_game_button(&state), "the start is over");
     }
 
     #[test]

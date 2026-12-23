@@ -33,16 +33,17 @@ async function world({ host = false, toast = true, view = "RaceWeekend", kind = 
     const race = { session: { stage: 10, kind, state, inSession: true }, cars: [car(3, 71, "Moss", true), car(4, 72, "Clark", true), car(9, 73, "Hill", false)] };
     race.cars.forEach((c) => { c.lap = lap; });
     const live = { me: "a", members: [{ id: "a", host }, { id: "b", host: !host }], race: { session: "Race" } };
+    const notices = [];
     const service = { show: (title, _s, _i, _a, d) => shown.push(title + " | " + d.description) };
     const std = {
         screen: { view }, race, log: { warn: (m) => warnings.push(m) },
         events: { on: (_n, f) => { polls.add(f); return { remove: () => polls.delete(f) }; } },
         game: { data: { get: (p, name, other) => values[p.concat(name).join("/")] ?? other }, require: () => (toast ? Promise.resolve(service) : Promise.reject(new Error("not there"))) },
     };
-    const undo = module.mount(std, { get: () => ({ live }), on: (_n, f) => { topics.add(f); return () => topics.delete(f); } });
+    const undo = module.mount(std, { get: () => ({ live, notices }), on: (_n, f) => { topics.add(f); return () => topics.delete(f); } });
     await new Promise(setImmediate);
     const w = {
-        shown, race, live, values, module, undo, polls, topics, warnings, service,
+        shown, race, live, notices, values, module, undo, polls, topics, warnings, service,
         run(ms) { for (let t = 0; t < ms; t += 250) { now += 250; [...polls].forEach((f) => f()); } },
         decide(body, info) { [...topics].forEach((f) => f({ topic: "racecontrol.decision", body }, info)); },
         lap(n) { race.cars.forEach((c) => { c.lap = n; }); },
@@ -198,6 +199,84 @@ test("an order that outlasts its stop does not count for the next one", async ()
     w.lap(40);
     w.run(60000);
     assert.deepEqual(only(w, "Moss"), ["Moss is due to stop next lap", "Moss is due to stop"]);
+});
+
+test("a refused stop order brings the reminder back at once, however the refusal comes", async () => {
+    const refusals = [
+        (w) => w.notices.push({ id: 7, kind: "order_refused", text: "The host's game refused your pit_request order: car 3 is retiring" }),
+        (w) => w.notices.push({ id: 7, kind: "order_refused", text: "The host's game refused your pit_request order: not now" }),
+        (w) => { w.live.race.orders = [{ car: 3, command: "pit_request", pressed_at: 5, state: "refused", reason: "not now" }]; },
+    ];
+    for (const refuse of refusals)
+        for (const [lap, says] of [[19, "Moss is due to stop next lap"], [20, "Moss is due to stop"]]) {
+            const w = await world();
+            w.run(30000);
+            w.lap(18);
+            w.run(1000);
+            order(w, 1);
+            w.lap(lap);
+            w.run(20000);
+            assert.deepEqual(only(w, "Moss"), []);
+            refuse(w);
+            w.run(4000);
+            assert.deepEqual(only(w, "Moss"), []);
+            order(w, 0);
+            w.run(20000);
+            assert.deepEqual(only(w, "Moss"), [says]);
+        }
+    const old = await world();
+    old.run(30000);
+    old.lap(17);
+    order(old, 1);
+    old.notices.push({ id: 7, kind: "order_refused", text: "The host's game refused your pit_cancel order: car 3 is in the pits" });
+    old.run(1000);
+    order(old, 0);
+    old.run(20000);
+    old.lap(19);
+    old.run(20000);
+    assert.deepEqual(only(old, "Moss"), []);
+});
+
+test("a withdrawn stop order brings the reminder back on the planned lap, not at once", async () => {
+    const w = await world();
+    w.run(30000);
+    w.lap(18);
+    order(w, 1);
+    w.run(5000);
+    order(w, 0);
+    w.run(20000);
+    w.lap(19);
+    w.run(20000);
+    assert.deepEqual(only(w, "Moss"), []);
+    w.lap(20);
+    w.run(60000);
+    assert.deepEqual(only(w, "Moss"), ["Moss is due to stop"]);
+
+    const on = await world();
+    on.run(30000);
+    on.lap(20);
+    order(on, 1);
+    on.run(5000);
+    order(on, 0);
+    on.run(60000);
+    assert.deepEqual(only(on, "Moss"), []);
+    on.lap(21);
+    on.run(60000);
+    assert.deepEqual(only(on, "Moss"), ["Moss is due to stop"]);
+});
+
+test("an order that goes just before the car shows in the pit lane was not withdrawn", async () => {
+    const w = await world();
+    w.run(30000);
+    w.lap(20);
+    order(w, 1);
+    w.run(5000);
+    order(w, 0);
+    w.run(1000);
+    w.pit(3, {});
+    w.lap(21);
+    w.run(60000);
+    assert.deepEqual(only(w, "Moss"), []);
 });
 
 test("a drive through the pit lane is no stop", async () => {

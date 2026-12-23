@@ -1,5 +1,7 @@
 {
   "_language": "Deutsch",
+  "See F1 25's own menus while it starts": "Die Menüs von F1 25 während des Starts sehen",
+  "Show F1 25": "F1 25 anzeigen",
   "Using the room software saved on this PC, because the server didn't answer. It may be an older version.": "Es wird die auf diesem PC gespeicherte Raum-Software verwendet, weil der Server nicht geantwortet hat. Sie könnte veraltet sein.",
   "Add friends by their username to chat and see who's managing a team.": "Füge Freunde über ihren Benutzernamen hinzu, um zu chatten und zu sehen, wer gerade ein Team leitet.",
   "Cancel build was pressed on this PC": "„Aufbau abbrechen“ wurde auf diesem PC gedrückt",
@@ -1804,5 +1806,17 @@
   "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 kann abstürzen oder die Grafik kann ausfallen, wenn es eine unvollständige Textur lädt. Aktualisiere das Add-on oder schalte es aus und sag seinem Autor Bescheid.",
   "F1 25 seems to have frozen. If nothing happens for another minute, you can close it.": "F1 25 scheint eingefroren zu sein. Wenn eine weitere Minute lang nichts passiert, kannst du es schließen.",
   "F1 25 seems to have frozen. If nothing happens for another minute, you can close it. The room stays open.": "F1 25 scheint eingefroren zu sein. Wenn eine weitere Minute lang nichts passiert, kannst du es schließen. Der Raum bleibt offen.",
-  "{name}'s game seems to have frozen": "Das Spiel von {name} scheint eingefroren zu sein"
+  "{name}'s game seems to have frozen": "Das Spiel von {name} scheint eingefroren zu sein",
+  "Windows is almost out of memory. Free up space on drive {drive}: before you start.": "Windows hat fast keinen Speicher mehr. Gib vor dem Start Platz auf Laufwerk {drive}: frei.",
+  "Windows is almost out of memory. Close other programs before you start.": "Windows hat fast keinen Speicher mehr. Schließe vor dem Start andere Programme.",
+  "The last start ran out of memory. Free up space on drive {drive}: before you start.": "Beim letzten Start ging der Speicher aus. Gib vor dem Start Platz auf Laufwerk {drive}: frei.",
+  "The last start ran out of memory. Close other programs, or let Windows manage the page file.": "Beim letzten Start ging der Speicher aus. Schließe andere Programme oder lass Windows die Auslagerungsdatei verwalten.",
+  "The page file is too small for this game. Let Windows manage the page file before you start.": "Die Auslagerungsdatei ist zu klein für dieses Spiel. Lass sie vor dem Start von Windows verwalten.",
+  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "Die Auslagerungsdatei kann nicht weiter wachsen. Gib vor dem Start Platz auf Laufwerk {drive}: frei.",
+  "Your room's career is saved up to {day}.": "Die Karriere deines Raums ist bis {day} gespeichert.",
+  "Your room's career is on the server without its last days.": "Die Karriere deines Raums liegt ohne ihre letzten Tage auf dem Server.",
+  "Your room's career is saved.": "Die Karriere deines Raums ist gespeichert.",
+  "Your room's career is still being saved.": "Die Karriere deines Raums wird noch gespeichert.",
+  "Open the room again to go on. Continue in the game opens your own career.": "Öffne den Raum wieder, um weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere.",
+  "Join the room again to go on with it. Continue in the game opens your own career.": "Tritt dem Raum wieder bei, um sie weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere."
 }

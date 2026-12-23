@@ -247,6 +247,8 @@ pub(super) fn game_heap(e: &Evidence) -> Diagnosis {
     }
 }
 
+pub(super) const WINDOWS_MEMORY: &str = "Windows ran out of memory";
+
 pub(super) fn windows_memory(e: &Evidence) -> Diagnosis {
     let years_on = classic_years(e);
     let fewer = if let Some(keep) = keep_packs(e) {
@@ -261,7 +263,7 @@ pub(super) fn windows_memory(e: &Evidence) -> Diagnosis {
     };
     Diagnosis {
         id: "windows_out_of_memory",
-        title: "Windows ran out of memory".to_owned(),
+        title: WINDOWS_MEMORY.to_owned(),
         what: "Windows had no memory left to give F1 25, so the game closed. This is your PC's memory (RAM and the \
                page file), not the graphics card's."
             .to_owned(),

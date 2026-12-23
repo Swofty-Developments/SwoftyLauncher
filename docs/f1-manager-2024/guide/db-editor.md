@@ -117,6 +117,8 @@ With two drivers in **Compare**, **Swap seats** swaps their race seats: each tak
 
 **+ New person**, above the cards, adds `New Driver` without a team, with each rating, such as **Cornering**, at the game's default of 50. In the other **PEOPLE** sections it adds `New Chief`, `New Engineer`, `New Aerodynamicist` or `New Director`. Give them a name, a code, a nationality and ratings in the panel.
 
+Each new person gets a face of their own from the game's made-up people, and keeps it when you change their details.
+
 ![New Driver without a team, open in the panel](/screenshots/f1-manager-2024/db-editor-new-person.png)
 <!-- TODO(docs): screenshot shows the pre-1.13 frame; retake -->
 
