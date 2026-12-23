@@ -1455,6 +1455,15 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return pressed ? name + " paused the session" : name + "'s game is paused";
     }
 
+    // The seconds of the host's race also stop coming when its game stands still, while the connection is fine.
+    function staleText(live) {
+        var host = (live.members || []).filter(function (m) { return m.host; })[0];
+        var link = client && client.doc && client.doc.link;
+        if (host && host.connected !== false && typeof host.ping_ms === "number" && !live.host_left && (!link || link.state === "live"))
+            return shortName(host.name || "The host") + "'s game is standing still";
+        return "Nothing has come from the host's race for 5 seconds. The connection may have dropped.";
+    }
+
     var RACE_NOTICE_S = 8;
     var RACE_NOTICES = ["order_refused", "stuck", "race"];
     // The line itself says it while it is so.
@@ -1477,7 +1486,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         if (paused)
             return paused;
         if (stale)
-            return "Nothing has come from the host's race for 5 seconds. The connection may have dropped.";
+            return staleText(live);
         var said = fresh.filter(function (n) { return n.kind === "race" && !PAUSE_NOTICE.test(n.text); })[0];
         return said ? shortNames(live, said.text) : null;
     }
