@@ -207,11 +207,11 @@ test("a stop called for the set the guest's own game has on the car stays the ch
     await settle();
     const chosen = (pitStopState, ordered) => {
         w.ordered = ordered;
-        const helper = new Helper({ playerCar: 1, pitStopState });
+        const helper = new Helper({ playerCar: 1, pitStopState, _tyreConfigTime: 0, _replaceTyresTime: 2.4 });
         w.options(helper, {});
-        return [helper._currentTyreID, helper._selectedTyreID];
+        return [helper._currentTyreID, helper._selectedTyreID, helper._tyreConfigTime];
     };
-    assert.deepEqual(chosen(w.module.model.REQUESTED, 1), [3, 1]);
-    assert.deepEqual(chosen(w.module.model.REQUESTED, -1), [3, 3]);
-    assert.deepEqual(chosen(undefined, 1), [3, 3]);
+    assert.deepEqual(chosen(w.module.model.REQUESTED, 1), [3, 1, 2.4]);
+    assert.deepEqual(chosen(w.module.model.REQUESTED, -1), [3, 3, 0]);
+    assert.deepEqual(chosen(undefined, 1), [3, 3, 0]);
 });

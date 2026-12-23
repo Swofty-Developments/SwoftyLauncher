@@ -129,8 +129,12 @@ define(["./native"], function (Native) {
             return;
         var chosen = helper._selectedTyreID !== -1 && (helper._selectedTyreID !== helper._currentTyreID || helper._selectedTyreID === ordered);
         helper._currentTyreID = told.on;
-        if (chosen)
+        if (chosen) {
+            // The game reckons no time for its own set, and takes a stop without any as called off.
+            if (!helper._tyreConfigTime)
+                helper._tyreConfigTime = helper._replaceTyresTime;
             return;
+        }
         helper._selectedTyreID = told.on;
         if (told.on in told.type)
             helper._selectedTyreType = told.type[told.on];

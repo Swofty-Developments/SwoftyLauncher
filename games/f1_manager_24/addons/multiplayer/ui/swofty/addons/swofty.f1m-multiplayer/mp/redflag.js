@@ -283,9 +283,11 @@ define(["./place", "./native"], function (Place, Native) {
         }
 
         // The host's game opens the pit screen for one of its cars after the other. A guest's never does, so this does it, once
-        // for each car that still waits for an order, and only from the race itself.
+        // for each car that still waits for an order, and only from the race itself. With an older core on either side the screen
+        // would stop this player's own picture until someone closes it.
         function openPits() {
-            var next = nav && ids.PitOptions !== undefined && nav.get() === ids.Race && mayAsk() && !document.querySelector(DIALOG) && !native.dialogOpen() ? open() : [];
+            var race = store.get().live.race;
+            var next = race && race.stands === true && nav && ids.PitOptions !== undefined && nav.get() === ids.Race && mayAsk() && !document.querySelector(DIALOG) && !native.dialogOpen() ? open() : [];
             if (next.length && opened.flag !== next[0].flag)
                 opened = { flag: next[0].flag, cars: {} };
             next = next.filter(function (it) { return !opened.cars[it.car]; })[0];

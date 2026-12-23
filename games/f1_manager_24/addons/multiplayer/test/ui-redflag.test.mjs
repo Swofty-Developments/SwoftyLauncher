@@ -41,7 +41,7 @@ function room(...guests) {
             game: { data: { get: ([, car], prop) => (prop === "index" ? page.cars.filter((c) => c.isPlayer)[Number(car.slice(-1)) - 1]?.carId : null) },
                 require: async (id) => (page.nav && /RaceWeekend(Navigation|Screens)$/.test(id) ? { ...page.nav, ScreenID: { Race: 2, PitOptions: 3 } } : { SimpleButton: "game's button", getInputMethod: () => page.input || "MouseAndKeyboard" }), engine: { on: (name, f) => { page.engine[name] = f; return { remove: () => delete page.engine[name] }; } } },
         };
-        page.live = { me: id, members: r.members, race: { session: "Race", orders: page.orders } };
+        page.live = { me: id, members: r.members, race: { session: "Race", stands: true, orders: page.orders } };
         const act = {
             topic: async ({ topic, body }) => {
                 r.sent.push(plain({ by: id, topic, body }));
@@ -451,4 +451,13 @@ test("a pit screen that opened by itself pauses nobody, though the guest's own g
     a.at = 3;
     layer(true);
     assert.deepEqual(asked, [{ on: true, why: "setup" }], "one the player opens is the set-up screen it always was");
+});
+
+test("no pit screen opens by itself where it would stop the guest's own picture", async () => {
+    const r = room("a");
+    r.pages.a.live.race.stands = false;
+    await r.run();
+    await r.red();
+    assert.deepEqual(r.pages.a.went, []);
+    assert.equal(r.pages.a.text(), ORDER, "the line still asks for the order");
 });
