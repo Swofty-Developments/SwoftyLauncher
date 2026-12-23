@@ -22,7 +22,9 @@ class Signal {
 
 const text = (n) => (!n ? "" : n.text !== undefined ? n.text : n.kids.map(text).join(" "));
 
-// A small page: elements stay the same between draws while their key and place do, as in the game's Preact.
+// A small page: elements stay the same between draws while their key and place do, as in the game's Preact. Also as
+// there, a part that is taken out leaves its elements for the next one of its kind: only their style is cleared, a class
+// or ref that didn't change is not written or called again.
 function page({ screen = "hub", view = "TeamManagement", options = {}, input = true } = {}) {
     options = { chat_send: true, ...options };
     let clock = NOW;
@@ -30,6 +32,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     const document = { activeElement: null };
     const windowListeners = {};
     const mounts = [];
+    const left = new Map();
     const saved = {};
     const played = [];
     const logged = [];
@@ -37,7 +40,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
 
     function element(tag) {
         const el = {
-            tag, value: "", scrollTop: 0, scrollHeight: 500, clientHeight: 100, parentNode: null, handlers: {},
+            tag, className: "", style: {}, value: "", scrollTop: 0, scrollHeight: 500, clientHeight: 100, parentNode: null, handlers: {},
             focus() { if (document.activeElement !== el) { document.activeElement = el; el.handlers.onFocus?.({}); } },
             blur() { if (document.activeElement === el) { document.activeElement = null; el.handlers.onBlur?.({}); } },
         };
@@ -50,20 +53,33 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
             if (v === null || v === undefined || v === false) return null;
             if (typeof v !== "object") return { text: String(v) };
             if (typeof v.type === "function") return walk(v.type({ ...v.props, children: v.children }), at, parent);
-            const el = before.get(at) || element(v.type);
+            const again = before.get(at) ? null : mount.kept.get(at);
+            const el = before.get(at) || (again && again.tag === v.type ? again : element(v.type));
             els.set(at, el);
             el.parentNode = parent;
-            el.className = v.props.className || "";
+            if (el.drawn !== (v.props.className || "")) el.className = el.drawn = v.props.className || "";
             el.handlers = v.props;
-            if (v.props.ref && v.props.ref !== el.ref) el.ref = v.props.ref;
+            if (v.props.ref !== el.ref) { el.ref = v.props.ref; el.told = false; }
             const kids = v.children.map((c, i) => walk(c, at + "/" + (c && c.props && c.props.key !== undefined ? c.props.key : i), el)).filter(Boolean);
             return { el, props: v.props, kids };
         };
         mount.tree = mount.on ? walk(h(mount.component, mount.props), "0", null) : null;
         mount.els = els;
-        for (const [at, el] of before) if (!els.has(at)) { el.ref?.(null); if (document.activeElement === el) document.activeElement = null; }
-        for (const [at, el] of els) if (!before.has(at)) el.ref?.(el);
+        for (const [at, el] of els) if (!before.has(at)) { mount.kept.delete(at); if (!el.told) { el.told = true; el.ref?.(el); } }
+        for (const [at, el] of before) if (!els.has(at)) { el.ref?.(null); el.style = {}; mount.kept.set(at, el); if (document.activeElement === el) document.activeElement = null; }
     }
+    // ".a .b": the first element of class b inside one of class a.
+    document.querySelector = (q) => {
+        const names = q.split(/\s+/).map((n) => n.slice(1));
+        const is = (el, n) => (" " + el.className + " ").includes(" " + n + " ");
+        for (const m of mounts) for (const el of m.els.values()) {
+            if (!is(el, names.at(-1))) continue;
+            let i = names.length - 2;
+            for (let up = el.parentNode; up && i >= 0; up = up.parentNode) if (is(up, names[i])) i--;
+            if (i < 0) return el;
+        }
+        return null;
+    };
 
     const gameInput = { onShouldBlockInput: new Signal(), isTextInputOccurring: () => document.activeElement?.tag === "input" };
     const modules = {
@@ -86,7 +102,8 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
         game: { require: (id) => (input || !id.startsWith("common/") ? Promise.resolve(modules[id]) : Promise.reject(new Error("no " + id))) },
         ui: {
             mount(area, component, props) {
-                const m = { area, component, props, els: new Map(), on: true };
+                if (!left.has(component)) left.set(component, new Map());
+                const m = { area, component, props, els: new Map(), kept: left.get(component), on: true };
                 mounts.push(m);
                 paint(m);
                 return { update() { if (m.on) paint(m); }, remove() { m.on = false; paint(m); mounts.splice(mounts.indexOf(m), 1); } };
@@ -117,7 +134,13 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     Kit.ready = () => Promise.resolve(true);
     Kit.Panel = (p) => h("div", { className: p.className, ref: p.elRef, end: p.onClose }, p.title, p.sub, p.children);
     Kit.IconButton = (p) => h("div", { className: p.className, ref: p.elRef, style: p.style, onClick: p.onSelect, count: p.count, icon: p.icon }, p.count || null);
-    const Motion = { enter() {}, leave: () => Promise.resolve(true), stop() {}, sound: (k) => played.push(k) };
+    const GONE = " f1m-mo-gone";
+    const show = (el) => { if (el) el.className = el.className.replace(GONE, ""); };
+    const entered = [];
+    const Motion = {
+        enter(el) { show(el); if (el) entered.push(el); }, stop: show, sound: (k) => played.push(k),
+        leave(el) { if (el) el.className += GONE; return Promise.resolve(true); },
+    };
     let made = null;
     const place = placeIn({ document });
     vm.runInNewContext(source, {
@@ -136,7 +159,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
         return out;
     };
     const p = {
-        chat: made, place, std, store, act, document, gameInput, modules, bus, where, saved, sent, reply, played, logged, mounts, windowListeners, watchers, timers,
+        chat: made, place, std, store, act, document, gameInput, modules, bus, where, saved, sent, reply, played, logged, entered, mounts, windowListeners, watchers, timers,
         get reads() { return reads; },
         set(next) { state = { ...state, ...next }; watchers.slice().forEach((w) => w.fn(w.select(state))); },
         lines(...ls) { p.set({ chat: { lines: ls, ready: true, error: null, send_error: null } }); },
@@ -500,7 +523,8 @@ test("a session shows new lines only: no old, system or muted ones, and they go 
 test("over a page of the game no message is shown, the button counts it, and T opens the panel", async () => {
     const p = await started({ screen: "weekend", view: "RaceWeekend" });
     let open = false;
-    p.document.querySelector = (what) => (open && what.includes(".StrategyView_root") ? {} : null);
+    const look = p.document.querySelector;
+    p.document.querySelector = (what) => (what.includes(".StrategyView_root") ? (open ? {} : null) : look(what));
     const first = line("Alex", "one");
     p.lines(first);
     p.lines(first, line("Alex", "two"));
@@ -665,19 +689,125 @@ test("switching sending off while typing gives the keys back", async () => {
     assert.equal(p.document.activeElement?.tag, "input");
 });
 
-test("the hub entry follows the game's cog when a tab is added", async () => {
+// The page as the browser lays it out: the entry stands at the stylesheet's place until its own style says another.
+// again() is what the game's Preact does when the player leaves the career's home and comes back: another element, or
+// the same one with its style cleared, and nobody is told.
+function bar(p, { rem = 18, from = 0 } = {}) {
+    const cog = { left: from + 860, width: Math.round(rem * 2.3333), there: true };
+    const make = () => ({
+        style: {},
+        get offsetLeft() { return this.style.left ? parseInt(this.style.left, 10) : Math.round(54.5 * rem); },
+        getBoundingClientRect() { return { left: this.offsetLeft, right: this.offsetLeft + cog.width, width: cog.width }; },
+    });
+    let el = make();
+    p.document.querySelector = (q) => {
+        if (q.includes("MainNavigationBar_settingsButton"))
+            return cog.there ? { getBoundingClientRect: () => ({ left: cog.left, right: cog.left + cog.width, width: cog.width }) } : null;
+        return q === ".mp-chat-entry-hub" ? el : null;
+    };
+    return {
+        cog, get left() { return el.offsetLeft; }, get beside() { return Math.round(cog.left + cog.width * 1.35); },
+        again(same) { if (same) el.style = {}; else el = make(); }, away() { el = null; },
+    };
+}
+const near = (b) => assert.ok(Math.abs(b.left - b.beside) <= 1 && b.left >= b.cog.left + b.cog.width, `the entry at ${b.left}, the cog at ${b.cog.left}-${b.cog.left + b.cog.width}`);
+
+for (const [name, rem, from] of [["1280x720", 12, 0], ["1920x1080", 18, 0], ["2560x1440", 24, 0], ["3440x1440", 24, 440], ["3840x2160", 36, 0]])
+    test(`the hub entry follows the game's cog when a tab is added, ${name}`, async () => {
+        const p = await started();
+        const b = bar(p, { rem, from });
+        await p.wait(1000);
+        near(b);
+        b.cog.left += Math.round(rem * 3.4444);
+        await p.wait(1000);
+        near(b);
+    });
+
+for (const same of [false, true])
+    test(`the hub entry still follows the cog after the career's home was left and opened again, ${same ? "same" : "other"} element`, async () => {
+        const p = await started();
+        const b = bar(p);
+        await p.wait(1000);
+        b.away();
+        await p.wait(1000);
+        b.again(false);
+        await p.wait(1000);
+        near(b);
+        b.again(same);
+        b.cog.left = 922;
+        await p.wait(1000);
+        near(b);
+        b.cog.there = false;
+        await p.wait(1000);
+        b.cog.there = true;
+        b.cog.left = 1100;
+        await p.wait(1000);
+        near(b);
+    });
+
+for (const session of [false, true])
+    test(`the panel is as good the third time as the first, ${session ? "in a session" : "in the career"}`, async () => {
+        const p = await started(session ? { screen: "weekend", view: "RaceWeekend" } : {});
+        p.lines(line("Alex", "one"), line("Sam", "two"));
+        for (let n = 1; n <= 3; n++) {
+            const before = p.entered.length;
+            p.chat.open();
+            await p.wait(100);
+            const panel = p.document.querySelector(".mp-chat-panel");
+            assert.doesNotMatch(panel.className, /gone/, `opening ${n} is visible`);
+            assert.ok(p.entered.slice(before).includes(panel), `opening ${n} comes in with its animation`);
+            const box = p.document.querySelector(".mp-chat-box");
+            assert.equal(box.scrollTop, 500, `opening ${n} shows the newest line`);
+            const list = p.document.querySelector(".mp-chat-list");
+            list.scrollTop = 0;
+            list.handlers.onWheel({ deltaY: 1 });
+            assert.ok(list.scrollTop > 0, `the players can be scrolled in opening ${n}`);
+            await pressT(p);
+            assert.equal(p.document.activeElement?.tag, "input", `T goes to the field in opening ${n}`);
+            assert.equal(p.document.activeElement.value, "");
+            p.write("hi " + n);
+            p.key("keydown", 13);
+            await p.wait(400);
+            assert.equal(p.sent.at(-1), "hi " + n);
+            p.chat.close();
+            assert.equal(p.document.activeElement, null);
+            await p.wait(400);
+            assert.equal(p.area("screen"), null);
+            box.scrollTop = 0;
+        }
+    });
+
+test("the panel opened again while it goes out is one panel, and stays", async () => {
     const p = await started();
-    let cog = 900;
-    const entry = () => p.find("hub", "mp-chat-entry-hub")[0];
-    const left = () => parseInt(entry().props.style?.left ?? "980", 10);
-    p.document.querySelector = () => ({ getBoundingClientRect: () => ({ right: cog, width: 40 }) });
-    entry().el.offsetLeft = 980;
-    entry().el.getBoundingClientRect = () => ({ left: left() + 100 });
+    p.chat.open();
+    await p.wait(100);
+    p.chat.close();
+    p.chat.open();
+    assert.equal(p.mounts.filter((m) => m.area === "screen").length, 1);
+    await p.wait(2000);
+    assert.equal(p.mounts.filter((m) => m.area === "screen").length, 1);
+    assert.doesNotMatch(p.document.querySelector(".mp-chat-panel").className, /gone/);
+});
+
+test("the quick line has an empty field again after a message was sent, and keeps one that wasn't", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    for (const n of [1, 2, 3]) {
+        await pressT(p);
+        assert.equal(p.document.activeElement?.value, "", "opening " + n);
+        p.write("quick " + n);
+        p.key("keydown", 13);
+        await p.wait(1000);
+        assert.equal(p.sent.at(-1), "quick " + n);
+        assert.equal(p.document.activeElement, null);
+    }
+    await pressT(p);
+    p.write("half a line");
+    p.key("keydown", 27);
+    p.key("keyup", 27);
     await p.wait(1000);
-    assert.equal(left() + 100, 914);
-    cog = 962;
-    await p.wait(1000);
-    assert.equal(left() + 100, 976);
+    p.chat.open();
+    await p.wait(100);
+    assert.equal(p.document.querySelector(".mp-chat-input").value, "half a line");
 });
 
 test("leaving the room while typing removes everything", async () => {
