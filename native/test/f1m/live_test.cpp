@@ -2523,9 +2523,10 @@ static void track_guard()
 {
     using namespace f1m;
     auto rows = all_rows();
-    expect(capability_def("track.guard") &&
-               capability_def("track.guard")->rows == std::vector<std::string>{"track.guard.circuit_info"},
-           "track.guard needs its one row and nothing of the running game");
+    expect(capability_def("track.guard") && capability_def("track.guard")->rows ==
+                                                std::vector<std::string>{"track.guard.circuit_info", "track.guard.shot_last",
+                                                                         "track.guard.shot_last_again", "track.guard.shot_tail"},
+           "track.guard needs its four rows and nothing of the running game");
     expect(standalone("track.guard") && standalone("track.slots") && !standalone("race.read"),
            "the guard and the loader's capability need no game");
     {
@@ -2535,8 +2536,9 @@ static void track_guard()
         std::vector<std::string> lines;
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
         expect(t.status("track.guard").ok() && !t.status("game").ok(), "armed alone, the guard is on and the game is off");
-        expect(p.hooks.size() == 1 && p.hooked(Hook::track_guard) && !p.hooked(Hook::engine_tick),
-               "armed alone, only the guard's instruction is hooked: no engine tick, no patch of the game");
+        expect(p.hooks.size() == 4 && p.hooked(Hook::track_guard) && p.hooked(Hook::shot_last) &&
+                   p.hooked(Hook::shot_last_again) && p.hooked(Hook::shot_tail) && !p.hooked(Hook::engine_tick),
+               "armed alone, only the guard's instructions are hooked: no engine tick, no patch of the game");
         uintptr_t site = 0;
         for (const auto &[h, a] : p.hooks)
             if (h == Hook::track_guard)
@@ -2548,6 +2550,10 @@ static void track_guard()
         expect(l.track_guard_repairs() == 9, "every catch is counted");
         expect(lines.size() == 4 && has(lines[0], "found no TrackDataMap entry") && has(lines[3], "not logged again"),
                "the first four are logged, the last says so");
+        lines.clear();
+        l.on_shot_guard(rows.at("track.guard.shot_last").address);
+        expect(l.shot_guard_repairs() == 1 && lines.size() == 1 && has(lines[0], "empty shot list"),
+               "an empty shot list is logged");
     }
     {
         Fake p;

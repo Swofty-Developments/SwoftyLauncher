@@ -29,6 +29,18 @@
   }
  },
  "hints": {
+  "track.guard.shot_last": {
+   "match": "0x142220609",
+   "target": "0x14222060e"
+  },
+  "track.guard.shot_last_again": {
+   "match": "0x142220625",
+   "target": "0x14222062d"
+  },
+  "track.guard.shot_tail": {
+   "match": "0x142221901",
+   "target": "0x142221901"
+  },
   "ue.find_function_checked": {
    "match": "0x142686780",
    "target": "0x142686780"
