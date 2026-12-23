@@ -78,6 +78,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (!live)
             return null;
         var day = live.day || null;
+        // The newest word about the host: after a while without them the core lets a guest's game go on by itself.
+        var told = list(state.notices).concat(list(live.notices)).filter(function (n) { return n && n.kind === "host"; })
+            .reduce(function (newest, n) { return newest && Number(newest.at) >= Number(n.at) ? newest : n; }, null);
         var stuck = list(live.notices).filter(function (n) { return n.kind === "stuck"; });
         return {
             silent: silent(state),
@@ -89,6 +92,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }),
             day: day && { date: day.date || null, advancing: !!day.advancing, waiting: list(day.waiting_for), auto: day.auto || null },
             hostLeft: !!live.host_left,
+            alone: !!live.host_left && !!told && /continue works/i.test(String(told.text || "")),
             notLive: live.not_live || null,
             loading: live.not_live_kind === "importing" || live.not_live_kind === "joining",
             blocked: live.blocked || null,
@@ -173,15 +177,19 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 return null;
             return hold("Continue", v.link === "closed" ? "The room is closed" : "Not connected", "game");
         }
-        if (!me)
-            return plain || toWeekend ? hold("Waiting for the room", "") : null;
+        if (v.alone)
+            return null;
+        var days = (v.day && v.day.advancing) || i.running;
+        // The core takes the press of a player the list doesn't have yet.
+        if (!me && !days)
+            return plain ? { mode: "turn", label: "I'm ready", sub: null, press: "game" } : toWeekend ? { mode: "stock", label: null, sub: null, press: "stock" } : null;
         var wait = waits(v, i.now);
-        if (me.spectator)
+        if (me && me.spectator)
             return { mode: "watch", label: "Watching", sub: wait ? wait.text : "The days run when the players are ready", press: "none", left: wait ? wait.left : null };
         if (i.moment)
             return { mode: "ready", label: "Everyone is ready", sub: "The days go on", press: "hold" };
         // The core keeps every press on Stop in a room, so the game's own days show the same, whoever started them.
-        if ((v.day && v.day.advancing) || i.running)
+        if (days)
             return { mode: "run", label: "Days are running", sub: "For everyone in the room", press: "none" };
         if (BLOCKERS[i.advance])
             return { mode: "blocker", label: BLOCKERS[i.advance][0], sub: BLOCKERS[i.advance][1], press: "stock" };
@@ -212,7 +220,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var ready = i.pending ? i.pending.want : me.ready;
         var out = ready
             ? { mode: "ready", label: counted ? "Ready, " + counted : "Ready", sub: wait ? wait.text : v.paused ? "" : "Everyone is ready", press: "unready" }
-            : { mode: "turn", label: "I'm ready", sub: wait && wait.left !== null ? wait.text : some, press: "ready" };
+            : { mode: "turn", label: counted ? "I'm ready, " + counted : "I'm ready", sub: wait && wait.left !== null ? wait.text : null, press: "ready" };
         out.left = wait ? wait.left : null;
         if (!ready && !v.members.some(function (m) { return m.id !== me.id && !m.spectator; }))
             out.label = null;
@@ -459,7 +467,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }));
             // While days run in a room the core keeps every press, so the calendar's Stop would do nothing.
             wraps.push(native.wrap(PANEL, "TimeProgressionPanel", {
-                when: function () { return !!(view && !view.silent && view.link !== "closed" && ((view.day && view.day.advancing) || running())); },
+                when: function () { return !!(view && !view.silent && !view.alone && view.link !== "closed" && ((view.day && view.day.advancing) || running())); },
                 render: function (tree) {
                     return change(tree, isButton, function (v) {
                         return Native.rebuild(v, Object.assign({}, v.attributes, { label: "Days are running", subLabel: "For everyone in the room", disabled: true }), v.children);
