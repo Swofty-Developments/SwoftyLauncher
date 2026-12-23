@@ -499,3 +499,16 @@ test("leaving the room while typing removes everything", async () => {
     assert.equal(p.mounts.length, 0);
     assert.deepEqual(p.played.filter((x) => String(x).startsWith("WARN")), []);
 });
+
+test("a message in the race stands above the speed suggestions, at any size", () => {
+    const css = (name) => fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp/" + name + ".css"), "utf8");
+    const rule = (name, cls) => css(name).match(new RegExp("\\n\\." + cls + " \\{([^}]*)\\}"))[1];
+    const rem = (text, prop) => Number(text.match(new RegExp("(?:^|[ ;])" + prop + ": (-?[\\d.]+)rem"))[1]);
+    const live = rule("chat", "mp-chat-live");
+    assert.match(live, /position: absolute; left: 50%/);
+    assert.equal(rem(live, "margin-left"), -rem(live, "width") / 2, "in the middle");
+    // The screen is 60rem high and the slot stands 2vh above its lower edge. A suggestion is 38 of 1080 pixels high, 18 to a rem.
+    const message = 60 * 0.02 + rem(live, "bottom");
+    const suggestions = rem(rule("speed", "f1m-speed"), "bottom") + 3 * (38 / 18 + rem(rule("speed", "f1m-speed-offer"), "margin-top"));
+    assert.ok(message > suggestions, message + " over " + suggestions);
+});

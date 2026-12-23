@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::own_saves;
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::{self, Db};
 use crate::games::f1_manager_24::saves::gvas::{Text, Value as G};
@@ -65,14 +66,19 @@ pub(super) const FILES: &[(&str, &str)] = &[
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/motion.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/motion.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/native.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/options.css"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/options.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/orders.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/orders.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/ownsaves.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/pause.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/race.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/race.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/redflag.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/season.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/season.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/speed.css"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/speed.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/store.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/teams.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/tell.js"),
@@ -200,7 +206,10 @@ pub(super) fn answer(request: &Value) -> std::result::Result<Value, String> {
         "save.write" => {
             let (root, to) = (path(request, "root")?, path(request, "path")?);
             let save = written(request)?;
+            let career = save.meta().map(|m| m.career_id);
+            let theirs = own_saves::is_players(&root, &to, career.as_deref());
             saves::write(&root, &to, &save).map_err(said)?;
+            own_saves::wrote(&root, &to, theirs);
             Ok(json!({ "meta": saves::peek_meta(&to).map_err(said)? }))
         }
         "save.peek" => {
