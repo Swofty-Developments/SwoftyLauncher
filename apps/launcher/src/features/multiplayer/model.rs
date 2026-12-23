@@ -529,7 +529,31 @@ pub(super) fn room_limit_minutes(text: &str) -> Option<usize> {
     minutes.parse().ok()
 }
 
-/// `problem` with the room server's sentence in the player's language. Every other one stays as the module says it.
+/// The room module's sentences for a relay that didn't answer (`relay_silent` in its network.rs), in the player's
+/// language.
+pub(super) fn relay_silent(text: &str) -> Option<&'static str> {
+    Some(match text {
+        "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again." => {
+            tr(
+                "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+            )
+        }
+        "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again." => {
+            tr(
+                "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+            )
+        }
+        "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again." => {
+            tr(
+                "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.",
+            )
+        }
+        _ => return None,
+    })
+}
+
+/// `problem` with the sentences the launcher knows of the room server and the room module in the player's language.
+/// Every other one stays as the module says it.
 fn in_language(mut problem: Problem) -> Problem {
     if let Some(minutes) = room_limit_minutes(&problem.text) {
         problem.text = trn(
@@ -537,6 +561,8 @@ fn in_language(mut problem: Problem) -> Problem {
             "You opened or joined too many rooms in a short time. Try again in {count} minute.",
             "You opened or joined too many rooms in a short time. Try again in {count} minutes.",
         );
+    } else if let Some(text) = relay_silent(&problem.text) {
+        problem.text = text.into();
     }
     problem
 }

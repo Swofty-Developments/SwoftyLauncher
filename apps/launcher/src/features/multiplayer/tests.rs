@@ -771,6 +771,19 @@ fn the_room_servers_answer_to_too_many_rooms_gives_its_minutes() {
 }
 
 #[test]
+fn the_room_modules_sentences_for_a_silent_relay_are_known() {
+    use super::model::relay_silent;
+    for text in [
+        "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+        "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+        "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.",
+    ] {
+        assert_eq!(relay_silent(text), Some(text));
+    }
+    assert_eq!(relay_silent("Couldn't reach the relay."), None);
+}
+
+#[test]
 fn the_headline_shows_above_the_steps_only_for_what_no_step_says() {
     use super::tracker::{Banner, banner};
     let steps = || vec![step("account", "done"), step("room", "active")];
