@@ -57,6 +57,7 @@ use career::{
     retirement_driver_crash, sent_to_team_hq, sent_to_team_hq_crash, sequencer_record_crash, third_car_line,
     third_car_line_crash, weekends_track_crash, weekends_track_record_bad_index,
 };
+pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
 pub use evidence::Evidence;
