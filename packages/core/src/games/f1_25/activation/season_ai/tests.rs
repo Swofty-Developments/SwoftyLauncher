@@ -450,6 +450,8 @@ fn stand_ins_scaled_on_several_threads_are_the_same_bytes() {
     let dir = dir("threads");
     let mut added = stand_ins(&dir, "medium");
     for f in added.iter_mut().flat_map(|r| &mut r.fragments) {
+        let raw = f.data().unwrap();
+        Packer::default().put(f, &raw, true, ZSTD_LEVEL).unwrap();
         f.compression = swofty_formats::erp::ZSTD;
     }
     let reference = reference(&dir, "melbourne", "medium", 7);
