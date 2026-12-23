@@ -2118,7 +2118,11 @@ fn paks_the_launcher_took_out_before_come_out_again_and_a_changed_one_stays() {
         wanted(&t, "zzzz_swofty_a.b_52_P.pak", b"livery"),
     ];
     applied::apply(&store, &game, &mods, &season, "season").unwrap();
-    applied::apply(&store, &game, &mods, &season[..1], "stock").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &season[..1], "stock").unwrap();
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    for (line, name) in lines.iter().zip(["b_52_P.pak", "b_51_P.ucas", "b_50_P.pak"]) {
+        assert!(line.contains(name), "the pak the others need goes last: {lines:?}");
+    }
     assert_eq!(names(), ["zzzz_swofty_P.pak"]);
 
     std::fs::write(mods.join("zzzz_swofty_a.b_51_P.ucas"), b"chassis").unwrap();

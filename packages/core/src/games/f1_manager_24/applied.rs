@@ -467,11 +467,20 @@ pub fn apply(
     if take.iter().any(|f| native::is_native(&f.name)) {
         native::revoke_grant(game_dir)?;
     }
-    for f in &take {
+    // Last placed first, past any that can't go: an addon's later paks need its earlier ones, so what a stop here
+    // leaves behind still has what it needs.
+    let mut failed = None;
+    for f in take.iter().rev() {
         let path = target(game_dir, mods, &f.name);
-        std::fs::remove_file(&path).map_err(io_err(&path))?;
+        if let Err(e) = std::fs::remove_file(&path).map_err(io_err(&path)) {
+            failed.get_or_insert(e);
+            continue;
+        }
         prune(game_dir, &f.name);
         lines.push(format!("took {} out", path.display()));
+    }
+    if let Some(e) = failed {
+        return Err(e);
     }
     after.write(store)?;
     std::fs::remove_file(applying_path(store)).ok();
