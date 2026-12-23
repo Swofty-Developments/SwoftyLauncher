@@ -394,6 +394,7 @@ fn a_seat_says_who_is_in_the_room_while_no_game_runs() {
         members: vec![PageMember {
             id: "2".into(),
             connected,
+            ping_ms: Some(20),
             ..PageMember::default()
         }],
         ..LivePage::default()
