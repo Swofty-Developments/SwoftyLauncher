@@ -398,6 +398,7 @@ void Live::on_engine_tick(float delta)
     hold_guest_save();
     follow_host_rate();
     report_feed();
+    report_battery();
     if (prune_pending_)
         prune_ai_list();
     poll_settled();
@@ -559,6 +560,44 @@ void Live::report_feed()
         log_("race.puppet: feed " + json);
     if (emit_)
         emit_(SWOFTY_F1M_EVENT_RACE_PUPPET_FEED, json);
+}
+
+void Live::report_battery()
+{
+    if (!p_ || !log_ || (!puppeted() && !controlled_) || !fields_missing().empty())
+        return;
+    const uintptr_t at = sim();
+    float clock = 0;
+    if (!at || !p_->get(at + sim::SECOND, &clock) || !(clock >= 0) || clock > float(recording::MAX_SECOND))
+        return;
+    const auto second = static_cast<int64_t>(clock);
+    if (at == battery_sim_ && second == battery_second_)
+        return;
+    if (at != battery_sim_ || second < battery_second_)
+        battery_told_.clear();
+    battery_sim_ = at;
+    battery_second_ = second;
+    const bool guest = puppeted();
+    const auto who = guest ? std::map<uint8_t, Controller>() : driving(at);
+    const unsigned cars = car_count(*p_, at);
+    for (unsigned car = 0; car < cars; car++) {
+        const bool own = orders::own_car(*p_, at, car);
+        const auto it = who.find(static_cast<uint8_t>(car));
+        if (!own && (it == who.end() || it->second == Controller::ai))
+            continue;
+        const auto b = battery(*p_, at, car);
+        if (!b)
+            continue;
+        auto [told, first] = battery_told_.try_emplace(car, ToldBattery{b->lap, b->percent});
+        told->second.lowest = std::min(told->second.lowest, b->percent);
+        if (!first && told->second.lap == b->lap)
+            continue;
+        log_(std::string("race.battery: ") + (guest ? "guest" : "host") + ", second " + std::to_string(second) + ", car " +
+             std::to_string(car) + (own ? ", own" : ", another player's") + ", lap " + std::to_string(b->lap) + ": " +
+             std::to_string(b->percent) + " %, lowest since the last line " + std::to_string(told->second.lowest) +
+             " %, ers mode " + std::to_string(b->mode));
+        told->second = {b->lap, b->percent};
+    }
 }
 
 Status Live::puppet_feed(Done done)
