@@ -12,7 +12,7 @@ use swofty_core::diagnostics::send_logs::RoomRun;
 use swofty_core::install::Game;
 use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::{self as diag, Local, Session};
-use swofty_core::online::multiplayer::matching::{self, CAREER_PROFILE, Own, ROOM_PROFILE};
+use swofty_core::online::multiplayer::matching::{self, CAREER_PROFILE, Own, ROOM_PROFILE, RoomCheck};
 use swofty_core::online::multiplayer::types::{
     GameStatus, HostAddon, HostPrint, MemberState, RoomMode, RoomSettings, RoomSummary, SessionState,
 };
@@ -81,7 +81,10 @@ pub(super) fn room_local(
     dir: &Path,
     addons: &[HostAddon],
 ) -> Result<Local, String> {
-    matching::write_room_profile(store, addons, &Default::default(), profile).map_err(|e| e.to_string())?;
+    matching::write_room_profile(store, addons, &Default::default(), profile, || {
+        matching::listing_now(&store.root)
+    })
+    .map_err(|e| e.to_string())?;
     read_local(store, ROOM_PROFILE, dir)
 }
 
@@ -203,9 +206,8 @@ pub(crate) struct Multiplayer {
     pub(super) steps_scroll: ScrollHandle,
     pub(super) addons_scroll: ScrollHandle,
     pub(super) dialog_scroll: ScrollHandle,
-    /// The addons on in this profile that aren't the Addon Browser's, which a public room can't have; None
-    /// while the create popup still reads them.
-    pub(super) unlisted: Option<Vec<String>>,
+    /// What the create popup found of the profile's addons; `None` while it checks.
+    pub(super) check: Option<RoomCheck>,
     /// The room list is a debug build's preview: joining or opening a room previews its steps instead.
     pub(super) demo: bool,
     /// The marks the previewed room list gives its addons ([`preview::marks`]).
@@ -312,7 +314,7 @@ impl Multiplayer {
             steps_scroll: ScrollHandle::new(),
             addons_scroll: ScrollHandle::new(),
             dialog_scroll: ScrollHandle::new(),
-            unlisted: None,
+            check: None,
             demo,
             demo_marks,
             new_career: NewCareer::default(),

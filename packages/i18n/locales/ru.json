@@ -1802,5 +1802,17 @@
   "Free the team": "Освободить команду",
   "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "Лаунчер игрока {name} неожиданно закрылся. Ждём, {time}",
   "Free {team}?": "Освободить {team}?",
-  "Keep": "Оставить"
+  "Keep": "Оставить",
+  "not in the Addon Browser": "нет в каталоге аддонов",
+  "files changed since it was installed": "файлы изменены после установки",
+  "install it again from the Addon Browser": "установите заново из каталога аддонов",
+  "the Addon Browser can't be reached": "каталог аддонов недоступен",
+  "{name}: {why}": "{name}: {why}",
+  "{count} cosmetic addon of yours is off in this room": ["{count} ваш косметический аддон выключен в этой комнате", "{count} ваших косметических аддона выключены в этой комнате", "{count} ваших косметических аддонов выключены в этой комнате"],
+  "{count} cosmetic addon in this profile can't go in a room": ["{count} косметический аддон этого профиля нельзя взять в комнату", "{count} косметических аддона этого профиля нельзя взять в комнату", "{count} косметических аддонов этого профиля нельзя взять в комнату"],
+  "Turn these off in your profile to create the room. Outside rooms they still work.": "Выключите их в профиле, чтобы создать комнату. Вне комнат они по-прежнему работают.",
+  "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "Не удаётся проверить эти аддоны: {names}. Повторите позже или выключите их в профиле.",
+  "The Addon Browser can't be reached": "Каталог аддонов недоступен",
+  "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "Каталог аддонов недоступен, поэтому эти аддоны не проверить: {names}. Повторите позже или выключите их.",
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "В комнатах косметические аддоны работают только в том виде, в каком их устанавливает каталог аддонов. Выключите или исправьте эти и повторите: {addons}"
 }

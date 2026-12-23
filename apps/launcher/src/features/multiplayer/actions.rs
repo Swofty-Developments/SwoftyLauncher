@@ -9,7 +9,7 @@ use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
-use swofty_core::online::multiplayer::matching;
+use swofty_core::online::multiplayer::matching::{self, RoomCheck};
 use swofty_i18n::{tr, trf};
 
 use super::career::{Offer, Pick, coop_room_name, delete_question, delete_warning};
@@ -172,8 +172,7 @@ impl Shell {
     }
 
     pub(super) fn room_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let unlisted = self.rooms.unlisted.as_ref().is_none_or(|u| !u.is_empty());
-        if self.rooms.public && unlisted {
+        if create_check(self.rooms.public, self.rooms.check.as_ref()) != CreateCheck::Ready {
             return;
         }
         let typed = self.rooms.name.read(cx).value().trim().to_owned();
@@ -283,26 +282,35 @@ impl Shell {
         });
     }
 
-    /// Reads which addons on in this profile aren't the Addon Browser's, off the UI thread, for the create popup.
+    /// Reads which addons on in this profile a room can't use, off the UI thread, for the create popup.
     fn room_check_unlisted(&mut self, cx: &mut Context<Self>) {
         let previewed = std::env::var(super::preview::UNLISTED_ENV).ok();
         if let Some(names) = super::preview::unlisted(cfg!(debug_assertions), previewed.as_deref()) {
-            self.rooms.unlisted = Some(names);
+            self.rooms.check = Some(RoomCheck {
+                unlisted: names,
+                barred: Vec::new(),
+                listing: true,
+            });
             return;
         }
-        self.rooms.unlisted = None;
+        self.rooms.check = None;
         let (store, profile) = (self.store.clone(), self.library.profile.name.clone());
         cx.spawn(async move |this, cx| {
-            let names = cx
+            let check = cx
                 .background_executor()
-                .spawn(async move { matching::unlisted_on(&store, &profile) })
+                .spawn(async move {
+                    matching::room_check(&store, &profile, || matching::listing_now(&store.root))
+                })
                 .await
                 .unwrap_or_else(|e| {
-                    eprintln!("swofty-launcher: couldn't check this profile's addons for a public room: {e}");
-                    Vec::new()
+                    eprintln!("swofty-launcher: couldn't check this profile's addons for a room: {e}");
+                    RoomCheck {
+                        listing: true,
+                        ..RoomCheck::default()
+                    }
                 });
             this.update(cx, |s, cx| {
-                s.rooms.unlisted = Some(names);
+                s.rooms.check = Some(check);
                 cx.notify();
             })
             .ok();
@@ -792,6 +800,7 @@ impl Multiplayer {
                 fix::patch(&mut state, &fix);
             }
             fix::hide_unbuilt_mismatch(&mut state);
+            fix::note_left_off(&mut state, &m.fix.left_off);
             if m.state.as_ref() != Some(&state) {
                 m.careers.saw(&state);
                 m.state = Some(state);
@@ -923,7 +932,12 @@ impl Multiplayer {
                     return;
                 }
                 let result = match result {
-                    Ok((local, lines)) => {
+                    Ok(fix::Built {
+                        local,
+                        lines,
+                        left_off,
+                    }) => {
+                        m.fix.left_off = left_off;
                         if career {
                             diag::line("launcher: the career profile has the career's addons");
                             m.played.career();
