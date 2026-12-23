@@ -130,7 +130,14 @@ struct Reader {
     std::atomic<bool> told{false};
 };
 
-Reader r_wheel, r_tyre_row, r_racing_line, r_final_lap, r_pit_lap, r_pit_lap_flag, r_laps_to_stop, r_laps_left;
+enum class Site { wheel, tyre_row, racing_line, final_lap, pit_lap, pit_lap_flag, laps_to_stop, laps_left, count };
+
+Reader &reader_of(Site site)
+{
+    static Reader readers[static_cast<int>(Site::count)];
+    return readers[static_cast<int>(site)];
+}
+
 uintptr_t pit_lap_flag_none = 0;
 
 void skip_empty(safetyhook::Context &c, Reader &reader, uint64_t strategy, uintptr_t none, const char *what)
@@ -145,28 +152,43 @@ void skip_empty(safetyhook::Context &c, Reader &reader, uint64_t strategy, uintp
                     unsigned(es::car_of(at)), what);
 }
 
-void wheel(safetyhook::Context &c) { skip_empty(c, r_wheel, c.rcx, es::WHEEL_DISPLAY_NONE, "the wheel display"); }
+void wheel(safetyhook::Context &c) { skip_empty(c, reader_of(Site::wheel), c.rcx, es::WHEEL_DISPLAY_NONE, "the wheel display"); }
 
-void tyre_row(safetyhook::Context &c) { skip_empty(c, r_tyre_row, c.rcx, es::TYRE_ROW_NONE, "the HUD tyre performance row"); }
+void tyre_row(safetyhook::Context &c)
+{
+    skip_empty(c, reader_of(Site::tyre_row), c.rcx, es::TYRE_ROW_NONE, "the HUD tyre performance row");
+}
 
-void racing_line(safetyhook::Context &c) { skip_empty(c, r_racing_line, c.r13, es::RACING_LINE_NONE, "the racing line"); }
+void racing_line(safetyhook::Context &c)
+{
+    skip_empty(c, reader_of(Site::racing_line), c.r13, es::RACING_LINE_NONE, "the racing line");
+}
 
-void final_lap(safetyhook::Context &c) { skip_empty(c, r_final_lap, c.rdi, es::FINAL_LAP_NONE, "the final lap test"); }
+void final_lap(safetyhook::Context &c)
+{
+    skip_empty(c, reader_of(Site::final_lap), c.rdi, es::FINAL_LAP_NONE, "the final lap test");
+}
 
-void pit_lap(safetyhook::Context &c) { skip_empty(c, r_pit_lap, c.rax, es::PIT_LAP_VALUE_NONE, "the pit lap sound value"); }
+void pit_lap(safetyhook::Context &c)
+{
+    skip_empty(c, reader_of(Site::pit_lap), c.rax, es::PIT_LAP_VALUE_NONE, "the pit lap sound value");
+}
 
-void pit_lap_flag(safetyhook::Context &c) { skip_empty(c, r_pit_lap_flag, c.rdi, pit_lap_flag_none, "the pit lap flag value"); }
+void pit_lap_flag(safetyhook::Context &c)
+{
+    skip_empty(c, reader_of(Site::pit_lap_flag), c.rdi, pit_lap_flag_none, "the pit lap flag value");
+}
 
 void laps_to_stop(safetyhook::Context &c)
 {
-    skip_empty(c, r_laps_to_stop, c.rdi, es::LAPS_TO_STOP_NONE, "the laps to the stop value");
+    skip_empty(c, reader_of(Site::laps_to_stop), c.rdi, es::LAPS_TO_STOP_NONE, "the laps to the stop value");
 }
 
 void laps_left(safetyhook::Context &c)
 {
     if (es::no_stints(reinterpret_cast<const void *>(c.rdi)))
         std::memset(&c.xmm0, 0, sizeof c.xmm0);
-    skip_empty(c, r_laps_left, c.rdi, es::STINT_LAPS_LEFT_NONE, "the stint laps left value");
+    skip_empty(c, reader_of(Site::laps_left), c.rdi, es::STINT_LAPS_LEFT_NONE, "the stint laps left value");
 }
 
 void hook_pit_lap_flag()
@@ -180,9 +202,10 @@ void hook_pit_lap_flag()
                     S_PIT_LAP_FLAG.what);
         return;
     }
+    Reader &reader = reader_of(Site::pit_lap_flag);
     pit_lap_flag_none = loop + es::PIT_LAP_FLAG_LOOP_NONE - load;
-    r_pit_lap_flag.load = load;
-    runtime::loader::Installed r = runtime::loader::install(r_pit_lap_flag.hook, load, S_PIT_LAP_FLAG.what, pit_lap_flag);
+    reader.load = load;
+    runtime::loader::Installed r = runtime::loader::install(reader.hook, load, S_PIT_LAP_FLAG.what, pit_lap_flag);
     if (!r)
         swofty::log("[session] empty stint list guard: %s: the hook failed: %s", S_PIT_LAP_FLAG.what, r.error.c_str());
 }
@@ -214,14 +237,14 @@ void hook_predict()
 void hook_sites()
 {
     hook_predict();
-    hook_reader(r_wheel, S_WHEEL, wheel);
-    hook_reader(r_tyre_row, S_TYRE_ROW, tyre_row);
-    hook_reader(r_racing_line, S_RACING_LINE, racing_line);
-    hook_reader(r_final_lap, S_FINAL_LAP, final_lap);
-    hook_reader(r_pit_lap, S_PIT_LAP, pit_lap);
+    hook_reader(reader_of(Site::wheel), S_WHEEL, wheel);
+    hook_reader(reader_of(Site::tyre_row), S_TYRE_ROW, tyre_row);
+    hook_reader(reader_of(Site::racing_line), S_RACING_LINE, racing_line);
+    hook_reader(reader_of(Site::final_lap), S_FINAL_LAP, final_lap);
+    hook_reader(reader_of(Site::pit_lap), S_PIT_LAP, pit_lap);
     hook_pit_lap_flag();
-    hook_reader(r_laps_to_stop, S_LAPS_TO_STOP, laps_to_stop);
-    hook_reader(r_laps_left, S_LAPS_LEFT, laps_left);
+    hook_reader(reader_of(Site::laps_to_stop), S_LAPS_TO_STOP, laps_to_stop);
+    hook_reader(reader_of(Site::laps_left), S_LAPS_LEFT, laps_left);
 }
 
 guards::SiteGuard guard{guards::CoreSetId::empty_stints,
