@@ -291,6 +291,18 @@
    "match": "0x142336a1e",
    "target": "0x142336a1e"
   },
+  "race.setup.pit_lane": {
+   "match": "0x142356e40",
+   "target": "0x142356e40"
+  },
+  "race.setup.ready": {
+   "match": "0x1422e105f",
+   "target": "0x1422e105f"
+  },
+  "race.setup.times": {
+   "match": "0x1508484a6",
+   "target": "0x1508484a6"
+  },
   "race.time_scale_push": {
    "match": "0x1422e6fe0",
    "target": "0x1422e6fe0"
@@ -799,6 +811,7 @@
   "race.control.practice_drivers": true,
   "race.puppet.knowledge": true,
   "race.puppet.events": true,
-  "race.puppet.replays": true
+  "race.puppet.replays": true,
+  "race.control.session_setup": true
  }
 }

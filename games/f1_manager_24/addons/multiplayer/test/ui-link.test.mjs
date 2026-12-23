@@ -93,6 +93,7 @@ const REASONS = {
     in_pits: ["the car is already in the pits"],
     no_pit_call: ["the car has no pit call to cancel"],
     setup_fitting: ["the car's last set-up is still being fitted"],
+    setup_garage: ["the car is not in its garage"],
     setup_race: ["the fuel and set-up of a car do not change during a race",
         "the car's parc ferme is locked: only the front wing can change (agree_break sends the car to the pit lane start)"],
     tyre_set: ["the car does not have that tyre set", "that tyre set is another compound in the host's game"],

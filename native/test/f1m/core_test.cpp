@@ -298,12 +298,12 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 26,
-           "twenty-six capabilities (std-native 1.0, career.import_file, race.control.no_pause, "
-           "race.control.practice_drivers, race.puppet.writes, race.puppet.knowledge, race.puppet.events, race.puppet.replays, "
-           "track.ai_base, "
-           "career.looks, career.guard, track.guard, "
-           "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
+    expect(defs.size() == 27, "twenty-seven capabilities (std-native 1.0, career.import_file, race.control.no_pause, "
+                              "race.control.practice_drivers, race.control.session_setup, race.puppet.writes, "
+                              "race.puppet.knowledge, race.puppet.events, race.puppet.replays, "
+                              "track.ai_base, "
+                              "career.looks, career.guard, track.guard, "
+                              "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");
@@ -602,6 +602,19 @@ static void serve_echo(const char *method, const char *args, SwoftyF1mDoneFn don
 static void serve_text(const char *, const char *, SwoftyF1mDoneFn done, void *call, void *)
 {
     done(SwoftyF1mStatus{SWOFTY_F1M_FAILED, "nope"}, "plain words", 11, call);
+}
+
+// ui-orders.test.mjs has the page's side of the same press.
+static void order_events()
+{
+    using namespace f1m;
+    using ws_client::json;
+    const auto press = json("{\"car\": 4, \"command\": \"setup_submit\", \"args\": {}, \"at\": 1766450000123}");
+    const auto said = json(order_event(4, "car_setup", "{\"fuel\":12.5}", press["at"]));
+    expect(said["car"].as_int() == 4 && said["command"].as_string() == "car_setup" && said["args"]["fuel"].as_double() == 12.5,
+           "a confirmed set-up leaves as the car_setup that says all of it");
+    expect(said["at"].is_int() && said["at"].as_int() == 1766450000123, "with the time of its press");
+    expect(!json(order_event(4, "car_setup", "{}", press["none"])).find("at"), "and none where the page gave none");
 }
 
 static void core_start()
@@ -961,6 +974,7 @@ int main()
     queue();
     websocket();
     conflicts();
+    order_events();
     core_start();
     relay();
     abi_tables();
