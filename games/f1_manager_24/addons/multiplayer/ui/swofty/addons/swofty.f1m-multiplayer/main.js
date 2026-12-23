@@ -1572,7 +1572,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index", "./mp/place"], func
     function stripMay(kind, where, host) {
         if (!kind || !Place)
             return !!kind;
-        if (kind !== "trouble" && (Place.claimed("trouble", "strip") || (kind === "line" && Place.claimed("note", "strip"))))
+        if (Place.claimed("trouble", "strip") || (kind === "line" && Place.claimed("note", "strip")))
             return false;
         if (where === "page")
             return kind === "trouble" && !Place.taken();
@@ -1673,7 +1673,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index", "./mp/place"], func
                         client.teamModule = m;
                 }, function () { return null; });
             std.ui.mount("hub.top", Strip, {}, { every: 500 });
-            std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
+            std.ui.mount("raceweekend.top", Strip, {}, { every: 250 });
             std.ui.mount("raceweekend.right", Beside, {}, { every: 500 });
             std.every(REDRAW_MS, function () { if (client) client.tick(); });
             startUi(std);

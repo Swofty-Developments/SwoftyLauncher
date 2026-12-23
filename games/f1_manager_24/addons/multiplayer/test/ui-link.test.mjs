@@ -705,6 +705,9 @@ test("in the race a red flag goes before all but real trouble, and only trouble 
         place.claim("strip", "must");
         mild.poll();
         assert.equal(mild.line(), null);
+        place.claim("strip", "trouble");
+        mild.poll();
+        assert.equal(mild.line(), null, "the page's own trouble goes first too");
         place.claim("strip", null);
         mild.poll();
         assert.ok(mild.line());

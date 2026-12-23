@@ -1022,12 +1022,17 @@ define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
             var where = Place.view(std);
             if (trouble)
                 return where !== "page" || !Place.taken();
-            return where !== "page" && where !== "hidden" && !Place.claimed("must");
+            return where !== "page" && where !== "hidden" && !outranked();
+        }
+
+        // The page's own line has something that goes before our smaller words.
+        function outranked() {
+            return Place.claimed("must") || Place.claimed("trouble", "link");
         }
 
         function placeKey() {
             var where = Place.view(std);
-            return [where, Place.claimed("must"), where === "page" && Place.taken()].join();
+            return [where, outranked(), where === "page" && Place.taken()].join();
         }
 
         function look() {
@@ -1040,7 +1045,8 @@ define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
             var boxed = !!view.dialog && !!game;
             var hadDialog = !!dialog;
             placed = placeKey();
-            drawLine(boxed || !mayStand(view.line) ? null : view.line, game ? null : view.long || null, hadDialog);
+            var stands = mayStand(boxed ? null : view.line);
+            drawLine(boxed || !stands ? null : view.line, game ? null : view.long || null, hadDialog);
             drawDialog(boxed ? view.dialog : null);
             if (view.due !== null)
                 timer = std.after(Math.max(50, view.due), look);
