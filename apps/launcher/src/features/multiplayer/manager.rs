@@ -134,7 +134,7 @@ pub(crate) enum Dialog {
     Rejoin,
     /// A friend's room, by its code, while this launcher is in another one: whether to leave that.
     Switch(String),
-    /// The save the host picked of the two in [`mp::Choice`], by that choice's checksum, before it counts.
+    /// The save the host picked of the two in [`mp::SaveChoice`], by that choice's checksum, before it counts.
     Choose(mp::Keep, String),
 }
 

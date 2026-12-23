@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gpui_kit::*;
 use serde_json::{Value, json};
 use swofty_core::games::f1_manager_24::multiplayer::{
-    Career, Choice, Keep, Link, Listed, LivePage, Look, MissingAddon, Room,
+    Career, Keep, Link, Listed, LivePage, Look, MissingAddon, Room, SaveChoice,
 };
 use swofty_core::social::Friend;
 
@@ -319,7 +319,7 @@ fn room(host: bool) -> Option<Room> {
 }
 
 /// The room's save with a race more, and this PC's save further on without it.
-fn choice() -> Option<Choice> {
+fn choice() -> Option<SaveChoice> {
     serde_json::from_value(json!({
         "save": CHOICE,
         "room": {"day": NOW_DAY, "race": {"day": NOW_DAY, "track": 6}},

@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::names;
-use swofty_core::games::f1_manager_24::multiplayer::{Choice, Keep, Link, REPLACED, Room, SaveAt};
+use swofty_core::games::f1_manager_24::multiplayer::{Keep, Link, REPLACED, Room, SaveAt, SaveChoice};
 use swofty_core::games::f1_manager_24::native::track_name;
 use swofty_i18n::{tr, trf};
 
@@ -20,7 +20,7 @@ use crate::ui::theme::Palette;
 use crate::ui::{Callout, badge};
 
 /// The choice the page offers: the host's, unless the room is open on another PC of theirs, which then has the say.
-fn offered(view: &View) -> Option<&Choice> {
+fn offered(view: &View) -> Option<&SaveChoice> {
     if view.link_code.as_deref() == Some(REPLACED) {
         return None;
     }
@@ -49,7 +49,7 @@ fn choose_label(keep: Keep) -> &'static str {
 }
 
 /// What the host's answer does, before they give it.
-fn asks(keep: Keep, choice: &Choice) -> String {
+fn asks(keep: Keep, choice: &SaveChoice) -> String {
     match keep {
         Keep::ThisPc => trf!(
             "The room goes on from this PC's save ({save}). The room's save is copied to the Career Editor's backups first, then replaced for every player.",
@@ -252,7 +252,7 @@ mod tests {
     use serde_json::json;
     use swofty_core::games::f1_manager_24::multiplayer::Live;
 
-    use super::{Choice, Keep, Room, SaveAt, View, asks, how_far, offered, save_gone};
+    use super::{Keep, Room, SaveAt, SaveChoice, View, asks, how_far, offered, save_gone};
 
     fn view(host: bool, choice: bool) -> View {
         let mut room = json!({"code": "F1-ABC123", "host": host, "members": []});
@@ -326,6 +326,7 @@ mod tests {
                     online: live.online,
                     outdated: live.outdated,
                     live: live.live,
+                    ..View::default()
                 };
                 assert!(
                     offered(&view).is_none() && !save_gone(&view),
@@ -369,7 +370,7 @@ mod tests {
     #[test]
     fn the_question_names_the_save_that_goes_on_and_the_copy_of_the_other() {
         let view = view(true, true);
-        let choice: &Choice = offered(&view).unwrap();
+        let choice: &SaveChoice = offered(&view).unwrap();
         let pc = asks(Keep::ThisPc, choice);
         assert!(
             pc.contains("this PC's save (3 Apr, 2025)") && pc.contains("The room's save is copied"),

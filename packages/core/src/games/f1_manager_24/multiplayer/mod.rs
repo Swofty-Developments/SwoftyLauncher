@@ -380,7 +380,7 @@ pub struct Room {
     pub loads: Option<Loads>,
     /// The two saves the host has to choose between before anything more is sent to the room. None while there is
     /// nothing to choose, for a player who isn't the host, and from a module that doesn't ask.
-    pub choice: Option<Choice>,
+    pub choice: Option<SaveChoice>,
     /// The host's save of the room is gone from the saves folder, and the module can put one back
     /// ([`Client::career_put_back`]). An older module doesn't say so.
     pub save_missing: bool,
@@ -389,7 +389,7 @@ pub struct Room {
 /// Two saves of the room's career of which neither carries on from the other.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
-pub struct Choice {
+pub struct SaveChoice {
     /// The checksum of the room server's save, which the host's answer names.
     pub save: String,
     pub room: SaveAt,
@@ -1128,7 +1128,7 @@ impl Client {
     }
 
     /// The host's answer to [`Room::choice`]: the room goes on from the save `keep` names. `save` is
-    /// [`Choice::save`]; refused when the module asks about another save by now. This only records the answer: the
+    /// [`SaveChoice::save`]; refused when the module asks about another save by now. This only records the answer: the
     /// module copies the other save to the backups and replaces it with the next upload or start.
     pub fn career_choose(&self, token: &str, here: &Here, keep: Keep, save: &str) -> Result<Room, String> {
         self.read("career.choose", choose_args(token, here, keep, save))
