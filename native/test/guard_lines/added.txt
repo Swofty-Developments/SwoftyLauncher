@@ -28,6 +28,11 @@ off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
 failed [career] leverage event guard: the hook failed: %s
 armed [career] leverage event guard armed: a leverage entry whose event is not on the season's calendar list is skipped instead of walking off the list
 
+[hook audio_cue_route]
+off [audio] track limits cue guard off (SWOFTY_AUDIO_CUE_ROUTE_GUARD=%s)
+failed [audio] track limits cue guard: the hook failed: %s
+armed [audio] track limits cue guard armed: a car on none of the track's AI routes gets the cue from the track's own instead of faulting
+
 [hook compound_notice]
 off [hud] tyre notice guard off (SWOFTY_COMPOUND_NOTICE_GUARD=%s)
 failed [hud] tyre notice guard: the hook failed: %s

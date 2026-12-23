@@ -231,6 +231,10 @@
 [career] teamhq track guard armed: a Team HQ event whose track has no track data shows no track instead of faulting
 [career] teamhq track guard: not hooked: %s%s%s%s%s
 
+[log cars/audio_cue_route_guard.cpp]
+[audio] track limits cue: the player's car is on none of the %llu AI routes (route %lld); the cue follows the track's%s
+[audio] track limits cue guard off: needs %s, which this build does not resolve
+
 [log cars/chassis_registry.cpp]
 [car] chassis registry holds %u bodies; registration #%d is skipped%s
 
