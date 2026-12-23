@@ -7,8 +7,8 @@ use serde_json::json;
 use super::dates;
 use super::routes::{Career, Kept, PENDING_FILE, Pending, Place, settle_plan, settle_with};
 use super::shift::{
-    DAYS, NEVER_DAY, current_season_objectives, deadline_day, delta_table, drop_orphans, hold_triggers,
-    previous_season, races, release_triggers, rewrite, validate,
+    DAYS, NEVER_DAY, balances, current_season_objectives, deadline_day, delta_table, drop_orphans,
+    hold_triggers, previous_season, races, release_triggers, rewrite, validate,
 };
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
@@ -197,6 +197,52 @@ fn the_row_delta_takes_the_season_keeps_what_the_game_moved_and_leaves_career_on
             (9, 9, 90, 900.0, "own".to_owned()),
         ]
     );
+}
+
+#[test]
+fn a_season_balance_keeps_the_opening_sponsor_payment_the_game_added() {
+    let d = Dir::new("balances");
+    let make = |name: &str, rows: &str| {
+        let p = d.0.join(name);
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(&format!(
+            "CREATE TABLE Finance_TeamBalance (TeamID INTEGER UNIQUE NOT NULL, Balance INTEGER NOT NULL);\
+             CREATE TABLE Finance_Transactions (TeamID INTEGER, Value INTEGER, TransactionType INTEGER); {rows}"
+        ))
+        .unwrap();
+        p
+    };
+    let v = make(
+        "v.db",
+        "INSERT INTO Finance_TeamBalance VALUES (1,1000),(2,2000),(3,3000),(4,4000),(32,9000);",
+    );
+    let s = make(
+        "s.db",
+        "INSERT INTO Finance_TeamBalance VALUES (1,1250),(2,2500),(4,4000),(5,5000),(32,9000);",
+    );
+    let m = make(
+        "m.db",
+        "INSERT INTO Finance_TeamBalance VALUES (1,1500),(2,2000),(3,3300),(4,4400),(32,150);\
+         INSERT INTO Finance_Transactions VALUES (1,500,36),(1,-70,3),(3,300,36),(4,400,36);",
+    );
+    let c = Connection::open(&m).unwrap();
+    c.execute("ATTACH DATABASE ?1 AS s", [s.to_str().unwrap()])
+        .unwrap();
+    c.execute("ATTACH DATABASE ?1 AS v", [v.to_str().unwrap()])
+        .unwrap();
+    let rows = || -> Vec<(i64, i64)> {
+        c.prepare("SELECT TeamID, Balance FROM Finance_TeamBalance ORDER BY TeamID")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    for _ in 0..2 {
+        assert_eq!(delta_table(&c, "Finance_TeamBalance").unwrap(), 0);
+        balances(&c).unwrap();
+        assert_eq!(rows(), [(1, 1750), (2, 2500), (3, 3300), (4, 4400), (32, 150)]);
+    }
 }
 
 #[test]

@@ -21,6 +21,7 @@ const NOT_DELTA: &[&str] = &[
     "Board_Confidence",
     "Seasons_Deadlines",
     "Staff_PerformanceStats_StartOfMonth",
+    "Finance_TeamBalance",
     MARKER,
 ];
 
@@ -252,6 +253,29 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
     Ok(touched)
 }
 
+const OPENING_SPONSORSHIP: i64 = 36;
+
+pub(super) fn balances(conn: &Connection) -> Result<()> {
+    for (schema, table) in [
+        ("main", "Finance_TeamBalance"),
+        ("main", "Finance_Transactions"),
+        ("s", "Finance_TeamBalance"),
+        ("v", "Finance_TeamBalance"),
+    ] {
+        if !exists(conn, schema, table)? {
+            return Ok(());
+        }
+    }
+    conn.execute_batch(&format!(
+        "UPDATE main.Finance_TeamBalance AS m SET Balance = ss.Balance + \
+         (SELECT coalesce(sum(t.Value), 0) FROM main.Finance_Transactions t \
+          WHERE t.TeamID = m.TeamID AND t.TransactionType = {OPENING_SPONSORSHIP}) \
+         FROM v.Finance_TeamBalance AS vv, s.Finance_TeamBalance AS ss \
+         WHERE m.TeamID = ss.TeamID AND vv.TeamID = ss.TeamID AND ss.Balance IS NOT vv.Balance"
+    ))
+    .map_err(sql)
+}
+
 fn season_year(conn: &Connection) -> Result<(String, i64)> {
     let get = |key: &str| -> Result<String> {
         conn.query_row(
@@ -468,6 +492,7 @@ fn body(
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
     }
+    balances(conn)?;
     expertise(conn)?;
     races(conn, base, year, w1)?;
     standings(conn, base, year, custom)?;
