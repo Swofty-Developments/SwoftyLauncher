@@ -250,6 +250,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use swofty_core::games::f1_manager_24::multiplayer::Live;
 
     use super::{Choice, Keep, Room, SaveAt, View, asks, how_far, offered, save_gone};
 
@@ -290,6 +291,48 @@ mod tests {
             offered(&coded("closed")).is_some(),
             "a closed room keeps the question"
         );
+    }
+
+    /// Everything this file puts on the page needs a choice offered or a save gone, and its question closes without one.
+    #[test]
+    fn an_older_module_changes_nothing_on_the_page() {
+        let links = [
+            json!(null),
+            json!({"state": "connecting"}),
+            json!({"state": "live"}),
+            json!({"state": "down", "why": "timeout"}),
+            json!({"state": "closed", "why": "the host closed the room"}),
+        ];
+        let opens = "Play opens the room's career by itself";
+        for host in [true, false] {
+            for link in &links {
+                let room: Room = serde_json::from_value(json!({
+                    "code": "F1-ABC123", "name": "Room", "host": host, "user": "100", "career": "c1",
+                    "career_key": "K1", "slot": "/saves/save4.sav", "team": 2, "team_name": "McLaren",
+                    "version": 3, "day": 45_748, "members": [], "status": "took version 3", "at": 1,
+                    "warnings": ["the tutorial is on", opens], "edits": [], "host_edits": true, "addons": [],
+                    "room_addons": true, "live": true, "open_seats": [],
+                    "loads": {"slot": "save4", "team": "McLaren", "date": "2025-04-01", "line": opens},
+                }))
+                .unwrap();
+                let live: Live =
+                    serde_json::from_value(json!({"link": link, "online": {"100": true}, "outdated": []}))
+                        .unwrap();
+                assert_eq!(room.told().collect::<Vec<_>>(), ["the tutorial is on"]);
+                let view = View {
+                    room: Some(room),
+                    link: live.link,
+                    link_code: live.link_code,
+                    online: live.online,
+                    outdated: live.outdated,
+                    live: live.live,
+                };
+                assert!(
+                    offered(&view).is_none() && !save_gone(&view),
+                    "host {host}, {link}"
+                );
+            }
+        }
     }
 
     #[test]
