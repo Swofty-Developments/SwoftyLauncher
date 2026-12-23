@@ -58,6 +58,16 @@ impl Other {
         }
     }
 
+    /// Why Play doesn't start the game here while this launcher stays out of the room.
+    pub(super) fn no_play(self) -> &'static str {
+        match self {
+            Self::Playing => tr("Your room is open in another launcher window. Go on there."),
+            Self::Window | Self::Pc => {
+                tr("Your room is open in another launcher window. Go on there, or press Bring it here first.")
+            }
+        }
+    }
+
     /// Whether the room can be brought here now. While its game runs, the room's connection belongs to that game's
     /// session and doesn't start again.
     fn can_bring(self, running: bool) -> bool {
@@ -264,6 +274,9 @@ mod tests {
     fn the_room_is_brought_here_only_while_its_game_is_closed() {
         assert!(Other::Window.can_bring(false) && Other::Pc.can_bring(false));
         assert!(!Other::Window.can_bring(true) && !Other::Pc.can_bring(true));
+        for other in [Other::Playing, Other::Window] {
+            assert_eq!(other.no_play().contains("Bring it here"), other.can_bring(false));
+        }
         assert!(!Other::Playing.can_bring(false) && !Other::Playing.can_bring(true));
     }
 }

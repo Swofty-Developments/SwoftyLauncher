@@ -849,7 +849,11 @@ impl Shell {
                 cx,
             );
         }
-        self.manager.attaching || bringing
+        let held = self.manager.held;
+        if let Some(other) = held {
+            post(Notification::warning(other.no_play()), cx);
+        }
+        self.manager.attaching || bringing || held.is_some()
     }
 
     /// Goes on with the room's game when an earlier launcher left it open: the module's session starts around it and the
