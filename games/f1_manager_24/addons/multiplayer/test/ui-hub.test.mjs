@@ -24,7 +24,6 @@ function storeModel() {
         teamName: (s, id) => (typeof id === "number" && id > 0 ? (s.room.team_names || {})[id] || "Team " + id : null),
         playerName: (s, id) => (members(s).find((m) => m.id === id) || {}).name || "A player",
         waitingFor: (s) => byIds(s, gate(s) ? gate(s).waiting_for : day(s) && day(s).waiting_for),
-        goOnWithout: (s) => (!isHost(s) ? [] : gate(s) ? gate(s).can_start_without || [] : day(s) && day(s).can_advance_without ? day(s).waiting_for.filter((id) => id !== me(s).id) : []),
         situation: (s) => {
             const l = live(s);
             if (!s || !s.asked) return "asking";
@@ -340,13 +339,14 @@ test("the line redraws only on a change and animates only the player who changed
     const s = start(g);
     await settle();
     const l = draw(statusBar(s)[1]);
-    assert.match(text(l.tree), /Ari.*Jo.*Kim.*Waiting for you and 2 more/);
+    assert.match(text(l.tree), /Ari.*Jo.*Kim/);
+    assert.doesNotMatch(text(l.tree), /Waiting for/, "the Continue button says it");
     s.Motion.seen.length = 0;
     l.update();
     same(s.Motion.seen, []);
     s.push(room({ members: [ari, ready(jo), kim] }));
-    assert.match(text(l.update()), /Ready.*Waiting for you and Kim/);
-    same(s.Motion.seen.map((m) => [m[0].of, m[1]]), [["StatusBar_label mp-tone-ready", "ready"], ["StatusBar_label mp-hub-now", "swap"]]);
+    assert.match(text(l.update()), /Ready/);
+    same(s.Motion.seen.map((m) => [m[0].of, m[1]]), [["StatusBar_label mp-tone-ready", "ready"]]);
     s.push({ asked: true, room: null });
     assert.equal(text(l.update()), "");
     l.c.componentWillUnmount();
@@ -368,7 +368,7 @@ test("the page draws now, players and events", async () => {
     s.push(room({}));
     const plain = text(p.update());
     assert.doesNotMatch(plain, /Latest/, "no events, no heading");
-    assert.match(plain, /Press Continue, top right/);
+    assert.match(plain, /Press I'm ready, top right/);
     p.c.componentWillUnmount();
     assert.equal(lineups.stopped > 0, true);
 });

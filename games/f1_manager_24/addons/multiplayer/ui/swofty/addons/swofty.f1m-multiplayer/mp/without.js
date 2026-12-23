@@ -21,8 +21,24 @@ define(["./kit", "./race"], function (Kit, Race) {
         return name.length > NAME_MAX ? name.slice(0, NAME_MAX - 1).trim() + "…" : name;
     }
 
-    // Who the host can go on without right now: { why, ids, names, away }, or null. A session start comes first, because
-    // the room then takes the answer for that start only, also while it is paused.
+    function has(ids, id) {
+        return list(ids).indexOf(id) >= 0;
+    }
+
+    // What the start waits for these players for, in the room's own words when it names nobody's parts.
+    function startReason(gate, ids, nameOf) {
+        var parts = list(gate.parts);
+        if (!parts.length)
+            return typeof gate.why === "string" ? gate.why.replace(/\.$/, "") : "";
+        return parts.filter(function (p) { return has(ids, p.member); }).map(function (p) {
+            return nameOf(p.member) + (p.why === "destroyed" ? "'s car has a destroyed part" : "'s car is missing a part");
+        }).filter(function (text, i, all) { return all.indexOf(text) === i; }).join(", ");
+    }
+
+    // Who the host can go on without right now: { why, ids, names, away }, or null. Only where the room stands still for
+    // someone else alone: at a session start the host has pressed, or on a day the host is ready to leave. The room keeps
+    // its list for the next day through a whole race weekend, and a session never waits for it. A session start comes
+    // first, because the room then takes the answer for that start only, also while it is paused.
     function waitsFor(state) {
         var live = state && state.live;
         var members = list(live && live.members);
@@ -34,18 +50,22 @@ define(["./kit", "./race"], function (Kit, Race) {
             return null;
         var gate = live.race && live.race.gate;
         var day = live.day;
+        if (gate ? list(gate.parts).some(function (p) { return p.member === live.me; })
+            : live.race || !day || day.advancing || has(day.waiting_for, live.me))
+            return null;
         var why = gate ? "start" : live.paused ? "paused" : "day";
         var ids = gate ? list(gate.can_start_without) : live.paused ? [live.paused.member]
-            : day && day.can_advance_without && !day.advancing ? list(day.waiting_for) : [];
+            : day.can_advance_without ? list(day.waiting_for) : [];
         // A paused player isn't in the room's list for the start, but the start waits for them too: one answer covers both.
         if (gate && ids.length && live.paused && ids.indexOf(live.paused.member) < 0)
             ids = ids.concat([live.paused.member]);
         ids = ids.filter(function (id) { var m = byId(id); return id && id !== live.me && !(m && m.spectator); });
         if (!ids.length)
             return null;
+        var nameOf = function (id) { var m = byId(id); return String((m && m.name) || (why === "paused" && live.paused.name) || "a player"); };
         return {
-            why: why, ids: ids, reason: gate && typeof gate.why === "string" ? gate.why.replace(/\.$/, "") : "",
-            names: ids.map(function (id) { var m = byId(id); return String((m && m.name) || (why === "paused" && live.paused.name) || "a player"); }),
+            why: why, ids: ids, reason: gate ? startReason(gate, ids, nameOf) : "",
+            names: ids.map(nameOf),
             away: ids.every(function (id) { var m = byId(id); return !!m && m.connected === false; })
         };
     }
@@ -144,23 +164,30 @@ define(["./kit", "./race"], function (Kit, Race) {
             if (!last)
                 return h("div", null);
             var words = last;
-            return h("div", { className: Kit.cls("f1m-without", props.low && "f1m-without-low") },
+            return h("div", { className: Kit.cls("f1m-without", props.under && "f1m-without-under") },
                 !props.waits ? null : h("div", { key: "do", className: "f1m-without-do" },
                     icon && names ? h(icon, { rootClassName: "f1m-without-key", inputName: names.Thumb_Right_Press }) : null,
                     h(Kit.Button, { label: props.said || words.label, disabled: props.busy || !!props.said, onSelect: ask })),
                 h(Kit.MessageBox, { key: "box", show: props.asking, title: words.title, text: words.text, buttons: [{ label: words.label, onSelect: go }, { label: "Wait", onSelect: wait }] }));
         }
 
-        var ui = std.ui.mount("screen.top", Way, { waits: null, asking: false, busy: false, said: null, low: false }, { live: false });
+        var ui = std.ui.mount("screen.top", Way, { waits: null, asking: false, busy: false, said: null, under: false }, { live: false });
 
+        // Never over the race view: nothing waits for a player there, and the game's own panels fill it.
         function visible() {
-            return shown && box && !!player && !(std.menu && std.menu.isOpen)
+            return shown && std.screen.current !== "weekend" && box && !!player && !(std.menu && std.menu.isOpen)
                 && !(Race && Race.isOpen && Race.isOpen());
         }
 
         function draw() {
-            if (!gone)
-                ui.update({ waits: visible() ? player : null, asking: asking && visible(), busy: busy, said: said, low: std.screen.current === "weekend" });
+            if (gone)
+                return;
+            var seen = visible();
+            if (asking && !seen) {
+                clear("ask");
+                asking = false;
+            }
+            ui.update({ waits: seen ? player : null, asking: asking, busy: busy, said: said, under: std.screen.weekend === "SessionOptions" });
         }
 
         // The right stick opens the question. The game's message box then takes every button itself.

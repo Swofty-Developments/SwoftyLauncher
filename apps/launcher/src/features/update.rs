@@ -194,6 +194,10 @@ impl Updates {
         ))
     }
 
+    pub(crate) fn knows_newer_launcher(&self) -> bool {
+        self.available_launcher(&update::current_build()).is_some()
+    }
+
     pub(crate) fn blocked_notice(&self) -> Option<(Version, String, &str)> {
         let reason = self.copy.as_ref().err()?;
         let version = self.available_launcher(&update::current_build())?;
@@ -960,6 +964,7 @@ impl Updates {
             None => command.env_remove(updater::UPDATED_ENV),
         };
         let program = Path::new(command.get_program()).to_path_buf();
+        crate::app::one_launcher::release();
         let spawned = command.spawn();
         crate::app::app_log::scrubbed(&updater::restart_line(
             &program,
@@ -968,6 +973,7 @@ impl Updates {
         match spawned {
             Ok(_) => cx.quit(),
             Err(e) => {
+                crate::app::one_launcher::take_back(cx);
                 u.phase = Phase::Failed(match Block::of(&program, &e) {
                     Some(b) => trf!("Updated, but could not restart: {e}", e = b.text()),
                     None => trf!(
