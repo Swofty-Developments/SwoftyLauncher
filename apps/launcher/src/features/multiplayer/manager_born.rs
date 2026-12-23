@@ -343,11 +343,13 @@ impl Shell {
                         }
                         LaunchOutcome::Failed { step, why } => {
                             client.clear_launch_intent().ok();
-                            Ok(Some(Err(trf!(
-                                "The game couldn't make the career ({step}): {why}",
-                                step = step,
-                                why = sentence(&why)
-                            ))))
+                            note(&format!(
+                                "play: F1 Manager 2024: multiplayer: the career wasn't made at {step}: {why}"
+                            ));
+                            Ok(Some(Err(tr(
+                                "The game couldn't make the career. Close it, then create the room again.",
+                            )
+                            .to_owned())))
                         }
                         _ => Ok(None),
                     }
@@ -601,10 +603,11 @@ impl Shell {
             .gap(px(12.))
             .overflow_y_scroll()
             .child(Field::new(tr("Career type"), kinds))
-            .child(Field::new(
+            // The cards clip what doesn't fit, so in a low window they would shrink instead of the dialog scrolling.
+            .child(div().flex_shrink_0().child(Field::new(
                 tr("Team"),
                 div().w_full().grid().grid_cols(5).gap(px(8.)).children(teams),
-            ))
+            )))
             .child(Field::new(
                 tr("Manager"),
                 h_flex()

@@ -36,7 +36,9 @@
 .mp-chat-note { min-height: 2.2vh; margin-top: 0.8vh; font-size: 1.6vh; color: var(--grayColor); }
 .mp-chat-note.mp-tone-lost { color: var(--negative); }
 
-.mp-chat-live { display: flex; flex-direction: column; width: 32rem; margin-bottom: 4.4rem; pointer-events: none; }
+/* Between the driver panels stand the speed, "Hide UI", up to three speed suggestions and the room's own line: a message stands above them all.
+   Out of the flow, so it doesn't push that line up. */
+.mp-chat-live { position: absolute; left: 50%; bottom: 15.2rem; display: flex; flex-direction: column; width: 32rem; margin-left: -16rem; pointer-events: none; }
 .mp-chat-radio { margin-top: 0.3333rem; }
 .mp-chat-radio > .PanelWithFocusableChildren_root { padding: 0.5rem 0.9rem 0.6rem 1.1rem; overflow: hidden; }
 .mp-chat-edge { position: absolute; left: 0; top: 0; bottom: 0; }
