@@ -611,6 +611,9 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
     var opener = null;
 
     function mount(std, store, act) {
+        // What it asks of the game draws the whole career page, so only that page may have it.
+        if (!std.screen || std.screen.view !== "TeamManagement")
+            return function () { };
         var h = Kit.h;
         var cls = Kit.cls;
         var mounted = true;
