@@ -11,6 +11,7 @@
 
 #include "arm.hpp"
 #include "capabilities.hpp"
+#include "clock.hpp"
 #include "conflicts.hpp"
 #include "core.hpp"
 #include "log.hpp"
@@ -764,8 +765,10 @@ static void core_start()
         Core e;
         e.start(g.env);
         expect(e.status("race.read").reason == "ue.game_engine_tick", "while the tick row is retried it is the reason");
-        for (int i = 0; i < 100 && !has(e.status("race.read").reason, "UE4SS"); i++)
+        for (int i = 0; i < 100 && !has(e.status("race.read").reason, "UE4SS"); i++) {
+            check::pass_time(g.env.retry_interval_ms);
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
         expect(has(e.status("race.read").reason, "conflicting mod UE4SS"), "when the retries give up it names UE4SS");
         e.stop();
         f1m::log().close();
@@ -947,6 +950,7 @@ static void abi_tables()
 
 int main()
 {
+    f1m::set_clock(check::test_time);
     statuses();
     arm_files();
     twin_builds();

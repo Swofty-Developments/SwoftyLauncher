@@ -8,6 +8,7 @@
 
 #include <swofty/json.hpp>
 
+#include "clock.hpp"
 #include "crash.hpp"
 #include "live.hpp"
 #include "log.hpp"
@@ -355,7 +356,6 @@ void Core::blame_ue4ss()
 
 void Core::retry_rows()
 {
-    using clock = std::chrono::steady_clock;
     std::set<std::string> pending;
     {
         std::lock_guard<std::mutex> lock(rows_m_);
@@ -364,7 +364,7 @@ void Core::retry_rows()
                 pending.insert(id);
     }
     std::map<std::string, uintptr_t> seen;
-    const auto begin = clock::now();
+    const auto begin = now_ms();
     int retries = 0;
     while (!pending.empty()) {
         {
@@ -372,8 +372,7 @@ void Core::retry_rows()
             if (retry_cv_.wait_for(lock, std::chrono::milliseconds(env_.retry_interval_ms), [this] { return retry_stop_; }))
                 return;
         }
-        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - begin).count();
-        if (elapsed >= env_.retry_limit_ms)
+        if (now_ms() - begin >= env_.retry_limit_ms)
             break;
         retries++;
         std::map<std::string, RowResult> adopted;

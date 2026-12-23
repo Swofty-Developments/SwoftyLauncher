@@ -10,6 +10,7 @@
 #include <swofty/json.hpp>
 
 #include "career.hpp"
+#include "clock.hpp"
 #include "crash.hpp"
 #include "database.hpp"
 #include "queue.hpp"
@@ -43,11 +44,6 @@ constexpr char LOAD_FAILED_EVENT[] = "career.load_failed";
 
 constexpr uint32_t TRACK_GUARD_LOGGED = 4;
 constexpr int64_t MEMORY_LINE_MS = 60000;
-
-int64_t now_ms()
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 struct Need {
     Hook hook;

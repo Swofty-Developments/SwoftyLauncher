@@ -28,6 +28,7 @@
 #include "capabilities.hpp"
 #include "car_setup.hpp"
 #include "career.hpp"
+#include "clock.hpp"
 #include "core.hpp"
 #include "live.hpp"
 #include "log.hpp"
@@ -3857,11 +3858,11 @@ static void game_state()
         "SaveSlot gets the handler, the std's slot as a set TOptional<FString> in the game's memory, a career save, a delegate");
     Answer b;
     expect(l.save_slot("other", b.done()).code == Code::busy, "one career call at a time");
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    check::pass_time(300);
     l.on_engine_tick();
     expect(!a.called, "the call waits while the game writes the slot");
     w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    check::pass_time(300);
     l.on_engine_tick();
     expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-base\",\"slot\":\"swofty_mp-base\"}",
            "once the handler is idle again the save answers its name and slot");
@@ -3895,14 +3896,14 @@ static void game_state()
     game_queue().drain();
     expect(!a.called && loaded == "swofty_mp-base" && load_world == world && freed.size() == 2 && freed[1] == params_string,
            "InitLoad gets the slot, StartGame the world, and the core frees its name and the params' strings");
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    check::pass_time(300);
     l.on_engine_tick();
     expect(!a.called, "the load waits for the new world");
     uintptr_t world2 = w.obj(0x200, 0, "World_1");
     p.allow(reinterpret_cast<void *>(world2), 0x200);
     w.put(world2 + state::WORLD_GAME_MODE, mgmt);
     w.put(viewport + state::VIEWPORT_WORLD, world2);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    check::pass_time(300);
     l.on_engine_tick();
     expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-base\""),
            "a new world in the career answers the load");
@@ -4004,7 +4005,7 @@ static void game_state()
         return on;
     };
     auto wait = [&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        check::pass_time(300);
         l.on_engine_tick();
     };
     // A new world whose career save object is `s`, as a load makes them; the game turns autosaves on for it.
@@ -4604,7 +4605,7 @@ static void game_state()
     for (int i = 0; i < 6; i++) {
         guest.on_engine_tick();
         off = off && autosave() == 0;
-        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        check::pass_time(120);
     }
     expect(off && a.called && a.status.ok(), "the host's career loads over it without one tick that has autosaves on");
     uintptr_t handler2 = w.obj(0x250, c_handler, "SaveGameHandler_1"), fourth = w.obj(0x290, 0, "CareerSaveGame_4");
@@ -5098,10 +5099,10 @@ static void puppet_guards()
         host.commit(51, 0, 1);
         expect(still() && r.apply(recorded_frame(host)).ok() && still() && r.t.status("race.puppet.writes").ok(),
                "when that one does not fit it stands still: no second, no lap time and no playback rate go in");
-        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        check::pass_time(400);
         expect(still() && r.t.status("race.puppet.writes").ok(), "a game that hung is given a few more looks");
         for (int i = 0; i < 3; i++) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+            check::pass_time(80);
             r.l.on_sim_step(guest.at());
         }
         expect(still() && r.t.status("race.puppet.writes").code == Code::unavailable && still() &&
@@ -5825,7 +5826,7 @@ static void room_gone()
         put(name, career::NAME_STRING, reinterpret_cast<uintptr_t>(id.data()));
         put(name, career::NAME_STRING + 8, int32_t(id.size()));
         auto poll = [&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(550));
+            check::pass_time(550);
             r.l.on_engine_tick();
             r.l.on_engine_tick();
             r.l.on_sim_step(own.at());
@@ -5852,7 +5853,7 @@ static void room_gone()
             return r.l.on_advance_pressed(SimImage::address(view));
         };
         r.l.set_gone_after(80);
-        auto gone = [] { std::this_thread::sleep_for(std::chrono::milliseconds(120)); };
+        auto gone = [] { check::pass_time(120); };
         r.l.flow_hold("waiting", 4);
         gone();
         expect(!goes(), "Continue is held as long as the launcher is there");
@@ -5931,7 +5932,7 @@ static void room_gone()
             r.apply(recorded_frame(host));
             r.l.on_sim_step(guest.at());
         };
-        auto gone = [] { std::this_thread::sleep_for(std::chrono::milliseconds(120)); };
+        auto gone = [] { check::pass_time(120); };
         {
             PuppetRig r;
             Fake hp;
@@ -6109,6 +6110,7 @@ static void row_retry()
         c.start(run.env);
         std::string lines;
         expect(run.wait_for([&] {
+            check::pass_time(run.env.retry_interval_ms);
             lines = check::read(run.env.saved_dir / "Swofty" / "native.log");
             return has(lines, "row ue.game_engine_tick still unresolved after 0.2 s");
         }),
@@ -6121,6 +6123,7 @@ static void row_retry()
 
 int main()
 {
+    f1m::set_clock(check::test_time);
     row_retry();
     database();
     resolver();
