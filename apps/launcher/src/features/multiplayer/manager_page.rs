@@ -516,7 +516,11 @@ impl Shell {
     fn manager_room(&self, room: &Room, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let closed = matches!(m.view.link, Some(Link::Closed(_)));
-        let reopen = closed.then(|| {
+        let other = m
+            .view
+            .other
+            .map(|other| self.manager_other_callout(other, room, cx));
+        let reopen = (closed && (other.is_none() || m.not_back.as_deref() == Some(room.code.as_str()))).then(|| {
             let (text, button) = match room.host {
                 true => (
                     tr("Open the room again for this career. It gets a new invite code to share with the players."),

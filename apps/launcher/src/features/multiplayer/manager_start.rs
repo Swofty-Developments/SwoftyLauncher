@@ -405,6 +405,10 @@ impl Shell {
         page: Option<&LivePage>,
         p: Palette,
     ) -> Option<AnyElement> {
+        // The room is in another launcher of the player's, and this one's last news of it is old.
+        if self.manager.view.other.is_some() {
+            return None;
+        }
         let line = own_line(room, &self.manager.start, page)?;
         let calm = matches!(line, Line::Loading(_));
         Some(
@@ -417,6 +421,9 @@ impl Shell {
 
     /// The lines about the other players' games, outside race sessions.
     pub(super) fn manager_other_lines(&self, page: Option<&LivePage>, p: Palette) -> Option<AnyElement> {
+        if self.manager.view.other.is_some() {
+            return None;
+        }
         let lines = other_lines(page.filter(|g| g.race.is_none())?);
         (!lines.is_empty()).then(|| {
             v_flex()
