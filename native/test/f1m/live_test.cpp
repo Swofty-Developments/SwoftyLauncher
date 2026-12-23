@@ -5635,6 +5635,9 @@ static void battery_log()
         }
         g->own.put(sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE + 0x5, uint8_t(2));
     }
+    const int64_t host_team = 20, guest_team = 4;
+    std::memcpy(host.own.session.data() + sim::PLAYER_TEAM_ID, &host_team, sizeof host_team);
+    std::memcpy(guest.own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
     guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
     auto told = [](RoomGame &g, float second) {
         g.r.lines.clear();
