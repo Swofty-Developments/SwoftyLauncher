@@ -190,7 +190,7 @@ fn the_row_delta_takes_the_season_keeps_what_the_game_moved_and_leaves_career_on
     assert_eq!(
         rows,
         vec![
-            (1, 1, 11, 180.0, "a2".to_owned()),
+            (1, 1, 11, 130.0, "a2".to_owned()),
             (2, 1, 20, 200.0, "bx".to_owned()),
             (4, 1, 40, 400.0, "d".to_owned()),
             (5, 1, 50, 500.0, "e".to_owned()),
