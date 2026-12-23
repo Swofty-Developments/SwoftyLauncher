@@ -349,6 +349,8 @@ void Live::poll_state()
     GameState s = read_state(*p_, state_rows_, false);
     if (s.career_loaded)
         watch_career(s.save_handler);
+    if (s.career_loaded)
+        watch_humans(s.save_handler);
     GameState was;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -1542,7 +1544,6 @@ void Live::on_day_begin(int32_t day, uintptr_t manager)
         if (manager != ai_manager_ && list_seen_.empty())
             humans_applied_.clear();
         list_seen_.clear();
-        forget_humans();
         off = humans_;
         std::set_difference(humans_applied_.begin(), humans_applied_.end(), off.begin(), off.end(),
                             std::inserter(back, back.end()));
@@ -1587,14 +1588,6 @@ void Live::on_day_begin(int32_t day, uintptr_t manager)
         log_(at + why);
 }
 
-void Live::forget_humans()
-{
-    if (!humans_left_ms_ || now_ms() - humans_left_ms_ < gone_ms_)
-        return;
-    humans_.clear();
-    humans_left_ms_ = 0;
-}
-
 bool Live::on_ai_team_filter(int64_t team)
 {
     std::lock_guard<std::mutex> lock(m_);
@@ -1603,7 +1596,6 @@ bool Live::on_ai_team_filter(int64_t team)
         list_seen_.clear();
         humans_applied_.clear();
     }
-    forget_humans();
     list_seen_.insert(team);
     list_built_ = true;
     if (!humans_.count(team))
@@ -1804,6 +1796,26 @@ void Live::watch_career(uintptr_t handler)
             return;
     }
     drop_controllers("another career is loaded");
+}
+
+// Days can pass in the room's career while nothing is connected (the hold is let go after GONE_MS), so its players keep
+// their teams there. In any other career they have none.
+void Live::watch_humans(uintptr_t handler)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (humans_.empty())
+            return;
+        humans_played_ = true;
+    }
+    std::string id = running_career_id(*p_, handler);
+    std::lock_guard<std::mutex> lock(m_);
+    if (id.empty())
+        return;
+    if (!humans_left_ || humans_career_.empty())
+        humans_career_ = id;
+    else if (humans_career_ != id)
+        humans_.clear();
 }
 
 Status Live::set_controllers(std::string_view json, std::string *result, uint64_t conn)
@@ -2409,8 +2421,10 @@ void Live::closed(uint64_t conn)
         if (hold_conns_.erase(conn) && hold_conns_.empty())
             hold_lost_ms_ = now_ms();
         if (humans_conn_ == conn) {
-            humans_left_ms_ = now_ms();
+            humans_left_ = true;
             humans_conn_ = 0;
+            if (!humans_played_)
+                humans_.clear();
         }
         if (pause_conn_ == conn) {
             pause_.set({});
@@ -2501,7 +2515,9 @@ Status Live::set_human_teams(std::string_view json, std::string *result, uint64_
         std::lock_guard<std::mutex> lock(m_);
         humans_ = std::move(teams);
         humans_conn_ = conn;
-        humans_left_ms_ = 0;
+        humans_left_ = false;
+        humans_played_ = state_.career_loaded;
+        humans_career_.clear();
         loaded = list_built_;
     }
     *result = std::string("{\"applies\":\"") + (loaded ? "now" : "career_load") + "\"}";

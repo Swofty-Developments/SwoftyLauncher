@@ -2867,6 +2867,17 @@ static void humans_day()
     w.put(db + state::DB_CACHE, cache);
     auto own = [&](int64_t team) { w.put(cache + state::CACHE_PLAYER + state::PLAYER_TEAM, team); };
     own(3);
+    uintptr_t named = w.obj(0x80, 0, "CareerSave_0");
+    std::u16string id(32, u'A');
+    auto save_id = [&](char16_t digit) {
+        id.assign(32, digit);
+        w.put(named + career::NAME_STRING, reinterpret_cast<uintptr_t>(id.data()));
+        w.put(named + career::NAME_STRING + 8, int32_t{32});
+        w.put(named + career::NAME_STRING + 12, int32_t{32});
+    };
+    save_id(u'A');
+    w.put(handler + career::HANDLER_NAME, named);
+    p.allow(id.data(), id.size() * sizeof(char16_t));
     w.allow_all(p);
     std::vector<int64_t> teams(12, 0), others(12, 0);
     p.allow(teams.data(), teams.size() * sizeof(int64_t));
@@ -2912,9 +2923,9 @@ static void humans_day()
     rows["ue.gengine"].address = reinterpret_cast<uintptr_t>(&w.gengine);
     std::vector<std::string> lines;
     Live l;
-    auto t = table(arm_of({"career.humans"}));
+    auto t = table(arm_of({"game", "career.humans"}));
     l.start(&p, rows, t, nullptr, [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
-    expect(p.hooked(Hook::day_end) && p.hooked(Hook::ai_team_filter), "career.humans alone puts in the day end too");
+    expect(p.hooked(Hook::day_end) && p.hooked(Hook::ai_team_filter), "career.humans puts in the day end too");
     lines.clear();
     std::string result, json;
     l.on_engine_tick();
@@ -2923,6 +2934,12 @@ static void humans_day()
     game_queue().drain();
     expect(has(audit, "\"manager\":" + std::to_string(ai)), "and reads the manager of the career's own game mode");
     lines.clear();
+    auto poll = [&] {
+        size_t n = lines.size();
+        check::pass_time(1000);
+        l.on_engine_tick();
+        lines.resize(n);
+    };
     auto build = [&](const Teams &all) {
         Teams on;
         for (int64_t x : all)
@@ -2935,7 +2952,6 @@ static void humans_day()
     l.on_day_begin(100, ai);
     expect(now(ai) == Teams({1, 2, 4, 5}) && lines.empty(), "with no room the game's list stays as it is, and nothing is logged");
 
-    l.set_gone_after(0);
     expect(l.set_human_teams("[1, 3]", &result, 9).ok() && has(result, "now"), "a guest joins while the career is open");
     expect(now(ai) == Teams({1, 2, 4, 5}), "the list is the game's until its next day");
     l.on_day_begin(101, ai);
@@ -2958,17 +2974,22 @@ static void humans_day()
     l.on_day_begin(104, later);
     expect(now(later) == Teams({1, 2, 4}) && lines.empty(), "and its first day has nothing to do");
     expect(l.human_teams(&json).ok() && json == "[3,5]", "human_teams names the ones the build left out");
-    l.set_gone_after(60000);
+    poll();
     l.closed(9);
+    check::pass_time(10 * Live::GONE_MS);
+    poll();
     l.on_day_begin(105, later);
-    expect(now(later) == Teams({1, 2, 4}), "a room whose connection just closed may come back");
-    expect(l.set_human_teams("[3, 5]", &result, 10).ok(), "the room is opened again");
-    l.set_gone_after(0);
+    expect(now(later) == Teams({1, 2, 4}), "with the room's connection gone for long, its career keeps the players' teams");
+    expect(l.set_human_teams("[3, 5]", &result, 10).ok(), "the room is there again");
     l.closed(9);
+    save_id(u'B');
+    poll();
     l.on_day_begin(106, later);
-    expect(now(later) == Teams({1, 2, 4}) && lines.empty(), "an older connection's end changes nothing for it");
-    own(0);
+    expect(now(later) == Teams({1, 2, 4}) && lines.empty(), "a career the connected room loads is its career too");
     l.closed(10);
+    save_id(u'C');
+    poll();
+    own(0);
     l.on_day_begin(107, later);
     l.on_day_begin(108, later);
     expect(now(later) == Teams({1, 2, 4}) && lines.size() == 1 && has(lines[0], "the player's own team does not read"),
@@ -2976,7 +2997,7 @@ static void humans_day()
     own(3);
     l.on_day_begin(109, later);
     expect(now(later) == Teams({1, 2, 4, 5}) && lines.size() == 2 && has(lines[1], "gave team 5 back"),
-           "with the room gone the guest's team is the AI's again, the player's own is not");
+           "in another career after the room the guest's team is the AI's again, the player's own is not");
 
     lines.clear();
     expect(l.set_human_teams("[2, 3]", &result, 11).ok(), "a room on a list that does not read");

@@ -282,7 +282,7 @@ public:
     Status looks_status(Done done);
     Status looks_probe(std::string json, Done done);
     // career.humans
-    // They are the players' until GONE_MS after `conn` closed, unless they are named again.
+    // They are the players' until other teams are named, also after `conn` closed for as long as the career it had runs.
     Status set_human_teams(std::string_view json, std::string *result, uint64_t conn = 0);
     Status human_teams(std::string *json);
     // What the game's AI evaluated for the human teams (score entries per team); answers on the game thread.
@@ -528,9 +528,10 @@ private:
     std::set<int64_t> humans_, humans_applied_, list_seen_;
     std::set<std::string> list_failures_;
     uint64_t humans_conn_ = 0;
-    int64_t humans_left_ms_ = 0;
-    // With m_ held: the room that named the teams is gone.
-    void forget_humans();
+    // Whether that connection is gone, whether a career ran under it, and the last one's CareerID.
+    bool humans_left_ = false, humans_played_ = false;
+    std::string humans_career_;
+    void watch_humans(uintptr_t handler);
     TeamGuard team_guard_;
     bool list_built_ = false;
 
