@@ -21,7 +21,18 @@ pub struct ErpFile {
 }
 
 impl ErpFile {
+    /// Opens the archive at `path` and reads its index. Every error names the file.
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_index(path).map_err(|e| match e {
+            Error::IoAt { .. } => e,
+            e => Error::File {
+                path: path.to_path_buf(),
+                reason: Box::new(e),
+            },
+        })
+    }
+
+    fn open_index(path: &Path) -> Result<Self> {
         let mut file = open(path)?;
         let mut index = vec![0; HEADER_LEN];
         file.read_exact(&mut index).map_err(crate::io_at(path))?;
@@ -34,8 +45,7 @@ impl ErpFile {
         let data_off = u64::from_le_bytes(index[0x20..0x28].try_into().expect("8 bytes"));
         if data_off < HEADER_LEN as u64 {
             return Err(Error::Format(format!(
-                "{}: data starts at {data_off:#x}, inside the {HEADER_LEN:#x}-byte header",
-                path.display()
+                "data starts at {data_off:#x}, inside the {HEADER_LEN:#x}-byte header"
             )));
         }
         let len = file.metadata().map_err(crate::io_at(path))?.len();
@@ -77,6 +87,26 @@ impl ErpFile {
             f.from = Some(from.clone());
         }
         Ok(out)
+    }
+
+    /// The data of one fragment of `res`, read without the others from `file`, this archive opened.
+    pub fn fragment_data(&self, file: &mut std::fs::File, res: &Resource, index: usize) -> Result<Vec<u8>> {
+        let mut f = res
+            .fragments
+            .get(index)
+            .ok_or_else(|| Error::Format(format!("{}: no fragment {index}", res.name)))?
+            .clone();
+        let (packed, _) = f.stored()?;
+        let len = file.metadata().map_err(crate::io_at(&self.path))?.len();
+        let at = self.data_off.saturating_add(f.offset);
+        if at.checked_add(packed).is_none_or(|end| end > len) {
+            return Err(crate::io_at(&self.path)(std::io::ErrorKind::UnexpectedEof.into()));
+        }
+        file.seek(SeekFrom::Start(at)).map_err(crate::io_at(&self.path))?;
+        let mut raw = vec![0; packed as usize];
+        file.read_exact(&mut raw).map_err(crate::io_at(&self.path))?;
+        f.payload = Payload::Stored { packed, raw };
+        f.data()
     }
 
     /// Writes `entries` to `dst`, copying stock resources from this archive and compressing any owned

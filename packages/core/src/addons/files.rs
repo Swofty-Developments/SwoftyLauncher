@@ -1,7 +1,7 @@
 //! The list of files an install writes into an addon's folder, with each file's size, CRC-32,
 //! first bytes and write time, and the checks that compare the folder with it. Play stats the
-//! files and reads the first bytes of the ones the build and the game load; Verify reads every
-//! file.
+//! files, reads the first bytes of the ones the build and the game load and the whole of the
+//! data files under `registry/`; Verify reads every file.
 //!
 //! A file that differs from the list and was not written since stops Play when the build or
 //! the game loads it. An addon installed before installs wrote lists, and a listed file written
@@ -99,6 +99,8 @@ impl Damage {
 pub struct Damaged {
     pub id: String,
     pub name: String,
+    /// The installed version.
+    pub version: semver::Version,
     pub damage: Vec<Damage>,
 }
 
@@ -284,12 +286,42 @@ fn normal(rel: &str) -> String {
 /// The first bytes the file of `rel` must start with, for the kinds the build and the game
 /// load whole: ERP archives and native plugins.
 fn magic(rel: &str) -> Option<(&'static [u8], &'static str)> {
+    if apple_double(rel) {
+        return None;
+    }
     let ext = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
     match ext.as_str() {
         "erp" | "erpk" => Some((ERP_MAGIC, "ERPK")),
         "dll" => Some((DLL_MAGIC, "MZ")),
         _ => None,
     }
+}
+
+/// A file macOS adds beside another to hold its attributes, which keeps the other's extension.
+fn apple_double(rel: &str) -> bool {
+    rel.split('/')
+        .any(|part| part == "__MACOSX" || part.starts_with("._"))
+}
+
+/// The first archive under `dir` that has bytes and does not start as an ERP archive does.
+pub(crate) fn bad_erp(dir: &Path) -> Option<String> {
+    let mut files = walk(dir);
+    files.sort();
+    files.into_iter().find(|rel| {
+        magic(rel).is_some_and(|(bytes, expected)| {
+            expected == "ERPK"
+                && first_bytes(&dir.join(rel), bytes.len())
+                    .is_some_and(|head| !head.is_empty() && head != bytes)
+        })
+    })
+}
+
+/// Whether the install wrote the archive `rel` without an ERP archive's first bytes, by its list.
+fn installed_bad(rel: &str, listed: &Listed) -> bool {
+    listed.size > 0
+        && magic(rel).is_some_and(|(bytes, expected)| {
+            expected == "ERPK" && !listed.head.starts_with(&crate::game_folder::baseline::hex(bytes))
+        })
 }
 
 /// Every file under `dir` but the file list, relative with `/`.
@@ -348,12 +380,25 @@ impl Reads {
     }
 }
 
+/// Whether `rel` is one of the addon's data files, which the core reads in game.
+fn data_file(rel: &str) -> bool {
+    rel.starts_with("registry/") && rel.to_ascii_lowercase().ends_with(".json")
+}
+
+/// Whether the file at `path` still has the CRC-32 its install listed.
+fn same_bytes(path: &Path, listed: &Listed) -> bool {
+    File::open(path)
+        .and_then(|mut f| digest(&mut f))
+        .is_ok_and(|(e, _)| e.crc32 == listed.crc32)
+}
+
 /// What a look at the file of `rel` alone finds, with no list to compare it with, and whether
 /// that stops Play.
 fn sniff(dir: &Path, rel: &str, reads: &Reads) -> Option<(Problem, bool)> {
     let named = reads.named(rel);
     let kind = magic(rel);
-    if !named && kind.is_none() {
+    let data = data_file(rel);
+    if !named && kind.is_none() && !data {
         return None;
     }
     let path = dir.join(rel);
@@ -361,18 +406,20 @@ fn sniff(dir: &Path, rel: &str, reads: &Reads) -> Option<(Problem, bool)> {
         return named.then_some((Problem::Missing, true));
     };
     if meta.len() == 0 {
-        return Some((Problem::Empty, named));
+        return Some((Problem::Empty, named || data));
     }
     let head = first_bytes(&path, PEEK)?;
     if head.iter().all(|b| *b == 0) {
         let archive = kind.is_some_and(|(_, expected)| expected == "ERPK");
-        return Some((Problem::Zeros, named || archive && reads.erp));
+        return Some((Problem::Zeros, named || data || archive && reads.erp));
     }
     if reads.ops.contains(rel) && meta.len() <= PEEK as u64 && head.iter().all(u8::is_ascii_whitespace) {
         return Some((Problem::Blank, false));
     }
     match kind {
-        Some((bytes, expected)) if !head.starts_with(bytes) => Some((Problem::Magic { expected }, false)),
+        Some((bytes, expected)) if !head.starts_with(bytes) => {
+            Some((Problem::Magic { expected }, expected == "ERPK"))
+        }
         _ => None,
     }
 }
@@ -395,8 +442,10 @@ pub fn check(dir: &Path, m: &AddonManifest) -> Vec<Damage> {
             unlisted.retain(|rel| !index.files.contains_key(rel));
             for (rel, listed) in &index.files {
                 let path = dir.join(rel);
+                let data = data_file(rel);
+                let loads = reads.loads(rel) || data;
                 let Ok(meta) = std::fs::metadata(&path) else {
-                    note(rel, Problem::Missing, reads.loads(rel));
+                    note(rel, Problem::Missing, loads);
                     continue;
                 };
                 if listed.modified == 0 || modified(&meta) != listed.modified {
@@ -412,16 +461,20 @@ pub fn check(dir: &Path, m: &AddonManifest) -> Vec<Damage> {
                             found,
                         },
                     }
-                } else if reads.loads(rel)
+                } else if installed_bad(rel, listed) {
+                    Problem::Magic { expected: "ERPK" }
+                } else if loads
                     && found > 0
                     && first_bytes(&path, HEAD)
                         .is_none_or(|h| crate::game_folder::baseline::hex(&h) != listed.head)
                 {
                     Problem::Head
+                } else if data && !same_bytes(&path, listed) {
+                    Problem::Content
                 } else {
                     continue;
                 };
-                note(rel, problem, reads.loads(rel));
+                note(rel, problem, loads);
             }
         }
         None => unlisted.extend(walk(dir).into_iter().filter(|rel| magic(rel).is_some())),
@@ -488,6 +541,7 @@ pub fn damaged<'a>(
             (!damage.is_empty()).then(|| Damaged {
                 id: id.to_owned(),
                 name: m.name.clone(),
+                version: m.version.clone(),
                 damage,
             })
         })
@@ -669,6 +723,7 @@ pub(crate) mod tests {
         let d = Damaged {
             id: "a.real".into(),
             name: "Real Liveries".into(),
+            version: semver::Version::new(1, 0, 0),
             damage: found,
         };
         assert!(!d.stops_play());
@@ -742,6 +797,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_data_file_that_changed_without_a_write_stops_play() {
+        let dir = addon("data-damaged");
+        std::fs::create_dir_all(dir.join("registry")).unwrap();
+        let path = dir.join("registry/content.json");
+        std::fs::write(&path, br#"{"engine_sound":{}}"#).unwrap();
+        seal(&dir).unwrap();
+        assert!(check(&dir, &lang()).is_empty());
+        corrupt(&path, &[0; 19]);
+        assert_eq!(
+            check(&dir, &lang()),
+            [damage("registry/content.json", Problem::Head, true)]
+        );
+        corrupt(&path, br#"{"engine_sound":[]}"#);
+        assert_eq!(
+            check(&dir, &lang()),
+            [damage("registry/content.json", Problem::Content, true)]
+        );
+        rewrite(&path, b"{}");
+        assert!(check(&dir, &lang()).is_empty());
+        rewrite(&path, &[0; 19]);
+        assert_eq!(
+            check(&dir, &lang()),
+            [damage("registry/content.json", Problem::Zeros, true)]
+        );
+    }
+
+    #[test]
     fn verify_reads_every_file_and_finds_a_change_of_the_same_size() {
         let dir = addon("verify");
         seal(&dir).unwrap();
@@ -757,7 +839,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn without_a_file_list_a_zeroed_archive_or_plugin_stops_play_and_odd_bytes_are_logged() {
+    fn without_a_file_list_a_zeroed_or_wrong_archive_stops_play_and_an_odd_plugin_is_logged() {
         let dir = season_addon("magic");
         let m = season();
         assert_eq!(check(&dir, &m), []);
@@ -775,7 +857,7 @@ pub(crate) mod tests {
                 damage(
                     "erp/frontend/drivers.erpk",
                     Problem::Magic { expected: "ERPK" },
-                    false
+                    true
                 ),
                 damage("native/season.dll", Problem::Magic { expected: "MZ" }, false),
             ]
@@ -798,6 +880,26 @@ pub(crate) mod tests {
             check(&dir, &no_erp_ops),
             [damage("erp/frontend/drivers.erpk", Problem::Zeros, false)]
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_archive_installed_with_a_wrong_header_stops_play_and_a_mac_attribute_file_does_not() {
+        let dir = season_addon("installed-bad");
+        std::fs::write(dir.join("erp/frontend/broken.erp"), b"PK\x03\x04rest").unwrap();
+        std::fs::write(dir.join("erp/frontend/._drivers.erp"), b"\0\x05\x16\x07").unwrap();
+        assert_eq!(bad_erp(&dir).as_deref(), Some("erp/frontend/broken.erp"));
+        seal(&dir).unwrap();
+        assert_eq!(
+            check(&dir, &season()),
+            [damage(
+                "erp/frontend/broken.erp",
+                Problem::Magic { expected: "ERPK" },
+                true
+            )]
+        );
+        std::fs::remove_file(dir.join("erp/frontend/broken.erp")).unwrap();
+        assert_eq!(bad_erp(&dir), None);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -863,6 +965,7 @@ pub(crate) mod tests {
         let d = Damaged {
             id: "a".into(),
             name: "A".into(),
+            version: semver::Version::new(1, 0, 0),
             damage: vec![
                 damage("b.erp", Problem::Empty, false),
                 damage("assets/lang.json", Problem::Empty, true),

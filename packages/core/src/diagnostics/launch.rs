@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::diagnostics::close_fault::CloseWatch;
 use crate::diagnostics::quarantine::ATTACHED;
 use crate::platform::app_control::Block;
 use crate::{Result, io_err, read_json, write_json};
@@ -52,6 +53,14 @@ pub enum Cause {
     ClosedEarly { after: f64 },
     /// Windows refused to start one of Swofty's programs.
     Blocked(Block),
+    /// Offline play's file left the F1 25 folder while the session waited
+    /// for the game, with nothing on record naming what removed it.
+    Removed {
+        program: PathBuf,
+        data: PathBuf,
+        /// Whether EA's own file was in the folder after the roll-back.
+        restored: bool,
+    },
     /// An EA app repair replaced offline play's file, so the game started
     /// without mods; the session put the file back.
     EaRepaired,
@@ -105,6 +114,7 @@ impl Failure {
             Cause::SecondCopy { .. } => "F1 25 was opened twice",
             Cause::ClosedEarly { .. } => "F1 25 closed as it started",
             Cause::Blocked(b) => b.title(),
+            Cause::Removed { .. } => "Your antivirus may have removed a Swofty program",
             Cause::EaRepaired => "The EA app repaired F1 25",
             Cause::RunAsAdmin(_) => crate::platform::run_as_admin::RunAsAdmin::TITLE,
             Cause::Failed { .. } => "The launch through Steam failed",
@@ -120,6 +130,10 @@ impl Failure {
             Cause::SecondCopy { .. } => "another copy of F1 25 was running, so the modded copy closed".into(),
             Cause::ClosedEarly { .. } => "F1 25 closed itself before its window opened".into(),
             Cause::Blocked(b) => b.headline(),
+            Cause::Removed { .. } => {
+                "offline play's file disappeared from the F1 25 folder, most likely removed by an antivirus"
+                    .into()
+            }
             Cause::EaRepaired => {
                 "the EA app's repair replaced offline play's file, so F1 25 started without mods".into()
             }
@@ -152,6 +166,11 @@ impl Failure {
                  Send Logs to Developers right after it happens."
             ),
             Cause::Blocked(b) => b.text(),
+            Cause::Removed {
+                program,
+                data,
+                restored,
+            } => removed_text(program, data, *restored, cfg!(windows)),
             Cause::EaRepaired => {
                 "The EA app's repair replaced offline play's file in the F1 25 folder, so F1 25 \
                  started without mods. The launcher put the file back. Close F1 25, then press Play in the \
@@ -170,8 +189,41 @@ impl Failure {
     }
 }
 
+fn removed_text(program: &Path, data: &Path, restored: bool, windows: bool) -> String {
+    let path = program.to_string_lossy();
+    let (folder, name) = path.rsplit_once(['/', '\\']).unwrap_or(("", &path[..]));
+    let data = data.display();
+    let after = if restored {
+        "EA's file is back"
+    } else {
+        "EA's file could not be put back, so repair F1 25 in the EA app before you play"
+    };
+    let allow = if windows {
+        format!(
+            "Open Windows Security > Virus & threat protection > Protection history and restore the file if it \
+             is listed, and add exclusions for the game folder, the launcher folder \
+             (%LOCALAPPDATA%\\Programs\\SwoftyLauncher) and the Swofty data folder ({data}), then press Play again."
+        )
+    } else {
+        format!(
+            "If you run an antivirus, allow the game folder and the Swofty data folder ({data}) in it, then press \
+             Play again."
+        )
+    };
+    let damaged = if restored {
+        " If the EA app says F1 25 is damaged, repair it there once."
+    } else {
+        ""
+    };
+    format!(
+        "{name} disappeared from {folder} before F1 25 started, so the launch stopped. {after}. An antivirus is \
+         the most likely cause. An EA app repair or update, or a cleanup or security program, can also remove it. \
+         {allow}{damaged}"
+    )
+}
+
 /// What the session's loader.log shows about the game's start and end.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoaderSeen {
     pub attached: bool,
     /// The game process's id as Windows sees it (a Wine id under Proton).
@@ -188,19 +240,24 @@ pub struct LoaderSeen {
     pub low_disk: bool,
     /// The latest game process's exit ended a close it was asked for.
     pub close_asked: bool,
+    /// Where the latest game process faulted while it closed, when it was asked to close first.
+    pub close_fault: Option<String>,
 }
 
 impl LoaderSeen {
     pub fn scan(text: &str) -> Self {
         let mut seen = Self::default();
+        let mut close = CloseWatch::default();
         for line in text.lines() {
             if line.contains(ATTACHED) {
                 seen.attached = true;
                 seen.close_asked = false;
+                close = CloseWatch::default();
                 seen.pid = line
                     .split_once(PID)
                     .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
             }
+            close.line(line);
             seen.window |= WINDOW.iter().any(|w| line.contains(w));
             seen.second_copy |= line.contains(SECOND_COPY);
             seen.low_disk |= line.contains(LOW_DISK);
@@ -216,6 +273,7 @@ impl LoaderSeen {
                 seen.stub_exit = code.trim().parse().ok().or(seen.stub_exit);
             }
         }
+        seen.close_fault = close.fault();
         seen
     }
 }
@@ -229,7 +287,7 @@ pub fn classify(
     loader: Option<&LoaderSeen>,
     others: impl FnOnce() -> Vec<u32>,
 ) -> Option<Cause> {
-    let loader = loader.copied().unwrap_or_default();
+    let loader = loader.cloned().unwrap_or_default();
     if loader.window || loader.fatal_zero_exit {
         return None;
     }
@@ -279,6 +337,7 @@ mod tests {
                 stub_exit: None,
                 low_disk: false,
                 close_asked: false,
+                close_fault: None,
             }
         );
         let window = format!(
@@ -456,6 +515,27 @@ mod tests {
         assert!(text.contains("\"kind\": \"blocked\""), "{text}");
         assert!(text.contains("\"code\": 4551"), "{text}");
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_file_that_vanished_names_an_antivirus_as_likely_not_certain() {
+        let program = Path::new(r"W:\F1 25\EAAntiCheat.GameServiceLauncher.exe");
+        let data = Path::new(r"Y:\Swofty");
+        let text = removed_text(program, data, true, true);
+        assert!(
+            text.starts_with(r"EAAntiCheat.GameServiceLauncher.exe disappeared from W:\F1 25 before"),
+            "{text}"
+        );
+        assert!(text.contains("EA's file is back."), "{text}");
+        assert!(text.contains("most likely cause"), "{text}");
+        assert!(text.contains("Protection history"), "{text}");
+        assert!(text.contains(r"data folder (Y:\Swofty)"), "{text}");
+        let text = removed_text(program, data, false, true);
+        assert!(!text.contains("is back"), "{text}");
+        assert!(text.contains("repair F1 25 in the EA app"), "{text}");
+        let text = removed_text(program, data, true, false);
+        assert!(!text.contains("Windows"), "{text}");
+        assert!(text.contains(r"Y:\Swofty"), "{text}");
     }
 
     #[test]

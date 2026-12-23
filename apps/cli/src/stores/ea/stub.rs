@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Result, anyhow};
 use swofty_core::diagnostics::ea_launch as ea_diag;
 use swofty_core::diagnostics::launch;
+use swofty_core::loader_check;
 use swofty_core::offline::{self, Slot};
 use swofty_core::platform::app_control::Block;
 use swofty_core::platform::run_as_admin::{self as compat, RunAsAdmin};
@@ -11,6 +12,7 @@ use swofty_core::session::{LOADER_LOG, LogMark};
 use swofty_core::store::Store;
 
 use crate::console::output::say;
+use crate::time::stamp;
 
 const STUB_LOG_WINDOW: i64 = 6 * 3600;
 
@@ -18,6 +20,10 @@ const STUB_LOG_WINDOW: i64 = 6 * 3600;
 // written, so the slot is checked this long after staging, before the link.
 pub(super) const STUB_SETTLE: Duration = Duration::from_secs(2);
 
+const VANISH_POLL: Duration = Duration::from_secs(1);
+// An EA app repair takes the file away while it downloads EA's, so only a file
+// gone this long counts as removed.
+pub(super) const VANISH_GRACE: Duration = Duration::from_secs(60);
 const STUB_POLL: Duration = Duration::from_secs(5);
 const ELEVATION_POLL: Duration = Duration::from_secs(1);
 const STUB_LOG_READ: u64 = 64 << 10;
@@ -40,6 +46,7 @@ pub(super) fn check_stub(store: &Store, game: &Path) -> Result<()> {
         "ea app",
         "offline play's file is gone from the game folder seconds after staging; not sending the launch link",
     );
+    say_removal(store, game);
     Err(antivirus(store, offline::stub_removed(game)))
 }
 
@@ -62,10 +69,119 @@ pub(super) fn removed_after_link<'a>(store: &'a Store, game: &'a Path) -> impl F
                     "ea app",
                     "the EA app could not start offline play's file: it is gone from the game folder or blocked",
                 );
+                say_removal(store, game);
                 Err(antivirus(store, block))
             }
             None => Ok(()),
         }
+    }
+}
+
+/// How long offline play's file has been gone from the game folder.
+pub(super) struct Gone {
+    grace: Duration,
+    since: Option<(Instant, String)>,
+}
+
+impl Gone {
+    pub(super) fn new(grace: Duration) -> Self {
+        Self { grace, since: None }
+    }
+
+    fn missed(&self) -> Option<&str> {
+        self.since.as_ref().map(|(_, at)| at.as_str())
+    }
+
+    /// The time it was first missed, once it has stayed gone for the grace.
+    pub(super) fn seen(&mut self, present: bool, now: Instant) -> Option<&str> {
+        if present {
+            self.since = None;
+            return None;
+        }
+        let (since, at) = self.since.get_or_insert_with(|| (now, stamp()));
+        (now.duration_since(*since) >= self.grace).then_some(at.as_str())
+    }
+}
+
+/// While the session waits for F1 25: offline play's file leaving the game
+/// folder makes the EA app call F1 25 damaged. Once it has been gone for
+/// `grace`, the session puts EA's file back and ends the wait, whether or not
+/// anything logged what removed it.
+pub(super) fn vanished_after_link<'a>(
+    store: &'a Store,
+    game: &'a Path,
+    grace: Duration,
+) -> impl FnMut() -> Result<()> + 'a {
+    let journal = offline::journal_path(&store.root);
+    let program = offline::stub_removed(game).program;
+    let placed = offline::staged_at(&journal).is_some();
+    let mut gone = Gone::new(grace);
+    let mut next = Instant::now();
+    move || {
+        if !placed || Instant::now() < next {
+            return Ok(());
+        }
+        next = Instant::now() + VANISH_POLL;
+        let present = !matches!(program.try_exists(), Ok(false));
+        let was_gone = gone.missed().is_some();
+        let removed = gone.seen(present, Instant::now()).map(str::to_owned);
+        if !was_gone && let Some(at) = gone.missed() {
+            say(
+                "ea app",
+                &format!(
+                    "the launcher's file for starting the game is gone from the game folder at {at} UTC"
+                ),
+            );
+            say_removal(store, game);
+        }
+        let Some(at) = removed else {
+            return Ok(());
+        };
+        say(
+            "ea app",
+            &format!(
+                "offline play's file vanished from the game folder at {at} UTC, before F1 25 started; rolling \
+                 it back"
+            ),
+        );
+        say_removal(store, game);
+        match offline::restore_pending(&store.root, game) {
+            Ok(notes) => {
+                for note in notes.into_iter().flatten() {
+                    say("ea app", &note);
+                }
+            }
+            Err(e) => say("ea app", &format!("could not put EA's file back yet: {e}")),
+        }
+        let restored = offline::eas_launcher_in_place(game);
+        if !restored {
+            say(
+                "ea app",
+                "EA's file is not in the game folder; F1 25 needs a repair in the EA app",
+            );
+        }
+        let failure = record(
+            store,
+            launch::Cause::Removed {
+                program: program.clone(),
+                data: store.root.clone(),
+                restored,
+            },
+        );
+        Err(anyhow!("{}", failure.text()))
+    }
+}
+
+fn say_removal(store: &Store, game: &Path) {
+    let Some(since) = offline::staged_at(&offline::journal_path(&store.root)) else {
+        return;
+    };
+    let program = offline::stub_removed(game).program;
+    let Some(file) = program.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+        return;
+    };
+    for line in loader_check::removal_evidence(game, &file, since) {
+        say("ea app", &line);
     }
 }
 

@@ -12,9 +12,13 @@ mod live_room;
 mod manager;
 mod manager_born;
 mod manager_careers;
+mod manager_choice;
+mod manager_left;
+mod manager_other;
 mod manager_page;
 mod manager_preview;
 mod manager_shown;
+mod manager_start;
 #[cfg(test)]
 mod manager_tests;
 mod manager_tools;
@@ -40,6 +44,6 @@ mod trade_dialog;
 mod trade_dialog_tests;
 
 pub(crate) use career_set::kind_name;
-pub(crate) use manager::{ManagerRooms, before_start, session_over};
+pub(crate) use manager::{ManagerRooms, SEATS, before_start, session_over};
 pub(crate) use state::{Multiplayer, RoomLaunch};
 pub(crate) use tracker::PlayWord;

@@ -325,6 +325,7 @@ void Live::poll_state()
         handlers_ = checked_sim_ = 0;
     }
     std::string json = state_json(s, build_);
+    crash::note_state(screen_name(s.screen), static_cast<int32_t>(s.session_state.value_or(-1)));
     if (log_)
         log_("state (engine tick " + std::to_string(ticks_) + "): " + json);
     if (!emit_)
@@ -397,6 +398,7 @@ void Live::on_engine_tick(float delta)
     hold_guest_save();
     follow_host_rate();
     report_feed();
+    report_battery();
     if (prune_pending_)
         prune_ai_list();
     poll_settled();
@@ -478,6 +480,8 @@ void Live::on_race_tick(uintptr_t sim)
     if (p_)
         puppet_.ticked(*p_, sim);
     check_session(sim);
+    if (p_)
+        puppet_.top_up(*p_, sim);
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
@@ -556,6 +560,44 @@ void Live::report_feed()
         log_("race.puppet: feed " + json);
     if (emit_)
         emit_(SWOFTY_F1M_EVENT_RACE_PUPPET_FEED, json);
+}
+
+void Live::report_battery()
+{
+    if (!p_ || !log_ || (!puppeted() && !controlled_) || !fields_missing().empty())
+        return;
+    const uintptr_t at = sim();
+    float clock = 0;
+    if (!at || !p_->get(at + sim::SECOND, &clock) || !(clock >= 0) || clock > float(recording::MAX_SECOND))
+        return;
+    const auto second = static_cast<int64_t>(clock);
+    if (at == battery_sim_ && second == battery_second_)
+        return;
+    if (at != battery_sim_ || second < battery_second_)
+        battery_told_.clear();
+    battery_sim_ = at;
+    battery_second_ = second;
+    const bool guest = puppeted();
+    const auto who = guest ? std::map<uint8_t, Controller>() : driving(at);
+    const unsigned cars = car_count(*p_, at);
+    for (unsigned car = 0; car < cars; car++) {
+        const bool own = orders::own_car(*p_, at, car);
+        const auto it = who.find(static_cast<uint8_t>(car));
+        if (!own && (it == who.end() || it->second == Controller::ai))
+            continue;
+        const auto b = battery(*p_, at, car);
+        if (!b)
+            continue;
+        auto [told, first] = battery_told_.try_emplace(car, ToldBattery{b->lap, b->percent});
+        told->second.lowest = std::min(told->second.lowest, b->percent);
+        if (!first && told->second.lap == b->lap)
+            continue;
+        log_(std::string("race.battery: ") + (guest ? "guest" : "host") + ", second " + std::to_string(second) + ", car " +
+             std::to_string(car) + (own ? ", own" : ", another player's") + ", lap " + std::to_string(b->lap) + ": " +
+             std::to_string(b->percent) + " %, lowest since the last line " + std::to_string(told->second.lowest) +
+             " %, ers mode " + std::to_string(b->mode));
+        told->second = {b->lap, b->percent};
+    }
 }
 
 Status Live::puppet_feed(Done done)
@@ -2535,7 +2577,10 @@ void Live::see_world(const GameState &g)
     // The core's own save before a reload is no reason to leave the imported career waiting for its load.
     const bool busy = !ours && (state != 0 || g.saving.value_or(false));
     const uint32_t said = page_says_;
-    if (g.world != world_ || said != page_heard_ || busy)
+    const bool moved = g.weekend_stage != stage_seen_ || g.session_state != session_seen_;
+    stage_seen_ = g.weekend_stage;
+    session_seen_ = g.session_state;
+    if (g.world != world_ || said != page_heard_ || busy || moved)
         steady_since_ms_ = world_look_ms_;
     if (said != page_heard_)
         page_world_ = g.world;
@@ -2552,7 +2597,7 @@ void Live::page_screen(std::string_view id, uint64_t conn)
 {
     page_conn_ = conn;
     page_up_ = id == "hub" || id == "weekend";
-    page_prepares_ = id == "preparation";
+    page_between_ = id == "preparation" || id == "overview";
     page_says_++;
 }
 
@@ -2561,7 +2606,8 @@ bool Live::steady() const { return now_ms() - steady_since_ms_ >= quiet_ms_; }
 bool Live::page_shows(const GameState &g) const
 {
     return page_up_ || !page_heard_ ||
-           (page_prepares_ && g.screen == Screen::race_weekend && g.weekend_stage && g.session_state == 0);
+           (page_between_ && g.screen == Screen::race_weekend && g.weekend_stage &&
+            (g.session_state == state::SESSION_NONE || g.session_state == state::SESSION_OVER));
 }
 
 void Live::when_settled(const GameState &g, WaitingLoad load)
@@ -2608,7 +2654,7 @@ void Live::connection_over(uint64_t conn)
     uint64_t page = conn;
     const bool was_page = page_conn_.compare_exchange_strong(page, 0);
     if (was_page) {
-        page_up_ = page_prepares_ = false;
+        page_up_ = page_between_ = false;
         steady_since_ms_ = now_ms();
     }
     if (!waiting_load_)
@@ -2922,8 +2968,13 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
         }
         if (t->seconds) {
             second_at_ms_ = now_ms();
-            if (check_session(sim()))
-                echo_.show(*p_, sim(), frame);
+            if (check_session(sim())) {
+                // Until the host's session is on screen this one is the player's own, and so are its orders.
+                if (t->attached)
+                    echo_.show(*p_, sim(), frame);
+                else
+                    echo_.clear();
+            }
         }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);

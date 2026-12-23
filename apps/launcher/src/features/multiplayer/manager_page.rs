@@ -8,14 +8,20 @@ use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::game::GameId;
-use swofty_core::games::f1_manager_24::multiplayer::{Link, Listed, Room};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Link, Listed, Room};
+use swofty_core::games::f1_manager_24::saves::BACKUPS;
+use swofty_core::online::modules;
 use swofty_core::social::{RoomRef, Status};
 use swofty_i18n::{tr, trf};
 
-use super::manager::{Access, Dialog, Join, SEATS, Work, can_get_addons, missing_line, sentence};
+use super::manager::{
+    Access, Dialog, Join, Leaving, SEATS, Work, can_get_addons, leaving, missing_line, sentence,
+};
 use super::manager_careers::stays_line;
 use super::manager_preview;
 use super::manager_shown::{addon_count, career_place, team_colour};
+use super::manager_start::making_career;
+use super::model::downloading;
 use super::room_dialog::dialog_card;
 use super::rooms::list_loading;
 use crate::features::social::people::{Person, host_then_friends};
@@ -182,9 +188,11 @@ impl Shell {
     fn manager_body(&mut self, room: Option<&Room>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let running = self.manager_running();
+        let making = m.pending.is_some() || manager_preview::making();
         let notices = self.manager_copy_notices(cx);
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
+        let older = m.view.older_line();
         let content = self.layout.content_width;
         let wide = fits_rail(content);
         let width = content - 2. * GUTTER - if wide { RAIL_WIDTH + RAIL_GAP } else { 0. };
@@ -199,17 +207,21 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .gap(px(20.))
-            .when(running && room.is_none(), |d| {
-                d.child(
-                    Callout::info(tr(
+            .when((running || making) && room.is_none(), |d| {
+                d.child(match making {
+                    true => making_career(p),
+                    false => Callout::info(tr(
                         "F1 Manager 2024 is running. Close it to create or join a room.",
                     ))
-                    .icon(IconName::Gamepad2),
-                )
+                    .icon(IconName::Gamepad2)
+                    .into_any_element(),
+                })
             })
             .children(notices)
             .children(refused.map(Callout::error))
             .children(error.map(Callout::error))
+            .children(older.map(Callout::info))
+            .children(self.manager_left_line(p, cx))
             .child(main);
         let rail = v_flex().gap(px(16.)).children(rail);
         let body = match wide {
@@ -241,7 +253,9 @@ impl Shell {
             true => trf!("OPEN ROOMS \u{00b7} {count}", count = m.rooms.len()),
             false => tr("OPEN ROOMS").to_owned(),
         };
-        let list = if !m.rooms_loaded {
+        let list = if let Some(at) = modules::progress(mp::MODULE) {
+            list_loading(downloading(at), p)
+        } else if !m.rooms_loaded {
             list_loading(tr("Loading rooms\u{2026}"), p)
         } else if m.rooms.is_empty() {
             self.manager_no_rooms(cx)
@@ -273,9 +287,10 @@ impl Shell {
 
     fn manager_no_rooms(&self, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
-        let body = match m.rooms_failed && m.refused.is_none() {
-            true => tr("The room list didn't load. It tries again in a few seconds."),
-            false => tr("Create one, or join a private room with its invite code."),
+        let body = match (&m.no_module, m.rooms_failed && m.refused.is_none()) {
+            (Some(why), true) => why.clone(),
+            (None, true) => tr("The room list didn't load. It tries again in a few seconds.").to_owned(),
+            (_, false) => tr("Create one, or join a private room with its invite code.").to_owned(),
         };
         EmptyPanel::new(IconName::Users, tr("No open rooms right now"))
             .body(body)
@@ -501,7 +516,11 @@ impl Shell {
     fn manager_room(&self, room: &Room, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let closed = matches!(m.view.link, Some(Link::Closed(_)));
-        let reopen = closed.then(|| {
+        let other = m
+            .view
+            .other
+            .map(|other| self.manager_other_callout(other, room, cx));
+        let reopen = (closed && (other.is_none() || m.not_back.as_deref() == Some(room.code.as_str()))).then(|| {
             let (text, button) = match room.host {
                 true => (
                     tr("Open the room again for this career. It gets a new invite code to share with the players."),
@@ -535,6 +554,25 @@ impl Shell {
                 s => trf!("The host edited the career: {summary}", summary = sentence(s)),
             })
         });
+        let replaced = m.view.replaced.then(|| {
+            let backups = self.store.root.join(BACKUPS);
+            Callout::info(tr(
+                "Your save of this career was replaced by the room's. The old one is in your backups.",
+            ))
+            .actions(
+                h_flex().child(
+                    Button::new("f1m-mp-backups")
+                        .ghost()
+                        .tap_sm()
+                        .icon(IconName::ArchiveRestore)
+                        .label(tr("Backups"))
+                        .on_click(move |_, _, cx| {
+                            std::fs::create_dir_all(&backups).ok();
+                            crate::services::reveal::show(&backups, cx);
+                        }),
+                ),
+            )
+        });
         let editing = room.editing.filter(|_| room.host).map(|_| {
             Callout::info(tr(
                 "The career is open in your DB Editor. Players' changes wait until you close it there.",
@@ -563,9 +601,12 @@ impl Shell {
         v_flex()
             .gap(px(16.))
             .child(self.manager_live_card(room, page, p, cx))
-            .children(self.manager_live_ready(page, p))
+            .children(self.manager_other_lines(page, p))
             .children(reopen)
+            .children(self.manager_save_missing(cx))
+            .children(self.manager_choice(p, cx))
             .children(missing)
+            .children(replaced)
             .children(editing)
             .children(edited)
             .children(warnings)
@@ -687,6 +728,10 @@ impl Shell {
                     .into_any_element(),
                 Dialog::Join(j) => self.manager_join_dialog(&j, p, cx).into_any_element(),
                 Dialog::Rejoin => self.manager_rejoin_dialog(p, cx).into_any_element(),
+                Dialog::Switch(code) => self.manager_switch_dialog(code, p, cx).into_any_element(),
+                Dialog::Choose(keep, save) => {
+                    self.manager_choose_dialog(keep, save, p, cx)?.into_any_element()
+                }
             },
         };
         let shell = cx.entity().downgrade();
@@ -826,6 +871,83 @@ impl Shell {
             .children(self.manager.error.clone().map(Callout::error))
             .child(h_flex().child(spectate))
             .child(self.dialog_foot(join, cx))
+    }
+
+    /// Asks whether to leave the room this launcher is in for the room `code`.
+    fn manager_switch_dialog(&self, code: String, p: Palette, cx: &mut Context<Self>) -> Div {
+        let room = self.manager.view.room.as_ref();
+        let old = room.map(|r| r.code.clone()).unwrap_or_default();
+        let link = self.manager.view.link.as_ref();
+        let closed = matches!(link, Some(Link::Closed(_)));
+        let leaving = leaving(room.is_some_and(|r| r.host), link);
+        let says = match leaving {
+            Leaving::Unsaved => tr(
+                "Your career may have days that haven't been saved online yet. Open your room again to save them first.",
+            )
+            .to_owned(),
+            Leaving::Unsure => tr(
+                "Your career may have days that haven't been saved online yet. Go back to your room to save them first.",
+            )
+            .to_owned(),
+            Leaving::Closes => trf!(
+                "You host room {code}. It closes for everyone in it. If the other room is gone, you are in no room.",
+                code = old
+            ),
+            Leaving::Leaves if closed => trf!("You are in room {code}, which closed.", code = old),
+            Leaving::Leaves => trf!(
+                "You are in room {code}. You can join it again with that code while it is open. If the other room is gone, you are in no room.",
+                code = old
+            ),
+        };
+        let running = self.manager_running().then(|| {
+            Callout::info(tr(
+                "F1 Manager 2024 is still running. Save and close it before you play the new room.",
+            ))
+        });
+        let busy = self.manager.working.is_some();
+        let other = code.clone();
+        let go = Button::new("f1m-mp-switch")
+            .h(px(38.))
+            .px(px(18.))
+            .icon(IconName::LogIn)
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, _, cx| this.manager_switch(code.clone(), cx)));
+        let (first, second) = match leaving {
+            Leaving::Unsaved => {
+                let open = Button::new("f1m-mp-switch-reopen")
+                    .primary()
+                    .h(px(38.))
+                    .px(px(18.))
+                    .label(tr("Open my room"))
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.manager_reopen_over(Some(other.clone()), cx);
+                    }));
+                (open, Some(go.outline().label(tr("Join anyway"))))
+            }
+            Leaving::Unsure => {
+                // The room's watcher keeps connecting to it again by itself.
+                let back = Button::new("f1m-mp-switch-back")
+                    .primary()
+                    .h(px(38.))
+                    .px(px(18.))
+                    .label(tr("Back to my room"))
+                    .on_click(cx.listener(|this, _, _, cx| this.manager_close_dialog(cx)));
+                (back, Some(go.outline().label(tr("Join anyway"))))
+            }
+            Leaving::Closes | Leaving::Leaves => (go.primary().label(tr("Leave and join")), None),
+        };
+        dialog_card(480., p)
+            .child(self.dialog_head(
+                badge(IconName::LogOut, 44., p).into_any_element(),
+                tr("Leave your room and join this one?").to_owned(),
+                Some(says),
+                p,
+                cx,
+            ))
+            .children(running)
+            .children(second.map(|b| h_flex().child(b)))
+            .child(self.dialog_foot(first, cx))
     }
 
     fn manager_rejoin_dialog(&self, p: Palette, cx: &mut Context<Self>) -> Div {
