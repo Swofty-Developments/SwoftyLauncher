@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - side: overtake
-            ref: 1e06cf1891fc59ab8d769e3a38163cf628e6c245
+            ref: 0cbe06b1de98292b4d48b0cd0b9bd4a9fd9c2320
     steps:
       - uses: actions/checkout@v7
         with:
