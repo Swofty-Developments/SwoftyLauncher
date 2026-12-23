@@ -741,6 +741,21 @@ pub(super) fn return_failed(state: &SessionState, waited: Duration) -> bool {
     gone || (waited > RETURN_WAIT && !state.phase.is_over())
 }
 
+/// `start`, as a host's return when it joins a listed room that the account `me` hosts: its launcher crashed, and the
+/// room waits.
+pub(super) fn own_room(start: Start, me: Option<&str>, rooms: &[RoomSummary]) -> Start {
+    match start {
+        Start::Join(code)
+            if rooms
+                .iter()
+                .any(|r| r.code.eq_ignore_ascii_case(&code) && Some(r.host.id.as_str()) == me) =>
+        {
+            Start::Return(code)
+        }
+        start => start,
+    }
+}
+
 /// The restart dialog's button: what pressing it does.
 pub(super) fn restart_ok_text(start: &Start) -> &'static str {
     match start {

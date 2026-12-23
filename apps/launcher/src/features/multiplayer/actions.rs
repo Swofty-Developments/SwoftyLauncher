@@ -35,6 +35,7 @@ impl Shell {
                 cx.background_executor().timer(TICK).await;
                 let ticked = this.update_in(cx, |shell, window, cx| {
                     Multiplayer::tick(shell, window, cx);
+                    shell.follow_kept_room(window, cx);
                     shell.follow_room(cx);
                     shell.publish_tool_lobbies();
                 });
@@ -84,9 +85,22 @@ impl Shell {
     }
 
     pub(super) fn room_play(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        self.room_open_start(start, false, window, cx);
+    }
+
+    /// Opens a room. An open F1 25 restarts for it, which the player is asked about unless they were `told`.
+    pub(super) fn room_open_start(
+        &mut self,
+        start: Start,
+        told: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.rooms.busy() {
             return;
         }
+        let me = self.account.session.as_ref().and_then(|s| s.id.as_deref());
+        let start = own_room(start, me, &self.rooms.lobby.rooms);
         self.rooms.from_coop = self.navigation.page == Page::Coop;
         if self.rooms.demo && self.account.session.is_none() {
             self.rooms.home = Some(self.asked_home());
@@ -110,11 +124,7 @@ impl Shell {
             self.show_admin_needed(&install, Some(open), window, cx);
             return;
         }
-        let dir = self.game.install.as_ref().map(|i| i.dir.clone());
-        let running = dir
-            .as_ref()
-            .is_some_and(|d| self.game.processes.iter().any(|g| g.is_in(d)));
-        if !running {
+        if told || !self.room_game_runs() {
             self.room_begin(start, window, cx);
             return;
         }
@@ -362,6 +372,7 @@ impl Shell {
 
     /// Takes a host whose launcher started again back into their room.
     pub(crate) fn room_host_again(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+        super::kept_room::answered();
         self.open_page(Page::Multiplayer, cx);
         self.room_play(Start::Return(code), window, cx);
     }

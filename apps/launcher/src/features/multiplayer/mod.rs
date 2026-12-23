@@ -9,6 +9,7 @@ mod coop;
 mod copy_check;
 mod deal_cards;
 mod fix;
+mod kept_room;
 mod live_room;
 mod manager;
 mod manager_born;
