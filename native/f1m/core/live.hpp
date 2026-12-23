@@ -504,6 +504,8 @@ private:
         int64_t since_ms = 0;
         uintptr_t world = 0;
         bool told = false;
+        // How often the page had said whether it is free when it was asked once more, right before the import.
+        std::optional<uint64_t> asked;
     };
     std::optional<InPlace> in_place_;
     // The image of the last export, which an import in place compares the running career with.
@@ -512,6 +514,7 @@ private:
     int64_t free_quiet_ms_ = FREE_QUIET_MS, free_limit_ms_ = FREE_LIMIT_MS;
     std::atomic<bool> page_free_{false};
     std::atomic<int64_t> page_free_ms_{0};
+    std::atomic<uint64_t> page_free_said_{0};
     std::atomic<uint64_t> page_free_conn_{0};
     void poll_in_place();
     void end_in_place(Status st, std::string result = {});

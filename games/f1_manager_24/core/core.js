@@ -764,6 +764,8 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
                     tellScreen();
             });
             screens.onNavigate(tellScreen);
+            // Right before a new day goes in under the page, the core asks whether it is still free.
+            native.listen("career.page_ask", () => freeTeller.say());
             waiting.install(native);
             unloaded.listen(native);
             native.start({ keep: true, orders: orderer ? orderer.id : null });

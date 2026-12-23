@@ -38,6 +38,8 @@ constexpr const char *RELOAD_SLOT = "mp-reload";
 constexpr int64_t SAVE_TIMEOUT_MS = 60000, LOAD_TIMEOUT_MS = 180000, SLOT_POLL_MS = 250;
 // The core's own page tells the guest to stay on the hub while a received career waits: {"waiting": bool}.
 constexpr char LOAD_WAITS_EVENT[] = "career.load_waits";
+// Asks the page to say page_free again now.
+constexpr char PAGE_ASK_EVENT[] = "career.page_ask";
 // A received career did not get in: {"restored": whether the career from before is whole}.
 constexpr char LOAD_FAILED_EVENT[] = "career.load_failed";
 
@@ -2547,6 +2549,7 @@ void Live::page_free(bool on, uint64_t conn)
     page_free_conn_ = conn;
     if (page_free_.exchange(on) != on)
         page_free_ms_ = now_ms();
+    ++page_free_said_;
 }
 
 void Live::end_in_place(Status st, std::string result)
@@ -2581,6 +2584,19 @@ void Live::poll_in_place()
             in_place_->told = true;
             tell_in_place(true, in_place_->from);
         }
+        in_place_->asked.reset();
+        return;
+    }
+    // The page looks at itself a few times a second, so a dialog may have opened since it last said so.
+    if (!in_place_->asked) {
+        in_place_->asked = page_free_said_.load();
+        if (emit_)
+            emit_(PAGE_ASK_EVENT, "{}");
+        return;
+    }
+    if (*in_place_->asked == page_free_said_) {
+        if (waited >= free_limit_ms_)
+            end_in_place(Status::unavailable("the page did not answer"));
         return;
     }
     uintptr_t dbm = 0, theirs = 0;
