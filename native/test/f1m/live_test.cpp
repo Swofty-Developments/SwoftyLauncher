@@ -7135,11 +7135,13 @@ static void race_start_hold(const Layout &layout)
         }
         expect(!stands() && !stands() && lines("this game's start goes on") == 1, "then it goes on, with one line");
         const bool again = ends == Ends::told || ends == Ends::gone || ends == Ends::left;
-        guest.r.l.hold_start(true, 9);
         if (ends == Ends::gone || ends == Ends::left) {
+            guest.r.l.hold_start(true, 9);
             expect(!stands(), "a hold without the puppet does nothing");
             guest.r.l.puppet(true, 4);
+            expect(!stands(), "nor does one from before a begin of another connection");
         }
+        guest.r.l.hold_start(true, 9);
         expect(stands() == again, "one that was let go is held again by a launcher that is back, one that started is not");
         if (again) {
             check::pass_time(Puppet::HOLD_START_MS - 1);
@@ -7277,6 +7279,45 @@ static void race_restart(const Layout &layout)
     guest.r.restart_code[RestartRig::VIEW_AT] = 0x90;
     expect(rig.restarts() == 0 && rig.looks == 0 && rig.lines("not laid out as expected") == 1,
            "code that is another is not called");
+}
+
+// Only the module that shows the session now can hold its start, whatever the one before it asked for.
+static void race_start_hold_swap(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    enum class Old { never, closes_first, closes_later };
+    for (Old old : {Old::never, Old::closes_first, Old::closes_later})
+        for (bool knows : {false, true}) {
+            RoomGame guest(layout);
+            const uintptr_t at = guest.own.at();
+            const auto stands = [&] { return guest.r.l.race_delta(at, 0.02f) == 0; };
+            guest.own.commit(1, 0, 1);
+            guest.r.tick(at);
+            guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+            guest.r.l.puppet(true, 4);
+            expect(!stands(), "a module that never asks holds nothing");
+            if (old != Old::never) {
+                guest.r.l.hold_start(true, 4);
+                expect(stands(), "one that asks holds it");
+            }
+            if (old == Old::closes_first) {
+                guest.r.l.closed(4);
+                expect(!stands(), "its end lets the start go");
+            }
+            guest.r.l.puppet(true, 5);
+            expect(!stands(), "the hold of the module before does not go on");
+            if (knows) {
+                guest.r.l.hold_start(true, 5);
+                expect(stands(), "the next one asks for itself");
+                guest.r.l.puppet(true, 5);
+                expect(stands(), "and keeps it when it begins again");
+            }
+            guest.r.l.closed(4);
+            expect(stands() == knows, "the late end of the one before changes nothing");
+            guest.r.l.closed(5);
+            expect(!stands(), "and with the last one it is over");
+        }
 }
 
 // The guest's game tells what happens in the host's race, and no message of it holds the guest's race.
@@ -8730,6 +8771,7 @@ int main()
         race_state(layout);
         race_start_hold(layout);
         race_restart(layout);
+        race_start_hold_swap(layout);
         puppet_stand_ends();
     }
     game = STEAM;

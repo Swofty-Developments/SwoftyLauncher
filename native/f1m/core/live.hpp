@@ -181,6 +181,7 @@ public:
     Status host_state(bool on, uint64_t conn = 0);
     // race.puppet hold_start {"on"}: this game's own race stands before its lights until the host's runs, it is told to go
     // on, the connection is gone or HOLD_START_MS are over. Told again while it is at its lights, it stands again.
+    // The end of race.puppet and a begin from another connection turn it off.
     Status hold_start(bool on, uint64_t conn = 0);
     // race.puppet restart_camera {"on"}: a guest takes the camera view of a restart after a red flag (restart.hpp). Off
     // unless a connection turned it on and is still there.
