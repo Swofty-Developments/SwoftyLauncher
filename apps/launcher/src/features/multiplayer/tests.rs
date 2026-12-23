@@ -549,6 +549,16 @@ fn joining_ones_own_listed_room_goes_back_to_hosting_it() {
 }
 
 #[test]
+fn ones_own_room_listed_only_during_the_restart_question_is_still_gone_back_to() {
+    let rooms = [room(1, 8, None)];
+    let asked = own_room(Start::Join(rooms[0].code.clone()), Some("u1"), &[]);
+    assert!(matches!(asked, Start::Join(_)));
+    let begun = own_room(asked, Some("u1"), &rooms);
+    assert!(matches!(&begun, Start::Return(c) if *c == rooms[0].code));
+    assert!(matches!(own_room(begun, Some("u1"), &rooms), Start::Return(_)));
+}
+
+#[test]
 fn a_start_names_what_the_page_waits_on() {
     assert_eq!(starting(&Start::Create(Default::default())), "create");
     assert_eq!(starting(&Start::Join("ABCD".into())), "ABCD");
