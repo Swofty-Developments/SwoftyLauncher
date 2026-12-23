@@ -53,9 +53,6 @@ impl Prepared {
     }
 }
 
-/// How often the signed-in account is checked, so a role given or taken away shows soon.
-const ACCOUNT_CHECK: Duration = Duration::from_secs(10);
-
 /// The subscriptions and background loops that live as long as the shell.
 pub(crate) struct Background {
     _shaders_events: Subscription,
@@ -165,6 +162,7 @@ impl Shell {
                 avatar: crate::services::avatar::load(&root),
                 avatar_link: None,
                 picture_busy: false,
+                checks: Default::default(),
             },
             prefs,
             discord_presence,
@@ -415,8 +413,8 @@ impl Shell {
     fn poll_game(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let Ok((store, rediscover, seen, profile, banner_due, saves_open, manager)) =
-                    this.update(cx, |s, _| {
+                let Ok((store, rediscover, seen, profile, banner_due, saves_open, manager, dir)) = this
+                    .update(cx, |s, _| {
                         let r = s.game.take_rediscover();
                         let profile = s.library.profile.name.clone();
                         let due = r || s.saves.banner_profile != profile || game::banner_stale();
@@ -428,6 +426,7 @@ impl Shell {
                             due,
                             s.navigation.page == Page::Careers,
                             s.games.active == GameId::F1Manager24 || s.save_editor.open.is_some(),
+                            s.game.install.as_ref().map(|i| i.dir.clone()),
                         )
                     })
                 else {
@@ -439,6 +438,7 @@ impl Shell {
                         game::probe(
                             &store, rediscover, seen, &profile, banner_due, saves_open, manager,
                         )
+                        .look_for_freeze(dir.as_deref())
                     })
                     .await;
                 if this
@@ -523,7 +523,7 @@ impl Shell {
             })
             .detach();
         }
-        Account::keep_checked(ACCOUNT_CHECK, cx).detach();
+        Account::keep_checked(cx).detach();
         mp
     }
 

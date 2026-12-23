@@ -43,6 +43,25 @@ pub(super) fn commit_percent(e: &Evidence) -> Option<u32> {
     (limit > 0).then(|| (used * 100 / limit).min(100) as u32)
 }
 
+/// Whether F1 25 used more of a graphics card's memory than Windows' budget for it in the newest `[perf]` minute line
+/// that reports it.
+pub(super) fn graphics_memory_over(e: &Evidence) -> bool {
+    let over = |part: &str| {
+        let (used, budget) = part
+            .split_once(" MiB local used/budget")?
+            .0
+            .rsplit(' ')
+            .next()?
+            .split_once('/')?;
+        Some(used.parse::<u64>().ok()? > budget.parse::<u64>().ok()?)
+    };
+    e.loader
+        .lines()
+        .rev()
+        .find(|l| l.contains("[perf] ") && l.contains(" memory: ") && l.contains(" MiB local used/budget"))
+        .is_some_and(|l| l.split("VRAM gpu ").skip(1).any(|part| over(part) == Some(true)))
+}
+
 pub(super) const PAGE_FILE_STEP: &str = "Let Windows manage the page file: search Windows for View advanced system settings, open Performance \
      Settings, Advanced, Virtual memory, Change, and tick Automatically manage paging file size for all \
      drives. Keep 20 GB or more free on drive C.";

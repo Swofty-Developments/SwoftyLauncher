@@ -3007,6 +3007,20 @@ static void guest_orders()
     expect(released(1), "a car that waits for its gap stays sent out");
     echo.show(p, s, host(4, 0));
     expect(!released(1), "one the host's game never let out can be sent out again");
+    auto refused = [](unsigned car) {
+        return "{\"cars\": [{\"index\": " + std::to_string(car) + ", \"driver_commands\": {}, \"release_refused\": true}]}";
+    };
+    order(1, orders::RELEASE) = order(1, orders::RELEASED) = 1;
+    echo.show(p, s, refused(2));
+    expect(released(1) && released(2), "a refusal is for one car, and only for the guest's own");
+    echo.show(p, s, refused(1));
+    expect(!released(1) && order(1, orders::RELEASE) == 0, "one the host refused can be sent out again at once");
+    order(1, orders::RELEASE) = order(1, orders::RELEASED) = 1;
+    run(1) = 8;
+    echo.show(p, s, refused(1));
+    expect(released(1), "a car on its way out keeps going");
+    run(1) = orders::IN_GARAGE;
+    order(1, orders::RELEASE) = order(1, orders::RELEASED) = 0;
 
     order(1, orders::PIT) = order(1, orders::PIT_ON) = 1;
     echo.show(p, s, host(4, 0));

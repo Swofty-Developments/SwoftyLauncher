@@ -306,6 +306,69 @@ pub fn doubled_seats(conn: &Connection) -> Option<String> {
     })
 }
 
+const KNOWN_SUPPLIER: &str = "IN (SELECT Value FROM main.Parts_Enum_EngineManufacturers)";
+
+/// Gives every `Parts_TeamHistory` row that names an engine supplier the database doesn't have the season's supplier for
+/// that team, or else the one most teams have that year, so a supplier that's gone never stops a start.
+pub fn suppliers(conn: &Connection) -> Result<Vec<String>> {
+    if !exists(conn, "main", "Parts_TeamHistory")? || !exists(conn, "main", "Parts_Enum_EngineManufacturers")?
+    {
+        return Ok(Vec::new());
+    }
+    let lost = conn
+        .prepare(&format!(
+            "SELECT SeasonID, TeamID, EngineManufacturer FROM main.Parts_TeamHistory \
+             WHERE EngineManufacturer NOT {KNOWN_SUPPLIER} ORDER BY SeasonID, TeamID"
+        ))
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(sql)?;
+    let seasons_own = season_attached(conn)? && exists(conn, "s", "Parts_TeamHistory")?;
+    let mut notes = Vec::new();
+    for (season, team, value) in lost {
+        let mut picks = Vec::new();
+        if seasons_own {
+            picks.push(format!(
+                "SELECT EngineManufacturer FROM s.Parts_TeamHistory WHERE SeasonID = {season} AND TeamID = {team} \
+                 AND EngineManufacturer {KNOWN_SUPPLIER}"
+            ));
+        }
+        picks.push(format!(
+            "SELECT EngineManufacturer FROM main.Parts_TeamHistory WHERE EngineManufacturer {KNOWN_SUPPLIER} \
+             GROUP BY EngineManufacturer ORDER BY sum(SeasonID = {season}) DESC, count(*) DESC, EngineManufacturer LIMIT 1"
+        ));
+        picks.push("SELECT Value FROM main.Parts_Enum_EngineManufacturers ORDER BY Value LIMIT 1".to_owned());
+        for pick in picks {
+            let changed = conn
+                .execute(
+                    &format!(
+                        "UPDATE main.Parts_TeamHistory SET EngineManufacturer = ({pick}) \
+                         WHERE SeasonID = {season} AND TeamID = {team} AND EXISTS ({pick})"
+                    ),
+                    [],
+                )
+                .map_err(sql)?;
+            if changed > 0 {
+                let used = one(
+                    conn,
+                    &format!(
+                        "SELECT EngineManufacturer FROM main.Parts_TeamHistory WHERE SeasonID = {season} AND TeamID = {team}"
+                    ),
+                )?;
+                notes.push(format!(
+                    "note: team {team} had engine supplier {value} in {season}, which this season doesn't have; it uses supplier {used}"
+                ));
+                break;
+            }
+        }
+    }
+    Ok(notes)
+}
+
 pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<String>> {
     let mut notes = Vec::new();
     notes.push(format!(
@@ -342,6 +405,7 @@ pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<Str
         ))
         .map_err(sql)?;
     }
+    notes.extend(suppliers(conn)?);
     if exists(conn, "main", "Board_SeasonObjectives")? {
         conn.execute_batch(&format!(
             "DELETE FROM main.Board_SeasonObjectives WHERE TeamID = {TEAM};\
@@ -1201,6 +1265,30 @@ mod tests {
             q(&c, "SELECT StartDay FROM Staff_Contracts WHERE StaffID = 20"),
             45658 - 1096
         );
+    }
+
+    #[test]
+    fn a_supplier_the_season_does_not_have_is_replaced_by_the_one_most_teams_use() {
+        let c = career();
+        for (staff, team, pos) in [(10, 1, 1), (11, 1, 2), (12, 2, 1), (13, 2, 2)] {
+            seat(&c, staff, team, pos);
+        }
+        c.execute_batch(
+            "CREATE TABLE Parts_Enum_EngineManufacturers (Value INTEGER PRIMARY KEY, Name TEXT);
+             INSERT INTO Parts_Enum_EngineManufacturers VALUES (1, 'Ferrari'), (4, 'Mercedes');
+             INSERT INTO Parts_TeamHistory VALUES (2024, 32, 5), (2021, 1, 4), (2021, 2, 4);",
+        )
+        .unwrap();
+        remember(&c).unwrap();
+        let notes = keep(&c, 2021, 1096, 3).unwrap();
+        assert_eq!(
+            q(
+                &c,
+                "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE TeamID = 32"
+            ),
+            4
+        );
+        assert!(notes.iter().any(|n| n.contains("engine supplier 5")), "{notes:?}");
     }
 
     #[test]
