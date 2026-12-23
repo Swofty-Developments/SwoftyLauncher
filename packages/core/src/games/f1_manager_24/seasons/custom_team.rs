@@ -170,6 +170,26 @@ pub fn season_seats(conn: &Connection, year: i64) -> Result<usize> {
     .map_err(sql)?;
     let mut freed = 0;
     for id in gone {
+        let reserve = conn
+            .execute(
+                &format!(
+                    "INSERT OR IGNORE INTO main.Staff_Contracts ({SEAT_COLUMNS}) SELECT {SEAT_COLUMNS} FROM s.Staff_Contracts k \
+                     WHERE k.StaffID = ?1 AND k.ContractType = 0 AND k.TeamID BETWEEN 1 AND 10 AND k.PosInTeam > 2 \
+                     AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts m WHERE m.ContractType = 0 AND m.StaffID = k.StaffID \
+                       AND (m.TeamID BETWEEN 1 AND 10 OR m.TeamID = {TEAM})) \
+                     AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts m WHERE m.ContractType = 0 AND m.TeamID = k.TeamID \
+                       AND m.PosInTeam = k.PosInTeam AND m.StaffID IN (SELECT StaffID FROM main.Staff_GameData WHERE StaffType = 0))"
+                ),
+                [id],
+            )
+            .map_err(sql)?;
+        if reserve > 0 && exists(conn, "main", "Races_DriverStandings")? {
+            conn.execute(
+                "DELETE FROM main.Races_DriverStandings WHERE SeasonID = ?1 AND RaceFormula = 1 AND DriverID = ?2",
+                [year, id],
+            )
+            .map_err(sql)?;
+        }
         if one(
             conn,
             &format!("SELECT count(*) FROM main.Staff_Contracts WHERE StaffID = {id} AND ContractType = 0"),
@@ -1205,6 +1225,36 @@ mod tests {
         assert_eq!(standings_of(&c, 2008).len(), 2);
         assert!(!repaired(&c));
         assert_eq!(standings_of(&c, 2008).len(), 2);
+    }
+
+    #[test]
+    fn a_race_driver_of_the_career_who_is_the_seasons_reserve_takes_the_seasons_reserve_contract() {
+        let c = career();
+        c.execute_batch("ATTACH DATABASE ':memory:' AS s").unwrap();
+        c.execute_batch(&SCHEMA.replace("CREATE TABLE ", "CREATE TABLE s."))
+            .unwrap();
+        seat(&c, 10, 1, 1);
+        c.execute_batch(
+            "INSERT INTO s.Teams SELECT * FROM main.Teams;\
+             INSERT INTO s.Staff_GameData SELECT * FROM main.Staff_GameData;\
+             INSERT INTO s.Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam) VALUES (11, 0, 1, 1), (10, 0, 1, 5);",
+        )
+        .unwrap();
+        season_seats(&c, 2021).unwrap();
+        assert_eq!(
+            q(
+                &c,
+                "SELECT PosInTeam FROM main.Staff_Contracts WHERE StaffID = 10"
+            ),
+            5
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT PosInTeam FROM main.Staff_Contracts WHERE StaffID = 11"
+            ),
+            1
+        );
     }
 
     #[test]
