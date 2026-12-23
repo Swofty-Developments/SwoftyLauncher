@@ -15,6 +15,7 @@
 namespace runtime {
 void hud_fatal();
 void session_host_exit();
+void net_trace_flush();
 }
 
 namespace render::d3d12 {
