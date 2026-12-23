@@ -688,6 +688,8 @@ void Core::run(const Call &call, Reply reply)
         s = Status::good();
     } else if (cap == SWOFTY_F1M_CAP_RACE_READ && m == "frame") {
         s = live().frame(&result);
+    } else if (cap == SWOFTY_F1M_CAP_RACE_READ && m == "session_start") {
+        s = live().session_start(&result);
     } else if (cap == SWOFTY_F1M_CAP_RACE_READ && m == "debug_read") {
         s = live().debug_read(call.args, &result);
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "set_controllers") {
