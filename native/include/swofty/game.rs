@@ -26344,6 +26344,11 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Sess_Parse_Entrant_VehicleRef: Binding = Binding {
+        id: "site_Sess_Parse_Entrant_VehicleRef",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Sess_PitEvalListNext: Binding = Binding {
         id: "site_Sess_PitEvalListNext",
         kind: "site",
