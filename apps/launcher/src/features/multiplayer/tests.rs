@@ -3579,3 +3579,79 @@ mod career_sets {
         assert!(fixture("terms-nope").is_none());
     }
 }
+
+mod room_cosmetics {
+    use swofty_core::online::multiplayer::matching::{Barred, LeftOff, RoomCheck};
+    use swofty_core::online::multiplayer::types::{Phase, StepState};
+
+    use super::super::fix::{RoomFix, note_left_off};
+    use super::super::model::{CreateCheck, barred_lines, create_check};
+    use super::{step, stepped};
+
+    fn left(name: &str, why: Barred) -> LeftOff {
+        LeftOff {
+            id: name.to_lowercase(),
+            name: name.into(),
+            why,
+        }
+    }
+
+    #[test]
+    fn a_host_with_a_cosmetic_addon_no_room_takes_is_named_and_blocked() {
+        assert_eq!(create_check(false, None), CreateCheck::Checking);
+        let barred = vec![left("Seats", Barred::NotListed)];
+        let check = RoomCheck {
+            unlisted: vec!["Seats".into(), "Handling".into()],
+            barred: barred.clone(),
+            listing: true,
+        };
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Barred(&barred));
+        assert_eq!(
+            create_check(true, Some(&check)),
+            CreateCheck::Unlisted(&check.unlisted)
+        );
+        let gameplay_only = RoomCheck {
+            barred: Vec::new(),
+            ..check.clone()
+        };
+        assert_eq!(create_check(false, Some(&gameplay_only)), CreateCheck::Ready);
+    }
+
+    #[test]
+    fn without_a_listing_nothing_is_called_unlisted() {
+        let check = RoomCheck {
+            unlisted: vec!["Seats".into()],
+            barred: vec![left("Seats", Barred::Unreachable)],
+            listing: false,
+        };
+        for public in [true, false] {
+            assert_eq!(
+                create_check(public, Some(&check)),
+                CreateCheck::Unreachable(vec!["Seats".into()])
+            );
+        }
+        assert_eq!(
+            barred_lines(&check.barred),
+            ["Seats: the Addon Browser can't be reached"]
+        );
+    }
+
+    #[test]
+    fn a_done_addons_step_warns_of_what_the_match_left_off() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        note_left_off(&mut state, &[]);
+        assert!(!state.steps[0].warns());
+        note_left_off(&mut state, &[left("Seats", Barred::Changed)]);
+        assert!(state.steps[0].warns());
+        assert_eq!(state.steps[0].state, StepState::Done);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "1 cosmetic addon of yours is off in this room");
+        assert_eq!(problem.fix_plan.len(), 1);
+    }
+
+    #[test]
+    fn a_career_resumed_after_leaving_is_matched_again() {
+        let fix = RoomFix::default();
+        assert!(fix.due(Some("career:3"), false));
+    }
+}

@@ -1802,5 +1802,17 @@
   "Free the team": "Liberar el equipo",
   "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "El launcher de {name} se cerró inesperadamente. Esperando, {time}",
   "Free {team}?": "¿Liberar {team}?",
-  "Keep": "Conservar"
+  "Keep": "Conservar",
+  "not in the Addon Browser": "no está en el Explorador de complementos",
+  "files changed since it was installed": "sus archivos han cambiado desde la instalación",
+  "install it again from the Addon Browser": "vuelve a instalarlo desde el Explorador de complementos",
+  "the Addon Browser can't be reached": "no se puede acceder al Explorador de complementos",
+  "{name}: {why}": "{name}: {why}",
+  "{count} cosmetic addon of yours is off in this room": ["{count} complemento estético tuyo está desactivado en esta sala", "{count} complementos estéticos tuyos están desactivados en esta sala"],
+  "{count} cosmetic addon in this profile can't go in a room": ["{count} complemento estético de este perfil no puede entrar en una sala", "{count} complementos estéticos de este perfil no pueden entrar en una sala"],
+  "Turn these off in your profile to create the room. Outside rooms they still work.": "Desactívalos en tu perfil para crear la sala. Fuera de las salas siguen funcionando.",
+  "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "No se pueden comprobar estos complementos: {names}. Inténtalo más tarde o desactívalos en tu perfil.",
+  "The Addon Browser can't be reached": "No se puede acceder al Explorador de complementos",
+  "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "No se puede acceder al Explorador de complementos, así que no se pueden comprobar estos complementos: {names}. Inténtalo más tarde o desactívalos.",
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "Las salas solo admiten complementos estéticos tal como los instala el Explorador de complementos. Desactiva o arregla estos y vuelve a intentarlo: {addons}"
 }
