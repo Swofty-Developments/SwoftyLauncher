@@ -400,7 +400,10 @@ impl Shell {
 
     /// Whether Play's state needs the player, so the strip under the bar says it.
     fn status_needs_you(&self, state: &PlayState) -> bool {
-        if self.launching.game_edited.is_some() || self.launching.notice.is_some() {
+        if self.launching.game_edited.is_some()
+            || self.launching.notice.is_some()
+            || self.frozen_words(state).is_some()
+        {
             return true;
         }
         let gate = self.update_gate(state);

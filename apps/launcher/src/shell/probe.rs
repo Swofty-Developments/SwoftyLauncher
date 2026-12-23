@@ -23,6 +23,8 @@ pub(crate) struct GameWatch {
     pub(crate) detected: bool,
     pub(crate) rediscover: bool,
     pub(crate) processes: Vec<GameProcess>,
+    /// The running game has frozen, which the status strip says until it draws again or closes.
+    pub(crate) frozen: bool,
     pub(crate) owners: Vec<Owner>,
     pub(crate) session: Option<SessionRecord>,
     pub(crate) build: Option<Busy>,
@@ -38,6 +40,7 @@ impl GameWatch {
             detected: false,
             rediscover: true,
             processes: Vec::new(),
+            frozen: false,
             owners: Vec::new(),
             session: None,
             build: None,
@@ -121,6 +124,7 @@ impl Shell {
             self.requests,
             self.game.processes.clone(),
             self.game.session.clone(),
+            self.game.frozen,
         );
         let was_live = self.launching.launch.is_some();
         self.requests = probe.requests;
@@ -158,6 +162,7 @@ impl Shell {
         }
         self.game
             .take_processes(probe.busy.take(), std::mem::take(&mut probe.processes));
+        self.game.frozen = probe.frozen;
         self.sync_shaders(false, cx);
         self.game.attribute();
         self.finish_launch(&probe);
@@ -172,6 +177,7 @@ impl Shell {
                     self.requests,
                     self.game.processes.clone(),
                     self.game.session.clone(),
+                    self.game.frozen,
                 )
             || self.painted.elapsed() >= REPAINT
         {
