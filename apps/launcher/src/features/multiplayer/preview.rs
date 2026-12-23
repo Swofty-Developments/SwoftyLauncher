@@ -287,6 +287,8 @@ pub(super) fn career_dialog(
                 verdict: kept,
                 dropped: vec!["x.seats".into()],
                 dropped_with_data: vec!["x.seats".into()],
+                later_ids: Some(true),
+                ..SetUpdate::default()
             };
             let candidates = offered(Owns::Yes).needed.into_values().collect();
             let track = |id: &str, name: &str| candidate(id, name, "1.0.0", true, false);

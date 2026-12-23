@@ -409,7 +409,8 @@ pub(crate) struct SetOffer {
     pub(crate) candidates: Vec<SetCandidate>,
     /// The room server's answer to the dry run over `candidates`.
     pub(crate) update: SetUpdate,
-    /// The tracks the career doesn't have that it could take, by name.
+    /// The tracks the career doesn't have that it could take, by name. Empty unless the room server gives a track
+    /// that joins later the same id on both PCs.
     pub(crate) more: Vec<SetCandidate>,
 }
 
@@ -440,7 +441,11 @@ pub(crate) fn update_with_tracks(
 ) -> Result<(SetUpdate, Option<String>), String> {
     let candidates = offer.with(added);
     let check = diag::update_set(token, career_id, &candidates, true)?;
-    if let Some(why) = refused_track(added, &check).or_else(|| lost_addons(offer, &check)) {
+    let stop = refused_track(added, &check)
+        .or_else(|| conflicting_track(added, &check))
+        .or_else(|| unfixed_track(added, &check))
+        .or_else(|| lost_addons(offer, &check));
+    if let Some(why) = stop {
         return Err(why);
     }
     let update = diag::update_set(token, career_id, &candidates, false).map_err(|e| {
@@ -477,6 +482,23 @@ pub(super) fn refused_track(added: &BTreeSet<String>, answer: &SetUpdate) -> Opt
         "{name} can't join this career: each player keeps it for themselves.",
         name = name
     ))
+}
+
+/// Which addon of the career a picked track can't be in one build with.
+pub(super) fn conflicting_track(added: &BTreeSet<String>, answer: &SetUpdate) -> Option<String> {
+    let c = answer.conflicts.first().filter(|_| !added.is_empty())?;
+    Some(trf!(
+        "{addon} conflicts with {other}. A career can't use both.",
+        addon = c.addon,
+        other = c.other
+    ))
+}
+
+/// Why no track can join when the room server couldn't keep one's id the same on both PCs.
+pub(super) fn unfixed_track(added: &BTreeSet<String>, answer: &SetUpdate) -> Option<String> {
+    (!added.is_empty() && answer.later_ids != Some(true)).then(|| {
+        tr("This career can't take new tracks: both PCs could give them different numbers.").to_owned()
+    })
 }
 
 /// Which addons the update would take out of the career beyond the ones `offer` showed.
@@ -652,6 +674,7 @@ pub(crate) fn update_from_career(
     let offered = |candidates: Vec<SetCandidate>, update: SetUpdate| {
         let mut more: Vec<SetCandidate> = listed
             .iter()
+            .filter(|_| update.later_ids == Some(true))
             .filter(|a| a.category() == Some(Category::Tracks) && extra(a, &marked, &launcher))
             .filter(|a| candidates.iter().all(|c| c.id != a.id))
             .filter_map(|a| offer(&a.id))

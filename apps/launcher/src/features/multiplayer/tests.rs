@@ -2829,8 +2829,8 @@ mod career_sets {
 
     use super::super::career::{Careers, Pick, career_meta};
     use super::super::career_set::{
-        NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, dropped_names, kind_blocked,
-        left_out_reason, lost_addons, refused_track,
+        NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, conflicting_track, dropped_names,
+        kind_blocked, left_out_reason, lost_addons, refused_track, unfixed_track,
     };
     use super::super::fix::{FixFailure, FixView, Target, patch, seed_sources, target};
     use super::super::preview::{DIALOGS, career_dialog, fixture, room};
@@ -3163,6 +3163,18 @@ mod career_sets {
         };
         check.verdict.uses.push(sepang.clone());
         assert_eq!(refused_track(picked, &check), None);
+        assert_eq!(unfixed_track(picked, &check), None);
+        assert_eq!(conflicting_track(picked, &check), None);
+        let answer = |doc| serde_json::from_value::<SetUpdate>(doc).unwrap();
+        for doc in [json!({}), json!({"later_ids": false})] {
+            assert!(unfixed_track(picked, &answer(doc.clone())).is_some());
+            assert_eq!(unfixed_track(&Default::default(), &answer(doc)), None);
+        }
+        let clash = answer(json!({"later_ids": true, "conflicts": [{"addon": "Sepang", "other": "Seats"}]}));
+        assert_eq!(
+            conflicting_track(picked, &clash).as_deref(),
+            Some("Sepang conflicts with Seats. A career can't use both.")
+        );
         check.verdict.uses.pop();
         check.verdict.cosmetic.push(sepang.clone());
         assert_eq!(

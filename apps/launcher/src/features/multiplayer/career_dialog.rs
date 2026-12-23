@@ -384,7 +384,7 @@ impl Shell {
             .line_height(line_px(17.))
             .text_color(p.text_muted)
             .child(tr(
-                "Adding a track also moves the career's other addons to their newest versions. The track isn't on the calendar by itself: load the career once, then choose it for a later round in Edit career.",
+                "A track can't be removed from the career later. Adding one also moves the career's other addons to their newest versions. The track isn't on the calendar by itself: load the career once, then choose it for a later round in Edit career.",
             ));
         Field::new(
             tr("Add tracks"),
@@ -667,6 +667,17 @@ impl Shell {
                                 names = with_data.join(", ")
                             ))
                             .title(tr("Some of these addons hold career data")),
+                        )
+                    })
+                    .when(answer.later_ids == Some(false), |d| {
+                        d.child(
+                            div()
+                                .text_size(font_px(12.))
+                                .line_height(line_px(17.))
+                                .text_color(p.text_muted)
+                                .child(tr(
+                                    "This career can't take new tracks: it was started before careers kept the same track numbers on both PCs.",
+                                )),
                         )
                     })
                     .when(!offer.more.is_empty(), |d| {
