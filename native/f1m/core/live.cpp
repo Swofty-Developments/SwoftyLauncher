@@ -480,7 +480,8 @@ void Live::on_race_tick(uintptr_t sim)
     last_tick_ms_ = now_ms();
     if (p_)
         puppet_.ticked(*p_, sim);
-    check_session(sim);
+    if (check_session(sim))
+        show_knowledge(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
@@ -512,12 +513,24 @@ void Live::on_race_tick(uintptr_t sim)
 
 bool Live::shares_knowledge() const { return !knowledge_off_ && table_ && table_->status("race.puppet.knowledge").ok(); }
 
-void Live::show_knowledge(const std::string &frame)
+void Live::take_knowledge(const std::string &frame)
 {
-    if (!shares_knowledge())
+    if (!shares_knowledge() || frame.find("\"knowledge\"") == std::string::npos)
+        return;
+    knowledge_frame_ = frame;
+    knowledge_pairing_ = puppet_.pairing();
+}
+
+// With a room but nothing of the host's in it yet, or with the host in another session, this one is still the player's own.
+void Live::show_knowledge(uintptr_t sim)
+{
+    if (knowledge_pairing_ != puppet_.pairing())
+        knowledge_frame_.clear();
+    if (knowledge_frame_.empty() || !shares_knowledge() || !puppet_.on() || !puppet_.shows(sim) || puppet_.replaced(*p_, sim) ||
+        puppet_.host_ahead())
         return;
     std::string why;
-    const unsigned changed = knowledge::show(*p_, sim(), command_handlers(), frame, &why);
+    const unsigned changed = knowledge::show(*p_, sim, command_handlers(), std::exchange(knowledge_frame_, {}), &why);
     if (!log_)
         return;
     if (changed && !std::exchange(knowledge_told_, true))
@@ -1734,6 +1747,8 @@ Status Live::puppet(bool on, uint64_t conn)
     if (p_)
         game_queue().post([this, on] {
             echo_.clear();
+            if (!on || !puppet_.attached())
+                knowledge_frame_.clear();
             if (!on)
                 restore_incidents();
         });
@@ -2961,7 +2976,8 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
             second_at_ms_ = now_ms();
             if (check_session(sim())) {
                 echo_.show(*p_, sim(), frame);
-                show_knowledge(frame);
+                take_knowledge(frame);
+                show_knowledge(sim());
             }
         }
         swofty::json::Object o;

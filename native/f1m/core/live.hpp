@@ -286,7 +286,11 @@ private:
     std::atomic<bool> knowledge_off_{false};
     std::atomic<uint64_t> knowledge_conn_{0};
     bool shares_knowledge() const;
-    void show_knowledge(const std::string &frame);
+    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for.
+    std::string knowledge_frame_;
+    unsigned knowledge_pairing_ = 0;
+    void take_knowledge(const std::string &frame);
+    void show_knowledge(uintptr_t sim);
     recording::Recorder recorder_;
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
     uintptr_t rate_at_ = 0;
