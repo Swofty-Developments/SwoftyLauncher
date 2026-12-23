@@ -9,8 +9,13 @@ define(["./native"], function (Native) {
     var AVAILABLE = 0;
     var RETURNED = 2;
     var NEW = 100;
+    // The host's word is in whole percent.
+    var SAME = 0.015;
     // Laps left and lap time are worked out by the game, for the tyres it has itself.
     var UNKNOWN = "Not known";
+    // More laps of fuel than this on top of the planned run get a hint.
+    var SPARE_LAPS = 3;
+    var NO_PARTS = "The host's game can't replace parts on your car yet. It fits spare ones itself when the session ends.";
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -45,7 +50,7 @@ define(["./native"], function (Native) {
             return tyre;
         var left = told.left[tyre.index] / 100;
         var state = told.gone[tyre.index] ? RETURNED : tyre.state === RETURNED ? AVAILABLE : tyre.state;
-        var same = number(tyre.wear) && Math.abs(tyre.wear - left) < 0.015;
+        var same = number(tyre.wear) && Math.abs(tyre.wear - left) < SAME;
         return Object.assign({}, tyre, { wear: left, state: state, estimated: tyre.estimated === true || !same });
     }
 
@@ -128,16 +133,54 @@ define(["./native"], function (Native) {
             helper._selectedTyreType = told.type[told.on];
     }
 
+    function fuelText(laps) {
+        return number(laps) && laps > SPARE_LAPS ? "This run takes fuel for " + laps + " laps more than it needs. The weight makes the car slower." : null;
+    }
+
     function mount(std, store) {
         if (!std.screen || std.screen.view !== "RaceWeekend" || !std.game || !std.game.require)
             return function () { };
         var native = Native.create(std);
         var on = true;
 
-        function told(car) {
+        function guest() {
             var live = on && store.get().live;
             var me = list(live && live.members).filter(function (m) { return m.id === live.me; })[0];
-            return !me || me.host || me.spectator ? null : carOf(live, car);
+            return me && !me.host && !me.spectator ? live : null;
+        }
+
+        function told(car) {
+            var live = guest();
+            return live ? carOf(live, car) : null;
+        }
+
+        // Laps the host's set has left, or null. The game works them out for its own tyres, which only holds for the host's
+        // while the same is left of them.
+        function lapsLeft(car, set) {
+            var host = told(car);
+            var get = function (prop) { return std.game.data ? std.game.data.get(["Weekend", "TyreSets", String(car), String(set)], prop, null) : null; };
+            var own = get("wear");
+            var laps = get("lifeTimeLaps");
+            return host && number(host.left[set]) && number(own) && number(laps) && Math.abs(own - host.left[set] / 100) < SAME ? laps : null;
+        }
+
+        // The game stops Confirm for a set with too few laps left. A guest is only stopped where the host's laps are known.
+        function limit(helper) {
+            if (Object.prototype.hasOwnProperty.call(helper, "hasTyreIssue"))
+                return;
+            var own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(helper), "hasTyreIssue");
+            if (!own || !own.get)
+                return;
+            Object.defineProperty(helper, "hasTyreIssue", { configurable: true, get: function () {
+                if (!guest())
+                    return own.get.call(helper);
+                var laps = lapsLeft(helper.carID, helper.selectedTyreID);
+                return laps !== null && laps < helper.requiredTyreLapLife;
+            } });
+        }
+
+        function line(h, text) {
+            return h("div", { className: "CarSetupFuel_descr" }, text);
         }
 
         function racing() {
@@ -157,18 +200,30 @@ define(["./native"], function (Native) {
             }),
             native.wrap(OPTIONS + "PitOptionsTyres", "PitOptionsTyres", {
                 inner: true,
-                when: function (props) { return !!props.pitHelper && !!told(props.pitHelper.carID); },
+                when: function (props) { return !!props.pitHelper && !!guest(); },
                 props: function (props) {
-                    if (racing())
-                        follow(props.pitHelper, told(props.pitHelper.carID));
+                    var car = told(props.pitHelper.carID);
+                    limit(props.pitHelper);
+                    if (car && racing())
+                        follow(props.pitHelper, car);
                     return props;
                 },
                 state: function (shown, self) {
                     var car = told(self.props.pitHelper.carID);
+                    if (!car)
+                        return shown;
                     var out = Object.assign({}, shown, { currentTyre: currentOf(car, shown.currentTyre), nextTyre: setOf(car, shown.nextTyre) });
                     // The comparison leaves its second half empty while both are the same object.
                     out.focusedTyre = shown.focusedTyre === shown.currentTyre || (shown.focusedTyre && shown.focusedTyre.index === car.on) ? out.currentTyre : setOf(car, shown.focusedTyre);
                     return out;
+                }
+            }),
+            native.wrap(OPTIONS + "PitDetails", "PitDetails", {
+                inner: true,
+                when: function (props) { return !!props.pitHelper && !!guest(); },
+                props: function (props) {
+                    limit(props.pitHelper);
+                    return props;
                 }
             }),
             native.wrap("project/components/TyreComparisonGrid", "TyreComparisonGrid", {
@@ -189,6 +244,19 @@ define(["./native"], function (Native) {
                         out.currentTyreCompound = car.type[car.on];
                     return out;
                 }
+            }),
+            // In a race the wing comes with the stop, which the host's game does.
+            native.wrap(OPTIONS + "PitOptionsComponents", "PitOptionsComponents", {
+                inner: true,
+                when: function (props) { return !!props.isExpanded && !racing() && !!guest(); },
+                render: function (vnode, it) { return Native.append(vnode, line(it.h, NO_PARTS)); }
+            }),
+            native.wrap(STRATEGY + "CarSetupFuel", "CarSetupFuelQualifying", {
+                when: function () { return !!guest(); },
+                render: function (vnode, it) {
+                    var text = fuelText(it.state.additionalLapsOfFuel);
+                    return text ? Native.append(vnode, line(it.h, text)) : vnode;
+                }
             })
         ];
         var off = store.watch(function (s) { return s && s.live && s.live.race ? s.live.race.tyres : null; }, function () {
@@ -201,5 +269,5 @@ define(["./native"], function (Native) {
         };
     }
 
-    return { id: "pitscreen", mount: mount, model: { carOf: carOf, setOf: setOf, overview: overview, follow: follow } };
+    return { id: "pitscreen", mount: mount, model: { carOf: carOf, setOf: setOf, overview: overview, follow: follow, fuelText: fuelText } };
 });

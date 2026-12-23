@@ -50,12 +50,18 @@ function world(tyres, me = "a") {
     w.mods[RW + "pitOptions/PitOptionsTyres"] = { PitOptionsTyres: focusable(PitOptionsTyres, h) };
     w.mods["project/components/TyreComparisonGrid"] = { TyreComparisonGrid };
     w.mods[RW + "strategy/TyreCompoundsInfoPanel"] = { TyreCompoundInfoPanel };
+    class PitOptionsComponents { render() { return h("div", { className: "PitOptionsComponents_root" }); } }
+    class PitDetails { render(props) { return h("div", { className: "PitDetails_root" }, props.pitHelper.hasTyreIssue ? "stopped" : "open"); } }
+    w.mods[RW + "pitOptions/PitDetails"] = { PitDetails: focusable(PitDetails, h) };
+    class CarSetupFuelQualifying { render() { return h("div", { className: "CarSetupFuel_content" }); } }
+    w.mods[RW + "pitOptions/PitOptionsComponents"] = { PitOptionsComponents: focusable(PitOptionsComponents, h) };
+    w.mods[RW + "strategy/CarSetupFuel"] = { CarSetupFuelQualifying };
     w.live = { me, members: [{ id: "h", host: true }, { id: "a" }], race: { in_session: true, tyres } };
     let made = null;
     vm.runInNewContext(fs.readFileSync(path.join(mp, "pitscreen.js"), "utf8"), { define: (_d, f) => { made = f(nativeModule()); } });
     w.module = made;
     w.warned = [];
-    const std = { h, screen: { view: "RaceWeekend" }, race: { session: { kind: "race" } }, log: { warn: (...a) => w.warned.push(a.join(" ")) }, game: { require: async (id) => w.mods[id] } };
+    const std = { h, screen: { view: "RaceWeekend" }, race: { session: w.session = { kind: "race" } }, log: { warn: (...a) => w.warned.push(a.join(" ")) }, game: { require: async (id) => w.mods[id], data: { get: ([, , , set], prop) => w.own[set] && w.own[set][prop] } } };
     const store = { get: () => ({ live: w.live }), watch: (_s, fn) => { w.watchers.push(fn); return () => { w.watchers = []; }; } };
     w.stop = made.mount(std, store);
     const draw = (C, props, state) => { const c = new C(); c.props = props; c.state = state || {}; return c.render(props, state || {}); };
@@ -63,7 +69,16 @@ function world(tyres, me = "a") {
     w.options = (helper, state) => { draw(PitOptionsTyres, { pitHelper: helper }, state); return w.state; };
     w.compare = (currentTyre, focusedTyre) => draw(TyreComparisonGrid, { currentTyre, focusedTyre });
     w.overview = (state) => { draw(TyreCompoundInfoPanel, { carID: 4 }, state); return w.panel; };
+    w.parts = (props) => [...draw(PitOptionsComponents, props).children].map((n) => n.children[0]);
+    w.confirm = (pitHelper) => draw(PitDetails, { pitHelper }).children[0];
+    w.fuel = (additionalLapsOfFuel) => [...draw(CarSetupFuelQualifying, {}, { additionalLapsOfFuel }).children].map((n) => n.children[0]);
     return w;
+}
+class Helper {
+    constructor(values) { Object.assign(this, { carID: 4, _currentTyreID: 1, _selectedTyreID: 1, _selectedTyreLapLife: 1 }, values); }
+    get selectedTyreID() { return this._selectedTyreID; }
+    get requiredTyreLapLife() { return 3; }
+    get hasTyreIssue() { return this._selectedTyreLapLife < this.requiredTyreLapLife; }
 }
 const looks = (b) => [b.index, Math.round(b.wear * 100), b.isCurrent, b.isReturned, b.disabled];
 
@@ -143,4 +158,46 @@ test("the overview counts the sets the car still has new", async () => {
     const shown = w.overview({ currentTyreCompound: MEDIUM, currentTyreCondition: 1 });
     assert.deepEqual(plain([shown.compoundsAvailable, shown.compoundsTotal]), [[1, 0, 0, 1, 0], [1, 1, 2, 1, 0]]);
     assert.deepEqual([shown.currentTyreCompound, shown.currentTyreCondition], [SOFT, 0.71]);
+});
+
+test("Confirm is stopped for a worn set only where the host's laps of it are known", async () => {
+    const w = world([TOLD]);
+    await settle();
+    const stopped = (set, wear, lifeTimeLaps) => {
+        Object.assign(w.own[set], { wear, lifeTimeLaps });
+        return w.confirm(new Helper({ _selectedTyreID: set, _currentTyreID: 3 }));
+    };
+    assert.equal(stopped(1, 0.4, 2), "stopped", "the same wear, so the same laps");
+    assert.equal(stopped(1, 0.4, 3), "open", "the laps of the selected set count, not those read for another one");
+    assert.equal(stopped(1, 0.05, 1), "open", "the host has more left of it");
+    w.live.me = "h";
+    assert.equal(stopped(1, 0.05, 1), "stopped", "outside a guest's page the game's own word stands");
+    w.live.me = "a";
+    w.live.race.tyres = undefined;
+    assert.equal(stopped(1, 0.4, 1), "open", "a host that tells no sets");
+    const helper = new Helper({ _selectedTyreID: 1 });
+    w.options(helper, {});
+    assert.equal(helper.hasTyreIssue, false, "and its tyre row is not red either");
+    assert.deepEqual(w.warned, []);
+});
+
+test("a guest reads beside the parts that the host's game can't replace them, but not in a race", async () => {
+    const w = world([TOLD]);
+    await settle();
+    assert.deepEqual(w.parts({ isExpanded: true }), []);
+    w.session.kind = "qualifying";
+    assert.deepEqual(w.parts({ isExpanded: true }), ["The host's game can't replace parts on your car yet. It fits spare ones itself when the session ends."]);
+    assert.deepEqual(w.parts({ isExpanded: false }), []);
+    w.live.me = "h";
+    assert.deepEqual(w.parts({ isExpanded: true }), []);
+    assert.deepEqual(w.warned, []);
+});
+
+test("more than three laps of fuel on top of a qualifying run get a hint", async () => {
+    const w = world([TOLD]);
+    await settle();
+    assert.deepEqual([w.fuel(0), w.fuel(3), w.fuel(undefined)], [[], [], []]);
+    assert.deepEqual(w.fuel(4), ["This run takes fuel for 4 laps more than it needs. The weight makes the car slower."]);
+    w.live.me = "h";
+    assert.deepEqual(w.fuel(5), []);
 });
