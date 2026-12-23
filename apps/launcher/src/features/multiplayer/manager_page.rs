@@ -595,6 +595,8 @@ impl Shell {
             .child(self.manager_live_card(room, page, p, cx))
             .children(self.manager_live_ready(page, p))
             .children(reopen)
+            .children(self.manager_save_missing(cx))
+            .children(self.manager_choice(p, cx))
             .children(missing)
             .children(replaced)
             .children(editing)
@@ -719,6 +721,9 @@ impl Shell {
                 Dialog::Join(j) => self.manager_join_dialog(&j, p, cx).into_any_element(),
                 Dialog::Rejoin => self.manager_rejoin_dialog(p, cx).into_any_element(),
                 Dialog::Switch(code) => self.manager_switch_dialog(code, p, cx).into_any_element(),
+                Dialog::Choose(keep, save) => {
+                    self.manager_choose_dialog(keep, save, p, cx)?.into_any_element()
+                }
             },
         };
         let shell = cx.entity().downgrade();

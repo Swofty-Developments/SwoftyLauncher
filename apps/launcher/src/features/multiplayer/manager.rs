@@ -71,6 +71,8 @@ pub(crate) enum Mood {
 pub(crate) struct View {
     pub(crate) room: Option<Room>,
     pub(crate) link: Option<Link>,
+    /// Why there is no connection, as the module names it.
+    pub(crate) link_code: Option<String>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub(crate) online: BTreeMap<String, bool>,
     /// The players whose module is older than another player's, by account id.
@@ -120,6 +122,8 @@ pub(crate) enum Work {
     UpdateAddons,
     Advance,
     OpenCareer,
+    Choose,
+    PutBack,
 }
 
 /// The popup over the page.
@@ -132,6 +136,8 @@ pub(crate) enum Dialog {
     Rejoin,
     /// A friend's room, by its code, while this launcher is in another one: whether to leave that.
     Switch(String),
+    /// The save the host picked of the two in [`mp::SaveChoice`], by that choice's checksum, before it counts.
+    Choose(mp::Keep, String),
 }
 
 /// What joining a friend's room does first.
@@ -632,6 +638,7 @@ impl Shell {
         let view = View {
             room,
             link: live.link,
+            link_code: live.link_code,
             online: live.online,
             outdated: live.outdated,
             own_fix,
@@ -669,6 +676,7 @@ impl Shell {
                     .unwrap_or_default();
             }
             self.manager.view = view;
+            self.manager_choice_check();
             self.career_room_check(cx);
             cx.notify();
         }
