@@ -273,7 +273,9 @@ fn room_addons(
         Err(e) => return Some(trf!("Couldn't read your addons: {e}", e = e)),
     };
     let said = barred_lines(&left_off).join("; ");
-    lines.push(format!("[play] cosmetic addons a room can't use: {said}"));
+    let mut line = String::new();
+    let _ = write!(line, "[play] cosmetic addons a room can't use: {said}");
+    lines.push(line);
     if built {
         let title = left_off_title(left_off.len());
         notes.push(Note::warning(&title, said));
