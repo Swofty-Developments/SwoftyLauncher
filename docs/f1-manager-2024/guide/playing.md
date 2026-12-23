@@ -178,6 +178,7 @@ F1 Manager 2024 started while the addons were being built; they apply when it cl
 - It writes down what it is about to place and take out first. An apply cut short by a crash is finished at the next launcher start.
 - A file in `Saved/Paks` with the name of one of its files, that it didn't place, stops Play: `…/Saved/Paks/zzzz_swofty_P.pak isn't a file the launcher placed; move it out of …/Saved/Paks and press Play again`.
 - A file it placed that changed since stays: `left …/Saved/Paks/zzzz_swofty_P.pak: it changed since the launcher placed it`.
+- A file from an earlier Play that is back in `Saved/Paks` and that no add-on uses now is taken out. If it changed since, the launcher keeps it beside the others with `.swofty-changed` at the end of its name, and the game no longer loads it.
 
 ## Remove addon files
 

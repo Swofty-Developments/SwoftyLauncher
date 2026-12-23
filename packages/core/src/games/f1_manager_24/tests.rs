@@ -2097,7 +2097,7 @@ fn the_launchers_paks_left_by_a_lost_record_are_replaced_or_taken_out_and_the_pl
 }
 
 #[test]
-fn paks_the_launcher_took_out_before_come_out_again_and_a_changed_one_stays() {
+fn paks_the_launcher_took_out_before_come_out_again_and_a_changed_one_is_kept_unloaded() {
     let t = Tree::new("paks-own-back-again");
     let store = addons::Store::new(&t.0.join("data"));
     let game = game(&t);
@@ -2131,16 +2131,45 @@ fn paks_the_launcher_took_out_before_come_out_again_and_a_changed_one_stays() {
     std::fs::write(mods.join("zzzz_swofty_a.b_51_P.ucas"), b"chassis").unwrap();
     std::fs::write(mods.join("zzzz_swofty_a.b_52_P.pak"), b"the player's").unwrap();
     let lines = applied::apply(&store, &game, &mods, &season[..1], "stock").unwrap();
-    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines.len(), 3, "{lines:?}");
     assert!(
-        lines[0].starts_with("took") && lines[0].contains("zzzz_swofty_a.b_51_P.ucas"),
+        lines
+            .iter()
+            .any(|l| l.starts_with("kept") && l.contains("b_52_P.pak") && l.contains("no longer loads")),
         "{lines:?}"
     );
-    assert_eq!(names(), ["zzzz_swofty_P.pak", "zzzz_swofty_a.b_52_P.pak"]);
+    let aside = "zzzz_swofty_a.b_52_P.pak.swofty-changed";
+    assert_eq!(names(), ["zzzz_swofty_P.pak", aside]);
+    assert_eq!(std::fs::read(mods.join(aside)).unwrap(), b"the player's");
+    let again = applied::apply(&store, &game, &mods, &season[..1], "stock").unwrap();
+    assert!(again.is_empty(), "{again:?}");
 
     std::fs::write(mods.join("zzzz_swofty_a.b_51_P.ucas"), b"chassis").unwrap();
+    std::fs::write(mods.join("zzzz_swofty_a.b_52_P.pak"), b"another").unwrap();
     applied::restore(&store, "stock").unwrap();
-    assert_eq!(names(), ["zzzz_swofty_a.b_52_P.pak"]);
+    let second = format!("{aside}-2");
+    assert_eq!(names(), [aside, second.as_str()]);
+    assert_eq!(std::fs::read(mods.join(aside)).unwrap(), b"the player's");
+    assert_eq!(std::fs::read(mods.join(&second)).unwrap(), b"another");
+}
+
+#[test]
+fn leftover_paks_go_by_their_place_in_the_load_order_not_by_their_names() {
+    let t = Tree::new("paks-own-rank-order");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    for name in ["a.b_50_P.pak", "a.b_99_P.pak", "a.b_100_P.pak"] {
+        t.file(
+            &format!("game/F1Manager24/Content/Paks/~mods/zzzz_swofty_{name}"),
+            b"old",
+        );
+    }
+    let lines = applied::apply(&store, &game, &mods, &[], "i").unwrap();
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    for (line, name) in lines.iter().zip(["_100_P.pak", "_99_P.pak", "_50_P.pak"]) {
+        assert!(line.contains(name), "{lines:?}");
+    }
 }
 
 #[test]

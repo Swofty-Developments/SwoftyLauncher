@@ -34,6 +34,8 @@ pub const PART: &str = ".swofty-part";
 const HASHES_FILE: &str = "hashes.json";
 /// How the name of every pak file Play places in the folder starts ([`super::build`]).
 const PAK_PREFIX: &str = "zzzz_swofty_";
+/// What the name of a changed pak the launcher has no use for gets, so the game doesn't load it.
+const CHANGED: &str = ".swofty-changed";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct File {
@@ -208,7 +210,17 @@ fn prune(game_dir: &Path, name: &str) {
 
 /// Whether `name` is a pak name Play gives the files it places in the folder.
 fn is_launchers_pak(name: &str) -> bool {
-    !name.contains('/') && !name.ends_with(PART) && name.to_ascii_lowercase().starts_with(PAK_PREFIX)
+    !name.contains('/')
+        && !name.ends_with(PART)
+        && !name.contains(CHANGED)
+        && name.to_ascii_lowercase().starts_with(PAK_PREFIX)
+}
+
+/// The place in the load order in the name of an addon's pak, `50` in `zzzz_swofty_a.b_50_P.pak`: Play places the paks
+/// in this order, which their names as text aren't in from 100 on.
+fn rank(name: &str) -> Option<u32> {
+    let (name, _) = name.rsplit_once("_P.")?;
+    name.rsplit_once('_')?.1.parse().ok()
 }
 
 /// Whether the file `name` at `path` is the launcher's own whichever record placed it: a pak with the launcher's
@@ -235,8 +247,9 @@ fn left_by_lost_record(before: Option<&Applied>, name: &str, path: &Path) -> boo
 /// The paks with the launcher's own names in `mods` that neither `wanted` nor the files `before` has placed now name,
 /// as they are on disk: ones a lost record left behind, and copies the launcher took out before that are back (an
 /// apply and another program putting files back at the same time). They still load in every start of the game, and
-/// part of a season's paks crashes it. One the record names with other bytes was changed since, and is the player's.
-fn strays(mods: &Path, wanted: &[Wanted], before: &Applied) -> Result<Vec<File>> {
+/// part of a season's paks crashes it. One the record names with other bytes was changed since: it is the player's, so
+/// it is kept under a name the game doesn't load.
+fn strays(mods: &Path, wanted: &[Wanted], before: &Applied) -> Result<Strays> {
     let mut names: Vec<String> = std::fs::read_dir(mods)
         .into_iter()
         .flatten()
@@ -246,16 +259,74 @@ fn strays(mods: &Path, wanted: &[Wanted], before: &Applied) -> Result<Vec<File>>
         .filter(|n| is_launchers_pak(n))
         .filter(|n| !wanted.iter().any(|w| &w.name == n) && before.sha(n).is_none())
         .collect();
-    names.sort();
-    let mut out = Vec::new();
+    names.sort_by(|a, b| (rank(a), a).cmp(&(rank(b), b)));
+    let mut out = Strays::default();
     for name in names {
-        if let Some(sha256) = sha256_opt(&mods.join(&name))?
-            && (!before.knows(&name) || before.holds(&name, &sha256))
-        {
-            out.push(File { name, sha256 });
+        let path = mods.join(&name);
+        let Some(sha256) = sha256_opt(&path)? else {
+            continue;
+        };
+        if before.knows(&name) && !before.holds(&name, &sha256) {
+            let to = free_name(&path);
+            out.changed.push((path, to));
         }
+        out.files.push(File { name, sha256 });
     }
     Ok(out)
+}
+
+/// What [`strays`] finds: every pak that has to go, and the ones of them that changed, each with the name it is kept
+/// under.
+#[derive(Default)]
+struct Strays {
+    files: Vec<File>,
+    changed: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Strays {
+    /// The ones that are the launcher's, for the record of an apply that may be cut short: a changed one named there
+    /// would be taken for the launcher's own afterwards.
+    fn ours(&self, mods: &Path) -> Vec<File> {
+        let changed = |f: &&File| self.kept_as(&mods.join(&f.name)).is_some();
+        self.files.iter().filter(|f| !changed(f)).cloned().collect()
+    }
+
+    fn kept_as(&self, path: &Path) -> Option<&Path> {
+        self.changed
+            .iter()
+            .find(|(from, _)| from == path)
+            .map(|(_, to)| to.as_path())
+    }
+
+    /// Takes the file at `path` out of what the game loads: a changed one gets its other name, any other is deleted.
+    fn take(&self, path: &Path) -> std::io::Result<()> {
+        match self.kept_as(path) {
+            Some(to) => std::fs::rename(path, to),
+            None => std::fs::remove_file(path),
+        }
+    }
+
+    fn lines(&self) -> impl Iterator<Item = String> {
+        self.changed.iter().map(|(from, to)| {
+            format!(
+                "kept {} as {}: it changed since the launcher placed it, and the game no longer loads it",
+                from.display(),
+                to.display()
+            )
+        })
+    }
+}
+
+/// A name beside the pak at `path` that nothing has, with an ending the game doesn't load.
+fn free_name(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    (1..)
+        .map(|n| match n {
+            1 => path.with_file_name(format!("{name}{CHANGED}")),
+            n => path.with_file_name(format!("{name}{CHANGED}-{n}")),
+        })
+        .find(|p| !p.exists())
+        .expect("one of endless names is free")
 }
 
 /// The files of `wanted` that a file the launcher didn't place stands in the way of, for the copy in `game_dir` with
@@ -296,7 +367,7 @@ pub fn settle(store: &Store) -> Vec<String> {
                 .flat_map(|b| b.files.iter().map(|f| f.name.as_str())),
         )
         .collect();
-    names.sort_unstable();
+    names.sort_unstable_by_key(|n| (rank(n), *n));
     names.dedup();
     let mut files = Vec::new();
     for name in names {
@@ -424,7 +495,9 @@ pub fn apply(
             None => {}
         }
     }
-    take.extend(strays(mods, wanted, &before)?);
+    let strays = strays(mods, wanted, &before)?;
+    let ours: Vec<File> = take.iter().cloned().chain(strays.ours(mods)).collect();
+    take.extend(strays.files.iter().cloned());
     hashes.save();
     let placed: Vec<&File> = keep.iter().chain(put.iter().map(|(_, f)| f)).collect();
     let files = wanted
@@ -443,7 +516,7 @@ pub fn apply(
         game_dir: game_dir.to_path_buf(),
         dir: mods.to_path_buf(),
         put: put.iter().map(|(_, f)| f.clone()).collect(),
-        take: take.clone(),
+        take: ours,
     };
     std::fs::create_dir_all(&store.dir).map_err(io_err(&store.dir))?;
     crate::write_json(&applying_path(store), &applying)?;
@@ -467,7 +540,8 @@ pub fn apply(
     if take.iter().any(|f| native::is_native(&f.name)) {
         native::revoke_grant(game_dir)?;
     }
-    lines.extend(remove(game_dir, mods, &take, &|path| std::fs::remove_file(path))?);
+    lines.extend(remove(game_dir, mods, &take, &|path| strays.take(path))?);
+    lines.extend(strays.lines());
     after.write(store)?;
     std::fs::remove_file(applying_path(store)).ok();
     hashes.save();
@@ -514,7 +588,7 @@ fn take_out(store: &Store, applied: &Applied) -> Result<(Vec<String>, Vec<File>)
         game_dir: applied.game_dir.clone(),
         dir: mods.clone(),
         put: Vec::new(),
-        take: applied.files.iter().chain(&strays).cloned().collect(),
+        take: applied.files.iter().cloned().chain(strays.ours(&mods)).collect(),
     };
     if !applying.take.is_empty() {
         std::fs::create_dir_all(&store.dir).map_err(io_err(&store.dir))?;
@@ -538,10 +612,11 @@ fn take_out(store: &Store, applied: &Applied) -> Result<(Vec<String>, Vec<File>)
             None => {}
         }
     }
-    take.extend(strays);
+    take.extend(strays.files.iter().cloned());
     lines.extend(remove(&applied.game_dir, &mods, &take, &|path| {
-        std::fs::remove_file(path)
+        strays.take(path)
     })?);
+    lines.extend(strays.lines());
     if std::fs::remove_dir(&mods).is_ok() {
         lines.push(format!("removed the empty {}", mods.display()));
     }
