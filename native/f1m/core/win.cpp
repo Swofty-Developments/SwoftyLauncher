@@ -575,6 +575,10 @@ public:
             learn_image();
             learn_image();
             return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_track_guard(site); });
+        case f1m::Hook::shot_last:
+        case f1m::Hook::shot_last_again:
+        case f1m::Hook::shot_tail:
+            return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_shot_guard(site); });
         case f1m::Hook::track_entry: {
             static const uint8_t PROLOGUE[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                                0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};

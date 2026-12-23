@@ -3480,6 +3480,87 @@
    "expect": "41 0F B6 BD 10 01 00 00"
   },
   {
+   "id": "track.guard.shot_last",
+   "section": ".udata",
+   "pattern": "41 3B F7 7C 28 45 38 64 1E BB 75 09 B2 0D E8",
+   "match": "0x1421edcc9",
+   "anchor": "0x5",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1421edcce",
+   "kind": "mid",
+   "names": [
+    "site_Cinematics_LastShotCheck"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-empty-shot",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "45 38 64 1E BB"
+  },
+  {
+   "id": "track.guard.shot_last_again",
+   "section": ".udata",
+   "pattern": "48 8B CF E8 ?? ?? ?? ?? 45 38 64 1E BB 75 1E",
+   "match": "0x1421edce5",
+   "anchor": "0x8",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1421edced",
+   "kind": "mid",
+   "names": [
+    "site_Cinematics_LastShotCheckAgain"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-empty-shot",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "45 38 64 1E BB"
+  },
+  {
+   "id": "track.guard.shot_tail",
+   "section": ".udata",
+   "pattern": "F2 0F 10 74 01 B8 8B 5C 01 C0 0F B7 74 01 C4",
+   "match": "0x1421eefc1",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1421eefc1",
+   "kind": "mid",
+   "names": [
+    "site_Cinematics_LastShotTeardown"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-empty-shot",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "F2 0F 10 74 01 B8"
+  },
+  {
    "id": "heap.guard.pop_rax",
    "section": ".udata",
    "pattern": "FF 4A 08 48 8B 08 48 89 0A 48 8B 5C 24 30 48 8B 74 24 38",

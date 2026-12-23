@@ -97,6 +97,9 @@ const std::vector<Need> &needs()
         {Hook::team_data_build, "career.guard.team_data_build", {"career.guard"}},
         {Hook::team_row_copy, "career.guard.team_row_copy", {"career.guard"}},
         {Hook::track_guard, "track.guard.circuit_info", {"track.guard"}},
+        {Hook::shot_last, "track.guard.shot_last", {"track.guard"}},
+        {Hook::shot_last_again, "track.guard.shot_last_again", {"track.guard"}},
+        {Hook::shot_tail, "track.guard.shot_tail", {"track.guard"}},
         {Hook::track_entry, "track.entry.getter", {"track.entry"}},
         {Hook::track_fallback_data, "track.fallback.trackdata", {"track.fallback"}},
         {Hook::track_fallback_autogen, "track.fallback.autogen", {"track.fallback"}},
@@ -155,6 +158,12 @@ const char *hook_name(Hook h)
         return "the team row getter's copy";
     case Hook::track_guard:
         return "the circuit info builder's TrackDataMap load";
+    case Hook::shot_last:
+        return "the cinematic's last shot check";
+    case Hook::shot_last_again:
+        return "the cinematic's second last shot check";
+    case Hook::shot_tail:
+        return "the cinematic's last shot teardown read";
     case Hook::track_entry:
         return "the TrackDataMap getter";
     case Hook::track_fallback_data:
@@ -1392,6 +1401,17 @@ void Live::on_track_guard(uintptr_t site)
     std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
     log_("track.guard: the circuit info builder at " + std::string(at) +
          " found no TrackDataMap entry for a track of the calendar; a default entry stands in" +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+}
+
+void Live::on_shot_guard(uintptr_t site)
+{
+    uint32_t n = ++shot_repairs_;
+    if (n > TRACK_GUARD_LOGGED || !log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
+    log_("track.guard: the cinematic at " + std::string(at) + " has an empty shot list; an empty last shot stands in" +
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 

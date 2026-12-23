@@ -115,6 +115,7 @@ public:
     // track.guard: the circuit-info builder's load found no TrackDataMap entry and the guard gave it a stand-in. May run
     // on any thread, inside the exception handler.
     void on_track_guard(uintptr_t site);
+    void on_shot_guard(uintptr_t site);
     void on_track_learn(uintptr_t rva);
     void on_track_loop(uintptr_t rva, const uint8_t *code, const SwoftyF1mGuardRegs &regs, uint64_t fault);
     uint32_t track_learned() const { return learned_.load(); }
@@ -133,6 +134,7 @@ public:
     void on_heap_guard(uintptr_t site, int kind);
     uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }
     uint32_t track_guard_repairs() const { return guard_repairs_.load(); }
+    uint32_t shot_guard_repairs() const { return shot_repairs_.load(); }
     // career.looks: CarActor_Setup's load of the car data asset, `path` the actor's own CarDataAssetObject. The path to
     // load first (0 for the actor's own), then whether what it gave back may be used (false: the stock path is loaded).
     uintptr_t on_car_da_path(uintptr_t path);
@@ -435,6 +437,7 @@ private:
     std::vector<std::pair<int64_t, int64_t>> track_bases_;
     std::set<uint8_t> track_base_logged_;
     std::atomic<uint32_t> guard_repairs_{0};
+    std::atomic<uint32_t> shot_repairs_{0};
     std::atomic<uint32_t> heap_repairs_{0};
     std::atomic<uint32_t> sql_repairs_{0};
     std::atomic<uint32_t> string_repairs_{0};
