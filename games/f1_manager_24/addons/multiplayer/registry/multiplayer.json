@@ -28,9 +28,8 @@
       "data": {
         "type": "toggle",
         "label": "Send room chat from the game",
-        "description": "Shows a box in the room chat to type a line with. Off until it is proven in the game.",
-        "default": false,
-        "hidden": true
+        "description": "Shows a box under the room chat to type a line with.",
+        "default": true
       }
     },
     {

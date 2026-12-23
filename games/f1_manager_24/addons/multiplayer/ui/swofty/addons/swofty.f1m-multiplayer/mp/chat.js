@@ -416,6 +416,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 ui.phrase = input.value ? -1 : pickPhrase(ui.phrase, code === KEY.down ? 1 : -1, phrases().length);
                 draw();
             }
+            // The letter still reaches the field; nobody else in the page may act on it.
+            e.stopImmediatePropagation();
             return undefined;
         }
 

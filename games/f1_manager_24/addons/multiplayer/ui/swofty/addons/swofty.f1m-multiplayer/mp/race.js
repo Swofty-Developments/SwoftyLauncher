@@ -22,6 +22,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         left: { rank: 7, ms: 4000, ttl: 20000 }
     };
     var OFFICIAL_RANK = 1;
+    // Who paused, and whose game stands still, stays on the line at the top for as long as it is so.
+    var elsewhere = ["pause", "stands"];
     var QUEUE_MAX = 12;
     var UNROLL_MS = 600;
     var HIDE_MS = 400;
@@ -171,7 +173,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function topicMessage(t, isHost, driverOf) {
         var body = (t && t.body) || {};
         var id = "topic-" + (t && t.id);
-        if (body.red_flag)
+        if (body.red_flag || body.weekend)
             return null;
         switch (t && t.topic) {
             case "racecontrol.decision":
@@ -452,7 +454,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return {
             sub: session && session.inSession ? [clean(session.label || session.stageName, 30), laps].filter(Boolean).join(", ") : "",
             cases: openCases(state && state.topics, dismissed),
-            asks: list(race.asks).filter(function (a) { return a.rate !== race.rate; }).map(function (a) {
+            asks: list(race.asks).filter(function (a) { return a.rate !== race.rate && elsewhere.indexOf("ask") < 0; }).map(function (a) {
                 return { id: a.member, name: names[a.member] || "A player", rate: a.rate };
             })
         };
@@ -746,7 +748,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var said = changes(before, next);
             before = next;
             if (inSession(next))
-                said.forEach(stage.say);
+                said.filter(function (m) { return elsewhere.indexOf(m.kind) < 0; }).forEach(stage.say);
             entry.update(entryProps());
         }));
         if (store.on)
@@ -864,7 +866,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var host = !!(before && before.isHost);
             var s = std.race && std.race.session;
-            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, loaded: loaded, open: open };
+            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + (elsewhere.indexOf("ask") < 0 ? before.asks.length : 0) : 0, loaded: loaded, open: open };
         }
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
@@ -893,5 +895,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return remove;
     }
 
-    return { id: "race", model: model, mount: mount, isOpen: isOpen };
+    return { id: "race", model: model, mount: mount, isOpen: isOpen,
+        speedSays: function (on) { elsewhere = ["pause", "stands"].concat(on ? ["rate", "ask"] : []); } };
 });

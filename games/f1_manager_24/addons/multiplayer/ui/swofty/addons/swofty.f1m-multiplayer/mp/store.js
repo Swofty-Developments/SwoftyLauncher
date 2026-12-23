@@ -133,19 +133,6 @@ define([], function () {
         return byIds(state, g ? g.waiting_for : d && d.waiting_for);
     }
 
-    function goOnWithout(state) {
-        if (!isHost(state))
-            return [];
-        var g = gate(state);
-        if (g)
-            return list(g.can_start_without).slice();
-        var d = day(state);
-        var own = me(state);
-        if (!d || !d.can_advance_without)
-            return [];
-        return list(d.waiting_for).filter(function (id) { return !own || id !== own.id; });
-    }
-
     // The one thing the room is doing, in the order main.js decides it.
     function situation(state) {
         if (!state || (!state.bridge && !state.asked))
@@ -606,7 +593,6 @@ define([], function () {
             gate: gate,
             day: day,
             waitingFor: waitingFor,
-            goOnWithout: goOnWithout,
             situation: situation,
             strikes: strikes
         }

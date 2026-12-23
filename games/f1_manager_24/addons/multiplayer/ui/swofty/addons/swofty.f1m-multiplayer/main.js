@@ -654,6 +654,15 @@ define(["./racecontrol", "require", "./mp/index"], function (RC, load, Frame) {
         return pressed ? name + " paused the session" : name + "'s game is paused";
     }
 
+    // The seconds of the host's race also stop coming when its game stands still, while the connection is fine.
+    function staleText(live) {
+        var host = (live.members || []).filter(function (m) { return m.host; })[0];
+        var link = client && client.doc && client.doc.link;
+        if (host && host.connected !== false && typeof host.ping_ms === "number" && !live.host_left && (!link || link.state === "live"))
+            return shortName(host.name || "The host") + "'s game is standing still";
+        return "Nothing has come from the host's race for 5 seconds. The connection may have dropped.";
+    }
+
     var RACE_NOTICE_S = 8;
     var RACE_NOTICES = ["order_refused", "stuck", "race"];
     // The line itself says it while it is so.
@@ -676,15 +685,18 @@ define(["./racecontrol", "require", "./mp/index"], function (RC, load, Frame) {
         if (paused)
             return paused;
         if (stale)
-            return "Nothing has come from the host's race for 5 seconds. The connection may have dropped.";
+            return staleText(live);
         var said = fresh.filter(function (n) { return n.kind === "race" && !PAUSE_NOTICE.test(n.text); })[0];
         return said ? shortNames(live, said.text) : null;
     }
 
-    function lineText(live, notices, now, note, red) {
+    var BETWEEN = /^(SessionOptions|SessionOverview|PreSession)/;
+
+    function lineText(live, notices, now, note, red, between) {
         if (inTrouble(live) && !troubleTold())
             return troubleText(live).text;
-        return raceText(live, notices, now, note, red);
+        // Between two sessions the game's own screens say what comes next.
+        return between ? null : raceText(live, notices, now, note, red);
     }
 
     function towerRows() {
@@ -723,8 +735,12 @@ define(["./racecontrol", "require", "./mp/index"], function (RC, load, Frame) {
         var now = Date.now();
         var pause = UI ? UI.part("pause") : null;
         var red = UI ? UI.part("redflag") : null;
-        var line = aloneText(client, now) || lineText(live, client && client.notices, now, pause && pause.note(now), red && red.text(false));
-        return line ? props.std.h("div", { className: "f1m-mp-line" }, line) : null;
+        var at = props.std.screen || {};
+        var between = at.view === "RaceWeekend" && BETWEEN.test(String(at.weekend || ""));
+        // A refused order stands in the driver's own panel while module orders is there.
+        var heard = client && UI && UI.part("orders") && !(client.me() && client.me().host) ? (client.notices || []).filter(function (n) { return n.kind !== "order_refused"; }) : client && client.notices;
+        var line = aloneText(client, now) || lineText(live, heard, now, pause && pause.note(now), red && red.text(false), between);
+        return line ? props.std.h("div", { className: "f1m-mp-line" + (at.weekend === "SessionOptions" ? " f1m-mp-line-under" : "") }, line) : null;
     }
 
     // What the host must know beside the red flag's dialog, which has the middle of the screen.
