@@ -745,6 +745,16 @@ for (const same of [false, true])
         near(b);
     });
 
+test("the hub entry stands beside the cog as soon as it is drawn", async () => {
+    const p = await started();
+    const b = bar(p, { rem: 24, from: 440 });
+    await p.wait(500);
+    b.again(false);
+    p.lines(line("Alex", "hi"));
+    await p.wait(1);
+    near(b);
+});
+
 for (const session of [false, true])
     test(`the panel is as good the third time as the first, ${session ? "in a session" : "in the career"}`, async () => {
         const p = await started(session ? { screen: "weekend", view: "RaceWeekend" } : {});
