@@ -446,6 +446,39 @@ fn an_added_tracks_stand_in_takes_the_season_tables_and_scaled_corners() {
 }
 
 #[test]
+fn stand_ins_scaled_on_several_threads_are_the_same_bytes() {
+    let dir = dir("threads");
+    let mut added = stand_ins(&dir, "medium");
+    for f in added.iter_mut().flat_map(|r| &mut r.fragments) {
+        f.compression = swofty_formats::erp::ZSTD;
+    }
+    let reference = reference(&dir, "melbourne", "medium", 7);
+    let scaled = |threads: usize| {
+        let ai = team(vec![Reference {
+            stock: reference
+                .stock
+                .iter()
+                .map(|(from, original)| (from.clone(), Original::new(original.path.clone())))
+                .collect(),
+            ..reference.clone()
+        }]);
+        let packer = Packer::default();
+        let teams = [
+            "ferrari", "williams", "ferrari", "williams", "ferrari", "williams",
+        ];
+        crate::activation::place::in_parallel(&teams, threads, |from| {
+            let mut resources = added.clone();
+            let used = apply(&mut resources, &ai, from, None, &packer).unwrap();
+            assert_eq!(used.as_deref(), Some("melbourne"));
+            format!("{resources:?}")
+        })
+    };
+    let one = scaled(1);
+    assert_eq!(scaled(4), one);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn an_original_is_opened_once_however_many_stand_ins_try_it() {
     let dir = dir("once");
     let refs = vec![reference(&dir, "melbourne", "medium", 7)];

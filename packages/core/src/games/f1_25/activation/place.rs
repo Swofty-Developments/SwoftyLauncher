@@ -915,7 +915,11 @@ fn stand_in_threads() -> usize {
 
 /// `f` of each of `items` on up to `threads` threads, the results in the order of `items`. Each thread starts
 /// with an item of its own.
-fn in_parallel<T: Sync, R: Send>(items: &[T], threads: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    threads: usize,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     let threads = threads.min(items.len()).max(1);
     let next = AtomicUsize::new(threads);
     let done: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
