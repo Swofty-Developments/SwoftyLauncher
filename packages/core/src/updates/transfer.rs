@@ -297,10 +297,7 @@ fn attempt(
     std::thread::spawn(move || {
         let mut body = response.into_body();
         let mut reader = body.with_config().limit(left + 1).reader();
-        loop {
-            let Ok(mut buf) = free_rx.recv() else {
-                break;
-            };
+        while let Ok(mut buf) = free_rx.recv() {
             // A short read needs only a length. Keep the allocation at full size so
             // recycling a TLS record doesn't zero the unused tail on every read.
             let read = reader.read(&mut buf).map(|n| (buf, n));
