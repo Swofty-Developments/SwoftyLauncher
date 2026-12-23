@@ -248,6 +248,10 @@ impl Shell {
                         "The day waits for {names}. The host's Continue moves everyone to the next day.",
                         names = names_line
                     ),
+                    (false, false) if room.host && day.can_advance_without => trf!(
+                        "The day waits for {names}. If you advance without them, what they changed since the last day isn't included.",
+                        names = names_line
+                    ),
                     (false, false) => trf!("The day waits for {names}", names = names_line),
                 };
                 let advance = (room.host && day.can_advance_without).then(|| {
