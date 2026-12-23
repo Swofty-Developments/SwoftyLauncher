@@ -1543,6 +1543,8 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         return Promise.all([loadRegistry(), loadModules(EARLY_MODULES)]).then((results) => {
             registry = results[0];
             career.setup(registry, bus);
+            if (status.view === "Frontend")
+                picker.guard();
             if (registry.log && registry.log.url)
                 log.setSink(registry.log.url);
             startBridge();

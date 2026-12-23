@@ -237,6 +237,7 @@ async function mounted(first = room(), stuck = null, env = load()) {
     let pressed = null;
     let hud = false;
     const std = {
+        screen: { view: "TeamManagement" },
         log: { error: (m, e) => errors.push([m, e]), warn: (m) => errors.push([m]) },
         flow: { onContinue: (fn) => { pressed = fn; return { remove() { pressed = null; } }; } },
         ui: { mount: () => { throw new Error("nothing is drawn outside the button"); } },

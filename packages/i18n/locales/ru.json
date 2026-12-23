@@ -1437,6 +1437,7 @@
   "The room can't start yet, because it doesn't know whether these players' games can play in it: {names}. They need to update their launcher and keep it open.": "Комната пока не может начать, потому что не знает, могут ли в ней играть эти игроки: {names}. Им нужно обновить лаунчер и держать его открытым.",
   "The room couldn't start. Press Play again. If that doesn't help, restart the launcher.": "Комната не смогла начать. Снова нажмите «Играть». Если это не поможет, перезапустите лаунчер.",
   "The days wait for a player whose game can't play in the room. Advance without them to go on; they're back once their game works.": "Дни ждут игрока, чья игра не может играть в комнате. Продолжите без него; он вернётся, когда его игра заработает.",
+  "The career was made, but it didn't open with its season. Close the game, then create the room again.": "Карьера создана, но открылась без своего сезона. Закройте игру и создайте комнату снова.",
   "The game couldn't make the career. Close it, then create the room again.": "Игра не смогла создать карьеру. Закройте её и создайте комнату снова.",
   "Sign in to play multiplayer.": "Войдите, чтобы играть в мультиплеер.",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "Выйдите и войдите снова: лаунчер ещё не знает ID вашего аккаунта.",

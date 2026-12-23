@@ -120,6 +120,12 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return !!(std.screen && std.screen.is && std.screen.is("mainmenu"));
     }
 
+    // The main menu's page has no career in it. The career's home can still be drawn there, empty, by whatever loads the
+    // game's own page for it, so there it says nothing about the career.
+    function atCareer(std, id) {
+        return id === "hub" && !!std.screen && std.screen.view !== "Frontend";
+    }
+
     var SLOT = /^[A-Za-z0-9_-]{1,32}$/;
     var ICONS = {
         crown: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
@@ -264,6 +270,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             return flow.then(function (f) {
                 if (f.state === "running") {
                     trace("create: the " + intent.career + " season is being applied (" + f.stage + "), the hub reports it");
+                    if (f.ended)
+                        f.ended.then(function (end) { return end && end.state === "failed" ? fail("season", end.why) : null; });
                     return "resuming";
                 }
                 if (f.state === "failed")
@@ -312,7 +320,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 if (slot === null || !SLOT.test(slot))
                     return fail("save", "the game reported no slot the launcher can use");
                 return report("/room/created", slot, "created");
-            }, function (e) { return fail("save", (e && e.message) || e); });
+            }, function (e) { return fail((e && e.step) || "save", (e && e.message) || e); });
         }
 
         function resume() {
@@ -422,7 +430,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                     var sub = null;
                     var timer = setTimeout(function () { if (sub) sub.remove(); resolve(false); }, ms);
                     var seen = function (e) {
-                        if (e && e.id === "hub") {
+                        if (e && atCareer(std, e.id)) {
                             clearTimeout(timer);
                             if (sub) sub.remove();
                             resolve(true);
@@ -448,11 +456,11 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             say("screen " + e.id + " (view " + e.view + ")");
             if (e.id === "mainmenu")
                 again();
-            if (e.id === "hub")
+            if (atCareer(std, e.id))
                 atHub();
         });
         again();
-        if (std.screen && std.screen.is && std.screen.is("hub"))
+        if (std.screen && std.screen.is && std.screen.is("hub") && atCareer(std, "hub"))
             atHub();
         return launch;
     }
@@ -1649,6 +1657,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 (std.native ? "; std.native " + std.native.state : ""));
         },
         createLaunch: createLaunch,
+        wire: wire,
         screensOff: screensOff,
         createToasts: createToasts,
         noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },

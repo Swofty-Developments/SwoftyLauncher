@@ -195,6 +195,6 @@ test("the career's Continue belongs to days and the race weekend's to waiting", 
     };
     assert.deepEqual(await wraps("days", "RaceWeekend"), []);
     assert.deepEqual(await wraps("waiting", "RaceWeekend"), ["_ContinueButton"]);
-    assert.deepEqual(await wraps("days", "Career"), ["ContinueButtonContainer"]);
-    assert.deepEqual(await wraps("waiting", "Career"), []);
+    assert.deepEqual(await wraps("days", "TeamManagement"), ["ContinueButtonContainer"]);
+    assert.deepEqual(await wraps("waiting", "TeamManagement"), []);
 });
