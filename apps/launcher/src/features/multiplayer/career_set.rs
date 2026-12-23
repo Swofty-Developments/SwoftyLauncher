@@ -10,7 +10,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use swofty_core::catalog::{self, Addon};
 use swofty_core::install::Game;
-use swofty_core::manifest::AddonManifest;
+use swofty_core::manifest::{AddonManifest, Category};
 use swofty_core::online::multiplayer::client as diag;
 use swofty_core::online::multiplayer::matching::{self, Own};
 use swofty_core::online::multiplayer::types::{
@@ -403,12 +403,82 @@ pub(crate) fn career_set_line(career: &Career) -> Option<String> {
     Some(trn(set.count as usize, "{count} addon", "{count} addons"))
 }
 
+/// What a saved career can be updated to.
+#[derive(Debug, Clone)]
+pub(crate) struct SetOffer {
+    pub(crate) candidates: Vec<SetCandidate>,
+    /// The room server's answer to the dry run over `candidates`.
+    pub(crate) update: SetUpdate,
+    /// The tracks the career doesn't have that it could take, by name.
+    pub(crate) more: Vec<SetCandidate>,
+}
+
+impl SetOffer {
+    /// The candidates with the tracks in `added`, in load order.
+    pub(crate) fn with(&self, added: &BTreeSet<String>) -> Vec<SetCandidate> {
+        let picked: Vec<SetCandidate> = self
+            .more
+            .iter()
+            .filter(|c| added.contains(&c.id))
+            .cloned()
+            .collect();
+        match picked.is_empty() {
+            true => self.candidates.clone(),
+            false => grown(self.candidates.clone(), picked),
+        }
+    }
+}
+
+/// Asks for the update with the tracks in `added` and makes it only when the room server takes every one of them and
+/// drops nothing the player hasn't been shown.
+pub(crate) fn update_with_tracks(
+    token: &str,
+    career_id: &str,
+    offer: &SetOffer,
+    added: &BTreeSet<String>,
+) -> Result<SetUpdate, String> {
+    let candidates = offer.with(added);
+    if !added.is_empty() {
+        let check = diag::update_set(token, career_id, &candidates, true)?;
+        if let Some(why) = refused_track(offer, added, &check) {
+            return Err(why);
+        }
+    }
+    diag::update_set(token, career_id, &candidates, false)
+}
+
+/// Why the update with the tracks in `added` can't go ahead by the room server's answer `check`.
+pub(super) fn refused_track(offer: &SetOffer, added: &BTreeSet<String>, check: &SetUpdate) -> Option<String> {
+    let left = check.verdict.left_out.iter().find(|e| added.contains(&e.id));
+    if let Some(entry) = left {
+        return Some(trf!(
+            "{name} can't join this career ({why}).",
+            name = entry.label(),
+            why = left_out_reason(entry, &check.verdict)
+        ));
+    }
+    let lost: Vec<String> = check
+        .dropped
+        .iter()
+        .filter(|id| !offer.update.dropped.contains(id))
+        .cloned()
+        .collect();
+    (!lost.is_empty()).then(|| {
+        trf!(
+            "Adding this would take {names} out of the career.",
+            names = dropped_names(&lost, check).join(", ")
+        )
+    })
+}
+
 /// The Update addons popup for a saved career: the room server's answer to the dry run, then the update.
 #[derive(Debug, Default)]
 pub(crate) struct SetChange {
     pub(crate) career_id: String,
     /// The dry run's answer with the candidates it was asked about; `None` while it is out.
-    pub(crate) asked: Option<Result<(Vec<SetCandidate>, SetUpdate), String>>,
+    pub(crate) asked: Option<Result<SetOffer, String>>,
+    /// The ids of the tracks picked to join the career.
+    pub(crate) added: BTreeSet<String>,
     pub(crate) saving: bool,
     /// The room server's sentence for refusing the update.
     pub(crate) error: Option<String>,
@@ -422,7 +492,7 @@ impl SetChange {
         }
     }
 
-    pub(crate) fn answer(&self) -> Option<&(Vec<SetCandidate>, SetUpdate)> {
+    pub(crate) fn answer(&self) -> Option<&SetOffer> {
         self.asked.as_ref().and_then(|a| a.as_ref().ok())
     }
 }
@@ -544,8 +614,8 @@ pub(crate) fn update_from_career(
     career_id: &str,
     kind: CareerKind,
     setup: Option<&Value>,
-) -> Result<(Vec<SetCandidate>, SetUpdate), String> {
-    let (listed, _) = listed_for_rooms(store, token);
+) -> Result<SetOffer, String> {
+    let (listed, marked) = listed_for_rooms(store, token);
     let launcher = swofty_core::updates::release::current_version();
     let newest = Own::default();
     let offer = |id: &str| matching::needed_candidate(id, &newest, &listed, &launcher);
@@ -555,6 +625,20 @@ pub(crate) fn update_from_career(
     let mut ids = kind.set_addons_at(setup, now);
     let make =
         |ids: &[String]| matching::career_candidates(ids, offer).map_err(|missing| needs_text(&missing));
+    let offered = |candidates: Vec<SetCandidate>, update: SetUpdate| {
+        let mut more: Vec<SetCandidate> = listed
+            .iter()
+            .filter(|a| a.category() == Some(Category::Tracks) && extra(a, &marked, &launcher))
+            .filter(|a| candidates.iter().all(|c| c.id != a.id))
+            .filter_map(|a| offer(&a.id))
+            .collect();
+        more.sort_by_key(|c| c.name.to_lowercase());
+        SetOffer {
+            candidates,
+            update,
+            more,
+        }
+    };
     let candidates = make(&ids)?;
     let first = diag::update_set(token, career_id, &candidates, true)?;
     let kept: Vec<String> = first
@@ -564,13 +648,13 @@ pub(crate) fn update_from_career(
         .cloned()
         .collect();
     if kept.is_empty() {
-        return Ok((candidates, first));
+        return Ok(offered(candidates, first));
     }
     ids.extend(kept);
     ids.sort_by_key(|id| load_rank(id));
     let candidates = make(&ids)?;
     let update = diag::update_set(token, career_id, &candidates, true)?;
-    Ok((candidates, update))
+    Ok(offered(candidates, update))
 }
 
 /// "This career needs SWOFTY 2009, which isn't in the Addon Browser."
@@ -659,7 +743,7 @@ pub(crate) fn grow_seasons(store: &Store, token: &str, career: &Career) -> Resul
     Ok(Some(update))
 }
 
-/// The career's `set` with `added` season addons, in load order: the season addons first, by season.
+/// The career's `set` with `added`, in load order: the season addons first, by season, then the rest as they stand.
 fn grown(set: Vec<SetCandidate>, added: Vec<SetCandidate>) -> Vec<SetCandidate> {
     let mut all: Vec<SetCandidate> = set.into_iter().chain(added).collect();
     all.sort_by_key(|c| load_rank(&c.id));

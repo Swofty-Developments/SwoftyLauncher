@@ -2830,7 +2830,7 @@ mod career_sets {
     use super::super::career::{Careers, Pick, career_meta};
     use super::super::career_set::{
         NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, dropped_names, kind_blocked,
-        left_out_reason,
+        left_out_reason, refused_track,
     };
     use super::super::fix::{FixFailure, FixView, Target, patch, seed_sources, target};
     use super::super::preview::{DIALOGS, career_dialog, fixture, room};
@@ -3132,9 +3132,45 @@ mod career_sets {
     fn an_update_names_what_it_drops() {
         let (dialog, _, change) = career_dialog(true, Some("update".into()));
         assert_eq!(dialog, Some(RoomDialog::CareerAddons));
-        let (_, update): &(Vec<SetCandidate>, SetUpdate) = change.answer().unwrap();
+        let update: &SetUpdate = &change.answer().unwrap().update;
         assert_eq!(dropped_names(&update.dropped_with_data, update), ["Seats"]);
         assert_eq!(dropped_names(&["x.gone".into()], update), ["x.gone"]);
+    }
+
+    #[test]
+    fn a_picked_track_joins_a_career_only_when_nothing_else_leaves_it() {
+        let (_, _, change) = career_dialog(true, Some("update".into()));
+        let offer = change.answer().unwrap();
+        let picked = &change.added;
+        assert_eq!(offer.with(&Default::default()), offer.candidates);
+        let with = offer.with(picked);
+        assert_eq!(with.len(), offer.candidates.len() + 1);
+        assert!(with.iter().any(|c| c.id == "x.sepang"));
+        assert!(with.iter().all(|c| c.id != "x.okayama"));
+        assert!(with.iter().enumerate().all(|(i, c)| c.order == Some(i)));
+
+        let mut check = offer.update.clone();
+        assert_eq!(
+            refused_track(offer, picked, &check),
+            None,
+            "shown as dropped before"
+        );
+        check.dropped.push("x.gone".into());
+        assert_eq!(
+            refused_track(offer, picked, &check).as_deref(),
+            Some("Adding this would take x.gone out of the career.")
+        );
+        check.verdict.left_out.push(SetEntry {
+            id: "x.sepang".into(),
+            name: "Sepang".into(),
+            why: Some("needs".into()),
+            needs_names: vec!["Pit Crew".into()],
+            ..SetEntry::default()
+        });
+        assert_eq!(
+            refused_track(offer, picked, &check).as_deref(),
+            Some("Sepang can't join this career (Needs Pit Crew).")
+        );
     }
 
     fn listed(json: serde_json::Value) -> Career {

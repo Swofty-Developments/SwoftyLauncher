@@ -15,7 +15,7 @@ use swofty_core::online::multiplayer::types::{
 
 use super::career_edits::CareerEditor;
 use super::career_set::{
-    Checked, NewCareer, Offered, Owns, Rnd, Seasons, SetChange, companion_label, season_label,
+    Checked, NewCareer, Offered, Owns, Rnd, Seasons, SetChange, SetOffer, companion_label, season_label,
 };
 use super::model::{Mark, OwnFix};
 use super::state::RoomDialog;
@@ -289,7 +289,13 @@ pub(super) fn career_dialog(
                 dropped_with_data: vec!["x.seats".into()],
             };
             let candidates = offered(Owns::Yes).needed.into_values().collect();
-            change.asked = Some(Ok((candidates, update)));
+            let track = |id: &str, name: &str| candidate(id, name, "1.0.0", true, false);
+            change.asked = Some(Ok(SetOffer {
+                candidates,
+                update,
+                more: vec![track("x.okayama", "Okayama"), track("x.sepang", "Sepang")],
+            }));
+            change.added.insert("x.sepang".into());
             if name.trim() == "update-refused" {
                 change.error =
                     Some("A room has this career open. Update its addons once the room has closed.".into());

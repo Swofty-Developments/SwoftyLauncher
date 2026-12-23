@@ -2,6 +2,8 @@
 //! the addons the career uses) and Update addons for a saved career. What they say is worked out in
 //! [`super::career_set`].
 
+use std::collections::BTreeSet;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
@@ -16,7 +18,7 @@ use swofty_i18n::{tr, trf};
 use super::career::{career_title, coop_room_name};
 use super::career_set::{
     Checked, NewCareer, Rnd, Seasons, SetChange, career_kind_line, dropped_names, entry_line, kind_about,
-    kind_blocked, kind_name, read_offer, update_from_career,
+    kind_blocked, kind_name, read_offer, update_from_career, update_with_tracks,
 };
 use super::model::Start;
 use super::room_dialog::{dialog_card, dialog_close};
@@ -203,10 +205,11 @@ impl Shell {
             return;
         };
         let change = &mut self.rooms.set_change;
-        let Some((candidates, _)) = change.answer().filter(|_| !change.saving) else {
+        let Some(offer) = change.answer().filter(|_| !change.saving) else {
             return;
         };
-        let (id, candidates) = (change.career_id.clone(), candidates.clone());
+        let (id, offer, added) = (change.career_id.clone(), offer.clone(), change.added.clone());
+        let tracks = !added.is_empty();
         change.saving = true;
         change.error = None;
         let data = self.store.root.clone();
@@ -216,7 +219,7 @@ impl Shell {
                 .background_executor()
                 .spawn(async move {
                     diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
-                    diag::update_set(&token, &asked, &candidates, false)
+                    update_with_tracks(&token, &asked, &offer, &added)
                 })
                 .await;
             this.update(cx, |s, cx| {
@@ -233,10 +236,16 @@ impl Shell {
                             update.verdict.uses.len()
                         ));
                         s.rooms.dialog = None;
-                        s.rooms.notice = Some(trf!(
-                            "The career's addons are updated. Your partner gets them the next time you play it together (set {rev}).",
-                            rev = update.rev
-                        ));
+                        s.rooms.notice = Some(match tracks {
+                            true => trf!(
+                                "The career has its new tracks (set {rev}). Load it once with your partner, then put them on the calendar in Edit career.",
+                                rev = update.rev
+                            ),
+                            false => trf!(
+                                "The career's addons are updated. Your partner gets them the next time you play it together (set {rev}).",
+                                rev = update.rev
+                            ),
+                        });
                         s.rooms.careers.refresh();
                     }
                     Err(e) => change.error = Some(capitalised(&e)),
@@ -330,11 +339,62 @@ impl Shell {
             .line_height(line_px(17.))
             .text_color(p.text_muted)
             .child(tr(
-                "The career always has what it needs. Pick any of these to add them too.",
+                "The career always has what it needs. Pick any of these to add them too. A track isn't on the calendar by itself: load the career once, then choose it in Edit career.",
             ));
         Field::new(
             tr("Extra addons"),
-            v_flex().gap(px(6.)).child(about).children(rows),
+            v_flex().gap(px(6.)).child(about).child(
+                v_flex()
+                    .id("coop-extras")
+                    .gap(px(6.))
+                    .max_h(px(220.))
+                    .overflow_y_scroll()
+                    .children(rows),
+            ),
+        )
+    }
+
+    fn track_fields(
+        &self,
+        tracks: &[SetCandidate],
+        added: &BTreeSet<String>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Field {
+        let saving = self.rooms.set_change.saving;
+        let rows = tracks.iter().enumerate().map(|(i, c)| {
+            let id = c.id.clone();
+            Checkbox::new(("coop-track", i))
+                .label(c.name.clone())
+                .checked(added.contains(&c.id))
+                .disabled(saving)
+                .on_change(cx.listener(move |this, on: &bool, _, cx| {
+                    let change = &mut this.rooms.set_change;
+                    match *on {
+                        true => change.added.insert(id.clone()),
+                        false => change.added.remove(&id),
+                    };
+                    change.error = None;
+                    cx.notify();
+                }))
+        });
+        let about = div()
+            .text_size(font_px(12.))
+            .line_height(line_px(17.))
+            .text_color(p.text_muted)
+            .child(tr(
+                "A track you add isn't on the calendar by itself. Load the career once, then choose it for a later round in Edit career.",
+            ));
+        Field::new(
+            tr("Add tracks"),
+            v_flex().gap(px(6.)).child(about).child(
+                v_flex()
+                    .id("coop-tracks")
+                    .gap(px(6.))
+                    .max_h(px(180.))
+                    .overflow_y_scroll()
+                    .children(rows),
+            ),
         )
     }
 
@@ -581,7 +641,8 @@ impl Shell {
                 .child(tr("Asking the room server\u{2026}"))
                 .into_any_element(),
             Some(Err(why)) => Callout::error(why.clone()).into_any_element(),
-            Some(Ok((_, answer))) => {
+            Some(Ok(offer)) => {
+                let answer = &offer.update;
                 let dropped = dropped_names(&answer.dropped, answer);
                 let with_data = dropped_names(&answer.dropped_with_data, answer);
                 v_flex()
@@ -607,6 +668,9 @@ impl Shell {
                             .title(tr("Some of these addons hold career data")),
                         )
                     })
+                    .when(!offer.more.is_empty(), |d| {
+                        d.child(self.track_fields(&offer.more, &change.added, p, cx))
+                    })
                     .into_any_element()
             }
         };
@@ -630,7 +694,7 @@ impl Shell {
                 "The career's addons move to the Addon Browser's newest versions. Your partner gets them the next time you play it together.",
             )))
             .child(body)
-            .children(change.error.clone().map(|e| Callout::error(e).title(tr("The room server refused the update"))))
+            .children(change.error.clone().map(|e| Callout::error(e).title(tr("The career's addons weren't updated"))))
             .child(self.career_foot(None, update, cx))
     }
 
