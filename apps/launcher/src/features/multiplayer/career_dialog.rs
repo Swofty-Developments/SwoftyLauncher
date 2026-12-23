@@ -383,7 +383,7 @@ impl Shell {
             .line_height(line_px(17.))
             .text_color(p.text_muted)
             .child(tr(
-                "A track you add isn't on the calendar by itself. Load the career once, then choose it for a later round in Edit career.",
+                "Adding a track also moves the career's other addons to their newest versions. The track isn't on the calendar by itself: load the career once, then choose it for a later round in Edit career.",
             ));
         Field::new(
             tr("Add tracks"),
