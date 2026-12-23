@@ -1727,5 +1727,11 @@
   "A game sound file is damaged": "Un archivo de sonido del juego está dañado",
   "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "Dañado en la carpeta del juego (audio/2025/bundles): {files}. F1 25 se cierra al cargar un coche que usa un archivo de sonido así. Verifica los archivos del juego en Steam o repara F1 25 en la EA app.",
   "An add-on texture is incomplete": "La textura de un complemento está incompleta",
-  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 puede cerrarse, o sus gráficos pueden fallar, al cargar una textura incompleta. Actualiza el complemento o desactívalo, y avisa a su autor."
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 puede cerrarse, o sus gráficos pueden fallar, al cargar una textura incompleta. Actualiza el complemento o desactívalo, y avisa a su autor.",
+  "Windows is almost out of memory. Free up space on drive {drive}: before you start.": "Windows casi no tiene memoria. Libera espacio en la unidad {drive}: antes de empezar.",
+  "Windows is almost out of memory. Close other programs before you start.": "Windows casi no tiene memoria. Cierra otros programas antes de empezar.",
+  "The last start ran out of memory. Free up space on drive {drive}: before you start.": "El último inicio se quedó sin memoria. Libera espacio en la unidad {drive}: antes de empezar.",
+  "The last start ran out of memory. Close other programs, or let Windows manage the page file.": "El último inicio se quedó sin memoria. Cierra otros programas o deja que Windows administre el archivo de paginación.",
+  "The page file is too small for this game. Let Windows manage the page file before you start.": "El archivo de paginación es demasiado pequeño para este juego. Deja que Windows lo administre antes de empezar.",
+  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "El archivo de paginación no puede crecer más. Libera espacio en la unidad {drive}: antes de empezar."
 }

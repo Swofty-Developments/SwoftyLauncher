@@ -121,6 +121,12 @@ impl Diagnosis {
             .collect::<Vec<_>>()
             .join(" ")
     }
+
+    /// Whether the game itself reported that Windows had no memory left. A graphics allocation that failed while
+    /// memory was nearly full has a title of its own and doesn't count.
+    pub fn windows_ran_out(&self) -> bool {
+        self.title == memory::WINDOWS_MEMORY
+    }
 }
 
 /// The cause of the crash `session` ended with, when a rule recognises it.
