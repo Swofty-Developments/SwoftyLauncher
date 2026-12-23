@@ -32,6 +32,7 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
         screen: { view: "RaceWeekend" },
         log: { warn() {} },
         native: { on: (_n, f) => { heard.push(f); return () => heard.splice(heard.indexOf(f), 1); } },
+        race: { session: { redFlag: false } },
         after: (_ms, f) => { const t = { f, remove() { timers.splice(timers.indexOf(t) >>> 0, 1); } }; timers.push(t); return t; },
         game: { require: async () => ({ SimPauseChange: (on, layer) => { game.push(on); command(on, layer); } }) },
     };
@@ -46,7 +47,7 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
     const act = { pause: async (a) => { sent.push(plain(a)); return { ok: !refuses }; } };
     const stop = Pause.mount(std, store, act);
     return {
-        Pause, state, game, sent, stop, command,
+        Pause, state, std, game, sent, stop, command,
         change: (f) => {
             f(state);
             watches.slice().forEach((w) => { const now = w.select(state); if (now !== w.last) { w.last = now; w.fn(now); } });
@@ -69,18 +70,139 @@ test("a guest's own button is an order, and the room's answer is not pressed aga
     assert.deepEqual(r.sent, [{ on: true }, { on: false }]);
 });
 
-test("a pause the game makes by itself, for a menu, a message or a loading screen, is never one of the room", async () => {
+const SCREENS = [7, 8, 9, 16, 17, 18, 19];
+
+test("a pause the game makes by itself, for a message or a loading screen, is never one of the room", async () => {
     for (const me of ["a", "b"]) {
         const r = rig({ me });
         await settle();
         r.sent.length = 0;
-        // GameTypes.js PauseLayer: every one but UserPause (2), which only the player's button and key send.
+        // GameTypes.js PauseLayer: every one but UserPause (2) and, in the host's game, its own screens.
         for (let layer = 0; layer < 20; layer++)
-            if (layer !== 2)
+            if (layer !== 2 && (me === "b" || !SCREENS.includes(layer)))
                 for (const on of [true, false]) r.command(on, layer);
         r.command(true, null);
         assert.deepEqual([r.sent, r.game], [[], []]);
     }
+});
+
+async function host(opts) {
+    const r = rig({ me: "a", ...opts });
+    await settle();
+    r.sent.length = 0;
+    let at = 10;
+    r.room = (on, by = "a") => r.change((s) => { s.live.race.pause = pause(on, by, at++); });
+    return r;
+}
+
+test("the host's own screen pauses the room while it is open", async () => {
+    for (const layer of SCREENS) {
+        const r = await host();
+        r.command(true, layer);
+        assert.deepEqual(r.sent, [{ on: true }]);
+        r.room(true);
+        r.command(false, layer);
+        assert.deepEqual(r.sent, [{ on: true }, { on: false }]);
+        r.room(false);
+        assert.deepEqual([r.game, r.open()[2]], [[], 0], "the game's own button is not pressed");
+        r.stop();
+        assert.equal(r.sent.length, 2);
+    }
+});
+
+test("a screen that closes before the room's answer leaves no pause behind", async () => {
+    const r = await host();
+    r.command(true, 8);
+    r.command(false, 8);
+    assert.deepEqual(r.sent, [{ on: true }, { on: false }]);
+    r.room(true);
+    r.room(false);
+    assert.deepEqual([r.sent.length, r.game, r.open()[2]], [2, [], 0]);
+});
+
+test("two screens at once are one pause, and one opened while the last closes pauses again", async () => {
+    const r = await host();
+    r.command(true, 9);
+    r.room(true);
+    r.command(true, 8);
+    r.command(false, 9);
+    assert.deepEqual(r.sent, [{ on: true }]);
+    r.command(false, 8);
+    r.command(true, 8);
+    r.room(false);
+    assert.deepEqual(r.sent, [{ on: true }, { on: false }, { on: true }]);
+    r.room(true);
+    r.command(false, 8);
+    r.room(false);
+    assert.deepEqual([r.sent.at(-1), r.sent.length, r.game], [{ on: false }, 4, []]);
+});
+
+test("a pause that is someone's already stays theirs when the host's screen closes", async () => {
+    for (const by of ["a", "b"]) {
+        const r = await host({ room: pause(true, by, 2) });
+        r.command(true, 8);
+        r.command(false, 8);
+        assert.deepEqual([r.sent, r.game], [[], [true]]);
+    }
+    const r = await host();
+    r.command(true, 8);
+    r.room(true, "b");
+    r.command(false, 8);
+    assert.deepEqual([r.sent, r.game], [[{ on: true }], [true]], "a guest was sooner");
+});
+
+test("a guest who goes on while the host's screen is open is paused again", async () => {
+    const r = await host();
+    r.command(true, 8);
+    r.room(true);
+    r.room(false, "b");
+    assert.deepEqual(r.sent, [{ on: true }, { on: true }]);
+    r.room(true);
+    r.command(false, 8);
+    r.room(false);
+    assert.deepEqual([r.sent.at(-1), r.game], [{ on: false }, []]);
+});
+
+test("the pit options the red flag opens are not a pause of the host's", async () => {
+    const r = await host();
+    r.std.race.session.redFlag = true;
+    r.command(true, 8);
+    r.command(false, 8);
+    assert.deepEqual([r.sent, r.game], [[], []]);
+});
+
+test("a host's screen holds nobody after the session, the page or a lost connection", async () => {
+    const over = await host();
+    over.command(true, 8);
+    over.room(true);
+    over.change((s) => { s.live.race.session = null; s.live.race.pause = pause(false); });
+    over.change((s) => { s.live.race.session = "race"; });
+    assert.deepEqual([over.sent, over.game, over.open()[2]], [[{ on: true }], [], 0]);
+
+    const page = await host();
+    page.command(true, 8);
+    page.room(true);
+    page.stop();
+    assert.deepEqual([page.sent.at(-1), page.open()], [{ on: false }, [0, 0, 0]]);
+
+    const link = await host();
+    link.command(true, 8);
+    link.room(true);
+    link.change((s) => { s.link.state = "down"; });
+    link.command(false, 8);
+    link.change((s) => { s.link.state = "live"; });
+    assert.deepEqual(link.sent.filter((x) => "on" in x), [{ on: true }, { on: false }]);
+});
+
+test("a resume the host's room does not take shows on the game's own button", async () => {
+    const r = await host();
+    r.command(true, 8);
+    r.room(true);
+    r.command(false, 8);
+    r.late();
+    assert.deepEqual(r.game, [true]);
+    r.command(false, 2);
+    assert.deepEqual(r.sent.at(-1), { on: false });
 });
 
 test("a host's game that stands still by itself presses nothing in the guest's", async () => {
@@ -232,6 +354,11 @@ test("the line in the race says who paused, what was refused, and that nothing c
     for (const text of ["Hana paused the session", "The host's game is paused."])
         assert.equal(lineText(live({}), [{ ...refused, kind: "race", text }], now), null, "not after it went on");
     assert.match(lineText(live({ frames_stale: true }), [{ ...refused, kind: "stuck" }], now), /connection may have dropped/);
+    const answers = live({ frames_stale: true });
+    answers.members[0].ping_ms = 30;
+    assert.equal(lineText(answers, [], now), "Hana's game is standing still");
+    answers.members[0].connected = false;
+    assert.match(lineText(answers, [], now), /connection may have dropped/);
     assert.equal(lineText(live({}), [], now, "The session is still running."), "The session is still running.");
     assert.equal(lineText({ ...both, race: { ...both.race, session: null } }, [refused], now), null, "only during a session");
 });
