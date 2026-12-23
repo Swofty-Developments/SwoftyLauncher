@@ -263,4 +263,47 @@ mod tests {
         let again = Career::open(&path).unwrap();
         assert_eq!(look(&again, id), face);
     }
+
+    #[test]
+    fn a_season_that_ages_made_up_people_leaves_a_new_person_alone() {
+        let (_, _, mut career) = career("face-season");
+        career
+            .db()
+            .conn
+            .execute_batch(
+                "CREATE TABLE Custom_SW_SeasonStaff (StaffID INTEGER PRIMARY KEY);
+                 CREATE TRIGGER SW_GeneratedStaffAge_OnDay AFTER UPDATE OF Day ON Player_State BEGIN
+                   UPDATE Staff_BasicData SET DOB = DOB - 3650 WHERE IsGeneratedStaff = 1
+                     AND StaffID NOT IN (SELECT StaffID FROM Custom_SW_SeasonStaff);
+                 END;",
+            )
+            .unwrap();
+        let born = |c: &Career, id: i64| c.db().cell("Staff_BasicData", id, "DOB").unwrap();
+        let listed = |c: &Career| -> i64 {
+            c.db()
+                .conn
+                .query_row("SELECT count(*) FROM Custom_SW_SeasonStaff", [], |r| r.get(0))
+                .unwrap()
+        };
+        let real = add(&mut career, "drivers", Some(2));
+        let made = add(&mut career, "drivers", None);
+        assert_eq!(listed(&career), 2);
+        let before = (born(&career, real), born(&career, made));
+        career
+            .db()
+            .conn
+            .execute("UPDATE Player_State SET Day = Day + 1", [])
+            .unwrap();
+        assert_eq!((born(&career, real), born(&career, made)), before);
+        assert_eq!(
+            born(&career, 5),
+            Cell::Int(37000 - 3650),
+            "the game's own still age"
+        );
+
+        career.undo().unwrap();
+        assert_eq!(listed(&career), 1);
+        career.remove_row("drivers", real).unwrap();
+        assert_eq!(listed(&career), 0);
+    }
 }

@@ -56,6 +56,20 @@ fn scratch_name(staff_type: i64) -> &'static str {
     }
 }
 
+/// A season's list of the people whose birth date its ageing of made-up people leaves alone.
+const KEEPS_BIRTH_DATE: &str = "Custom_SW_SeasonStaff";
+
+/// Has the career's season, if one ages the people the game makes up, leave the birth date of `staff` alone.
+fn keep_birth_date(w: &mut Writer, staff: i64) -> Result<()> {
+    if w.db().table_name(KEEPS_BIRTH_DATE).is_err()
+        || !rowids(w.db(), KEEPS_BIRTH_DATE, staff, None)?.is_empty()
+    {
+        return Ok(());
+    }
+    w.insert(KEEPS_BIRTH_DATE, &[("StaffID", Cell::Int(staff))])?;
+    Ok(())
+}
+
 fn rowids(db: &Db, table: &str, staff: i64, only: Option<&str>) -> Result<Vec<i64>> {
     let only = only.map(|w| format!(" AND {w}")).unwrap_or_default();
     db.conn
@@ -139,6 +153,7 @@ pub(super) fn create(w: &mut Writer, staff_type: i64, from: Option<i64>) -> Resu
             w.copy(table, rowid, &values)?;
         }
     }
+    keep_birth_date(w, id)?;
     Ok(id)
 }
 
@@ -205,7 +220,7 @@ pub(super) fn remove(w: &mut Writer, staff: i64) -> Result<()> {
             value: Cell::Null,
         })?;
     }
-    for table in OWN.iter().rev() {
+    for table in OWN.iter().rev().chain([&KEEPS_BIRTH_DATE]) {
         if w.db().table_name(table).is_err() {
             continue;
         }
