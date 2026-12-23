@@ -6239,6 +6239,26 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
     for (unsigned i = 0; i < 6; i++)
         shows(own, second());
     ok(untouched(own), "a race of the player's own takes nothing, whatever comes in");
+    // A room, but nothing of the host's goes in: this race is still the player's own, on its own clock.
+    RaceScreens apart(guest_build, 1, 4);
+    apart.g.r.l.puppet(true, 4);
+    apart.lap(2, 31);
+    apart.lap(3, 31);
+    const auto own_second = [](RaceScreens &s, unsigned at) {
+        s.g.own.commit(at, 900000, 1);
+        for (unsigned car = 0; car < 20; car++)
+            s.g.own.put(RECORDS + car * 0x10 + 0xc, s.g.own.get<int32_t>(RECORDS + car * 0x10 + 8));
+        s.g.r.tick(s.g.own.at());
+    };
+    own_second(apart, 1);
+    bool runs = true;
+    for (unsigned i = 0; i < 6; i++) {
+        const std::string sent_now = second();
+        runs = apart.g.r.apply(sent_now).ok() && apart.g.r.l.on_sim_step(apart.g.own.at()) && runs;
+        own_second(apart, n + 1);
+    }
+    ok(runs && untouched(apart), "nor does the player's own race that goes on in a room, past the host's second");
+
     RaceScreens left(guest_build, 1, 4);
     joins(left);
     shows(left, second());
@@ -6250,6 +6270,35 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
         left.g.r.tick(left.g.own.at());
     }
     ok(left.stops(4) == had, "and nor does one that shows the host's no longer");
+
+    // The game's next race runs in the same sim, and a room begins in it later than the last one was left.
+    const unsigned drawn = left.points, begun = unsigned(left.stints.size());
+    ok(had == 1 && drawn, "the race that was left had stops and laps");
+    for (unsigned car = 0; car < 20; car++)
+        left.g.own.put(sim::CARS + car * sim::CAR_STRIDE + laps::STOPS, uint8_t(0));
+    for (unsigned at : {1u, 2u, n + 5}) {
+        left.g.own.commit(at, 900000, 1);
+        left.g.r.l.on_sim_step(left.g.own.at());
+        left.g.r.tick(left.g.own.at());
+    }
+    const auto nothing_new = [&] {
+        for (unsigned car = 0; car < 20; car++)
+            if (left.stops(car))
+                return false;
+        return left.points == drawn && left.stints.size() == begun;
+    };
+    left.g.r.l.puppet(true, 4);
+    left.g.r.l.on_engine_tick();
+    left.g.r.tick(left.g.own.at());
+    ok(nothing_new(), "the next race takes nothing the last one had, when a room begins in it");
+    RaceScreens other(host_build, 0, 20);
+    other.g.r.control(4);
+    bool took_other = true;
+    for (unsigned i = 0; i < 4; i++) {
+        other.g.own.commit(n + 10 + i, 0, 1, 40000);
+        took_other = shows(left, other.g.finished()) && took_other;
+    }
+    ok(took_other && !left.g.r.l.on_sim_step(left.g.own.at()) && nothing_new(), "nor once it shows the new host's race");
     RaceScreens quali(guest_build, 1, 4);
     quali.g.own.session[car_setup::STAGE] = 5;
     joins(quali);
