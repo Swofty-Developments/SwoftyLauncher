@@ -368,7 +368,7 @@ test("the page draws now, players and events", async () => {
     s.push(room({}));
     const plain = text(p.update());
     assert.doesNotMatch(plain, /Latest/, "no events, no heading");
-    assert.match(plain, /Press Continue, top right/);
+    assert.match(plain, /Press I'm ready, top right/);
     p.c.componentWillUnmount();
     assert.equal(lineups.stopped > 0, true);
 });

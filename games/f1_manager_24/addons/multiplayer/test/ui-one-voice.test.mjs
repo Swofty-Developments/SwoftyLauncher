@@ -123,13 +123,18 @@ for (const name of ["session-start-host", "session-start-guest", "session-start-
         assert.deepEqual([p.speakers, p.states.waiting], [[], "in"]);
     });
 
+// The result, in the place and look of the game's race control banner.
+const RESULT = "f1m-finish-track";
+
 // What ships while the screens are rebuilt: the game's own picture, and at most the one line at the top.
 for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
     test("as released, " + f.replace(".json", "") + ": nothing but one line lies over the game, and nothing takes its keys", async () => {
         for (const setup of [false, true]) {
             const p = await page(f.replace(".json", ""), { setup, off: "without" });
             assert.deepEqual(p.errors, []);
-            assert.ok(p.ours.length <= 1 && p.ours.every((c) => /^f1m-link/.test(c)), p.ours.join(" | "));
+            const own = p.ours.filter((c) => c !== RESULT);
+            assert.ok(own.length <= 1 && own.every((c) => /^f1m-link/.test(c)), p.ours.join(" | "));
+            assert.ok(p.ours.length - own.length <= (/^finish/.test(f) ? 1 : 0), "the result's one line, only after a session");
             assert.equal(p.listeners, 0);
             assert.ok(p.speakers.length <= 1);
         }
@@ -143,7 +148,7 @@ for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
         for (const setup of [false, true]) {
             const p = await page(f.replace(".json", ""), { setup });
             assert.deepEqual(p.errors, []);
-            assert.ok(p.ours.every((c) => /^f1m-(?:link|without)/.test(c)), p.ours.join(" | "));
+            assert.ok(p.ours.every((c) => /^f1m-(?:link|without)/.test(c) || (/^finish/.test(f) && c === RESULT)), p.ours.join(" | "));
             const button = p.ours.some((c) => /^f1m-without/.test(c));
             assert.ok(!button || (me && me.host), "a guest has no such button");
             if (/^(?:host-can-go-on|paused-player)\.json$/.test(f))
