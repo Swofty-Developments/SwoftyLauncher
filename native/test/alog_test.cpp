@@ -65,6 +65,12 @@ static std::string stop_and_read(HANDLE h)
     return s;
 }
 
+static void wait_for_the_writer()
+{
+    while (!alog_state.started)
+        Sleep(1);
+}
+
 static void burst()
 {
     alog_state = Alog{};
@@ -89,6 +95,8 @@ static void dead_writer()
     alog_state = Alog{};
     HANDLE h = temp_file(L"swofty-alog-dead.log");
     alog_start(h);
+    // A thread killed while it starts can keep the loader lock, and no thread starts after that.
+    wait_for_the_writer();
     push("line 0");
     alog_flush();
     EnterCriticalSection(&alog_state.drain_lock);
@@ -115,8 +123,7 @@ static void hang_once_the_writer_runs()
     expect(in != INVALID_HANDLE_VALUE && out != INVALID_HANDLE_VALUE, "the pipe opens");
     alog_start(out);
     // Not covered: before the writer runs a full queue is written by the caller, who hangs with the drive himself.
-    while (!alog_state.started)
-        Sleep(1);
+    wait_for_the_writer();
     char b[128];
     const int N = 5000;
     ULONGLONG began = GetTickCount64();
