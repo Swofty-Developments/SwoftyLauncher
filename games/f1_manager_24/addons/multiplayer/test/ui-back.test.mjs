@@ -121,6 +121,19 @@ test("after going back the host can return to the later day, until the next day 
     assert.deepEqual([w.box(), w.button()], ["", ""]);
 });
 
+test("the button waits while the chat covers the page", async () => {
+    const w = await world({ live: { undo_back: "2024-02-28" } });
+    await w.stage.run(5000);
+    const panel = w.stage.document.createElement("div");
+    panel.className = "mp-chat-panel";
+    w.stage.document.body.appendChild(panel);
+    await w.stage.run(300);
+    assert.deepEqual([w.button(), await w.press("R3")], ["", [false, false]]);
+    w.stage.document.body.removeChild(panel);
+    await w.stage.run(300);
+    assert.equal(w.button(), "Return to 28 Feb 2024");
+});
+
 test("a guest is asked nothing, and the way on without a player comes first", async () => {
     const guest = await world({ host: false });
     await guest.stage.run(5000);
