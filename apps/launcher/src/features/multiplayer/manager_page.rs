@@ -20,6 +20,7 @@ use super::manager::{
 use super::manager_careers::stays_line;
 use super::manager_preview;
 use super::manager_shown::{addon_count, career_place, team_colour};
+use super::manager_start::making_career;
 use super::model::downloading;
 use super::room_dialog::dialog_card;
 use super::rooms::list_loading;
@@ -187,6 +188,7 @@ impl Shell {
     fn manager_body(&mut self, room: Option<&Room>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let running = self.manager_running();
+        let making = m.pending.is_some() || manager_preview::making();
         let notices = self.manager_copy_notices(cx);
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
@@ -205,13 +207,15 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .gap(px(20.))
-            .when(running && room.is_none(), |d| {
-                d.child(
-                    Callout::info(tr(
+            .when((running || making) && room.is_none(), |d| {
+                d.child(match making {
+                    true => making_career(p),
+                    false => Callout::info(tr(
                         "F1 Manager 2024 is running. Close it to create or join a room.",
                     ))
-                    .icon(IconName::Gamepad2),
-                )
+                    .icon(IconName::Gamepad2)
+                    .into_any_element(),
+                })
             })
             .children(notices)
             .children(refused.map(Callout::error))
@@ -597,7 +601,7 @@ impl Shell {
         v_flex()
             .gap(px(16.))
             .child(self.manager_live_card(room, page, p, cx))
-            .children(self.manager_live_ready(page, p))
+            .children(self.manager_other_lines(page, p))
             .children(reopen)
             .children(self.manager_save_missing(cx))
             .children(self.manager_choice(p, cx))
