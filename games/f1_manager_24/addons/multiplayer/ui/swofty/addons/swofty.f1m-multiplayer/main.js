@@ -1443,16 +1443,38 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
 
     // Who has the running session paused. The host's game also stands still for its menus or for itself, which is no
     // press of the player and only told to the others.
+    // What holds the session, as the room names it: for the others, and for the player it stands for.
+    var STANDS = {
+        setup: ["is changing the set-up", "while you change the set-up"],
+        strategy: ["is changing the strategy", "while you change the strategy"],
+        question: ["is answering the team", "while you answer the team"],
+        radio: ["is reading a radio message", null],
+        menu: ["has a menu open", "while this menu is open"],
+        overlay: ["has the Steam overlay open", null],
+        replay: ["is watching a replay", null]
+    };
+
     function pausedBy(live) {
         var race = live && live.race;
-        if (!race || !race.session || !race.paused)
+        if (!race || !race.session || !(race.paused || race.stand))
             return null;
-        var by = race.paused.by;
         var pressed = !!(race.pause && race.pause.on);
-        if (by === live.me)
+        var by = race.stand ? race.stand.by : race.paused.by;
+        var why = race.stand ? race.stand.why : (pressed && race.pause.why) || "";
+        if (why === "red_flag")
+            return "The session is stopped by a red flag";
+        var text = STANDS[why];
+        if (by === live.me) {
+            if (text)
+                return text[1] ? "The session stands " + text[1] : null;
             return pressed ? "You paused the session" : null;
-        var name = shortName((pressed && race.pause.who) || nameOf(live, by) || "The host");
-        return pressed ? name + " paused the session" : name + "'s game is paused";
+        }
+        var name = shortName((race.stand && race.stand.who) || (pressed && race.pause.who) || nameOf(live, by) || "The host");
+        if (text)
+            return name + " " + text[0];
+        if (why === "pause" || (pressed && !race.stand))
+            return name + " paused the session";
+        return name + (race.stand ? "'s game is standing still" : "'s game is paused");
     }
 
     // The seconds of the host's race also stop coming when its game stands still, while the connection is fine.
