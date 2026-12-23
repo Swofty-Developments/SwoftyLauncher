@@ -178,7 +178,7 @@ test("a set-up that can't change in this session is refused at once", () => {
     const g = game({ fixed: true });
     g.press("setup_submit", {});
     assert.equal(g.state(), "refused");
-    assert.equal(g.t.view(4).why, "Set-up only before a session");
+    assert.equal(g.t.view(4).why, "Both need launcher 1.13.25");
     g.press("pit_release", { value: true });
     assert.equal(g.t.order(4, "out").state, "sent", "a car can still be sent out");
 });
@@ -278,7 +278,8 @@ test("parc ferme holds a guest's car from its first run on, through the game's o
 test("an unknown reason and orders that stay in the player's own game", () => {
     assert.equal(model.plainReason("0x2233430 faulted"), "Host's game said no");
     for (const why of ["another player's car can't be set up during a session yet", "this game version can't set up another player's car during a session",
-        "You can't change the set-up during a session yet. Set the car up before the session starts."])
+        "You can't change the set-up during a session yet. Set the car up before the session starts.",
+        "Changing the set-up during a session is switched off right now. Set the car up before the session starts."])
         assert.equal(model.plainReason(why), "Set-up only before a session");
     assert.equal(model.plainReason("the car is not in its garage"), "Car must be in its garage");
     const g = game();
@@ -506,8 +507,15 @@ test("mount follows the room, and leaves nothing behind", async () => {
         { props: { context: ["RaceSim", "PlayerCar1"] } });
     garage.children.forEach((b) => b.attributes.onSelect());
     assert.deepEqual(pressed, ["SendOut"], "the set-up screen stays shut");
-    assert.deepEqual(toasts, ["You can't change the set-up during a session yet. Set the car up before the session starts."]);
+    assert.deepEqual(toasts, ["Both players need launcher 1.13.25 or newer to change the set-up during a session."]);
+    assert.equal(bar().children[0].children[0], "VER: Both need launcher 1.13.25");
+    const older = state;
+    set({ ...state, live: { ...state.live, race: { ...state.live.race, session_setup: false, session_setup_off: true } } });
+    garage.children[1].attributes.onSelect();
+    assert.deepEqual(toasts.splice(1), ["Changing the set-up during a session is switched off right now. Set the car up before the session starts."]);
     assert.equal(bar().children[0].children[0], "VER: Set-up only before a session");
+    assert.deepEqual(pressed, ["SendOut"]);
+    set(older);
     const setUp = wraps.PitOptionsCarSetup;
     const options = { pitHelper: { playerCar: 1 } };
     std.race.session = { ...std.race.session, kind: "qualifying", stageName: "Q1" };
