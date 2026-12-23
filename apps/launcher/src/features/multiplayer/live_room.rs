@@ -13,7 +13,7 @@ use swofty_core::games::f1_manager_24::career::names;
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, LivePage, Member, PageMember, Room, Seat};
 use swofty_i18n::{tr, trf};
 
-use super::manager::{SEATS, Work, ago};
+use super::manager::{SEATS, Work, ago, can_free_team};
 use super::manager_page::hint;
 use super::manager_shown::team_colour;
 use super::manager_start::{Way, fault_text, log_notices, own_fault_text};
@@ -54,12 +54,25 @@ fn seat_word(shown: Shown, p: Palette) -> (&'static str, Hsla) {
             Seat::Away => (tr("Away"), p.text_placeholder),
             Seat::Blocked => (tr("Can't play the room live"), p.warning),
             Seat::Starting => (tr("Starting the game"), p.text_muted),
+            Seat::Silent => (tr("Not ready yet"), p.text_muted),
             Seat::Syncing => (tr("Syncing into the session"), p.warning),
             Seat::Ready => (tr("Ready"), p.success),
             Seat::Working => (tr("Working on the day"), p.accent),
             Seat::InGame => (tr("In game"), p.text_muted),
         },
     }
+}
+
+/// What is said of a player whose launcher was lost, while the room waits for it until `until`; `now` is in the same
+/// Unix seconds.
+fn lost_line(name: &str, until: Option<u64>, now: u64) -> Option<String> {
+    let left = until?.checked_sub(now).filter(|left| *left > 0)?;
+    let time = format!("{}:{:02}", left / 60, left % 60);
+    Some(trf!(
+        "{name}'s launcher closed unexpectedly. Waiting for them, {time}",
+        name = name,
+        time = time
+    ))
 }
 
 /// The state of `seat` and the live document's copy of the player. `online` lists who is in the room and whether their
@@ -378,6 +391,56 @@ impl Shell {
         )
     }
 
+    /// Frees an away player's team, asking once in place first: a slip would take it from them.
+    fn manager_free_action(&self, seat: &Member, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let m = &self.manager;
+        let user = seat.user.clone();
+        let free = Button::new(SharedString::from(format!("f1m-live-free-{user}")))
+            .tap_sm()
+            .label(tr("Free the team"))
+            .loading(m.working == Some(Work::FreeTeam))
+            .disabled(m.working.is_some());
+        if m.freeing.as_deref() != Some(user.as_str()) {
+            return free
+                .outline()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.manager.freeing = Some(user.clone());
+                    cx.notify();
+                }))
+                .into_any_element();
+        }
+        let team = seat.team_name.clone().unwrap_or_default();
+        v_flex()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(font_px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child(trf!("Free {team}?", team = team)),
+            )
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .flex_wrap()
+                    .child(free.danger().on_click(cx.listener(move |this, _, _, cx| {
+                        this.manager.freeing = None;
+                        this.manager_free_team(user.clone(), cx)
+                    })))
+                    .child(
+                        Button::new(SharedString::from(format!("f1m-live-keep-{}", seat.user)))
+                            .ghost()
+                            .tap_sm()
+                            .label(tr("Keep"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.manager.freeing = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
     /// Every seat with its team, who manages it, and its live state.
     pub(super) fn manager_live_seats(
         &self,
@@ -424,12 +487,24 @@ impl Shell {
                 .clone()
                 .unwrap_or_else(|| tr("No team yet").to_owned());
             let (word, colour) = seat_word(state, p);
+            let lost = lost_line(&seat.name, seat.lost_until, now_ms() / 1000);
+            let away = seat.away && seat.team.is_some() && state != Shown::Elsewhere;
+            let (word, colour): (SharedString, Hsla) = match lost {
+                Some(line) => (line.into(), p.warning),
+                None if away => (tr("Away, the AI runs the team").into(), p.text_muted),
+                None => (word.into(), colour),
+            };
+            let free = can_free_team(room, seat);
             let card = SeatCard::new(SharedString::from(format!("f1m-live-seat-{}", seat.user)), team)
                 .colour(seat.team.and_then(team_colour))
                 .logo(seat.team.and_then(|t| m.shown.logos.get(&t).cloned()))
                 .who(person)
                 .status(word, colour)
-                .muted(matches!(state, Shown::Live(Seat::Away | Seat::Spectating)));
+                .muted(!free && matches!(state, Shown::Live(Seat::Away | Seat::Spectating)));
+            let card = match free {
+                true => card.action(self.manager_free_action(seat, p, cx)),
+                false => card,
+            };
             let card = match member.as_ref().and_then(|x| x.ping_ms) {
                 Some(ms) if state != Shown::Live(Seat::Away) => card.tag(trf!("{ms} ms", ms = ms)),
                 _ => card,
@@ -638,5 +713,20 @@ impl Shell {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lost_line;
+
+    #[test]
+    fn a_lost_launcher_is_waited_for_until_its_time_has_passed() {
+        let line = |until| lost_line("Maya", until, 100);
+        assert!(line(Some(195)).is_some_and(|l| l.contains("Maya") && l.ends_with("1:35")));
+        assert!(line(Some(105)).is_some_and(|l| l.ends_with("0:05")));
+        assert_eq!(line(Some(100)), None);
+        assert_eq!(line(Some(40)), None);
+        assert_eq!(line(None), None);
     }
 }

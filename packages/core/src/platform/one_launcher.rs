@@ -12,12 +12,15 @@ use super::process;
 /// How long a second start waits for the open launcher, which may still be starting or just closing.
 pub const PATIENCE: Duration = Duration::from_secs(10);
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
+/// How long a second start waits for one that has no window any more and still leaves its room.
+pub const CLOSING_PATIENCE: Duration = Duration::from_secs(40);
 
 /// What the launcher holds while it is open.
 #[derive(Debug)]
 pub struct OneLauncher {
     lock: PathBuf,
     ask: PathBuf,
+    closing: PathBuf,
     held: Option<File>,
     paused: bool,
 }
@@ -74,6 +77,7 @@ impl OneLauncher {
         Self {
             lock: beside(&place, ".launcher.lock"),
             ask: beside(&place, ".launcher.open"),
+            closing: beside(&place, ".launcher.closing"),
             held: None,
             paused: false,
         }
@@ -88,8 +92,8 @@ impl OneLauncher {
             Hold::Taken => {}
         }
         let mut asked = false;
-        let until = Instant::now() + patience;
-        while Instant::now() < until {
+        let began = Instant::now();
+        while began.elapsed() < patience || (began.elapsed() < CLOSING_PATIENCE && one.is_closing()) {
             asked = asked || one.ask_for(page).is_ok();
             if asked && matches!(one.ask.try_exists(), Ok(false)) {
                 return Start::Shown;
@@ -123,6 +127,7 @@ impl OneLauncher {
                 if self.waiting().is_none() {
                     std::fs::remove_file(&self.ask).ok();
                 }
+                std::fs::remove_file(&self.closing).ok();
                 self.held = Some(file);
                 self.paused = false;
                 Hold::Got
@@ -163,6 +168,21 @@ impl OneLauncher {
             text.split_once('\n')
                 .map_or_else(String::new, |(_, page)| page.trim().to_owned()),
         )
+    }
+
+    /// Says that this launcher has closed its window and ends once it has left its room, so the next start waits.
+    pub fn close(&mut self) {
+        self.paused = true;
+        if self.held.is_some() {
+            std::fs::write(&self.closing, std::process::id().to_string()).ok();
+        }
+    }
+
+    fn is_closing(&self) -> bool {
+        std::fs::read_to_string(&self.closing)
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+            .is_some_and(process::alive)
     }
 
     /// Leaves requests alone while a copy that takes over is being started, so that copy waits for the lock instead

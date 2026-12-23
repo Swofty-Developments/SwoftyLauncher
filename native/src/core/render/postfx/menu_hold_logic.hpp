@@ -32,13 +32,18 @@ struct MenuHold {
     uint64_t menu_since = 0, until = 0;
     unsigned began = 0;
     bool on = false;
+    // A hold ran out since the menus were opened. When the screen then draws such a list again, the next hold lasts
+    // until the menus are left: passes that come back between two holds show as a flick every few seconds.
+    bool ran_out = false;
 
     void see(bool menu, uint64_t now)
     {
-        if (!menu)
+        if (!menu) {
             menu_since = 0;
-        else if (!menu_since)
+            ran_out = false;
+        } else if (!menu_since) {
             menu_since = now;
+        }
     }
 
     bool holds(bool menu, uint64_t now) const { return on && menu && now < until; }
@@ -49,7 +54,7 @@ struct MenuHold {
         see(menu, now);
         if (!menu || now - menu_since < MENU_SETTLE_MS)
             return false;
-        until = now + MENU_HOLD_MS;
+        until = ran_out ? UINT64_MAX : now + MENU_HOLD_MS;
         if (on)
             return false;
         on = true;
@@ -64,6 +69,7 @@ struct MenuHold {
         if (!on || holds(menu, now))
             return NOT_ENDED;
         on = false;
+        ran_out = menu;
         return menu ? QUIET : LEFT_MENU;
     }
 };

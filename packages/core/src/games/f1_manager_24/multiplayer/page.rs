@@ -147,6 +147,12 @@ impl PageMember {
         self.starting || is_starting(self.blocked_kind.as_deref(), self.blocked.as_deref())
     }
 
+    /// Whether nothing is known of this player's game yet: their launcher sent no check and their game isn't in the room.
+    pub fn is_silent(&self) -> bool {
+        let heard = self.live.is_some() || self.blocked.is_some() || self.ping_ms.is_some() || self.ready;
+        !heard && !self.host && !self.spectator && !self.is_starting()
+    }
+
     /// What the room can't play with in this player's game; none while it is only starting.
     pub fn fault(&self) -> Option<Fault> {
         match &self.blocked {
@@ -223,6 +229,8 @@ pub enum Seat {
     Ready,
     /// This player's game is on its way into the room.
     Starting,
+    /// This player's launcher hasn't said yet what their game can do.
+    Silent,
     /// The day waits for this player.
     Working,
     /// This player's game can't play the room: a capability is missing, or the game is blocked.
@@ -288,6 +296,8 @@ impl LivePage {
             Seat::Blocked
         } else if member.is_starting() {
             Seat::Starting
+        } else if member.id != self.me && member.is_silent() {
+            Seat::Silent
         } else if gate.is_some_and(|g| waits(&g.waiting_for)) {
             Seat::Syncing
         } else if member.ready {
@@ -440,8 +450,46 @@ mod tests {
             id: id.into(),
             name: id.to_uppercase(),
             connected: true,
+            ping_ms: Some(20),
             ..PageMember::default()
         }
+    }
+
+    #[test]
+    fn a_player_nothing_is_known_of_is_silent_until_their_launcher_or_game_speaks() {
+        let unheard = PageMember {
+            ping_ms: None,
+            ..member("u-ari")
+        };
+        let mut page = LivePage {
+            me: "u-bo".into(),
+            members: vec![unheard.clone()],
+            day: Some(Day {
+                waiting_for: vec!["u-ari".into()],
+                ..Day::default()
+            }),
+            ..LivePage::default()
+        };
+        assert_eq!(
+            page.seat(&page.members[0]),
+            Seat::Silent,
+            "not at work on the day"
+        );
+        assert_eq!(page.faults(), vec![], "and nothing is wrong with their game");
+        page.members[0].live = Some(Check::default());
+        assert_eq!(page.seat(&page.members[0]), Seat::Working);
+        page.members[0] = member("u-ari");
+        assert_eq!(
+            page.seat(&page.members[0]),
+            Seat::Working,
+            "their game is in the room"
+        );
+        page.members[0] = unheard;
+        page.members[0].connected = false;
+        assert_eq!(page.seat(&page.members[0]), Seat::Away);
+        page.me = "u-ari".into();
+        page.members[0].connected = true;
+        assert_eq!(page.seat(&page.members[0]), Seat::Working, "this player knows");
     }
 
     #[test]

@@ -354,7 +354,8 @@ pub(super) fn empty(text: &'static str, p: Palette) -> Div {
         .child(text)
 }
 
-fn art(game: GameId) -> Arc<Image> {
+/// A game's wide cover art.
+pub(crate) fn art(game: GameId) -> Arc<Image> {
     static F1: LazyLock<Arc<Image>> = LazyLock::new(|| {
         Arc::new(Image::from_bytes(
             ImageFormat::Webp,

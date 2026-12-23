@@ -329,6 +329,11 @@ pub struct Member {
     pub team: Option<i64>,
     pub team_name: Option<String>,
     pub standing: Standing,
+    /// Not in the room, or only watching: the AI runs their team, which stays theirs.
+    pub away: bool,
+    /// The player's launcher lost the room, which waits for it until then, in Unix seconds. An older module or room
+    /// server doesn't say.
+    pub lost_until: Option<u64>,
 }
 
 /// The room this launcher is in, as the page shows it.
@@ -390,6 +395,9 @@ pub struct Room {
     /// The host lets a plain next day go into each game that can take it without a load
     /// ([`Client::days_in_place`]). None from a module that doesn't have the choice.
     pub days_in_place: Option<bool>,
+    /// Players keep their teams while they are away, and the host can free one ([`Client::free_team`]). An older module
+    /// doesn't say so.
+    pub keeps_teams: bool,
 }
 
 /// Two saves of the room's career of which neither carries on from the other.
@@ -726,6 +734,8 @@ pub struct Look {
     pub shared: bool,
     /// The ten teams a player can pick from.
     pub choices: Vec<Choice>,
+    /// The team this player had in the career, which is still theirs.
+    pub mine: Option<i64>,
     /// Why this computer can't play the career.
     pub problems: Vec<String>,
     /// The module can tell this room's addons before joining (`room.addons` with the code).
@@ -1042,8 +1052,16 @@ impl Client {
     }
 
     /// Joins the room `code` and reads its career's teams for the team pick.
-    pub fn look(&self, token: &str, here: &Here, code: &str) -> Result<Look, String> {
-        self.read("look", json!({ "token": token, "here": here, "code": code }))
+    pub fn look(&self, token: &str, user: &str, here: &Here, code: &str) -> Result<Look, String> {
+        self.read(
+            "look",
+            json!({ "token": token, "user": user, "here": here, "code": code }),
+        )
+    }
+
+    /// Frees the team of the player `user`, who is away, for anyone to take. They stay in the career.
+    pub fn free_team(&self, user: &str) -> Result<Room, String> {
+        self.read("team.free", json!({ "user": user }))
     }
 
     /// The game of the room `code` from a link that doesn't say it.
@@ -1253,6 +1271,18 @@ impl Client {
     pub fn live_report(&self, here: &Here, report: &report::Report) -> Result<(), String> {
         self.call("live.report", json!({ "here": here, "live": report }))
             .map(drop)
+    }
+
+    /// The players of the host's room whose launcher hasn't said yet what their game can do; none from a module that
+    /// can't tell. [`Client::session_start`] doesn't need them all: a module that can tell starts without.
+    pub fn live_silent(&self) -> Vec<String> {
+        #[derive(Deserialize)]
+        struct Answer {
+            players: Vec<String>,
+        }
+        self.read::<Answer>("live.silent", Value::Null)
+            .map(|a| a.players)
+            .unwrap_or_default()
     }
 
     /// The host's advance without `member`: the days, or the session start, go on without them.

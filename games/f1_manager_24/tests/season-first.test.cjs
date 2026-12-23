@@ -63,6 +63,8 @@ function page(disk, over) {
         stats: () => ({ waiting: 0, active: 0 }),
         failure: (r) => new Error("HTTP " + r.status),
         request: async (method, url, body) => {
+            if (disk.busy && disk.busy())
+                return Promise.reject(new Error("timed out"));
             const route = url.replace("http://bridge", "").split("?")[0];
             if (route === "/pending" && method === "GET") {
                 const p = disk.pending;
@@ -222,4 +224,126 @@ test("the order of 23 December: the career opened during /start, the hub goes ba
     assert.deepStrictEqual(await second.career.created(), { slot: "save92", career: TYPE.id, seasoned: true });
     assert.deepStrictEqual(second.sent, []);
     assert.strictEqual(disk.pending, null);
+});
+
+test("a hub that opens while the launcher answers nothing but /start asks again and still goes back for the season", { timeout: 5000 }, async (c) => {
+    const disk = waitingFor("born-start");
+    c.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1798007296000 });
+    const free = Date.now() + 12000;
+    disk.busy = () => {
+        if (Date.now() < free)
+            return true;
+        disk.year = TYPE.year;
+        return false;
+    };
+    const hub = page(disk);
+    const reached = hub.career.resumeCreated();
+    for (let i = 0; i < 160; i++) {
+        c.mock.timers.tick(250);
+        await new Promise((r) => setImmediate(r));
+    }
+    await reached;
+    assert.deepStrictEqual(await hub.career.created(), { slot: "save92", career: TYPE.id, seasoned: false });
+    assert.deepStrictEqual(hub.sent, ["QuitGame"]);
+});
+
+test("a launcher that stays silent holds the menu only for its first question", { timeout: 5000 }, async () => {
+    const disk = { stages: [], starts: 0, year: 2024, pending: null, busy: () => true };
+    const p = page(disk);
+    await p.picker.guard();
+    p.Engine.sendEvent("ContinueGame");
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepStrictEqual(opened(p.sent), ["ContinueGame"]);
+    disk.busy = null;
+});
+
+test("a start the launcher tells of after Continue went on is left for the hub", { timeout: 10000 }, async () => {
+    const disk = waitingFor("born-start");
+    disk.busy = () => true;
+    const p = page(disk);
+    await p.picker.guard();
+    await p.install();
+    p.Engine.sendEvent("ContinueGame");
+    await settle();
+    disk.busy = null;
+    await p.career.waitingStart();
+    for (let i = 0; i < 80 && !opened(p.sent).length; i++)
+        await new Promise((r) => setTimeout(r, 100));
+    await settle();
+    assert.strictEqual(disk.starts, 0, "the save being opened is not written to");
+    assert.deepStrictEqual(opened(p.sent), ["ContinueGame"]);
+    assert.strictEqual(disk.pending.stage, "born-start", "the hub finds it");
+});
+
+test("a season that didn't open is still reported when Continue is pressed before the picker is installed", async () => {
+    const disk = waitingFor("born-load");
+    const modules = later();
+    const p = page(disk, { modules });
+    await p.picker.guard();
+    const installing = p.install();
+    await settle();
+    p.Engine.sendEvent("ContinueGame");
+    await settle();
+    assert.deepStrictEqual(opened(p.sent), ["ContinueGame"]);
+    modules.resolve();
+    await installing;
+    await settle();
+    assert.strictEqual(disk.pending.stage, "born-failed");
+});
+
+test("a start the launcher tells of late still runs when nothing else opens a career", { timeout: 10000 }, async () => {
+    const disk = waitingFor("born-start");
+    disk.busy = () => true;
+    const p = page(disk);
+    await p.picker.guard();
+    await p.install();
+    await settle();
+    disk.busy = null;
+    await p.career.waitingStart();
+    await settle();
+    assert.strictEqual(disk.starts, 1);
+    assert.deepStrictEqual(opened(p.sent), ["LoadGame:save92"]);
+});
+
+test("a room asks a busy launcher again before it makes a second career, and refuses when it stays silent", { timeout: 5000 }, async (c) => {
+    const disk = waitingFor("born-start");
+    c.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1798007296000 });
+    const run = async (promise) => {
+        let done = null;
+        promise.then((v) => { done = { v }; }, (e) => { done = { e }; });
+        for (let i = 0; i < 200 && !done; i++) {
+            c.mock.timers.tick(250);
+            await new Promise((r) => setImmediate(r));
+        }
+        return done;
+    };
+    const free = Date.now() + 5000;
+    disk.busy = () => Date.now() < free;
+    const late = await run(page(disk).career.seasonFlow());
+    assert.strictEqual(late.v.state, "running");
+    disk.busy = () => true;
+    const never = await run(page(disk).career.seasonFlow());
+    assert.match(never.e.message, /didn't say whether a season/);
+});
+
+test("a start is reported too when its season was the only one", { timeout: 5000 }, async () => {
+    const disk = waitingFor("born-start");
+    const p = page(disk, { types: [] });
+    const running = await p.career.seasonFlow();
+    await p.install();
+    await settle();
+    assert.match((await running.ended).why, /no season is on/);
+    assert.strictEqual(disk.starts, 0);
+});
+
+test("a start whose season isn't on in this game is reported instead of left waiting", { timeout: 5000 }, async () => {
+    const disk = waitingFor("born-start", { career: "gone/2014" });
+    const p = page(disk);
+    await p.picker.guard();
+    const running = await p.career.seasonFlow();
+    await p.install();
+    await settle();
+    assert.match((await running.ended).why, /isn't on in this game/);
+    assert.deepStrictEqual(disk.stages, ["born-failed", null]);
+    assert.deepStrictEqual(opened(p.sent), []);
 });
