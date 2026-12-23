@@ -114,6 +114,16 @@ define(["./kit", "./without"], function (Kit, Without) {
             draw();
         }
 
+        // Never over the question about going on without a player.
+        function open() {
+            later("open", OPEN_MS, function () {
+                if (Without && Without.isAsking && Without.isAsking())
+                    open();
+                else
+                    ask(false);
+            });
+        }
+
         function answer(a) {
             if (busy || !choice)
                 return;
@@ -192,7 +202,7 @@ define(["./kit", "./without"], function (Kit, Without) {
             close();
             choice = next;
             if (next && next.older)
-                later("open", OPEN_MS, function () { ask(false); });
+                open();
             draw();
         }
 

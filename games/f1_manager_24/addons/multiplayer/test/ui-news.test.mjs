@@ -24,7 +24,7 @@ async function world({ me = "b", view = "TeamManagement", session = null, tell =
     const told = [];
     const line = (args) => args[0] + " | " + args[4].description;
     const members = [{ id: "a", name: "Hana", host: true, connected: true, ping_ms: 20 }, { id: "b", name: "Ari", connected: true }, { id: "c", name: "Bea", connected: true, ping_ms: 30 }];
-    const state = { room: { code: "F1-T3ST42" }, notices, chat: null, live: { me, members, race: session ? { session } : null } };
+    const state = { room: { code: "F1-T3ST42" }, notices, topics: [], chat: null, live: { me, members, race: session ? { session } : null } };
     const watchers = [];
     const listeners = new Set();
     const saved = { ...options };
@@ -54,7 +54,7 @@ async function world({ me = "b", view = "TeamManagement", session = null, tell =
         }
     };
     return {
-        told, queued, module, undo, saved, change, jobs, chats: () => chats, listeners, watchers, line, now: () => now,
+        state, told, queued, module, undo, saved, change, jobs, chats: () => chats, listeners, watchers, line, now: () => now,
         run(ms) {
             const end = now + ms;
             for (;;) {
@@ -80,7 +80,10 @@ test("every kind of notice the room can send is told, or a screen says it", asyn
     const on = { ...live, race: { session: "race" } };
     for (const kind of ["race", "order_refused", "stuck"])
         assert.equal(w.module.model.fromNotice({ kind, text: "x" }, on), null, kind + " is on the line during a session");
-    assert.equal(w.module.model.fromNotice({ kind: "stuck", text: "x" }, { ...live, older: {} }), null, "the message box asks");
+    const stuck = (more) => w.module.model.fromNotice({ kind: "stuck", text: "x" }, { ...live, older: {}, ...more });
+    assert.equal(stuck({ me: "a" }), null, "the message box asks the host");
+    assert.ok(stuck({}), "a guest is asked nothing");
+    assert.ok(stuck({ me: "a", race: { session: null } }), "in a race weekend nobody is asked");
     assert.equal(w.module.model.fromNotice({ kind: "advanced", text: "x" }, { ...live, me: "a" }), null, "the host did it");
 });
 
@@ -214,4 +217,32 @@ test("a name the game's notification has no letters for leaves no boxes", async 
     const { shown } = (await world()).module.model;
     assert.deepEqual({ ...shown({ group: "chat-x", title: "Юля", text: "привет" }) }, { title: "Room message", text: "Read it on the room page in the launcher." });
     assert.doesNotMatch(shown({ group: "player-x", title: "Players", text: "Юля left the room." }).text, /[^\u0020-\u007e]/);
+});
+
+test("the host's choice for a session is no race control message, also when its topic comes later", async () => {
+    const w = await world();
+    const topic = (text, weekend) => { w.state.topics = w.state.topics.concat({ id: w.state.topics.length, topic: "racecontrol.fia", body: { text, weekend } }); };
+    topic("Hana sets up for  Practice 1", { id: "1", stage: 1, choice: "manage" });
+    w.notice("race_control", "FIA: Hana sets up for Practice 1");
+    w.notice("race_control", "FIA: Hana simulates Practice 2");
+    w.run(300);
+    topic("Hana simulates Practice 2", { id: "2", stage: 2, choice: "simulate" });
+    topic("Car 14 is under investigation");
+    w.notice("race_control", "FIA: Car 14 is under investigation");
+    w.run(20000);
+    assert.deepEqual(w.told, ["Race control | FIA: Car 14 is under investigation"]);
+    w.notice("race_control", "FIA: Late");
+    w.undo();
+    assert.equal(w.jobs.size, 0);
+});
+
+test("a name or message in square brackets is no key of the game's texts", async () => {
+    const w = await world();
+    w.say();
+    w.say({ id: 2, member: "a", name: "[ABC] Hana", body: "[TODAY]" });
+    w.run(10000);
+    assert.deepEqual(w.told, ["(ABC) Hana | (TODAY)"]);
+    assert.ok(w.module.show({ title: "[X", body: "a [b" }));
+    w.run(20000);
+    assert.equal(w.told[1], "(X | a (b");
 });

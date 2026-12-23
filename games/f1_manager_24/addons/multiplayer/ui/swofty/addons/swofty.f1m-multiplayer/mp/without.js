@@ -68,6 +68,7 @@ define(["./kit", "./race"], function (Kit, Race) {
     }
 
     var up = null;
+    var open = null;
 
     function mount(std, store, act) {
         var screen = std.screen;
@@ -196,7 +197,8 @@ define(["./kit", "./race"], function (Kit, Race) {
         }
 
         up = visible;
-        undo.push(function () { if (up === visible) up = null; });
+        open = function () { return asking && visible(); };
+        undo.push(function () { if (up === visible) up = open = null; });
         undo.push(store.watch(waitsFor, take, { now: true }));
         if (std.events && std.events.on) {
             var poll = std.events.on("poll", function () { if (player) draw(); });
@@ -231,5 +233,5 @@ define(["./kit", "./race"], function (Kit, Race) {
     }
 
     // Whether the button is on screen, for others that would stand in its place.
-    return { id: "without", isUp: function () { return !!up && up(); }, model: { waitsFor: waitsFor, wording: wording }, mount: mount };
+    return { id: "without", isUp: function () { return !!up && up(); }, isAsking: function () { return !!open && open(); }, model: { waitsFor: waitsFor, wording: wording }, mount: mount };
 });

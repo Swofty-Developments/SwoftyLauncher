@@ -476,8 +476,6 @@ define(["./racecontrol", "require", "./mp/index"], function (RC, load, Frame) {
         if (!t || t.id === undefined || !this.topicIds || this.topicIds[t.id])
             return;
         this.topicIds[t.id] = true;
-        if (String(t.topic).indexOf("deals.") === 0)
-            this.dealTopics = (this.dealTopics || []).concat([t]).slice(-50);
         if (this.rc)
             this.rc.receive(t.topic, t.body || {}, t.from || "");
     };

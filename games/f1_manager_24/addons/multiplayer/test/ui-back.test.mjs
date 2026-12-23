@@ -12,7 +12,7 @@ const BOX = "project/modules/DialogsModule/components/HorizontalDialogBox";
 const older = { date: "2024-02-18", room_date: "2024-02-28", days: 10 };
 const read = (name) => JSON.parse(fs.readFileSync(path.join(here, "rooms", name + ".json"), "utf8"));
 
-async function world({ room = "days-working", host = true, live = { older }, answer = { ok: true }, without = false } = {}) {
+async function world({ room = "days-working", host = true, live = { older }, answer = { ok: true }, without = false, asking = () => false } = {}) {
     const doc = read(room);
     const set = (more) => {
         const next = JSON.parse(JSON.stringify(doc));
@@ -22,7 +22,7 @@ async function world({ room = "days-working", host = true, live = { older }, ans
         return next;
     };
     const stage = createStage({ room: set(live), screen: "hub" });
-    const made = { without: { isUp: () => without } };
+    const made = { without: { isUp: () => without, isAsking: asking } };
     const load = (n) => {
         if (n in made)
             return made[n];
@@ -129,4 +129,14 @@ test("a guest is asked nothing, and the way on without a player comes first", as
     await w.stage.run(5000);
     assert.equal(w.button(), "");
     assert.deepEqual(await w.press("R3"), [false, false]);
+});
+
+test("the question waits while the host is asked about going on without a player", async () => {
+    let asking = true;
+    const w = await world({ asking: () => asking });
+    await w.stage.run(20000);
+    assert.equal(w.box(), "");
+    asking = false;
+    await w.stage.run(3000);
+    assert.match(w.box(), /opened an older day/);
 });

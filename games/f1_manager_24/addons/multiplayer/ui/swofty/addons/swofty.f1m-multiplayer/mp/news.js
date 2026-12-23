@@ -9,6 +9,7 @@ define(["./tell"], function (Tell) {
     var JOIN_MS = 1200;
     var JOIN_MAX_MS = 4000;
     var OUT_MS = 1200;
+    var TOPIC_MS = 1000;
     var AGAIN_MS = 60000;
     // Two rows of the game's notification.
     var FITS = 110;
@@ -37,7 +38,7 @@ define(["./tell"], function (Tell) {
         deadline: { title: "Deadline passed", tone: "waiting", icon: "timer" },
         blocked: { title: "Can't play live", tone: "lost", icon: "warningTriangle" },
         order_refused: { title: "Order refused", tone: "lost", icon: "cross", shownBy: inSession },
-        stuck: { title: "The room is stuck", tone: "lost", icon: "warningTriangle", shownBy: function (live) { return inSession(live) || !!live.older; } },
+        stuck: { title: "The room is stuck", tone: "lost", icon: "warningTriangle", shownBy: function (live) { return inSession(live) || (!!live.older && !live.race && isHost(live)); } },
         host_edit: { title: "Your career changed", icon: "info" },
         career: { title: "Your career changed", icon: "info" },
         advanced: { title: "The room's day", icon: "timer", last: true, shownBy: isHost },
@@ -221,11 +222,23 @@ define(["./tell"], function (Tell) {
         return { add: add, next: next, size: function () { return waiting.length; } };
     }
 
+    // The host's choice for a session travels as an FIA topic with `weekend`. The session's own screens show it.
+    function isChoice(n, topics) {
+        return n.kind === "race_control" && list(topics).some(function (t) {
+            return !!t && t.topic === "racecontrol.fia" && !!t.body && !!t.body.weekend && text(n.text) === text("FIA: " + text(t.body.text));
+        });
+    }
+
+    // The game reads a text in square brackets as a key of its own texts, and one bracket alone as an error.
+    function literal(said) {
+        return String(said).normalize("NFC").replace(/\[/g, "(").replace(/\]/g, ")");
+    }
+
     // The game's own notification has no letters for some names: those show as "A player".
     function shown(e) {
         var title = e.count > 1 ? e.title + ", " + e.count + " messages" : e.title;
-        var said = String(e.text).normalize("NFC");
-        title = title.normalize("NFC");
+        var said = literal(e.text);
+        title = literal(title);
         return { title: LETTERS.test(title) ? title : e.group.indexOf("chat-") === 0 ? "Room message" : "The room",
             text: LETTERS.test(said) ? said : e.group.indexOf("chat-") === 0 ? "Read it on the room page in the launcher." : said.replace(/[^\u0020-\u007e\u00a0-\u00ab\u00c0-\u00ff]+/g, "?") };
     }
@@ -358,7 +371,14 @@ define(["./tell"], function (Tell) {
                     return;
             }
             remember(n.at);
-            add(fromNotice(n, live()));
+            if (n.kind !== "race_control")
+                return add(fromNotice(n, live()));
+            // Its topic can come right after it.
+            var wait = std.after(TOPIC_MS, function () {
+                if (!isChoice(n, store.get() && store.get().topics))
+                    add(fromNotice(n, live()));
+            });
+            undo.push(function () { wait.remove(); });
         }
 
         function look(next) {
