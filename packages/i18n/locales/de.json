@@ -1817,5 +1817,10 @@
   "Your room's career is saved.": "Die Karriere deines Raums ist gespeichert.",
   "Your room's career is still being saved.": "Die Karriere deines Raums wird noch gespeichert.",
   "Open the room again to go on. Continue in the game opens your own career.": "Öffne den Raum wieder, um weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere.",
-  "Join the room again to go on with it. Continue in the game opens your own career.": "Tritt dem Raum wieder bei, um sie weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere."
+  "Join the room again to go on with it. Continue in the game opens your own career.": "Tritt dem Raum wieder bei, um sie weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere.",
+  "You opened or joined too many rooms in a short time. Try again in {count} minute.": ["Du hast in kurzer Zeit zu viele Räume geöffnet oder betreten. Versuche es in {count} Minute erneut.", "Du hast in kurzer Zeit zu viele Räume geöffnet oder betreten. Versuche es in {count} Minuten erneut."],
+  "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Ein Programm auf diesem PC blockiert die Verbindung, zum Beispiel ein VPN, ein Virenscanner oder eine Firewall. Schalte es aus und versuche es erneut.",
+  "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Ein Programm auf diesem PC blockiert möglicherweise die Verbindung, zum Beispiel ein VPN, ein Virenscanner oder eine Firewall. Schalte es aus und versuche es erneut.",
+  "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "Der Relay-Server hat nicht geantwortet. Ein VPN, ein Virenscanner, eine Firewall oder dein Netzwerk blockiert ihn möglicherweise. Schalte diese aus oder nutze ein anderes Netzwerk und versuche es dann erneut.",
+  "The relay isn't available right now. Try again in a few minutes.": "Der Relay-Server ist gerade nicht verfügbar. Versuche es in ein paar Minuten erneut."
 }
