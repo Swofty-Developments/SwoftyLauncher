@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const mp = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 const node = (nodeName, attributes, ...children) => ({ nodeName, attributes, children });
-const LINE = "This is the room's career. Save it as a new save instead.";
+const LINE = "Overwriting is off to protect your careers. Use New save instead.";
 const at = (day, min = 0) => [0, 0, min, 20, day, 12, 2026];
 
 // The game's save screen over a list of saves: save3 is the room's, save1 and save2 are the player's own careers.
@@ -144,31 +144,31 @@ test("a save that only shows up late, two at once or one without the room's save
     assert.equal(unasked.open("save7"), false);
 });
 
-test("with a career of their own open, only the room's save can't be overwritten", async () => {
+test("while it isn't sure that the room's career is the one open, nothing can be overwritten", async () => {
     const w = await mounted(room());
     w.list().attributes.onSelect();
     w.saves.save4 = at(23, 30);
     w.list();
-    assert.equal(w.open("save4"), true, "a copy of the room's career");
+    assert.equal(w.open("save4"), true);
     const held = room();
     held.live.career_held = true;
+    const all = (...slots) => slots.map(w.open);
     w.set(held);
-    for (const own of ["save1", "save2"])
-        assert.deepEqual([w.open(own), w.info(own).line], [true, null]);
-    for (const rooms of ["save3", "save4"])
-        assert.deepEqual([w.open(rooms), w.info(rooms).line], [false, "This save is the room's career. Save yours as a new save instead."]);
+    assert.deepEqual(all("save1", "save3", "save4"), [false, false, false]);
+    assert.equal(w.info("save3").line, LINE);
     w.list().attributes.onSelect();
+    assert.deepEqual(w.sent, ["new", "new"], "New save stays");
     w.saves.save5 = at(23, 50);
     w.list();
-    assert.equal(w.open("save5"), true);
+    assert.equal(w.open("save5"), false);
     w.set(room({ live: null, link: { state: "down" } }));
-    assert.deepEqual([w.open("save1"), w.open("save3")], [true, false], "a lost link changes nothing");
+    assert.deepEqual(all("save1", "save3"), [false, false], "a lost link changes nothing");
     w.set(room());
     w.list();
-    assert.deepEqual(["save1", "save3", "save4", "save5"].map(w.open), [false, true, true, false], "back in the room's career, theirs are off again");
+    assert.deepEqual(all("save1", "save3", "save4", "save5"), [false, true, true, false], "a save made meanwhile may be theirs");
     w.set(held);
     w.set({ room: null, live: null, link: null });
-    assert.deepEqual([w.open("save1"), w.info("save1").line], [true, null], "without the room it is their own game");
+    assert.deepEqual(all("save1", "save3", "save4"), [false, false, false], "the room's career can still be open after the room");
 });
 
 test("the host, a player without a room and the load screen keep the game's own buttons", async () => {
