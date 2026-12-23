@@ -154,12 +154,20 @@ fn the_folder_read_skips_the_middle_of_a_huge_log() {
 
     let dir = tmp("huge");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut log = std::fs::File::create(dir.join("loader.log")).unwrap();
-    log.write_all(ADVANCED.as_bytes()).unwrap();
-    log.seek(SeekFrom::Start(64 << 20)).unwrap();
-    log.write_all(format!("\n{STUCK}").as_bytes()).unwrap();
-    drop(log);
+    let write = |start: &str, end: &str| {
+        let mut log = std::fs::File::create(dir.join("loader.log")).unwrap();
+        log.write_all(start.as_bytes()).unwrap();
+        log.seek(SeekFrom::Start(64 << 20)).unwrap();
+        log.write_all(format!("\n{end}").as_bytes()).unwrap();
+    };
+    write(ADVANCED, STUCK);
     assert_eq!(stuck_in(&dir), stuck_weekend(STUCK));
+    write(STUCK, "2026-11-20 12:30:00.000 [1] [perf] last 60 s\n");
+    assert_eq!(
+        stuck_in(&dir),
+        None,
+        "the line that clears it may be in the middle"
+    );
 }
 
 #[test]
