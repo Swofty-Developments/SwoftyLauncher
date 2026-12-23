@@ -3,8 +3,8 @@ use swofty_core::online::server::sign_in::Session;
 
 use super::live_room::loads_line;
 use super::manager::{
-    Access, Mood, View, access, can_get_addons, can_update_addons, host_edit_news, link_line, missing_line,
-    refused, room_addons_news, room_code, sentence, watch_token,
+    Access, FromInvite, Mood, View, access, can_get_addons, can_update_addons, from_invite, host_edit_news,
+    link_line, missing_line, refused, room_addons_news, room_code, sentence, watch_token,
 };
 
 #[test]
@@ -271,4 +271,45 @@ fn the_room_names_the_connected_players_whose_module_is_older() {
     );
     view.outdated.push("1".into());
     assert!(view.older_line().unwrap().starts_with("Your room software"));
+}
+
+#[test]
+fn a_friends_room_is_joined_from_a_closed_room_at_once_and_from_an_open_one_or_a_running_game_after_asking() {
+    let old = Room {
+        code: "F1-OLD001".into(),
+        ..Room::default()
+    };
+    let closed = Link::Closed("the host closed the room".into());
+    let first = |room: Option<&Room>, link: Option<&Link>, running: bool| {
+        from_invite(room, link, running, "F1-NEW001")
+    };
+    assert_eq!(first(None, None, false), FromInvite::Look);
+    assert_eq!(first(None, None, true), FromInvite::Look);
+    assert_eq!(first(Some(&old), Some(&closed), false), FromInvite::Switch);
+    assert_eq!(
+        first(Some(&old), Some(&closed), true),
+        FromInvite::Ask,
+        "its game runs"
+    );
+    for open in [
+        None,
+        Some(Link::Connecting),
+        Some(Link::Live),
+        Some(Link::Down("lost".into())),
+    ] {
+        assert_eq!(
+            first(Some(&old), open.as_ref(), false),
+            FromInvite::Ask,
+            "{open:?}"
+        );
+        assert_eq!(
+            first(Some(&old), open.as_ref(), true),
+            FromInvite::Ask,
+            "{open:?}"
+        );
+    }
+    assert_eq!(
+        from_invite(Some(&old), Some(&closed), true, "F1-OLD001"),
+        FromInvite::Here
+    );
 }

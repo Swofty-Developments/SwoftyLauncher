@@ -694,6 +694,7 @@ impl Shell {
                     .into_any_element(),
                 Dialog::Join(j) => self.manager_join_dialog(&j, p, cx).into_any_element(),
                 Dialog::Rejoin => self.manager_rejoin_dialog(p, cx).into_any_element(),
+                Dialog::Switch(code) => self.manager_switch_dialog(code, p, cx).into_any_element(),
             },
         };
         let shell = cx.entity().downgrade();
@@ -833,6 +834,45 @@ impl Shell {
             .children(self.manager.error.clone().map(Callout::error))
             .child(h_flex().child(spectate))
             .child(self.dialog_foot(join, cx))
+    }
+
+    /// Asks whether to leave the room this launcher is in for the room `code`.
+    fn manager_switch_dialog(&self, code: String, p: Palette, cx: &mut Context<Self>) -> Div {
+        let room = self.manager.view.room.as_ref();
+        let old = room.map(|r| r.code.clone()).unwrap_or_default();
+        let says = match room.is_some_and(|r| r.host) {
+            true => trf!(
+                "You host room {code}. It closes for everyone in it. You can open its career again under Your careers.",
+                code = old
+            ),
+            false => trf!(
+                "You are in room {code}. You can join it again with that code while it is open.",
+                code = old
+            ),
+        };
+        let running = self.manager_running().then(|| {
+            Callout::info(tr(
+                "F1 Manager 2024 is still running. Save and close it before you play the new room.",
+            ))
+        });
+        let go = Button::new("f1m-mp-switch")
+            .primary()
+            .h(px(38.))
+            .px(px(18.))
+            .icon(IconName::LogIn)
+            .label(tr("Leave and join"))
+            .disabled(self.manager.working.is_some())
+            .on_click(cx.listener(move |this, _, _, cx| this.manager_switch(code.clone(), cx)));
+        dialog_card(480., p)
+            .child(self.dialog_head(
+                badge(IconName::LogOut, 44., p).into_any_element(),
+                tr("Leave your room and join this one?").to_owned(),
+                Some(says),
+                p,
+                cx,
+            ))
+            .children(running)
+            .child(self.dialog_foot(go, cx))
     }
 
     fn manager_rejoin_dialog(&self, p: Palette, cx: &mut Context<Self>) -> Div {

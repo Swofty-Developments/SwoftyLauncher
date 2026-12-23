@@ -12,7 +12,9 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::multiplayer::{
-    self as mp, AddonAt, Client, GAME, Here, Link, Listed, LivePage, Look, MissingAddon, Plays, Refusal, Room,
+    self as mp, AddonAt, Client, GAME, Here, Link, Listed, LivePage, Look, MissingAddon, Plays, Refusal,
+    Room,
+    switch::{self, Moved, Signed},
 };
 use swofty_core::games::f1_manager_24::saves;
 use swofty_core::online::server::sign_in::Session;
@@ -112,6 +114,32 @@ pub(crate) enum Dialog {
     Join(Join),
     /// The host's room closed: a player types the host's new code.
     Rejoin,
+    /// A friend's room, by its code, while this launcher is in another one: whether to leave that.
+    Switch(String),
+}
+
+/// What joining a friend's room does first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FromInvite {
+    /// This launcher is in no room.
+    Look,
+    /// It is in that room.
+    Here,
+    /// Its own room closed, so it is let go of.
+    Switch,
+    /// Its own room is open or its game runs, so the player says whether to leave.
+    Ask,
+}
+
+/// What joining the room `code` does first while this launcher is in `room`, whose connection is `link`. A room that
+/// isn't known to have closed counts as open.
+pub(crate) fn from_invite(room: Option<&Room>, link: Option<&Link>, running: bool, code: &str) -> FromInvite {
+    match room {
+        None => FromInvite::Look,
+        Some(r) if r.code == code => FromInvite::Here,
+        Some(_) if matches!(link, Some(Link::Closed(_))) && !running => FromInvite::Switch,
+        Some(_) => FromInvite::Ask,
+    }
 }
 
 pub(crate) use super::manager_born::{Create, Pending};
@@ -886,14 +914,74 @@ impl Shell {
     pub(crate) fn manager_join_from(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
         self.show_game_then(GameId::F1Manager24, window, cx, move |shell, _, cx| {
             shell.open_page(Page::Multiplayer, cx);
-            if shell.manager_in_room() {
-                shell.manager.error =
-                    Some(tr("You're in a room already. Leave it first to join another.").to_owned());
-                cx.notify();
-                return;
+            let code = room_code(&code);
+            let view = &shell.manager.view;
+            match from_invite(
+                view.room.as_ref(),
+                view.link.as_ref(),
+                shell.manager_running(),
+                &code,
+            ) {
+                FromInvite::Look => shell.manager_look(code, cx),
+                FromInvite::Here => cx.notify(),
+                FromInvite::Switch => shell.manager_switch(code, cx),
+                FromInvite::Ask => {
+                    shell.manager.error = None;
+                    shell.manager.dialog = Some(Dialog::Switch(code));
+                    cx.notify();
+                }
             }
-            shell.manager_look(code, cx);
         });
+    }
+
+    /// Moves from the room this launcher is in to the room `code`: back to the same career with its team, or to the
+    /// other career's team pick.
+    pub(crate) fn manager_switch(&mut self, code: String, cx: &mut Context<Self>) {
+        let Some(room) = self.manager.view.room.clone() else {
+            self.manager_look(code, cx);
+            return;
+        };
+        if self.manager.working.is_some() {
+            return;
+        }
+        let closed = matches!(self.manager.view.link, Some(Link::Closed(_)));
+        let stays = super::manager_careers::stays_line(&room);
+        self.manager.dialog = Some(Dialog::Join(Join::default()));
+        self.manager_run(
+            Work::Look,
+            move |ask, client| {
+                ask.copy_fits()?;
+                ask.with(|here| {
+                    let rooms = Signed {
+                        client,
+                        token: &ask.token,
+                        here,
+                    };
+                    switch::switch(&rooms, &ask.root, &room, &code, closed)
+                })
+            },
+            move |this, got: Result<Moved, String>, cx| match got {
+                Ok(Moved::Back(room)) => {
+                    this.manager.dialog = None;
+                    post(Notification::success(sentence(&room.status)), cx);
+                }
+                Ok(Moved::Left { look, last }) => {
+                    this.manager_left(last, stays, cx);
+                    match look {
+                        Ok(look) => match this.manager.dialog.as_mut() {
+                            Some(Dialog::Join(j)) => j.look = Some(look),
+                            _ => this.manager_forget(look.code),
+                        },
+                        Err(e) => this.manager.error = Some(sentence(&e)),
+                    }
+                }
+                Err(e) => {
+                    this.manager.dialog = None;
+                    this.manager.error = Some(e);
+                }
+            },
+            cx,
+        );
     }
 
     /// Opens the room `code` from a `join:` link, which doesn't say the room's game: the room server says it, and an
@@ -921,7 +1009,7 @@ impl Shell {
                 .await;
             this.update_in(cx, |this, window, cx| match plays {
                 Plays::Manager => {
-                    if this.manager_ask().is_err() || this.manager_in_room() {
+                    if this.manager_ask().is_err() {
                         this.manager_forget(code.clone());
                     }
                     this.manager_join_from(code, window, cx);
@@ -994,6 +1082,8 @@ impl Shell {
         }
         let looked = match self.manager.dialog.take() {
             Some(Dialog::Join(Join { look: Some(look), .. })) => Some(look.code),
+            // A link's room was joined to learn its game.
+            Some(Dialog::Switch(code)) => Some(code),
             _ => None,
         };
         if let Some(code) = looked.filter(|_| self.manager.working != Some(Work::Join)) {
@@ -1022,25 +1112,33 @@ impl Shell {
             Work::Leave,
             |ask, client| client.leave(&ask.token).map_err(|e| sentence(&e)),
             move |this, left: Result<Option<mp::LastDays>, String>, cx| match left {
-                Ok(last) => {
-                    this.manager.kept.look_again();
-                    if let Some(last) = last.filter(|l| !l.saved) {
-                        note(&format!(
-                            "F1 Manager 2024: multiplayer: left without the last days: {}",
-                            last.why.as_deref().unwrap_or("no reason given")
-                        ));
-                        post(
-                            Notification::warning(super::manager_careers::behind_line(&last)),
-                            cx,
-                        );
-                    } else if let Some(line) = stays {
-                        post(Notification::info(line), cx);
-                    }
-                }
+                Ok(last) => this.manager_left(last, stays, cx),
                 Err(e) => this.manager.error = Some(e),
             },
             cx,
         );
+    }
+
+    /// Says what became of the career of the room just left: `stays`, or that the host's last days aren't on the server.
+    fn manager_left(
+        &mut self,
+        last: Option<mp::LastDays>,
+        stays: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.manager.kept.look_again();
+        if let Some(last) = last.filter(|l| !l.saved) {
+            note(&format!(
+                "F1 Manager 2024: multiplayer: left without the last days: {}",
+                last.why.as_deref().unwrap_or("no reason given")
+            ));
+            post(
+                Notification::warning(super::manager_careers::behind_line(&last)),
+                cx,
+            );
+        } else if let Some(line) = stays {
+            post(Notification::info(line), cx);
+        }
     }
 
     /// Opens the room again for its career after it closed, as its host.
