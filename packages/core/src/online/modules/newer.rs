@@ -16,7 +16,7 @@ const CALL: Duration = Duration::from_secs(10);
 pub enum Newer {
     #[default]
     Unasked,
-    /// The loaded file is the newest one offered for this platform and abi, or none is offered.
+    /// Nothing newer than the loaded file is offered for this platform and abi: it is the same or an older one, or none.
     No,
     Yes,
     /// The server could not be asked.
@@ -24,7 +24,7 @@ pub enum Newer {
 }
 
 struct Known {
-    sha256: Option<String>,
+    version: Option<String>,
     asking: bool,
     asked: Option<Instant>,
     newer: Newer,
@@ -56,7 +56,7 @@ impl Watch {
             name,
             abi,
             known: Mutex::new(Known {
-                sha256: None,
+                version: None,
                 asking: false,
                 asked: None,
                 newer: Newer::Unasked,
@@ -69,7 +69,7 @@ impl Watch {
     }
 
     pub(crate) fn loaded(&self, module: &Module) {
-        self.known().sha256 = Some(module.sha256.clone());
+        self.known().version = Some(module.version.clone());
     }
 
     /// The last answer.
@@ -79,21 +79,21 @@ impl Watch {
 
     /// Asks the server on its own thread, unless nothing is loaded or the last answer still stands. Returns at once.
     pub fn ask(&'static self, token: &str) {
-        let sha256 = {
+        let version = {
             let mut known = self.known();
-            let Some(sha256) = known.sha256.clone() else {
+            let Some(version) = known.version.clone() else {
                 return;
             };
             if !known.due(Instant::now()) {
                 return;
             }
             known.asking = true;
-            sha256
+            version
         };
         let api = Api::new(token);
         let asked = std::thread::Builder::new()
             .name("module-newer".into())
-            .spawn(move || self.answered(newer(&api, self.name, platform(), self.abi, &sha256)));
+            .spawn(move || self.answered(newer(&api, self.name, platform(), self.abi, &version)));
         if asked.is_err() {
             self.answered(Newer::Unknown);
         }
@@ -110,11 +110,11 @@ impl Watch {
     }
 }
 
-fn newer(api: &Api, name: &str, platform: &str, abi: u32, sha256: &str) -> Newer {
+fn newer(api: &Api, name: &str, platform: &str, abi: u32, version: &str) -> Newer {
     let source = Server { name, platform, abi };
     match source.ask(api, CALL) {
         Ok(answer) => match source.pick(answer) {
-            Ok(offer) if offer.sha256 != sha256 => Newer::Yes,
+            Ok(offer) if fetch::order(&offer.version) > fetch::order(version) => Newer::Yes,
             _ => Newer::No,
         },
         Err(e) if fetch::unreachable(&e) => Newer::Unknown,
@@ -125,7 +125,6 @@ fn newer(api: &Api, name: &str, platform: &str, abi: u32, sha256: &str) -> Newer
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_folder::baseline::sha256_bytes;
     use crate::online::modules::WINDOWS;
     use crate::online::modules::tests::{listing, offer_of};
     use crate::online::server::integrity::tests::{pair, serve};
@@ -133,17 +132,22 @@ mod tests {
     fn said(status: &'static str, body: Vec<u8>) -> Newer {
         let (url, _, t) = serve(vec![("/v1/modules?", status, body)], 1);
         let api = Api::with_server(&url, "tok");
-        let got = newer(&api, "tt-game", WINDOWS, 1, &sha256_bytes(b"loaded"));
+        let got = newer(&api, "tt-game", WINDOWS, 1, "1.9");
         t.join().unwrap();
         got
     }
 
     #[test]
-    fn only_another_file_on_offer_is_newer() {
+    fn only_a_later_version_on_offer_is_newer() {
         let key = pair();
-        let offered = |bytes: &[u8]| listing(&[offer_of(&key, "1.1", 1, bytes)]);
-        assert_eq!(said("200 OK", offered(b"loaded")), Newer::No);
-        assert_eq!(said("200 OK", offered(b"the next build")), Newer::Yes);
+        let offered = |version: &str| listing(&[offer_of(&key, version, 1, b"a build")]);
+        assert_eq!(said("200 OK", offered("1.9")), Newer::No);
+        assert_eq!(said("200 OK", offered("1.10")), Newer::Yes);
+        assert_eq!(
+            said("200 OK", offered("1.8")),
+            Newer::No,
+            "the server went back a version"
+        );
         assert_eq!(said("200 OK", listing(&[])), Newer::No);
         assert_eq!(said("403 Forbidden", b"{}".to_vec()), Newer::No);
         assert_eq!(said("503 Service Unavailable", b"{}".to_vec()), Newer::Unknown);
@@ -166,7 +170,7 @@ mod tests {
     fn an_answer_stands_for_a_while_and_a_missing_one_for_less() {
         let now = Instant::now();
         let mut known = Known {
-            sha256: None,
+            version: None,
             asking: false,
             asked: None,
             newer: Newer::Unasked,
