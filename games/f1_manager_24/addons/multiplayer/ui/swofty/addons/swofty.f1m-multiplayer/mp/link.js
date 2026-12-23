@@ -25,6 +25,8 @@ define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
     var CLOSE_MS = 900;
     var LOGGED = 20;
     var NAME_FITS = 11;
+    // What "Waiting for " leaves of the 32 characters of a line.
+    var WAITED_FITS = 20;
     var READ_MS = 6000;
     var LATER_MS = 180000;
     var BAND_MS = 600;
@@ -395,7 +397,7 @@ define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
         },
         "paused": function (p) {
             return {
-                tone: "waiting", head: "Room paused", line: "Waiting for " + (cut(p.name, 16) || "a player"),
+                tone: "waiting", head: "Room paused", line: "Waiting for " + (cut(p.name, WAITED_FITS) || "a player"),
                 way: "It goes on when they are back",
                 title: "The room waits for " + them(p),
                 body: "Their game can't " + p.can + " yet, and nothing is lost. " +
@@ -404,7 +406,7 @@ define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
         },
         "paused:band": function (p) {
             return {
-                tone: "waiting", head: "Room paused", line: "Waiting for " + (cut(p.name, 16) || "a player"),
+                tone: "waiting", head: "Room paused", line: "Waiting for " + (cut(p.name, WAITED_FITS) || "a player"),
                 title: "Go on without " + them(p) + "?",
                 body: "You can also wait until they have started their game again. Nothing is lost either way."
             };
