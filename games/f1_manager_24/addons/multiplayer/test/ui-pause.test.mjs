@@ -348,6 +348,7 @@ test("the line in the race says who paused, what was refused, and that nothing c
     assert.equal(pausedBy({ ...old, me: "a" }), null, "the host's own menu");
     const refused = { id: 1, kind: "order_refused", text: "The host's game refused your pit order.", at };
     assert.equal(lineText(both, [refused], now), refused.text);
+    assert.equal(lineText(both, [refused], now, null, null, true), null, "nothing of a running session lies over the pages before one");
     assert.equal(lineText(both, [{ ...refused, at: at - 60 }], now), "You paused the session");
     assert.equal(lineText(live({}), [{ ...refused, kind: "chat" }], now), null);
     assert.equal(lineText(live({}), [{ ...refused, kind: "race", text: "Ari resumed the session" }], now), "Ari resumed the session");

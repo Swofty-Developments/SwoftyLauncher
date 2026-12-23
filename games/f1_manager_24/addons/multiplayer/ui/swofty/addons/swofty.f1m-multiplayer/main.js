@@ -1491,13 +1491,16 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return said ? shortNames(live, said.text) : null;
     }
 
+    var BETWEEN = /^(SessionOptions|SessionOverview|PreSession)/;
+
     // No screen says that the game opened an older day, so this line always does.
-    function lineText(live, notices, now, note, red) {
+    function lineText(live, notices, now, note, red, between) {
         if (inTrouble(live) && !troubleTold())
             return troubleText(live).text;
         if (live && live.older)
             return dayChoice(live, false).text + " Choose on the Multiplayer page.";
-        return raceText(live, notices, now, note, red);
+        // Between two sessions the game's own screens say what comes next.
+        return between ? null : raceText(live, notices, now, note, red);
     }
 
     function towerRows() {
@@ -1536,8 +1539,10 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var now = Date.now();
         var pause = UI ? UI.part("pause") : null;
         var red = UI ? UI.part("redflag") : null;
-        var line = aloneText(client, now) || lineText(live, client && client.notices, now, pause && pause.note(now), red && red.text(false));
-        return line ? props.std.h("div", { className: "f1m-mp-line" }, line) : null;
+        var at = props.std.screen || {};
+        var between = at.view === "RaceWeekend" && BETWEEN.test(String(at.weekend || ""));
+        var line = aloneText(client, now) || lineText(live, client && client.notices, now, pause && pause.note(now), red && red.text(false), between);
+        return line ? props.std.h("div", { className: "f1m-mp-line" + (at.weekend === "SessionOptions" ? " f1m-mp-line-under" : "") }, line) : null;
     }
 
     // What the host must know beside the red flag's dialog, which has the middle of the screen.

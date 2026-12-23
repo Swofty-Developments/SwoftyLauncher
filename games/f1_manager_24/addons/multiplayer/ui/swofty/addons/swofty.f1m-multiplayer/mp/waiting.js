@@ -291,15 +291,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return beforeStart(r);
     }
 
-    // The one line under the game's "Manage session" and "Simulate session", or null.
+    // The one line under the game's "Manage session" and "Simulate session" for the host, or null. Module options has that page for a guest.
     function choice(state, ctx) {
         if (!state || !state.room || screenKind(ctx) !== "choice" || linkOnly(state, ctx))
             return null;
         var r = read(state, ctx);
-        if (!r || !r.others.length || r.me.spectator || r.live.host_left || r.live.paused || r.live.not_live || r.members.some(cannotRace))
+        if (!r || !r.isHost || !r.others.length || r.live.host_left || r.live.paused || r.live.not_live || r.members.some(cannotRace))
             return null;
-        return r.isHost ? "Manage it and everyone races with you. Simulate it and it's skipped for everyone."
-            : r.hostName + "'s game runs the session. Manage it to take part.";
+        return "Manage it and everyone races with you. Simulate it and it's skipped for everyone.";
     }
 
     // Whether an open session start waits for this player. null: the room doesn't say right now.
@@ -312,16 +311,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     // What the toast says to a player the room waits for on a page without Continue, or null.
     function reminder(state, ctx) {
-        var choosing = has(CHOICE, ctx.screen);
-        if (ctx.view !== WEEKEND_VIEW || ctx.raceView || !(choosing || has(INSIDE, ctx.screen)) || !state || !state.room || linkOnly(state, ctx) || !myTurn(state, ctx))
+        if (ctx.view !== WEEKEND_VIEW || ctx.raceView || !has(INSIDE, ctx.screen) || !state || !state.room || linkOnly(state, ctx) || !myTurn(state, ctx))
             return null;
         var r = read(state, ctx);
         var v = pick(r);
         if (!v)
             return null;
         var mine = partsOf(r, r.me.id);
-        return { title: "The room is waiting for you", text: mine.length ? partsLine(mine, "Your") : v.kind === "unready" ? "Go back and press I'm ready."
-            : choosing ? "Choose Manage session, then press the start button." : "Finish here, go back and press the start button." };
+        return { title: "The room is waiting for you", text: mine.length ? partsLine(mine, "Your") : v.kind === "unready" ? "Go back and press I'm ready." : "Finish here, go back and press the start button." };
     }
 
     // What stands in the game's right column, or null. ctx: view, screen (the game's weekend screen), stage, order, kept (this
@@ -427,7 +424,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         sayFirst = say || null;
     }
 
-    function explains(on) {
+    var says = { here: false, options: false };
+
+    function explains(on, who) {
+        says[who || "here"] = on;
+        on = says.here || says.options;
         if (bandFlag.up === on)
             return;
         bandFlag.up = on;
@@ -910,9 +911,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         id: "waiting",
         model: {
             view: view, button: button, choice: choice, reminder: reminder, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
-            cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor
+            cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor, read: read, linkOnly: linkOnly,
+            isSession: function (stage) { return !!STAGES[stage]; }
         },
         band: bandFlag,
+        // Module options says on its page what the room link would.
+        also: function (on) { explains(on, "options"); },
         tellWith: tellWith,
         mount: mount
     };

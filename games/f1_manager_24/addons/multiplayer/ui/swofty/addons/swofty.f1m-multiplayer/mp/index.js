@@ -14,6 +14,7 @@ define([], function () {
         { id: "inbox" },
         // Only its words in the game's own start button: its band and lights are not drawn.
         { id: "waiting", inside: true },
+        { id: "options" },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
         { id: "link", deny: ["dialogsModule", "DialogsModule"].map(function (m) { return "project/modules/" + m + "/components/HorizontalDialogBox"; }) },
         { id: "without" },

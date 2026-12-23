@@ -1,0 +1,281 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { nativeModule } from "./native-module.mjs";
+
+const mp = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
+const h = (type, props, ...kids) => ({ nodeName: type, attributes: props || {}, children: kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false) });
+const Kit = { h, Text: "text", use: () => () => {}, names: (all) => all.join(" and ") };
+const NAMES = { 0: "PreSession", 2: "Race", 4: "PostSession", 8: "SessionOverview", 24: "SessionOptions", 34: "SimulatingSessions", 40: "Warehouse" };
+const ID = Object.fromEntries(Object.entries(NAMES).map(([id, name]) => [name, Number(id)]));
+const FIA = "racecontrol.fia";
+const settle = () => new Promise(setImmediate);
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+const JO = { id: "h", name: "Jo", team: 1, host: true, connected: true };
+const ARI = { id: "a", name: "Ari", team: 2, connected: true };
+const BO = { id: "b", name: "Bo", team: 3, connected: true };
+
+function state(me, race, live, extra) {
+    return { room: { code: "ABC" }, link: { state: "live" }, topics: [], notices: [],
+        live: { me, members: [JO, ARI], race: race === null ? null : { session: null, gate: null, in_session: false, ...race }, ...live }, ...extra };
+}
+const gate = (stage) => ({ gate: { session: { session_type: stage }, waiting_for: ["a"], parts: [], ready: false, can_start_without: [] } });
+const runs = (stage) => ({ session: { session_type: stage }, in_session: true });
+const word = (choice, stage = 1, id = 1) => ({ topics: [{ id, topic: FIA, body: { text: "x", weekend: { id: String(id), stage, choice } } }] });
+
+function world(first, opts) {
+    const o = { stage: 1, screen: "SessionOptions", ...opts };
+    const w = { time: 0, timers: [], sent: [], events: [], said: [], closed: 0, accept: true };
+    const globals = {
+        Promise, Date: { now: () => w.time },
+        setTimeout: (fn, ms) => { const t = { fn, at: w.time + ms }; w.timers.push(t); return t; },
+        clearTimeout: (t) => { w.timers = w.timers.filter((x) => x !== t); },
+    };
+    const load = (file, ...deps) => {
+        let made = null;
+        vm.runInNewContext(fs.readFileSync(path.join(mp, file), "utf8"), { ...globals, define: (_d, f) => { made = f(...deps); } });
+        return made;
+    };
+    w.pass = (ms) => {
+        const end = w.time + ms;
+        for (let t; (t = w.timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]);) {
+            w.time = t.at;
+            w.timers = w.timers.filter((x) => x !== t);
+            t.fn();
+        }
+        w.time = end;
+    };
+    const Native = nativeModule();
+    const Waiting = load("waiting.js", Kit, {}, Native);
+    w.band = Waiting.band;
+    const Lane = load("options.js", Kit, Native, Waiting);
+    w.model = Lane.model;
+    // The parts of the game's page that count here; its "Manage session" ends in onConfirmGoTo(true).
+    class SessionOptions {
+        constructor() { this.props = {}; this.state = { canSimulate: true, canSkipEvent: true, skipEventTargetStage: 5 }; this.base = {}; }
+        onConfirmGoTo(closed) { w.events.push(["PlayOrSimClosed", closed]); }
+        onCloseDialogs() { w.closed += 1; }
+        forceUpdate() { w.tree = this.render(this.props, this.state); }
+        render(_props, s) {
+            const buttons = h("Buttons", { showGoToDialog() {}, showQuickSimDialog() {}, canSimulate: s.canSimulate, canSkipEvent: s.canSkipEvent });
+            return h("div", { className: "SessionOptions_root" }, h("header", { onBack() {} }),
+                h("div", { className: "SessionOptions_content" }, h("div", { className: "SessionOptions_header" }), buttons, h("status")));
+        }
+    }
+    const heard = [];
+    const nav = { at: ID[o.screen], get: () => nav.at, onChange: { add: (f) => heard.push(f), remove: (f) => heard.splice(heard.indexOf(f), 1) } };
+    let onStage = null;
+    let watch = null;
+    w.now = first;
+    w.stage = o.stage;
+    const std = {
+        h, screen: { view: o.view || "RaceWeekend", weekend: o.screen }, log: { warn: (...a) => w.said.push(a.join(" ")) },
+        game: {
+            require: async (id) => (/Navigation$/.test(id) ? nav : /Screens$/.test(id) ? { ScreenID: NAMES } : { SessionOptions }),
+            data: { get: (_c, k) => (k === "currentStage" ? w.stage : o.order || null), watch: (_c, _k, fn) => { onStage = fn; return { remove() { onStage = null; } }; } },
+        },
+    };
+    const store = { get: () => w.now, watch: (pick, fn) => { watch = () => fn(plain(pick(w.now))); watch(); return () => { watch = null; }; } };
+    const act = { topic: (t) => { w.sent.push(plain(t)); return Promise.resolve({ ok: w.accept }); } };
+    w.stop = Lane.mount(std, store, act);
+    w.set = (s) => { w.now = s; watch(); };
+    w.next = (stage) => { w.stage = stage; onStage(stage); };
+    // The game takes the page away before the next one comes, as its navigation does.
+    w.go = (screen) => { nav.at = ID[screen]; heard.slice().forEach((f) => f({ screenID: ID[screen] })); w.page = screen === "SessionOptions" ? new SessionOptions() : null; if (w.page) w.page.forceUpdate(); };
+    w.open = () => [heard.length, onStage, watch, w.timers.length];
+    w.ready = async () => { await settle(); if (o.screen === "SessionOptions") { w.page = new SessionOptions(); w.page.forceUpdate(); } return w; };
+    w.kids = () => { w.page.forceUpdate(); return w.tree.children[1].children; };
+    w.text = () => { const b = w.kids()[1]; return b.attributes.className === "f1m-options" ? b.children[0].children[0] : null; };
+    return w;
+}
+
+test("before the host has chosen the guest waits calmly: no button of the page is left, and nothing tells him to press", async () => {
+    const w = await world(state("a")).ready();
+    assert.equal(w.text(), "Waiting for Jo to start Practice 1");
+    assert.equal(w.kids().length, 3, "the heading and the status bar stay");
+    w.pass(600000);
+    assert.deepEqual(w.events, []);
+    assert.equal(w.band.up, true, "the room's line has nothing to add");
+    w.stop();
+    assert.equal(w.kids()[1].nodeName, "Buttons");
+    assert.deepEqual(w.open(), [0, null, null, 0]);
+    assert.deepEqual(w.said, []);
+});
+
+test("the host manages the session: the guest's page does what its own Manage session does, once", async () => {
+    for (const [s, why] of [[state("a", {}, {}, word("manage")), "the host's word"], [state("a", gate(1)), "the open start"], [state("a", runs(1)), "the running session"]]) {
+        const w = await world(state("a")).ready();
+        w.set(s);
+        assert.equal(w.text(), "Joining Practice 1", why);
+        w.pass(600);
+        assert.deepEqual(w.events, [], "the page takes nothing in its first half second");
+        w.pass(200);
+        assert.deepEqual(w.events, [["PlayOrSimClosed", true]], why);
+        w.go("PreSession");
+        w.pass(600000);
+        assert.equal(w.events.length, 1);
+        assert.equal(w.band.up, false);
+        w.stop();
+    }
+});
+
+test("a guest who comes later than the host, or comes back, goes on at once", async () => {
+    const w = await world(state("a", gate(1)), { screen: "SessionOverview" }).ready();
+    w.pass(5000);
+    assert.deepEqual(w.events, [], "only from the session options");
+    w.go("SessionOptions");
+    w.pass(800);
+    assert.equal(w.events.length, 1);
+    w.stop();
+});
+
+test("his own Back to the page leaves him Manage session, but no simulating, until the host goes on", async () => {
+    const w = await world(state("a", {}, {}, word("manage"))).ready();
+    w.pass(800);
+    w.go("PreSession");
+    w.go("SessionOptions");
+    w.pass(60000);
+    assert.equal(w.events.length, 1, "he isn't thrown out again");
+    const { canSimulate, canSkipEvent, showGoToDialog } = w.kids()[1].attributes;
+    assert.deepEqual([canSimulate, canSkipEvent, typeof showGoToDialog], [false, false, "function"]);
+    w.set(state("a", gate(1), {}, word("manage")));
+    w.pass(800);
+    assert.equal(w.events.length, 2, "now the room waits for him");
+    w.stop();
+});
+
+test("the host goes back and chooses again", async () => {
+    const w = await world(state("a", {}, {}, word("manage"))).ready();
+    w.set(state("a", {}, {}, word(null, 1, 2)));
+    w.pass(5000);
+    assert.deepEqual(w.events, []);
+    assert.equal(w.text(), "Waiting for Jo to start Practice 1");
+    w.set(state("a", {}, {}, word("simulate", 1, 3)));
+    assert.equal(w.text(), "Jo is simulating Practice 1");
+    w.set(state("a", {}, {}, word("manage", 1, 4)));
+    w.pass(800);
+    assert.equal(w.events.length, 1);
+    w.stop();
+});
+
+test("a press the game lost is made once more, then the button is his", async () => {
+    const w = await world(state("a", gate(1))).ready();
+    w.pass(60000);
+    assert.equal(w.events.length, 2);
+    assert.equal(w.kids()[1].nodeName, "Buttons");
+    w.stop();
+});
+
+test("every session of both kinds of weekend, each followed anew", async () => {
+    const sprint = [0, 1, 17, 14, 15, 16, 13, 12, 5, 6, 7, 8, 9, 10];
+    for (const [order, stages] of [[null, [1, 2, 4, 5, 6, 7, 9]], [sprint, [1, 14, 15, 16, 12, 5, 6, 7, 9]]]) {
+        const w = await world(state("a"), { order }).ready();
+        for (const [i, stage] of stages.entries()) {
+            w.next(stage);
+            w.go("SessionOptions");
+            w.set(state("a", i ? { session: { session_type: stages[i - 1] } } : {}, {}, word("manage", stages[i - 1] || 1, i + 1)));
+            if (i) {
+                assert.match(w.text(), /^Waiting for Jo to start /, "the last session's choice says nothing about this one");
+                w.pass(2000);
+            }
+            assert.equal(w.events.length, i ? i : 0);
+            w.set(state("a", runs(stage)));
+            w.pass(800);
+            assert.equal(w.events.length, i + 1, "stage " + stage);
+            w.go("PreSession");
+        }
+        w.stop();
+    }
+});
+
+test("a guest who is behind waits for the host's career, and may simulate only when an old room never brings it", async () => {
+    const live = { not_live: "the host is in Qualifying 1", not_live_kind: "behind" };
+    const w = await world(state("a", { stage: 5 }, live)).ready();
+    assert.equal(w.text(), "Jo is in Qualifying 1");
+    w.pass(600000);
+    assert.equal(w.text(), "Jo is in Qualifying 1", "between two sessions the host's career still comes");
+    w.set(state("a", runs(5), { not_live: "it opens", not_live_kind: "importing" }));
+    w.pass(120000);
+    assert.equal(w.text(), "Loading Jo's career");
+    w.set(state("a", runs(5), live));
+    w.pass(61000);
+    assert.equal(w.text(), null);
+    assert.equal(w.band.up, false, "the room's line says what to do");
+    assert.deepEqual(w.events, []);
+    w.stop();
+});
+
+test("while the host's career is still to come the guest isn't sent into the set-up, unless the room waits for him", () => {
+    const { model } = world(state("a"));
+    const see = (s) => model.scene(model.pickState(s), { view: "RaceWeekend", screen: "SessionOptions", stage: 2, order: null, silent: false });
+    for (const kind of ["practice", "grid"]) {
+        const live = { not_live: "opens soon", not_live_kind: kind };
+        assert.equal(see(state("a", {}, live, word("manage", 2))).enter, null);
+        assert.equal(see(state("a", gate(2), live)).enter, "start");
+    }
+});
+
+test("the page is the game's own for the host, without a room, and where this game can't follow", () => {
+    const { model } = world(state("a"));
+    const see = (s, ctx) => model.scene(model.pickState(s), { view: "RaceWeekend", screen: "SessionOptions", stage: 1, order: null, silent: false, ...ctx });
+    assert.ok(see(state("a")));
+    assert.equal(see(state("h")), null);
+    assert.equal(see({ room: null }), null);
+    assert.equal(see(state("a"), { silent: true }), null);
+    assert.equal(see(state("a"), { screen: "PreSession" }), null);
+    assert.equal(see(state("a", {}, {}, { link: { state: "closed" } })), null);
+    for (const kind of ["live_off", "version", "launcher", "own_weekend", null])
+        assert.equal(see(state("a", {}, { not_live: "x", not_live_kind: kind })), null, String(kind));
+    assert.equal(see(state("a", {}, { members: [JO, { ...ARI, live: { missing: ["race.puppet"] } }] })), null);
+    assert.equal(see(state("a", {}, { host_left: true })).text, "Waiting for Jo to come back");
+    assert.equal(see(state("a", {}, { host_left: true }, { notices: [{ kind: "host", text: "Continue works for you alone" }] })), null);
+    assert.ok(see(state("a", gate(1), { members: [JO, { ...ARI, spectator: true }] })).enter, "one who only watches goes along");
+    assert.ok(see(state("a", gate(1), {}, { link: { state: "connecting" } })).enter, "a short reconnect changes nothing");
+});
+
+test("no word on the page tells a guest to choose, press or simulate", () => {
+    const { model } = world(state("a"));
+    const all = [state("a"), state("a", gate(1)), state("a", runs(5)), state("a", {}, {}, word("simulate")), state("a", {}, { host_left: true })];
+    for (const s of all)
+        assert.doesNotMatch(model.scene(model.pickState(s), { view: "RaceWeekend", screen: "SessionOptions", stage: 1, order: null }).text, /choose|press|simulate\b|undefined|null/i);
+});
+
+test("the host's page is left alone and tells its choice, again only to somebody new", async () => {
+    const w = await world(state("h")).ready();
+    assert.equal(w.kids()[1].nodeName, "Buttons");
+    assert.equal(w.kids()[1].attributes.canSimulate, true);
+    w.go("PreSession");
+    w.go("Warehouse");
+    w.go("PreSession");
+    w.go("SessionOptions");
+    w.go("SimulatingSessions");
+    assert.deepEqual(w.sent.map((t) => t.body.weekend.choice), [null, "manage", null, "simulate"]);
+    assert.ok(w.sent.every((t) => t.topic === FIA && t.body.text && t.body.weekend.stage === 1));
+    w.time += 5;
+    w.go("PreSession");
+    w.set(state("h", {}, { members: [JO, ARI, BO] }));
+    const [a, b] = w.sent.slice(-2).map((t) => t.body.weekend);
+    assert.deepEqual(a, b, "the same choice under the same number");
+    w.go("Race");
+    assert.equal(w.sent.at(-1).body.weekend.choice, null, "nothing is left over for the next weekend");
+    assert.deepEqual(w.events, []);
+    w.stop();
+});
+
+test("a word the room didn't take is said again, and nobody is told when the host is alone", async () => {
+    const w = await world(state("h"), { screen: "PreSession" }).ready();
+    w.accept = false;
+    w.go("Race");
+    await settle();
+    w.accept = true;
+    w.pass(3000);
+    await settle();
+    assert.equal(w.sent.length, 3);
+    w.stop();
+    const alone = await world(state("h", {}, { members: [JO, { ...ARI, connected: false }] }), { screen: "PreSession" }).ready();
+    assert.deepEqual(alone.sent, []);
+});

@@ -171,7 +171,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function topicMessage(t, isHost, driverOf) {
         var body = (t && t.body) || {};
         var id = "topic-" + (t && t.id);
-        if (body.red_flag)
+        if (body.red_flag || body.weekend)
             return null;
         switch (t && t.topic) {
             case "racecontrol.decision":
