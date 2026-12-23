@@ -150,6 +150,16 @@ impl<'a> Installer<'a> {
             return Some((Pending::default(), 0));
         }
         let copying = cached.iter().map(|(rel, src)| self.copied(plan, rel, src)).sum();
+        if (self.unlinkable)(&self.game.dir).is_some() {
+            let frees = crate::data::space::dir_size(&crate::cache::link::root(&self.game.dir));
+            return Some((
+                Pending {
+                    copies: copying,
+                    frees,
+                },
+                copying,
+            ));
+        }
         let pending =
             crate::cache::link::pending(&self.game.dir, &cached, &mut |src| hashes.sha256(src).ok());
         phases::note(format!(

@@ -14,6 +14,7 @@ pub const DIR: &str = "swofty-cache";
 const OVERLAY: &str = "overlay";
 const ORIGINALS: &str = "originals";
 const INDEX: &str = "index.json";
+const PROBE: &str = ".swofty-link-probe";
 /// Room left on the game's drive after the cache is filled.
 pub const MARGIN: u64 = 2 << 30;
 
@@ -319,6 +320,32 @@ fn copy_checked(src: &Path, at: &Path, sha: Option<&str>) -> std::io::Result<()>
     Err(std::io::Error::other(
         "the copy on the game drive differs from the file it was copied from, twice",
     ))
+}
+
+/// Why the drive holding `game` cannot hard link, found by linking a file written there; `None` when it can,
+/// or when no file can be written to try it.
+pub fn unlinkable(game: &Path) -> Option<String> {
+    let (file, link) = (game.join(PROBE), game.join(format!("{PROBE}-link")));
+    std::fs::remove_file(&link).ok();
+    std::fs::write(&file, []).ok()?;
+    let why = std::fs::hard_link(&file, &link).err();
+    std::fs::remove_file(&link).ok();
+    std::fs::remove_file(&file).ok();
+    why.map(|e| e.to_string())
+}
+
+/// Deletes the cached copies, keeping the originals an install moved aside; the bytes they held.
+pub fn discard(game: &Path) -> u64 {
+    let held = crate::data::space::dir_size(&root(game));
+    std::fs::remove_file(index_path(game)).ok();
+    for path in unwanted(&root(game), |_| false) {
+        crate::clear_readonly(&path);
+        std::fs::remove_file(&path).ok();
+    }
+    prune_empty(&root(game));
+    std::fs::remove_dir(root(game)).ok();
+    std::fs::remove_dir(dir(game)).ok();
+    held.saturating_sub(crate::data::space::dir_size(&root(game)))
 }
 
 pub fn size(game: &Path) -> u64 {

@@ -349,6 +349,17 @@ impl<'a> Installer<'a> {
             }
             return LinkCache::default();
         }
+        if let Some(why) = (self.unlinkable)(&self.game.dir) {
+            crate::cache::link::discard(&self.game.dir);
+            let why = format!("the game drive cannot hard link: {why}");
+            (self.out)(&format!(
+                "installing: link cache unavailable ({why}); copying instead"
+            ));
+            return LinkCache {
+                failure: Some(why),
+                ..LinkCache::default()
+            };
+        }
         crate::now_doing("copying the mods to the game drive");
         let mut told = std::time::Instant::now();
         let synced = crate::cache::link::sync(&self.game.dir, &srcs, self.free_space, &mut |done, total| {
