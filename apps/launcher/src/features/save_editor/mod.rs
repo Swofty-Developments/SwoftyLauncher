@@ -110,6 +110,8 @@ pub(crate) struct Opened {
     pub(crate) car: Vec<CarStat>,
     /// The part the car comparison shows.
     pub(crate) car_part: Option<String>,
+    /// Clicks on score buttons that wait for the career to be back from a write.
+    pub(crate) clicks: Vec<car::Click>,
     pub(crate) pictures: Pictures,
     pub(crate) found: Option<Found>,
     pub(crate) inbox: desk::Inbox,
@@ -141,6 +143,7 @@ impl Opened {
             changes: 0,
             car: Vec::new(),
             car_part: None,
+            clicks: Vec::new(),
             pictures: Pictures::default(),
             found: None,
             inbox: desk::Inbox::default(),
@@ -374,6 +377,11 @@ impl SaveEditor {
             self.gate,
             self.open.as_ref().is_some_and(|o| o.career.is_some()),
         )
+    }
+
+    /// Whether the score buttons take clicks: as [`SaveEditor::editable`], and also while the save is being written.
+    pub(crate) fn steppable(&self) -> bool {
+        self.open.is_some() && self.gate.open() && (self.saving || self.editable())
     }
 
     /// Whether the Calendar shows as a season of round cards rather than as its table.

@@ -17,6 +17,7 @@ use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
 use super::autosave::{DEBOUNCE, PATIENCE, POLL, Tick};
+use super::car::{Click, run_clicks};
 use super::gate::{Stamp, running_text};
 use super::{BulkEdit, CellEdit, EditAt, Layout, Opened, Pictures, Place};
 use crate::shell::Shell;
@@ -322,6 +323,30 @@ impl Shell {
         self.career_reload(cx);
     }
 
+    /// Takes a click of a score's − or + button. One made while the save is being written waits for the career to
+    /// come back.
+    pub(crate) fn career_step(&mut self, click: Click, cx: &mut Context<Self>) {
+        if !self.save_editor.steppable() {
+            return;
+        }
+        if let Some(open) = self.save_editor.open.as_mut() {
+            open.clicks.push(click);
+        }
+        self.career_run_clicks(cx);
+        self.career_reload(cx);
+    }
+
+    fn career_run_clicks(&mut self, cx: &mut Context<Self>) {
+        let Some(open) = self.save_editor.open.as_mut() else {
+            return;
+        };
+        run_clicks(&mut open.clicks, open.career.as_mut(), |career, c| {
+            if let Err(e) = career.step_score(c.row, c.whole_part, c.by) {
+                post(Notification::warning(e.to_string()), cx);
+            }
+        });
+    }
+
     pub(crate) fn career_swap(&mut self, a: i64, b: i64, cx: &mut Context<Self>) {
         if !self.save_editor.editable() {
             return;
@@ -594,6 +619,7 @@ impl Shell {
                     }
                     open.career = Some(career);
                 }
+                this.career_run_clicks(cx);
                 match written {
                     Ok(_) => {
                         crate::app::app_log::note(&format!(
