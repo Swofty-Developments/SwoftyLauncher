@@ -22,6 +22,7 @@ use crate::install::Game;
 use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::{self, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 use crate::profile::Profile;
 use crate::store::Store;
 
@@ -196,6 +197,7 @@ fn open(data: &Path, token: Option<&str>) -> Result<(Library, String, Option<Str
         "server": api.server(),
         "launcher": crate::updates::release::current_version().to_string(),
         "module": module.version,
+        "usage": usage::enabled(data),
     });
     let hooks = Hooks {
         call: Box::new(answer),

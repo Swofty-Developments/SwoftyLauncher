@@ -31,6 +31,7 @@ pub use session::{START_GRACE, play_own, play_room_set};
 use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::{self, Kind, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 
 /// The module's name on the server and the ABI this launcher speaks to it.
 pub const MODULE: &str = "mp-f1m-launcher";
@@ -850,6 +851,7 @@ impl Client {
             "server": server,
             "launcher": crate::updates::release::current_version().to_string(),
             "module": module.version,
+            "usage": usage::enabled(data),
         });
         let window = grant::Window::default();
         let held = window.clone();

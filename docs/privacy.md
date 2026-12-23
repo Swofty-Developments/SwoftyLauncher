@@ -5,7 +5,7 @@ description: What Swofty Launcher and its websites collect and how it is used.
 
 # Privacy Policy
 
-Last updated: 8 December 2026
+Last updated: 23 December 2026
 
 This policy explains what Swofty Launcher and its websites collect and how it is used. The launcher is provided by Swofty.
 
@@ -18,7 +18,9 @@ Release builds of the launcher send anonymised usage reports while the launcher 
 - which addons a game session plays with, and their versions; for an addon not installed from the Addon Browser, also the name and author written in its own files;
 - when a game session starts and ends, how it ended and the exit code; when the game failed while it was closing, also the program file and offset where it failed.
 
-We use this to count active installs, see which versions are in use, see which addons are played and measure crash rates.
+When you play in a multiplayer room, the launcher also tells our server whether the connection to the relay worked and over which port. The server only adds this to a daily count for each game, without your account, install identifier, IP address or room.
+
+We use this to count active installs, see which versions are in use, see which addons are played, measure crash rates and see how often the relay can't be reached.
 
 ## 2. Information you choose to send
 
