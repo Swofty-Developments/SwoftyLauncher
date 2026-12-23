@@ -1538,6 +1538,14 @@ pub fn repair_save_facts(
             skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
             n
         }),
+        (super::bonuses::NAME, {
+            let mut seen = Vec::new();
+            let n = guarded(conn, super::bonuses::NAME, skipped, |c| {
+                super::bonuses::repair(c, &mut seen)
+            })?;
+            facts.extend(seen);
+            n
+        }),
         (FIGURES, guarded(conn, FIGURES, skipped, figures::repair)?),
         (ENGINEERS, {
             let mut told = Vec::new();
