@@ -370,18 +370,25 @@ impl SaveEditor {
         }
     }
 
-    /// Whether edits can be made now: a save is open, isn't being written, and F1 Manager 2024 doesn't hold it.
+    /// Whether edits can be made now: a save is open, isn't being written or read again, and F1 Manager 2024 doesn't
+    /// hold it.
     pub(crate) fn editable(&self) -> bool {
         gate::editable(
-            self.saving,
+            self.saving || self.opening.is_some(),
             self.gate,
             self.open.as_ref().is_some_and(|o| o.career.is_some()),
         )
     }
 
-    /// Whether the score buttons take clicks: as [`SaveEditor::editable`], and also while the save is being written.
+    /// Whether the score buttons take clicks now ([`gate::steppable`]).
     pub(crate) fn steppable(&self) -> bool {
-        self.open.is_some() && self.gate.open() && (self.saving || self.editable())
+        gate::steppable(
+            self.saving,
+            self.opening.is_some(),
+            self.gate,
+            self.open.is_some(),
+            self.open.as_ref().is_some_and(|o| o.career.is_some()),
+        )
     }
 
     /// Whether the Calendar shows as a season of round cards rather than as its table.

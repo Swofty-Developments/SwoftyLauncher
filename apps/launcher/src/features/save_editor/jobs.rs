@@ -16,7 +16,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{self as mp, RoomCareer};
 use swofty_core::games::f1_manager_24::saves;
 use swofty_i18n::{tr, trf};
 
-use super::autosave::{DEBOUNCE, PATIENCE, POLL, Tick};
+use super::autosave::{DEBOUNCE, Flush, PATIENCE, POLL, Tick, flush};
 use super::car::{Click, run_clicks};
 use super::gate::{Stamp, running_text};
 use super::{BulkEdit, CellEdit, EditAt, Layout, Opened, Pictures, Place};
@@ -544,22 +544,27 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let started = Instant::now();
             loop {
-                let settled = this
-                    .update(cx, |this, _| match this.career_pending() {
-                        false => Some(true),
-                        true if this.save_editor.saving || this.save_editor.opening.is_some() => None,
-                        true => Some(false),
-                    })
-                    .ok()
-                    .flatten();
-                match settled {
-                    Some(true) => {
+                let next = this.update(cx, |this, cx| {
+                    let e = &this.save_editor;
+                    let next = flush(
+                        this.career_pending(),
+                        e.saving || e.opening.is_some(),
+                        e.editable(),
+                        e.open.as_ref().is_some_and(|o| o.auto.failed.is_some()),
+                    );
+                    if next == Flush::Write {
+                        this.career_save(cx);
+                    }
+                    next
+                });
+                match next {
+                    Ok(Flush::Done) => {
                         this.update_in(cx, |this, window, cx| then(this, window, cx)).ok();
                         return;
                     }
-                    Some(false) => return,
-                    None if started.elapsed() > PATIENCE => return,
-                    None => cx.background_executor().timer(POLL).await,
+                    Ok(Flush::Stop) | Err(_) => return,
+                    Ok(_) if started.elapsed() > PATIENCE => return,
+                    Ok(_) => cx.background_executor().timer(POLL).await,
                 }
             }
         })
