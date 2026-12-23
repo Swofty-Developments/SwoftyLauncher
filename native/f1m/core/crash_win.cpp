@@ -123,6 +123,23 @@ void scan_stack(uint64_t rsp, f1m::crash::Fault *f)
     }
 }
 
+// How many of the `n` bytes at `at` could be read, into `out`. Through ReadProcessMemory, which fails on an unmapped
+// address: a load inside __try does not do, as clang's __try only catches a fault that comes out of a call.
+size_t peek(uint64_t at, uint8_t *out, size_t n)
+{
+    size_t done = 0;
+    while (done < n) {
+        size_t part = 0x1000 - ((at + done) & 0xfff);
+        part = part < n - done ? part : n - done;
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(at + done), out + done, part, &got) ||
+            got != part)
+            break;
+        done += part;
+    }
+    return done;
+}
+
 void capture(const EXCEPTION_POINTERS *p, f1m::crash::Fault *f)
 {
     const EXCEPTION_RECORD *r = p->ExceptionRecord;
@@ -144,13 +161,7 @@ void capture(const EXCEPTION_POINTERS *p, f1m::crash::Fault *f)
         f->peek_len[i] = 0;
         if (i == 4 || regs[i] < 0x10000 || regs[i] >= 0x800000000000ull)
             continue;
-        __try {
-            for (size_t j = 0; j < f1m::crash::PEEK_BYTES; j++) {
-                f->peek[i][j] = *reinterpret_cast<const volatile uint8_t *>(regs[i] + j);
-                f->peek_len[i] = static_cast<uint8_t>(j + 1);
-            }
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
+        f->peek_len[i] = static_cast<uint8_t>(peek(regs[i], f->peek[i], f1m::crash::PEEK_BYTES));
     }
     place_of(c->Rip, &f->rip);
     f->frame_count = 0;
