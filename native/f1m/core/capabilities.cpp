@@ -137,6 +137,8 @@ Status CapabilityTable::compute_one(const CapabilityDef &d, const TableInputs &i
         s = Status::unavailable("not armed (no addon on asks for it)");
     } else if (d.name == "game" && !needs_game(in.arm)) {
         s = Status::unavailable(NO_GAME_NEEDED);
+    } else if (auto held = in.held.find(d.name); held != in.held.end()) {
+        s = Status::unavailable(held->second);
     } else {
         for (const auto &row : d.rows) {
             std::string why = in.row_missing ? in.row_missing(row) : std::string("not resolved");
