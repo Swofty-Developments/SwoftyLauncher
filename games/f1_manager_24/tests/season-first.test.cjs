@@ -326,7 +326,7 @@ test("a room asks a busy launcher again before it makes a second career, and ref
     assert.match(never.e.message, /didn't say whether a season/);
 });
 
-test("a start is reported too when its season was the only one", async () => {
+test("a start is reported too when its season was the only one", { timeout: 5000 }, async () => {
     const disk = waitingFor("born-start");
     const p = page(disk, { types: [] });
     const running = await p.career.seasonFlow();
@@ -336,7 +336,7 @@ test("a start is reported too when its season was the only one", async () => {
     assert.strictEqual(disk.starts, 0);
 });
 
-test("a start whose season isn't on in this game is reported instead of left waiting", async () => {
+test("a start whose season isn't on in this game is reported instead of left waiting", { timeout: 5000 }, async () => {
     const disk = waitingFor("born-start", { career: "gone/2014" });
     const p = page(disk);
     await p.picker.guard();
