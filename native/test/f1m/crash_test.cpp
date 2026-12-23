@@ -5,6 +5,7 @@
 #include <string>
 
 #include "crash.hpp"
+#include "exit_exception.hpp"
 
 #include "check.hpp"
 
@@ -134,6 +135,52 @@ static void writes()
     reset();
 }
 
+static std::string masked(const char *in)
+{
+    const char *names[] = {"georg", "DESKTOP-1"};
+    char out[f1m::exit_record::RAISED_TEXT];
+    size_t n = f1m::exit_record::mask(in, out, sizeof out, names, 2);
+    return std::string(out, n);
+}
+
+static void private_text_is_masked()
+{
+    expect(masked("C:\\Users\\Some Body\\AppData\\a.dmp") == "C:\\Users\\<user>\\AppData\\a.dmp", "the user folder");
+    expect(masked("/home/somebody") == "/home/<user>", "a user folder at the end");
+    expect(masked("hello Georg on DESKTOP-1") == "hello <user> on <user>", "the user and computer names");
+    expect(masked("id 76561198012345678 and STEAM_0:1:1234567") == "id <n> and STEAM_0:1:<n>", "Steam ids");
+    expect(masked("got eyJhbGciOiJIUzI1NiIsInR5cCI6 back") == "got <token> back", "a token-like word");
+    expect(masked("Ticket=abc def") == "ticket <cut>", "what follows a secret's name");
+    expect(masked("mail a.b@example.com now") == "mail <mail> now", "a mail address");
+    expect(masked("assert.cpp (142) : Assertion \"x\"\n") == "assert.cpp (142) : Assertion  x  ", "a plain assert stays");
+    char small[8];
+    expect(f1m::exit_record::mask("abcdefghijkl", small, sizeof small, nullptr, 0) == 7 && small[7] == 0, "cut to fit");
+}
+
+static void no_module(uint64_t, Place *out) { out->base = 0; }
+
+static void only_the_threads_own_recent_exceptions()
+{
+    using namespace f1m::exit_record;
+    static Ring ring;
+    Raised r;
+    r.code = 0x80000003;
+    r.at_ms = 10000;
+    ring.raised(7, r);
+    char out[512];
+    expect(!ring.find(8), "another thread has nothing");
+    expect(describe(*ring.find(7), 10200, no_module, nullptr, 0, out, sizeof out) > 0 &&
+               has(out, "this thread raised 0x80000003") && has(out, "200 ms before"),
+           "a recent one is told");
+    expect(describe(*ring.find(7), 10000 + RECENT_MS + 1, no_module, nullptr, 0, out, sizeof out) == 0 && !out[0],
+           "an old one is not");
+    for (uint32_t t = 100; t < 100 + 2 * THREADS; t++) {
+        r.at_ms = 20000 + t;
+        ring.raised(t, r);
+    }
+    expect(ring.find(100 + 2 * THREADS - 1) && !ring.find(7), "with every slot taken the longest unused one goes");
+}
+
 static void admission()
 {
     reset();
@@ -245,6 +292,8 @@ int main()
     text_for_odd_faults();
     text_is_cut_not_overrun();
     writes();
+    private_text_is_masked();
+    only_the_threads_own_recent_exceptions();
     admission();
     guards();
     call_sites();
