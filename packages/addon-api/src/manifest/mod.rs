@@ -1,4 +1,5 @@
 mod compat;
+mod graph;
 mod hud;
 mod kind;
 mod launcher;
@@ -19,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result};
 
 pub use compat::{AddonNeed, Compat, Conflict, Platform, Requirement};
+pub use graph::{GraphAxis, GraphColour, MAX_GRAPH_LABEL, MAX_GRAPHS, SettingGraph};
 pub use hud::{
     Hud, HudMfd, HudMfdPage, HudMfdRow, MFD_ADDON_PAGE_ROWS_MAX, MFD_PAGE_TITLE_MAX, MFD_ROW_ID_MAX,
     MFD_ROW_LABEL_MAX, MFD_ROW_VALUE_MAX, MFD_ROW_VALUES_MAX, MFD_ROWS_MAX, MFD_STOCK_PAGE_ROWS_MAX,
