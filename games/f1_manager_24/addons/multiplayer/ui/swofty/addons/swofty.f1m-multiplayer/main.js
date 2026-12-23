@@ -45,7 +45,8 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                     return;
                 told[name] = out;
                 Promise.resolve(native.call("race.puppet", name, { on: !out })).then(function (r) {
-                    if (!r || r.status !== "ok")
+                    // A core that keeps it off itself answers unavailable.
+                    if (!r || (r.status !== "ok" && r.status !== "unavailable"))
                         std.log.warn("could not turn the room's " + name + (out ? " off" : " on") + ": " + ((r && r.reason) || "no answer"));
                 }, function (e) { std.log.warn("could not switch the room's " + name + ": " + ((e && e.message) || e)); });
             });

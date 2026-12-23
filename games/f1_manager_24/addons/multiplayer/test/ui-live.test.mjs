@@ -70,12 +70,12 @@ test("the room's list turns screens off next to the player's own option", () => 
     assert.deepEqual(names("", null), []);
 });
 
-test("a word in the same lists turns off what the core shares by itself, again on every new connection", () => {
-    const calls = [];
-    let words = "", opened = null;
+test("a word in the same lists turns off what the core shares by itself, again on every new connection", async () => {
+    const calls = [], warned = [];
+    let words = "", opened = null, answer = { status: "ok" };
     const std = {
-        log: { warn() { } },
-        native: { available: true, on: (name, fn) => { assert.equal(name, "connection"); opened = fn; }, call: (...a) => { calls.push(JSON.stringify(a)); return Promise.resolve({ status: "ok" }); } }
+        log: { warn: (line) => warned.push(line) },
+        native: { available: true, on: (name, fn) => { assert.equal(name, "connection"); opened = fn; }, call: (...a) => { calls.push(JSON.stringify(a)); return Promise.resolve(answer); } }
     };
     const said = () => calls.splice(0);
     const call = (name, on) => JSON.stringify(["race.puppet", name, { on }]);
@@ -98,6 +98,18 @@ test("a word in the same lists turns off what the core shares by itself, again o
     words = "messages replays";
     sync();
     assert.deepEqual(said(), [call("messages", false), call("laps", true), call("replays", false)]);
+    answer = { status: "unavailable", reason: "not proven" };
+    words += " knowledge";
+    sync();
+    sync();
+    await new Promise((r) => setTimeout(r));
+    assert.deepEqual(said(), [call("knowledge", false)], "a core that keeps it off itself is asked once");
+    assert.deepEqual(warned, [], "and nothing is said about it");
+    answer = { status: "refused", reason: "no" };
+    words = "";
+    sync();
+    await new Promise((r) => setTimeout(r));
+    assert.equal(warned.length, 3);
 });
 
 test("a guest can always answer the game's radio question, which pauses their game until it is answered", () => {
