@@ -5583,7 +5583,7 @@ static void puppet_stand()
     room.run(1);
     expect(asked >= 1 && asked < 20, "a pause the game does not take is tried now and then");
     press = takes;
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    check::pass_time(300);
     room.run(0.1f);
     expect(!room.paused(), "and ends once the game takes it");
     room.hold(true);
@@ -5889,11 +5889,11 @@ static void race_standing()
     clock = before;
     own.put(layers + 0x8, int32_t(0));
     expect(has(tick(true), "\"on\":false"), "until its clip is over");
-    std::this_thread::sleep_for(std::chrono::milliseconds(550));
+    check::pass_time(550);
     expect(tick(false).empty(), "a stutter of the whole game is no pause");
     said.clear();
     for (int i = 0; i < 60 && said.empty(); i++) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        check::pass_time(20);
         said = tick(false);
     }
     expect(has(said, "\"on\":true") && has(said, "\"layers\":[]"), "a clock that stops without a cause stands too");
