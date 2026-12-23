@@ -74,7 +74,11 @@ const LIST_ENTRY *module_list()
     return ldr ? reinterpret_cast<const LIST_ENTRY *>(ldr + LDR_LOAD_ORDER) : nullptr;
 }
 
-void place_of(uint64_t address, f1m::crash::Place *out)
+} // namespace
+
+namespace f1m::crash {
+
+void place_of(uint64_t address, Place *out)
 {
     out->address = address;
     out->base = 0;
@@ -92,12 +96,18 @@ void place_of(uint64_t address, f1m::crash::Place *out)
         auto *name = static_cast<const wchar_t *>(m->base_name.buffer);
         size_t n = m->base_name.length / sizeof(wchar_t);
         size_t i = 0;
-        for (; name && i < n && i + 1 < f1m::crash::MODULE_NAME; i++)
+        for (; name && i < n && i + 1 < MODULE_NAME; i++)
             out->module[i] = name[i] < 0x80 ? static_cast<char>(name[i]) : '?';
         out->module[i] = 0;
         return;
     }
 }
+
+} // namespace f1m::crash
+
+namespace {
+
+using f1m::crash::place_of;
 
 bool read_byte(uint64_t at, uint8_t *byte, void *)
 {
