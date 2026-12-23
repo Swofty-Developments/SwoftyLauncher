@@ -855,7 +855,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         function Panel() {
             var there = members(state()).length;
             return h(Kit.Panel, {
-                className: Kit.cls("mp-chat", PANEL, inSession() && "mp-chat-panel-race"), title: "Room chat",
+                className: Kit.cls("mp-chat mp-chat-panel", inSession() && "mp-chat-panel-race"), title: "Room chat",
                 sub: there + (there === 1 ? " player" : " players") + " in the room", onClose: closePanel
             }, h("div", { key: "split", className: "mp-chat-split" }, mutes(), h("div", { key: "talk", className: "mp-chat-talk" }, messages())));
         }
