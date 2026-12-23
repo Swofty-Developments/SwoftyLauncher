@@ -5,6 +5,8 @@
 
 #include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace es = runtime::empty_stints;
 
@@ -15,6 +17,33 @@ static void expect(bool ok, const char *what)
     std::printf("%s: %s\n", ok ? "ok  " : "FAIL", what);
     if (!ok)
         failed++;
+}
+
+static std::vector<std::string> bytes_of(const char *pattern)
+{
+    std::vector<std::string> out;
+    for (const char *p = pattern; *p; p += p[2] ? 3 : 2)
+        out.emplace_back(p, 2);
+    return out;
+}
+
+static bool at(const std::vector<std::string> &b, size_t from, const std::vector<std::string> &want)
+{
+    if (from + want.size() > b.size())
+        return false;
+    for (size_t i = 0; i < want.size(); i++)
+        if (b[from + i] != want[i])
+            return false;
+    return true;
+}
+
+static void site(const char *what, const char *pattern, uintptr_t none, const char *landing)
+{
+    auto b = bytes_of(pattern);
+    bool loads =
+        b.size() > 13 && b[1] == "8B" && at(b, 3, bytes_of("D0 00 00 00")) && b[8] == "8B" && at(b, 10, bytes_of("D8 00 00 00"));
+    expect(loads, (std::string(what) + ": the hooked bytes are the loads of the list's begin and end").c_str());
+    expect(at(b, none, bytes_of(landing)), (std::string(what) + ": the no stint path is where it lands").c_str());
 }
 
 int main()
@@ -34,6 +63,16 @@ int main()
 
     strategy[es::CAR_INDEX] = 10;
     expect(es::car_of(strategy) == 10, "the car index is read at +0xc4");
+
+    vector(0, 0);
+    expect(es::skip_to(strategy, 0x1000, 0x51) == 0x1051, "a reader of an empty list goes to its no stint path");
+    vector(0x30d1eca0, 0x30d1ecd8);
+    expect(es::skip_to(strategy, 0x1000, 0x51) == 0, "a reader of a filled list runs the game's code");
+    site("wheel display", es::WHEEL_DISPLAY, es::WHEEL_DISPLAY_NONE, "BD 01 00 00 00");
+    site("tyre performance row", es::TYRE_ROW, es::TYRE_ROW_NONE, "48 8B 87 88 02 00 00");
+    site("racing line", es::RACING_LINE, es::RACING_LINE_NONE, "45 31 C9");
+    site("final lap test", es::FINAL_LAP, es::FINAL_LAP_NONE, "C5 C8 57 F6");
+    site("pit lap value", es::PIT_LAP_VALUE, es::PIT_LAP_VALUE_NONE, "C5 F8 28 C6");
 
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

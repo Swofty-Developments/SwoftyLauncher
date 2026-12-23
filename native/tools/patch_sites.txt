@@ -45,6 +45,7 @@ helper core/guards/ai/ai_speed_walk_guard.cpp \barm\(h_
 helper core/guards/career/absent_team_guard.cpp \barm\(h_
 helper core/guards/career/activity_resume_guard.cpp \barm\(h_
 helper core/guards/session/race_strategy_plan_guard.cpp \barm\(h_
+helper core/guards/session/empty_stints_guard.cpp ^\s*hook_reader\(r_
 helper core/guards/tracks/gp_weekend_track_guard.cpp \barm\(S_
 helper core/guards/career/sequencer_records_guard.cpp \barm\("
 helper core/guards/career/teamhq_track_guard.cpp \barm\(h_
@@ -192,6 +193,12 @@ core/guards/career/absent_team_guard.cpp: armed += arm(h_player, S_PLAYER, playe
 core/guards/career/absent_team_guard.cpp: armed += arm(h_panel, S_PANEL, panel_at, panel); => mid sig S_PANEL
 core/guards/career/activity_resume_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, skip); => via
 core/guards/session/empty_stints_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_predict, entry, S_PREDICT.what, predict); => mid sig S_PREDICT
+core/guards/session/empty_stints_guard.cpp: runtime::loader::Installed r = runtime::loader::install(reader.hook, reader.load, sig.what, fn); => via
+core/guards/session/empty_stints_guard.cpp: hook_reader(r_wheel, S_WHEEL, wheel); => mid sig S_WHEEL
+core/guards/session/empty_stints_guard.cpp: hook_reader(r_tyre_row, S_TYRE_ROW, tyre_row); => mid sig S_TYRE_ROW
+core/guards/session/empty_stints_guard.cpp: hook_reader(r_racing_line, S_RACING_LINE, racing_line); => mid sig S_RACING_LINE
+core/guards/session/empty_stints_guard.cpp: hook_reader(r_final_lap, S_FINAL_LAP, final_lap); => mid sig S_FINAL_LAP
+core/guards/session/empty_stints_guard.cpp: hook_reader(r_pit_lap, S_PIT_LAP, pit_lap); => mid sig S_PIT_LAP
 core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/session/race_strategy_plan_guard.cpp: if (arm(h_plan, plan, S_PLAN.what, plan_loaded) && arm(h_age, age_at, S_AGE.what, age_store) && => mid sig S_PLAN S_AGE S_WEAR
 core/guards/session/race_strategy_plan_guard.cpp: arm(h_wear, wear_at, S_WEAR.what, wear_store)) { => via

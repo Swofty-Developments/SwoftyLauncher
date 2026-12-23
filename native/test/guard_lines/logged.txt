@@ -492,6 +492,8 @@
 
 [log session/empty_stints_guard.cpp]
 [session] race strategy: car %u has no stints, so its strategy updates are skipped and it gets no pit calls
+[session] empty stint list guard: car %u has no stints, so %s takes its no stint path
+[session] empty stint list guard: %s: the hook failed: %s
 [session] empty stint list guard: the pit stop prediction is not found on this build, so it is not guarded
 [session] empty stint list guard: %s: the hook failed: %s
 

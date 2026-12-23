@@ -34,6 +34,12 @@
 // of the empty function in front of it and the padding between. The hook is on the function's entry, and a skip
 // continues at that ret, which returns to the caller.
 //
+// Five more readers take "the current stint, else the last one" from a car's strategy outside the processor: the wheel
+// display (Ui_WheelLcdVm_Update, reading 0xffffffffffffffe4 at F1_25.exe+0x1d61cfc on Steam 26566308 as a race
+// starts), the HUD tyre performance row, the racing line, the final lap test and a sound's pit lap value. Each is a mid
+// hook on its load of the list's begin, the first of two 7 byte loads nothing jumps into, found by a byte scan that covers the code up to the reader's own "no stint" path,
+// where an empty list sends it. A list with stints runs the load as it is.
+//
 // SWOFTY_EMPTY_STINTS_GUARD=0 turns it off.
 
 namespace {
@@ -92,6 +98,61 @@ void predict(safetyhook::Context &c)
         c.rip = predict_return;
 }
 
+using es::FINAL_LAP;
+using es::PIT_LAP_VALUE;
+using es::RACING_LINE;
+using es::TYRE_ROW;
+using es::WHEEL_DISPLAY;
+
+const runtime::Sig S_WHEEL{"site_Ui_WheelLcdVm_Update_StintListLoad", WHEEL_DISPLAY, 0x1d600ce, runtime::Sig::addr, 0, 0, 0};
+const runtime::Sig S_TYRE_ROW{
+    "site_Game_HudTyrePerformance_PopulateRow_StintListLoad", TYRE_ROW, 0x152c384, runtime::Sig::addr, 0, 0, 0};
+const runtime::Sig S_RACING_LINE{"site_Game_DRLSystem_Update_StintListLoad", RACING_LINE, 0x243ca80, runtime::Sig::addr, 0, 0, 0};
+const runtime::Sig S_FINAL_LAP{
+    "site_Sess_VehicleProgress_IsOnFinalLap_StintListLoad", FINAL_LAP, 0xa9a1e2, runtime::Sig::addr, 0, 0, 0};
+const runtime::Sig S_PIT_LAP{
+    "site_Snd_GetIndexedEntryValue_140aa0740_StintListLoad", PIT_LAP_VALUE, 0xaa0793, runtime::Sig::addr, 0, 0, 0};
+
+struct Reader {
+    safetyhook::MidHook hook;
+    uintptr_t load = 0;
+    std::atomic<bool> told{false};
+};
+
+Reader r_wheel, r_tyre_row, r_racing_line, r_final_lap, r_pit_lap;
+
+void skip_empty(safetyhook::Context &c, Reader &reader, uint64_t strategy, uintptr_t none, const char *what)
+{
+    const auto *at = reinterpret_cast<const void *>(strategy);
+    uintptr_t to = es::skip_to(at, reader.load, none);
+    if (!to)
+        return;
+    c.rip = to;
+    if (!reader.told.exchange(true))
+        swofty::log("[session] empty stint list guard: car %u has no stints, so %s takes its no stint path",
+                    unsigned(es::car_of(at)), what);
+}
+
+void wheel(safetyhook::Context &c) { skip_empty(c, r_wheel, c.rcx, es::WHEEL_DISPLAY_NONE, "the wheel display"); }
+
+void tyre_row(safetyhook::Context &c) { skip_empty(c, r_tyre_row, c.rcx, es::TYRE_ROW_NONE, "the HUD tyre performance row"); }
+
+void racing_line(safetyhook::Context &c) { skip_empty(c, r_racing_line, c.r13, es::RACING_LINE_NONE, "the racing line"); }
+
+void final_lap(safetyhook::Context &c) { skip_empty(c, r_final_lap, c.rdi, es::FINAL_LAP_NONE, "the final lap test"); }
+
+void pit_lap(safetyhook::Context &c) { skip_empty(c, r_pit_lap, c.rax, es::PIT_LAP_VALUE_NONE, "the pit lap sound value"); }
+
+void hook_reader(Reader &reader, const runtime::Sig &sig, safetyhook::MidHookFn fn)
+{
+    reader.load = runtime::find(sig, "empty stint list guard", "session");
+    if (!reader.load)
+        return;
+    runtime::loader::Installed r = runtime::loader::install(reader.hook, reader.load, sig.what, fn);
+    if (!r)
+        swofty::log("[session] empty stint list guard: %s: the hook failed: %s", sig.what, r.error.c_str());
+}
+
 void hook_predict()
 {
     uintptr_t entry = runtime::find(S_PREDICT, "empty stint list guard", "session");
@@ -106,6 +167,16 @@ void hook_predict()
         swofty::log("[session] empty stint list guard: %s: the hook failed: %s", S_PREDICT.what, r.error.c_str());
 }
 
+void hook_sites()
+{
+    hook_predict();
+    hook_reader(r_wheel, S_WHEEL, wheel);
+    hook_reader(r_tyre_row, S_TYRE_ROW, tyre_row);
+    hook_reader(r_racing_line, S_RACING_LINE, racing_line);
+    hook_reader(r_final_lap, S_FINAL_LAP, final_lap);
+    hook_reader(r_pit_lap, S_PIT_LAP, pit_lap);
+}
+
 guards::SiteGuard guard{guards::CoreSetId::empty_stints,
                         {
                             .set = MIXIN,
@@ -115,7 +186,7 @@ guards::SiteGuard guard{guards::CoreSetId::empty_stints,
                             .mixins = {{UPDATE, SWOFTY_MIXIN_WRAP, 100, (void *)&update, (void **)&orig_update},
                                        {RED_FLAG, SWOFTY_MIXIN_WRAP, 100, (void *)&red_flag, (void **)&orig_red_flag}},
                             .armed = "a car without a race strategy stint gets no pit calls instead of faulting",
-                            .on_armed = hook_predict,
+                            .on_armed = hook_sites,
                         }};
 
 }
