@@ -402,6 +402,7 @@ void Live::on_engine_tick(float delta)
     if (prune_pending_)
         prune_ai_list();
     poll_settled();
+    poll_in_place();
     poll_slot();
     if (now_ms() - memory_at_ms_ >= MEMORY_LINE_MS)
         log_memory("running");
@@ -2285,6 +2286,7 @@ Status Live::career_export(Done done, std::shared_ptr<ExportStage> stage)
                     : !sim_idle()              ? Status::busy("the race is computing a second")
                                                : export_career(*p_, career_sites(), save_handler(), &bytes);
         career_busy_ = false;
+        exported_ = st.ok() ? bytes : std::string();
         done(st, std::move(bytes));
     });
     if (!s.ok())
@@ -2484,29 +2486,145 @@ Status Live::career_import(std::string bytes, int mode, Done done, ImportAs as, 
                     : !sim_idle()              ? Status::busy("the race is computing a second")
                     : state != 0               ? Status::busy("the game is saving or loading")
                                                : Status::good();
-        if (st.ok() && as.owned())
-            st = autosave_copy().keep_old(as.career);
-        bool lost = false;
         if (st.ok())
-            st = import_career(*p_, career_sites(), handler, bytes.data(), bytes.size(), as.career, &lost);
-        if (lost)
-            lose_career(handler);
-        else if (st.ok())
-            lost_ = false;
-        if (st.ok()) {
-            see_world(read_state(*p_, state_rows_, false));
-            changed_world_ = world_;
-        }
-        if (st.ok() && as.owned())
-            give_autosave();
-        else if (st.ok())
-            autosave_.received(*p_, handler, false);
+            st = put_in(handler, bytes, as, nullptr);
         career_busy_ = false;
         done(st, {});
     });
     if (!s.ok())
         career_busy_ = false;
     return s;
+}
+
+Status Live::put_in(uintptr_t handler, const std::string &bytes, const ImportAs &as, TablesDiffer *changed)
+{
+    if (as.owned())
+        if (Status st = autosave_copy().keep_old(as.career); !st.ok())
+            return st;
+    bool lost = false;
+    Status st = import_career(*p_, career_sites(), handler, bytes.data(), bytes.size(), as.career, &lost, changed);
+    if (lost)
+        lose_career(handler);
+    if (!st.ok())
+        return st;
+    lost_ = false;
+    see_world(read_state(*p_, state_rows_, false));
+    changed_world_ = world_;
+    if (as.owned())
+        give_autosave();
+    else
+        autosave_.received(*p_, handler, false);
+    return st;
+}
+
+Status Live::import_in_place(std::string bytes, Done done, ImportAs as, std::string from, uint64_t conn)
+{
+    if (!p_ || !state_on_)
+        return Status::unavailable("hooks");
+    if (!resolved("career.table_notice"))
+        return Status::unavailable("career.table_notice");
+    if (!as.career.empty() && !valid_career_id(as.career))
+        return Status::refused("a career is its CareerID, 32 hex digits");
+    if (as.owned() && saved_dir_.empty())
+        return Status::unavailable("the game's save folder is not known");
+    if (career_busy_.exchange(true))
+        return Status::busy("another career call is running");
+    Status s = game_queue().post([this, in = InPlace{std::move(bytes), std::move(done), std::move(as), std::move(from), conn,
+                                                     now_ms()}]() mutable {
+        GameState g = read_state(*p_, state_rows_, false);
+        see_world(g);
+        in.world = world_;
+        in_place_ = std::move(in);
+        poll_in_place();
+    });
+    if (!s.ok())
+        career_busy_ = false;
+    return s;
+}
+
+void Live::page_free(bool on, uint64_t conn)
+{
+    page_free_conn_ = conn;
+    if (page_free_.exchange(on) != on)
+        page_free_ms_ = now_ms();
+}
+
+void Live::end_in_place(Status st, std::string result)
+{
+    InPlace in = std::move(*in_place_);
+    in_place_.reset();
+    if (in.told)
+        tell_in_place(false, in.from);
+    career_busy_ = false;
+    if (log_ && !st.ok())
+        log_("career.live: the day does not go in in place after " + std::to_string(now_ms() - in.since_ms) + " ms: " + text(st));
+    in.done(st, std::move(result));
+}
+
+void Live::poll_in_place()
+{
+    if (!in_place_)
+        return;
+    GameState g = read_state(*p_, state_rows_, false);
+    const uintptr_t handler = save_handler(), events = event_manager();
+    uint8_t state = 1;
+    if (g.screen != Screen::career || g.world != in_place_->world)
+        return end_in_place(Status::busy("the game left the career"));
+    const bool still = !advancing(events) && !g.saving.value_or(false) && handler &&
+                       p_->get(handler + career::HANDLER_SAVE_STATE, &state) && state == 0;
+    const int64_t began = now_ms(), waited = began - in_place_->since_ms;
+    const bool free = page_free_ && began - page_free_ms_ >= free_quiet_ms_;
+    if (!still || !free) {
+        if (waited >= free_limit_ms_)
+            return end_in_place(Status::unavailable(free ? "the game did not stand still" : "a page stayed open"));
+        if (!free && !page_free_ && !in_place_->told) {
+            in_place_->told = true;
+            tell_in_place(true, in_place_->from);
+        }
+        return;
+    }
+    uintptr_t dbm = 0, theirs = 0;
+    if (!events || !p_->get(handler + career::HANDLER_DBM, &dbm) || !dbm ||
+        !p_->get(events + EVENT_MANAGER_DB, &theirs) || theirs != dbm)
+        return end_in_place(Status::unavailable("the event manager is not this career's"));
+    // What the player did since the caller last saw this career would be lost under it.
+    std::string running;
+    if (Status st = export_career(*p_, career_sites(), handler, &running); !st.ok())
+        return end_in_place(st);
+    if (const TablesDiffer since = compare_tables(exported_, running); !since.same) {
+        exported_.clear();
+        return end_in_place(Status::busy("the career changed since its export: " + since.why));
+    }
+    TablesDiffer changed;
+    if (Status st = put_in(handler, in_place_->bytes, in_place_->as, &changed); !st.ok())
+        return end_in_place(st);
+    int told = 0;
+    const Reflection r(*p_, row("ue.guobjectarray"), row("ue.name_pool"));
+    Status st = tell_tables(*p_, row("career.table_notice"), r, dbm, events, changed.tables, &told);
+    const int64_t took = now_ms() - began;
+    if (log_)
+        log_("career.live: the day is in in place after a wait of " + std::to_string(waited) + " ms, in " + std::to_string(took) +
+             " ms; " + (changed.same ? "no table differed" : changed.why) + "; " + std::to_string(told) + " told: " + text(st));
+    swofty::json::Array tables;
+    for (auto &t : changed.tables)
+        tables.emplace_back(std::move(t));
+    swofty::json::Object o;
+    o["tables"] = std::move(tables);
+    o["told"] = static_cast<int64_t>(told);
+    o["waited_ms"] = waited;
+    o["took_ms"] = took;
+    end_in_place(st, swofty::json::dump(swofty::json::Value(std::move(o))));
+}
+
+void Live::tell_in_place(bool on, const std::string &from)
+{
+    if (!emit_)
+        return;
+    swofty::json::Object o;
+    o["waiting"] = on;
+    o["in_place"] = true;
+    o["from"] = from;
+    emit_(LOAD_WAITS_EVENT, swofty::json::dump(swofty::json::Value(std::move(o))));
 }
 
 std::string Live::set_saved_dir(std::filesystem::path dir)
@@ -2657,6 +2775,10 @@ void Live::connection_over(uint64_t conn)
         page_up_ = page_between_ = false;
         steady_since_ms_ = now_ms();
     }
+    if (page_free_conn_ == conn)
+        page_free_ = false;
+    if (in_place_ && in_place_->conn == conn)
+        end_in_place(Status::busy("the connection that asked for it closed"));
     if (!waiting_load_)
         return;
     if (waiting_load_->conn == conn)
