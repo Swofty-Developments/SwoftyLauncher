@@ -149,6 +149,8 @@ impl Shell {
                 .ok_text(button)
                 .ok_variant(ButtonVariant::Danger)
                 .show_cancel(true)
+                // Enter would delete here, whichever button has the focus: only the buttons themselves count.
+                .keyboard(false)
                 .on_ok(move |_, _, cx| {
                     let id = id.clone();
                     shell.update(cx, |s, cx| s.manager_drop_career(id, how, cx)).ok();

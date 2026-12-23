@@ -909,7 +909,14 @@ pub struct Career {
     /// Its save on the server.
     pub save: Option<StoredSave>,
     /// How this player gets rid of it, `delete` or `leave`; none from a server or module that can't do either.
+    #[serde(deserialize_with = "or_none")]
     pub can: Option<String>,
+}
+
+/// A value this launcher can't read counts as not said, so a later server's never costs the player the whole list.
+fn or_none<'de, D: serde::Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {
+    let value = Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).ok().flatten())
 }
 
 /// The careers of a player, and the most a player can be in and store, when the module and the server say so.
@@ -917,7 +924,9 @@ pub struct Career {
 #[serde(default)]
 pub struct Careers {
     pub careers: Vec<Career>,
+    #[serde(deserialize_with = "or_none")]
     pub limit: Option<u64>,
+    #[serde(deserialize_with = "or_none")]
     pub storage: Option<Storage>,
 }
 
