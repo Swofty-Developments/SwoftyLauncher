@@ -743,6 +743,34 @@ fn a_failed_step_carries_its_problem_and_dims_the_steps_after_it() {
 }
 
 #[test]
+fn the_room_servers_answer_to_too_many_rooms_gives_its_minutes() {
+    use super::model::room_limit_minutes;
+    let said =
+        |when: &str| format!("You opened or joined too many rooms in a short time. Try again in {when}");
+    assert_eq!(room_limit_minutes(&said("1 minute.")), Some(1));
+    assert_eq!(room_limit_minutes(&said("39 minutes.")), Some(39));
+    for other in [
+        said("a while."),
+        said("5 days."),
+        said(""),
+        "Too many relay credentials requested; try again later.".into(),
+        "Today's relay allowance is used up.".into(),
+    ] {
+        assert_eq!(room_limit_minutes(&other), None, "{other}");
+    }
+
+    let text = said("12 minutes.");
+    let steps = vec![failed_step(
+        "network",
+        serde_json::json!({"code": "turn_refused", "text": text, "retry": true}),
+    )];
+    let card = StepCard::of(&stepped(Phase::Connecting("x".into()), true, steps), false).unwrap();
+    let problem = row(&card, "network").problem.as_ref().unwrap();
+    assert_eq!(problem.text, text);
+    assert!(problem.retry);
+}
+
+#[test]
 fn the_headline_shows_above_the_steps_only_for_what_no_step_says() {
     use super::tracker::{Banner, banner};
     let steps = || vec![step("account", "done"), step("room", "active")];

@@ -350,7 +350,7 @@ pub(crate) fn room_status(state: &SessionState) -> Status {
     }
     let problem = match state.steps.iter().find(|s| s.state == StepState::Failed) {
         Some(step) if online_check_failed(step) => Some(failure(step, state.problem.as_ref())),
-        _ => state.problem.clone(),
+        _ => state.problem.clone().map(in_language),
     };
     let (tone, hint) = match (&problem, progress.step) {
         (Some(_), _) => (Tone::Blocked, None),
@@ -482,6 +482,7 @@ impl StepRow {
             }),
             _ => None,
         }
+        .map(in_language)
         .map(|mut p| {
             p.detail = p.detail.take().filter(|d| !repeats(d, &p.text));
             p
@@ -518,6 +519,26 @@ impl StepRow {
                     .is_some_and(|p| p.code == super::fix::ADDONS_MISSING),
         }
     }
+}
+
+/// The minutes a room server's answer to too many opened rooms names (`too_many_rooms` in its turn.py).
+pub(super) fn room_limit_minutes(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix("You opened or joined too many rooms in a short time. Try again in ")?;
+    let (minutes, unit) = rest.split_once(' ')?;
+    matches!(unit.trim_end_matches('.'), "minute" | "minutes").then_some(())?;
+    minutes.parse().ok()
+}
+
+/// `problem` with the room server's sentence in the player's language. Every other one stays as the module says it.
+fn in_language(mut problem: Problem) -> Problem {
+    if let Some(minutes) = room_limit_minutes(&problem.text) {
+        problem.text = trn(
+            minutes,
+            "You opened or joined too many rooms in a short time. Try again in {count} minute.",
+            "You opened or joined too many rooms in a short time. Try again in {count} minutes.",
+        );
+    }
+    problem
 }
 
 /// Whether `detail` says the same as `text`, ignoring case and a closing full stop.
