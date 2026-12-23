@@ -135,6 +135,27 @@ test("before the host has chosen the guest waits calmly: no button of the page i
     assert.deepEqual(w.said, []);
 });
 
+test("a host who is back in the career is not said to be about to start: the guest reads that the host has to come first", async () => {
+    const host = (where) => ({ members: [{ ...JO, where }, { ...ARI, where: "weekend" }] });
+    const w = await world(state("a", null, host("weekend"))).ready();
+    assert.equal(w.text(), "Waiting for Jo to start Practice 1");
+    for (const where of ["home", "calendar", "preseason"]) {
+        w.set(state("a", null, host(where)));
+        assert.equal(w.text(), "Waiting for Jo to enter the race weekend", where);
+    }
+    for (const where of ["weekend", "results", "loading", null, undefined]) {
+        w.set(state("a", null, host(where)));
+        assert.equal(w.text(), "Waiting for Jo to start Practice 1", String(where));
+    }
+    w.set(state("a", null, host("home"), word("manage")));
+    assert.equal(w.text(), "Waiting for Jo to enter the race weekend", "a choice from before the host left counts no more");
+    w.pass(600000);
+    assert.deepEqual(w.events, []);
+    w.set(state("a", gate(1), host("home")));
+    assert.equal(w.text(), "Joining Practice 1", "an open start says more than a place that is told late");
+    w.stop();
+});
+
 test("the host manages the session: the guest's page does what its own Manage session does, once", async () => {
     for (const [s, why] of [[state("a", {}, {}, word("manage")), "the host's word"], [state("a", gate(1)), "the open start"], [state("a", runs(1)), "the running session"]]) {
         const w = await world(state("a")).ready();
