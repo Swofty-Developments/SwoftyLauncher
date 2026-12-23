@@ -15,7 +15,7 @@ use crate::activation::place::{
     missing_worlds, place, room_for, shared_ai, slot_asset_group, slot_file, split_archive, stock_track_file,
     track_file, track_group,
 };
-use crate::activation::season_ai::{LATER_AI, Reference, STOCK_TEAMS, SeasonAi};
+use crate::activation::season_ai::{LATER_AI, Original, Reference, STOCK_TEAMS, SeasonAi};
 use crate::activation::ui::{Kept, MapUi, build_ui, plan_lists};
 use crate::addons::builtin::loader_dir;
 use crate::addons::settings::OnAddons;
@@ -452,12 +452,13 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
             .or_default()
             .insert((*track).to_owned(), path);
     }
+    let mut originals: BTreeMap<PathBuf, Original> = BTreeMap::new();
     ai_teams
         .iter()
         .filter(|t| t.package != t.from_package)
         .filter_map(|t| {
             let tracks = shipped.get(&(t.package.clone(), t.team.clone()))?;
-            let against = |package: &str| -> Vec<Reference> {
+            let mut against = |package: &str| -> Vec<Reference> {
                 tracks
                     .iter()
                     .filter_map(|(track, season)| {
@@ -468,6 +469,12 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
                                 ((*f).to_owned(), run.original(&rel))
                             })
                             .filter(|(_, p)| p.is_file())
+                            .map(|(team, path)| {
+                                let original = originals
+                                    .entry(path.clone())
+                                    .or_insert_with(|| Original::new(path));
+                                (team, original.clone())
+                            })
                             .collect();
                         (!stock.is_empty()).then(|| Reference {
                             track: track.clone(),

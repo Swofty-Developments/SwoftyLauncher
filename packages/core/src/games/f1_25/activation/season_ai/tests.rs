@@ -395,7 +395,10 @@ fn reference(dir: &Path, track: &str, variation: &str, donor_brake: u8) -> Refer
     Reference {
         track: track.to_owned(),
         season,
-        stock: vec![("williams".into(), other), ("ferrari".into(), stock)],
+        stock: vec![
+            ("williams".into(), Original::new(other)),
+            ("ferrari".into(), Original::new(stock)),
+        ],
     }
 }
 
@@ -439,6 +442,24 @@ fn an_added_tracks_stand_in_takes_the_season_tables_and_scaled_corners() {
         before_brake,
         "the brake lines stay the added track's"
     );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn an_original_is_opened_once_however_many_stand_ins_try_it() {
+    let dir = dir("once");
+    let refs = vec![reference(&dir, "melbourne", "medium", 7)];
+    let ai = team(refs);
+    let packer = Packer::default();
+    let used = apply(&mut stand_ins(&dir, "medium"), &ai, "williams", None, &packer).unwrap();
+    assert_eq!(used.as_deref(), Some("melbourne"));
+    for (_, original) in &ai.refs[0].stock {
+        std::fs::remove_file(&original.path).unwrap();
+    }
+    for from in ["williams", "ferrari"] {
+        let used = apply(&mut stand_ins(&dir, "medium"), &ai.clone(), from, None, &packer).unwrap();
+        assert_eq!(used.as_deref(), Some("melbourne"), "{from}");
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -551,7 +572,7 @@ fn the_scaling_predicts_the_seasons_own_data_on_a_track_it_was_left_out_for() {
     let reference = Reference {
         track: from.clone(),
         season: at(&season, &from),
-        stock: vec![(team.clone(), stock_at(&from))],
+        stock: vec![(team.clone(), Original::new(stock_at(&from)))],
     };
     let file = ErpFile::open(&stock_at(&to)).unwrap();
     let mut resources: Vec<Resource> = file.erp.resources.iter().map(|r| file.load(r).unwrap()).collect();

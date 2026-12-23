@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 use swofty_formats::bxml::{Document, Element};
 use swofty_formats::erp::{ErpFile, Packer, Resource, ZSTD_LEVEL};
@@ -47,7 +48,65 @@ const FP32: [u8; 4] = *b"fp32";
 pub struct Reference {
     pub track: String,
     pub season: PathBuf,
-    pub stock: Vec<(String, PathBuf)>,
+    pub stock: Vec<(String, Original)>,
+}
+
+/// One of the game's own AI archives. Its clones share what was read from it, so a build that tries many
+/// teams against it opens it once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Original {
+    pub path: PathBuf,
+    read: Arc<Opened>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Opened {
+    brake: OnceLock<Vec<u8>>,
+    tables: OnceLock<Tables>,
+}
+
+/// What a season's data is compared with, read only from an archive whose brake lines matched.
+#[derive(Debug, PartialEq, Eq)]
+struct Tables {
+    copd: Option<Vec<u8>>,
+    vp: Option<Vec<u8>>,
+}
+
+impl Original {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            read: Arc::default(),
+        }
+    }
+
+    /// The archive's tables, when `same` takes its brake lines for those of `brake`.
+    fn matching(&self, brake: &[u8], same: SameBrakeLines) -> Option<&Tables> {
+        let mut file = None;
+        let own = match self.read.brake.get() {
+            Some(own) => own,
+            None => {
+                let opened = file.insert(ErpFile::open(&self.path).ok()?);
+                let own = data_of(opened, "brakelinesettings")?;
+                self.read.brake.get_or_init(|| own)
+            }
+        };
+        if !same(brake, own) {
+            return None;
+        }
+        if let Some(tables) = self.read.tables.get() {
+            return Some(tables);
+        }
+        let file = match file {
+            Some(file) => file,
+            None => ErpFile::open(&self.path).ok()?,
+        };
+        let tables = Tables {
+            copd: data_of(&file, "copd"),
+            vp: data_of(&file, "vp_times"),
+        };
+        Some(self.read.tables.get_or_init(|| tables))
+    }
 }
 
 /// The AI team of an addon's own folder with the references to scale its data on an added track from.
@@ -368,9 +427,12 @@ fn data_of(file: &ErpFile, ext: &str) -> Option<Vec<u8>> {
     file.load(named(file, ext)?).ok()?.fragments.first()?.data().ok()
 }
 
+fn pkg_from(data: &[u8]) -> Option<Pkg> {
+    is_pkg(data).then(|| Pkg::parse(data).ok()).flatten()
+}
+
 fn pkg_of(file: &ErpFile, ext: &str) -> Option<Pkg> {
-    let data = data_of(file, ext)?;
-    is_pkg(&data).then(|| Pkg::parse(&data).ok()).flatten()
+    pkg_from(&data_of(file, ext)?)
 }
 
 type SameBrakeLines = fn(&[u8], &[u8]) -> bool;
@@ -404,14 +466,18 @@ fn near_brake_lines(season: &[u8], stock: &[u8]) -> bool {
         )
 }
 
-fn stock_donor(reference: &ErpFile, r: &Reference, from: &str, same: SameBrakeLines) -> Option<ErpFile> {
+fn stock_donor<'a>(
+    reference: &ErpFile,
+    r: &'a Reference,
+    from: &str,
+    same: SameBrakeLines,
+) -> Option<&'a Tables> {
     let brake = data_of(reference, "brakelinesettings")?;
     let first = r.stock.iter().filter(|(t, _)| t == from);
     let rest = r.stock.iter().filter(|(t, _)| t != from);
-    first.chain(rest).find_map(|(_, path)| {
-        let file = ErpFile::open(path).ok()?;
-        same(&brake, &data_of(&file, "brakelinesettings")?).then_some(file)
-    })
+    first
+        .chain(rest)
+        .find_map(|(_, original)| original.matching(&brake, same))
 }
 
 struct Scaled {
@@ -449,13 +515,13 @@ fn scale_from(
     let copd = corners(
         &Pkg::parse(&added("copd")?).ok()?,
         &pkg_of(&season, "copd")?,
-        &pkg_of(&stock, "copd")?,
+        &pkg_from(stock.copd.as_deref()?)?,
         fit.resample_corners,
     )?;
     let vp = rescale_vp(
         &added("vp_times")?,
         &data_of(&season, "vp_times")?,
-        &data_of(&stock, "vp_times")?,
+        stock.vp.as_deref()?,
         lap_metres,
     )?;
     let tables = CAR_TABLES
