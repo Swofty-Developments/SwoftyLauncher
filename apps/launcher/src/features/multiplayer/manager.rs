@@ -15,10 +15,12 @@ use swofty_core::games::f1_manager_24::multiplayer::{
     self as mp, AddonAt, Client, GAME, Here, Link, Listed, LivePage, Look, MissingAddon, Plays, Refusal, Room,
 };
 use swofty_core::games::f1_manager_24::saves;
+use swofty_core::online::server::sign_in::Session;
 use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
+use super::model::older_line;
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
@@ -69,8 +71,22 @@ pub(crate) struct View {
     pub(crate) link: Option<Link>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub(crate) online: BTreeMap<String, bool>,
+    /// The players whose module is older than another player's, by account id.
+    pub(crate) outdated: Vec<String>,
     /// The live room's state for this player, while a live session runs.
     pub(crate) live: Option<LivePage>,
+}
+
+impl View {
+    /// Says which connected players run an older version of the room's software.
+    pub(crate) fn older_line(&self) -> Option<String> {
+        let room = self.room.as_ref()?;
+        let me = self.outdated.contains(&room.user).then_some(("", true));
+        let others = room.members.iter().filter(|m| {
+            m.user != room.user && self.outdated.contains(&m.user) && self.online.get(&m.user) == Some(&true)
+        });
+        older_line(me.into_iter().chain(others.map(|m| (m.name.as_str(), false))))
+    }
 }
 
 /// What the page is doing off the UI thread.
@@ -128,6 +144,8 @@ pub(crate) struct ManagerRooms {
     rooms_loading: bool,
     rooms_read: Option<Instant>,
     pub(super) kept: super::manager_careers::Kept,
+    /// The room the player left or that closed, until one is open again.
+    pub(super) left: Option<super::manager_left::Left>,
     /// Why the server refuses F1 Manager 2024 rooms: an older server, or no access.
     pub(crate) refused: Option<String>,
     pub(crate) working: Option<Work>,
@@ -175,6 +193,7 @@ impl ManagerRooms {
             rooms_loading: false,
             rooms_read: None,
             kept: Default::default(),
+            left: None,
             refused: None,
             working: None,
             error: None,
@@ -395,10 +414,17 @@ fn attach(root: &Path, copy: &Path, room: &Room, client: &Client) -> Attached {
     }
 }
 
+/// The sign-in the module's room connection runs on. While the room's game is `playing`, an answer that this account
+/// isn't cleared doesn't end it: the server can say so for a while after a restart, before it knows its players again,
+/// and it closes the room itself for a player it doesn't let in. A sign-in that ended or was banned is gone, so it ends.
+pub(crate) fn watch_token(session: Option<&Session>, playing: bool) -> Option<String> {
+    let s = session?;
+    (playing || s.allowed_in(GAME) != Some(false)).then(|| s.token.clone())
+}
+
 impl Shell {
     pub(crate) fn manager_token(&self) -> Option<String> {
-        let s = self.account.session.as_ref()?;
-        (s.allowed_in(GAME) != Some(false)).then(|| s.token.clone())
+        watch_token(self.account.session.as_ref(), false)
     }
 
     pub(super) fn manager_copy(&self) -> Option<PathBuf> {
@@ -497,7 +523,10 @@ impl Shell {
         }
         let client = mp::loaded();
         let room = client.as_ref().and_then(|c| c.room());
-        let want = room.as_ref().and(token);
+        let playing = self.manager.watching.is_some() && self.manager_running();
+        let want = room
+            .as_ref()
+            .and_then(|_| watch_token(self.account.session.as_ref(), playing));
         let live = client.as_ref().map(|c| c.live()).unwrap_or_default();
         let m = &mut self.manager;
         if want.is_none()
@@ -522,6 +551,7 @@ impl Shell {
             room,
             link: live.link,
             online: live.online,
+            outdated: live.outdated,
             live: live.live,
         };
         match (
@@ -557,6 +587,7 @@ impl Shell {
             self.career_room_check(cx);
             cx.notify();
         }
+        self.manager_left_tick(cx);
         self.career_lease(cx);
         self.manager_trades_poll(cx);
         self.manager_born_tick(cx);
@@ -572,7 +603,8 @@ impl Shell {
         if shown && due && self.manager.view.room.is_none() {
             self.manager_list(cx);
         }
-        if shown && self.manager.view.room.is_none() && self.manager.kept.due() {
+        let roomless = self.manager.view.room.is_none() || self.manager_room_closed();
+        if shown && roomless && self.manager.kept.due() {
             self.manager_read_careers(cx);
         }
     }
@@ -985,18 +1017,21 @@ impl Shell {
     }
 
     pub(crate) fn manager_leave(&mut self, cx: &mut Context<Self>) {
-        let stays = self
-            .manager
-            .view
-            .room
-            .as_ref()
-            .and_then(super::manager_careers::stays_line);
+        let room = self.manager.view.room.clone();
+        let stays = room.as_ref().and_then(super::manager_careers::stays_line);
         self.manager_run(
             Work::Leave,
-            |ask, client| client.leave(&ask.token).map_err(|e| sentence(&e)),
-            move |this, left: Result<Option<mp::LastDays>, String>, cx| match left {
-                Ok(last) => {
+            |ask, client| {
+                let held = mp::kept_save(&ask.root);
+                let last = client.leave(&ask.token).map_err(|e| sentence(&e))?;
+                Ok((last, held))
+            },
+            move |this, left: Result<(Option<mp::LastDays>, Option<mp::KeptSave>), String>, cx| match left {
+                Ok((last, held)) => {
                     this.manager.kept.look_again();
+                    this.manager.left = room
+                        .and_then(|r| super::manager_left::Left::of(&r, Instant::now()))
+                        .map(|l| l.after(last.as_ref(), held));
                     if let Some(last) = last.filter(|l| !l.saved) {
                         note(&format!(
                             "F1 Manager 2024: multiplayer: left without the last days: {}",

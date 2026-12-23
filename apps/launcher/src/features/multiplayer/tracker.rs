@@ -5,7 +5,7 @@ use swofty_core::online::multiplayer::types::{Phase, Problem, SessionState, Step
 use swofty_i18n::{tr, trf};
 
 use super::career::{career_doing, career_wait_lines, is_career, partner_wait};
-use super::model::{StepCard, StepRow, repeats};
+use super::model::{StepCard, StepRow, older_line, repeats};
 
 /// What the launcher itself knows about the room's game, beside the session's state.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -285,6 +285,14 @@ fn focus(
     };
     if live && here.saved_copy {
         push_new(&mut lines, Some(saved_copy_line().to_owned()), &[]);
+    }
+    if live {
+        let older = state.members.iter().filter(|m| m.outdated && m.connected);
+        push_new(
+            &mut lines,
+            older_line(older.map(|m| (m.name.as_str(), m.me))),
+            &[],
+        );
     }
     let hint = row
         .hint
