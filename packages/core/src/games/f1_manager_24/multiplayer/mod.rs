@@ -33,6 +33,7 @@ use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Kind, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 
 /// The module's name on the server and the ABI this launcher speaks to it.
 pub const MODULE: &str = "mp-f1m-launcher";
@@ -889,8 +890,12 @@ impl Client {
         });
         let window = grant::Window::default();
         let held = window.clone();
+        let root = data.to_path_buf();
         let hooks = Hooks {
             call: Box::new(move |request| {
+                if request.get("op").and_then(Value::as_str) == Some("usage") {
+                    return Ok(json!(usage::enabled(&root)));
+                }
                 grant::answer(request, &held, &grant::listed(), crate::catalog::now_secs())
                     .unwrap_or_else(|| host::answer(request))
             }),
