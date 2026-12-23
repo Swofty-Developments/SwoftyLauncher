@@ -213,6 +213,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) missing: Vec<MissingAddon>,
     pub(crate) code: Entity<InputState>,
     pub(crate) scroll: ScrollHandle,
+    /// Where the Create dialog's row of career types is scrolled to.
+    pub(crate) kinds_scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) shown: super::manager_shown::Shown,
     pub(crate) trading: super::manager_trade::Trading,
@@ -258,6 +260,7 @@ impl ManagerRooms {
             missing: Vec::new(),
             code: cx.new(|cx| InputState::new(window, cx).placeholder(tr("F1-ABC123"))),
             scroll: ScrollHandle::new(),
+            kinds_scroll: ScrollHandle::new(),
             smooth: Default::default(),
             shown: Default::default(),
             trading: Default::default(),
