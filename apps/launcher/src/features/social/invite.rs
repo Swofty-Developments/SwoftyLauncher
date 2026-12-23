@@ -10,11 +10,13 @@ use gpui_kit::component::{Disableable, Selectable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::game::GameId;
+use swofty_core::social::client::SocialError;
 use swofty_core::social::{Friend, Friendship, Status, UserCard};
 use swofty_i18n::{tr, trf};
 
 use super::profile::presence_line;
 use super::state::shows_online;
+use crate::app::app_log::note;
 use crate::shell::games::SideState;
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, PlayState, Shell};
@@ -135,6 +137,43 @@ pub(crate) fn game_invite_sent(game: GameId) -> String {
     )
 }
 
+/// What became of an invite, for the launcher's log.
+#[derive(Debug)]
+pub(crate) enum Went<'a> {
+    Sent,
+    Failed(&'a SocialError),
+    /// Nothing was sent, and why.
+    Not(&'a str),
+}
+
+/// The log's line for an invite made while `game` was on screen. It never names the friend, the account or the room.
+fn invite_line(to: Option<&InviteTo>, game: GameId, online: bool, went: &Went<'_>) -> String {
+    let what = match to {
+        Some(InviteTo::Game(_)) => "game invite",
+        _ => "room invite",
+    };
+    let friend = if online { "online" } else { "offline" };
+    let went = match went {
+        Went::Sent => "sent".to_owned(),
+        Went::Not(why) => format!("not sent: {why}"),
+        Went::Failed(e) => {
+            let why = match e {
+                SocialError::Api(e) => e.message.as_str(),
+                SocialError::Banned(_) => "the account is banned",
+                SocialError::Muted(_) => "the account can't post",
+                SocialError::Blocked(_) => "the text was turned down",
+                SocialError::Unavailable => "the server has no invites",
+            };
+            match e.status() {
+                0 => format!("failed: {why}"),
+                s if s >= 500 => format!("failed ({s}): {why}"),
+                s => format!("refused ({s}): {why}"),
+            }
+        }
+    };
+    format!("social: {what} in {}, friend {friend}: {went}", game.info().name)
+}
+
 /// The invite popover and who was invited to what, when.
 #[derive(Default)]
 pub(crate) struct Invites {
@@ -218,9 +257,20 @@ impl Shell {
         self.send_invite(user, InviteTo::Game(game), cx);
     }
 
+    /// Logs what became of an invite to the friend `user`; `to` is None when there was no room to invite to.
+    pub(super) fn note_invite(&self, user: &str, to: Option<&InviteTo>, went: &Went<'_>) {
+        let online = self
+            .social
+            .data
+            .friend(user)
+            .is_some_and(|f| shows_online(&f.user));
+        note(&invite_line(to, self.games.active, online, went));
+    }
+
     fn send_invite(&mut self, user: String, to: InviteTo, cx: &mut Context<Self>) {
         let now = Instant::now();
         if self.social.invites.invited(&user, &to, now) {
+            self.note_invite(&user, Some(&to), &Went::Not("invited within the last minute"));
             return;
         }
         let key = to.key(&user);
@@ -236,10 +286,13 @@ impl Shell {
             return;
         }
         let Some(client) = super::client(self) else {
+            self.social.invites.sent.remove(&key);
+            self.note_invite(&user, Some(&to), &Went::Not("signed out"));
             return;
         };
         cx.spawn(async move |this, cx| {
             let send = to.clone();
+            let friend = user.clone();
             let done = cx
                 .background_executor()
                 .spawn(async move {
@@ -250,6 +303,8 @@ impl Shell {
                 })
                 .await;
             this.update(cx, |s, cx| {
+                let went = done.as_ref().map_or_else(Went::Failed, |_| Went::Sent);
+                s.note_invite(&friend, Some(&to), &went);
                 match (done, &to) {
                     (Ok(_), InviteTo::Game(game)) => {
                         s.account
@@ -495,9 +550,13 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use swofty_core::game::GameId;
+    use swofty_core::online::server::api::ApiError;
+    use swofty_core::social::client::SocialError;
     use swofty_core::social::{Friend, Friendship, Notification, NotificationKind, Status, mock};
 
-    use super::{InviteTo, Invites, game_invite_sent, invite_for, invite_lists, invited_game};
+    use super::{
+        InviteTo, Invites, Went, game_invite_sent, invite_for, invite_line, invite_lists, invited_game,
+    };
 
     #[test]
     fn lists_put_reachable_friends_first_and_skip_the_room() {
@@ -510,6 +569,33 @@ mod tests {
         );
         assert_eq!(names(&offline).len(), 6);
         assert_eq!(names(&offline).first().map(String::as_str), Some("Dani"));
+    }
+
+    #[test]
+    fn the_log_says_what_became_of_an_invite_without_the_room_or_the_friend() {
+        let api = |status: u16, message: &str| {
+            let mut e = ApiError::network(message);
+            e.status = status;
+            SocialError::Api(e)
+        };
+        let to = InviteTo::Room("F1-ABC123".into());
+        let line = |online, went: Went<'_>| invite_line(Some(&to), GameId::F1Manager24, online, &went);
+        assert_eq!(
+            line(true, Went::Sent),
+            "social: room invite in F1 Manager 2024, friend online: sent"
+        );
+        assert_eq!(
+            line(true, Went::Failed(&api(409, "The room is full."))),
+            "social: room invite in F1 Manager 2024, friend online: refused (409): The room is full."
+        );
+        assert_eq!(
+            line(false, Went::Failed(&api(0, "no connection"))),
+            "social: room invite in F1 Manager 2024, friend offline: failed: no connection"
+        );
+        assert_eq!(
+            invite_line(None, GameId::F1Manager24, true, &Went::Not("no room is open")),
+            "social: room invite in F1 Manager 2024, friend online: not sent: no room is open"
+        );
     }
 
     #[test]
