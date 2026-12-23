@@ -97,6 +97,7 @@ test("our text opens the bar around it, and the game's next notification in the 
     for (let i = 0; i < 2; i++) {
         const drawn = b.show(Note.description(std, "Hello.").description);
         assert.deepEqual([drawn.type, drawn.said, drawn.props.style.color], ["div", "Hello.", "#F7F4F1"]);
+        assert.equal(Number.parseFloat(drawn.props.style.lineHeight).toFixed(4), (2.7777777778 / 2).toFixed(4));
         assert.deepEqual(b.styles(), [{}, { maxHeight: "12rem" }, {}, { boxSizing: "border-box", maxWidth: "25.5555555556rem" }, {}, { paddingRight: "1.1111111111rem" }, { display: "none" }, {}]);
         b.end();
         b.show("The game's own text");

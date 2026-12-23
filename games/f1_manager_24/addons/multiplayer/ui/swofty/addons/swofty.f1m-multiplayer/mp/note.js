@@ -3,7 +3,7 @@
 define([], function () {
     "use strict";
 
-    // What the game sets, in thousandths of its rem: the bar is 45.6 rem wide, a text's row 1.6 rem high.
+    // What the game sets, in thousandths of its rem: the bar is 45.6 rem wide, a field 2.8 rem high.
     var ROOM = 37444;
     var BAR = 39600;
     var TITLE = 23333;
@@ -13,6 +13,8 @@ define([], function () {
     // For letters a little wider than the ones listed.
     var SAFE = 1.04;
     var CUT = "\u2026";
+    // Two of these rows are as high as the icon's field, so the bar keeps the game's height.
+    var STYLE = { color: "#F7F4F1", lineHeight: "1.3888888889rem" };
     var Text = null;
     // The widths of the characters from the space to the tilde, in hundredths of the font size.
     var TEXT_WIDTHS = [22, 25, 37, 56, 56, 56, 69, 21, 26, 26, 42, 56, 22, 44, 22, 41, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 22, 25, 56, 56, 56, 45, 98, 60, 62, 54, 64, 55, 53, 62, 68, 25, 29, 57, 48, 84, 68, 66, 59, 66, 62, 54, 53, 64, 58, 89, 56, 54, 54, 33, 44, 33, 56, 63, 24, 50, 53, 44, 53, 50, 33, 51, 54, 22, 22, 48, 23, 84, 54, 53, 53, 53, 35, 46, 35, 53, 48, 76, 45, 48, 46, 35, 23, 35, 56];
@@ -163,7 +165,7 @@ define([], function () {
                 this.changed = [];
             }
             render(props) {
-                return props.draw("div", { style: { color: "#F7F4F1" } }, props.said);
+                return props.draw("div", { style: STYLE }, props.said);
             }
         };
         Text.of = Component;
@@ -175,7 +177,7 @@ define([], function () {
         if (!said || !std || typeof std.h !== "function")
             return { description: said };
         var preact = std.preact;
-        return { description: preact && preact.Component ? std.h(textIn(preact.Component), { draw: std.h, said: said }) : std.h("div", { style: { color: "#F7F4F1" } }, said) };
+        return { description: preact && preact.Component ? std.h(textIn(preact.Component), { draw: std.h, said: said }) : std.h("div", { style: STYLE }, said) };
     }
 
     return { title: title, name: name, fits: fits, about: about, clip: clip, pieces: pieces, description: description };
