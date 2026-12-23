@@ -3,15 +3,18 @@
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use gpui_kit::*;
 use serde_json::{Value, json};
 use swofty_core::games::f1_manager_24::multiplayer::{
-    Career, Keep, Link, Listed, LivePage, Look, MissingAddon, Room, SaveChoice,
+    Career, Keep, LastDays, Link, Listed, LivePage, Look, MissingAddon, Room, SaveChoice,
 };
 use swofty_core::social::Friend;
 
 use super::manager::{Create, Dialog, Join};
+use super::manager_careers::Kept;
+use super::manager_left::Left;
 use super::manager_start::{Start, Way};
 use crate::shell::Shell;
 
@@ -21,6 +24,11 @@ pub(super) const ENV: &str = "SWOFTY_F1M_MP_PREVIEW";
 /// The previews a debug build can show by name, as `SWOFTY_F1M_MP_PREVIEW=<name>`.
 pub(super) const NAMES: &[&str] = &[
     "lobby",
+    "lobby-rooms",
+    "lobby-many",
+    "lobby-guest",
+    "lobby-failed",
+    "lobby-refused",
     "lobby-empty",
     "host",
     "player",
@@ -96,6 +104,11 @@ pub(super) fn hold(shell: &mut Shell, cx: &mut Context<Shell>) -> bool {
     true
 }
 
+/// The player's own id in the made-up careers.
+pub(super) fn me() -> Option<&'static str> {
+    name().map(|_| ME)
+}
+
 /// Whether the preview is the lobby while the game makes a new room's career.
 pub(super) fn making() -> bool {
     name() == Some("start-new")
@@ -103,7 +116,7 @@ pub(super) fn making() -> bool {
 
 /// The friends the lobby lists in rooms, in a lobby preview.
 pub(super) fn friends() -> Option<Vec<Friend>> {
-    name().filter(|n| n.starts_with("lobby"))?;
+    name().filter(|n| *n == "lobby-rooms")?;
     serde_json::from_value(json!([
         friend("u-jordi", "Jordi", "online", Some(("F1-K7QX2M", "Jordi", 4))),
         friend("u-maya", "Maya", "away", Some(("F1-R2D9TA", "Theo", 7))),
@@ -131,11 +144,32 @@ fn show(shell: &mut Shell, name: &str) {
     let m = &mut shell.manager;
     m.rooms_loaded = true;
     m.rooms = match name {
-        "lobby-empty" => Vec::new(),
+        "lobby" | "lobby-guest" | "lobby-empty" | "lobby-failed" | "lobby-refused" => Vec::new(),
         _ => rooms(),
     };
+    match name {
+        "lobby" | "lobby-rooms" => m.kept = Kept::preview(careers()),
+        "lobby-many" => m.kept = Kept::preview(many_careers()),
+        "lobby-guest" => m.kept = Kept::preview(guest_careers()),
+        "lobby-empty" => m.kept = Kept::preview(Vec::new()),
+        "lobby-failed" => {
+            m.kept = Kept::preview_failed();
+            m.rooms_failed = true;
+        }
+        "lobby-refused" => {
+            m.refused = Some("F1 Manager 2024 multiplayer needs the Multiplayer Access role.".into());
+        }
+        _ => {}
+    }
     if name == "lobby" {
-        m.kept.list = careers();
+        m.left = room(true).and_then(|r| Left::of(&r, Instant::now())).map(|left| {
+            let last = LastDays {
+                day: NOW_DAY,
+                saved: true,
+                ..LastDays::default()
+            };
+            left.after(Some(&last), None)
+        });
     }
     match name {
         "host" | "trade" | "trade-card" => {
@@ -279,19 +313,92 @@ fn rooms() -> Vec<Listed> {
     .unwrap_or_default()
 }
 
-/// The player's careers on the server: one to open, one a room plays, and one that waits for its host.
+/// Four careers that all drive for McLaren, told apart by their days, players and when they were played.
 fn careers() -> Vec<Career> {
     let now = crate::services::game::now_secs() as i64;
-    let me = |owner: bool| json!({"user_id": ME, "name": "Alex", "owner": owner});
-    let host = |id: &str, name: &str| json!({"user_id": id, "name": name, "owner": true});
+    let mclaren = |id: &str, day: i64, ago: i64, with: Option<(&str, &str)>| {
+        let mut members = vec![json!({"user_id": ME, "name": "Alex", "owner": true})];
+        members.extend(with.map(|(id, name)| json!({"user_id": id, "name": name, "owner": false})));
+        json!({"career_id": id, "owned": true, "version": 7, "updated_at": now - ago,
+               "meta": {"team": "McLaren", "team_id": 2, "day": day}, "members": members})
+    };
     serde_json::from_value(json!([
-        {"career_id": "1", "owned": true, "version": 7, "updated_at": now - 7_200,
-         "meta": {"team": "McLaren", "team_id": 2, "day": NOW_DAY},
-         "members": [me(true), {"user_id": "u-maya", "name": "Maya", "owner": false}]},
-        {"career_id": "2", "owned": false, "version": 12, "updated_at": now - 600, "room": "F1-K7QX2M",
-         "meta": {"team": "Ferrari", "team_id": 1, "day": NOW_DAY + 60}, "members": [host("u-jordi", "Jordi"), me(false)]},
-        {"career_id": "3", "owned": false, "version": 3,
-         "meta": {"team": "Williams", "team_id": 6, "day": NOW_DAY - 300}, "members": [host("u-theo", "Theo"), me(false)]},
+        mclaren("1", NOW_DAY, 7_200, Some(("u-maya", "Maya"))),
+        mclaren("2", NOW_DAY - 11, 7 * 86_400, None),
+        mclaren("3", NOW_DAY - 11, 7 * 86_400 + 60, Some(("u-jordi", "Jordi"))),
+        mclaren("4", NOW_DAY - 11, 7 * 86_400 + 120, Some(("u-kai", "Kai"))),
+    ]))
+    .unwrap_or_default()
+}
+
+/// Nine careers: ten players, long names, a team the career made, one a room plays and ones that wait.
+fn many_careers() -> Vec<Career> {
+    let now = crate::services::game::now_secs() as i64;
+    let names = [
+        "Alex",
+        "Maya",
+        "Jordi",
+        "Theo",
+        "Kai",
+        "Ana",
+        "Lea",
+        "Sam",
+        "Bartholomew Featherstonehaugh",
+        "Nia",
+    ];
+    let members = |count: usize, owner: usize| -> Vec<Value> {
+        names
+            .iter()
+            .take(count)
+            .enumerate()
+            .map(|(i, name)| {
+                let id = match i {
+                    0 => ME.to_owned(),
+                    _ => format!("u-{i}"),
+                };
+                json!({"user_id": id, "name": name, "owner": i == owner})
+            })
+            .collect()
+    };
+    let teams = [
+        (3, "Red Bull Racing", 10),
+        (1, "Ferrari", 4),
+        (4, "Mercedes", 1),
+        (32, "Scuderia Antipodean Endurance Motorsport Works", 2),
+        (6, "Williams", 7),
+        (10, "Aston Martin", 2),
+        (7, "Haas", 3),
+        (9, "Kick Sauber", 1),
+        (5, "Alpine", 5),
+    ];
+    let careers: Vec<Value> = teams
+        .iter()
+        .enumerate()
+        .map(|(i, (team, name, players))| {
+            let i = i as i64;
+            let guest = i == 4 || i == 5;
+            let room = match i {
+                2 => json!("F1-R2D9TA"),
+                4 => json!("F1-K7QX2M"),
+                _ => Value::Null,
+            };
+            json!({"career_id": (i + 1).to_string(), "owned": !guest, "version": 3, "room": room,
+                   "updated_at": now - 3_600 - i * 86_400,
+                   "meta": {"team": name, "team_id": team, "day": NOW_DAY - i * 40},
+                   "members": members(*players, usize::from(guest))})
+        })
+        .collect();
+    serde_json::from_value(Value::Array(careers)).unwrap_or_default()
+}
+
+/// Only another player's career, which waits for them to open it.
+fn guest_careers() -> Vec<Career> {
+    let now = crate::services::game::now_secs() as i64;
+    serde_json::from_value(json!([
+        {"career_id": "1", "owned": false, "version": 3, "updated_at": now - 3 * 86_400,
+         "meta": {"team": "Williams", "team_id": 6, "day": NOW_DAY - 300},
+         "members": [{"user_id": "u-theo", "name": "Theo", "owner": true},
+                     {"user_id": ME, "name": "Alex", "owner": false}]},
     ]))
     .unwrap_or_default()
 }
@@ -549,7 +656,9 @@ mod tests {
                 .is_some_and(|s| s.len() + r.members.len() == 10)
         }));
         assert!(room(false).is_some_and(|r| !r.host && r.edits.len() == 2));
-        assert_eq!(careers().len(), 3);
+        assert_eq!(careers().len(), 4);
+        assert!(many_careers().len() == 9 && many_careers().iter().any(|c| c.members.len() == 10));
+        assert!(guest_careers().iter().all(|c| !c.owned));
         assert!(choice().is_some_and(|c| c.save == CHOICE && c.room.race.is_some() && c.pc.day > c.room.day));
         assert!(look().is_some_and(|l| l.choices.len() == 10));
         for name in NAMES

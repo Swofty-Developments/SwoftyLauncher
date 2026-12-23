@@ -28,7 +28,7 @@ use crate::shell::games::{Begin, begin};
 use crate::shell::notices::{Notification, post};
 use crate::ui::scale::{Hit, fixed, font_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::{Callout, Field, SeatCard, Segmented, badge, rail_card, rail_note, side_scroll_on};
+use crate::ui::{Callout, Field, SeatCard, Segmented, badge, rail_card, side_scroll_on};
 
 use super::manager_shown::team_colour;
 
@@ -415,18 +415,17 @@ impl Shell {
         }
     }
 
-    /// The rooms this account is in: the one this launcher is in, and the others it was seated in, each with Open.
-    pub(crate) fn manager_rooms_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let card = rail_card(tr("YOUR ROOMS"), p);
+    /// The rooms this account is in: the one this launcher is in, and the others it was seated in.
+    pub(super) fn manager_own_rooms(&self) -> Vec<&Listed> {
         let user = self.manager_ask().map(|a| a.user).unwrap_or_default();
         let current = self.manager.view.room.as_ref().map(|r| r.code.clone());
-        let mine = rooms_of(&self.manager.rooms, &user, current.as_deref());
-        if mine.is_empty() {
-            return card.child(rail_note(
-                tr("Rooms you create or join show up here. Create one to start a new multiplayer career."),
-                p,
-            ));
-        }
+        rooms_of(&self.manager.rooms, &user, current.as_deref())
+    }
+
+    /// [`Shell::manager_own_rooms`], each with Open.
+    pub(crate) fn manager_rooms_card(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let card = rail_card(tr("YOUR ROOMS"), p);
+        let mine = self.manager_own_rooms();
         let blocked = self.manager.working.is_some();
         card.children(mine.into_iter().take(4).enumerate().map(|(i, r)| {
             let code = r.code.clone();

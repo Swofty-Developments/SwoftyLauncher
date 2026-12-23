@@ -1519,7 +1519,6 @@
   "A player with the invite code can take it.": "Um jogador com o código de convite pode ocupá-la.",
   "Each player takes a team": "Cada jogador assume uma equipe",
   "FRIENDS IN ROOMS": "AMIGOS EM SALAS",
-  "Friends in a room show here, so you can join them.": "Amigos em uma sala aparecem aqui, para você entrar com eles.",
   "GOOD TO KNOW": "BOM SABER",
   "HOW IT WORKS": "COMO FUNCIONA",
   "No open rooms right now": "Nenhuma sala aberta agora",
@@ -1850,5 +1849,14 @@
   "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Um programa neste PC está bloqueando a conexão, por exemplo uma VPN, um antivírus ou um firewall. Desative-o e tente de novo.",
   "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Um programa neste PC pode estar bloqueando a conexão, por exemplo uma VPN, um antivírus ou um firewall. Desative-o e tente de novo.",
   "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "O servidor de retransmissão não respondeu. Uma VPN, um antivírus, um firewall ou a sua rede pode estar bloqueando-o. Desative-os ou use outra rede e tente de novo.",
-  "The relay isn't available right now. Try again in a few minutes.": "O servidor de retransmissão não está disponível no momento. Tente de novo em alguns minutos."
+  "The relay isn't available right now. Try again in a few minutes.": "O servidor de retransmissão não está disponível no momento. Tente de novo em alguns minutos.",
+  "Open career": "Abrir carreira",
+  "Start a multiplayer career": "Comece uma carreira multijogador",
+  "Create a room for a new career, or join a friend's with their invite code.": "Crie uma sala para uma carreira nova ou entre na de um amigo com o código de convite dele.",
+  "Just you": "Só você",
+  "With {name}": "Com {name}",
+  "With {first} and {second}": "Com {first} e {second}",
+  "Last played {ago}": "Jogada pela última vez {ago}",
+  "YOUR OTHER CAREERS": "SUAS OUTRAS CARREIRAS",
+  "With {name} and {count} other": ["Com {name} e mais {count}", "Com {name} e mais {count}", "Com {name} e mais {count}"]
 }

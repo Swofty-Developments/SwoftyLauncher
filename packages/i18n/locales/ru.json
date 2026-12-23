@@ -1445,7 +1445,6 @@
   "A player with the invite code can take it.": "Его может занять игрок с кодом приглашения.",
   "Each player takes a team": "Каждый игрок берёт команду",
   "FRIENDS IN ROOMS": "ДРУЗЬЯ В КОМНАТАХ",
-  "Friends in a room show here, so you can join them.": "Здесь видны друзья в комнатах, чтобы вы могли к ним присоединиться.",
   "GOOD TO KNOW": "ПОЛЕЗНО ЗНАТЬ",
   "HOW IT WORKS": "КАК ЭТО РАБОТАЕТ",
   "No open rooms right now": "Сейчас нет открытых комнат",
@@ -1776,5 +1775,14 @@
   "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Программа на этом ПК блокирует соединение, например VPN, антивирус или брандмауэр. Отключите её и повторите попытку.",
   "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Возможно, программа на этом ПК блокирует соединение, например VPN, антивирус или брандмауэр. Отключите её и повторите попытку.",
   "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "Сервер-ретранслятор не ответил. Возможно, его блокирует VPN, антивирус, брандмауэр или ваша сеть. Отключите их или используйте другую сеть и повторите попытку.",
-  "The relay isn't available right now. Try again in a few minutes.": "Сервер-ретранслятор сейчас недоступен. Повторите попытку через несколько минут."
+  "The relay isn't available right now. Try again in a few minutes.": "Сервер-ретранслятор сейчас недоступен. Повторите попытку через несколько минут.",
+  "Open career": "Открыть карьеру",
+  "Start a multiplayer career": "Начните сетевую карьеру",
+  "Create a room for a new career, or join a friend's with their invite code.": "Создайте комнату для новой карьеры или присоединитесь к другу по его коду приглашения.",
+  "Just you": "Только вы",
+  "With {name}": "С игроком {name}",
+  "With {first} and {second}": "С игроками {first} и {second}",
+  "Last played {ago}": "Последняя игра {ago}",
+  "YOUR OTHER CAREERS": "ДРУГИЕ ВАШИ КАРЬЕРЫ",
+  "With {name} and {count} other": ["С игроком {name} и ещё {count}", "С игроком {name} и ещё {count}", "С игроком {name} и ещё {count}"]
 }

@@ -1519,7 +1519,6 @@
   "A player with the invite code can take it.": "초대 코드가 있는 플레이어가 차지할 수 있습니다.",
   "Each player takes a team": "플레이어마다 팀을 하나씩 맡습니다",
   "FRIENDS IN ROOMS": "방에 있는 친구",
-  "Friends in a room show here, so you can join them.": "방에 있는 친구가 여기에 표시되어 함께 참가할 수 있습니다.",
   "GOOD TO KNOW": "알아 두기",
   "HOW IT WORKS": "진행 방식",
   "No open rooms right now": "지금은 열린 방이 없습니다",
@@ -1850,5 +1849,14 @@
   "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "이 PC의 프로그램(예: VPN, 백신 또는 방화벽)이 연결을 차단하고 있습니다. 해당 프로그램을 끄고 다시 시도하세요.",
   "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "이 PC의 프로그램(예: VPN, 백신 또는 방화벽)이 연결을 차단하고 있을 수 있습니다. 해당 프로그램을 끄고 다시 시도하세요.",
   "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "중계 서버가 응답하지 않았습니다. VPN, 백신, 방화벽 또는 네트워크가 차단하고 있을 수 있습니다. 이를 끄거나 다른 네트워크를 사용한 후 다시 시도하세요.",
-  "The relay isn't available right now. Try again in a few minutes.": "지금은 중계 서버를 사용할 수 없습니다. 몇 분 후에 다시 시도하세요."
+  "The relay isn't available right now. Try again in a few minutes.": "지금은 중계 서버를 사용할 수 없습니다. 몇 분 후에 다시 시도하세요.",
+  "Open career": "커리어 열기",
+  "Start a multiplayer career": "멀티플레이어 커리어 시작",
+  "Create a room for a new career, or join a friend's with their invite code.": "새 커리어를 위한 방을 만들거나, 친구의 초대 코드로 친구의 방에 참가하세요.",
+  "Just you": "나 혼자",
+  "With {name}": "{name} 님과 함께",
+  "With {first} and {second}": "{first}, {second} 님과 함께",
+  "Last played {ago}": "마지막 플레이 {ago}",
+  "YOUR OTHER CAREERS": "다른 커리어",
+  "With {name} and {count} other": ["{name} 님 외 {count}명과 함께"]
 }
