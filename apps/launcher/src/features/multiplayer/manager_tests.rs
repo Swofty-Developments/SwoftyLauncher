@@ -1,7 +1,9 @@
-use swofty_core::games::f1_manager_24::multiplayer::{HostEdit, Link, Loads, Member, Refusal, Room};
+use swofty_core::games::f1_manager_24::multiplayer::{
+    HostEdit, Link, LivePage, Loads, Member, PageMember, Refusal, Room, Seat,
+};
 use swofty_core::online::server::sign_in::Session;
 
-use super::live_room::loads_line;
+use super::live_room::{Shown, loads_line, seat_of};
 use super::manager::{
     Access, FromInvite, Leaving, Mood, View, access, can_get_addons, can_update_addons, from_invite,
     host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code, sentence,
@@ -328,4 +330,38 @@ fn a_friends_room_is_joined_from_a_closed_room_at_once_and_from_an_open_one_or_a
         from_invite(Some(&old), Some(&closed), true, "F1-OLD001"),
         FromInvite::Here
     );
+}
+
+#[test]
+fn a_seat_says_who_is_in_the_room_while_no_game_runs() {
+    let seat = |team: Option<i64>| Member {
+        user: "2".into(),
+        team,
+        ..Member::default()
+    };
+    let shown = |page: Option<&LivePage>, here: Option<bool>, team| {
+        let online = here.map(|on| ("2".to_owned(), on)).into_iter().collect();
+        seat_of(page, &online, &seat(team)).0
+    };
+    let away = Shown::Live(Seat::Away);
+    assert_eq!(shown(None, Some(true), Some(3)), Shown::InRoom);
+    assert_eq!(shown(None, Some(true), None), Shown::InRoom);
+    assert_eq!(shown(None, Some(false), None), Shown::Choosing);
+    assert_eq!(shown(None, Some(false), Some(3)), away, "the connection dropped");
+    assert_eq!(shown(None, None, None), away, "in the career and not in the room");
+
+    let page = |connected: bool| LivePage {
+        members: vec![PageMember {
+            id: "2".into(),
+            connected,
+            ..PageMember::default()
+        }],
+        ..LivePage::default()
+    };
+    assert_eq!(
+        shown(Some(&page(true)), Some(true), Some(3)),
+        Shown::Live(Seat::InGame)
+    );
+    assert_eq!(shown(Some(&page(false)), Some(false), None), Shown::Choosing);
+    assert_eq!(shown(Some(&page(false)), None, Some(3)), away);
 }
