@@ -260,22 +260,11 @@ void ShaderConfig::apply_active(postfx::ActiveSpec next)
                 (unsigned long long)active.serial, n_effects, n_passes, shader_vk ? active.toggle_key.c_str() : "none");
 }
 
-void ShaderConfig::check_active(ULONGLONG now, bool force)
+void ShaderConfig::check_active(FileWatch &files)
 {
-    if (active_file.empty() || (!force && now - active_checked < 250))
-        return;
-    active_checked = now;
-    WIN32_FILE_ATTRIBUTE_DATA fa{};
-    if (!GetFileAttributesExW(active_file.c_str(), GetFileExInfoStandard, &fa))
-        return;
-    if (active_told && !CompareFileTime(&fa.ftLastWriteTime, &active_at))
-        return;
     postfx::ActiveSpec next;
-    if (!postfx::parse_active(runtime::read_file(active_file, size_t(8) << 20), next))
-        return;
-    active_at = fa.ftLastWriteTime;
-    active_told = true;
-    apply_active(std::move(next));
+    if (files.take_config(next))
+        apply_active(std::move(next));
 }
 
 void ShaderConfig::load_effects()
