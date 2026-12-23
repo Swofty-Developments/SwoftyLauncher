@@ -2054,6 +2054,8 @@ void Live::follow_stand()
         with_host_ = false;
         if (log_)
             log_("race.puppet: the game's SimPauseChange faulted; the session no longer pauses with the host's");
+    } else if (user_paused(s) == stands) {
+        pause_tries_ = 0;
     }
 }
 
