@@ -373,6 +373,10 @@ test("nothing starts while something is missing, and it goes on once that is the
     w.gate.needs = () => [{ part: "front_wing" }];
     w.pass(60000);
     assert.deepEqual(w.events, []);
+    w.gate.needs = () => [];
+    w.page.state.disableContinueButton = true;
+    w.pass(60000);
+    assert.deepEqual(w.events, [], "a tutorial blocks the page's own button");
     w.stop();
 });
 
