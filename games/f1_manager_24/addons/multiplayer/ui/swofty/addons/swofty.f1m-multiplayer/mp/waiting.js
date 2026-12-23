@@ -360,7 +360,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (!r.isHost && r.ahead !== null && r.ahead > 0)
             return null;
         if (!r.isHost && r.ahead === 0)
-            return r.kept ? { label: "Ready", subLabel: "Joining " + stageName(r.hostStage) } : { subLabel: "Join it now, it already runs" };
+            return r.kept ? { label: "Ready", subLabel: "Joining " + stageName(r.hostStage) } : joinsIn ? { label: "Joining in " + joinsIn, subLabel: cap(stageName(r.hostStage)) + " already runs" }
+                : { subLabel: "Join it now, it already runs" };
         if (r.kept)
             return r.isHost ? null : { label: "Ready", subLabel: "Waiting for " + r.hostName };
         if (r.gate)
@@ -425,6 +426,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     var says = { here: false, options: false };
+    // The seconds until module options presses the start for a guest whose host's session already runs, or null.
+    var joinsIn = null;
+    var redrawWords = null;
 
     function explains(on, who) {
         says[who || "here"] = on;
@@ -875,11 +879,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }, function () { return null; });
         var unwatch = store.watch(pickState, take);
         take(pickState(store.get()));
+        redrawWords = redrawButton;
 
         return function () {
             if (gone)
                 return;
             gone = true;
+            redrawWords = null;
             unwatch();
             clearTimeout(longTimer);
             clearTimeout(silentTimer);
@@ -917,6 +923,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         band: bandFlag,
         // Module options says on its page what the room link would.
         also: function (on) { explains(on, "options"); },
+        joining: function (seconds) {
+            joinsIn = seconds;
+            if (redrawWords)
+                redrawWords();
+        },
         tellWith: tellWith,
         mount: mount
     };
