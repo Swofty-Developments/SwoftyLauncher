@@ -74,6 +74,21 @@ int main()
     site("final lap test", es::FINAL_LAP, es::FINAL_LAP_NONE, "C5 C8 57 F6");
     site("pit lap value", es::PIT_LAP_VALUE, es::PIT_LAP_VALUE_NONE, "C5 F8 28 C6");
 
+    site("laps to the stop", es::LAPS_TO_STOP, es::LAPS_TO_STOP_NONE, "C5 F8 28 C6");
+    site("stint laps left", es::STINT_LAPS_LEFT, es::STINT_LAPS_LEFT_NONE, "48 83 C4 20");
+
+    for (uint8_t padding : {uint8_t(4), uint8_t(5), uint8_t(6)}) {
+        uint8_t code[0x80] = {};
+        uintptr_t none = 0x40 + padding;
+        code[14] = 0xEB;
+        code[15] = padding;
+        expect(es::pit_lap_flag_none(code) == 0, "a pit lap flag with other code after its loop is left alone");
+        std::memcpy(code + none - 8, "\xC5\xFA\x10\x35", 4);
+        std::memcpy(code + none, "\xC5\xF8\x28\xC6", 4);
+        expect(es::pit_lap_flag_none(code) == (padding == 6 ? 0 : none),
+               "the pit lap flag's no stint path follows the padding of its loop");
+    }
+
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;
 }

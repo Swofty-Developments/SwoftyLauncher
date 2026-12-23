@@ -199,6 +199,9 @@ core/guards/session/empty_stints_guard.cpp: hook_reader(r_tyre_row, S_TYRE_ROW, 
 core/guards/session/empty_stints_guard.cpp: hook_reader(r_racing_line, S_RACING_LINE, racing_line); => mid sig S_RACING_LINE
 core/guards/session/empty_stints_guard.cpp: hook_reader(r_final_lap, S_FINAL_LAP, final_lap); => mid sig S_FINAL_LAP
 core/guards/session/empty_stints_guard.cpp: hook_reader(r_pit_lap, S_PIT_LAP, pit_lap); => mid sig S_PIT_LAP
+core/guards/session/empty_stints_guard.cpp: runtime::loader::Installed r = runtime::loader::install(r_pit_lap_flag.hook, load, S_PIT_LAP_FLAG.what, pit_lap_flag); => mid sig S_PIT_LAP_FLAG
+core/guards/session/empty_stints_guard.cpp: hook_reader(r_laps_to_stop, S_LAPS_TO_STOP, laps_to_stop); => mid sig S_LAPS_TO_STOP
+core/guards/session/empty_stints_guard.cpp: hook_reader(r_laps_left, S_LAPS_LEFT, laps_left); => mid sig S_LAPS_LEFT
 core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/session/race_strategy_plan_guard.cpp: if (arm(h_plan, plan, S_PLAN.what, plan_loaded) && arm(h_age, age_at, S_AGE.what, age_store) && => mid sig S_PLAN S_AGE S_WEAR
 core/guards/session/race_strategy_plan_guard.cpp: arm(h_wear, wear_at, S_WEAR.what, wear_store)) { => via

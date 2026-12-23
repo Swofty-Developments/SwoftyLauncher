@@ -53,4 +53,33 @@ constexpr const char *PIT_LAP_VALUE =
     "79 14 FF 74 F1 83 79 08 FF 75 EB EB 07 48 83 C0 C8 48 89 C1 C5 FA 2A 71 1C C5 F8 28 C6";
 constexpr uintptr_t PIT_LAP_VALUE_NONE = 0x40;
 
+constexpr const char *PIT_LAP_FLAG = "0F B7 48 08 66 33 48 10 0F BF C1 FF C0 48 8B 8F D0 00 00 00 48 8B 97 D8 00 00 00 EB";
+constexpr int PIT_LAP_FLAG_LOAD = 13;
+
+// The pit lap flag's loop is padded to another alignment in KB build 1.0.141 than in Steam build 26566308, so where
+// its no stint path starts is read from the jump into the loop.
+inline uintptr_t pit_lap_flag_none(const uint8_t *load)
+{
+    uint8_t padding = load[15];
+    if (load[14] != 0xEB || (padding != 4 && padding != 5))
+        return 0;
+    uintptr_t none = 0x40 + padding;
+    constexpr uint8_t ONE[] = {0xC5, 0xFA, 0x10, 0x35}, RESULT[] = {0xC5, 0xF8, 0x28, 0xC6};
+    if (std::memcmp(load + none - 8, ONE, sizeof ONE) != 0 || std::memcmp(load + none, RESULT, sizeof RESULT) != 0)
+        return 0;
+    return none;
+}
+
+constexpr const char *LAPS_TO_STOP =
+    "48 8B 8F D0 00 00 00 48 8B 97 D8 00 00 00 EB 06 66 90 48 83 C1 38 48 39 D1 74 0E 83 79 14 FF 74 F1 83 79 08 FF 75 EB "
+    "EB 07 48 83 C2 C8 48 89 D1 03 41 1C 31 C9 85 C0 0F 4F C8 C5 FA 2A F1 C5 F8 28 C6";
+constexpr uintptr_t LAPS_TO_STOP_NONE = 0x3e;
+
+constexpr const char *STINT_LAPS_LEFT =
+    "48 8B 87 D0 00 00 00 48 8B 8F D8 00 00 00 48 39 C8 74 24 49 89 C0 EB 0F 66 0F 1F 44 00 00 49 83 C0 38 49 39 C8 74 10 "
+    "41 83 78 14 FF 74 F0 41 83 78 08 FF 75 E9 EB 04 4C 8D 41 C8 0F BF D2 45 8B 40 1C EB 0E 66 2E 0F 1F 84 00 00 00 00 00 "
+    "48 83 C0 38 48 39 C8 74 0E 83 78 14 FF 74 F1 83 78 08 FF 75 EB EB 07 48 83 C1 C8 48 89 C8 8B 40 20 41 39 D0 41 0F 4F "
+    "D0 29 D0 31 C9 85 C0 0F 4F C8 C5 F2 2A C1 48 83 C4 20";
+constexpr uintptr_t STINT_LAPS_LEFT_NONE = 0x83;
+
 }
