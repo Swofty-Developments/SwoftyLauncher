@@ -171,6 +171,9 @@ define([], function () {
             queue: function () { return state.queue; },
             counts: function () { return queueCounts(state.queue); },
             receive: function (topic, body, sender) {
+                // The room's own word on a red flag, for module redflag.
+                if (body && body.red_flag)
+                    return;
                 if (topic === TOPIC_REPORT) {
                     var r = Object.assign({}, body, { sender: sender });
                     state.queue = queueAdd(state.queue, r);
