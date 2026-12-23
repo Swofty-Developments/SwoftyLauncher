@@ -98,7 +98,7 @@ function world(first, opts) {
         gate: w.gate, events: { on: () => ({ remove() {} }) }, preact: { Component: class {} },
         h, screen: { view: o.view || "RaceWeekend", weekend: o.screen }, log: { warn: (...a) => w.said.push(a.join(" ")) },
         game: {
-            require: async (id) => (/Navigation$/.test(id) ? nav : /Screens$/.test(id) ? { ScreenID: NAMES } : /PresessionView/.test(id) ? { PreSessionView: focusable(PreSessionView, h) } : /ContinueButton/.test(id) ? { _ContinueButton: Continue } : { SessionOptions }),
+            require: async (id) => (/Navigation$/.test(id) ? nav : /Screens$/.test(id) ? { ScreenID: NAMES } : /PreSessionView/.test(id) ? { PreSessionView: focusable(PreSessionView, h) } : /ContinueButton/.test(id) ? { _ContinueButton: Continue } : { SessionOptions }),
             data: { get: (c, k, or) => (k === "currentStage" ? w.stage : k === "weekendStageOrder" ? o.order || null : ([...c, k].join(".") in w.data ? w.data[[...c, k].join(".")] : or)), watch: (_c, _k, fn) => { onStage = fn; return { remove() { onStage = null; } }; } },
         },
     };
@@ -453,5 +453,12 @@ test("an open question, menu or list of the game stops the countdown; its tutori
         w.pass(60000);
         assert.deepEqual(starts(w), [], JSON.stringify(open));
         w.stop();
+    }
+});
+
+test("the set-up page is asked for under the name the game loads it by, or a second copy is wrapped that nobody sees", () => {
+    for (const file of ["options.js", "waiting.js"]) {
+        const ids = [...fs.readFileSync(path.join(mp, file), "utf8").matchAll(/"(project\/[^"]*presessionview)"/gi)].map((m) => m[1]);
+        assert.deepEqual([...new Set(ids)], ["project/modules/raceWeekend/PreSessionView"], file);
     }
 });

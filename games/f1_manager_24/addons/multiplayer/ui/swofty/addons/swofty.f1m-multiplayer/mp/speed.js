@@ -11,7 +11,8 @@ define(["./kit", "./native"], function (Kit, Native) {
     var INPUT_TYPES = "common/core/InputTypes";
     var ICON = "common/components/InputIcon";
     var RATES = [1, 2, 4, 8, 16];
-    var NAME_MAX = 20;
+    // The row has the room between the two driver panels.
+    var NAME_MAX = 16;
     var OFFERS = 3;
     // Presses on the way to a speed are one suggestion.
     var SETTLE_MS = 800;
