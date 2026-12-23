@@ -1704,10 +1704,12 @@ void Live::follow_stand()
     const uintptr_t s = sim(), handlers = command_handlers();
     const bool on = puppet_.on(), stands = on && stands_paused_ && puppet_.stands(*p_);
     const auto paused = handlers ? user_paused(s) : std::nullopt;
-    if (!paused || *paused == stands) {
+    // At the end of a session only the pause that came from here is taken off.
+    if (!paused || *paused == stands || (puppet_.finish_asked() && !pressed_)) {
         // Only once the pause is off as well.
         with_host_ = on;
         pause_tries_ = 0;
+        pressed_ = pressed_ && paused && *paused;
         return;
     }
     const int64_t now = now_ms();
@@ -1716,6 +1718,7 @@ void Live::follow_stand()
     pause_tried_ms_ = now;
     if (++pause_tries_ == PAUSE_TRIES && log_)
         log_("race.puppet: the game does not take the host's " + std::string(stands ? "pause" : "end of a pause"));
+    pressed_ = pressed_ || stands;
     if (!order_pause(handlers, stands)) {
         with_host_ = false;
         if (log_)
