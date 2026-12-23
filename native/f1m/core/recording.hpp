@@ -226,7 +226,8 @@ public:
     static constexpr int64_t HOLD_START_MS = 420000;
     static constexpr unsigned HOLD_START_SECONDS = 3;
     void hold_start(bool on) { hold_start_ = on; }
-    // Where the host's clock stands; the guest plays up to it and stops there. nullopt while the host's session runs.
+    // Where the host's clock stands; the guest plays up to it and stops there, in a race with its own start too. nullopt
+    // while the host's session runs.
     void stand(std::optional<float> clock)
     {
         ended_ = false;
@@ -328,6 +329,10 @@ private:
     bool host_races_ = false;
     bool state_failed_ = false, start_over_ = false;
     int64_t start_since_ms_ = 0;
+    // The stage of the newest frame, one this game could not take included.
+    std::optional<int64_t> host_at_;
+    // This game's session, when it is the race the host is in.
+    uintptr_t own_race_ = 0;
     uint8_t state_before_ = 0;
     unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;
