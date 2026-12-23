@@ -214,29 +214,42 @@ pub fn write_vp(blocks: &[VpBlock]) -> Vec<u8> {
 }
 
 /// What a set is for besides its place on the difficulty and mass axes, which each track tunes for itself:
-/// the flag, engine efficiency, mode and grip.
+/// the flag, whether the engine runs above its base efficiency, the mode and grip. How far above it runs is
+/// the team's own number (1.2179 for Sauber, 1.229 for Lotus), and an added track's stand-in is often another
+/// team's data than the one the season's data was made from.
 fn axes(set: &VpSet) -> [u8; 20] {
     let mut key = [0; 20];
-    key[..8].copy_from_slice(&set.head[..8]);
+    key[..4].copy_from_slice(&set.head[..4]);
+    key[4] = u8::from(set.head[4..8] != 1.0f32.to_le_bytes());
     key[8..16].copy_from_slice(&set.head[12..20]);
     key[16..].copy_from_slice(&set.head[24..28]);
     key
 }
 
-fn lap_speeds(times: &[f32]) -> Vec<f32> {
+fn lap_speeds(times: &[f32], spacing: f32) -> Vec<f32> {
     times
         .windows(2)
         .map(|w| match w[1] > w[0] {
-            true => SPACING / (w[1] - w[0]),
+            true => spacing / (w[1] - w[0]),
             false => 0.0,
         })
         .collect()
 }
 
+/// The metres between two times of an added track's lap of `len` times (the first at 0) when the lap is
+/// `lap_metres` long: a stock track steps every `SPACING` metres, a long added track may step further (it has
+/// about as many steps as a stock lap), and its speeds, which pick the ratio, must be its true ones.
+fn spacing_of(len: usize, lap_metres: Option<f32>) -> f32 {
+    match lap_metres {
+        Some(m) if m > 0.0 && len > 1 => m / (len - 1) as f32,
+        _ => SPACING,
+    }
+}
+
 /// How much faster or slower the season's cars drive than the 2025 ones at a given 2025 speed, in `BIN` wide
 /// steps of speed, from a lap of each at the reference track.
 fn speed_ratio(stock: &[f32], season: &[f32]) -> Vec<(f32, f32)> {
-    let (sa, ss) = (lap_speeds(stock), lap_speeds(season));
+    let (sa, ss) = (lap_speeds(stock, SPACING), lap_speeds(season, SPACING));
     let mut sum = [0.0f64; BINS];
     let mut count = [0usize; BINS];
     for (a, s) in sa.iter().zip(&ss) {
@@ -270,12 +283,15 @@ fn ratio_at(curve: &[(f32, f32)], speed: f32) -> f32 {
 
 /// The season's velocity profile on an added track: each set's lap along the added track's 2025 profile with its
 /// speeds scaled by the season-to-2025 speed ratio the reference track shows for that set, under the season's
-/// own masses and the added track's own difficulty axis. None when the three profiles don't have the same sets.
-pub fn rescale_vp(added: &[u8], season: &[u8], stock: &[u8]) -> Option<Vec<u8>> {
+/// own masses and the added track's own difficulty axis. The added track's longest sets are its laps, which
+/// step `lap_metres` / steps apart when its length is known; its shorter ones (the pit lane) and the
+/// references step every `SPACING` metres. None when the three profiles don't have the same sets.
+pub fn rescale_vp(added: &[u8], season: &[u8], stock: &[u8], lap_metres: Option<f32>) -> Option<Vec<u8>> {
     let (added, season, stock) = (parse_vp(added)?, parse_vp(season)?, parse_vp(stock)?);
     if added.len() != season.len() || season.len() != stock.len() || added.is_empty() {
         return None;
     }
+    let lap_len = added.iter().flat_map(|b| &b.sets).map(|s| s.times.len()).max()?;
     let mut out = Vec::with_capacity(added.len());
     for ((a, s), r) in added.iter().zip(&season).zip(&stock) {
         if a.sets.len() != s.sets.len() || s.sets.len() != r.sets.len() {
@@ -294,15 +310,19 @@ pub fn rescale_vp(added: &[u8], season: &[u8], stock: &[u8]) -> Option<Vec<u8>> 
             if curve.is_empty() {
                 return None;
             }
+            let spacing = match sa.times.len() == lap_len {
+                true => spacing_of(lap_len, lap_metres),
+                false => SPACING,
+            };
             let mut times = Vec::with_capacity(sa.times.len());
             let mut t = sa.times[0];
             times.push(t);
-            for speed in lap_speeds(&sa.times) {
+            for speed in lap_speeds(&sa.times, spacing) {
                 let scaled = match speed > 0.0 {
                     true => (speed * ratio_at(&curve, speed).clamp(0.5, 1.5)).max(0.1),
                     false => 0.1,
                 };
-                t += SPACING / scaled;
+                t += spacing / scaled;
                 times.push(t);
             }
             let mut head = ss.head;
@@ -344,7 +364,7 @@ struct Scaled {
     vp: Vec<u8>,
 }
 
-fn scale_from(resources: &[Resource], r: &Reference, from: &str) -> Option<Scaled> {
+fn scale_from(resources: &[Resource], r: &Reference, from: &str, lap_metres: Option<f32>) -> Option<Scaled> {
     let find = |ext: &str| {
         let end = format!(".{ext}");
         resources.iter().find(|x| x.name.ends_with(&end))
@@ -366,6 +386,7 @@ fn scale_from(resources: &[Resource], r: &Reference, from: &str) -> Option<Scale
         &added("vp_times")?,
         &data_of(&season, "vp_times")?,
         &data_of(&stock, "vp_times")?,
+        lap_metres,
     )?;
     let tables = CAR_TABLES
         .iter()
@@ -380,18 +401,19 @@ fn scale_from(resources: &[Resource], r: &Reference, from: &str) -> Option<Scale
 
 /// Gives the AI data an added track's 2025 stand-in `resources` hold for a season team the season's own pace:
 /// the season's car tables of the same downforce level, corner speeds and velocity profile scaled from the
-/// 2025 data. Returns the reference track it took them from, or None when no reference fits and the data
-/// stays at 2025 pace.
+/// 2025 data. `lap_metres` is the added track's lap length, when known. Returns the reference track it took
+/// them from, or None when no reference fits and the data stays at 2025 pace.
 pub fn apply(
     resources: &mut [Resource],
     team: &SeasonAi,
     from: &str,
+    lap_metres: Option<f32>,
     packer: &Packer,
 ) -> Result<Option<String>> {
     let mut refs: Vec<&Reference> = team.refs.iter().collect();
     refs.sort_by(|a, b| a.track.cmp(&b.track));
     for r in refs {
-        let Some(scaled) = scale_from(resources, r, from) else {
+        let Some(scaled) = scale_from(resources, r, from, lap_metres) else {
             continue;
         };
         let mut set = |ext: &str, data: &[u8]| -> Result<bool> {
