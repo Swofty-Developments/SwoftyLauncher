@@ -1,4 +1,4 @@
-define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, RC, load, Frame) {
+define(["./deals", "./racecontrol", "require", "./mp/index", "./mp/place"], function (Deals, RC, load, Frame, Place) {
     "use strict";
 
     var POLL_MS = 2000;
@@ -1469,15 +1469,26 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     // The line itself says it while it is so.
     var PAUSE_NOTICE = /(paused the session|game is paused)\.?$/;
 
+    function freshNotices(notices, now) {
+        return (notices || []).filter(function (n) { return RACE_NOTICES.indexOf(n.kind) >= 0 && n.text && Math.abs(now / 1000 - n.at) < RACE_NOTICE_S; });
+    }
+
+    function raceProblem(live, notices, now) {
+        if (!live || !live.race || !live.race.session)
+            return null;
+        var problem = freshNotices(notices, now).filter(function (n) { return n.kind === "order_refused" || (n.kind === "stuck" && live.race.frames_stale !== true); })[0];
+        return problem ? problem.text : null;
+    }
+
     // What a player must hear during a session and no screen says.
     function raceText(live, notices, now, note, red) {
         if (!live || !live.race || !live.race.session)
             return null;
         var stale = live.race.frames_stale === true;
-        var fresh = (notices || []).filter(function (n) { return RACE_NOTICES.indexOf(n.kind) >= 0 && n.text && Math.abs(now / 1000 - n.at) < RACE_NOTICE_S; });
-        var problem = fresh.filter(function (n) { return n.kind === "order_refused" || (n.kind === "stuck" && !stale); })[0];
+        var fresh = freshNotices(notices, now);
+        var problem = raceProblem(live, notices, now);
         if (problem)
-            return problem.text;
+            return problem;
         if (red)
             return shortNames(live, red);
         if (note)
@@ -1543,14 +1554,35 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var between = at.view === "RaceWeekend" && BETWEEN.test(String(at.weekend || ""));
         // A refused order stands in the driver's own panel while module orders is there.
         var heard = client && UI && UI.part("orders") && !(client.me() && client.me().host) ? (client.notices || []).filter(function (n) { return n.kind !== "order_refused"; }) : client && client.notices;
-        var line = aloneText(client, now) || lineText(live, heard, now, pause && pause.note(now), red && red.text(false), between);
-        return line ? props.std.h("div", { className: "f1m-mp-line" + (at.weekend === "SessionOptions" ? " f1m-mp-line-under" : "") }, line) : null;
+        var flag = red && red.text(false);
+        var line = aloneText(client, now) || lineText(live, heard, now, pause && pause.note(now), flag, between);
+        var kind = !line ? null : aloneText(client, now) || (inTrouble(live) && !troubleTold()) ? "trouble"
+            : line === raceProblem(live, heard, now) ? "problem" : flag && line === shortNames(live, flag) ? "flag" : "line";
+        var where = Place ? Place.view(props.std) : null;
+        if (Place)
+            Place.claim("strip", at.view !== "RaceWeekend" ? null : kind === "trouble" ? "trouble" : kind === "flag" || kind === "problem" ? "must" : null);
+        if (!stripMay(kind, where, !!(client && client.me() && client.me().host)))
+            return null;
+        var place = at.weekend === "SessionOptions" ? " f1m-mp-line-under" : where === "page" ? " f1m-mp-line-page" : where ? " f1m-mp-line-low" : "";
+        return props.std.h("div", { className: "f1m-mp-line" + place }, line);
+    }
+
+    // One line at a time. With the game's screens hidden only a lost connection and a guest's red flag are worth one, and
+    // over a page of the game only the first, in the banner's place while that is free.
+    function stripMay(kind, where, host) {
+        if (!kind || !Place)
+            return !!kind;
+        if (kind !== "trouble" && (Place.claimed("trouble", "strip") || (kind === "line" && Place.claimed("note", "strip"))))
+            return false;
+        if (where === "page")
+            return kind === "trouble" && !Place.taken();
+        return where !== "hidden" || kind === "trouble" || (kind === "flag" && !host);
     }
 
     // What the host must know beside the red flag's dialog, which has the middle of the screen.
     function Beside(props) {
         var red = UI ? UI.part("redflag") : null;
-        var text = red ? red.text(true) : null;
+        var text = red && !(Place && Place.chatOpen()) ? red.text(true) : null;
         return text ? props.std.h("div", { className: "f1m-mp-beside" }, shortNames(client && client.live(), text)) : null;
     }
 
@@ -1655,6 +1687,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         dayLabel: dayLabel,
         dayChoice: dayChoice,
         lineText: lineText,
+        stripMay: stripMay,
         pausedBy: pausedBy,
         orderRows: orderRows,
         aloneText: aloneText,

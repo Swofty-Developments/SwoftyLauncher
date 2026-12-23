@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import { placeIn } from "./place-module.mjs";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -114,8 +115,9 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     Kit.IconButton = (p) => h("div", { className: p.className, ref: p.elRef, style: p.style, onClick: p.onSelect, count: p.count, icon: p.icon }, p.count || null);
     const Motion = { enter() {}, leave: () => Promise.resolve(true), stop() {}, sound: (k) => played.push(k) };
     let made = null;
+    const place = placeIn({ document });
     vm.runInNewContext(source, {
-        define: (_d, f) => { made = f(Kit, Motion); }, document, Promise, Array, JSON,
+        define: (_d, f) => { made = f(Kit, Motion, place); }, document, Promise, Array, JSON,
         Date: class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } },
         window: {
             addEventListener(n, f) { (windowListeners[n] ||= []).push(f); },
@@ -131,7 +133,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
         return out;
     };
     const p = {
-        chat: made, std, store, act, document, gameInput, modules, bus, where, saved, sent, reply, played, mounts, windowListeners, watchers, timers,
+        chat: made, place, std, store, act, document, gameInput, modules, bus, where, saved, sent, reply, played, mounts, windowListeners, watchers, timers,
         get reads() { return reads; },
         set(next) { state = { ...state, ...next }; watchers.slice().forEach((w) => w.fn(w.select(state))); },
         lines(...ls) { p.set({ chat: { lines: ls, ready: true, error: null, send_error: null } }); },
@@ -334,6 +336,46 @@ test("a session shows new lines only: no old, system or muted ones, and they go 
     await p.wait(9500);
     assert.equal(p.area("weekend.bottom"), null);
     assert.equal(p.chat.unread(), 1);
+});
+
+test("over a page of the game no message is shown, the button counts it, and T opens the panel", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    let open = false;
+    p.document.querySelector = (what) => (open && what.includes(".StrategyView_root") ? {} : null);
+    const first = line("Alex", "one");
+    p.lines(first);
+    p.lines(first, line("Alex", "two"));
+    assert.match(p.text("weekend.bottom"), /two/);
+    open = true;
+    p.bus.poll();
+    await p.wait(400);
+    assert.equal(p.area("weekend.bottom"), null, "what was there goes");
+    p.lines(first, line("Alex", "two"), line("Alex", "three"));
+    await p.wait(100);
+    assert.equal(p.area("weekend.bottom"), null);
+    assert.ok(p.chat.unread() > 0);
+    await pressT(p);
+    assert.equal(p.area("weekend.bottom"), null);
+    assert.equal(p.find("screen", "mp-chat-panel-race").length, 1);
+});
+
+test("the race control panel and the chat are never open together", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    let closed = 0;
+    p.place.panel("race", () => { closed++; });
+    await pressT(p);
+    assert.equal(closed, 1);
+    assert.ok(p.find("weekend.bottom", "mp-chat-input").length);
+    p.place.opening("race");
+    await p.wait(400);
+    assert.equal(p.area("weekend.bottom"), null);
+    p.chat.open();
+    assert.equal(closed, 2);
+    p.place.opening("race");
+    await p.wait(400);
+    assert.equal(p.area("screen"), null);
+    p.stop();
+    p.place.opening("race");
 });
 
 test("in a session T, arrow down and Enter answer with a phrase and give the keys back at once", async () => {

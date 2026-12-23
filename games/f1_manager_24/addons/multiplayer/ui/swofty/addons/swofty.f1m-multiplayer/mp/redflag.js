@@ -1,7 +1,7 @@
 // A red flag in the room's race. Only the host's game asks its player for tyres and repairs and says when the race goes on,
 // so the host's page tells the others' pages, and each of those says back which of its cars have a stop ordered or need none. Both
 // travel as race control topics with `red_flag` in their body, which every room carries. The page's own line has the text.
-define([], function () {
+define(["./place"], function (Place) {
     "use strict";
 
     var FIA = "racecontrol.fia";
@@ -12,6 +12,7 @@ define([], function () {
     var DIALOG = ".PitOptionsRedFlagModal_content";
     var SCREENS = ".StrategyView_root, .DataViewContent_root";
     var AGAIN_MS = 2000;
+    var TEXT_MAX = 150;
     // The race stands under the dialog and the pit screens. So many of its seconds later it runs again, whatever else is known.
     var RUNS_S = 5;
     // At a higher speed the race time this page has can be behind the flag, so it counts from this much later.
@@ -127,11 +128,16 @@ define([], function () {
             (done.some(skips) ? (done.length === 1 ? " is ready." : " are ready.") : done.length === 1 ? " has ordered." : " have ordered.");
         if (!open.length)
             return "Red flag. " + ready + " You can restart.";
-        return ["Red flag."].concat(open.map(function (g) {
+        var all = ["Red flag."].concat(open.map(function (g) {
             // An older page of theirs says nothing back, so nothing is claimed about their orders.
             var state = g.ready ? g.ready + " of " + g.cars + " cars " + (g.skips ? "ready" : "ordered") : g.heard ? "nothing ordered yet" : "";
             return g.name + " is choosing tyres" + (state ? ": " + state : "") + ".";
         }), ready || [], "Restart when they're ready.").join(" ");
+        if (all.length <= TEXT_MAX)
+            return all;
+        // Two rows are all the line has.
+        return "Red flag. " + (open.length > 2 ? open.length + " players" : names(open.map(function (g) { return g.name; }))) +
+            (open.length > 1 ? " are" : " is") + " choosing tyres. Restart when they're ready.";
     }
 
     var current = null;
@@ -310,9 +316,14 @@ define([], function () {
             look();
         }
 
+        // With the page's line, which a connection in trouble takes away, and not over the chat.
+        function mayAsk() {
+            return !Place.claimed("trouble") && !Place.chatOpen();
+        }
+
         // Under the page's line. Only a mouse presses them, for the race's own controls have the pad, so a pad's player sees none.
         function Skips() {
-            var left = Button && !pad() && mine(false) ? open() : [];
+            var left = Button && !pad() && mine(false) && mayAsk() ? open() : [];
             return !left.length ? null : std.h("div", { className: "f1m-mp-skips" }, left.map(function (it) {
                 return std.h(Button, { key: it.car, rootClassName: "f1m-mp-skip", label: "No stop for " + it.name, focusable: false, focusOnHover: false, onSelect: function () { skip(it); } });
             }));

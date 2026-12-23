@@ -1,6 +1,8 @@
 .mp-chat { font-family: ParagraphFont, MpParagraphRu, MpParagraphJp; font-size: 2vh; line-height: 1.35; color: var(--whiteColor); }
 
 .mp-chat-panel { position: absolute; left: 2.2222rem; right: 2.2222rem; top: 7.2222rem; height: 45.6667rem; pointer-events: auto; }
+/* In the race it stands under the line at the top and above the driver panels and the speed suggestions. */
+.mp-chat-panel-race { top: 12.5rem; height: 30.8rem; }
 .mp-chat-panel > .PanelWithFocusableChildren_root { box-sizing: border-box; display: flex; flex-direction: column; height: 100%; }
 .mp-chat-split { display: flex; flex-direction: row; flex: 1 1 0; min-height: 0; }
 .mp-chat-players { display: flex; flex-direction: column; flex-shrink: 0; width: 29.6rem; margin-right: 1.3333rem; }
