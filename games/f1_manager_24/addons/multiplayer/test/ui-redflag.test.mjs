@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import { placeIn } from "./place-module.mjs";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer");
@@ -26,7 +27,7 @@ function room(...guests) {
         const page = { id, topics: [], polls: new Set(), engine: {}, screens: [], orders: [] };
         let module = null;
         const document = { querySelector: (what) => (page.screens.some((s) => what.includes(s)) ? {} : null) };
-        vm.runInNewContext(fs.readFileSync(path.join(root, "mp/redflag.js"), "utf8"), { define: (_d, f) => { module = f(); }, Date: FakeDate, document });
+        vm.runInNewContext(fs.readFileSync(path.join(root, "mp/redflag.js"), "utf8"), { define: (_d, f) => { module = f(page.place = placeIn({ document })); }, Date: FakeDate, document });
         const mine = r.members.find((m) => m.id === id);
         page.session = { inSession: true, kind: "race", stageName: "Race", lap: 12, redFlag: false, raceTime: r.time };
         page.cars = CARS.map(([carId, teamId, lastName]) => ({ carId, teamId, isPlayer: teamId === mine.team, finished: false, status: "running", driver: { lastName } }));
@@ -285,6 +286,29 @@ test("only a race's red flag, only for cars still in it, and nothing for spectat
     const alone = room();
     await alone.red();
     assert.equal(alone.host(), null);
+});
+
+test("a line longer than its two rows only names who is choosing", async () => {
+    const r = room("a", "b");
+    r.members[1].name = "Alexandria Featherst";
+    r.members[2].name = "Bartholomew Longname";
+    await r.red();
+    assert.equal(r.host(), "Red flag. Alexandria Featherst and Bartholomew Longname are choosing tyres. Restart when they're ready.");
+});
+
+test("no stop buttons while the connection is in trouble, while the chat is open or without the game's screens", async () => {
+    const r = room("a");
+    await r.run();
+    await r.red();
+    const buttons = () => (r.pages.a.part ? r.pages.a.part() : null);
+    assert.equal(buttons().kids.length, 2);
+    r.pages.a.screens = ["mp-chat-panel"];
+    assert.equal(buttons(), null);
+    r.pages.a.screens = [];
+    r.pages.a.place.claim("link", "trouble");
+    assert.equal(buttons(), null);
+    r.pages.a.place.claim("link", null);
+    assert.equal(buttons().kids.length, 2);
 });
 
 test("a guest with an older page is not said to have ordered nothing", async () => {

@@ -91,7 +91,7 @@ test("actions go through the client and answer ok or the reason", async () => {
     const seen = [];
     busy.store.watch("busy", (v) => seen.push(v));
     const first = busy.store.act.ready();
-    assert.equal((await busy.store.act.rate({ rate: 2 })).ok, false, "one action at a time, like the page");
+    assert.equal((await busy.store.act.rate({ rate: 2 })).ok, false, "one action at a time");
     assert.equal((await first).ok, true);
     assert.deepEqual(seen, ["ready", null]);
 });
@@ -204,4 +204,11 @@ test("a full nine-player document costs well under a millisecond", () => {
     docs.forEach((d) => client.take(d, true));
     const each = Number(process.hrtime.bigint() - t) / 1e6 / docs.length;
     assert.ok(each < 1, each + " ms");
+});
+
+test("the host's answer about the day goes to the room, and nothing else does under that name", async () => {
+    const w = open("host-older-day");
+    assert.equal((await w.store.act.day({ how: "go_back" })).ok, true);
+    assert.equal((await w.store.act.day({ how: "advance" })).ok, false);
+    assert.deepEqual(w.sent, [{ method: "go_back", args: {} }]);
 });

@@ -1,7 +1,7 @@
 // Everything that goes wrong or takes time in the room. A problem shows only after it has lasted (show), and leaves only
 // after it has been gone for a while (hide), so a connection that comes and goes never flickers. Most stay one line at the
 // top of the screen; one that stops the player opens the game's own dialog, once, and goes on as the line.
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
     "use strict";
 
     // Off until the game's dialog was seen whole with its button: it takes all input while it is open. Off, nothing here
@@ -30,6 +30,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var BAND_MS = 600;
     // What the band of the race weekend (module waiting) explains itself: no line about these while it does.
     var BAND_SAYS = ["host_left", "own_weekend", "no_live", "paused", "join", "behind", "day_taken"];
+
+    // What stops the room for this player. The other lines can wait.
+    var TROUBLE = ["closed", "launcher", "lost", "launch", "blocked", "host_left", "room_gone", "core", "quiet"];
 
     // once: shown for this long, then not again in this view.
     // rank: the lowest one is on screen. show, hide: how long it must last, and be gone. screen: when it takes the screen.
@@ -101,7 +104,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         ["in_pits", /already in the pits/i],
         ["no_pit_call", /no pit call/i],
         ["setup_fitting", /still being fitted/i],
-        ["setup_race", /do(es)? not change during a race|parc ferme/i],
+        ["setup_garage", /not in its garage/i],
+        ["setup_race", /do(es)? not change during a race|set[- ]up (another player's car )?during a session|parc ferme/i],
         ["tyre_set", /that tyre set/i],
         ["not_your_car", /only the player's own team|stays with that player|only for its own player's cars|is not a car index|not in this session|no such car|is a car's order/i],
         ["order_not_taken", /did not take the (order|set-up|part|run plan)|did not take the write|do(es)? not take a write|do(es)? not read|set-up (change|confirm) faulted|the game's .* faulted|did not read back/i],
@@ -150,6 +154,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         in_pits: "This car is already in the pits.",
         no_pit_call: "There is no pit stop to cancel.",
         setup_fitting: "The last set-up is still being fitted. Try again in a moment.",
+        setup_garage: "The car must be in its garage. Call it in first.",
         setup_race: "The set-up can't change now.",
         tyre_set: "That tyre set can't be used. Pick another one.",
         not_your_car: "Only the player of this car can do that.",
@@ -814,7 +819,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return null;
         var steps = typeof l.step === "number" && (l.value === null || l.value === undefined);
         var own = { value: l.value, at: steps ? l.step : undefined, of: steps ? STEPS.length : undefined };
-        var box = { className: Kit.cls("f1m-link", props.low && "f1m-link-low", props.under && "f1m-link-under"), ref: props.lineRef };
+        var box = { className: Kit.cls("f1m-link", props.low && "f1m-link-low", props.page && "f1m-link-page", props.under && "f1m-link-under"), ref: props.lineRef };
         // Nothing comes back when the game's banner style is not there. The line still has to say it then.
         var banner = Kit.Banner ? Kit.Banner(Object.assign({ title: l.head, text: props.long || l.text, tone: l.tone }, own)) : null;
         if (banner)
@@ -893,13 +898,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var logged = {};
         var count = 0;
         var gone = [];
+        var placed = "";
 
         // The game's Preact draws an update later, so a new line is animated when its element arrives.
         var setLine = function (node) {
             el = node;
             enterLine();
         };
-        var lineUi = std.ui.mount("screen.top", Line, { line: null, long: null, low: false, under: false, lineRef: setLine }, { live: false });
+        var lineUi = std.ui.mount("screen.top", Line, { line: null, long: null, low: false, page: false, under: false, lineRef: setLine }, { live: false });
         var dialogUi = !OPTIONS.dialog ? null : std.ui.mount("screen", Dialog, { dialog: null, game: null, closing: false }, { live: false });
 
         function enterLine() {
@@ -944,7 +950,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 return;
             }
             // The game's race control banner has the top of the race screen, so the line stands under its place there.
-            var low = !!std.screen && std.screen.current === "weekend";
+            var where = Place.view(std);
+            var page = where === "page";
+            var low = !!where && !page;
             // The session options have their heading in the middle, where the line is elsewhere.
             var under = !!std.screen && std.screen.weekend === "SessionOptions";
             var wasLeaving = !!leaving;
@@ -952,13 +960,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             leaving = null;
             if (wasLeaving)
                 Motion.stop(el);
-            var same = was && was.key === next.key && was.text === next.text && was.step === next.step && was.value === next.value && was.long === long && was.low === low && was.under === under;
-            line = Object.assign({ long: long, low: low, under: under }, next);
+            var same = was && was.key === next.key && was.text === next.text && was.step === next.step && was.value === next.value && was.long === long && was.low === low && was.page === page && was.under === under;
+            line = Object.assign({ long: long, low: low, page: page, under: under }, next);
             if (same && !wasLeaving)
                 return;
             if (!was || was.id !== next.id || wasLeaving)
                 entering = { name: quiet ? "drop" : enterKind(next), sound: !quiet };
-            lineUi.update({ line: next, long: long, low: low, under: under });
+            lineUi.update({ line: next, long: long, low: low, page: page, under: under });
             enterLine();
         }
 
@@ -1005,6 +1013,30 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 act.advance({ without: [id] }).then(function (r) { if (r && !r.ok) log(cause(r.reason) === "general" ? r.reason : ""); }, function () { return null; });
         }
 
+        // One line at a time in a race weekend: a red flag goes before all of ours but real trouble. With the game's screens
+        // hidden, and over its pages, only trouble stands; there in the banner's place while that is free.
+        function mayStand(next) {
+            var trouble = !!next && TROUBLE.indexOf(next.id) >= 0;
+            var race = !!std.screen && std.screen.view === "RaceWeekend";
+            Place.claim("link", next && race ? (trouble ? "trouble" : next.id === "weak" ? "weak" : "note") : null);
+            if (!race)
+                return true;
+            var where = Place.view(std);
+            if (trouble)
+                return where !== "page" || !Place.taken();
+            return where !== "page" && where !== "hidden" && !outranked() && !(next && next.id === "weak" && Place.claimed("line", "link"));
+        }
+
+        // The page's own line has something that goes before our smaller words.
+        function outranked() {
+            return Place.claimed("must") || Place.claimed("trouble", "link");
+        }
+
+        function placeKey() {
+            var where = Place.view(std);
+            return [where, outranked(), Place.claimed("line", "link"), where === "page" && Place.taken()].join();
+        }
+
         function look() {
             if (off)
                 return;
@@ -1014,7 +1046,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             log(view.raw);
             var boxed = !!view.dialog && !!game;
             var hadDialog = !!dialog;
-            drawLine(boxed ? null : view.line, game ? null : view.long || null, hadDialog);
+            placed = placeKey();
+            var stands = mayStand(boxed ? null : view.line);
+            drawLine(boxed || !stands ? null : view.line, game ? null : view.long || null, hadDialog);
             drawDialog(boxed ? view.dialog : null);
             if (view.due !== null)
                 timer = std.after(Math.max(50, view.due), look);
@@ -1024,8 +1058,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             f = next;
             look();
         }));
-        if (std.events && std.events.on)
+        if (std.events && std.events.on) {
             gone.push(std.events.on("screen", look));
+            gone.push(std.events.on("poll", function () { if (placeKey() !== placed) look(); }));
+        }
         if (native && typeof native.on === "function") {
             gone.push(native.on("connection", function (c) {
                 side = gameSide(c && c.state, side.feed);
@@ -1050,6 +1086,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             off = true;
             if (onBand === look)
                 onBand = null;
+            Place.claim("link", null);
             [timer, leaving, closing].forEach(drop);
             gone.forEach(function (undo) {
                 if (typeof undo === "function")
