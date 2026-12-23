@@ -65,6 +65,9 @@ public:
     // Sets every car whose decisions are not with whom the map says, by career team. No car changes until the session
     // itself says which team each is of. How many it changed.
     unsigned keep(Platform &p, uintptr_t sim, const std::map<int64_t, Controller> &who);
+    // The same for one car that a player in the room drives, while the game still builds the session. Whether it is
+    // that player's now.
+    bool take(Platform &p, uintptr_t sim, const std::map<int64_t, Controller> &who, unsigned car);
 
 private:
     std::set<unsigned> cars_;

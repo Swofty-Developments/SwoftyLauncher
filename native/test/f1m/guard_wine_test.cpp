@@ -27,6 +27,10 @@ uint32_t heap_free_slow(uint64_t a, uint64_t ptr);
 void heap_free_fast_site(void);
 void heap_free_slow_site(void);
 void sql_site(void);
+uint32_t shot_last(uint64_t array, uint64_t count);
+uint64_t shot_tail(uint64_t array, uint64_t count);
+void shot_last_site(void);
+void shot_tail_site(void);
 void heap_pop_rax_site(void);
 void heap_pop_rsi_site(void);
 void heap_owner_site(void);
@@ -161,6 +165,35 @@ __asm__(".text\n"
         "  mov %rcx, %rsi\n"
         "  mov 0x28(%rsi), %eax\n"
         "  pop %rsi\n"
+        "  ret\n"
+        ".globl shot_last\n"
+        "shot_last:\n"
+        "  push %rbx\n"
+        "  push %r12\n"
+        "  push %r14\n"
+        "  mov %rcx, %rbx\n"
+        "  mov %rdx, %r14\n"
+        "  xor %r12d, %r12d\n"
+        "  xor %eax, %eax\n"
+        ".globl shot_last_site\n"
+        "shot_last_site:\n"
+        "  cmpb %r12b, -0x45(%r14,%rbx)\n"
+        "  sete %al\n"
+        "  pop %r14\n"
+        "  pop %r12\n"
+        "  pop %rbx\n"
+        "  ret\n"
+        ".globl shot_tail\n"
+        "shot_tail:\n"
+        "  sub $24, %rsp\n"
+        "  movups %xmm6, (%rsp)\n"
+        "  mov %rdx, %rax\n"
+        ".globl shot_tail_site\n"
+        "shot_tail_site:\n"
+        "  movsd -0x48(%rcx,%rax), %xmm6\n"
+        "  movq %xmm6, %rax\n"
+        "  movups (%rsp), %xmm6\n"
+        "  add $24, %rsp\n"
         "  ret\n"
         ".globl sql_load\n"
         "sql_load:\n"
@@ -371,6 +404,25 @@ int main()
     got = 0;
     check(faults(guarded_load, &got) == 0 && got == 0x5a && sql_caught == 1 && caught_count == 3,
           "each site reports to its own callback");
+    int shot_caught = 0;
+    static int *shc;
+    shc = &shot_caught;
+    auto on_shot = [](uintptr_t) { ++*shc; };
+    check(f1m::guard::add_site(reinterpret_cast<uintptr_t>(&shot_last_site), on_shot).empty() &&
+              f1m::guard::add_site(reinterpret_cast<uintptr_t>(&shot_tail_site), on_shot).empty(),
+          "the shot list reads go in");
+    static uint8_t shots[0x78 * 2];
+    shots[0x78 + 0x33] = 1;
+    check(shot_last(reinterpret_cast<uint64_t>(shots), sizeof shots) == 0 && shot_caught == 0,
+          "a list with shots is read as the game does");
+    check(shot_last(0, 0) == 1 && shot_caught == 1, "an empty list's last shot reads as zero");
+    check(shot_tail(0, 0) == 0 && shot_caught == 2, "and so does its teardown read");
+    DWORD code = 0;
+    __try {
+        shot_last(0, 0x78);
+    } __except (code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    check(code == EXCEPTION_ACCESS_VIOLATION && shot_caught == 2, "a count with no array is the game's own fault");
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);
     std::wstring dir = std::wstring(tmp) + L"swofty-guard-wine-" + std::to_wstring(GetCurrentProcessId());

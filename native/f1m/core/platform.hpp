@@ -23,6 +23,9 @@ enum class Hook {
     car_update,
     // race.control.controller_for: the rel32 call in SetupCars, pointed at Live::on_controller_for through a relay.
     controller_for,
+    // race.control.start_tyre: the rel32 call in a session build for the tyre set a car starts on, pointed at
+    // Live::on_start_tyre through a relay.
+    start_tyre,
     // race.time_scale_push: filtered by Live::on_time_scale_push.
     time_scale_push,
     // race.puppet.events: RaceSimNotificationsManager::ProcessRaceSimEvent(manager, event), told of by Live::on_race_event.
@@ -60,6 +63,12 @@ enum class Hook {
     // instruction. Nothing is patched: an access violation there is caught and the load's base register pointed at a
     // zeroed stand-in entry; Live::on_track_guard says it did.
     track_guard,
+    // track.guard.shot_last / shot_last_again / shot_tail: CinematicsManager's reads of the last shot of its shot list;
+    // `at` is that instruction. An access violation there with no array and no count reads a zeroed stand-in;
+    // Live::on_shot_guard says it did.
+    shot_last,
+    shot_last_again,
+    shot_tail,
     // heap.guard.pop_rax, heap.guard.pop_rsi, heap.guard.owner: the allocator's free-list pops and owner query; `at` is
     // the load that faults when a freed block's link was overwritten with a small value. Nothing is patched: the fault
     // is caught and the allocator sent down its own empty-list path (or the owner query answers "not mine").

@@ -59,6 +59,8 @@ bool qualifying(Platform &p, uintptr_t sim);
 // What the game holds for the car now: the pre-session screen's values before a session, else the car's own with the
 // changes still waiting.
 std::optional<Values> read(Platform &p, uintptr_t sim, uintptr_t handlers, unsigned car);
+// The set-up the game keeps for the car, without what still waits and without a run plan.
+std::optional<Values> stored(Platform &p, uintptr_t handlers, unsigned car);
 std::string dump(const Values &v);
 std::optional<Values> parse(std::string_view args, std::string *why);
 

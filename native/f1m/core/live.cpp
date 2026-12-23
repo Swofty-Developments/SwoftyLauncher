@@ -82,6 +82,7 @@ const std::vector<Need> &needs()
          "race.read.car_actor_update",
          {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events", "race.puppet.laps"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
+        {Hook::start_tyre, "race.control.start_tyre", {"race.control.start_tyres"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
         {Hook::race_event, "race.puppet.events", {"race.puppet.events"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
@@ -97,6 +98,9 @@ const std::vector<Need> &needs()
         {Hook::team_data_build, "career.guard.team_data_build", {"career.guard"}},
         {Hook::team_row_copy, "career.guard.team_row_copy", {"career.guard"}},
         {Hook::track_guard, "track.guard.circuit_info", {"track.guard"}},
+        {Hook::shot_last, "track.guard.shot_last", {"track.guard"}},
+        {Hook::shot_last_again, "track.guard.shot_last_again", {"track.guard"}},
+        {Hook::shot_tail, "track.guard.shot_tail", {"track.guard"}},
         {Hook::track_entry, "track.entry.getter", {"track.entry"}},
         {Hook::track_fallback_data, "track.fallback.trackdata", {"track.fallback"}},
         {Hook::track_fallback_autogen, "track.fallback.autogen", {"track.fallback"}},
@@ -127,6 +131,8 @@ const char *hook_name(Hook h)
         return "CarActor_UpdateCarData";
     case Hook::controller_for:
         return "RaceSim_ControllerForCar";
+    case Hook::start_tyre:
+        return "RaceTeamStrategy_FirstTyreSet";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
     case Hook::race_event:
@@ -155,6 +161,12 @@ const char *hook_name(Hook h)
         return "the team row getter's copy";
     case Hook::track_guard:
         return "the circuit info builder's TrackDataMap load";
+    case Hook::shot_last:
+        return "the cinematic's last shot check";
+    case Hook::shot_last_again:
+        return "the cinematic's second last shot check";
+    case Hook::shot_tail:
+        return "the cinematic's last shot teardown read";
     case Hook::track_entry:
         return "the TrackDataMap getter";
     case Hook::track_fallback_data:
@@ -248,8 +260,8 @@ void Live::install_hooks(bool first)
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build ||
-                 n.hook == Hook::team_row_copy)
+        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::ai_team_filter ||
+                 n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -882,6 +894,8 @@ bool Live::on_sim_step(uintptr_t sim)
     if (writes_ok_ && controlled_ && !puppeted())
         recorder_.see(*p_, sim);
     keep_drivers(sim);
+    if (!start_tyres_.empty() && !orders::before_session(*p_, sim))
+        start_tyres_.clear();
     check_session(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
     if (std::string why = puppet_.problem(); !why.empty() && log_)
@@ -1001,6 +1015,27 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
         return game_value;
     applied_[car] = it->second;
     return controller_value(it->second, car);
+}
+
+uint8_t Live::on_start_tyre(uint8_t car, uint8_t game_value)
+{
+    const auto ordered = start_tyres_.find(car);
+    if (!p_ || ordered == start_tyres_.end() || puppeted())
+        return game_value;
+    const uint8_t set = ordered->second;
+    const uintptr_t s = sim();
+    const auto has = s ? car_setup::stored(*p_, command_handlers(), car) : std::nullopt;
+    if (!has || has->tyre_id != set || orders::own_car(*p_, s, car))
+        return game_value;
+    bool given = false;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        given = drivers_.take(*p_, s, controllers_.teams, car);
+    }
+    if (log_)
+        log_("race.control.start_tyres: car " + std::to_string(car) +
+             (given ? " starts on its set " + std::to_string(set) : ": the game picks its set, no player drives it"));
+    return given ? set : game_value;
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
@@ -1392,6 +1427,17 @@ void Live::on_track_guard(uintptr_t site)
     std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
     log_("track.guard: the circuit info builder at " + std::string(at) +
          " found no TrackDataMap entry for a track of the calendar; a default entry stands in" +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+}
+
+void Live::on_shot_guard(uintptr_t site)
+{
+    uint32_t n = ++shot_repairs_;
+    if (n > TRACK_GUARD_LOGGED || !log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
+    log_("track.guard: the cinematic at " + std::string(at) + " has an empty shot list; an empty last shot stands in" +
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 
@@ -1834,8 +1880,15 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                 done(Status::refused(*refusal), {});
                 return;
             }
+            if (orders::before_session(*p_, s))
+                start_tyres_[static_cast<uint8_t>(car)] = params.car->tyre_id;
             swofty::json::Object said;
             said["via"] = std::string("handler");
+            if (!orders::own_car(*p_, s, u_car))
+                if (const auto has = car_setup::stored(*p_, command_handlers(), u_car)) {
+                    swofty::json::Error err;
+                    said["setup"] = swofty::json::parse(car_setup::dump(*has), &err);
+                }
             if (!note.empty()) {
                 log_("car_setup of car " + std::to_string(car) + ": " + note);
                 said["note"] = note;

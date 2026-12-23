@@ -391,9 +391,10 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 30,
-           "thirty capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
-           "race.control.practice_drivers, race.control.line_up, race.control.session_setup, race.puppet.writes, "
+    expect(capability_defs().size() == 31,
+           "thirty-one capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
+           "race.control.start_tyres, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
@@ -432,6 +433,8 @@ static void database()
     expect(t.status("race.control.session_setup").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.session_setup").ok(),
            "race.control.session_setup is told with race.control, and only with it");
+    expect(t.status("race.control.start_tyres").ok() && !table(arm_of({"race.puppet"})).status("race.control.start_tyres").ok(),
+           "race.control.start_tyres is told with race.control, and only with it");
     expect(t.status("race.puppet.laps").ok() && table(arm_of({"race.puppet"})).status("race.puppet.laps").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.laps").ok(),
            "and so is race.puppet.laps");
@@ -532,8 +535,9 @@ static void hooks()
         std::vector<std::string> lines;
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
         expect(p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) && p.hooked(Hook::sim_step) &&
-                   p.hooked(Hook::controller_for) && p.hooked(Hook::time_scale_push) && p.hooked(Hook::registrar) &&
-                   p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) && p.hooked(Hook::can_advance_day),
+                   p.hooked(Hook::controller_for) && p.hooked(Hook::start_tyre) && p.hooked(Hook::time_scale_push) &&
+                   p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) &&
+                   p.hooked(Hook::can_advance_day),
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
@@ -2523,9 +2527,10 @@ static void track_guard()
 {
     using namespace f1m;
     auto rows = all_rows();
-    expect(capability_def("track.guard") &&
-               capability_def("track.guard")->rows == std::vector<std::string>{"track.guard.circuit_info"},
-           "track.guard needs its one row and nothing of the running game");
+    expect(capability_def("track.guard") && capability_def("track.guard")->rows ==
+                                                std::vector<std::string>{"track.guard.circuit_info", "track.guard.shot_last",
+                                                                         "track.guard.shot_last_again", "track.guard.shot_tail"},
+           "track.guard needs its four rows and nothing of the running game");
     expect(standalone("track.guard") && standalone("track.slots") && !standalone("race.read"),
            "the guard and the loader's capability need no game");
     {
@@ -2535,8 +2540,9 @@ static void track_guard()
         std::vector<std::string> lines;
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
         expect(t.status("track.guard").ok() && !t.status("game").ok(), "armed alone, the guard is on and the game is off");
-        expect(p.hooks.size() == 1 && p.hooked(Hook::track_guard) && !p.hooked(Hook::engine_tick),
-               "armed alone, only the guard's instruction is hooked: no engine tick, no patch of the game");
+        expect(p.hooks.size() == 4 && p.hooked(Hook::track_guard) && p.hooked(Hook::shot_last) &&
+                   p.hooked(Hook::shot_last_again) && p.hooked(Hook::shot_tail) && !p.hooked(Hook::engine_tick),
+               "armed alone, only the guard's instructions are hooked: no engine tick, no patch of the game");
         uintptr_t site = 0;
         for (const auto &[h, a] : p.hooks)
             if (h == Hook::track_guard)
@@ -2548,6 +2554,10 @@ static void track_guard()
         expect(l.track_guard_repairs() == 9, "every catch is counted");
         expect(lines.size() == 4 && has(lines[0], "found no TrackDataMap entry") && has(lines[3], "not logged again"),
                "the first four are logged, the last says so");
+        lines.clear();
+        l.on_shot_guard(rows.at("track.guard.shot_last").address);
+        expect(l.shot_guard_repairs() == 1 && lines.size() == 1 && has(lines[0], "empty shot list"),
+               "an empty shot list is logged");
     }
     {
         Fake p;
@@ -3250,6 +3260,10 @@ static void car_setups()
     expect(v && v->fuel == 12.5f && v->tyre_id == 3 && v->tyre_type == 2 && v->parts == shown && v->plan &&
                *v->plan == car_setup::Plan{2, 1, true},
            "a change before a session says all the screen shows, sliders 0..1 and the plan with it");
+    stored[setup::TYRE_TYPE] = 1;
+    v = car_setup::parse(ask(false), &why);
+    expect(v && v->tyre_id == 3 && v->tyre_type == 2, "a tyre set goes out with its own compound, not the one of the set before");
+    stored[setup::TYRE_TYPE] = 2;
 
     std::memcpy(stored - car_setup::STORED + car_setup::SHOWN, std::array<float, 5>{}.data(), 20);
     const uintptr_t wanted = car_setup::SEATS + car_setup::SEAT_WANTED_COUNT;
@@ -3283,6 +3297,11 @@ static void car_setups()
     expect(give(car_setup::dump(*v)).ok() && !std::memcmp(stored + setup::TOE, shown.data(), sizeof shown),
            "the host's game takes it");
     expect(checked == std::vector<unsigned>{2}, "and looks for a pit lane start of the car");
+    swofty::json::Error bad;
+    const auto told = swofty::json::parse(a.result, &bad)["setup"];
+    expect(bad.ok() && told["fuel"].as_double() == 30 && told["tyre"].as_int() == 3 && told["tyre_type"].as_int() == 2 &&
+               told["toe"].as_double() == 0.5,
+           "and says what the car has now");
     uint32_t kept = 0;
     std::memcpy(&kept, stored + setup::DRIVER, 4);
     int32_t laps = 0;
@@ -3527,6 +3546,47 @@ static void car_setups()
     block[car_setup::SUBMITTED] = 0;
     session[car_setup::STAGE] = car_setup::RACE;
     expect(has(give(car_setup::dump(*v)).reason, "during a race"), "no fuel or set-up change in a race");
+
+    // The game builds the session and asks for the set each car starts on.
+    using orders::GAME_DECIDES, orders::PLAYER_DECIDES;
+    std::vector<uint8_t> strategy(0x200, 0), list_of(4 * 8, 0), ai(4 * 0x200, 0);
+    for (auto *bytes : {&strategy, &list_of, &ai})
+        p.allow(bytes->data(), bytes->size());
+    auto into = [](std::vector<uint8_t> &to, uintptr_t off, auto x) { std::memcpy(to.data() + off, &x, sizeof x); };
+    put(orders::STRATEGY, reinterpret_cast<uintptr_t>(strategy.data()));
+    into(strategy, orders::STRATEGISTS, reinterpret_cast<uintptr_t>(list_of.data()));
+    into(session, sim::TEAMS, int64_t(7));
+    into(session, sim::TEAMS + sim::TEAM_STRIDE, int64_t(32));
+    into(session, sim::PLAYER_TEAM_ID, int64_t(7));
+    put(sim::PLAYER_TEAM, uint8_t(0));
+    for (unsigned i = 0; i < 4; i++) {
+        put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_INDEX, uint8_t(i));
+        into(list_of, i * 8, reinterpret_cast<uintptr_t>(ai.data()) + i * 0x200);
+        into(ai, i * 0x200 + orders::AI_CAR, s + sim::CARS + i * sim::CAR_STRIDE);
+    }
+    auto decides = [&](unsigned i) -> uint8_t & { return ai[i * 0x200 + orders::AI_DECIDES]; };
+    auto built = [&](unsigned i) {
+        decides(i) = GAME_DECIDES;
+        return l.on_start_tyre(static_cast<uint8_t>(i), 8);
+    };
+    v->submit = false;
+    put(sim::SESSION_TYPE, uint8_t(0));
+    expect(give(car_setup::dump(*v)).ok(), "a set for the start of the race");
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "with no player on the car the game picks its set");
+    expect(l.set_controllers("{\"teams\": {\"7\": \"player\", \"32\": \"remote\"}}", &said, 4).ok(), "a room gives its map");
+    expect(built(2) == 3 && decides(2) == PLAYER_DECIDES, "another player's car starts on the set that player chose");
+    expect(built(3) == 8 && decides(3) == GAME_DECIDES, "one without an order starts on the game's");
+    expect(built(0) == 8 && decides(0) == GAME_DECIDES, "and so does every other car");
+    expect(built(2) == 3, "a session that is built again gives it again");
+    stored[setup::TYRE_ID] = 1;
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "a set the car no longer has in its set-up is not used");
+    stored[setup::TYRE_ID] = 3;
+    l.puppet(true);
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "a game that shows another's race leaves its own cars alone");
+    l.puppet(false);
+    put(sim::SESSION_TYPE, uint8_t(2));
+    l.on_sim_step(s);
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "an order counts for the one session it was given for");
 }
 
 static void drivers()
@@ -6559,6 +6619,45 @@ static void puppet_finish()
         expect(r.guest.get<int32_t>(LAP_STORE + LAPS + 8) == 0 &&
                    r.guest.get<int32_t>(LAP_STORE + LAP_STORE_STRIDE + LAPS + 8) == 1,
                "and one without a time has none");
+    }
+    // The second and third qualifying: the game's list has the cars that got through, not in the order they finish in.
+    struct Knockout : Rig {
+        Knockout(int32_t through)
+        {
+            // Cars 19 down to 20 - through take part; the rest keep the places they went out in.
+            guest.put(ORDER_NUM, through);
+            for (int32_t i = 0; i < through; i++)
+                guest.put(ORDER + static_cast<size_t>(i), uint8_t(20 - through + i));
+            for (auto &c : cars)
+                c.best_lap = 0;
+        }
+    };
+    for (int32_t through : {15, 10}) {
+        Knockout r(through);
+        expect(r.finish(6, 6).ok() && r.over() == STATE_OVER, "a knockout result ends the session of the cars that take part");
+        bool order = r.guest.get<int32_t>(ORDER_NUM) == through;
+        for (int32_t i = 0; i < 20; i++) {
+            const auto at = static_cast<size_t>(i);
+            order = order && r.guest.get<uintptr_t>(ORDER_CARS + at * 8) == car_block(r.guest.at(), unsigned(19 - i)) &&
+                    r.guest.get<uint8_t>(ORDER + at) == (i < through ? 19 - i : i);
+        }
+        expect(order, "in the host's order, with every car placed and the list as long as it was");
+    }
+    {
+        Knockout r(15);
+        std::swap(r.cars[4].place, r.cars[5].place);
+        const auto before = r.guest.sim;
+        const auto status = r.finish(6, 6);
+        expect(status.code == Code::refused && r.guest.sim == before, "one with an eliminated car among them is refused");
+        r.guest.put(ORDER + 1, uint8_t(5));
+        std::swap(r.cars[4].place, r.cars[5].place);
+        expect(r.finish(6, 6).code == Code::refused, "and so is a list that has a car twice");
+    }
+    {
+        Knockout r(15);
+        expect(r.finish(9, 9).code == Code::refused, "outside qualifying every car takes part");
+        r.guest.put(ORDER_NUM, int32_t(0));
+        expect(r.finish(6, 6).code == Code::refused, "and a list of none has no result");
     }
 }
 

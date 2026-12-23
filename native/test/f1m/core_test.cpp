@@ -299,9 +299,10 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 30,
-           "thirty capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
-           "race.control.practice_drivers, race.control.line_up, race.control.session_setup, race.puppet.writes, "
+    expect(defs.size() == 31,
+           "thirty-one capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
+           "race.control.start_tyres, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.events, "
            "race.puppet.replays, race.puppet.laps, "
            "track.ai_base, "
@@ -656,12 +657,11 @@ static void core_start()
         swofty::json::Error err;
         const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
         expect(err.ok() && hello["capabilities"]["race.control"].as_string() == "unavailable: ue.guobjectarray" &&
-                   hello["capabilities"]["race.control.session_setup"].as_string() ==
-                       "unavailable: not proven in a race weekend yet",
-               "no room is told that another player's car can be set up between runs");
+                   hello["capabilities"]["race.control.session_setup"].as_string() == "unavailable: ue.guobjectarray",
+               "a room is told that another player's car can be set up between runs wherever its addresses are found");
         for (const char *kept : {"race.puppet.knowledge", "race.puppet.laps"})
             expect(hello["capabilities"][kept].as_string() == "unavailable: it would stay in a career a guest saves",
-                   "nor that a guest's game takes what its save would keep");
+                   "but not that a guest's game takes what its save would keep");
         expect(hello["capabilities"]["race.puppet.replays"].as_string() ==
                    (*replays ? "unavailable: SWOFTY_F1M_REPLAYS turns it off" : "unavailable: ue.guobjectarray"),
                "the environment turns the shared replays off");

@@ -12,7 +12,7 @@ use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, can
 use swofty_core::online::multiplayer::matching::{self, RoomCheck};
 use swofty_i18n::{tr, trf};
 
-use super::career::{Offer, Pick, coop_room_name, delete_question, delete_warning};
+use super::career::{Pick, coop_room_name, delete_question, delete_warning};
 use super::career_set::{grow_seasons, grows};
 use super::fix;
 use super::model::*;
@@ -261,6 +261,7 @@ impl Shell {
             return;
         }
         self.rooms.dialog = Some(RoomDialog::Create);
+        self.ask_room_software();
         self.rooms.error = None;
         if self.rooms.name.read(cx).value().is_empty() {
             let name = self.room_default_name();
@@ -339,6 +340,7 @@ impl Shell {
             return;
         }
         self.rooms.dialog = Some(RoomDialog::Code);
+        self.ask_room_software();
         self.rooms.error = None;
         window.focus(&self.rooms.code.focus_handle(cx), cx);
         cx.notify();
@@ -408,6 +410,7 @@ impl Shell {
     /// Opens the join popup for the open room with `code`.
     pub(super) fn room_open(&mut self, code: String, cx: &mut Context<Self>) {
         self.rooms.dialog = Some(RoomDialog::Join(code));
+        self.ask_room_software();
         self.rooms.error = None;
         self.rooms.dialog_scroll = ScrollHandle::new();
         cx.notify();
@@ -799,6 +802,9 @@ impl Multiplayer {
             m.visible = true;
             m.lobby.refresh();
             m.careers.refresh();
+            if let Some(token) = needs.token {
+                diag::NEWER.ask_now(token);
+            }
         }
         changed |= swofty_core::online::modules::progress(diag::MODULE).is_some();
         let refused = refusal(m.refused.clone(), diag::is_loaded(), diag::unavailable());
@@ -825,12 +831,7 @@ impl Multiplayer {
             }
         }
         changed |= m.back_to_careers();
-        let outdated = m
-            .state
-            .as_ref()
-            .is_some_and(|s| s.members.iter().any(|p| p.me && p.outdated));
-        let asks = (outdated && m.session.is_some()) || m.careers.offer() == Offer::Outdated;
-        if let Some(token) = needs.token.filter(|_| asks) {
+        if let Some(token) = needs.token {
             diag::NEWER.ask(token);
         }
         let newer = diag::NEWER.newer();

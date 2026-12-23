@@ -71,6 +71,9 @@ public:
     void on_car_updated(uintptr_t actor);
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
+    // The tyre set a car starts the session on that the game builds: the one another player's car_setup gave it, else
+    // the game's.
+    uint8_t on_start_tyre(uint8_t car, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
     // The game hands the event at `event` on to its messages.
     void on_race_event(uintptr_t event);
@@ -115,6 +118,7 @@ public:
     // track.guard: the circuit-info builder's load found no TrackDataMap entry and the guard gave it a stand-in. May run
     // on any thread, inside the exception handler.
     void on_track_guard(uintptr_t site);
+    void on_shot_guard(uintptr_t site);
     void on_track_learn(uintptr_t rva);
     void on_track_loop(uintptr_t rva, const uint8_t *code, const SwoftyF1mGuardRegs &regs, uint64_t fault);
     uint32_t track_learned() const { return learned_.load(); }
@@ -133,6 +137,7 @@ public:
     void on_heap_guard(uintptr_t site, int kind);
     uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }
     uint32_t track_guard_repairs() const { return guard_repairs_.load(); }
+    uint32_t shot_guard_repairs() const { return shot_repairs_.load(); }
     // career.looks: CarActor_Setup's load of the car data asset, `path` the actor's own CarDataAssetObject. The path to
     // load first (0 for the actor's own), then whether what it gave back may be used (false: the stock path is loaded).
     uintptr_t on_car_da_path(uintptr_t path);
@@ -435,6 +440,7 @@ private:
     std::vector<std::pair<int64_t, int64_t>> track_bases_;
     std::set<uint8_t> track_base_logged_;
     std::atomic<uint32_t> guard_repairs_{0};
+    std::atomic<uint32_t> shot_repairs_{0};
     std::atomic<uint32_t> heap_repairs_{0};
     std::atomic<uint32_t> sql_repairs_{0};
     std::atomic<uint32_t> string_repairs_{0};
@@ -453,6 +459,8 @@ private:
     // Who drives each car of the session, for the frame.
     std::map<uint8_t, Controller> driving(uintptr_t sim);
     orders::Drivers drivers_;
+    // The tyre sets the cars were given before the session, until it runs; on the game thread.
+    std::map<uint8_t, uint8_t> start_tyres_;
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.

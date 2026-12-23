@@ -1104,12 +1104,19 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         let data = res.fragments[0].data()?;
         let parsed = Document::parse(&data).ok();
         if let Some(Err(defects)) = parsed.as_ref().map(ailine::loadable) {
-            return Err(Error::Other(ailine::unloadable_message(who, &defects, &fix)));
+            let file = r.name.rsplit('/').next().unwrap_or(&r.name);
+            return Err(Error::Other(ailine::unloadable_message(
+                who, file, &defects, &fix,
+            )));
         }
         if let Some(doc) = &parsed {
             let defects = limits::waypoint_defects(doc);
             if !defects.is_empty() {
                 placement.notes.push(limits::waypoint_message(who, &defects));
+            }
+            let short = limits::short_gates(doc);
+            if !short.is_empty() {
+                placement.notes.push(limits::short_gates_message(who, &short));
             }
             let main = r.name.ends_with(&format!("/{code}_ai_track.aispline"));
             if main || placement.lap_metres.is_none() {
@@ -1277,7 +1284,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
 /// The file beside a placed archive that keeps what placing it found, read instead of the track's archive
 /// while that archive's size, modified time and change time are unchanged.
 const KEPT_FILE: &str = "placement.json";
-const KEPT_VERSION: u32 = 5;
+const KEPT_VERSION: u32 = 6;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
@@ -1827,10 +1834,49 @@ mod tests {
         };
         assert_eq!(
             e.to_string(),
-            "Test Ring would crash F1 25 when a session on it starts: the game can't load its AI data, because \
-             corner start 12 starts at gate 0, the first gate of the lap, where no corner can start. Ask the track's \
+            "Test Ring would crash F1 25 when a session on it starts: the game can't load the AI data in its \
+             testring_ai_track.aispline, because corner start 12 starts at gate 0, the first gate of the lap, where no corner can start. Ask the track's \
              author to fix it. Turn Test Ring off in this profile, and set any race weekend that uses it back to \
              another track."
+        );
+        assert!(!dir.join("cache").exists(), "nothing is placed");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_track_with_a_gate_number_that_is_not_one_is_refused_with_its_file_and_gate() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-nan-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut line = ailine::tests::aispline(|_| (-4.1, 3.0), 7);
+        let gates = line.root.child_mut(b"gates").unwrap();
+        gates.children[3]
+            .child_mut(b"position")
+            .unwrap()
+            .set_attr(b"x", b"nan");
+        let pkg = testring_with(&dir, &line);
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &[],
+            season_ai: &[],
+            split_ai: false,
+            shared_ai: &BTreeSet::new(),
+            cancel: &|| Ok(()),
+        };
+        let Err(e) = place(&input, &dir.join("cache"), &Packer::default()) else {
+            panic!("the track should be refused");
+        };
+        assert_eq!(
+            e.to_string(),
+            "Test Ring would crash F1 25 when a session on it starts: the game can't load the AI data in its \
+             testring_ai_track.aispline, because the position x of gate 3 is \"nan\", not a usable number. Ask the \
+             track's author to fix it. Turn Test Ring off in this profile, and set any race weekend that uses it back \
+             to another track."
         );
         assert!(!dir.join("cache").exists(), "nothing is placed");
         std::fs::remove_dir_all(&dir).ok();
