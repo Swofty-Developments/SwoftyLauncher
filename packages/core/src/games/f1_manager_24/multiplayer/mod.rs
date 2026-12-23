@@ -9,9 +9,11 @@ pub mod block;
 mod grant;
 mod host;
 pub mod launch;
+mod own_saves;
 mod page;
 pub mod report;
 mod session;
+pub mod switch;
 #[cfg(test)]
 mod tests;
 
@@ -25,18 +27,22 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
-pub use page::{Day, Gate, LivePage, Notice, PageMember, Race, Seat};
+pub use page::{Day, Fault, Gate, LivePage, Notice, PageMember, Race, Seat, refused_players};
 pub use session::{START_GRACE, play_own, play_room_set};
 
 use crate::online::modules::library::{Hooks, Library};
+use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Kind, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 
 /// The module's name on the server and the ABI this launcher speaks to it.
 pub const MODULE: &str = "mp-f1m-launcher";
 pub const MODULE_ABI: u32 = 1;
 /// The game a room plays, as rooms, careers and the account's multiplayer access name it.
 pub const GAME: &str = "f1_manager_24";
+/// Where the module keeps the server's save of the career this computer hosts, in the data folder.
+const KEPT_SAVE: &str = "games/f1_manager_24/mp/base.sav";
 /// How long a failed load stands for the same sign-in before the server is asked again: [`RETRY_SOON`] for a load
 /// asked for directly, [`RETRY_LATER`] for one started in the background.
 const RETRY_SOON: Duration = Duration::from_secs(30);
@@ -46,6 +52,7 @@ const RETRY_LATER: Duration = Duration::from_secs(15 * 60);
 pub struct Client {
     library: Library,
     window: grant::Window,
+    data: PathBuf,
 }
 
 enum State {
@@ -63,6 +70,8 @@ struct Failure {
 
 static STATE: Mutex<State> = Mutex::new(State::Idle);
 static CHANGED: Condvar = Condvar::new();
+/// Whether the server offers a newer module than the loaded one.
+pub static NEWER: Watch = Watch::new(MODULE, MODULE_ABI);
 static LINES: Mutex<ModuleLog> = Mutex::new(ModuleLog {
     waiting: Vec::new(),
     last: None,
@@ -121,13 +130,32 @@ pub fn loaded() -> Option<Arc<Client>> {
 /// is waited for; a load that failed less than [`RETRY_SOON`] ago with the same `token` is answered with that
 /// failure.
 pub fn load(data: &Path, token: &str) -> Result<Arc<Client>, Unavailable> {
+    load_unless(data, token, |f| f.at.elapsed() < RETRY_SOON)
+}
+
+/// [`load`] for what the page asks by itself: a download that broke off is not started again for [`RETRY_LATER`].
+pub fn load_unasked(data: &Path, token: &str) -> Result<Arc<Client>, Unavailable> {
+    load_unless(data, token, |f| {
+        f.at.elapsed()
+            < match f.why.broke_off {
+                true => RETRY_LATER,
+                false => RETRY_SOON,
+            }
+    })
+}
+
+fn load_unless(
+    data: &Path,
+    token: &str,
+    stands: impl Fn(&Failure) -> bool,
+) -> Result<Arc<Client>, Unavailable> {
     {
         let mut state = lock(&STATE);
         loop {
             match &*state {
                 State::Loaded(client) => return Ok(client.clone()),
                 State::Loading => state = CHANGED.wait(state).unwrap_or_else(|e| e.into_inner()),
-                State::Failed(f) if f.token == token && f.at.elapsed() < RETRY_SOON => {
+                State::Failed(f) if f.token == token && stands(f) => {
                     return Err(f.why.clone());
                 }
                 State::Idle | State::Failed(_) => break,
@@ -140,8 +168,11 @@ pub fn load(data: &Path, token: &str) -> Result<Arc<Client>, Unavailable> {
         lock(&LINES).add(line.to_owned());
     });
     let version = found.as_ref().ok().map(|m| m.version.clone());
-    let opened =
-        found.and_then(|module| Client::open(&module, data, api.server()).map_err(Unavailable::from));
+    let opened = found.and_then(|module| {
+        let client = Client::open(&module, data, api.server()).map_err(Unavailable::from)?;
+        NEWER.loaded(&module);
+        Ok(client)
+    });
     lock(&LINES).add(asked_line(MODULE_ABI, version.as_deref(), opened.as_ref().err()));
     let mut state = lock(&STATE);
     let result = match opened {
@@ -350,6 +381,49 @@ pub struct Room {
     /// The career Play opens by itself. None while the game is open, while the room's save isn't certain, and from a
     /// module that doesn't say.
     pub loads: Option<Loads>,
+    /// The two saves the host has to choose between before anything more is sent to the room. None while there is
+    /// nothing to choose, for a player who isn't the host, and from a module that doesn't ask.
+    pub choice: Option<SaveChoice>,
+    /// The host's save of the room is gone from the saves folder, and the module can put one back
+    /// ([`Client::career_put_back`]). An older module doesn't say so.
+    pub save_missing: bool,
+}
+
+/// Two saves of the room's career of which neither carries on from the other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SaveChoice {
+    /// The checksum of the room server's save, which the host's answer names.
+    pub save: String,
+    pub room: SaveAt,
+    pub pc: SaveAt,
+    /// The same in the module's words, which it also puts in [`Room::warnings`] for launchers that don't read this.
+    pub line: String,
+}
+
+/// How far a save is. What can't be read is None.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SaveAt {
+    pub day: Option<i64>,
+    /// The last race that is over in it.
+    pub race: Option<LastRace>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct LastRace {
+    pub day: Option<i64>,
+    /// The `TrackID` in the career.
+    pub track: Option<i64>,
+}
+
+/// The save the host goes on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    ThisPc,
+    Room,
 }
 
 /// The room's career on this computer, which the game opens by itself after Play.
@@ -375,10 +449,13 @@ pub struct OpenSeat {
 }
 
 impl Room {
-    /// What the host should know about the career, without the line [`Room::loads`] stands for.
+    /// What the host should know about the career, without the lines [`Room::loads`] and [`Room::choice`] stand for.
     pub fn told(&self) -> impl Iterator<Item = &String> {
-        let line = self.loads.as_ref().map(|l| &l.line);
-        self.warnings.iter().filter(move |w| Some(*w) != line)
+        let loads = self.loads.as_ref().map(|l| &l.line);
+        let choice = self.choice.as_ref().map(|c| &c.line);
+        self.warnings
+            .iter()
+            .filter(move |w| Some(*w) != loads && Some(*w) != choice)
     }
 
     /// The addons the room's sessions play with: none from a module that doesn't keep the room's set
@@ -735,6 +812,33 @@ pub struct Career {
     pub members: Vec<CareerPlayer>,
     /// The invite code of the open room that plays it.
     pub room: Option<String>,
+    /// Its save on the server.
+    pub save: Option<StoredSave>,
+}
+
+/// The save the server keeps of a career.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct StoredSave {
+    pub sha256: String,
+}
+
+/// The server's save of the room's career as the host last sent or took it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptSave {
+    pub day: i64,
+    pub sha256: String,
+}
+
+/// The copy of the server's save the module keeps while this computer hosts a room, as the server names it by its
+/// checksum. None in no room, for a player who isn't the host, and when it can't be read.
+pub fn kept_save(root: &Path) -> Option<KeptSave> {
+    let bytes = std::fs::read(root.join(KEPT_SAVE)).ok()?;
+    let day = super::saves::Save::parse(&bytes).ok()?.meta()?.day;
+    (day > 0).then(|| KeptSave {
+        day,
+        sha256: crate::game_folder::baseline::sha256_bytes(&bytes),
+    })
 }
 
 /// A player in a career the server keeps.
@@ -790,14 +894,21 @@ pub enum Link {
     Closed(String),
 }
 
+/// [`Live::link_code`] once the account opened the room on another computer.
+pub const REPLACED: &str = "replaced";
+
 /// What the room's watcher says now.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Live {
     /// None while no watcher runs.
     pub link: Option<Link>,
+    /// Why there is no connection, as the module names it, such as [`REPLACED`]. None from an older module.
+    pub link_code: Option<String>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub online: BTreeMap<String, bool>,
+    /// The account ids of the players whose module is older than another player's.
+    pub outdated: Vec<String>,
     /// The live room's state for this player, while a live session runs.
     pub live: Option<LivePage>,
 }
@@ -816,6 +927,10 @@ pub enum Source {
     Career(String),
 }
 
+fn choose_args(token: &str, here: &Here, keep: Keep, save: &str) -> Value {
+    json!({ "token": token, "here": here, "keep": keep, "save": save })
+}
+
 #[derive(Deserialize)]
 struct Lines {
     lines: Vec<String>,
@@ -828,17 +943,26 @@ impl Client {
             "data": data,
             "server": server,
             "launcher": crate::updates::release::current_version().to_string(),
+            "module": module.version,
         });
         let window = grant::Window::default();
         let held = window.clone();
+        let root = data.to_path_buf();
         let hooks = Hooks {
             call: Box::new(move |request| {
+                if request.get("op").and_then(Value::as_str) == Some("usage") {
+                    return Ok(json!(usage::enabled(&root)));
+                }
                 grant::answer(request, &held, &grant::listed(), crate::catalog::now_secs())
                     .unwrap_or_else(|| host::answer(request))
             }),
             notify: Box::new(|_| {}),
         };
-        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client { library, window })
+        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client {
+            library,
+            window,
+            data: data.to_path_buf(),
+        })
     }
 
     fn call(&self, op: &str, args: Value) -> Result<Value, String> {
@@ -1014,6 +1138,19 @@ impl Client {
         )
     }
 
+    /// The host's answer to [`Room::choice`]: the room goes on from the save `keep` names. `save` is
+    /// [`SaveChoice::save`]; refused when the module asks about another save by now. This only records the answer: the
+    /// module copies the other save to the backups and replaces it with the next upload or start.
+    pub fn career_choose(&self, token: &str, here: &Here, keep: Keep, save: &str) -> Result<Room, String> {
+        self.read("career.choose", choose_args(token, here, keep, save))
+    }
+
+    /// Puts a save of the room's career back where [`Room::save_missing`] says there is none: this computer's furthest,
+    /// or the room server's when it has none. Only while the game is closed.
+    pub fn career_put_back(&self, token: &str, here: &Here) -> Result<Room, String> {
+        self.read("career.put_back", json!({ "token": token, "here": here }))
+    }
+
     /// The room's addons next to the ones on here: the room this launcher is in, or with `code` a room looked at and
     /// not joined yet.
     pub fn room_addons(&self, token: &str, here: &Here, code: Option<&str>) -> Result<RoomAddons, String> {
@@ -1127,6 +1264,11 @@ impl Client {
     pub fn session_start(&self, game_dir: &Path) -> Result<Vec<String>, String> {
         self.window
             .open(grant::Opened::of(self.room().as_ref(), game_dir));
+        if let Some(room) = self.room().filter(|r| !r.host)
+            && let Some(dir) = super::saves::folder_for(Some(game_dir))
+        {
+            own_saves::copy_in_background(self.data.clone(), dir, room.slot, |line| lock(&LINES).add(line));
+        }
         match self.read::<Lines>("session.start", Value::Null) {
             Ok(a) => Ok(a.lines),
             Err(e) if self.room().is_some() => Err(e),
@@ -1157,13 +1299,26 @@ impl Client {
         let mut lines = self
             .read::<Lines>("session.exited", Value::Null)
             .map_or_else(|e| vec![e], |a| a.lines);
+        own_saves::told(&self.data);
         lines.extend(self.window.end());
         lines
     }
 
     /// Settles a room session that ended while no launcher watched, once the game is closed.
     pub fn settle(&self, here: &Here) -> Vec<String> {
-        self.read::<Lines>("settle", json!({ "here": here }))
-            .map_or_else(|e| vec![e], |a| a.lines)
+        own_saves::putting_back(&self.data, || {
+            self.read::<Lines>("settle", json!({ "here": here }))
+                .map_or_else(|e| vec![e], |a| a.lines)
+        })
+    }
+
+    /// Whether the room's career replaced a save of this player's own in the slot of `room`: one that was there and was
+    /// not what the room had written. The old file is in the save backups. Until the room's game is closed again.
+    pub fn replaced_own_save(&self, room: &Room) -> bool {
+        !room.host
+            && room
+                .slot
+                .as_ref()
+                .is_some_and(|slot| own_saves::replaced(&self.data, slot))
     }
 }

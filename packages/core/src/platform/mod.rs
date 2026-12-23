@@ -2,10 +2,12 @@
 //! settings and policies that decide whether a program may start.
 
 pub mod app_control;
+pub mod background;
 pub mod cli;
 pub mod disk;
 pub mod ea_app;
 pub mod ensure;
+pub mod one_launcher;
 pub mod process;
 pub mod registry;
 pub mod run_as_admin;

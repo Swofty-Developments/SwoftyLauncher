@@ -20,8 +20,10 @@ use super::types::{
 use crate::catalog::{self, Addon};
 use crate::install::Game;
 use crate::online::modules::library::{Hooks, Library};
+use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 use crate::profile::Profile;
 use crate::store::Store;
 
@@ -32,7 +34,7 @@ pub const MODULE_ABI: u32 = 1;
 /// list of `[name, value]` pairs.
 pub const LAUNCH_ENV: &str = "SWOFTY_SESSION_ENV";
 /// How long a failed load stands for the same sign-in before the server is asked again: [`RETRY_SOON`] for a
-/// load asked for directly, [`RETRY_LATER`] for one started in the background.
+/// load asked for directly, [`RETRY_LATER`] for one started in the background and after a download that broke off.
 const RETRY_SOON: Duration = Duration::from_secs(30);
 const RETRY_LATER: Duration = Duration::from_secs(15 * 60);
 
@@ -57,11 +59,13 @@ struct Failure {
     why: String,
     at: Instant,
     token: u64,
+    broke_off: bool,
 }
 
 impl Failure {
     /// Whether this failure still answers a load for `token` at `now`, without asking the server.
     fn stands(&self, token: u64, wait: Duration, now: Instant) -> bool {
+        let wait = if self.broke_off { RETRY_LATER } else { wait };
         self.token == token && now.saturating_duration_since(self.at) < wait
     }
 }
@@ -77,6 +81,8 @@ static CHANGED: Condvar = Condvar::new();
 static REFRESHES: Mutex<Option<HashMap<u64, Refresh>>> = Mutex::new(None);
 static NEXT_REF: AtomicU64 = AtomicU64::new(1);
 static SAVED_COPY: AtomicBool = AtomicBool::new(false);
+/// Whether the server offers a newer module than the loaded one.
+pub static NEWER: Watch = Watch::new(MODULE, MODULE_ABI);
 static KNOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -108,8 +114,9 @@ pub fn unavailable() -> Option<String> {
     }
 }
 
-fn answer(request: &Value) -> Result<Value, String> {
+fn answer(request: &Value, data: &Path) -> Result<Value, String> {
     match request.get("op").and_then(Value::as_str) {
+        Some("usage") => Ok(json!(usage::enabled(data))),
         Some("local.refresh") => {
             let id = request.get("ref").and_then(Value::as_u64).unwrap_or(0);
             let refresh = lock(&REFRESHES).as_ref().and_then(|r| r.get(&id).cloned());
@@ -128,7 +135,8 @@ fn answer(request: &Value) -> Result<Value, String> {
 /// Makes the session module ready: fetched and verified (or the cached copy), then loaded once for this
 /// process. `token` is the signed-in session, when there is one. The error is the sentence to show. A load
 /// another thread already runs is waited for instead of started twice; nothing else waits on a load. A load
-/// that failed less than [`RETRY_SOON`] ago with the same `token` is answered with that failure.
+/// that failed less than [`RETRY_SOON`] ago with the same `token` is answered with that failure, one whose download
+/// broke off for [`RETRY_LATER`] unless [`forget_failure`] is called.
 pub fn load(data: &Path, token: Option<&str>) -> Result<(), Unavailable> {
     let key = token_key(token);
     {
@@ -168,6 +176,7 @@ pub fn load(data: &Path, token: Option<&str>) -> Result<(), Unavailable> {
                 why: e.why.clone(),
                 at: Instant::now(),
                 token: key,
+                broke_off: e.broke_off,
             });
             Err(e)
         }
@@ -184,17 +193,22 @@ pub fn load(data: &Path, token: Option<&str>) -> Result<(), Unavailable> {
 /// Opens the module; with it its version and, when it is the cached copy, why the server's could not be had.
 fn open(data: &Path, token: Option<&str>) -> Result<(Library, String, Option<String>), Unavailable> {
     let api = Api::new(token.unwrap_or_default());
-    let module = modules::ensure(data, &api, MODULE, modules::platform(), MODULE_ABI, &|_| {})?;
+    let module = modules::ensure(data, &api, MODULE, modules::platform(), MODULE_ABI, &|line| {
+        eprintln!("{line}");
+    })?;
     let config = json!({
         "data": data,
         "server": api.server(),
         "launcher": crate::updates::release::current_version().to_string(),
+        "module": module.version,
     });
+    let root = data.to_path_buf();
     let hooks = Hooks {
-        call: Box::new(answer),
+        call: Box::new(move |request| answer(request, &root)),
         notify: Box::new(|_| {}),
     };
     let library = Library::open(&module, MODULE_ABI, &config, hooks).map_err(Unavailable::from)?;
+    NEWER.loaded(&module);
     Ok((library, module.version, module.fallback))
 }
 
@@ -217,8 +231,13 @@ pub fn load_in_background(data: &Path, token: &str) {
         .ok();
 }
 
+/// Whether the last [`load`] failed because the download broke off.
+pub fn broke_off() -> bool {
+    matches!(&*lock(&STATE), State::Failed(f) if f.broke_off)
+}
+
 /// Forgets a failed load, so the next one asks the server whatever the wait: for an account that just gained
-/// access.
+/// access, and for a player who asks to try again.
 pub fn forget_failure() {
     let mut state = lock(&STATE);
     if matches!(&*state, State::Failed(_)) {
@@ -403,6 +422,14 @@ pub fn game_status(game_dir: &Path, ask: bool) -> Option<GameStatus> {
 /// Drops the game's last report, before a game is started.
 pub fn forget_status(game_dir: &Path) {
     call("game.forget_status", json!({ "game_dir": game_dir })).ok();
+}
+
+/// The file the running game's core looks for under its launch cover, in the game folder.
+pub const SHOW_GAME_FILE: &str = "swofty/show_game";
+
+/// Asks the running game to lift its launch cover, so the player sees its own menus.
+pub fn show_game(game_dir: &Path) -> std::io::Result<()> {
+    std::fs::write(game_dir.join(SHOW_GAME_FILE), "")
 }
 
 /// The environment a game started for sessions gets; empty while the module isn't loaded.
@@ -771,8 +798,16 @@ impl Session {
         self.send("session.update_local", json!({ "local": local })).ok();
     }
 
+    /// Play was pressed for the room and the game is being built; [`Session::game_started`] follows once it
+    /// runs. A module that doesn't know `building` counts the build as the game's start, as before.
     pub fn launched(&self) {
-        self.send("session.launched", json!({})).ok();
+        self.send("session.launched", json!({ "building": true })).ok();
+    }
+
+    /// The game launched for the room runs. A module without the op answers that it has none, which changes
+    /// nothing.
+    pub fn game_started(&self) {
+        self.send("session.game_started", json!({})).ok();
     }
 
     pub fn launch_failed(&self, why: &str) {
@@ -834,6 +869,7 @@ mod tests {
             why: "needs the beta role".into(),
             at,
             token: token_key(Some("one")),
+            broke_off: false,
         };
         let one = token_key(Some("one"));
         assert!(failed.stands(one, RETRY_LATER, at + Duration::from_secs(10)));
@@ -843,6 +879,12 @@ mod tests {
         assert!(!failed.stands(token_key(Some("two")), RETRY_LATER, at));
         assert!(!failed.stands(token_key(None), RETRY_LATER, at));
         assert!(RETRY_LATER >= Duration::from_secs(600));
+        let broke_off = Failure {
+            broke_off: true,
+            ..failed
+        };
+        assert!(broke_off.stands(one, RETRY_SOON, at + RETRY_LATER - Duration::from_secs(1)));
+        assert!(!broke_off.stands(one, RETRY_SOON, at + RETRY_LATER));
     }
 
     #[test]

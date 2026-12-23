@@ -36,6 +36,7 @@ use self::start::{AsBuilt, Start};
 use crate::addons::settings::{OnAddons, SessionSettings};
 use crate::asset::Op;
 use crate::content::runtime_assets::Runtime;
+use crate::games::TextureFault;
 use crate::install::{Game, Plan};
 use crate::planner::{Conflict, Planner};
 use crate::profile::conflicts::Report;
@@ -47,7 +48,7 @@ pub use self::failure::{check_refusal, named, refused_fix, stale_text};
 pub use self::loader::{Plugins, build_menus, plugin_files, screen_files};
 pub use self::lock::{BuildLock, lock};
 pub use self::op_files::read_op_file;
-pub use self::originals::{heal_stale, original, stock_max_ids};
+pub use self::originals::{BadCarArchive, bad_car_archives, heal_stale, original, stock_max_ids};
 pub use self::tracks::{TrackPackages, track_packages};
 
 pub const GVDB: &str = "game_package/gamedatabases/gamedatabases.2025.bin";
@@ -268,6 +269,19 @@ fn build_inner(
         Err(_) => Hooks::default(),
     };
     built.warnings.extend(start::career_warnings(run, &shipped));
+    for short in crate::content::texture_scan::known_short_textures(run.store, &built.order) {
+        let name = run.origin_name(&short.addon);
+        let place = short.place();
+        match short.fault {
+            TextureFault::Short => built.warnings.push(format!(
+                "incomplete texture: {name}: {place}: {} byte(s) where its header needs {}",
+                short.have, short.need
+            )),
+            TextureFault::StaleStream => built
+                .lines
+                .push(format!("texture: {name}: {place}: old stream descriptor")),
+        }
+    }
     drop(shipped);
     built.report = start::report(run);
     check_originals(&store.root, game)?;

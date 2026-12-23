@@ -129,6 +129,16 @@ const STOCK_TRACK_NAMES: [&str; 32] = [
     "ERaceTrack_MAX",
     "MAX",
 ];
+
+/// The name of the stock track `id`, which is its `TrackID` in a career and its `ERaceTrack` in the game, as a player
+/// reads it. None for a track an addon brings.
+pub fn track_name(id: i64) -> Option<String> {
+    let known = u8::try_from(id).ok().filter(|id| TRACK_SLOT_BASES.contains(id))?;
+    Some(super::career::names::spaced(
+        STOCK_TRACK_NAMES[usize::from(known)],
+    ))
+}
+
 /// The capabilities some methods of which need the session grant.
 pub const SESSION_SCOPED: [&str; 5] = [
     "career.live",
@@ -508,14 +518,33 @@ fn carriers_line(
 /// shows the loader was kept out: only Windows' own `version.dll` in `modules.log`, or no `loader.log` from a game that
 /// has its `Saved` folder. A compatibility flag is named only when its shim was loaded and kept the loader out.
 pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
+    let wine = cfg!(target_os = "linux").then(|| {
+        let files = crate::games::heroic::installed_files();
+        match crate::games::heroic::app_in(&files, super::play::EXE, game_dir) {
+            Some(_) => WINE_HEROIC,
+            None => WINE_STEAM,
+        }
+    });
     not_loaded_with(
         game_dir,
         session,
         ran,
         &crate::platform::run_as_admin::layers_named(super::modules::GAME_EXE),
         carried_layers(),
+        wine,
     )
 }
+
+/// What a Linux player is told when Wine loaded its own `version.dll` and Heroic starts the copy. The launcher app
+/// shows it translated, so it is matched there as it stands.
+pub const WINE_HEROIC: &str = "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in \
+    the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Quit Heroic \
+    completely, from its tray icon too, then press Play again.";
+
+/// [`WINE_HEROIC`] for a copy Steam starts.
+pub const WINE_STEAM: &str = "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in \
+    the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Set the game's Steam \
+    launch options to WINEDLLOVERRIDES=\"version=n,b\" %command%, then press Play again.";
 
 /// What the player is told about suspect compatibility flags on the game's exe. None without any.
 fn layers_notice(found: &[crate::platform::run_as_admin::AdminLayer]) -> Option<String> {
@@ -549,6 +578,7 @@ fn not_loaded_with(
     ran: i64,
     layers: &[crate::platform::run_as_admin::AdminLayer],
     carried: Option<String>,
+    wine: Option<&str>,
 ) -> Option<String> {
     if session.join(NATIVE_LOG).is_file() {
         return None;
@@ -569,6 +599,13 @@ fn not_loaded_with(
     let never_started = loader && !loader_ran && saved.is_some_and(|d| d.is_dir());
     if ran < NOT_LOADED_AFTER && !system_proxy && !never_started {
         return None;
+    }
+    if let Some(wine) = wine
+        && staged
+        && core
+        && !loader_ran
+    {
+        return Some(wine.to_owned());
     }
     let control = smart_app_control_line()
         .map(|l| format!(" {l}"))
@@ -722,24 +759,49 @@ pub fn looks_paused(session: &Path) -> Option<String> {
 /// core's exception handler writes a byte to it on a hard fault, and the next start counts a strike for a written flag.
 /// The core deletes it once the look is trusted or put back, so it is there only close to an apply.
 const LOOKS_FAULT_FLAG: &str = "looks-fault.flag";
+const LOOKS_FAULT_UNSEEN: &str = "u";
 
-/// Writes the car look fault flag in `saved` (the game's `Saved` folder) for a session that ended on `exit_code` while
-/// the flag was armed, so the next start counts the strike even when the core's exception handler never ran: a fault
-/// Windows could not hand to it ends the process at once, with an access violation exit code and no crash report. Only
-/// a non-zero exit counts, and only an armed flag is written. True when it wrote one.
+/// Marks the car look fault flag in `saved` (the game's `Saved` folder) for a session that ended on `exit_code` while
+/// the flag was armed and the core's exception handler wrote nothing: a fault Windows could not hand to it ends the
+/// process at once, with an access violation exit code and no crash report. The game also ends that way while it
+/// closes, so the mark is [`LOOKS_FAULT_UNSEEN`], which the core only counts when it happens twice in a row. Only a
+/// non-zero exit counts, and only an armed flag is written. True when the flag holds a mark.
 pub fn mark_looks_fault(saved: &Path, exit_code: Option<i32>) -> bool {
     if exit_code.is_none_or(|c| c == 0) {
         return false;
     }
     let flag = saved.join("Swofty").join(LOOKS_FAULT_FLAG);
-    if !flag.is_file() {
+    let Ok(meta) = std::fs::metadata(&flag) else {
         return false;
+    };
+    meta.len() > 0 || std::fs::write(&flag, LOOKS_FAULT_UNSEEN).is_ok()
+}
+
+/// native.log's line for exit hooks that are in, and what starts the line they write (native/f1m/core/exit_record.hpp).
+const EXIT_RECORD_ON: &str = " exit record: on";
+const EXIT_LINE: &str = " exit: ";
+
+/// What the launcher says of a game that ended with no line from its own exit hooks.
+pub const ENDED_OUTSIDE: &str = "ended from outside, no exit recorded by the game";
+
+/// [`ENDED_OUTSIDE`] for a session that ended on `exit_code` while the core's exit hooks were in and wrote nothing,
+/// noted in its `session.json` too. A code with the top bit set is Windows ending the process for a fault, which the
+/// hooks do not see either.
+pub fn note_outside_end(session: &Path, exit_code: Option<i32>) -> Option<&'static str> {
+    exit_code.filter(|c| *c > 0)?;
+    let log = std::fs::read(session.join(NATIVE_LOG)).ok()?;
+    let log = String::from_utf8_lossy(&log);
+    if !log.contains(EXIT_RECORD_ON) || log.contains(EXIT_LINE) {
+        return None;
     }
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(&flag)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, b"1"))
-        .is_ok()
+    let file = session.join(super::play::SESSION_FILE);
+    if let Ok(mut info) = crate::read_json::<serde_json::Value>(&file)
+        && let Some(fields) = info.as_object_mut()
+    {
+        fields.insert("ended".into(), ENDED_OUTSIDE.into());
+        let _ = crate::write_json(&file, &info);
+    }
+    Some(ENDED_OUTSIDE)
 }
 
 const CODE_INTEGRITY_POLICY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
@@ -1437,8 +1499,38 @@ mod not_loaded_tests {
             "a quit leaves the flag empty"
         );
         assert!(super::mark_looks_fault(&saved, Some(0xC000_0005_u32 as i32)));
-        assert_eq!(std::fs::metadata(&flag).unwrap().len(), 1);
+        assert_eq!(std::fs::read(&flag).unwrap(), b"u");
+        std::fs::write(&flag, b"1").unwrap();
+        assert!(super::mark_looks_fault(&saved, Some(0xC000_0005_u32 as i32)));
+        assert_eq!(
+            std::fs::read(&flag).unwrap(),
+            b"1",
+            "a fault the core saw stays seen"
+        );
         std::fs::remove_dir_all(&saved).ok();
+    }
+
+    #[test]
+    fn an_end_with_no_exit_line_from_the_game_is_named_as_from_outside() {
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-outside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let session = dir.join(super::super::play::SESSION_FILE);
+        std::fs::write(&session, r#"{"launcher":"1.0.0"}"#).unwrap();
+        assert!(super::note_outside_end(&dir, Some(1)).is_none());
+        std::fs::write(dir.join("native.log"), "19:50:50.585 exit record: on\n").unwrap();
+        assert!(super::note_outside_end(&dir, Some(0)).is_none());
+        assert!(super::note_outside_end(&dir, Some(0xC000_0409_u32 as i32)).is_none());
+        assert_eq!(super::note_outside_end(&dir, Some(1)), Some(super::ENDED_OUTSIDE));
+        let info: serde_json::Value = crate::read_json(&session).unwrap();
+        assert_eq!(info["ended"], super::ENDED_OUTSIDE);
+        assert_eq!(info["launcher"], "1.0.0");
+        std::fs::write(
+            dir.join("native.log"),
+            "19:50:50.585 exit record: on\n20:41:19.000 exit: code 1 (0x1) by TerminateProcess\n",
+        )
+        .unwrap();
+        assert!(super::note_outside_end(&dir, Some(1)).is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1460,6 +1552,27 @@ mod not_loaded_tests {
     }
 
     use super::*;
+
+    fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
+        not_loaded_with(game_dir, session, ran, &[], None, None)
+    }
+
+    #[test]
+    fn on_linux_a_loader_that_never_ran_is_wine_using_its_own_version_dll() {
+        let dir = game("wine");
+        let session = dir.join("session");
+        std::fs::write(win64_dir(&dir).join(LOADER), b"x").unwrap();
+        std::fs::write(native_dir(&dir).join(CORE), b"x").unwrap();
+        for wine in [WINE_HEROIC, WINE_STEAM] {
+            let text = not_loaded_with(&dir, &session, 300, &[], None, Some(wine)).unwrap();
+            assert_eq!(text, wine);
+        }
+        assert!(not_loaded_with(&dir, &session, 5, &[], None, Some(WINE_STEAM)).is_none());
+        std::fs::remove_file(native_dir(&dir).join(CORE)).unwrap();
+        let text = not_loaded_with(&dir, &session, 300, &[], None, Some(WINE_HEROIC)).unwrap();
+        assert!(text.contains("is missing from the game folder"), "{text}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn game(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("swofty-f1m-not-loaded-{tag}-{}", std::process::id()));
@@ -1530,11 +1643,11 @@ mod not_loaded_tests {
             layers: layers.into(),
         };
         let exe = [on("F1Manager24.exe", "~ RUNASADMIN WIN8RTM HIGHDPIAWARE")];
-        let plain = not_loaded_with(&dir, &session, 300, &exe, None).unwrap();
+        let plain = not_loaded_with(&dir, &session, 300, &exe, None, None).unwrap();
         assert!(!plain.contains("WIN8RTM"), "{plain}");
         let system = "version.dll: C:\\Windows\\System32\\version.dll (the system's)\n";
         std::fs::write(session.join(super::super::modules::FILE), system).unwrap();
-        let unshimmed = not_loaded_with(&dir, &session, 5, &exe, None).unwrap();
+        let unshimmed = not_loaded_with(&dir, &session, 5, &exe, None, None).unwrap();
         assert!(!unshimmed.contains("WIN8RTM"), "{unshimmed}");
         std::fs::write(
             session.join(super::super::modules::FILE),
@@ -1542,7 +1655,7 @@ mod not_loaded_tests {
         )
         .unwrap();
         let carried = carriers_line(&[on("steam.exe", "~ WINXPSP3")], Some("HIGHDPIAWARE"));
-        let named = not_loaded_with(&dir, &session, 5, &exe, carried).unwrap();
+        let named = not_loaded_with(&dir, &session, 5, &exe, carried, None).unwrap();
         assert!(named.contains("set on F1Manager24.exe (WIN8RTM)"), "{named}");
         assert!(named.contains("steam.exe (WINXPSP3, for all users)"), "{named}");
         assert!(
@@ -1551,7 +1664,7 @@ mod not_loaded_tests {
         );
         let harmless = [on("F1Manager24.exe", "~ HIGHDPIAWARE")];
         let carried = carriers_line(&[on("steam.exe", "~ HIGHDPIAWARE")], None);
-        let unexplained = not_loaded_with(&dir, &session, 5, &harmless, carried).unwrap();
+        let unexplained = not_loaded_with(&dir, &session, 5, &harmless, carried, None).unwrap();
         assert!(
             unexplained.contains("loaded its own version.dll") && !unexplained.contains("HIGHDPIAWARE"),
             "{unexplained}"
@@ -1567,6 +1680,16 @@ mod not_loaded_tests {
         assert!(text.starts_with("SWOFTY native layer did not load"));
         assert!(text.contains("quarantine"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_stock_track_has_a_name_to_read_and_no_other_id_has() {
+        assert_eq!(track_name(1).as_deref(), Some("Albert Park"));
+        assert_eq!(track_name(19).as_deref(), Some("Circuit of the Americas"));
+        assert_eq!(track_name(26).as_deref(), Some("Qatar"));
+        for id in [-1, 0, 27, 29, 300] {
+            assert_eq!(track_name(id), None, "{id}");
+        }
     }
 
     #[test]

@@ -23,6 +23,35 @@ use swofty_addon::manifest::Kind;
 pub use core_options::{CoreOption, State as CoreOptionState};
 pub use detect::{Detect, Found, Probe};
 
+/// A texture of an addon's file whose data does not match its header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShortTexture {
+    pub addon: String,
+    /// The file that holds it, inside one of the addon's folders.
+    pub file: String,
+    pub texture: String,
+    pub have: u64,
+    pub need: u64,
+    pub fault: TextureFault,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextureFault {
+    /// The archive holds fewer bytes than the header needs, so the game cannot create the texture.
+    Short,
+    /// The texture is whole, but its stream descriptor or mip file describes less than the header asks for, as
+    /// injecting tools leave it. The game may well draw it.
+    StaleStream,
+}
+
+impl ShortTexture {
+    /// The file and the texture, without the folders of the texture's path.
+    pub fn place(&self) -> String {
+        let texture = self.texture.rsplit('/').next().unwrap_or(&self.texture);
+        format!("{texture} in {}", self.file)
+    }
+}
+
 /// Builds a profile for the game. Methods arrive when the build pipeline is split by game.
 pub trait Build: Sync {
     /// Link the game's settings rows to the option indices in the native session document.
@@ -43,6 +72,17 @@ pub trait Build: Sync {
         Err(crate::Error::Other(
             "this game builds through its profiles".into(),
         ))
+    }
+
+    /// The textures of the files of `addons` whose data does not match their headers. Reads the files not
+    /// read before, which can take minutes: nothing may wait for it.
+    fn short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
+        Vec::new()
+    }
+
+    /// Those of [`Build::short_textures`] already found, without reading the files.
+    fn known_short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
+        Vec::new()
     }
 
     /// The sound files of the copy in `game_dir` too damaged to load.
@@ -576,6 +616,7 @@ impl Exit {
             end,
             exit_code,
             crash_code,
+            fault: None,
             reason,
         };
         if stopped {

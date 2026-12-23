@@ -6,8 +6,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ureq::RequestBuilder;
+use ureq::typestate::WithoutBody;
 
 use crate::online::server::http::{self, Field};
+use crate::online::server::pool;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(4);
 /// A timing mark is only worth its stamp while it is fresh, so it does not wait long for an answer.
@@ -38,7 +41,7 @@ impl std::error::Error for ApiError {}
 
 /// Whether `e` says there is no way to the server, for [`ApiError::offline`]. A failed name lookup has no error kind
 /// of its own, so every failure counts but the ones of a connection that was made or that timed out.
-fn no_way(e: &ureq::Error) -> bool {
+pub(crate) fn no_way(e: &ureq::Error) -> bool {
     use std::io::ErrorKind;
     match e {
         ureq::Error::HostNotFound => true,
@@ -271,13 +274,9 @@ impl Api {
         })
     }
 
-    /// The integrity module's bytes for `version`, at most `limit` of them.
-    pub fn integrity_file(&self, version: &str, limit: u64, timeout: Duration) -> Result<Vec<u8>, ApiError> {
-        self.get(
-            &format!("/v1/tt/integrity/file?version={version}"),
-            timeout,
-            limit,
-        )
+    /// Where the integrity module's bytes for `version` are, for [`Api::file`].
+    pub fn integrity_file(version: &str) -> String {
+        format!("/v1/tt/integrity/file?version={version}")
     }
 
     /// What the server offers of the modules `asked` for (`name`, `abi`) on `platform`: the ones this sign-in
@@ -301,20 +300,16 @@ impl Api {
         })
     }
 
-    /// The bytes of one module version, at most `limit` of them.
-    pub fn module_file(
-        &self,
-        name: &str,
-        platform: &str,
-        version: &str,
-        limit: u64,
-        timeout: Duration,
-    ) -> Result<Vec<u8>, ApiError> {
-        self.get(
-            &format!("/v1/modules/file?name={name}&platform={platform}&version={version}"),
-            timeout,
-            limit,
-        )
+    /// Where the bytes of one module version are, for [`Api::file`].
+    pub fn module_file(name: &str, platform: &str, version: &str) -> String {
+        format!("/v1/modules/file?name={name}&platform={platform}&version={version}")
+    }
+
+    /// The signed-in request for the file at `path`, for [`crate::online::modules::transfer`].
+    pub(crate) fn file(&self, path: &str) -> Result<RequestBuilder<WithoutBody>, ApiError> {
+        self.may_send()?;
+        Ok(ureq::get(format!("{}{path}", self.server))
+            .header("Authorization", &format!("Bearer {}", self.token)))
     }
 
     /// A lap's `.swlap` file.
@@ -383,7 +378,7 @@ impl Api {
         path: &str,
         timeout: Duration,
     ) -> Result<T, ApiError> {
-        let bytes = self.get(path, timeout, 8 * 1024 * 1024)?;
+        let bytes = self.get_over(pool::get_held, path, timeout, 8 * 1024 * 1024)?;
         serde_json::from_slice(&bytes).map_err(|e| ApiError {
             status: 200,
             message: format!("the server's answer to GET {path} is not valid: {e}"),
@@ -399,18 +394,34 @@ impl Api {
             .map(|_| ())
     }
 
-    fn get(&self, path: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, ApiError> {
-        if !http::bearer_allowed(&self.server) {
-            return Err(ApiError::network(format!(
-                "refusing to send the session token to {} over plain http; use https",
-                self.server
-            )));
+    /// Refuses to send the session token over plain http to another machine.
+    fn may_send(&self) -> Result<(), ApiError> {
+        if http::bearer_allowed(&self.server) {
+            return Ok(());
         }
+        Err(ApiError::network(format!(
+            "refusing to send the session token to {} over plain http; use https",
+            self.server
+        )))
+    }
+
+    fn get(&self, path: &str, timeout: Duration, limit: u64) -> Result<Vec<u8>, ApiError> {
+        self.get_over(pool::get, path, timeout, limit)
+    }
+
+    /// [`Api::get`] over a connection from `open`.
+    fn get_over(
+        &self,
+        open: fn(&str) -> RequestBuilder<WithoutBody>,
+        path: &str,
+        timeout: Duration,
+        limit: u64,
+    ) -> Result<Vec<u8>, ApiError> {
+        self.may_send()?;
         let url = format!("{}{path}", self.server);
-        let sent = ureq::get(&url)
+        let sent = open(&url)
             .header("Authorization", &format!("Bearer {}", self.token))
             .header("User-Agent", "swofty-launcher")
-            .header("Accept-Encoding", "identity")
             .config()
             .timeout_global(Some(timeout))
             .timeout_connect(Some(Duration::from_secs(10)))
@@ -516,27 +527,37 @@ impl Api {
         }
         let url = format!("{}{path}", self.server);
         let auth = format!("Bearer {}", self.token);
-        let mut request = match method {
-            "GET" => ureq::get(&url).force_send_body(),
-            "PUT" => ureq::put(&url),
-            "PATCH" => ureq::patch(&url),
-            "DELETE" => ureq::delete(&url).force_send_body(),
-            _ => ureq::post(&url),
+        fn dress<B>(
+            mut request: ureq::RequestBuilder<B>,
+            headers: &[(&str, &str)],
+            timeout: Duration,
+        ) -> ureq::RequestBuilder<B> {
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            request
+                .config()
+                .timeout_global(Some(timeout))
+                .timeout_connect(Some(Duration::from_secs(10)))
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .build()
         }
-        .header("Authorization", &auth)
-        .header("User-Agent", "swofty-launcher")
-        .header("Content-Type", content_type);
-        for (name, value) in headers {
-            request = request.header(*name, *value);
+        let mut all = vec![
+            ("Authorization", auth.as_str()),
+            ("User-Agent", "swofty-launcher"),
+        ];
+        all.extend_from_slice(headers);
+        if method != "GET" {
+            all.push(("Content-Type", content_type));
         }
-        let sent = request
-            .config()
-            .timeout_global(Some(timeout))
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .send(bytes);
+        let sent = match method {
+            "GET" => dress(pool::get(&url), &all, timeout).call(),
+            "PUT" => dress(ureq::put(&url), &all, timeout).send(bytes),
+            "PATCH" => dress(ureq::patch(&url), &all, timeout).send(bytes),
+            "DELETE" => dress(ureq::delete(&url).force_send_body(), &all, timeout).send(bytes),
+            _ => dress(ureq::post(&url), &all, timeout).send(bytes),
+        };
         let mut response =
             sent.map_err(|e| ApiError::network(format!("couldn't reach {}: {e}", self.server)))?;
         let status = response.status().as_u16();

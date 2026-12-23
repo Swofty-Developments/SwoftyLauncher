@@ -29,13 +29,13 @@ pub use self::older::{
     write_older,
 };
 use self::profile::Rows;
-pub use self::profile::{for_profile, list};
+pub use self::profile::{SetTracks, for_addons, for_profile, list, stock};
 pub use self::records::{
     BuildTrack, RecordTrack, TRACK_REGISTRY, keep_track_folders, record_package, record_packages,
     record_tracks, with_records,
 };
 use self::refs::TRACK_DATA;
-pub(crate) use self::refs::keep_track_refs;
+pub(crate) use self::refs::{keep_track_refs, untracked_weekends};
 pub(crate) use self::schedule::{
     Schedule, drop_left_out_orders, option_tracks, restore_weekends, season_tracks,
 };

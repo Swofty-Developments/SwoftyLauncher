@@ -12,7 +12,7 @@ use swofty_core::online::multiplayer::client::{self as diag, Session, Setup};
 use swofty_core::online::multiplayer::matching;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Pick, coop_room_name, delete_question, delete_warning};
+use super::career::{Offer, Pick, coop_room_name, delete_question, delete_warning};
 use super::career_set::{grow_seasons, grows};
 use super::fix;
 use super::model::*;
@@ -207,6 +207,7 @@ impl Shell {
             }
             return;
         };
+        self.rooms.load_again();
         self.rooms.careers.preparing = Some(career.career_id.clone());
         cx.notify();
         let store = self.store.clone();
@@ -397,6 +398,17 @@ impl Shell {
     pub(super) fn room_copy_code(&mut self, code: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(code));
         self.rooms.copied = Some(Instant::now());
+        cx.notify();
+    }
+
+    /// Shows the player the game's own menus while the room's game starts under its cover.
+    pub(super) fn room_show_game(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = &self.rooms.session {
+            match diag::show_game(session.game_dir()) {
+                Ok(()) => crate::app::app_log::note("multiplayer: asked f1 25 to show its menus"),
+                Err(e) => crate::app::app_log::action("show f1 25").failed(&e),
+            }
+        }
         cx.notify();
     }
 }
@@ -622,6 +634,7 @@ impl Multiplayer {
                 .and_then(matching::listed_addons),
             Start::Create(_) => None,
         };
+        m.load_again();
         m.starting = Some(starting(&start));
         m.error = None;
         m.careers.asks(match &start {
@@ -749,10 +762,12 @@ impl Multiplayer {
             m.lobby.refresh();
             m.careers.refresh();
         }
+        changed |= swofty_core::online::modules::progress(diag::MODULE).is_some();
         let refused = refusal(m.refused.clone(), diag::is_loaded(), diag::unavailable());
         if refused != m.refused {
-            if refused.is_none() {
-                m.lobby.rooms_at = None;
+            match &refused {
+                Some(why) => crate::app::app_log::note(&format!("multiplayer: not available: {why}")),
+                None => m.lobby.rooms_at = None,
             }
             m.refused = refused;
             changed = true;
@@ -771,6 +786,16 @@ impl Multiplayer {
             }
         }
         changed |= m.back_to_careers();
+        let outdated = m
+            .state
+            .as_ref()
+            .is_some_and(|s| s.members.iter().any(|p| p.me && p.outdated));
+        let asks = (outdated && m.session.is_some()) || m.careers.offer() == Offer::Outdated;
+        if let Some(token) = needs.token.filter(|_| asks) {
+            diag::NEWER.ask(token);
+        }
+        let newer = diag::NEWER.newer();
+        changed |= std::mem::replace(&mut m.newer_module, newer) != newer;
         if m.copied
             .is_some_and(|at| now.duration_since(at) > Duration::from_secs(2))
         {
@@ -793,7 +818,7 @@ impl Multiplayer {
         }
         let (m, needs) = <H as Host<Self>>::split(host);
         // The room list shows under the room strip while a room is joined too, so it keeps refreshing.
-        if needs.rooms && m.lobby.rooms_due(now) {
+        if needs.rooms && m.lobby.rooms_due(now, m.in_room()) {
             Self::poll_rooms(host, cx);
         }
         // Only an account with Co-op access asks for its careers: the room server refuses anyone else.

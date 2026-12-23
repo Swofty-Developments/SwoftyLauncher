@@ -13,6 +13,10 @@
 [log ai/ai_corner_marker_guard.cpp]
 [ai] corner marker: car %d has %s on this track's AI line (incomplete corner lines); it gets no side marker inside that corner
 
+[log ai/ai_merge_line_guard.cpp]
+[ai] merge line: ended a search for the next corner at %s on track %s after %u steps; the line has %u corner list entries, their +0x28 values: %s; the search wanted %u
+[ai] merge line guard off: its code has not been read on this build
+
 [log ai/ai_curves_guard.cpp]
 [ai] team curves: the player's vehicle is not in the entrants system's vehicle table (a saved Grand Prix from before its addon moved the vehicle ids); the AI builds with the first team's curves
 [ai] team curves guard: not hooked: %s%s
@@ -67,6 +71,11 @@
 [career] calendar track guard: the kept rounds could not be read; the calendar is left as it is
 [career] calendar: %zu of %zu round(s) kept; the season runs without the %zu round(s) on tracks the game has no track data for
 [career] calendar track guard off: %s is not found on this build
+
+[log career/career_steps_guard.cpp]
+[career] setup steps: the list of chosen steps of career setup "%s" has %llu steps (%s) and the screen has %llu rows; the steps past the last row are not shown
+[career] setup steps guard off: needs %s, which this build does not resolve
+[career] setup steps guard off: the code for a step with no label is not where %s was proven to have it
 
 [log career/driver_head_miss_guard.cpp]
 [drivers] %s
@@ -334,6 +343,11 @@
 [ui] walk guard off: the walk's exit is not readable
 [ui] walk guard off: %s is not preceded by the walk's exit
 
+[log engine/slow_load_guard.cpp]
+[boot] slow load guard: the startup job waited on at F1_25.exe+0x%llx had not finished after %llu ms; ending the game with its own abort
+[boot] slow load guard: the startup job waited on at F1_25.exe+0x%llx finished after %llu ms, past the game's 15 s limit; the load goes on instead of closing
+[boot] slow load guard off: swofty_core loaded after the game's startup sequence had begun (no early stage), so a slow startup job can still close this start
+
 [log engine/watchdog_grace.cpp]
 [core] boot watchdog grace declined: the game's shutdown flag is set (rdi low byte 0x%02x), the frame tick was silent %u ms
 [core] boot watchdog grace declined: the frame tick was silent %u ms, past the %u ms cap
@@ -467,6 +481,13 @@
 [log session/estimate_laptime_guard.cpp]
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s
 
+[log session/grid_portrait_guard.cpp]
+[load] grid portrait %zu of %zu (id 0x%x, task state %u %s, entrant driver id %s) released after %.1f s: %s
+[load] grid portrait timeout off (SWOFTY_GRID_PORTRAIT_GUARD=%s)
+[load] grid portrait timeout off: %s
+[load] grid portrait timeout off: %s does not resolve on this build
+[load] grid portrait timeout armed: a session load that waits only for driver portraits for %u s releases them and goes on (test %s)
+
 [log session/marshal_lights_guard.cpp]
 [guard] +0x%llx null object skipped: the first marshal light is in no marshal light zone, so the zone walk erases it and ends at the start of the light list instead of reading before it%s
 
@@ -475,6 +496,11 @@
 [options] option %s (id %d): restriction %d has condition kind %u, which the game faults on; skipped. Add-on restriction lift on this option: %s. Replay: %s
 [options] restriction condition guard off: this build does not resolve the condition walk
 [options] restriction condition guard off: the condition walk's exit is not the code expected on this build
+
+[log session/penalty_car_guard.cpp]
+[session] penalty car: a penalty for car %u, which this session has not made, is left out of the multiple warnings penalty
+[session] penalty car guard off: this build does not resolve the car walk
+[session] penalty car guard off: the handler's return is not the code expected on this build
 
 [log session/quali_tyres_guard.cpp]
 [tyres] %s: option %u (%s) is qualifying only, refused in session %u%s
@@ -588,6 +614,7 @@
 %s
 %s
 %s
+[career] missing weekend guard: SessionExit %s (%u), %s (%u) before setWhereToNext, going to eTEAM_HQ; called from game+0x%llx
 [career] missing weekend guard: the season has no current race weekend; back to Team HQ instead of faulting
 [career] missing weekend guard off: the weekend state read or its Team HQ branch is not found on this build
 [saves] career calendar track list guard off (SWOFTY_TRACK_LIST_GUARD=%s); the custom_track_list count lines stay
@@ -597,6 +624,8 @@
 [saves] career calendar track list guard %s
 [saves] custom_track_list count lines %s
 [saves] career season completion log %s
+[career] missing weekend guard: next flow state %s
+[career] session load with no current weekend (%s): %s; %s; %s
 
 [log tracks/track_select.cpp]
 [tracks] track data lookup guard: %s%s
