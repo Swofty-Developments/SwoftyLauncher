@@ -172,16 +172,18 @@ pub(crate) fn finish() {
         note(&format!("closing: left the F1 25 room: {gone}"));
     }
     if let Some(left) = left {
-        note(&match left.recv_timeout(MANAGER_WAIT) {
-            Ok(Ok(None)) => "closing: left the F1 Manager 2024 room".to_owned(),
-            Ok(Ok(Some(last))) => format!(
-                "closing: left the F1 Manager 2024 room; its last days are on the server: {}{}",
-                last.saved,
-                last.why.map(|why| format!(" ({why})")).unwrap_or_default()
-            ),
-            Ok(Err(e)) => format!("closing: couldn't leave the F1 Manager 2024 room: {e}"),
-            Err(_) => "closing: leaving the F1 Manager 2024 room took too long".to_owned(),
-        });
+        match left.recv_timeout(MANAGER_WAIT) {
+            Ok(Ok(None)) => note("closing: left the F1 Manager 2024 room"),
+            Ok(Ok(Some(last))) => {
+                let why = last.why.map(|why| format!(" ({why})")).unwrap_or_default();
+                note(&format!(
+                    "closing: left the F1 Manager 2024 room; its last days are on the server: {}{why}",
+                    last.saved
+                ));
+            }
+            Ok(Err(e)) => note(&format!("closing: couldn't leave the F1 Manager 2024 room: {e}")),
+            Err(_) => note("closing: leaving the F1 Manager 2024 room took too long"),
+        }
     }
 }
 
