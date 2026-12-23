@@ -2781,14 +2781,14 @@ static void humans()
            "the filter keeps human teams off the AI list");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "human_teams answers what the last list build applied");
     expect(l.set_human_teams("[3]", &result).ok() && has(result, "now"),
-           "after a list build a change is taken off the live list at the next tick, not at the next load");
+           "after a list build a change is in effect from the next day on, not from the next load");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "until then the last build's teams stay in effect");
     expect(l.set_human_teams("{\"teams\": [4]}", &result).ok(), "the room engine's {teams: [...]} shape is taken as the list");
     expect(l.set_human_teams("{}", &result).code == Code::refused && l.set_human_teams("[\"x\"]", &result).code == Code::refused,
            "team ids are a list of numbers");
 }
 
-static void humans_prune()
+static void humans_list()
 {
     using namespace f1m;
     Fake p;
@@ -2807,29 +2807,199 @@ static void humans_prune()
     p.allow(teams.data(), teams.size() * sizeof(int64_t));
     uintptr_t mgr = reinterpret_cast<uintptr_t>(manager.data());
 
-    auto r = humans::prune_teams(p, mgr, {});
-    expect(r.read && r.removed.empty() && count() == 10, "no human teams leave the list alone");
-    r = humans::prune_teams(p, mgr, {3, 7, 99});
-    expect(r.read && r.removed == std::vector<int64_t>({3, 7}) && count() == 8,
+    auto r = humans::set_teams(p, mgr, {}, {});
+    expect(r.why.empty() && r.removed.empty() && count() == 10, "no human teams leave the list alone");
+    r = humans::set_teams(p, mgr, {3, 7, 99}, {});
+    expect(r.why.empty() && r.removed == std::vector<int64_t>({3, 7}) && count() == 8,
            "a list built before the humans were known loses exactly their teams");
     expect(std::vector<int64_t>(teams.begin(), teams.begin() + 8) == std::vector<int64_t>({1, 2, 4, 5, 6, 8, 9, 10}),
            "the other AI teams keep their order");
-    r = humans::prune_teams(p, mgr, {3, 7});
-    expect(r.read && r.removed.empty() && count() == 8, "pruning twice changes nothing more");
-    r = humans::prune_teams(p, mgr, {1, 2, 4, 5, 6, 8, 9, 10});
-    expect(r.read && r.removed.size() == 8 && count() == 0, "a list of only human teams empties");
+    r = humans::set_teams(p, mgr, {3, 7}, {});
+    expect(r.why.empty() && r.removed.empty() && count() == 8, "pruning twice changes nothing more");
+    r = humans::set_teams(p, mgr, {1, 2, 4, 5, 6, 8, 9, 10}, {});
+    expect(r.why.empty() && r.removed.size() == 8 && count() == 0, "a list of only human teams empties");
+    r = humans::set_teams(p, mgr, {1}, {1, 4, 7});
+    expect(r.why.empty() && r.added == std::vector<int64_t>({4, 7}) && count() == 2 && teams[0] == 4 && teams[1] == 7,
+           "teams go back on, but none a player runs");
+    r = humans::set_teams(p, mgr, {}, {4, 7});
+    expect(r.why.empty() && r.added.empty() && count() == 2, "a team that is on the list is not put on twice");
+    put(0x16c, int32_t{2});
+    r = humans::set_teams(p, mgr, {}, {5});
+    expect(has(r.why, "no room") && r.added.empty() && count() == 2, "the list does not grow past its memory");
+    put(0x16c, int32_t{12});
 
     put(0x168, int32_t{3});
     teams = {1, 2, 99999};
-    r = humans::prune_teams(p, mgr, {1});
-    expect(!r.read && r.removed.empty() && count() == 3 && teams[0] == 1, "a key that is no team id writes nothing");
+    r = humans::set_teams(p, mgr, {1}, {});
+    expect(!r.why.empty() && r.removed.empty() && count() == 3 && teams[0] == 1, "a key that is no team id writes nothing");
     put(0x168, int32_t{20});
-    r = humans::prune_teams(p, mgr, {1});
-    expect(!r.read && count() == 20, "a count past the capacity writes nothing");
+    r = humans::set_teams(p, mgr, {1}, {});
+    expect(!r.why.empty() && count() == 20, "a count past the capacity writes nothing");
     put(0x168, int32_t{3});
     put(0x160, uintptr_t{0});
-    expect(!humans::prune_teams(p, mgr, {1}).read && !humans::prune_teams(p, 0, {1}).read,
+    expect(!humans::set_teams(p, mgr, {1}, {}).why.empty() && !humans::set_teams(p, 0, {1}, {}).why.empty(),
            "no list and no manager read as not read");
+}
+
+// A career that was open before the room named its teams: the list is set right before the AI's day, on the manager the
+// game passes in.
+static void humans_day()
+{
+    using namespace f1m;
+    Fake p;
+    World w;
+    w.objs.reserve(32);
+    uintptr_t c_mode = w.cls("RaceManagementGameMode"), c_ai = w.cls("AITeamsManager"), c_cust = w.cls("CustomisationManager"),
+              c_handler = w.cls("SaveGameHandler"), c_db = w.cls("DatabaseManager");
+    uintptr_t engine = w.obj(0xa00, 0, "GameEngine_0"), viewport = w.obj(0x100, 0, "GameViewportClient_0"),
+              world = w.obj(0x200, 0, "World_0"), mode = w.obj(0x400, c_mode, "RaceManagementGameMode_0"),
+              cust = w.obj(0x200, c_cust, "CustomisationManager_0"), handler = w.obj(0x250, c_handler, "SaveGameHandler_0"),
+              db = w.obj(0x450, c_db, "DatabaseManager_0"), cache = w.obj(0x500, 0, "cache"),
+              ai = w.obj(0x170, c_ai, "AITeamsManager"), later = w.obj(0x170, c_ai, "AITeamsManager");
+    w.gengine = engine;
+    w.put(engine + state::ENGINE_VIEWPORT, viewport);
+    w.put(viewport + state::VIEWPORT_WORLD, world);
+    w.put(world + state::WORLD_GAME_MODE, mode);
+    w.put(mode + state::MODE_CUSTOMISATION, cust);
+    w.put(mode + state::MANAGEMENT_AI_TEAMS, ai);
+    w.put(cust + state::CUSTOMISATION_SAVE_HANDLER, handler);
+    w.put(handler + state::SAVE_HANDLER_DB, db);
+    w.put(db + state::DB_CACHE, cache);
+    auto own = [&](int64_t team) { w.put(cache + state::CACHE_PLAYER + state::PLAYER_TEAM, team); };
+    own(3);
+    w.allow_all(p);
+    std::vector<int64_t> teams(12, 0), others(12, 0);
+    p.allow(teams.data(), teams.size() * sizeof(int64_t));
+    p.allow(others.data(), others.size() * sizeof(int64_t));
+    auto list = [&](uintptr_t manager, std::vector<int64_t> &at, const std::vector<int64_t> &with) {
+        std::copy(with.begin(), with.end(), at.begin());
+        w.put(manager + humans::MANAGER_TEAMS, reinterpret_cast<uintptr_t>(at.data()));
+        w.put(manager + humans::MANAGER_TEAMS + 8, static_cast<int32_t>(with.size()));
+        w.put(manager + humans::MANAGER_TEAMS + 12, int32_t{12});
+    };
+    auto now = [&](uintptr_t manager) {
+        uintptr_t data = 0;
+        int32_t n = 0;
+        p.get(manager + humans::MANAGER_TEAMS, &data);
+        p.get(manager + humans::MANAGER_TEAMS + 8, &n);
+        auto *t = reinterpret_cast<int64_t *>(data);
+        return std::vector<int64_t>(t, t + n);
+    };
+    using Teams = std::vector<int64_t>;
+    // One action with a score entry for each of the teams 1 to 5.
+    auto put = [](std::vector<uint8_t> &v, size_t off, auto x) { std::memcpy(v.data() + off, &x, sizeof x); };
+    std::vector<uint8_t> action(0x100, 0), decision(0x100, 0), scores(0x770 * 5, 0);
+    for (int64_t i = 0; i < 5; i++)
+        put(scores, static_cast<size_t>(i) * 0x770, i + 1);
+    decision[0xd0] = 1;
+    put(action, 0x10, reinterpret_cast<uintptr_t>(decision.data()));
+    put(action, 0x30, reinterpret_cast<uintptr_t>(scores.data()));
+    put(action, 0x38, int32_t{5});
+    put(action, 0x40, uint32_t{0x1f});
+    put(action, 0x58, int32_t{5});
+    std::vector<uintptr_t> actions = {reinterpret_cast<uintptr_t>(action.data()), 0};
+    for (auto *v : {&action, &decision, &scores})
+        p.allow(v->data(), v->size());
+    p.allow(actions.data(), actions.size() * sizeof(uintptr_t));
+    for (uintptr_t m : {ai, later}) {
+        w.put(m + humans::MANAGER_ACTIONS, reinterpret_cast<uintptr_t>(actions.data()));
+        w.put(m + humans::MANAGER_ACTIONS + 8, int32_t{1});
+    }
+
+    auto rows = all_rows();
+    rows["ue.guobjectarray"].address = reinterpret_cast<uintptr_t>(w.arr.data());
+    rows["ue.name_pool"].address = reinterpret_cast<uintptr_t>(w.pool.data());
+    rows["ue.gengine"].address = reinterpret_cast<uintptr_t>(&w.gengine);
+    std::vector<std::string> lines;
+    Live l;
+    auto t = table(arm_of({"career.humans"}));
+    l.start(&p, rows, t, nullptr, [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
+    expect(p.hooked(Hook::day_end) && p.hooked(Hook::ai_team_filter), "career.humans alone puts in the day end too");
+    lines.clear();
+    std::string result, json;
+    l.on_engine_tick();
+    std::string audit;
+    expect(l.humans_audit([&](Status, std::string x) { audit = std::move(x); }).ok(), "the audit goes through the game queue");
+    game_queue().drain();
+    expect(has(audit, "\"manager\":" + std::to_string(ai)), "and reads the manager of the career's own game mode");
+    lines.clear();
+    auto build = [&](const Teams &all) {
+        Teams on;
+        for (int64_t x : all)
+            if (l.on_ai_team_filter(x) && x != 3)
+                on.push_back(x);
+        return on;
+    };
+
+    list(ai, teams, build({1, 2, 3, 4, 5}));
+    l.on_day_begin(100, ai);
+    expect(now(ai) == Teams({1, 2, 4, 5}) && lines.empty(), "with no room the game's list stays as it is, and nothing is logged");
+
+    l.set_gone_after(0);
+    expect(l.set_human_teams("[1, 3]", &result, 9).ok() && has(result, "now"), "a guest joins while the career is open");
+    expect(now(ai) == Teams({1, 2, 4, 5}), "the list is the game's until its next day");
+    l.on_day_begin(101, ai);
+    expect(now(ai) == Teams({2, 4, 5}), "the guest's team is off the list before the AI's day");
+    expect(lines.size() == 1 && has(lines[0], "day 101") && has(lines[0], "took team 1 off"), "and the log says so");
+    expect(l.human_teams(&json).ok() && json == "[1]", "human_teams names it");
+    l.on_day_begin(102, ai);
+    expect(now(ai) == Teams({2, 4, 5}) && lines.size() == 1, "the next day has nothing to do and logs nothing");
+
+    expect(l.set_human_teams("[3, 5]", &result, 9).ok(), "the guest takes another team");
+    l.on_day_begin(103, ai);
+    expect(now(ai) == Teams({2, 4, 1}) && lines.size() == 3 && has(lines[1], "took team 5 off") &&
+               has(lines[2], "gave team 1 back"),
+           "its old team goes back to the AI and the new one comes off");
+
+    // A career loaded again: the build leaves the guest's team out, and what was off the list before is forgotten.
+    list(later, others, build({1, 2, 3, 4, 5}));
+    expect(now(later) == Teams({1, 2, 4}), "a list built while the room runs leaves the players' teams out");
+    lines.clear();
+    l.on_day_begin(104, later);
+    expect(now(later) == Teams({1, 2, 4}) && lines.empty(), "and its first day has nothing to do");
+    expect(l.human_teams(&json).ok() && json == "[3,5]", "human_teams names the ones the build left out");
+    l.set_gone_after(60000);
+    l.closed(9);
+    l.on_day_begin(105, later);
+    expect(now(later) == Teams({1, 2, 4}), "a room whose connection just closed may come back");
+    expect(l.set_human_teams("[3, 5]", &result, 10).ok(), "the room is opened again");
+    l.set_gone_after(0);
+    l.closed(9);
+    l.on_day_begin(106, later);
+    expect(now(later) == Teams({1, 2, 4}) && lines.empty(), "an older connection's end changes nothing for it");
+    own(0);
+    l.closed(10);
+    l.on_day_begin(107, later);
+    l.on_day_begin(108, later);
+    expect(now(later) == Teams({1, 2, 4}) && lines.size() == 1 && has(lines[0], "the player's own team does not read"),
+           "while the player's own team does not read no team goes back, and that is logged once");
+    own(3);
+    l.on_day_begin(109, later);
+    expect(now(later) == Teams({1, 2, 4, 5}) && lines.size() == 2 && has(lines[1], "gave team 5 back"),
+           "with the room gone the guest's team is the AI's again, the player's own is not");
+
+    lines.clear();
+    expect(l.set_human_teams("[2, 3]", &result, 11).ok(), "a room on a list that does not read");
+    others[1] = 99999;
+    l.on_day_begin(110, later);
+    l.on_day_begin(111, later);
+    expect(lines.size() == 1 && has(lines[0], "no team id") && others[1] == 99999, "a failure is logged once, with its reason");
+    others[1] = 2;
+    l.on_day_begin(112, later);
+    expect(now(later) == Teams({1, 4, 5}) && lines.size() == 2 && has(lines[1], "took team 2 off"), "the next day tries again");
+    l.on_day_begin(113, 0);
+    expect(lines.size() == 2, "a day end with no manager writes nothing");
+
+    lines.clear();
+    expect(l.set_human_teams("[3]", &result, 11).ok(), "that guest leaves");
+    put(scores, 0x770, int64_t{77});
+    l.on_day_begin(114, later);
+    l.on_day_begin(115, later);
+    expect(now(later) == Teams({1, 4, 5}) && lines.size() == 1 && has(lines[0], "no scores for 1 team"),
+           "a team the game has no score entry for stays off, since the game would read it unchecked");
+    put(scores, 0x770, int64_t{2});
+    l.on_day_begin(116, later);
+    expect(now(later) == Teams({1, 4, 5, 2}) && lines.size() == 2 && has(lines[1], "gave team 2 back"), "with one it goes back");
 }
 
 static void humans_handback()
@@ -8432,7 +8602,8 @@ int main()
     advance_lock();
     track_fallback();
     humans();
-    humans_prune();
+    humans_list();
+    humans_day();
     humans_handback();
     base64_round_trip();
     return check::done("f1m live");
