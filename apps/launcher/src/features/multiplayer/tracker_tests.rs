@@ -1,7 +1,8 @@
+use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::state_of;
 use swofty_core::online::multiplayer::types::SessionState;
 
-use super::model::{StepCard, closed_subtitle, room_status};
+use super::model::{OwnFix, StepCard, closed_subtitle, room_status};
 use super::preview::{FIXTURES, fixture, room};
 use super::tracker::{
     Act, Banner, Here, Mark, PlayWord, Tracker, banner, play_word, same_words, saved_copy_line, shows_closed,
@@ -702,16 +703,45 @@ fn the_room_says_who_runs_older_room_software() {
     state.members[other].outdated = true;
     assert_eq!(
         said(&state, here),
-        ["Older room software: Max. Restarting their launcher updates it."]
+        ["Older room software: Max. Restarting or updating their launcher after this session may help."]
     );
     state.members[other].connected = false;
     assert!(said(&state, here).is_empty());
     let me = state.members.iter_mut().find(|m| m.me).unwrap();
     (me.connected, me.outdated) = (true, true);
+    let with = |own_fix| Here { own_fix, ..here };
+    for running in [true, false] {
+        let here = Here {
+            running,
+            ..with(OwnFix::Restart)
+        };
+        assert_eq!(
+            said(&state, here),
+            [
+                "Your room software is older than another player's. Restart the launcher after this session to update it."
+            ]
+        );
+    }
     assert_eq!(
-        said(&state, here),
-        ["Your room software is older than another player's. Restart the launcher to update it."]
+        said(&state, with(OwnFix::UpdateLauncher)),
+        ["Your room software is older than another player's. Update the launcher after this session."]
     );
+    assert!(said(&state, with(OwnFix::Nothing)).is_empty());
+}
+
+#[test]
+fn an_older_module_is_only_blamed_on_what_can_be_updated() {
+    for newer in [Newer::Unasked, Newer::No, Newer::Yes, Newer::Unknown] {
+        assert_eq!(OwnFix::of(true, newer), OwnFix::UpdateLauncher);
+    }
+    assert_eq!(OwnFix::of(false, Newer::Yes), OwnFix::Restart);
+    for newer in [Newer::Unasked, Newer::No, Newer::Unknown] {
+        assert_eq!(
+            OwnFix::of(false, newer),
+            OwnFix::Nothing,
+            "{newer:?}: no clear answer that it helps"
+        );
+    }
 }
 
 #[test]

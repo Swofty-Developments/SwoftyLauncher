@@ -1,3 +1,4 @@
+use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::Local;
 use swofty_core::online::multiplayer::matching::{self, Blocker, Need, Own, Plan, Unlisted};
 use swofty_core::online::multiplayer::types::FixStep;
@@ -719,21 +720,70 @@ pub(crate) fn frozen_members(state: &SessionState) -> Option<String> {
     (!lines.is_empty() && !state.phase.is_over()).then(|| lines.join(" · "))
 }
 
-/// Says which players, `(name, me)`, run an older version of the room's software than someone else in it.
-pub(crate) fn older_line<'a>(older: impl IntoIterator<Item = (&'a str, bool)>) -> Option<String> {
+/// What gets this player a newer version of the room's software.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum OwnFix {
+    Restart,
+    UpdateLauncher,
+    /// Nothing does, or the server hasn't clearly said so.
+    #[default]
+    Nothing,
+}
+
+impl OwnFix {
+    /// A newer launcher comes first: the server offers this one only the modules it can load.
+    pub(crate) fn of(newer_launcher: bool, newer_module: Newer) -> Self {
+        match newer_module {
+            _ if newer_launcher => Self::UpdateLauncher,
+            Newer::Yes => Self::Restart,
+            Newer::No | Newer::Unasked | Newer::Unknown => Self::Nothing,
+        }
+    }
+}
+
+/// Says which players, `(name, me)`, run an older version of the room's software than someone else in it. `ends_room`:
+/// a launcher that restarts loses its place in the session, so the advice is for afterwards.
+pub(crate) fn older_line<'a>(
+    older: impl IntoIterator<Item = (&'a str, bool)>,
+    own: OwnFix,
+    ends_room: bool,
+) -> Option<String> {
     let older: Vec<(&str, bool)> = older.into_iter().collect();
     if older.iter().any(|(_, me)| *me) {
-        return Some(
-            tr("Your room software is older than another player's. Restart the launcher to update it.")
-                .to_owned(),
-        );
+        let line = match own {
+            OwnFix::Restart if ends_room => Some(tr(
+                "Your room software is older than another player's. Restart the launcher after this session to update it.",
+            )),
+            OwnFix::UpdateLauncher if ends_room => Some(tr(
+                "Your room software is older than another player's. Update the launcher after this session.",
+            )),
+            OwnFix::Restart => Some(tr(
+                "Your room software is older than another player's. Restart the launcher to update it.",
+            )),
+            OwnFix::UpdateLauncher => Some(tr(
+                "Your room software is older than another player's. Update the launcher.",
+            )),
+            OwnFix::Nothing => None,
+        };
+        if let Some(line) = line {
+            return Some(line.to_owned());
+        }
     }
-    let names: Vec<&str> = older.iter().map(|(name, _)| *name).collect();
-    (!names.is_empty()).then(|| {
-        trf!(
-            "Older room software: {names}. Restarting their launcher updates it.",
-            names = names.join(", ")
-        )
+    let names: Vec<&str> = older
+        .iter()
+        .filter(|(_, me)| !me)
+        .map(|(name, _)| *name)
+        .collect();
+    let names = names.join(", ");
+    (!names.is_empty()).then(|| match ends_room {
+        true => trf!(
+            "Older room software: {names}. Restarting or updating their launcher after this session may help.",
+            names = names
+        ),
+        false => trf!(
+            "Older room software: {names}. Restarting or updating their launcher may help.",
+            names = names
+        ),
     })
 }
 
