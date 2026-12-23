@@ -2834,6 +2834,7 @@ mod career_sets {
             seasons: Seasons::of(Some(&semver::Version::new(0, 12, 0)), Vec::new()),
             needed,
             extras: vec![extra],
+            manifests: Vec::new(),
         }
     }
 
@@ -3013,6 +3014,22 @@ mod career_sets {
         assert!(!form.single(), "a single season needs 0.12.0");
         assert_eq!(form.rnd(), None, "and so does the R&D mode");
         assert_eq!(form.offer().unwrap().seasons.years, [2009, 2010]);
+    }
+
+    #[test]
+    fn two_picked_addons_that_conflict_are_named_and_stop_the_career() {
+        let (_, mut form, _) = career_dialog(true, Some("kinds-conflict".into()));
+        assert_eq!(
+            form.conflict().as_deref(),
+            Some("Pit Wall conflicts with Coop Instant Drive In. A career can't use both.")
+        );
+        assert_eq!(form.candidates(), None, "Next waits until one is left out");
+        form.extras.remove("swofty.coop-instant-drive");
+        assert_eq!(form.conflict(), None);
+        assert!(form.candidates().is_some());
+        form.extras = ["swofty.coop-instant-drive".to_owned()].into();
+        assert_eq!(form.conflict(), None, "Pit Wall isn't in the career");
+        assert!(form.candidates().is_some());
     }
 
     #[test]
