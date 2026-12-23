@@ -356,6 +356,16 @@ fn stand_ins(dir: &Path, variation: &str) -> Vec<Resource> {
     file.erp.resources.iter().map(|r| file.load(r).unwrap()).collect()
 }
 
+fn zstd_stand_ins(dir: &Path) -> Vec<Resource> {
+    let mut resources = stand_ins(dir, "medium");
+    for f in resources.iter_mut().flat_map(|r| &mut r.fragments) {
+        let raw = f.data().unwrap();
+        Packer::default().put(f, &raw, true, ZSTD_LEVEL).unwrap();
+        f.compression = swofty_formats::erp::ZSTD;
+    }
+    resources
+}
+
 fn reference(dir: &Path, track: &str, variation: &str, donor_brake: u8) -> Reference {
     let speeds: Vec<f32> = (0..40).map(|i| 30.0 + (i % 8) as f32 * 8.0).collect();
     let slow: Vec<f32> = speeds.iter().map(|s| s * 0.9).collect();
@@ -446,14 +456,29 @@ fn an_added_tracks_stand_in_takes_the_season_tables_and_scaled_corners() {
 }
 
 #[test]
+fn a_scaled_velocity_profile_is_compressed_lightly_and_reads_back_the_same() {
+    let dir = dir("level-of-vp");
+    let ai = team(vec![reference(&dir, "melbourne", "medium", 7)]);
+    let packer = Packer::default();
+    let mut plain = stand_ins(&dir, "medium");
+    let mut packed = zstd_stand_ins(&dir);
+    for resources in [&mut plain, &mut packed] {
+        apply(resources, &ai, "ferrari", None, &packer).unwrap().unwrap();
+    }
+    for (ext, _) in KINDS {
+        assert_eq!(data(&plain, ext), data(&packed, ext), "{ext}");
+    }
+    let vp = packed.iter().find(|r| r.name.ends_with(".vp_times")).unwrap();
+    let want = packer.compress_at(&data(&plain, "vp_times"), VP_LEVEL).unwrap();
+    assert_eq!(vp.fragments[0].raw(), Some(&want[..]));
+    assert_eq!(VP_LEVEL, 3);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn stand_ins_scaled_on_several_threads_are_the_same_bytes() {
     let dir = dir("threads");
-    let mut added = stand_ins(&dir, "medium");
-    for f in added.iter_mut().flat_map(|r| &mut r.fragments) {
-        let raw = f.data().unwrap();
-        Packer::default().put(f, &raw, true, ZSTD_LEVEL).unwrap();
-        f.compression = swofty_formats::erp::ZSTD;
-    }
+    let added = zstd_stand_ins(&dir);
     let reference = reference(&dir, "melbourne", "medium", 7);
     let scaled = |threads: usize| {
         let ai = team(vec![Reference {
