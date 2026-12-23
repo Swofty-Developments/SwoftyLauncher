@@ -1419,7 +1419,6 @@
   "Sign in to play multiplayer.": "登录后即可玩多人游戏。",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "请退出后重新登录：启动器还不知道你的账号 ID。",
   "F1 Manager 2024 multiplayer needs the Multiplayer Access role.": "F1 Manager 2024 多人游戏需要 Multiplayer Access 角色。",
-  "You're in a room already. Leave it first to join another.": "你已经在一个房间中。请先离开，再加入其他房间。",
   "A player with the invite code can take it.": "持有邀请码的玩家可以接手。",
   "Each player takes a team": "每位玩家接手一支车队",
   "FRIENDS IN ROOMS": "房间里的好友",
@@ -1741,5 +1740,12 @@
   "Your room's career is saved.": "你房间的生涯已保存。",
   "Your room's career is still being saved.": "你房间的生涯仍在保存中。",
   "Open the room again to go on. Continue in the game opens your own career.": "重新打开房间即可继续。游戏中的“继续”会打开你自己的生涯。",
-  "Join the room again to go on with it. Continue in the game opens your own career.": "重新加入房间即可继续。游戏中的“继续”会打开你自己的生涯。"
+  "Join the room again to go on with it. Continue in the game opens your own career.": "重新加入房间即可继续。游戏中的“继续”会打开你自己的生涯。",
+  "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Quit Heroic completely, from its tray icon too, then press Play again.": "SWOFTY 原生层未加载：Wine 加载了它自带的 version.dll，而不是游戏 Win64 文件夹中的那个。本次会话中，插件赛道以及使用这些赛道的生涯将无法使用。请彻底退出 Heroic（包括托盘图标），然后再次点击“开始游戏”。",
+  "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Set the game's Steam launch options to WINEDLLOVERRIDES=\"version=n,b\" %command%, then press Play again.": "SWOFTY 原生层未加载：Wine 加载了它自带的 version.dll，而不是游戏 Win64 文件夹中的那个。本次会话中，插件赛道以及使用这些赛道的生涯将无法使用。请将游戏的 Steam 启动选项设为 WINEDLLOVERRIDES=\"version=n,b\" %command%，然后再次点击“开始游戏”。",
+  "You opened or joined too many rooms in a short time. Try again in {count} minute.": ["你在短时间内打开或加入的房间过多。请在 {count} 分钟后重试。"],
+  "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "此电脑上的某个程序正在阻止连接，例如 VPN、杀毒软件或防火墙。请将其关闭后重试。",
+  "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "此电脑上的某个程序可能正在阻止连接，例如 VPN、杀毒软件或防火墙。请将其关闭后重试。",
+  "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "中继服务器没有响应。VPN、杀毒软件、防火墙或你的网络可能阻止了它。请关闭这些程序或换用其他网络，然后重试。",
+  "The relay isn't available right now. Try again in a few minutes.": "中继服务器当前不可用。请几分钟后重试。"
 }

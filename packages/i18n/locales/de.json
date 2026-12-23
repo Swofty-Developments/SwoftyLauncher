@@ -1493,7 +1493,6 @@
   "Sign in to play multiplayer.": "Melde dich an, um im Mehrspielermodus zu spielen.",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "Melde dich ab und wieder an: Der Launcher kennt die ID deines Kontos noch nicht.",
   "F1 Manager 2024 multiplayer needs the Multiplayer Access role.": "Für den Mehrspielermodus von F1 Manager 2024 brauchst du die Rolle Multiplayer Access.",
-  "You're in a room already. Leave it first to join another.": "Du bist schon in einem Raum. Verlasse ihn zuerst, um einem anderen beizutreten.",
   "A player with the invite code can take it.": "Ein Spieler mit dem Einladungscode kann ihn übernehmen.",
   "Each player takes a team": "Jeder Spieler übernimmt ein Team",
   "FRIENDS IN ROOMS": "FREUNDE IN RÄUMEN",
@@ -1818,5 +1817,12 @@
   "Your room's career is saved.": "Die Karriere deines Raums ist gespeichert.",
   "Your room's career is still being saved.": "Die Karriere deines Raums wird noch gespeichert.",
   "Open the room again to go on. Continue in the game opens your own career.": "Öffne den Raum wieder, um weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere.",
-  "Join the room again to go on with it. Continue in the game opens your own career.": "Tritt dem Raum wieder bei, um sie weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere."
+  "Join the room again to go on with it. Continue in the game opens your own career.": "Tritt dem Raum wieder bei, um sie weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere.",
+  "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Quit Heroic completely, from its tray icon too, then press Play again.": "Die native SWOFTY-Schicht wurde nicht geladen: Wine hat seine eigene version.dll geladen statt der im Win64-Ordner des Spiels. Add-on-Strecken und Karrieren, die sie verwenden, funktionieren in dieser Sitzung nicht. Beende Heroic vollständig, auch über das Symbol im Infobereich, und drücke dann erneut auf „Spielen“.",
+  "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Set the game's Steam launch options to WINEDLLOVERRIDES=\"version=n,b\" %command%, then press Play again.": "Die native SWOFTY-Schicht wurde nicht geladen: Wine hat seine eigene version.dll geladen statt der im Win64-Ordner des Spiels. Add-on-Strecken und Karrieren, die sie verwenden, funktionieren in dieser Sitzung nicht. Setze die Steam-Startoptionen des Spiels auf WINEDLLOVERRIDES=\"version=n,b\" %command% und drücke dann erneut auf „Spielen“.",
+  "You opened or joined too many rooms in a short time. Try again in {count} minute.": ["Du hast in kurzer Zeit zu viele Räume geöffnet oder betreten. Versuche es in {count} Minute erneut.", "Du hast in kurzer Zeit zu viele Räume geöffnet oder betreten. Versuche es in {count} Minuten erneut."],
+  "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Ein Programm auf diesem PC blockiert die Verbindung, zum Beispiel ein VPN, ein Virenscanner oder eine Firewall. Schalte es aus und versuche es erneut.",
+  "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Ein Programm auf diesem PC blockiert möglicherweise die Verbindung, zum Beispiel ein VPN, ein Virenscanner oder eine Firewall. Schalte es aus und versuche es erneut.",
+  "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "Der Relay-Server hat nicht geantwortet. Ein VPN, ein Virenscanner, eine Firewall oder dein Netzwerk blockiert ihn möglicherweise. Schalte diese aus oder nutze ein anderes Netzwerk und versuche es dann erneut.",
+  "The relay isn't available right now. Try again in a few minutes.": "Der Relay-Server ist gerade nicht verfügbar. Versuche es in ein paar Minuten erneut."
 }
