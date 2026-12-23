@@ -270,6 +270,14 @@ std::optional<std::string> pit_release_refusal(uint32_t sim_flags, uint8_t car_h
 unsigned car_count(Platform &p, uintptr_t sim);
 uintptr_t car_block(uintptr_t sim, unsigned car);
 
+// What the page's driver panel shows of a car's battery and its ERS mode: FCarData's lap and whole percent, which the game
+// reads from the race second on screen, and the car's own command byte.
+struct Battery {
+    int32_t lap = 0, percent = 0;
+    uint8_t mode = 0;
+};
+std::optional<Battery> battery(Platform &p, uintptr_t sim, unsigned car);
+
 // One race.read frame of the sim: the session-level fields and each car's index, team, career team (null until
 // the session's table gives it), controller and driver-command
 // bytes, and with `fields_missing` empty each car's FCarData fields; otherwise unavailable.fields says why not.
