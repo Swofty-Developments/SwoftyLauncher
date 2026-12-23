@@ -372,6 +372,46 @@ pub struct Room {
     /// The career Play opens by itself. None while the game is open, while the room's save isn't certain, and from a
     /// module that doesn't say.
     pub loads: Option<Loads>,
+    /// The two saves the host has to choose between before anything more is sent to the room. None while there is
+    /// nothing to choose, for a player who isn't the host, and from a module that doesn't ask.
+    pub choice: Option<Choice>,
+}
+
+/// Two saves of the room's career of which neither carries on from the other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    /// The checksum of the room server's save, which the host's answer names.
+    pub save: String,
+    pub room: SaveAt,
+    pub pc: SaveAt,
+    /// The same in the module's words, which it also puts in [`Room::warnings`] for launchers that don't read this.
+    pub line: String,
+}
+
+/// How far a save is. What can't be read is None.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SaveAt {
+    pub day: Option<i64>,
+    /// The last race that is over in it.
+    pub race: Option<LastRace>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct LastRace {
+    pub day: Option<i64>,
+    /// The `TrackID` in the career.
+    pub track: Option<i64>,
+}
+
+/// The save the host goes on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    ThisPc,
+    Room,
 }
 
 /// The room's career on this computer, which the game opens by itself after Play.
@@ -397,10 +437,13 @@ pub struct OpenSeat {
 }
 
 impl Room {
-    /// What the host should know about the career, without the line [`Room::loads`] stands for.
+    /// What the host should know about the career, without the lines [`Room::loads`] and [`Room::choice`] stand for.
     pub fn told(&self) -> impl Iterator<Item = &String> {
-        let line = self.loads.as_ref().map(|l| &l.line);
-        self.warnings.iter().filter(move |w| Some(*w) != line)
+        let loads = self.loads.as_ref().map(|l| &l.line);
+        let choice = self.choice.as_ref().map(|c| &c.line);
+        self.warnings
+            .iter()
+            .filter(move |w| Some(*w) != loads && Some(*w) != choice)
     }
 
     /// The addons the room's sessions play with: none from a module that doesn't keep the room's set
@@ -839,12 +882,17 @@ pub enum Link {
     Closed(String),
 }
 
+/// [`Live::link_code`] once the account opened the room on another computer.
+pub const REPLACED: &str = "replaced";
+
 /// What the room's watcher says now.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Live {
     /// None while no watcher runs.
     pub link: Option<Link>,
+    /// Why there is no connection, as the module names it, such as [`REPLACED`]. None from an older module.
+    pub link_code: Option<String>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub online: BTreeMap<String, bool>,
     /// The account ids of the players whose module is older than another player's.
@@ -865,6 +913,10 @@ pub enum Plays {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     Career(String),
+}
+
+fn choose_args(token: &str, here: &Here, keep: Keep, save: &str) -> Value {
+    json!({ "token": token, "here": here, "keep": keep, "save": save })
 }
 
 #[derive(Deserialize)]
@@ -1064,6 +1116,13 @@ impl Client {
             "career.edited",
             json!({ "token": token, "here": here, "save": save, "summary": summary }),
         )
+    }
+
+    /// The host's answer to [`Room::choice`]: the room goes on from the save `keep` names. `save` is
+    /// [`Choice::save`]; refused when the module asks about another save by now. This only records the answer: the
+    /// module copies the other save to the backups and replaces it with the next upload or start.
+    pub fn career_choose(&self, token: &str, here: &Here, keep: Keep, save: &str) -> Result<Room, String> {
+        self.read("career.choose", choose_args(token, here, keep, save))
     }
 
     /// The room's addons next to the ones on here: the room this launcher is in, or with `code` a room looked at and
