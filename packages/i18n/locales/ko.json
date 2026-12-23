@@ -1,6 +1,8 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "사용자 이름으로 친구를 추가해서 채팅하고 누가 팀을 운영 중인지 확인하세요.",
   "_language": "한국어",
+  "See F1 25's own menus while it starts": "시작하는 동안 F1 25의 메뉴를 봅니다",
+  "Show F1 25": "F1 25 보기",
   "Using the room software saved on this PC, because the server didn't answer. It may be an older version.": "서버가 응답하지 않아 이 PC에 저장된 방 소프트웨어를 사용합니다. 이전 버전일 수 있습니다.",
   "Cancel build was pressed on this PC": "이 PC에서 빌드 취소 버튼을 눌렀습니다",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "지금 참여한 방을 위해 F1 25를 빌드하고 있습니다. 취소하면 게임이 시작되지 않으며, 방 페이지에서 다시 시도 버튼을 누를 때까지 방이 기다립니다.",
