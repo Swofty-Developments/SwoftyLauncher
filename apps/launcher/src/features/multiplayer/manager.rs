@@ -34,6 +34,8 @@ const ROOMS_EVERY: Duration = Duration::from_secs(20);
 const ARM_RETRY: Duration = Duration::from_secs(30);
 /// How long a game an earlier launcher left open waits before it is tried again.
 const ATTACH_RETRY: Duration = Duration::from_secs(5);
+/// How often this PC is looked at for another launcher while the room is open elsewhere.
+const OTHER_EVERY: Duration = Duration::from_secs(10);
 /// How often the launcher's own CPU time goes into the log while it is in a room.
 const LOAD_EVERY: Duration = Duration::from_secs(60);
 /// The most players a room seats: the ten Formula 1 teams.
@@ -73,6 +75,8 @@ pub(crate) struct View {
     pub(crate) link: Option<Link>,
     /// Why there is no connection, as the module names it.
     pub(crate) link_code: Option<String>,
+    /// Where the room is open when this launcher doesn't have it.
+    pub(super) other: Option<Other>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub(crate) online: BTreeMap<String, bool>,
     /// The players whose module is older than another player's, by account id.
@@ -90,6 +94,14 @@ impl View {
     fn playing(&self) -> bool {
         let race = self.live.as_ref().and_then(|l| l.race.as_ref());
         self.running || race.is_some_and(|r| r.session.is_some())
+    }
+
+    /// The line about this launcher's connection to the room.
+    pub(super) fn connection(&self) -> Option<(String, Mood)> {
+        match self.other {
+            Some(other) => Some((other.line().to_owned(), Mood::Waiting)),
+            None => self.link.as_ref().and_then(link_line),
+        }
     }
 
     /// Says which connected players run an older version of the room's software.
@@ -116,6 +128,7 @@ pub(crate) enum Work {
     Leave,
     Reopen,
     Rejoin,
+    BringHere,
     GetAddons,
     UpdateAddons,
     Advance,
@@ -187,6 +200,7 @@ pub(crate) fn from_invite(room: Option<&Room>, link: Option<&Link>, running: boo
 }
 
 pub(crate) use super::manager_born::{Create, Pending};
+use super::manager_other::{self, Other};
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Join {
@@ -199,6 +213,12 @@ pub(crate) struct ManagerRooms {
     watching: Option<String>,
     arming: bool,
     arm_failed: Option<Instant>,
+    /// Another launcher on this PC runs the room's game, so this one stays out of the room.
+    held: bool,
+    /// When this PC was last looked at for another launcher, and whether there was one.
+    other_launcher: Option<(Instant, bool)>,
+    /// The code of the room that couldn't be brought back to this launcher: it has to be opened again.
+    pub(super) not_back: Option<String>,
     /// Whether the room's game may still be open from an earlier launcher: looked for once the watcher runs, until
     /// there is an answer.
     attach_due: bool,
@@ -254,6 +274,9 @@ impl ManagerRooms {
             watching: None,
             arming: false,
             arm_failed: None,
+            held: false,
+            other_launcher: None,
+            not_back: None,
             attach_due: false,
             attaching: false,
             attach_tried: None,
@@ -622,17 +645,24 @@ impl Shell {
         if m.watching.is_some() && live.link.is_none() && !m.arming {
             m.watching = None;
         }
-        let retry = m.arm_failed.is_none_or(|t| t.elapsed() >= ARM_RETRY);
+        if room.is_none() {
+            m.held = false;
+            m.not_back = None;
+        }
+        let again = if m.held { ATTACH_RETRY } else { ARM_RETRY };
+        let retry = m.arm_failed.is_none_or(|t| t.elapsed() >= again);
         if let Some(token) = want.filter(|t| m.watching.as_ref() != Some(t) && !m.arming && retry) {
             self.manager_arm(token, cx);
         }
         if let Some(room) = &room {
             self.manager_attach(room, cx);
         }
+        let other = self.manager_other(live.link.as_ref(), live.link_code.as_deref());
         let view = View {
             room,
             link: live.link,
             link_code: live.link_code,
+            other,
             online: live.online,
             outdated: live.outdated,
             own_fix,
@@ -695,6 +725,24 @@ impl Shell {
         }
     }
 
+    /// Where the room is open when this launcher doesn't have it.
+    fn manager_other(&mut self, link: Option<&Link>, code: Option<&str>) -> Option<Other> {
+        let looked = &mut self.manager.other_launcher;
+        let other = manager_other::other(self.manager.held, link, code, || match *looked {
+            // One seen here stays the one that took the room, also once it has closed.
+            Some((at, there)) if there || at.elapsed() < OTHER_EVERY => there,
+            _ => {
+                let there = manager_other::another_launcher();
+                *looked = Some((Instant::now(), there));
+                there
+            }
+        });
+        if other.is_none() {
+            *looked = None;
+        }
+        other
+    }
+
     fn manager_arm(&mut self, token: String, cx: &mut Context<Self>) {
         self.manager.arming = true;
         let root = self.store.root.clone();
@@ -706,16 +754,30 @@ impl Shell {
                 .spawn(async move {
                     let saves = saves_folder()?;
                     let client = mp::load(&root, &signed).map_err(|e| sentence(&e.why))?;
+                    // The server keeps one connection per account: this one would put the other launcher out.
+                    if let (Some(copy), Some(room)) = (&copy, client.room())
+                        && let mp::attach::Left::Held =
+                            mp::attach::find(&root, copy, &room, swofty_core::catalog::now_secs())
+                    {
+                        return Ok(false);
+                    }
                     client
                         .live_start(&signed, &Here::read(&root, &saves, copy.as_deref()))
+                        .map(|()| true)
                         .map_err(|e| sentence(&e))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let m = &mut this.manager;
                 m.arming = false;
+                let held = matches!(armed, Ok(false));
+                if held && !m.held {
+                    note("multiplayer: F1 Manager 2024: another launcher on this PC runs the room's game; staying out of the room");
+                }
+                m.held = held;
                 match armed {
-                    Ok(()) => {
+                    Ok(false) => m.arm_failed = Some(Instant::now()),
+                    Ok(true) => {
                         m.watching = Some(token);
                         m.arm_failed = None;
                         m.attach_due = true;
