@@ -777,6 +777,7 @@ fn the_room_modules_sentences_for_a_silent_relay_are_known() {
         "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
         "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
         "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.",
+        "The relay isn't available right now. Try again in a few minutes.",
     ] {
         assert_eq!(relay_silent(text), Some(text));
     }

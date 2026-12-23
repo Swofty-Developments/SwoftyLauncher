@@ -529,7 +529,7 @@ pub(super) fn room_limit_minutes(text: &str) -> Option<usize> {
     minutes.parse().ok()
 }
 
-/// The room module's sentences for a relay that didn't answer (`relay_silent` in its network.rs), in the player's
+/// The room module's sentences for a relay that didn't answer (`relay_text` in its network.rs), in the player's
 /// language.
 pub(super) fn relay_silent(text: &str) -> Option<&'static str> {
     Some(match text {
@@ -547,6 +547,9 @@ pub(super) fn relay_silent(text: &str) -> Option<&'static str> {
             tr(
                 "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.",
             )
+        }
+        "The relay isn't available right now. Try again in a few minutes." => {
+            tr("The relay isn't available right now. Try again in a few minutes.")
         }
         _ => return None,
     })
