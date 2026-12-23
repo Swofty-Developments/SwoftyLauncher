@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import { placeIn } from "./place-module.mjs";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -11,7 +12,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 function load(globals = {}, Kit = {}, Motion = {}) {
     let made = null;
-    vm.runInNewContext(source, { define: (_d, f) => { made = f(Kit, Motion); }, Promise, setTimeout, clearTimeout, Date, console, ...globals });
+    vm.runInNewContext(source, { define: (_d, f) => { made = f(Kit, Motion, placeIn(globals)); }, Promise, setTimeout, clearTimeout, Date, console, ...globals });
     return made;
 }
 
@@ -237,7 +238,7 @@ function world(view = "RaceWeekend") {
     const Kit = { ...parts, h: std.h, ready: () => Promise.resolve(true), use: () => { live.kit = 1; return () => { live.kit = 0; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: () => "", teamColour: () => ({ fill: "#FF8000", ink: "#15151E" }) };
     const document = { querySelector: () => null };
     const mod = load({ document }, Kit, { enter() {}, stop() {} });
-    return { live, handlers, missing, sent, std, store, mounted, topics, cancel, mod, set(s) { state = s; watchers.slice().forEach((w) => w()); } };
+    return { document, live, handlers, missing, sent, std, store, mounted, topics, cancel, mod, set(s) { state = s; watchers.slice().forEach((w) => w()); } };
 }
 
 const flat = (n) => (Array.isArray(n) ? n.flatMap(flat) : n && typeof n === "object" ? [n, ...flat(n.children)] : []);
@@ -306,6 +307,43 @@ test("the host goes from a driver to a decision step by step, and nothing is lef
     remove();
     assert.deepEqual(w.live, { mounts: 0, listeners: 0, signals: 0, kit: 0 });
     assert.equal(w.mod.isOpen(), false, "also when the room ends with the panel open");
+});
+
+test("two named players fit the banner, one keeps the whole name", () => {
+    const w = world();
+    const titles = [];
+    const remove = w.mod.mount(w.std, w.store, {});
+    const LONG = [{ ...ALEX, name: "Alexandria Featherst" }, { ...SAM, name: "Bartholomew Longname" }];
+    w.set(room("a", LONG));
+    w.set(room("a", LONG.map((m) => ({ ...m, connected: false }))));
+    const title = w.mounted[0].props.shown.view.title;
+    assert.ok(title.length <= 11 * 2 + 5, title);
+    remove();
+});
+
+test("a page of the game closes the race control panel and takes its button, and a toast takes our message", async () => {
+    const w = world();
+    const up = new Set();
+    w.document.querySelector = (what) => ([...up].some((c) => what.split(", ").includes(c)) ? {} : null);
+    w.std.screen.current = "weekend";
+    const remove = w.mod.mount(w.std, w.store, {});
+    await tick();
+    const [banner, entry] = w.mounted;
+    const poll = () => w.handlers.poll.forEach((f) => f());
+    entry.props.open();
+    assert.equal(w.mod.isOpen(), true);
+    up.add(".DataViewContent_root");
+    poll();
+    assert.deepEqual([w.mod.isOpen(), entry.props.on], [false, false]);
+    up.clear();
+    poll();
+    assert.equal(entry.props.on, true);
+    w.set(room("a", [ALEX, { ...SAM, connected: false }]));
+    assert.ok(banner.props.shown);
+    up.add(".Notification_root");
+    poll();
+    assert.equal(banner.props.shown, null);
+    remove();
 });
 
 test("outside the race weekend nothing is mounted", () => {

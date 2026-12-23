@@ -6,6 +6,7 @@ define([], function () {
     var CHAT_SHOWN = 20;
     var CHAT_READ_MS = 2000;
     var CHAT_BODY_MAX = 300;
+    var DAY_ANSWERS = ["keep_day", "go_back", "undo_back"];
     var RECENT_S = 10;
     var MOMENT_MS = 3500;
     var BUSY = "The last choice is still being sent.";
@@ -212,9 +213,10 @@ define([], function () {
             }
         }
 
-        function tell(name, value, old) {
+        // old: from before now. first: it came with the room itself.
+        function tell(name, value, old, first) {
             listeners[name].slice().forEach(function (fn) {
-                safely(name + " listener", function () { fn(value, { old: old }); });
+                safely(name + " listener", function () { fn(value, { old: old, first: !!first }); });
             });
         }
 
@@ -234,7 +236,7 @@ define([], function () {
                 if (noticeIds[n.id])
                     return;
                 noticeIds[n.id] = true;
-                tell("notice", share(null, n), old || now() / 1000 - n.at > RECENT_S);
+                tell("notice", share(null, n), old || now() / 1000 - n.at > RECENT_S, old);
             });
         }
 
@@ -461,6 +463,10 @@ define([], function () {
             ready: function (args) {
                 return send("ready", { ready: !args || args.ready !== false });
             },
+            day: function (args) {
+                var how = String((args && args.how) || "");
+                return DAY_ANSWERS.indexOf(how) < 0 ? Promise.resolve(answer(false, "Choose a day.")) : send(how, {});
+            },
             advance: function (args) {
                 return send("advance", { without: list(args && args.without).slice() });
             },
@@ -550,6 +556,10 @@ define([], function () {
                         chatOpen -= 1;
                     open = false;
                 };
+            },
+            // When the launcher last said anything, even if it was the same as before.
+            heardAt: function () {
+                return client.docAt || 0;
             },
             advanceLeft: function () {
                 var d = day(state);

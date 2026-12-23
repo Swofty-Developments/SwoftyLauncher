@@ -33,7 +33,7 @@ async function page(name, { off = "", setup = false, ms = 8000 } = {}) {
     // The set-up before a session: in the race weekend's view, but not on the race screen.
     const screen = { current: "other", view: "RaceWeekend", weekend: "PreSession", covered: false, is: (id) => id === "other" };
     const parts = {
-        "project/modules/dialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: (p) => stage.std.h("div", { className: "TestDialogBox" }, p.title) },
+        "project/modules/dialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: (p) => p.showDialog ? stage.std.h("div", { className: "TestDialogBox" }, p.title) : null },
         "project/modules/dialogsModule/data/DialogTypes": { EDialogStatus: {} },
         "project/utils/VoltaLayerPriority": { VoltaLayerPriority: {} },
     };
@@ -133,15 +133,15 @@ const partOf = (c) => Object.keys(SMALL).find((k) => SMALL[k].test(c));
 for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
     test("as released, " + f.replace(".json", "") + ": only small parts lie over the game, each once, and only the chat hears keys", async () => {
         for (const setup of [false, true]) {
-            const p = await page(f.replace(".json", ""), { setup, off: "without" });
+            const p = await page(f.replace(".json", ""), { setup, off: "without back" });
             assert.deepEqual(p.errors, []);
             const parts = p.ours.map((c) => partOf(c) || "unknown: " + c);
             assert.deepEqual(parts.filter((x) => /^unknown/.test(x)), []);
             assert.equal(new Set(parts).size, parts.length, parts.join());
             assert.ok(!parts.includes("finish") || /^finish/.test(f), "the result's line only after a session");
             assert.ok(p.speakers.length <= 1);
-            // deals, race and without keep one listener each: Escape out of their own page, and only while that is stuck.
-            assert.equal((await page(f.replace(".json", ""), { setup, off: "without chat deals race" })).listeners, 0);
+            // deals, race, without and back keep one listener each: Escape out of their own page, and only while that is stuck.
+            assert.equal((await page(f.replace(".json", ""), { setup, off: "without back chat deals race" })).listeners, 0);
         }
     });
 
@@ -153,11 +153,12 @@ for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
         for (const setup of [false, true]) {
             const p = await page(f.replace(".json", ""), { setup });
             assert.deepEqual(p.errors, []);
+            const chooses = !!(live && (live.older || live.undo_back) && me.host);
             const button = p.ours.some((c) => /^f1m-without/.test(c));
             assert.ok(!button || (me && me.host), "a guest has no such button");
             if (/^(?:host-can-go-on|paused-player)\.json$/.test(f))
                 assert.ok(button, "the host is never stuck");
-            assert.equal(p.box, "");
+            assert.equal(p.box !== "", !!(chooses && live.older && !setup), "only an older day asks at once");
         }
     });
 

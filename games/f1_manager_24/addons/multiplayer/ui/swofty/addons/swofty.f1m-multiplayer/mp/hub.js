@@ -1,4 +1,4 @@
-define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], function (Kit, Motion, Store, Native, Teams, Chat) {
+define(["./kit", "./motion", "./store", "./native", "./teams", "./chat", "./clock"], function (Kit, Motion, Store, Native, Teams, Chat, Clock) {
     "use strict";
 
     var S = Store.model;
@@ -185,14 +185,12 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
         return seats ? Teams.model.grid(seats).free : [];
     }
 
-    function clock(at, today) {
+    function clock(at, today, offset) {
         var n = Number(at);
         if (!n)
             return "";
-        var d = new Date(n > 1e11 ? n : n * 1000);
-        if (d.toDateString() !== (today || new Date()).toDateString())
-            return d.getDate() + " " + MONTHS[d.getMonth()];
-        return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+        var when = Clock.read(n > 1e11 ? n : n * 1000, offset);
+        return when.day === Clock.read((today || new Date()).getTime(), offset).day ? when.time : when.date + " " + MONTHS[when.month];
     }
 
     function page(state) {
@@ -463,7 +461,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
                             view.events.length ? h(Kit.SubTitle, { key: "newshead", text: "Latest" }) : null,
                             view.events.map(function (e, i) {
                                 return h("div", { key: e.id, className: "mp-hub-event", ref: i === 0 ? function (el) { if (el) els.newest = el; } : undefined },
-                                    h("div", { className: "mp-hub-when" }, clock(e.at)),
+                                    h("div", { className: "mp-hub-when" }, clock(e.at, null, Clock.offset(std))),
                                     h("div", { className: "mp-hub-what" }, e.text));
                             }),
                             chatIsOn() ? h("div", { key: "chat", className: "mp-hub-chat" }, h(Kit.Button, { label: "Chat", icon: "chat", wide: true, focus: true, defaultFocus: true, onSelect: function () { Chat.open(); } })) : null)));

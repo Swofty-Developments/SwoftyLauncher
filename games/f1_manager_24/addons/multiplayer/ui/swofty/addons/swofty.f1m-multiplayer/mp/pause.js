@@ -2,6 +2,8 @@
 // resume by any player is pressed here too, so the game's own button always shows how the room stands. It draws nothing.
 // A room that knows no such pause (an older one) leaves the button as it is: it then pauses this game only. The host's
 // game also stands while one of its own screens is open, so the room is paused for as long.
+// When both cores can (`race.stands`), a guest's session stands and goes on with the host's by itself, whatever holds it.
+// Nothing of a guest's own stops its picture then, so its set-up and strategy screens pause the room.
 define([], function () {
     "use strict";
 
@@ -11,6 +13,8 @@ define([], function () {
     // PauseLayer in the game's GameTypes.js: the strategy editor, the pit options (with the set-up), the race screen's
     // options menu, the part warehouse, the questions about either car, and the strategy choice.
     var SCREENS = [7, 8, 9, 16, 17, 18, 19];
+    // The guest's screens that pause the room, and what the room calls them.
+    var WHY = { 7: "strategy", 8: "setup", 19: "strategy" };
     // The host keeps a press that comes within 2 s of the last one until those are over.
     var ANSWER_MS = 4000;
     var NOTE_MS = 6000;
@@ -30,6 +34,10 @@ define([], function () {
         var live = state && state.live;
         var there = !!state && !state.error && (!state.link || state.link.state === "live");
         return there && racing(live) && live.race.pause ? live.race.pause : null;
+    }
+
+    function stands(live) {
+        return racing(live) && live.race.stands === true;
     }
 
     function keyOf(pause) {
@@ -59,7 +67,7 @@ define([], function () {
         var fromRoom = false;
         var waiting = null;
         var note = null;
-        // The host's screens that are open, whether the room's pause is theirs, and the order for it on its way.
+        // The screens that are open, whether the room's pause is theirs, and the order for it on its way.
         var open = {};
         var held = false;
         var asking = null;
@@ -76,7 +84,15 @@ define([], function () {
             ours = false;
         }
 
-        function ask(value) {
+        function isHost(live) {
+            return !!(meIn(live) || {}).host;
+        }
+
+        function mine(pause, live) {
+            return !!(pause && pause.on && pause.by === live.me);
+        }
+
+        function ask(value, why) {
             if (asking)
                 asking.timer.remove();
             var asked = asking = { on: value, timer: null };
@@ -91,7 +107,7 @@ define([], function () {
                 }
             }
             asked.timer = std.after(ANSWER_MS, done);
-            act.pause({ on: value }).then(function (r) {
+            act.pause(why ? { on: value, why: why } : { on: value }).then(function (r) {
                 if (!r || !r.ok)
                     done();
             });
@@ -99,13 +115,18 @@ define([], function () {
 
         // Pauses the room while one of the host's screens is open, and ends only that pause.
         function stand(pause, live) {
-            if (!pause || !(meIn(live) || {}).host)
+            // The core of a host tells the room itself that its session stands.
+            if (!pause || isHost(live) === stands(live))
                 return;
             if (asking && asking.on === !!pause.on && (asking.on || pause.by === live.me)) {
                 asking.timer.remove();
                 asking = null;
             }
-            if (Object.keys(open).length) {
+            if (!isHost(live)) {
+                // Another player went on: this one's screen stays open over the running session.
+                if (held && !asking && !mine(pause, live))
+                    held = false;
+            } else if (Object.keys(open).length) {
                 if (!pause.on && !(asking && asking.on)) {
                     held = true;
                     ask(true);
@@ -122,15 +143,25 @@ define([], function () {
 
         function screen(layer, value) {
             var session = std.race && std.race.session;
+            var state = store.get();
+            var live = state.live;
+            var pause = roomPause(state);
+            var guest = stands(live) && !isHost(live);
+            if (guest && (!WHY[layer] || meIn(live).spectator))
+                return;
             if (value) {
                 // The red flag opens the pit options by itself, and the game holds the session for them.
                 if (session && session.redFlag)
                     return;
                 open[layer] = true;
+                if (guest && pause && !pause.on && !held) {
+                    held = true;
+                    ask(true, WHY[layer]);
+                }
             } else if (open[layer]) {
                 delete open[layer];
                 // The pause may still be on its way.
-                if (asking && asking.on && !Object.keys(open).length)
+                if (!Object.keys(open).length && ((asking && asking.on) || (guest && held && mine(pause, live))))
                     ask(false);
             } else {
                 return;
@@ -144,6 +175,10 @@ define([], function () {
             var state = store.get();
             var pause = roomPause(state);
             stand(pause, state.live);
+            if (stands(state.live) && !isHost(state.live)) {
+                fromRoom = false;
+                return;
+            }
             // The host's screen holds its game already.
             if (pause && pause.on && held)
                 return;
@@ -236,26 +271,18 @@ define([], function () {
             follow();
         }, function () { return null; });
 
-        var mine = {
-            // The same as the game's own button.
-            press: function (value) {
-                if (game)
-                    game.SimPauseChange(value, USER);
-            },
-            can: function () {
-                var state = store.get();
-                return !!game && !!roomPause(state) && !(meIn(state.live) || {}).spectator;
-            },
+        var part = {
             note: function (now) {
                 return note && now < note.until ? "The session is still " + (note.on ? "paused" : "running") + ". Try again in a few seconds." : null;
             }
         };
-        current = mine;
+        current = part;
 
         return function () {
             if (game && fromRoom && on)
                 set(false);
-            if (held)
+            var state = store.get();
+            if (held && (asking || mine(roomPause(state), state.live)))
                 act.pause({ on: false });
             gone = true;
             if (asking)
@@ -265,15 +292,13 @@ define([], function () {
                 waiting.timer.remove();
             waiting = null;
             undo.splice(0).forEach(function (f) { f(); });
-            if (current === mine)
+            if (current === part)
                 current = null;
         };
     }
 
     return {
         id: "pause", mount: mount,
-        press: function (on) { if (current) current.press(on); },
-        can: function () { return !!current && current.can(); },
         note: function (now) { return current ? current.note(now) : null; },
         model: { roomPause: roomPause, greeting: greeting }
     };

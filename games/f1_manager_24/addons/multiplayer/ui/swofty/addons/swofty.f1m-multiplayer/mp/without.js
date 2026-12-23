@@ -1,12 +1,12 @@
 // The host's way on without a player the room waits for: one of the game's buttons between the page title and Continue,
 // and the game's own message box that asks once more. The only place that offers this. Without that box there is no button.
-define(["./kit", "./race"], function (Kit, Race) {
+define(["./kit", "./race", "./place"], function (Kit, Race, Place) {
     "use strict";
 
     var INPUT = "common/core/Input";
     var INPUT_TYPES = "common/core/InputTypes";
     var ICON = "common/components/InputIcon";
-    var BOX = "project/modules/DialogsModule/components/HorizontalDialogBox";
+    var BOX = "project/modules/dialogsModule/components/HorizontalDialogBox";
     var NAME_MAX = 20;
     // The connection line needs its time first. A question nobody answers goes away, also one that can't be seen.
     var SHOW_MS = 4000;
@@ -76,16 +76,20 @@ define(["./kit", "./race"], function (Kit, Race) {
         var all = one ? w.names[0] : w.names.slice(0, -1).join(", ") + " and " + w.names[w.names.length - 1];
         var label = (w.why === "start" ? "Start without " : "Go on without ") + who;
         var state = w.reason ? w.reason + "." : all + (w.away ? one ? " is away." : " are away." : one ? " isn't ready yet." : " aren't ready yet.");
+        var left = " What they changed since the last day isn't included.";
         return {
             label: label, title: label + "?",
-            text: w.why === "paused" ? all + " stays in the room, but misses everything until their game works again."
-                : state + (w.why === "start" ? " The session starts without them." : " The day moves on without them.")
+            text: w.why === "paused" ? all + " stays in the room, but misses everything until their game works again." + left
+                : state + (w.why === "start" ? " The session starts without them." : " The day moves on without them." + left)
         };
     }
 
     function isPress(e) {
         return !e.button || typeof e.button.isPressed !== "function" || e.button.isPressed();
     }
+
+    var up = null;
+    var open = null;
 
     function mount(std, store, act) {
         var screen = std.screen;
@@ -173,9 +177,10 @@ define(["./kit", "./race"], function (Kit, Race) {
 
         var ui = std.ui.mount("screen.top", Way, { waits: null, asking: false, busy: false, said: null, under: false }, { live: false });
 
-        // Never over the race view: nothing waits for a player there, and the game's own panels fill it.
+        // Never over the race view: nothing waits for a player there, and the game's own panels fill it. Nor over the chat,
+        // which covers the page the button belongs to.
         function visible() {
-            return shown && std.screen.current !== "weekend" && box && !!player && !(std.menu && std.menu.isOpen)
+            return shown && std.screen.current !== "weekend" && box && !!player && !(std.menu && std.menu.isOpen) && !Place.opened()
                 && !(Race && Race.isOpen && Race.isOpen());
         }
 
@@ -220,6 +225,9 @@ define(["./kit", "./race"], function (Kit, Race) {
             draw();
         }
 
+        up = visible;
+        open = function () { return asking && visible(); };
+        undo.push(function () { if (up === visible) up = open = null; });
         undo.push(store.watch(waitsFor, take, { now: true }));
         if (std.events && std.events.on) {
             var poll = std.events.on("poll", function () { if (player) draw(); });
@@ -253,5 +261,6 @@ define(["./kit", "./race"], function (Kit, Race) {
         };
     }
 
-    return { id: "without", model: { waitsFor: waitsFor, wording: wording }, mount: mount };
+    // Whether the button is on screen, for others that would stand in its place.
+    return { id: "without", isUp: function () { return !!up && up(); }, isAsking: function () { return !!open && open(); }, model: { waitsFor: waitsFor, wording: wording }, mount: mount };
 });

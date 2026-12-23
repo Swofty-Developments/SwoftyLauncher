@@ -26,7 +26,7 @@ define([], function () {
         ["project/components/LineDivider", "LineDivider"],
         ["project/components/TeamLabel", "TeamLabel"],
         ["project/components/StaffBanner", "StaffBannerSkin"],
-        ["project/modules/DialogsModule/components/HorizontalDialogBox", "ModalHorizontalDialogBox"],
+        ["project/modules/dialogsModule/components/HorizontalDialogBox", "ModalHorizontalDialogBox"],
         ["project/utils/NotificationsService", "show"]
     ];
     var SHEETS = [
