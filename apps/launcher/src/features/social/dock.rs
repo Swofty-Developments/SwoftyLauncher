@@ -11,6 +11,7 @@ use swofty_i18n::{tr, trf};
 use super::format::{self, Line};
 use super::friends::{banned_line, display_name};
 use super::invite::{InviteTo, Start, game_invite_sent, has_rooms, invite_for};
+use super::room_chat::manager_lobby;
 use super::session::{now_ms, now_secs};
 use super::state::{Conversation, Load};
 use crate::shell::games::SideState;
@@ -134,10 +135,10 @@ impl Shell {
     fn dock_lobby(&self) -> Option<Lobby> {
         let game = self.games.active;
         let code = self.room_code_in(game)?;
-        let members = self.chat_member_list();
         Some(match game {
             GameId::F1Manager24 => {
                 let room = self.manager.view.room.as_ref()?;
+                let members = manager_lobby(room, &self.manager.view.online);
                 Lobby {
                     code,
                     name: room.name.clone(),
@@ -149,6 +150,7 @@ impl Shell {
             }
             _ => {
                 let info = self.rooms.shown_room()?;
+                let members = self.chat_member_list();
                 Lobby {
                     code,
                     name: info.name.clone(),
