@@ -251,8 +251,18 @@ pub(crate) fn read_perf(dir: &Path) -> Option<String> {
         .find_map(|rel| read_capped(&dir.join(rel)))
 }
 
-pub(super) fn read_capped(path: &Path) -> Option<String> {
+/// A log's text; of one over 32 MiB only its start and its end.
+pub fn read_capped(path: &Path) -> Option<String> {
     read_head_and_tail(std::fs::File::open(path).ok()?, READ_CAP, HEAD_CAP)
+}
+
+/// Copy the log `from` to `to`; one over 32 MiB is copied as [`read_capped`] reads it.
+pub fn copy_capped(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::metadata(from)?.len() <= READ_CAP {
+        return std::fs::copy(from, to).map(|_| ());
+    }
+    let text = read_capped(from).ok_or_else(|| std::io::Error::other("the log could not be read"))?;
+    std::fs::write(to, text)
 }
 
 pub(super) fn read_head_and_tail<R: Read + Seek>(mut file: R, cap: u64, head: u64) -> Option<String> {
