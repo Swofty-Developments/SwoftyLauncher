@@ -213,11 +213,9 @@ void record(const char *how, bool has_code, UINT code, void *return_slot)
             line.add(" ");
             place(line, g_stack.frames[i]);
         }
-        if (const f1m::exit_record::Slot *slot = g_raised.find(GetCurrentThreadId())) {
-            const char *names[] = {g_user, g_computer};
-            line.len += f1m::exit_record::describe(*slot, GetTickCount64(), f1m::crash::place_of, names, 2, g_line + line.len,
-                                                   sizeof g_line - 1 - line.len);
-        }
+        const char *names[] = {g_user, g_computer};
+        line.len += f1m::exit_record::describe(g_raised, GetCurrentThreadId(), GetTickCount64(), f1m::crash::place_of, names, 2,
+                                               g_line + line.len, sizeof g_line - 1 - line.len);
     }
     g_line[line.len++] = '\n';
     DWORD wrote = 0;
@@ -280,12 +278,12 @@ const char *install(const wchar_t *log)
         g_user[0] = 0;
     if (GetEnvironmentVariableA("COMPUTERNAME", g_computer, sizeof g_computer) >= sizeof g_computer)
         g_computer[0] = 0;
-    AddVectoredExceptionHandler(1, on_raised);
     const bool exit = hook(g_exit, L"ntdll.dll", "RtlExitUserProcess", reinterpret_cast<void *>(on_exit_process));
     const bool terminate = hook(g_terminate, L"ntdll.dll", "NtTerminateProcess", reinterpret_cast<void *>(on_terminate));
     const bool abort = hook(g_abort, L"ucrtbase.dll", "abort", reinterpret_cast<void *>(on_abort));
     if (!exit || !terminate)
         return "exit record: off (a hook did not go in)";
+    AddVectoredExceptionHandler(1, on_raised);
     return abort ? "exit record: on" : "exit record: on (abort is not hooked)";
 }
 

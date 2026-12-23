@@ -17,6 +17,7 @@ inline constexpr size_t THREADS = 64;
 inline constexpr size_t KEPT = 2;
 inline constexpr size_t RAISED_TEXT = 200;
 inline constexpr uint64_t RECENT_MS = 5000;
+inline constexpr uint64_t OTHER_MS = 30000;
 
 struct Raised {
     uint32_t code = 0;
@@ -74,6 +75,23 @@ public:
         return nullptr;
     }
 
+    // The thread other than `thread` whose newest exception, or with `said` whose last printed line, is the latest within
+    // OTHER_MS of `now_ms`; null when there is none.
+    const Slot *other(uint32_t thread, uint64_t now_ms, bool said) const
+    {
+        const Slot *latest = nullptr;
+        uint64_t latest_ms = 0;
+        for (const auto &s : slots_) {
+            const uint32_t held = s.thread.load();
+            const uint64_t at = said ? s.said_ms : s.raised[0].at_ms;
+            if (held && held != thread && at > latest_ms && at <= now_ms && now_ms - at <= OTHER_MS) {
+                latest = &s;
+                latest_ms = at;
+            }
+        }
+        return latest;
+    }
+
     void raised(uint32_t thread, const Raised &what)
     {
         Slot &s = slot(thread, what.at_ms);
@@ -119,80 +137,122 @@ struct Out {
 
 } // namespace detail
 
-// `in` fit to send with a log: one printable line without the given names (the Windows user and computer), the user
-// folder of a path, long numbers (Steam ids), long token-like words, mail addresses, or anything after a word that
-// introduces a secret. Returns the length written.
+namespace detail {
+
+// Stands for a user or computer name between the first pass of mask and the second, so the key word search does not see
+// the "user" of its replacement.
+inline constexpr char NAME = 1;
+
+// Words after which everything is left out.
+inline constexpr const char *KEYS[] = {"token",   "ticket",  "passw",   "auth",    "secret", "session", "persona",
+                                       "user",    "account", "login",   "nick",    "email",  "cookie",  "credential",
+                                       "steamid", "apikey",  "api_key", "api-key", "bearer"};
+
+inline constexpr const char *FOLDERS[] = {"documents and settings", "users", "home"};
+
+inline bool separator(char c) { return c == '\\' || c == '/'; }
+
+// The length of a folder that holds user folders when one starts at `at` and a separator follows it, else 0.
+inline size_t folder(const char *at)
+{
+    for (const char *f : FOLDERS)
+        if (starts(at, f) && separator(at[std::strlen(f)]))
+            return std::strlen(f);
+    return 0;
+}
+
+// The length of a word-like run at `at` that reads as a token or Base64, else 0. Base64 takes '/', so a run with one
+// counts only with both cases in it, which keeps a source path in an assert readable.
+inline size_t secret_run(const char *at)
+{
+    size_t n = 0, digits = 0, upper = 0, lower_case = 0;
+    bool slash = false, plus = false;
+    for (; word(at[n]) || at[n] == '/'; n++) {
+        digits += digit(at[n]);
+        upper += at[n] >= 'A' && at[n] <= 'Z';
+        lower_case += at[n] >= 'a' && at[n] <= 'z';
+        slash = slash || at[n] == '/';
+        plus = plus || at[n] == '+';
+    }
+    if (n < 20)
+        return 0;
+    const bool mixed = upper && lower_case && (digits || plus);
+    return mixed || (!slash && digits >= 2 && upper + lower_case) ? n : 0;
+}
+
+} // namespace detail
+
+// `in` fit to send with a log, leaving out too much before too little: one printable line without the given names (the
+// Windows user and computer), the user folder of a path, long numbers (Steam ids), token-like words, mail addresses, or
+// anything after a word such as token, password or user. Returns the length written.
 inline size_t mask(const char *in, char *out, size_t cap, const char *const *names, size_t count)
 {
     using namespace detail;
     char text[RAISED_TEXT] = {};
-    for (size_t i = 0; i + 1 < sizeof text && in[i]; i++)
-        text[i] = in[i] >= 0x20 && in[i] < 0x7f && in[i] != '"' ? in[i] : ' ';
+    for (size_t i = 0, t = 0; i < RAISED_TEXT - 1 && in[i]; t++) {
+        size_t name = 0;
+        for (size_t k = 0; k < count && !name; k++)
+            if (names[k] && std::strlen(names[k]) >= 3 && starts(in + i, names[k]))
+                name = std::strlen(names[k]);
+        text[t] = name ? NAME : in[i] >= 0x20 && in[i] < 0x7f && in[i] != '"' ? in[i] : ' ';
+        i += name ? name : 1;
+    }
+    bool cut = false;
+    for (size_t i = 0; text[i] && !cut; i++) {
+        if (folder(text + i))
+            continue;
+        for (const char *key : KEYS) {
+            const size_t n = std::strlen(key);
+            if (!starts(text + i, key))
+                continue;
+            for (size_t rest = i + n; text[rest] && !cut; rest++)
+                cut = text[rest] != ' ';
+            if (cut) {
+                text[i + n] = 0;
+                break;
+            }
+        }
+    }
     Out o{out, cap};
-    bool user_folder = false;
     for (size_t i = 0; text[i];) {
         const char *at = text + i;
-        if (user_folder) {
-            user_folder = false;
-            size_t n = 0;
-            while (at[n] && at[n] != '\\' && at[n] != '/')
-                n++;
-            if (n) {
-                o.str("<user>");
-                i += n;
-                continue;
-            }
-        }
-        bool done = false;
-        for (size_t k = 0; k < count && !done; k++)
-            if (names[k] && std::strlen(names[k]) >= 3 && starts(at, names[k])) {
-                o.str("<user>");
-                i += std::strlen(names[k]);
-                done = true;
-            }
-        if (done)
+        if (*at == NAME) {
+            o.str("<user>");
+            i++;
             continue;
-        if (starts(at, "users\\") || starts(at, "users/") || starts(at, "home\\") || starts(at, "home/")) {
-            const size_t n = lower(*at) == 'u' ? 6 : 5;
+        }
+        if (size_t n = folder(at)) {
             for (size_t k = 0; k < n; k++)
                 o.ch(at[k]);
-            i += n;
-            user_folder = true;
+            for (; separator(at[n]); n++)
+                o.ch(at[n]);
+            size_t name = 0;
+            while (at[n + name] && !separator(at[n + name]))
+                name++;
+            if (name)
+                o.str("<user>");
+            i += n + name;
             continue;
         }
-        for (const char *secret :
-             {"token", "ticket", "password", "passwd", "secret", "apikey", "api_key", "authorization", "bearer", "sessionid"}) {
-            const size_t n = std::strlen(secret);
-            if (!done && starts(at, secret) && (at[n] == '=' || at[n] == ':' || at[n] == ' ')) {
-                o.str(secret);
-                o.str(" <cut>");
-                done = true;
-            }
+        if (size_t n = secret_run(at)) {
+            o.str("<token>");
+            i += n;
+            continue;
         }
-        if (done)
-            break;
         if (!word(*at)) {
             o.ch(*at);
             i++;
             continue;
         }
-        size_t n = 0, digits = 0, letters = 0;
-        while (word(at[n])) {
-            digits += digit(at[n]);
-            letters += letter(at[n]);
+        size_t n = 0;
+        while (word(at[n]))
             n++;
-        }
         size_t mail = n;
         while (word(at[mail]) || at[mail] == '.' || at[mail] == '@')
             mail++;
         if (std::memchr(at, '@', mail) && std::memchr(at, '.', mail)) {
             o.str("<mail>");
             i += mail;
-            continue;
-        }
-        if (n >= 20 && digits >= 3 && letters) {
-            o.str("<token>");
-            i += n;
             continue;
         }
         for (size_t k = 0; k < n;) {
@@ -210,33 +270,38 @@ inline size_t mask(const char *in, char *out, size_t cap, const char *const *nam
         }
         i += n;
     }
+    if (cut)
+        o.str(" <cut>");
     if (cap)
         out[o.len] = 0;
     return o.len;
 }
 
-// What `slot`'s thread raised and printed within RECENT_MS of `now_ms`, as the end of the exit line; `place` names the
-// module of an address. Returns the length written, 0 when there is nothing recent.
-inline size_t describe(const Slot &slot, uint64_t now_ms, void (*place)(uint64_t, crash::Place *), const char *const *names,
-                       size_t count, char *out, size_t cap)
-{
+namespace detail {
+
+struct Tail {
+    char *to;
+    size_t cap;
+    uint64_t now_ms;
+    void (*place)(uint64_t, crash::Place *);
+    const char *const *names;
+    size_t count;
     size_t len = 0;
-    auto add = [&](const char *fmt, auto... args) {
-        const int n = std::snprintf(out + len, cap - len, fmt, args...);
+
+    template <class... A> void add(const char *fmt, A... args)
+    {
+        const int n = std::snprintf(to + len, cap - len, fmt, args...);
         if (n > 0)
             len = len + static_cast<size_t>(n) < cap ? len + static_cast<size_t>(n) : cap - 1;
-    };
-    auto recent = [now_ms](uint64_t at) { return at && at <= now_ms && now_ms - at <= RECENT_MS; };
-    if (cap)
-        out[0] = 0;
-    char safe[RAISED_TEXT];
-    for (size_t i = 0; i < KEPT && cap; i++) {
-        const Raised &r = slot.raised[i];
-        if (!recent(r.at_ms))
-            continue;
+    }
+
+    bool within(uint64_t at_ms, uint64_t window) const { return at_ms && at_ms <= now_ms && now_ms - at_ms <= window; }
+
+    void raised(const char *lead, const Raised &r)
+    {
         crash::Place p;
         place(r.address, &p);
-        add("%s 0x%08x at ", i ? "; before it" : "; this thread raised", r.code);
+        add("%s 0x%08x at ", lead, r.code);
         if (p.base)
             add("%s+0x%llx", p.module, static_cast<unsigned long long>(p.address - p.base));
         else
@@ -247,8 +312,10 @@ inline size_t describe(const Slot &slot, uint64_t now_ms, void (*place)(uint64_t
                 : r.access == 1 ? "writing"
                                 : "executing",
                 static_cast<unsigned long long>(r.target));
-        // A type name is from the program itself and is full of '@', so it is made printable and not masked.
-        if (r.type[0]) {
+        char safe[RAISED_TEXT];
+        // A type name is from the program itself and is full of '@', so it is made printable and not masked; anything
+        // that is not one by its start is left out.
+        if (!std::strncmp(r.type, ".?A", 3)) {
             size_t k = 0;
             for (; k + 1 < sizeof r.type && r.type[k]; k++)
                 safe[k] = r.type[k] > 0x20 && r.type[k] < 0x7f && r.type[k] != '"' ? r.type[k] : '?';
@@ -261,11 +328,46 @@ inline size_t describe(const Slot &slot, uint64_t now_ms, void (*place)(uint64_t
         }
         add(" %llu ms before", static_cast<unsigned long long>(now_ms - r.at_ms));
     }
-    if (cap && recent(slot.said_ms)) {
+
+    void said(const char *lead, const Slot &slot)
+    {
+        char safe[RAISED_TEXT];
         mask(slot.said, safe, sizeof safe, names, count);
-        add("; it printed \"%s\" %llu ms before", safe, static_cast<unsigned long long>(now_ms - slot.said_ms));
+        add("%s \"%s\" %llu ms before", lead, safe, static_cast<unsigned long long>(now_ms - slot.said_ms));
     }
-    return len;
+};
+
+} // namespace detail
+
+// What `thread`, the one ending the process, raised and printed within RECENT_MS of `now_ms`, as the end of the exit
+// line. A thread with nothing that recent gets the latest of another one within OTHER_MS, named as another thread's.
+// `place` names the module of an address. Returns the length written.
+inline size_t describe(const Ring &ring, uint32_t thread, uint64_t now_ms, void (*place)(uint64_t, crash::Place *),
+                       const char *const *names, size_t count, char *out, size_t cap)
+{
+    if (!cap)
+        return 0;
+    out[0] = 0;
+    detail::Tail tail{out, cap, now_ms, place, names, count};
+    if (const Slot *own = ring.find(thread)) {
+        for (size_t i = 0; i < KEPT; i++)
+            if (tail.within(own->raised[i].at_ms, RECENT_MS))
+                tail.raised(i ? "; before it" : "; this thread raised", own->raised[i]);
+        if (tail.within(own->said_ms, RECENT_MS))
+            tail.said("; it printed", *own);
+    }
+    if (tail.len)
+        return tail.len;
+    char lead[48];
+    if (const Slot *other = ring.other(thread, now_ms, false)) {
+        std::snprintf(lead, sizeof lead, "; another thread %u raised", other->thread.load());
+        tail.raised(lead, other->raised[0]);
+    }
+    if (const Slot *other = ring.other(thread, now_ms, true)) {
+        std::snprintf(lead, sizeof lead, "; another thread %u printed", other->thread.load());
+        tail.said(lead, *other);
+    }
+    return tail.len;
 }
 
 } // namespace f1m::exit_record

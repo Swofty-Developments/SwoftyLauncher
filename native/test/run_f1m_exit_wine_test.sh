@@ -78,9 +78,10 @@ has printed '0xe06d7363 at .* \(C\+\+ \.\?AVexception@std@@\) "no such thing in 
 has printed 'it printed "Assertion failed for <n> in C:\\Users\\<user>\\x\.cpp \(42\)"'
 hasnt printed 'Some Body|76561198012345678'
 run elsewhere 1 'code 1 \(0x1\) by TerminateProcess'
-hasnt elsewhere 'raised|0xe0000002'
+has elsewhere '; another thread [0-9]+ raised 0xe0000002 at [^ ]+ [0-9]+ ms before'
+hasnt elsewhere 'this thread raised'
 run old 1 'code 1 \(0x1\) by TerminateProcess'
-hasnt old 'raised|0xe0000003'
+hasnt old '0xe0000003'
 (cd "$OUT" && SWOFTY_F1M_EXIT_RECORD=0 timeout 120 "${RUN[@]}" ./exit_wine_test.exe off.log off)
 code=$?
 if [[ $code == 5 ]] && ! grep -q ' exit: ' "$OUT/off.log"; then

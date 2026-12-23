@@ -3,6 +3,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <utility>
 
 #include "crash.hpp"
 #include "exit_exception.hpp"
@@ -145,38 +146,66 @@ static std::string masked(const char *in)
 
 static void private_text_is_masked()
 {
-    expect(masked("C:\\Users\\Some Body\\AppData\\a.dmp") == "C:\\Users\\<user>\\AppData\\a.dmp", "the user folder");
-    expect(masked("/home/somebody") == "/home/<user>", "a user folder at the end");
-    expect(masked("hello Georg on DESKTOP-1") == "hello <user> on <user>", "the user and computer names");
-    expect(masked("id 76561198012345678 and STEAM_0:1:1234567") == "id <n> and STEAM_0:1:<n>", "Steam ids");
-    expect(masked("got eyJhbGciOiJIUzI1NiIsInR5cCI6 back") == "got <token> back", "a token-like word");
-    expect(masked("Ticket=abc def") == "ticket <cut>", "what follows a secret's name");
-    expect(masked("mail a.b@example.com now") == "mail <mail> now", "a mail address");
-    expect(masked("assert.cpp (142) : Assertion \"x\"\n") == "assert.cpp (142) : Assertion  x  ", "a plain assert stays");
+    const std::pair<const char *, const char *> cases[] = {
+        {"C:\\Users\\Some Body\\AppData\\a.dmp", "C:\\Users\\<user>\\AppData\\a.dmp"},
+        {"C:\\\\Users\\\\Some Body\\\\a.dmp", "C:\\\\Users\\\\<user>\\\\a.dmp"},
+        {"C:/Documents and Settings/Some Body/a", "C:/Documents and Settings/<user>/a"},
+        {"/home/somebody", "/home/<user>"},
+        {"hello Georg on DESKTOP-1, mrgeorg too", "hello <user> on <user>, mr<user> too"},
+        {"id 76561198012345678 and STEAM_0:1:1234567", "id <n> and STEAM_0:1:<n>"},
+        {"got eyJhbGciOiJIUzI1NiIsInR5cCI6 back", "got <token> back"},
+        {"got Ab1cd/Ef2gh/Ij3kl/Mn4op+Qr back", "got <token> back"},
+        {"got 0123456789abcdef0123 back", "got <token> back"},
+        {"access_token=Ab3dEf9h", "access_token <cut>"},
+        {"--auth-ticket/Ab3dEf9h", "--auth <cut>"},
+        {"Ticket=abc def", "Ticket <cut>"},
+        {"-epicusername=Joe Bloggs", "-epicuser <cut>"},
+        {"persona Joe Bloggs connected", "persona <cut>"},
+        {"user: joe", "user <cut>"},
+        {"my_password-hunter2", "my_passw <cut>"},
+        {"SessionId Ab3", "Session <cut>"},
+        {"client_secret/xyz", "client_secret <cut>"},
+        {"mail a.b@example.com now", "mail <mail> now"},
+        {"assert.cpp (142) : Assertion \"x\"\n", "assert.cpp (142) : Assertion  x  "},
+        {"c:\\build\\src/tier0/threadtools2/dbg64.cpp (7)", "c:\\build\\src/tier0/threadtools2/dbg64.cpp (7)"},
+    };
+    for (const auto &[in, want] : cases)
+        expect(masked(in) == want, std::string("masking ") + in + " gave " + masked(in));
     char small[8];
     expect(f1m::exit_record::mask("abcdefghijkl", small, sizeof small, nullptr, 0) == 7 && small[7] == 0, "cut to fit");
 }
 
 static void no_module(uint64_t, Place *out) { out->base = 0; }
 
-static void only_the_threads_own_recent_exceptions()
+static void the_exiting_threads_own_come_first()
 {
     using namespace f1m::exit_record;
     static Ring ring;
     Raised r;
     r.code = 0x80000003;
     r.at_ms = 10000;
+    std::strcpy(r.type, "not a type name");
     ring.raised(7, r);
+    r.code = 0xE06D7363;
+    r.at_ms = 9000;
+    std::strcpy(r.type, ".?AVboom@@");
+    ring.raised(8, r);
     char out[512];
-    expect(!ring.find(8), "another thread has nothing");
-    expect(describe(*ring.find(7), 10200, no_module, nullptr, 0, out, sizeof out) > 0 &&
-               has(out, "this thread raised 0x80000003") && has(out, "200 ms before"),
-           "a recent one is told");
-    expect(describe(*ring.find(7), 10000 + RECENT_MS + 1, no_module, nullptr, 0, out, sizeof out) == 0 && !out[0],
-           "an old one is not");
-    for (uint32_t t = 100; t < 100 + 2 * THREADS; t++) {
-        r.at_ms = 20000 + t;
-        ring.raised(t, r);
+    auto told = [&](uint32_t thread, uint64_t now) {
+        return std::string(out, describe(ring, thread, now, no_module, nullptr, 0, out, sizeof out));
+    };
+    std::string t = told(7, 10200);
+    expect(has(t, "this thread raised 0x80000003") && has(t, "200 ms before") && !has(t, "another") && !has(t, "not a type"),
+           "a thread's own recent one, without a type that is none: " + t);
+    t = told(7, 10000 + RECENT_MS + 1);
+    expect(has(t, "another thread 8 raised 0xe06d7363") && has(t, "(C++ .?AVboom@@)") && !has(t, "this thread"),
+           "with only an old one of its own, another thread's is named as such: " + t);
+    t = told(9, 10200);
+    expect(has(t, "another thread 7 raised"), "the latest of the other threads");
+    expect(told(9, 10000 + OTHER_MS + 1).empty(), "an old one of another thread is not told");
+    for (uint32_t i = 100; i < 100 + 2 * THREADS; i++) {
+        r.at_ms = 20000 + i;
+        ring.raised(i, r);
     }
     expect(ring.find(100 + 2 * THREADS - 1) && !ring.find(7), "with every slot taken the longest unused one goes");
 }
@@ -293,7 +322,7 @@ int main()
     text_is_cut_not_overrun();
     writes();
     private_text_is_masked();
-    only_the_threads_own_recent_exceptions();
+    the_exiting_threads_own_come_first();
     admission();
     guards();
     call_sites();
