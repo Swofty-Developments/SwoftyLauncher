@@ -4,6 +4,7 @@ mod career;
 mod career_dialog;
 mod career_edits;
 mod career_set;
+pub(crate) mod closing;
 mod coop;
 mod copy_check;
 mod deal_cards;

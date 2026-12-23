@@ -333,6 +333,13 @@ impl Shell {
         Browser::fetch_catalog(&mut shell, cx);
         shell.db_profile_changed(cx);
         Self::warn_if_elevated(window, cx);
+        // The window takes the shell with it when it closes, which can be before the app says that it quits.
+        cx.on_release(|s, _| s.rooms_at_end()).detach();
+        cx.on_app_quit(|s, _| {
+            s.rooms_at_end();
+            async {}
+        })
+        .detach();
         shell
     }
 
@@ -362,7 +369,10 @@ impl Shell {
                                 .await;
                         }
                         let downloads = weak.update(cx, |s, _| s.download_pending()).unwrap_or(0);
-                        if downloads == 0 {
+                        let playing = weak
+                            .update(cx, |s, _| s.playing_in_room().is_some())
+                            .unwrap_or(false);
+                        if downloads == 0 && !playing {
                             handle.update(cx, |_, window, _| window.remove_window()).ok();
                         }
                         writing.set(false);
@@ -372,26 +382,35 @@ impl Shell {
                 return false;
             }
             let pending = shell.update(cx, |s, _| s.download_pending()).unwrap_or(0);
-            if pending == 0 {
+            let playing = shell.update(cx, |s, _| s.playing_in_room()).unwrap_or(None);
+            if pending == 0 && playing.is_none() {
                 return true;
             }
             if confirming.replace(true) {
                 return false;
             }
+            let downloads = tr("Exiting interrupts active downloads and discards queued jobs.");
+            let (title, detail) = match playing {
+                Some(room) if pending > 0 => (room.title(), format!("{} {downloads}", room.line())),
+                Some(room) => (room.title(), room.line().to_owned()),
+                None => (tr("Downloads are still in progress"), downloads.to_owned()),
+            };
             let answer = window.prompt(
                 PromptLevel::Warning,
-                tr("Downloads are still in progress"),
-                Some(tr(
-                    "Exiting interrupts active downloads and discards queued jobs.",
-                )),
+                title,
+                Some(&detail),
                 &[tr("Keep launcher open"), tr("Exit anyway")],
                 cx,
             );
             let handle = window.window_handle();
             let confirming = confirming.clone();
+            let shell = shell.clone();
             cx.spawn(async move |cx| {
                 if answer.await.ok() == Some(1) {
-                    crate::app::app_log::note(&format!("closing with {pending} download(s) unfinished"));
+                    crate::app::app_log::note(&format!(
+                        "closing with {pending} download(s) unfinished, playing in {playing:?}"
+                    ));
+                    shell.update(cx, |s, _| s.close_played_room()).ok();
                     handle.update(cx, |_, window, _| window.remove_window()).ok();
                 }
                 confirming.set(false);

@@ -1853,5 +1853,11 @@
   "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Ein Programm auf diesem PC blockiert die Verbindung, zum Beispiel ein VPN, ein Virenscanner oder eine Firewall. Schalte es aus und versuche es erneut.",
   "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Ein Programm auf diesem PC blockiert möglicherweise die Verbindung, zum Beispiel ein VPN, ein Virenscanner oder eine Firewall. Schalte es aus und versuche es erneut.",
   "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "Der Relay-Server hat nicht geantwortet. Ein VPN, ein Virenscanner, eine Firewall oder dein Netzwerk blockiert ihn möglicherweise. Schalte diese aus oder nutze ein anderes Netzwerk und versuche es dann erneut.",
-  "The relay isn't available right now. Try again in a few minutes.": "Der Relay-Server ist gerade nicht verfügbar. Versuche es in ein paar Minuten erneut."
+  "The relay isn't available right now. Try again in a few minutes.": "Der Relay-Server ist gerade nicht verfügbar. Versuche es in ein paar Minuten erneut.",
+  "Close the launcher and your room?": "Launcher und deinen Raum schließen?",
+  "Close the launcher and leave the room?": "Launcher schließen und den Raum verlassen?",
+  "Your room's game is still running. Closing the launcher closes the room for everyone, and F1 25 with it.": "Das Spiel deines Raums läuft noch. Wenn du den Launcher schließt, schließt sich der Raum für alle und F1 25 wird beendet.",
+  "Your room's game is still running. Closing the launcher takes you out of the room and closes F1 25.": "Das Spiel deines Raums läuft noch. Wenn du den Launcher schließt, verlässt du den Raum und F1 25 wird beendet.",
+  "Your room's game is still running. Closing the launcher closes the room for everyone. The career is kept.": "Das Spiel deines Raums läuft noch. Wenn du den Launcher schließt, schließt sich der Raum für alle. Die Karriere bleibt erhalten.",
+  "Your room's game is still running. Closing the launcher takes you out of the room. The AI runs your team until you come back.": "Das Spiel deines Raums läuft noch. Wenn du den Launcher schließt, verlässt du den Raum. Die KI leitet dein Team, bis du zurückkommst."
 }
