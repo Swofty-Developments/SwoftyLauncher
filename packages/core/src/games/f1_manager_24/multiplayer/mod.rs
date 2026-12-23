@@ -1255,6 +1255,18 @@ impl Client {
             .map(drop)
     }
 
+    /// The players of the host's room whose launcher hasn't said yet what their game can do; none from a module that
+    /// can't tell. [`Client::session_start`] doesn't need them all: a module that can tell starts without.
+    pub fn live_silent(&self) -> Vec<String> {
+        #[derive(Deserialize)]
+        struct Answer {
+            players: Vec<String>,
+        }
+        self.read::<Answer>("live.silent", Value::Null)
+            .map(|a| a.players)
+            .unwrap_or_default()
+    }
+
     /// The host's advance without `member`: the days, or the session start, go on without them.
     pub fn live_without(&self, member: &str) -> Result<(), String> {
         self.call("live.without", json!({ "member": member })).map(drop)
