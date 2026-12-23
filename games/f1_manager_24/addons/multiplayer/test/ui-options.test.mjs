@@ -212,10 +212,12 @@ test("the host goes back and chooses again", async () => {
     w.stop();
 });
 
-test("a press the game lost is made once more, then the button is his", async () => {
+test("the press is made once: when the game stays on the page the button is his", async () => {
     const w = await world(state("a", gate(1))).ready();
+    w.pass(4600);
+    assert.equal(w.text(), "Joining Practice 1");
     w.pass(60000);
-    assert.equal(w.events.length, 2);
+    assert.equal(w.events.length, 1);
     assert.equal(w.kids()[1].nodeName, "Buttons");
     w.stop();
 });

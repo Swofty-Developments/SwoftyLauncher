@@ -176,9 +176,19 @@ test("sprint stages are compared by the weekend's order, not by number", () => {
 test("the choice to manage or simulate gets one line, and none when there is nobody to share it with", () => {
     const at = { ...AT, screen: "SessionOptions" };
     assert.match(model.choice(state("h", {}), at), /skipped for everyone/);
-    assert.equal(model.choice(state("a", {}), at), null, "a guest has nothing to choose");
+    assert.equal(model.choice(state("a", {}), { ...at, led: true }), null, "module options has the page for a guest");
     assert.equal(model.choice(state("h", {}), AT), null);
     assert.equal(model.choice(state("h", { paused: { member: "b", name: "Bo" } }), at), null);
+});
+
+test("a guest whose page is the game's own reads what to press, unless simulating is the way on", () => {
+    const at = { ...AT, screen: "SessionOptions" };
+    const runs = (stage) => ({ race: { session: { session_type: stage }, in_session: true, gate: null } });
+    assert.equal(model.choice(state("a", {}), at), "Press Manage session, not Simulate, to race with Jo.");
+    assert.equal(model.choice(state("a", runs(1)), at), "Practice 1 already runs. Press Manage session, not Simulate, to join it.");
+    assert.equal(model.choice(state("a", runs(2)), at), null, "the host is further on");
+    assert.equal(model.choice(state("a", { not_live: "x" }), at), null);
+    assert.equal(model.choice(state("a", { members: [JO, { ...ARI, spectator: true }, BO] }), at), null);
 });
 
 test("what the room link explains is left to it: nothing of ours, and no word in the button", () => {

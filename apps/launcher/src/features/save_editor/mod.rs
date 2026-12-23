@@ -110,6 +110,8 @@ pub(crate) struct Opened {
     pub(crate) car: Vec<CarStat>,
     /// The part the car comparison shows.
     pub(crate) car_part: Option<String>,
+    /// Clicks on score buttons that wait for the career to be back from a write.
+    pub(crate) clicks: Vec<car::Click>,
     pub(crate) pictures: Pictures,
     pub(crate) found: Option<Found>,
     pub(crate) inbox: desk::Inbox,
@@ -141,6 +143,7 @@ impl Opened {
             changes: 0,
             car: Vec::new(),
             car_part: None,
+            clicks: Vec::new(),
             pictures: Pictures::default(),
             found: None,
             inbox: desk::Inbox::default(),
@@ -367,11 +370,23 @@ impl SaveEditor {
         }
     }
 
-    /// Whether edits can be made now: a save is open, isn't being written, and F1 Manager 2024 doesn't hold it.
+    /// Whether edits can be made now: a save is open, isn't being written or read again, and F1 Manager 2024 doesn't
+    /// hold it.
     pub(crate) fn editable(&self) -> bool {
         gate::editable(
-            self.saving,
+            self.saving || self.opening.is_some(),
             self.gate,
+            self.open.as_ref().is_some_and(|o| o.career.is_some()),
+        )
+    }
+
+    /// Whether the score buttons take clicks now ([`gate::steppable`]).
+    pub(crate) fn steppable(&self) -> bool {
+        gate::steppable(
+            self.saving,
+            self.opening.is_some(),
+            self.gate,
+            self.open.is_some(),
             self.open.as_ref().is_some_and(|o| o.career.is_some()),
         )
     }
