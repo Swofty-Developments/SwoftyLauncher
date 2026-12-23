@@ -155,6 +155,19 @@ unsigned Drivers::keep(Platform &p, uintptr_t sim, const std::map<int64_t, Contr
     return changed;
 }
 
+bool Drivers::take(Platform &p, uintptr_t sim, const std::map<int64_t, Controller> &who, unsigned car)
+{
+    const auto teams = car_teams(p, sim);
+    const auto it = car < teams.size() ? who.find(teams[car]) : who.end();
+    if (it == who.end() || it->second != Controller::remote || own_car(p, sim, car))
+        return false;
+    const uintptr_t ai = strategist(p, sim, car);
+    if (!ai || !p.put(ai + AI_DECIDES, PLAYER_DECIDES))
+        return false;
+    cars_.insert(car);
+    return true;
+}
+
 bool Echo::end_release(Platform &p, uintptr_t sim, unsigned car, bool refused)
 {
     const uintptr_t at = block(sim, car);
