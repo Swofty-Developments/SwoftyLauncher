@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const mp = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 const node = (nodeName, attributes, ...children) => ({ nodeName, attributes, children });
-const LINE = "Overwriting is off to protect your careers. Use New save instead.";
+const LINE = "This save can't be overwritten now. Use New save instead.";
 const at = (day, min = 0) => [0, 0, min, 20, day, 12, 2026];
 
 // The game's save screen over a list of saves: save3 is the room's, save1 and save2 are the player's own careers.
