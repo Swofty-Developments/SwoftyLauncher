@@ -32,6 +32,8 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
     var RACES = [9, 12];
     // Only one of the two cars may be left in these.
     var KNOCKOUT = [6, 7, 15, 16];
+    // The places module here tells for a host whose game is in the race weekend, or on its way.
+    var IN_WEEKEND = ["weekend", "results", "loading"];
     var model = Waiting.model;
 
     function list(v) {
@@ -56,6 +58,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             kind: state.live.not_live_kind || null,
             hostAt: race ? model.stageOf(race.stage) : null,
             stale: !!race && race.frames_stale === true,
+            hostPlace: (list(state.live.members).filter(function (m) { return m && m.host; })[0] || {}).where || null,
             alone: !!said && /continue works/i.test(String(said.text || "")),
             word: wordOf(state.topics)
         });
@@ -93,6 +96,9 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             return say("Joining " + name, { enter: "start" });
         if (runs === r.stage)
             return say("Joining " + name, { enter: "session" });
+        // Back in the career, the host has to come into the weekend first, and what it chose there before counts no more.
+        if (state.hostPlace && IN_WEEKEND.indexOf(state.hostPlace) < 0)
+            return say("Waiting for " + r.hostName + " to enter the race weekend");
         var word = state.word && state.word.stage === r.stage ? state.word : null;
         if (word && word.choice === SIMULATE)
             return say(r.hostName + " is simulating " + name);
