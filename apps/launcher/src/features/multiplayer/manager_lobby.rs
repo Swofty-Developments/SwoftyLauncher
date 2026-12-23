@@ -30,7 +30,7 @@ use crate::ui::theme::Palette;
 use crate::ui::{fit_columns, team_mark};
 
 /// The narrowest a career's card gets before the grid drops a column.
-const CARD_MIN: f32 = 280.;
+const CARD_MIN: f32 = 300.;
 
 /// What the page knows of the player's careers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
