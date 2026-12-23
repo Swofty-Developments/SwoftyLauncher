@@ -5393,6 +5393,8 @@ struct RoomClock {
         int32_t next = -1, bucket = 0;
     } layer;
     float rate, clock = 50, delay = 0.06f, time = 0, guest_rate = 1;
+    // How far past the host's clock its seconds are out.
+    float out = 1.5f;
     unsigned next = 51, jitter = 0;
     bool stands = false, every = true;
     struct Sent {
@@ -5455,7 +5457,7 @@ struct RoomClock {
             clock += FRAME * rate;
         host.put(hp.layout.rate, stands ? 0.0f : rate);
         // As the game's own Tick has it: the next second once the clock is within half a second of the last one's end.
-        while (float(next) < clock + 1.5f) {
+        while (float(next) < clock + out) {
             host.commit(next, 0, uint8_t(next), 40000);
             host.put(CLOCK, clock);
             send(recorded_frame(host), {});
@@ -5776,6 +5778,7 @@ static void race_replays()
     expect(play(room, ask).code == Code::refused && clips.state() == 0, "a clip this game doesn't have is refused");
     room.r.l.list_replay(spin);
     const float end = clips.end_of(0);
+    clips.run(2.5f);
     room.hold(true);
     clips.run(1);
     const float stood = room.shown();
@@ -5829,6 +5832,33 @@ static void race_replays()
         expect(up.told.size() == 3 && has(up.told[2], "\"on\":true") && has(up.told[2], "\"asked\":false"),
                "the player's own replay after that isn't taken for the room's");
     }
+    // This guest's clip ends later than the last second the host sent before it stood, then stayed away or left the room.
+    for (const bool leaves : {false, true}) {
+        RoomClock late(1);
+        Replays up(late);
+        late.run(7);
+        late.r.l.list_replay(spin);
+        const std::string ask = asks(late);
+        const float whole = up.end_of(0);
+        late.hold(true);
+        up.run(1);
+        const float stood = late.shown();
+        expect(whole > late.guest.get<float>(recording::PUBLISHED), "the clip's end is past all this guest has");
+        expect(play(late, ask).ok(), "the room's replay starts all the same");
+        up.run(1);
+        expect(up.state() == 3 && late.shown() < stood, "and plays");
+        if (leaves)
+            late.r.l.puppet(false);
+        up.run(8);
+        expect(up.state() == 0 && up.end_of(0) == whole, "a replay whose end never comes doesn't stay on the screen");
+        expect(up.told.size() == 2 && has(up.told[1], "\"on\":false"), "which is told once");
+        expect(leaves || (late.paused() && late.shown() == stood), "and the guest stands where the host does");
+        if (leaves)
+            continue;
+        late.hold(false);
+        up.run(3);
+        expect(!late.paused() && late.shown() > stood && late.every, "until the host goes on");
+    }
     // A host's own pause would hold the replay as well.
     RoomClock host(1);
     Replays own(host);
@@ -5843,6 +5873,22 @@ static void race_replays()
            "a host whose game is paused keeps its pause and shows no replay");
     pause(0, 0, USER_PAUSE);
     expect(play(host, hosts).ok() && own.state() == 1, "and shows one once it runs");
+
+    // The host stands on the last frame its game has, with its next second not out yet.
+    RoomClock edge(1);
+    edge.run(6);
+    edge.out = 0;
+    const float last = float(edge.next - 1) - 1.0f / 30;
+    while (edge.clock + RoomClock::FRAME < last)
+        edge.frame();
+    edge.clock = last;
+    edge.hold(true);
+    edge.run(2);
+    expect(edge.paused() && std::fabs(edge.shown() - last) < 0.001f, "a guest stands with a host at the end of its seconds");
+    edge.out = 1.5f;
+    edge.hold(false);
+    edge.run(3);
+    expect(!edge.paused() && edge.shown() > last && edge.every, "and goes on with it");
 
     expect(room.r.l.replays(false, 9).ok(), "turned off");
     room.r.l.list_replay(spin);

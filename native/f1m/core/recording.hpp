@@ -226,6 +226,8 @@ public:
     // over.
     void replays(bool on) { replays_ = on; }
     bool shows_replay() const { return replays_; }
+    // Whether the shown session's clock is at the end of all there is of it, with nothing left to write.
+    bool spent(Platform &p) const;
     // Whether the shown session has come to where the host's stands.
     bool stands(Platform &p) const;
     // Then, once the session was looked at: writes what the clock may need before the game next asks for a step. A frame
