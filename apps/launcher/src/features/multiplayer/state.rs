@@ -772,6 +772,7 @@ impl Multiplayer {
         if self.session.is_none() {
             return false;
         }
+        self.game.follow_start(self.session.as_ref(), running);
         let exited = self.game.exited(running, busy);
         let over = self.state.as_ref().is_some_and(|s| s.phase.is_over());
         if over || self.leaving || !exited || !leaves_on_exit(self.state.as_ref()) {
