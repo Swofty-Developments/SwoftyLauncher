@@ -106,6 +106,12 @@ test("our text opens the bar around it, and the game's next notification in the 
     }
 });
 
+test("each notification brings a new style object, or the game's Preact leaves the element it uses again without one", () => {
+    const drawn = () => { const v = Note.description(std, "Hello.").description; return new v.type().render(v.props).props.style; };
+    assert.deepEqual({ ...drawn() }, { ...drawn() });
+    assert.notEqual(drawn(), drawn());
+});
+
 test("a text still shows where the game's parts are missing", () => {
     assert.equal(Note.description({}, "Hello.").description, "Hello.");
     assert.equal(Note.description({ h: std.h }, "Hello.").description.props.style.color, "#F7F4F1");
