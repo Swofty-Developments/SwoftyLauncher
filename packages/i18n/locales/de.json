@@ -1879,5 +1879,17 @@
   "Free the team": "Team freigeben",
   "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "Der Launcher von {name} wurde unerwartet geschlossen. Es wird gewartet, {time}",
   "Free {team}?": "{team} freigeben?",
-  "Keep": "Behalten"
+  "Keep": "Behalten",
+  "not in the Addon Browser": "nicht im Addon-Browser",
+  "files changed since it was installed": "Dateien seit der Installation geändert",
+  "install it again from the Addon Browser": "installiere es erneut aus dem Addon-Browser",
+  "the Addon Browser can't be reached": "der Addon-Browser ist nicht erreichbar",
+  "{name}: {why}": "{name}: {why}",
+  "{count} cosmetic addon of yours is off in this room": ["{count} kosmetisches Addon von dir ist in diesem Raum aus", "{count} kosmetische Addons von dir sind in diesem Raum aus"],
+  "{count} cosmetic addon in this profile can't go in a room": ["{count} kosmetisches Addon in diesem Profil geht nicht in einen Raum", "{count} kosmetische Addons in diesem Profil gehen nicht in einen Raum"],
+  "Turn these off in your profile to create the room. Outside rooms they still work.": "Schalte sie in deinem Profil aus, um den Raum zu erstellen. Außerhalb von Räumen funktionieren sie weiter.",
+  "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "Diese Addons können nicht geprüft werden: {names}. Versuche es später erneut oder schalte sie in deinem Profil aus.",
+  "The Addon Browser can't be reached": "Der Addon-Browser ist nicht erreichbar",
+  "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "Der Addon-Browser ist nicht erreichbar, deshalb können diese Addons nicht geprüft werden: {names}. Versuche es später erneut oder schalte sie aus.",
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "Räume nehmen kosmetische Addons nur so, wie der Addon-Browser sie installiert. Schalte diese aus oder repariere sie und versuche es erneut: {addons}"
 }
