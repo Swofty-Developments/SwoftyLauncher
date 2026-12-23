@@ -103,6 +103,7 @@ impl Shell {
 
     pub(crate) fn dock_set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         self.social.dock.open = Some(open);
+        self.social_read_open(cx);
         cx.notify();
     }
 
