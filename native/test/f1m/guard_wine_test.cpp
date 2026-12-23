@@ -406,8 +406,7 @@ int main()
         check(first.find("r10=0x10000000000") != std::string::npos && first.find("[r10]") == std::string::npos,
               "its record is written, with nothing peeked through the unmapped pointer");
         check(first.find("[r11] 0000000000000000\n") != std::string::npos, "a pointer at a page's end is peeked up to it");
-        check(faults_holding(0x10000000000ull, 0x20000000000ull) == EXCEPTION_ACCESS_VIOLATION &&
-                  file_text(log).size() > before + first.size(),
+        check(faults_at(0x3000ull, &got) == EXCEPTION_ACCESS_VIOLATION && file_text(log).size() > before + first.size(),
               "and the next fault is recorded too");
         VirtualFree(pages, 0, MEM_RELEASE);
     }
