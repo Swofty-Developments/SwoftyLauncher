@@ -181,6 +181,12 @@ public:
     bool attached() const { return attached_ != 0; }
     // Whether the session `sim` runs shows the host's: one of its seconds went in, or its result did.
     bool shows(uintptr_t sim) const { return attached_ && attached_ == sim; }
+    // Whether the sim is no longer the one, or not in the session, that was attached.
+    bool replaced(Platform &p, uintptr_t sim) const;
+    // Changes with every session, this game's or the host's, that the other's no longer belongs to.
+    unsigned pairing() const { return drops_ + moves_; }
+    // The host is in its next session already, and what it sends waits for this game's.
+    bool host_ahead() const { return next_; }
     // A session failed its check: nothing more goes in, and the feed says why. One that shows the host's stands still.
     void bar(std::string why) { barred_ = std::move(why); }
     bool barred() const { return !barred_.empty(); }
@@ -247,8 +253,6 @@ private:
     // Why the second is not in; empty once it is.
     std::string write(Platform &p, uintptr_t sim, const Buffered &b, unsigned behind);
     void attach(uintptr_t sim, unsigned stands);
-    // Whether the sim is no longer the one, or not in the session, that was attached.
-    bool replaced(Platform &p, uintptr_t sim) const;
     void drop(const char *why);
 
     enum class Finish { none, ending, ended, failed };
@@ -276,6 +280,8 @@ private:
     std::optional<int64_t> host_stage_, host_state_;
     unsigned newest_ = 0, written_ = 0;
     // The buffered seconds are of a session after the one attached.
+    // How often the host began another session.
+    unsigned moves_ = 0;
     bool next_ = false, under_way_ = false;
     const char *dropped_ = "";
     std::string problem_, last_reason_;

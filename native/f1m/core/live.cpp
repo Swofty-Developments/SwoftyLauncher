@@ -486,9 +486,10 @@ void Live::on_race_tick(uintptr_t sim)
     if (p_)
         puppet_.ticked(*p_, sim);
     old_laps_go();
-    // With a room but nothing of the host's in it yet, this race is still the player's own.
-    if (check_session(sim) && puppet_.shows(sim))
+    if (check_session(sim)) {
+        show_knowledge(sim);
         show_laps(sim);
+    }
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
@@ -524,12 +525,24 @@ void Live::on_race_tick(uintptr_t sim)
 
 bool Live::shares_knowledge() const { return !knowledge_off_ && table_ && table_->status("race.puppet.knowledge").ok(); }
 
-void Live::show_knowledge(const std::string &frame)
+void Live::take_knowledge(const std::string &frame)
 {
-    if (!shares_knowledge())
+    if (!shares_knowledge() || frame.find("\"knowledge\"") == std::string::npos)
+        return;
+    knowledge_frame_ = frame;
+    knowledge_pairing_ = puppet_.pairing();
+}
+
+// With a room but nothing of the host's in it yet, or with the host in another session, this one is still the player's own.
+void Live::show_knowledge(uintptr_t sim)
+{
+    if (knowledge_pairing_ != puppet_.pairing())
+        knowledge_frame_.clear();
+    if (knowledge_frame_.empty() || !shares_knowledge() || !puppet_.on() || !puppet_.shows(sim) || puppet_.replaced(*p_, sim) ||
+        puppet_.host_ahead())
         return;
     std::string why;
-    const unsigned changed = knowledge::show(*p_, sim(), command_handlers(), frame, &why);
+    const unsigned changed = knowledge::show(*p_, sim, command_handlers(), std::exchange(knowledge_frame_, {}), &why);
     if (!log_)
         return;
     if (changed && !std::exchange(knowledge_told_, true))
@@ -551,13 +564,14 @@ bool Live::shares_laps() const { return !laps_off_ && table_ && table_->status("
 
 void Live::old_laps_go()
 {
-    if (std::exchange(pages_drops_, puppet_.drops()) != puppet_.drops())
+    if (std::exchange(pages_pairing_, puppet_.pairing()) != puppet_.pairing())
         pages_.forget();
 }
 
+// As for show_knowledge: until the host's race is on screen this one is the player's own.
 void Live::show_laps(uintptr_t sim)
 {
-    if (!shares_laps())
+    if (!shares_laps() || !puppet_.shows(sim) || puppet_.replaced(*p_, sim) || puppet_.host_ahead())
         return;
     pages_.follow(*p_, sim, command_handlers(),
                   {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")});
@@ -1778,6 +1792,8 @@ Status Live::puppet(bool on, uint64_t conn)
     if (p_)
         game_queue().post([this, on] {
             echo_.clear();
+            if (!on || !puppet_.attached())
+                knowledge_frame_.clear();
             if (on && !puppet_.attached())
                 pages_.forget();
             if (!on)
@@ -3009,9 +3025,10 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
             second_at_ms_ = now_ms();
             if (check_session(sim())) {
                 echo_.show(*p_, sim(), frame);
-                show_knowledge(frame);
+                take_knowledge(frame);
+                show_knowledge(sim());
                 old_laps_go();
-                if (shares_laps())
+                if (shares_laps() && !puppet_.host_ahead())
                     pages_.take(*p_, sim(), frame);
             }
         }
