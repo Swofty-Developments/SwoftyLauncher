@@ -334,7 +334,9 @@ fn each_state_renders_one_story() {
         Row {
             name: "module-outdated",
             current: Some("room"),
-            title: Some("This room needs a newer session module; restart the launcher to update it."),
+            title: Some(
+                "This room needs a newer session module; restarting or updating the launcher may help.",
+            ),
             warned: false,
             closed: true,
             acts: &[],
@@ -579,7 +581,7 @@ fn a_join_the_room_server_turned_away_says_its_sentence_on_the_failed_step() {
         "Your Discord account does not have Multiplayer Access.",
         "This career is already open in another room.",
         "This room continues a career that already has two players.",
-        "This room needs a newer session module; restart the launcher to update it.",
+        "This room needs a newer session module; restarting or updating the launcher may help.",
     ] {
         let room = state.steps.iter_mut().find(|s| s.id == "room").unwrap();
         room.problem.as_mut().unwrap().text = why.to_owned();
@@ -647,7 +649,7 @@ fn a_career_rooms_lobby_step_never_speaks_of_a_lan_lobby() {
 fn an_outdated_session_module_is_told_once_where_the_room_stopped() {
     let (state, here) = named("module-outdated");
     let p = page(&state, here);
-    let said = "This room needs a newer session module; restart the launcher to update it.";
+    let said = "This room needs a newer session module; restarting or updating the launcher may help.";
     assert_eq!(p.subtitle, Some("You didn't join the room"));
     assert!(p.banner.is_none(), "the step says it");
     assert_eq!(title(&p), Some(said));

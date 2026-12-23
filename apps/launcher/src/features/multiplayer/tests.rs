@@ -1692,8 +1692,8 @@ mod career {
         pickable,
     };
     use super::super::model::{
-        StepCard, after_access_change, back_word, followed, form_on, is_coop_room, kept_form, race_settings,
-        strip_words,
+        OwnFix, StepCard, after_access_change, back_word, followed, form_on, is_coop_room, kept_form,
+        race_settings, strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
@@ -1832,9 +1832,13 @@ mod career {
             Listing::Outdated,
             "the page says so in place of the module's sentence"
         );
-        let said = outdated_lines().join(" ");
+        let said = outdated_lines(OwnFix::Restart).join(" ");
         assert!(said.contains("newer session module"), "{said}");
         assert!(said.contains("Restart the launcher to update it"), "{said}");
+        let [_, too_old] = outdated_lines(OwnFix::UpdateLauncher);
+        assert_eq!(too_old, "Update the launcher.");
+        let [_, unsure] = outdated_lines(OwnFix::Nothing);
+        assert_eq!(unsure, "Restarting or updating the launcher may help.");
 
         for failed in [
             "the room server didn't answer",

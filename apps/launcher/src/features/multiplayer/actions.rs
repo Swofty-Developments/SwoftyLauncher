@@ -12,7 +12,7 @@ use swofty_core::online::multiplayer::client::{self as diag, Session, Setup};
 use swofty_core::online::multiplayer::matching;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Pick, coop_room_name, delete_question, delete_warning};
+use super::career::{Offer, Pick, coop_room_name, delete_question, delete_warning};
 use super::career_set::{grow_seasons, grows};
 use super::fix;
 use super::model::*;
@@ -790,7 +790,8 @@ impl Multiplayer {
             .state
             .as_ref()
             .is_some_and(|s| s.members.iter().any(|p| p.me && p.outdated));
-        if let Some(token) = needs.token.filter(|_| outdated && m.session.is_some()) {
+        let asks = (outdated && m.session.is_some()) || m.careers.offer() == Offer::Outdated;
+        if let Some(token) = needs.token.filter(|_| asks) {
             diag::NEWER.ask(token);
         }
         let newer = diag::NEWER.newer();
