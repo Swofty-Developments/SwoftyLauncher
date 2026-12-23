@@ -544,7 +544,7 @@ impl Shell {
                         ),
                 )
                 .child(rail_note(
-                    tr("A new day goes straight into each player's open game. Games that can't do that yet load it as before."),
+                    tr("A new day goes straight into each player's open game. Games that can't do that yet load it as before. What a player changes after getting ready still isn't in the new day."),
                     p,
                 ))
         });
