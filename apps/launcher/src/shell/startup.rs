@@ -99,6 +99,9 @@ impl Shell {
             page if page.starts_with("join:") => {
                 self.join_link(page.trim_start_matches("join:").to_owned(), window, cx);
             }
+            page if page.starts_with("host:") => {
+                self.room_host_again(page.trim_start_matches("host:").to_owned(), window, cx);
+            }
             page if page.starts_with("profile:") => {
                 self.open_profile_outside(Some(page.trim_start_matches("profile:").to_owned()), cx);
             }

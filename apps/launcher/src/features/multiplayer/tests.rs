@@ -511,6 +511,7 @@ fn avatars_are_asked_for_once_and_only_from_the_web() {
 fn a_start_names_what_the_page_waits_on() {
     assert_eq!(starting(&Start::Create(Default::default())), "create");
     assert_eq!(starting(&Start::Join("ABCD".into())), "ABCD");
+    assert_eq!(starting(&Start::Return("ABCD".into())), "ABCD");
 }
 
 #[test]

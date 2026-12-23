@@ -668,7 +668,7 @@ pub(crate) fn exit_leaves(seen: bool, running: bool, busy: bool) -> bool {
 pub(super) fn restart_ok_text(start: &Start) -> &'static str {
     match start {
         Start::Create(_) => "Create room and join",
-        Start::Join(_) => "Join room",
+        Start::Join(_) | Start::Return(_) => "Join room",
     }
 }
 
@@ -995,13 +995,15 @@ pub(crate) fn back_word(home: Page) -> &'static str {
 pub(super) enum Start {
     Create(RoomSettings),
     Join(String),
+    /// The player hosts the room with this code already, and the launcher started again.
+    Return(String),
 }
 
-/// What a start is waiting on, as the page's busy state names it: "create", or the code it joins.
+/// What a start is waiting on, as the page's busy state names it: "create", or the code of the room it goes to.
 pub(super) fn starting(start: &Start) -> String {
     match start {
         Start::Create(_) => "create".into(),
-        Start::Join(code) => code.clone(),
+        Start::Join(code) | Start::Return(code) => code.clone(),
     }
 }
 

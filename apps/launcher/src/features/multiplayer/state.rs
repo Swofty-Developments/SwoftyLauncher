@@ -330,15 +330,16 @@ impl Multiplayer {
         self.outro.is_some()
     }
 
-    /// What a launcher restarted as administrator opens to keep this player in their room: a joiner joins the
-    /// room again; a host's room closes as they leave, so they get the room list to open it again.
+    /// What a launcher that starts again opens to keep this player in their room: a joiner joins it again, its host
+    /// goes on hosting it.
     pub(crate) fn kept_across_restart(&self) -> Option<String> {
         self.session.as_ref()?;
         let state = self.state.as_ref()?;
         let list = if self.from_coop { "coop" } else { "multiplayer" };
         match state.room.as_ref() {
-            Some(room) if !state.host => Some(format!("join:{}", room.code)),
-            _ => Some(list.to_owned()),
+            Some(room) if state.host => Some(format!("host:{}", room.code)),
+            Some(room) => Some(format!("join:{}", room.code)),
+            None => Some(list.to_owned()),
         }
     }
 
@@ -529,14 +530,14 @@ impl Multiplayer {
     pub(super) fn demo_start(&mut self, start: &Start) {
         let listed = match start {
             Start::Join(code) => self.lobby.rooms.iter().find(|r| r.code == *code).cloned(),
-            Start::Create(_) => None,
+            Start::Create(_) | Start::Return(_) => None,
         };
         let fixture = match (start, &listed) {
             (Start::Create(settings), _) if settings.mode == RoomMode::Career => match settings.career_id {
                 Some(_) => "career-continue",
                 None => "career-host",
             },
-            (Start::Create(_), _) => "lobby-host",
+            (Start::Create(_) | Start::Return(_), _) => "lobby-host",
             (Start::Join(_), Some(_)) => "addons-installing",
             (Start::Join(code), None) if self.from_coop || self.careers.in_room(code) => "career-partner",
             (Start::Join(_), None) => "addons-missing",
@@ -550,7 +551,7 @@ impl Multiplayer {
                     room.code = r.code.clone();
                     room.name = r.name.clone();
                 }
-                (Start::Join(code), None) => room.code = code.clone(),
+                (Start::Join(code), None) | (Start::Return(code), _) => room.code = code.clone(),
                 (Start::Create(settings), _) => {
                     room.name = settings.name.clone().unwrap_or_default();
                     room.public = settings.public;

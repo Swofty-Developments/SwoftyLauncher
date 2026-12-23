@@ -8,7 +8,7 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::*;
 use swofty_core::catalog;
-use swofty_core::online::multiplayer::client::{self as diag, Session, Setup};
+use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
 use swofty_core::online::multiplayer::matching;
 use swofty_i18n::{tr, trf};
 
@@ -104,6 +104,7 @@ impl Shell {
             };
             let open = match &start {
                 Start::Join(code) => format!("join:{code}"),
+                Start::Return(code) => format!("host:{code}"),
                 Start::Create(_) => list.to_owned(),
             };
             self.show_admin_needed(&install, Some(open), window, cx);
@@ -349,6 +350,12 @@ impl Shell {
     /// Joins the room with `code` the way typing the code does, as an invite or a friend's room asks.
     pub(crate) fn room_join_by_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
         self.room_play(Start::Join(code), window, cx);
+    }
+
+    /// Takes a host whose launcher started again back into their room.
+    pub(crate) fn room_host_again(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_page(Page::Multiplayer, cx);
+        self.room_play(Start::Return(code), window, cx);
     }
 
     pub(crate) fn room_leave(&mut self, cx: &mut Context<Self>) {
@@ -632,14 +639,14 @@ impl Multiplayer {
                 .find(|r| r.code == *code)
                 .and_then(|r| r.addons.as_ref())
                 .and_then(matching::listed_addons),
-            Start::Create(_) => None,
+            Start::Create(_) | Start::Return(_) => None,
         };
         m.load_again();
         m.starting = Some(starting(&start));
         m.error = None;
         m.careers.asks(match &start {
             Start::Create(settings) => Some(settings),
-            Start::Join(_) => None,
+            Start::Join(_) | Start::Return(_) => None,
         });
         let played = Played::default();
         m.played = played.clone();
@@ -676,6 +683,7 @@ impl Multiplayer {
                     match start {
                         Start::Create(settings) => Session::create(setup, &settings),
                         Start::Join(code) => Session::join(setup, &code),
+                        Start::Return(code) => Session::host_again(setup, &code),
                     }
                 })
                 .await;
@@ -692,6 +700,8 @@ impl Multiplayer {
                         m.dialog = None;
                         m.away = false;
                     }
+                    // The room list is where such a host went before.
+                    Err(e) if cant_host_again(&e) => m.lobby.refresh(),
                     Err(e) => m.error = Some(e),
                 }
                 cx.notify();
