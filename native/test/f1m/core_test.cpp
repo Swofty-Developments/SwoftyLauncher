@@ -656,12 +656,11 @@ static void core_start()
         swofty::json::Error err;
         const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
         expect(err.ok() && hello["capabilities"]["race.control"].as_string() == "unavailable: ue.guobjectarray" &&
-                   hello["capabilities"]["race.control.session_setup"].as_string() ==
-                       "unavailable: not proven in a race weekend yet",
-               "no room is told that another player's car can be set up between runs");
+                   hello["capabilities"]["race.control.session_setup"].as_string() == "unavailable: ue.guobjectarray",
+               "a room is told that another player's car can be set up between runs wherever its addresses are found");
         for (const char *kept : {"race.puppet.knowledge", "race.puppet.laps"})
             expect(hello["capabilities"][kept].as_string() == "unavailable: it would stay in a career a guest saves",
-                   "nor that a guest's game takes what its save would keep");
+                   "but not that a guest's game takes what its save would keep");
         expect(hello["capabilities"]["race.puppet.replays"].as_string() ==
                    (*replays ? "unavailable: SWOFTY_F1M_REPLAYS turns it off" : "unavailable: ue.guobjectarray"),
                "the environment turns the shared replays off");

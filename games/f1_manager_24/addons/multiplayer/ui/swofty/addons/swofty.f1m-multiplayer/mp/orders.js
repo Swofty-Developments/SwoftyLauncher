@@ -80,6 +80,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/another compound/, "Set is another compound"],
         [/do not change during a race/, "Fixed during a race"],
         [/enough fuel left/, "Not enough fuel for a run"],
+        [/launcher 1\.13\.25 or newer/, "Both need launcher 1.13.25"],
+        [/session is switched off/, "Set-up only before a session"],
         [/set[- ]up (another player's car )?during a session/, "Set-up only before a session"],
         [/not in its garage/, "Car must be in its garage"],
         [/still being fitted/, "Last set-up still being fitted"],
@@ -93,7 +95,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/run plan/, "Run plan not taken"]
     ];
     // The core keeps the confirm of a set-up in a guest's game unless the room says that the host's game can take one.
-    var NO_SET_UP = "You can't change the set-up during a session yet. Set the car up before the session starts.";
+    var NO_SET_UP = "Both players need launcher 1.13.25 or newer to change the set-up during a session.";
+    var SET_UP_OFF = "Changing the set-up during a session is switched off right now. Set the car up before the session starts.";
     var NOTICE = /^The host's game refused your (\S*) order: ([\s\S]*)$/;
 
     function has(o, k) {
@@ -151,7 +154,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     // opts: read(car, prop) the car's value on this screen, clock() the host's session second or null, paused() whether the
     // room says the host's game is paused (true, false, or null when it doesn't say), changed(orders that changed), fixed()
-    // whether a set-up can't change in this session.
+    // whether a set-up can't change in this session, whyFixed() why not.
     function createTracker(opts) {
         var orders = [];
         var values = {};
@@ -282,7 +285,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (clock === null)
                     advance(now);
                 if (!early && order.group === "setup" && !order.quiet && opts.fixed && opts.fixed())
-                    refuse(order, NO_SET_UP, now);
+                    refuse(order, opts.whyFixed ? opts.whyFixed() : NO_SET_UP, now);
                 else if (gone)
                     put(order, "lost", now);
                 else if (still(now))
@@ -690,7 +693,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
 
             me.tracker = createTracker({
-                read: read, clock: clock, paused: pausedByRoom, fixed: fixed,
+                read: read, clock: clock, paused: pausedByRoom, fixed: fixed, whyFixed: whyFixed,
                 changed: function (list) {
                     if (on !== me)
                         return;
@@ -745,7 +748,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                             if (on !== me || car === null)
                                 return;
                             if (Kit.toast)
-                                Kit.toast("Set-up", { text: NO_SET_UP, tone: "waiting" });
+                                Kit.toast("Set-up", { text: whyFixed(), tone: "waiting" });
                             me.tracker.press({ car: car, command: "setup_submit", args: {}, at: Date.now() }, Date.now());
                         } };
                     });
@@ -809,6 +812,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         function fixed() {
             var l = live();
             return !(l && l.race && l.race.session_setup === true);
+        }
+
+        function whyFixed() {
+            var l = live();
+            return l && l.race && l.race.session_setup_off === true ? SET_UP_OFF : NO_SET_UP;
         }
 
         function follow(guest) {

@@ -121,16 +121,21 @@ std::optional<Values> read(Platform &p, uintptr_t sim, uintptr_t handlers, unsig
             (parts && !p.read(at + PARTS, v.parts.data(), sizeof v.parts)) || (tyre && !p.get(at + TYRE_ID, &v.tyre_id)) ||
             (fuel && !p.get(at + FUEL, &v.fuel)))
             return std::nullopt;
-        if (tyre) {
-            auto type = tyre_type(p, handlers, car, v.tyre_id);
-            if (!type)
-                return std::nullopt;
-            v.tyre_type = *type;
-        }
+        if (tyre && !tyre_type(p, handlers, car, v.tyre_id))
+            return std::nullopt;
     }
+    // The set's number is what the screen goes by; the compound kept beside it can be the one of the set before.
+    v.tyre_type = tyre_type(p, handlers, car, v.tyre_id).value_or(v.tyre_type);
     if (qualifying(p, sim))
         v.plan = read_plan(p, sim + PLANS + (car & 1) * PLAN_STRIDE);
     return v;
+}
+
+std::optional<Values> stored(Platform &p, uintptr_t handlers, unsigned car)
+{
+    Bytes b{};
+    const uintptr_t weekend = weekend_of(p, handlers);
+    return weekend && p.read(setup::block(weekend, car), b.data(), b.size()) ? std::optional(from_bytes(b)) : std::nullopt;
 }
 
 std::string dump(const Values &v)

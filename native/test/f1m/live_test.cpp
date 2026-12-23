@@ -3250,6 +3250,10 @@ static void car_setups()
     expect(v && v->fuel == 12.5f && v->tyre_id == 3 && v->tyre_type == 2 && v->parts == shown && v->plan &&
                *v->plan == car_setup::Plan{2, 1, true},
            "a change before a session says all the screen shows, sliders 0..1 and the plan with it");
+    stored[setup::TYRE_TYPE] = 1;
+    v = car_setup::parse(ask(false), &why);
+    expect(v && v->tyre_id == 3 && v->tyre_type == 2, "a tyre set goes out with its own compound, not the one of the set before");
+    stored[setup::TYRE_TYPE] = 2;
 
     std::memcpy(stored - car_setup::STORED + car_setup::SHOWN, std::array<float, 5>{}.data(), 20);
     const uintptr_t wanted = car_setup::SEATS + car_setup::SEAT_WANTED_COUNT;
@@ -3283,6 +3287,11 @@ static void car_setups()
     expect(give(car_setup::dump(*v)).ok() && !std::memcmp(stored + setup::TOE, shown.data(), sizeof shown),
            "the host's game takes it");
     expect(checked == std::vector<unsigned>{2}, "and looks for a pit lane start of the car");
+    swofty::json::Error bad;
+    const auto told = swofty::json::parse(a.result, &bad)["setup"];
+    expect(bad.ok() && told["fuel"].as_double() == 30 && told["tyre"].as_int() == 3 && told["tyre_type"].as_int() == 2 &&
+               told["toe"].as_double() == 0.5,
+           "and says what the car has now");
     uint32_t kept = 0;
     std::memcpy(&kept, stored + setup::DRIVER, 4);
     int32_t laps = 0;

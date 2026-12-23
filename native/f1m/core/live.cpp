@@ -1836,6 +1836,11 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             }
             swofty::json::Object said;
             said["via"] = std::string("handler");
+            if (!orders::own_car(*p_, s, u_car))
+                if (const auto has = car_setup::stored(*p_, command_handlers(), u_car)) {
+                    swofty::json::Error err;
+                    said["setup"] = swofty::json::parse(car_setup::dump(*has), &err);
+                }
             if (!note.empty()) {
                 log_("car_setup of car " + std::to_string(car) + ": " + note);
                 said["note"] = note;
