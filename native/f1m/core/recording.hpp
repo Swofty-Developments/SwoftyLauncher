@@ -179,7 +179,7 @@ public:
     void set_on(bool on, End end = End::ended);
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
-    // Whether the session `sim` runs shows the host's: only then has one of the host's seconds gone in.
+    // Whether the session `sim` runs shows the host's: one of its seconds went in, or its result did.
     bool shows(uintptr_t sim) const { return attached_ && attached_ == sim; }
     // A session failed its check: nothing more goes in, and the feed says why. One that shows the host's stands still.
     void bar(std::string why) { barred_ = std::move(why); }
