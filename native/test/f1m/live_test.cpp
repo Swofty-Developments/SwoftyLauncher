@@ -5448,11 +5448,14 @@ struct RoomClock {
     void frame(const std::function<void(const std::string &, const std::string &)> &heard = {})
     {
         using namespace f1m::recording;
+        const auto before_ms = static_cast<int64_t>(time * 1000);
         time += FRAME;
+        check::pass_time(static_cast<int64_t>(time * 1000) - before_ms);
         if (!stands)
             clock += FRAME * rate;
         host.put(hp.layout.rate, stands ? 0.0f : rate);
-        while (float(next) < clock + 1) {
+        // As the game's own Tick has it: the next second once the clock is within half a second of the last one's end.
+        while (float(next) < clock + 1.5f) {
             host.commit(next, 0, uint8_t(next), 40000);
             host.put(CLOCK, clock);
             send(recorded_frame(host), {});
@@ -5589,8 +5592,8 @@ static void puppet_stand()
         return uintptr_t(0);
     };
     room.hold(false);
-    room.run(1);
-    expect(asked >= 1 && asked < 20, "a pause the game does not take is tried now and then");
+    room.run(2);
+    expect(asked >= 2 && asked < 20, "a pause the game does not take is tried now and then");
     press = takes;
     check::pass_time(300);
     room.run(0.1f);
@@ -5720,7 +5723,10 @@ static void race_replays()
 {
     using namespace f1m;
     const events::Event spin{1, 6, 0x1a, 5, events::NO_CAR, 0, {}};
-    const std::string ask = "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": 6.4}";
+    // The host's clip of what this guest has just listed; theirs begin a little apart.
+    auto asks = [](RoomClock &room) {
+        return "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": " + std::to_string(room.shown() + 1) + "}";
+    };
     auto play = [](RoomClock &room, const std::string &json) {
         Answer a;
         const Status now = room.r.l.replay_play(json, a.done());
@@ -5740,15 +5746,14 @@ static void race_replays()
         room.r.l.list_replay(spin);
         expect(clips.count() == 1 && clips.clips[events::TYPE] == 0x1a && clips.clips[events::CAR] == 5,
                "what happened in the host's race is in the guest's list of replays");
-        const std::string ask_now =
-            "{\"type\": 26, \"car\": 5, \"other\": 255, \"second\": " + std::to_string(room.shown() + 1) + "}";
+        const std::string ask = asks(room);
         clips.run(2);
         room.hold(true);
         clips.run(1);
         const float stood = room.shown();
         expect(room.paused() && stood == room.clock, "the guest stands with the host, whose game shows the replay");
-        expect(play(room, ask_now).ok() && !room.paused(), "and its game takes the same clip, without the pause");
-        expect(play(room, ask_now).code == Code::refused, "one at a time");
+        expect(play(room, ask).ok() && !room.paused(), "and its game takes the same clip, without the pause");
+        expect(play(room, ask).code == Code::refused, "one at a time");
         clips.run(1);
         const float early = room.shown();
         clips.run(0.5f);
@@ -5767,6 +5772,7 @@ static void race_replays()
     RoomClock room(1);
     Replays clips(room);
     room.run(7);
+    const std::string ask = asks(room);
     expect(play(room, ask).code == Code::refused && clips.state() == 0, "a clip this game doesn't have is refused");
     room.r.l.list_replay(spin);
     const float end = clips.end_of(0);
@@ -5800,7 +5806,10 @@ static void race_replays()
         Replays up(left);
         left.run(7);
         left.r.l.list_replay(spin);
+        const std::string ask = asks(left);
         const float whole = up.end_of(0);
+        // The game offers a clip only once the race is past its end.
+        up.run(2.5f);
         left.hold(true);
         up.run(1);
         expect(play(left, ask).ok(), "the room's replay starts");
@@ -5825,14 +5834,15 @@ static void race_replays()
     Replays own(host);
     host.run(7);
     host.r.l.list_replay(spin);
+    const std::string hosts = asks(host);
     host.r.l.puppet(false);
     host.r.l.on_engine_tick();
     const auto pause = host.r.p.fns[at(host.r.rows, "race.cmd.sim_pause")];
     pause(0, 1, USER_PAUSE);
-    expect(host.paused() && play(host, ask).code == Code::refused && own.state() == 0 && host.paused(),
+    expect(host.paused() && play(host, hosts).code == Code::refused && own.state() == 0 && host.paused(),
            "a host whose game is paused keeps its pause and shows no replay");
     pause(0, 0, USER_PAUSE);
-    expect(play(host, ask).ok() && own.state() == 1, "and shows one once it runs");
+    expect(play(host, hosts).ok() && own.state() == 1, "and shows one once it runs");
 
     expect(room.r.l.replays(false, 9).ok(), "turned off");
     room.r.l.list_replay(spin);
