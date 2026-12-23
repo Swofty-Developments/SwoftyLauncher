@@ -7573,7 +7573,9 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
 
     RaceScreens left(guest_build, 1, 4);
     joins(left);
-    shows(left, second());
+    // The first lap comes in its turn among the older ones, for each of the guest's two cars.
+    for (unsigned i = 0; i < 16 && left.points < 2; i++)
+        shows(left, second());
     left.g.r.l.puppet(false, 4);
     const unsigned had = left.stops(4);
     host.leaves_box(4, 5);
