@@ -129,6 +129,10 @@ fn a_track_without_code_is_coop_unless_it_says_no() {
     assert!(!coop(serde_json::json!({"coop": false})));
     assert!(!coop(serde_json::json!({"operations": native})));
     assert!(coop(serde_json::json!({"operations": native, "coop": true})));
-    assert!(!coop(serde_json::json!({"launcher": {"build": true}})));
+    let program = serde_json::json!({"linux": "bin/helper", "windows": "bin/helper.exe"});
+    assert!(coop(serde_json::json!({"launcher": {"program": program}})));
+    assert!(!coop(
+        serde_json::json!({"launcher": {"program": program, "build": true}})
+    ));
     assert!(!coop(serde_json::json!({"category": "cars"})));
 }
