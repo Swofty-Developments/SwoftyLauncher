@@ -1052,6 +1052,26 @@ int main()
         CHECK(left.end(false, 101 + MENU_SETTLE_MS) == MenuHold::LEFT_MENU && !left.holds(true, 102 + MENU_SETTLE_MS));
     }
     {
+        // A career's monitor screen that draws such a list only every few seconds: the first hold runs out, the second
+        // one lasts until the menus are left, so the picture jumps once and not every few seconds.
+        MenuHold hold;
+        hold.see(true, 1000);
+        const uint64_t first = 1000 + MENU_SETTLE_MS, second = first + 4000;
+        CHECK(hold.no_place(true, first, 1) && hold.end(true, first + MENU_HOLD_MS) == MenuHold::QUIET);
+        CHECK(!hold.holds(true, second - 1) && hold.no_place(true, second, 2) && hold.began == 2);
+        CHECK(hold.holds(true, second + 600000) && hold.end(true, second + 600000) == MenuHold::NOT_ENDED);
+        CHECK(!hold.no_place(true, second + 600001, 3) && hold.holds(true, second + 1200000));
+        const uint64_t out = second + 1200001;
+        CHECK(!hold.holds(false, out) && hold.end(false, out) == MenuHold::LEFT_MENU);
+        // The next visit starts over with a hold that runs out.
+        hold.see(true, out + 100);
+        const uint64_t again = out + 100 + MENU_SETTLE_MS;
+        CHECK(hold.no_place(true, again, 4) && !hold.holds(true, again + MENU_HOLD_MS));
+        CHECK(hold.end(true, again + MENU_HOLD_MS) == MenuHold::QUIET);
+        // Leaving the menus between two holds forgets the first as well.
+        CHECK(hold.end(false, again + 2000) == MenuHold::NOT_ENDED && !hold.ran_out);
+    }
+    {
         // The menu's picture-and-HUD list, and the ones that must not start a hold.
         CHECK(without_place({.picture = true, .back = true, .ui = true, .fresh = true}));
         // split in two: the picture's list draws no HUD
