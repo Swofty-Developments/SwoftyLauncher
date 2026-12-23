@@ -477,6 +477,33 @@ fn proxy_start_failed(
     })
 }
 
+pub const APP_LOG: &str = "EADesktop.log";
+const LAUNCH_ERROR: &str = "External Launcher launch error received:";
+const CREATE_FAILED: &str = "errorCode[ErrorCreatingProcess]";
+
+/// When the EA app last logged, at or after `since`, that Windows did not let
+/// it start the launch file of one of `titles`.
+pub fn start_refused(log: &str, titles: &[String], since: i64) -> Option<i64> {
+    log.lines()
+        .filter(|line| {
+            line.contains(LAUNCH_ERROR)
+                && line.contains(CREATE_FAILED)
+                && titles
+                    .iter()
+                    .any(|t| line.contains(&format!("masterTitleId[{t}]")))
+        })
+        .filter_map(|line| crate::catalog::epoch(line.split_once('[')?.1))
+        .filter(|&at| at >= since)
+        .max()
+}
+
+pub fn app_logs() -> Vec<String> {
+    log_dirs()
+        .iter()
+        .filter_map(|d| tail(&d.join(APP_LOG), LOG_TAIL))
+        .collect()
+}
+
 pub fn proxy_logs() -> Vec<String> {
     log_dirs()
         .iter()
@@ -658,6 +685,25 @@ Description:\nFaulting application name: F1Manager24.exe, version: 0.0.0.0\nExce
         assert!(!proxy_file_missing(PROXY_BLOCKED, EXE, 0));
         let undated = PROXY_MISSING.replace("[2026-11-13T10:00:00.698Z]", "");
         assert!(!proxy_file_missing(&undated, EXE, 0));
+    }
+
+    const APP_REFUSED: &str = "\
+  520\t[2026-11-13T10:00:06.612Z]\tPID: 100\tTID:  200\tERROR   \t(eax::components::gameLocalServices::ProcessCoordinator::handleMessage)\tExternal Launcher launch error received: masterTitleId[16425845], errorCode[ErrorCreatingProcess]
+  525\t[2026-11-13T10:00:06.637Z]\tPID: 100\tTID:  300\tERROR   \t(eax::ui::GamesManagerProxy::sendGameLaunchStatus)\tGame launch error: [9] (LaunchFailed)
+";
+
+    #[test]
+    fn finds_the_ea_app_refused_the_start_after_the_link() {
+        let titles = ["16425845".to_owned(), "16425845_oa".to_owned()];
+        let link = crate::catalog::epoch("2026-11-13T09:59:55Z").unwrap();
+        let line = crate::catalog::epoch("2026-11-13T10:00:06Z").unwrap();
+        assert_eq!(start_refused(APP_REFUSED, &titles, link), Some(line));
+        assert_eq!(start_refused(APP_REFUSED, &titles, line + 1), None);
+        assert_eq!(start_refused(APP_REFUSED, &["1642584".to_owned()], link), None);
+        assert_eq!(start_refused(APP_REFUSED, &[], link), None);
+        assert_eq!(start_refused("", &titles, link), None);
+        let other = APP_REFUSED.replace("ErrorCreatingProcess", "ErrorOther");
+        assert_eq!(start_refused(&other, &titles, link), None);
     }
 
     #[test]
