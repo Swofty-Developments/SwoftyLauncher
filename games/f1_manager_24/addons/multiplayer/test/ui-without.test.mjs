@@ -67,7 +67,7 @@ async function world({ room = "paused-player", screen, change, answer = { ok: tr
     };
 }
 
-for (const screen of ["hub", "other", "weekend"])
+for (const screen of ["hub", "other"])
     test("the host can go on without a paused player on the screen " + screen + ", after a second yes", async () => {
         const w = await world({ screen });
         await w.stage.run(3000);
@@ -87,6 +87,23 @@ for (const screen of ["hub", "other", "weekend"])
         await w.stage.run(1000);
         assert.deepEqual(w.stage.left(), w.before);
     });
+
+test("the race view never has the button, the question or its key, whoever the room waits for", async () => {
+    for (const room of fs.readdirSync(path.join(here, "rooms")).map((f) => f.replace(".json", ""))) {
+        const w = await world({ room, screen: "weekend" });
+        await w.stage.run(6000);
+        assert.deepEqual([w.button(), w.box(), await w.press("R3")], ["", "", [false, false]], room);
+    }
+    const w = await world({ screen: "other" });
+    await w.stage.run(5000);
+    await w.open();
+    w.stage.go("weekend");
+    await w.stage.run(300);
+    assert.deepEqual([w.button(), w.box()], ["", ""], "a question that is open closes when the race view comes");
+    w.stage.go("other");
+    await w.stage.run(300);
+    assert.deepEqual([w.button(), w.box()], ["Go on without Sky", ""], "and doesn't come back by itself");
+});
 
 test("a controller opens the question, and the game doesn't get that press", async () => {
     const w = await world();
