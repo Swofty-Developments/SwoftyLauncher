@@ -10,6 +10,7 @@
 #include <swofty/json.hpp>
 
 #include "career.hpp"
+#include "clock.hpp"
 #include "crash.hpp"
 #include "database.hpp"
 #include "queue.hpp"
@@ -57,11 +58,6 @@ bool holds_back(std::optional<float> scale) { return scale && *scale >= 0 && *sc
 
 constexpr uint32_t TRACK_GUARD_LOGGED = 4;
 constexpr int64_t MEMORY_LINE_MS = 60000;
-
-int64_t now_ms()
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 struct Need {
     Hook hook;
