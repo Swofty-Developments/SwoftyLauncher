@@ -28,6 +28,38 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         return (std.option ? std.option("ui_off", "") : "") + " " + String((doc && doc.ui_off) || "");
     }
 
+    // What the core shares between the games by itself. The same lists turn one off on this PC, or for everyone.
+    var SHARED = ["knowledge", "messages", "laps", "replays"];
+
+    // The core forgets what is off with the connection that said so.
+    function shareSwitch(std, words) {
+        var told = {};
+        var native = std.native || {};
+        function sync() {
+            if (!native.available)
+                return;
+            var off = String(words() || "").split(/[\s,]+/);
+            SHARED.forEach(function (name) {
+                var out = off.indexOf(name) >= 0;
+                if (out === !!told[name])
+                    return;
+                told[name] = out;
+                Promise.resolve(native.call("race.puppet", name, { on: !out })).then(function (r) {
+                    if (!r || r.status !== "ok")
+                        std.log.warn("could not turn the room's " + name + (out ? " off" : " on") + ": " + ((r && r.reason) || "no answer"));
+                }, function (e) { std.log.warn("could not switch the room's " + name + ": " + ((e && e.message) || e)); });
+            });
+        }
+        if (native.on)
+            native.on("connection", function (c) {
+                told = {};
+                if (c && c.available)
+                    sync();
+            });
+        sync();
+        return sync;
+    }
+
     function startUi(std) {
         if (typeof load !== "function" || !Frame)
             return;
@@ -48,8 +80,9 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                     off: function () { return screensOff(std, client && client.doc); },
                 });
                 store.watch(function (s) { return !!(s && s.room); }, function (room) { UI.sync(room); }, { now: true });
-                store.watch(function (s) { return (s && s.ui_off) || ""; }, function () { UI.sync(); });
-                std.events.on("option", function () { UI.sync(); });
+                var share = shareSwitch(std, function () { return screensOff(std, client && client.doc); });
+                store.watch(function (s) { return (s && s.ui_off) || ""; }, function () { UI.sync(); share(); });
+                std.events.on("option", function () { UI.sync(); share(); });
             } catch (e) {
                 warn("the room's screens are off: " + ((e && e.stack) || e));
             }
@@ -845,6 +878,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         },
         createLaunch: createLaunch,
         screensOff: screensOff,
+        shareSwitch: shareSwitch,
         lineText: lineText,
         stripMay: stripMay,
         pausedBy: pausedBy,

@@ -14,7 +14,7 @@ function addon() {
     return factory();
 }
 
-const { notLiveLine, lineText, screensOff, aloneText, Client } = addon();
+const { notLiveLine, lineText, screensOff, shareSwitch, aloneText, Client } = addon();
 
 test("a room that isn't live yet says who it waits for and why", () => {
     const members = [{ id: "h", host: true }, { id: "m", host: false }];
@@ -68,6 +68,36 @@ test("the room's list turns screens off next to the player's own option", () => 
     assert.deepEqual(names("", { ui_off: "menu" }), ["menu"]);
     assert.deepEqual(names("without", { ui_off: "menu" }), ["without", "menu"]);
     assert.deepEqual(names("", null), []);
+});
+
+test("a word in the same lists turns off what the core shares by itself, again on every new connection", () => {
+    const calls = [];
+    let words = "", opened = null;
+    const std = {
+        log: { warn() { } },
+        native: { available: true, on: (name, fn) => { assert.equal(name, "connection"); opened = fn; }, call: (...a) => { calls.push(JSON.stringify(a)); return Promise.resolve({ status: "ok" }); } }
+    };
+    const said = () => calls.splice(0);
+    const call = (name, on) => JSON.stringify(["race.puppet", name, { on }]);
+    const sync = shareSwitch(std, () => words);
+    assert.deepEqual(said(), [], "nothing is asked while nothing is off");
+    words = "chat knowledge,laps";
+    sync();
+    sync();
+    assert.deepEqual(said(), [call("knowledge", false), call("laps", false)]);
+    words = "laps replay";
+    sync();
+    assert.deepEqual(said(), [call("knowledge", true)]);
+    std.native.available = false;
+    opened({ available: false });
+    sync();
+    assert.deepEqual(said(), []);
+    std.native.available = true;
+    opened({ available: true });
+    assert.deepEqual(said(), [call("laps", false)]);
+    words = "messages replays";
+    sync();
+    assert.deepEqual(said(), [call("messages", false), call("laps", true), call("replays", false)]);
 });
 
 test("a guest can always answer the game's radio question, which pauses their game until it is answered", () => {
