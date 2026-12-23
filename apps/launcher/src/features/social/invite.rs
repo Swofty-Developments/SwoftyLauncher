@@ -30,19 +30,18 @@ const COOLDOWN: Duration = Duration::from_secs(60);
 const WIDTH: f32 = 320.;
 
 /// What an invite asks a friend to: the room this launcher is in, or a game outside a room.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum InviteTo {
     Room(String),
     Game(GameId),
 }
 
+type Key = (String, InviteTo);
+
 impl InviteTo {
-    /// What the sent invite is remembered by: a room invite and a game invite to the same friend are two.
-    fn key(&self, user: &str) -> (String, Option<GameId>) {
-        match self {
-            Self::Room(_) => (user.to_owned(), None),
-            Self::Game(game) => (user.to_owned(), Some(*game)),
-        }
+    /// What the invite is remembered by: one friend and one room, or one friend and one game.
+    fn key(&self, user: &str) -> Key {
+        (user.to_owned(), self.clone())
     }
 }
 
@@ -204,7 +203,9 @@ fn invite_line(to: Option<&InviteTo>, game: GameId, online: bool, went: &Went<'_
 pub(crate) struct Invites {
     /// The room the popover invites to, while it is open.
     pub(crate) open: Option<String>,
-    sent: HashMap<(String, Option<GameId>), Instant>,
+    sent: HashMap<Key, Instant>,
+    /// Why an invite didn't go out, until it is tried again or its minute is over.
+    failed: HashMap<Key, String>,
     /// The people the player asked to be friends with here.
     requested: HashSet<String>,
 }
@@ -227,6 +228,33 @@ impl Invites {
         self.sent
             .get(&to.key(user))
             .is_some_and(|at| now.duration_since(*at) < COOLDOWN)
+    }
+
+    /// Why the last invite of `user` to `to` didn't go out.
+    pub(crate) fn failed(&self, user: &str, to: &InviteTo) -> Option<&str> {
+        self.failed.get(&to.key(user)).map(String::as_str)
+    }
+
+    fn sending(&mut self, key: Key, now: Instant) {
+        self.failed.remove(&key);
+        self.sent.insert(key, now);
+    }
+
+    fn refused(&mut self, key: Key, why: String) {
+        self.sent.remove(&key);
+        self.failed.insert(key, why);
+    }
+
+    /// Drops what is known of an invite whose minute is over; one sent again since stays.
+    fn forget(&mut self, key: &Key, now: Instant) {
+        if self
+            .sent
+            .get(key)
+            .is_none_or(|at| now.duration_since(*at) >= COOLDOWN)
+        {
+            self.sent.remove(key);
+            self.failed.remove(key);
+        }
     }
 }
 
@@ -299,7 +327,7 @@ impl Shell {
             return;
         }
         let key = to.key(&user);
-        self.social.invites.sent.insert(key.clone(), now);
+        self.social.invites.sending(key.clone(), now);
         self.forget_invite_later(key.clone(), cx);
         cx.notify();
         if super::mock() {
@@ -311,7 +339,9 @@ impl Shell {
             return;
         }
         let Some(client) = super::client(self) else {
-            self.social.invites.sent.remove(&key);
+            self.social
+                .invites
+                .refused(key, tr("Sign in to invite friends.").to_owned());
             self.note_invite(&user, Some(&to), &Went::Not("signed out"));
             return;
         };
@@ -338,9 +368,7 @@ impl Shell {
                     }
                     (Ok(_), InviteTo::Room(_)) => {}
                     (Err(e), _) => {
-                        if e.status() != 429 {
-                            s.social.invites.sent.remove(&key);
-                        }
+                        s.social.invites.refused(key, e.to_string());
                         s.account.toasts.push(Notification::warning(e.to_string()));
                     }
                 }
@@ -351,20 +379,12 @@ impl Shell {
         .detach();
     }
 
-    fn forget_invite_later(&mut self, key: (String, Option<GameId>), cx: &mut Context<Self>) {
+    fn forget_invite_later(&mut self, key: Key, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COOLDOWN).await;
             this.update(cx, |s, cx| {
-                let fresh = s
-                    .social
-                    .invites
-                    .sent
-                    .get(&key)
-                    .is_some_and(|at| at.elapsed() < COOLDOWN);
-                if !fresh {
-                    s.social.invites.sent.remove(&key);
-                    cx.notify();
-                }
+                s.social.invites.forget(&key, Instant::now());
+                cx.notify();
             })
             .ok();
         })
@@ -467,6 +487,7 @@ impl Shell {
         let row = |f: &Friend, reachable: bool, cx: &mut Context<Self>| {
             let id = f.user.id.clone();
             let invited = invites.invited(&id, &to, now);
+            let failed = invites.failed(&id, &to).map(str::to_owned);
             let (user, code) = (id.clone(), code.to_owned());
             h_flex()
                 .pl(px(12.))
@@ -498,6 +519,9 @@ impl Shell {
                                         .as_ref()
                                         .map_or_else(|| tr("Offline").to_owned(), presence_line),
                                 ),
+                        )
+                        .children(
+                            failed.map(|why| div().text_size(font_px(12.)).text_color(p.warning).child(why)),
                         ),
                 )
                 .child(
@@ -645,9 +669,35 @@ mod tests {
         assert!(!invites.invited("u", &room, at));
         invites.sent.insert(room.key("u"), at);
         assert!(
-            invites.invited("u", &InviteTo::Room("F1-OTHER".into()), at),
-            "one room at a time"
+            !invites.invited("u", &InviteTo::Room("F1-OTHER".into()), at),
+            "a new room starts clean"
         );
+    }
+
+    #[test]
+    fn a_failed_invite_says_why_for_that_friend_and_room_until_it_is_tried_again() {
+        let mut invites = Invites::default();
+        let at = Instant::now();
+        let room = InviteTo::Room("F1-ABC123".into());
+        let other = InviteTo::Room("F1-OTHER".into());
+        invites.sending(room.key("u"), at);
+        invites.refused(room.key("u"), "The room is full.".into());
+        assert!(!invites.invited("u", &room, at));
+        assert_eq!(invites.failed("u", &room), Some("The room is full."));
+        assert_eq!(invites.failed("u", &other), None);
+        assert_eq!(invites.failed("v", &room), None);
+
+        invites.sending(room.key("u"), at);
+        assert!(invites.invited("u", &room, at));
+        assert_eq!(invites.failed("u", &room), None);
+        invites.forget(&room.key("u"), at + Duration::from_secs(59));
+        assert!(invites.invited("u", &room, at));
+        invites.forget(&room.key("u"), at + Duration::from_secs(60));
+        assert!(!invites.invited("u", &room, at));
+
+        invites.refused(room.key("u"), "no connection".into());
+        invites.forget(&room.key("u"), at + Duration::from_secs(60));
+        assert_eq!(invites.failed("u", &room), None);
     }
 
     #[test]

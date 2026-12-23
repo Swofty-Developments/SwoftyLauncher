@@ -402,7 +402,34 @@ test("hires stay off until the room says they are on", () => {
     const hire = (s) => m.offerKinds(s).find((k) => k.kind === "hire").why;
     assert.match(hire(maker()), /off in this career/);
     assert.equal(hire(maker({ hire_on: true })), null);
-    assert.match(m.offerKinds(maker({ day: null })).find((k) => k.kind === "engine_supply").why, /season/);
+    assert.deepEqual(plain(m.offerKinds(maker()).map((k) => k.kind)), ["loan", "reserve_loan", "swap", "hire"], "no design copy, no engine supply");
+});
+
+test("a design copy or engine supply that comes in says it isn't available yet and can only be declined", async () => {
+    for (const [kind, terms] of [["design", { design: 12, fee: 5 }], ["engine_supply", { season: 2027, fee_per_race: 9 }], ["new_kind", {}]]) {
+        const d = deal({ kind, terms });
+        const v = look(d);
+        assert.deepEqual(plain(v.can), { accept: false, decline: true, counter: false, withdraw: false }, kind);
+        assert.equal(v.phase.line, "This kind of offer isn't available yet.");
+        assert.deepEqual(plain(look(d, [], "a").can), { accept: false, decline: false, counter: false, withdraw: true });
+        const s = stage(room([d]));
+        s.env.mod.open(1);
+        const page = s.draw("hub");
+        assert.match(page.text, /This kind of offer isn't available yet/);
+        assert.equal(page.buttons.Accept, undefined);
+        assert.equal(page.buttons["Change the terms"], undefined);
+        page.buttons.Decline();
+        s.draw("hub").buttons.Confirm();
+        await settle();
+        assert.deepEqual(plain(s.sent.map((x) => x.topic)), ["deals.decline"]);
+        s.undo();
+    }
+});
+
+test("a design has to be finished and allowed", () => {
+    assert.match(m.designProblem({ done: false }), /finished/);
+    assert.match(m.designProblem({ done: true, now: 0, next: 0 }), /allowed/);
+    assert.equal(m.designProblem({ done: true, now: 1, next: 0 }), null);
 });
 
 test("a driver who can't go says why, and what the game doesn't tell stops nothing", () => {
@@ -540,7 +567,7 @@ test("a player who leaves while the offer is made gets no offer", () => {
     s.undo();
 });
 
-test("a swap takes one driver from each side, a design only what is finished and allowed", () => {
+test("a swap takes one driver from each side, and designs and engines are no choice", () => {
     const s = stage(maker(), GAME);
     s.env.mod.open();
     s.draw("hub").buttons["Make an offer"]();
@@ -556,12 +583,10 @@ test("a swap takes one driver from each side, a design only what is finished and
     s.draw("hub").buttons["Drop it"]();
     s.draw("hub").buttons["Make an offer"]();
     s.draw("hub").rows.Alex();
-    s.draw("hub").rows["Design copy"]();
+    assert.equal(s.draw("hub").rows["Design copy"], undefined);
+    assert.equal(s.draw("hub").rows["Engine supply"], undefined);
+    s.draw("hub").rows["Driver loan"]();
     const d = s.draw("hub");
-    assert.ok(d.rows["Front wing 1"]);
-    assert.equal(d.rows["Front wing 2"], undefined);
-    assert.equal(d.rows["Old wing"], undefined);
-    assert.doesNotMatch(d.text, /Engine 1/);
     assert.ok(s.watches.length > 0);
     d.buttons.Back();
     s.draw("hub").buttons.Back();
