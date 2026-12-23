@@ -11,6 +11,7 @@ define([], function () {
     var BANNER = ".mp-rc-place";
     var PAGE_LINE = ".f1m-link-page, .f1m-mp-line-page";
     var CHAT = ".mp-chat-panel";
+    var OPENED = CHAT + ", .mp-chat-quick, .mp-rc-panel";
 
     var claims = {};
     var closers = {};
@@ -41,6 +42,8 @@ define([], function () {
         taken: function () { return bannerUp() || !!find(TOAST) || !!find(BANNER); },
         lineOnPage: function () { return !!find(PAGE_LINE); },
         chatOpen: function () { return !!find(CHAT); },
+        // Something the player opened and works in: the chat, its typing row or race control.
+        opened: function () { return !!find(OPENED); },
         // `what`: "trouble", "must", "note", "line", "weak", or null when `who` has nothing to say.
         claim: function (who, what) {
             if (what)

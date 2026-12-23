@@ -101,6 +101,12 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         return !!(std.screen && std.screen.is && std.screen.is("mainmenu"));
     }
 
+    // The main menu's page has no career in it. The career's home can still be drawn there, empty, by whatever loads the
+    // game's own page for it, so there it says nothing about the career.
+    function atCareer(std, id) {
+        return id === "hub" && !!std.screen && std.screen.view !== "Frontend";
+    }
+
     var SLOT = /^[A-Za-z0-9_-]{1,32}$/;
     var MENU_SETTLE_MS = 1500;
     var HUB_WAIT_MS = 120000;
@@ -385,7 +391,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                     var sub = null;
                     var timer = setTimeout(function () { if (sub) sub.remove(); resolve(false); }, ms);
                     var seen = function (e) {
-                        if (e && e.id === "hub") {
+                        if (e && atCareer(std, e.id)) {
                             clearTimeout(timer);
                             if (sub) sub.remove();
                             resolve(true);
@@ -411,11 +417,11 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
             say("screen " + e.id + " (view " + e.view + ")");
             if (e.id === "mainmenu")
                 again();
-            if (e.id === "hub")
+            if (atCareer(std, e.id))
                 atHub();
         });
         again();
-        if (std.screen && std.screen.is && std.screen.is("hub"))
+        if (std.screen && std.screen.is && std.screen.is("hub") && atCareer(std, "hub"))
             atHub();
         return launch;
     }
@@ -878,6 +884,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                 (std.native ? "; std.native " + std.native.state : ""));
         },
         createLaunch: createLaunch,
+        wire: wire,
         screensOff: screensOff,
         shareSwitch: shareSwitch,
         lineText: lineText,

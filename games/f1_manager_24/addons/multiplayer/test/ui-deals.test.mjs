@@ -212,7 +212,7 @@ function stage(state, data, extra) {
     let reply = () => Promise.resolve({ ok: true, reason: null });
     const timer = (list, ms, fn) => { const t = { ms, fn, remove() { const i = list.indexOf(t); if (i >= 0) list.splice(i, 1); } }; list.push(t); return t; };
     const std = {
-        h: env.h, every: (ms, fn) => timer(timers, ms, fn), after: (ms, fn) => timer(timers, ms, fn),
+        screen: { view: "TeamManagement" }, h: env.h, every: (ms, fn) => timer(timers, ms, fn), after: (ms, fn) => timer(timers, ms, fn),
         ui: { mount(area, C, props) {
             const e = { area, C, props, update(p) { Object.assign(e.props, p); }, remove() { const i = mounts.indexOf(e); if (i >= 0) mounts.splice(i, 1); } };
             mounts.push(e);

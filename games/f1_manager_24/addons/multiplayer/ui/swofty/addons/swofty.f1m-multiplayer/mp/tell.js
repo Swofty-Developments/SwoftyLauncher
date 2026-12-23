@@ -194,7 +194,7 @@ define(["./place"], function (Place) {
 
         function pump() {
             var now = Date.now();
-            if (ended || !service || quiet(now) || now < freeAt || Place.taken() || Place.lineOnPage())
+            if (ended || !service || quiet(now) || now < freeAt || Place.taken() || Place.lineOnPage() || Place.opened())
                 return;
             while (queue.length) {
                 var next = queue.shift();

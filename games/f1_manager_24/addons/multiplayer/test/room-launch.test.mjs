@@ -365,3 +365,60 @@ test("the launch state follows a start and tells who listens", async () => {
     await launch.run();
     assert.deepEqual(seen, ["opening", "loaded"]);
 });
+
+// The page's own wiring, with the launcher and the game's screens played.
+async function wired(view, screen) {
+    const posts = [], loads = [], heard = [], timers = new Map();
+    let factory = null, serial = 0;
+    class XMLHttpRequest {
+        open(method, url) { this.method = method; this.path = url.replace("http://launcher", ""); }
+        send(body) {
+            if (this.method === "POST" && this.path !== "/room/trace")
+                posts.push([this.path, JSON.parse(body)]);
+            this.status = 200;
+            this.responseText = JSON.stringify(this.path === "/room/launch" ? { action: "load", slot: "save7" } : { ok: true });
+            Promise.resolve().then(() => this.onload());
+        }
+    }
+    vm.runInNewContext(source, {
+        define: (_deps, f) => { factory = f; }, Promise, XMLHttpRequest,
+        setTimeout: (fn, ms) => { timers.set(++serial, { fn, ms }); return serial; }, clearTimeout: (id) => timers.delete(id),
+    });
+    const settle = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
+    const at = { view, current: screen, is: (id) => at.current === id };
+    factory().wire({
+        options: { bridge: "http://launcher" }, screen: at, log: { info() {}, error(e) { throw new Error(e); } },
+        events: { on: (_n, fn) => { heard.push(fn); return { remove() { heard.splice(heard.indexOf(fn), 1); } }; } },
+        career: { newCareer: () => Promise.resolve({}), loadGame: (slot) => { loads.push(slot); return Promise.resolve(); } },
+    });
+    await settle();
+    return {
+        posts, loads,
+        async go(id) { at.current = id; heard.slice().forEach((fn) => fn({ id, view })); await settle(); },
+        async pass(ms) { const due = [...timers].filter(([, t]) => t.ms <= ms); due.forEach(([id, t]) => { timers.delete(id); t.fn(); }); await settle(); },
+    };
+}
+
+test("the career's empty home over the main menu is no opened career, and the save is still loaded", async () => {
+    const w = await wired("Frontend", "mainmenu");
+    await w.go("hub");
+    assert.deepEqual(plain(w.posts), []);
+    await w.go("mainmenu");
+    await w.pass(1500);
+    assert.equal(w.loads.length, 1);
+    await w.go("hub");
+    assert.deepEqual(plain(w.posts), [], "a home on the menu's page does not end the wait for the career");
+});
+
+test("a page that comes up with the empty home on it reports nothing either", async () => {
+    const w = await wired("Frontend", "hub");
+    assert.deepEqual(plain(w.posts), []);
+});
+
+test("the career's own page reports the load, whether its home is up already or comes later", async () => {
+    assert.deepEqual(plain((await wired("TeamManagement", "hub")).posts), [["/room/loaded", { slot: "save7" }]]);
+    const late = await wired("TeamManagement", "other");
+    assert.deepEqual(plain(late.posts), []);
+    await late.go("hub");
+    assert.deepEqual(plain(late.posts), [["/room/loaded", { slot: "save7" }]]);
+});
