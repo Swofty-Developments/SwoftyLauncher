@@ -30,6 +30,7 @@ fn frozen_line(room: bool) -> &'static str {
 
 fn memory_lines(line: &MemoryLine, p: Palette) -> Div {
     v_flex()
+        .flex_1()
         .min_w_0()
         .gap(px(2.))
         .child(div().min_w_0().child(line.headline.clone()))
@@ -225,6 +226,7 @@ impl Shell {
                     .child(div().mt(px(6.)).child(dot(p.error)))
                     .child(
                         v_flex()
+                            .flex_1()
                             .min_w_0()
                             .gap(px(2.))
                             .child(

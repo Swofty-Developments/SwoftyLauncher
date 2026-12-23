@@ -203,12 +203,18 @@ fn shortage(
     } else {
         (Level::Tight, ample, ample_now)
     };
+    let left_gb = whole_gb(left, before.map(|b| b.left_gb));
+    let left_gb = match level {
+        // The margin keeps a shortage a little past the need, where the figure would deny it.
+        Level::Short => left_gb.min(need / GB - 1),
+        Level::Tight => left_gb,
+    };
     let ram_free = RAM_FREE - before.filter(|b| b.page_file).map_or(0, |_| MARGIN);
     let mends = growth.full_drive.is_some() || free.saturating_add(growth.managed) >= need_now;
     Some(Shortage {
         game,
         level,
-        left_gb: whole_gb(left, before.map(|b| b.left_gb)),
+        left_gb,
         need_gb: need / GB,
         full_drive: growth.full_drive,
         page_file: ram >= ram_free && mends,
@@ -475,6 +481,32 @@ mod tests {
         assert_eq!(whole_gb(16 * GB + GB / 4 - 1, Some(15)), 15);
         assert_eq!(whole_gb(16 * GB + GB / 4, Some(15)), 16);
         assert_eq!(whole_gb(14 * GB, Some(15)), 14);
+    }
+
+    #[test]
+    fn a_shortage_never_says_that_what_the_game_needs_is_left() {
+        let left = |game, free, before: &Shortage| {
+            let s = shortage(game, free, GB, Some(before), || grows(0, None, 0)).unwrap();
+            (s.level, s.left_gb, s.need_gb)
+        };
+        let before = short(12, None, false);
+        assert_eq!(left(GameId::F1_25, 14 * GB - 1, &before), (Level::Short, 12, 13));
+        let tight = Shortage {
+            level: Level::Tight,
+            left_gb: 13,
+            ..before.clone()
+        };
+        assert_eq!(left(GameId::F1_25, 13 * GB - 1, &tight), (Level::Short, 12, 13));
+        let manager = Shortage {
+            game: GameId::F1Manager24,
+            left_gb: 2,
+            need_gb: 3,
+            ..before
+        };
+        assert_eq!(
+            left(GameId::F1Manager24, 4 * GB - 1, &manager),
+            (Level::Short, 2, 3)
+        );
     }
 
     #[test]
