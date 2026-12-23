@@ -295,6 +295,15 @@ private:
     bool feed_quiet(const recording::Puppet::Feed &f) const;
     std::string feed_json(const recording::Puppet::Feed &f) const;
     void report_feed();
+    // In a room's race, a log line per lap with the battery of each player's car: all of them on the host, a guest's own
+    // on its PC. By car: the lap last told and the lowest percent since then; for this sim, up to this second.
+    struct ToldBattery {
+        int32_t lap = 0, lowest = 0;
+    };
+    std::map<unsigned, ToldBattery> battery_told_;
+    uintptr_t battery_sim_ = 0;
+    int64_t battery_second_ = -1;
+    void report_battery();
     std::optional<int64_t> weekend_stage();
     // The sim whose session was looked at last, its last finished second then, and whether the session passed its check.
     // Game thread.

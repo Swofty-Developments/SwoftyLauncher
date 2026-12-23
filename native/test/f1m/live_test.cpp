@@ -5465,6 +5465,66 @@ struct RoomGame {
     float rate() const { return own.get<float>(r.p.layout.rate); }
 };
 
+// The log has the battery of each player's car once a lap, on both PCs, and none outside a room.
+static void battery_log()
+{
+    using namespace f1m;
+    RoomGame host(game), guest(game);
+    std::vector<std::vector<uint8_t>> actors(8, std::vector<uint8_t>(cardata::CAR_DATA + cardata::SIZE, 0));
+    auto set = [&](unsigned actor, int32_t lap, int32_t percent) {
+        std::memcpy(actors[actor].data() + cardata::CAR_DATA + cardata::LAP_COUNT, &lap, sizeof lap);
+        std::memcpy(actors[actor].data() + cardata::CAR_DATA + cardata::ERS_PERCENT, &percent, sizeof percent);
+    };
+    unsigned next = 0;
+    for (RoomGame *g : {&host, &guest}) {
+        g->own.session[sim::TEAM_COUNT] = 10;
+        for (unsigned i = 0; i < 20; i++)
+            g->own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+        for (unsigned team = 0; team < 10; team++) {
+            const int64_t id = team == 1 ? 4 : 20 + team;
+            std::memcpy(g->own.session.data() + sim::TEAMS + team * sim::TEAM_STRIDE, &id, sizeof id);
+        }
+        // Cars 0 (the host's), 2 (the guest's) and 4 (the game's).
+        for (uint8_t car : {uint8_t(0), uint8_t(2), uint8_t(4)}) {
+            auto &actor = actors[next++];
+            actor[cardata::ACTOR_SIM_ID] = car;
+            g->r.p.allow(actor.data(), actor.size());
+            g->own.put(cardata::CAR_ACTORS + car * 8, reinterpret_cast<uintptr_t>(actor.data()));
+        }
+        g->own.put(sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE + 0x5, uint8_t(2));
+    }
+    guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
+    auto told = [](RoomGame &g, float second) {
+        g.r.lines.clear();
+        g.own.put(sim::SECOND, second);
+        g.r.l.on_engine_tick();
+        std::vector<std::string> out;
+        for (const auto &line : g.r.lines)
+            if (line.starts_with("race.battery: "))
+                out.push_back(line.substr(14));
+        return out;
+    };
+    using Lines = std::vector<std::string>;
+    set(0, 1, 80);
+    set(1, 1, 70);
+    set(4, 1, 70);
+    expect(told(host, 1).empty() && told(guest, 1).empty(), "a race outside a room has no battery in the log");
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    expect(told(host, 2) == Lines{"host, second 2, car 0, own, lap 1: 80 %, lowest since the last line 80 %, ers mode 0",
+                                  "host, second 2, car 2, another player's, lap 1: 70 %, lowest since the last line 70 %, ers "
+                                  "mode 2"},
+           "the host's log has every player's car, and none of the game's");
+    expect(told(guest, 2) == Lines{"guest, second 2, car 2, own, lap 1: 70 %, lowest since the last line 70 %, ers mode 2"},
+           "a guest's has its own");
+    set(4, 1, 0);
+    expect(told(guest, 3).empty(), "nothing more in the same lap");
+    set(4, 2, 40);
+    expect(told(guest, 4) == Lines{"guest, second 4, car 2, own, lap 2: 40 %, lowest since the last line 0 %, ers mode 2"},
+           "the next lap says how low it was in between");
+    expect(told(guest, 5).empty() && told(guest, 1).size() == 1, "another session starts over");
+}
+
 // Two games in one room, from the start of the race to the host's result and into the next session. Each may be of
 // another build.
 static void whole_session(const Layout &host_build, const Layout &guest_build)
@@ -5935,6 +5995,7 @@ int main()
     for (const Layout &host : {STEAM, EPIC})
         for (const Layout &guest : {STEAM, EPIC})
             whole_session(host, guest);
+    battery_log();
     career();
     career_file();
     autosave_copy();
