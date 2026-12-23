@@ -20,6 +20,7 @@ use super::types::{
 use crate::catalog::{self, Addon};
 use crate::install::Game;
 use crate::online::modules::library::{Hooks, Library};
+use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Unavailable};
 use crate::online::server::api::Api;
 use crate::profile::Profile;
@@ -79,6 +80,8 @@ static CHANGED: Condvar = Condvar::new();
 static REFRESHES: Mutex<Option<HashMap<u64, Refresh>>> = Mutex::new(None);
 static NEXT_REF: AtomicU64 = AtomicU64::new(1);
 static SAVED_COPY: AtomicBool = AtomicBool::new(false);
+/// Whether the server offers a newer module than the loaded one.
+pub static NEWER: Watch = Watch::new(MODULE, MODULE_ABI);
 static KNOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -202,6 +205,7 @@ fn open(data: &Path, token: Option<&str>) -> Result<(Library, String, Option<Str
         notify: Box::new(|_| {}),
     };
     let library = Library::open(&module, MODULE_ABI, &config, hooks).map_err(Unavailable::from)?;
+    NEWER.loaded(&module);
     Ok((library, module.version, module.fallback))
 }
 

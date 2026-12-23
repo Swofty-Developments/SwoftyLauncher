@@ -22,7 +22,7 @@ use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
-use super::model::older_line;
+use super::model::{OwnFix, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
@@ -77,11 +77,21 @@ pub(crate) struct View {
     pub(crate) online: BTreeMap<String, bool>,
     /// The players whose module is older than another player's, by account id.
     pub(crate) outdated: Vec<String>,
+    /// What gets this player a newer module.
+    pub(crate) own_fix: OwnFix,
+    /// F1 Manager 2024 runs on this PC, or is starting.
+    pub(crate) running: bool,
     /// The live room's state for this player, while a live session runs.
     pub(crate) live: Option<LivePage>,
 }
 
 impl View {
+    /// A restarted launcher should take a running game and the room up again, but a race is too much to try it on.
+    fn playing(&self) -> bool {
+        let race = self.live.as_ref().and_then(|l| l.race.as_ref());
+        self.running || race.is_some_and(|r| r.session.is_some())
+    }
+
     /// Says which connected players run an older version of the room's software.
     pub(crate) fn older_line(&self) -> Option<String> {
         let room = self.room.as_ref()?;
@@ -89,7 +99,11 @@ impl View {
         let others = room.members.iter().filter(|m| {
             m.user != room.user && self.outdated.contains(&m.user) && self.online.get(&m.user) == Some(&true)
         });
-        older_line(me.into_iter().chain(others.map(|m| (m.name.as_str(), false))))
+        older_line(
+            me.into_iter().chain(others.map(|m| (m.name.as_str(), false))),
+            self.own_fix,
+            self.playing(),
+        )
     }
 }
 
@@ -584,11 +598,18 @@ impl Shell {
         }
         let client = mp::loaded();
         let room = client.as_ref().and_then(|c| c.room());
-        let playing = self.manager.watching.is_some() && self.manager_running();
+        let running = self.manager_running();
+        let playing = self.manager.watching.is_some() && running;
         let want = room
             .as_ref()
             .and_then(|_| watch_token(self.account.session.as_ref(), playing));
         let live = client.as_ref().map(|c| c.live()).unwrap_or_default();
+        if let Some(t) = &token
+            && room.as_ref().is_some_and(|r| live.outdated.contains(&r.user))
+        {
+            mp::NEWER.ask(t);
+        }
+        let own_fix = OwnFix::of(self.updates.knows_newer_launcher(), mp::NEWER.newer());
         let m = &mut self.manager;
         if want.is_none()
             && m.watching.take().is_some()
@@ -614,6 +635,8 @@ impl Shell {
             link_code: live.link_code,
             online: live.online,
             outdated: live.outdated,
+            own_fix,
+            running,
             live: live.live,
         };
         match (

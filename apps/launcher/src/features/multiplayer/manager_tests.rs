@@ -1,5 +1,5 @@
 use swofty_core::games::f1_manager_24::multiplayer::{
-    HostEdit, Link, LivePage, Loads, Member, PageMember, Refusal, Room, Seat,
+    HostEdit, Link, LivePage, Loads, Member, PageMember, Race, Refusal, Room, Seat,
 };
 use swofty_core::online::server::sign_in::Session;
 
@@ -9,6 +9,7 @@ use super::manager::{
     host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code, sentence,
     watch_token,
 };
+use super::model::OwnFix;
 
 #[test]
 fn the_section_opens_for_anyone_signed_in_unless_the_server_refuses_the_account() {
@@ -270,10 +271,52 @@ fn the_room_names_the_connected_players_whose_module_is_older() {
     view.outdated = vec!["2".into(), "3".into()];
     assert_eq!(
         view.older_line().as_deref(),
-        Some("Older room software: Bob. Restarting their launcher updates it.")
+        Some("Older room software: Bob. Restarting or updating their launcher may help.")
     );
     view.outdated.push("1".into());
-    assert!(view.older_line().unwrap().starts_with("Your room software"));
+    view.own_fix = OwnFix::Restart;
+    assert!(
+        view.older_line()
+            .unwrap()
+            .ends_with("Restart the launcher to update it.")
+    );
+    let race = LivePage {
+        race: Some(Race {
+            session: Some("race".into()),
+            ..Race::default()
+        }),
+        ..LivePage::default()
+    };
+    for (running, live) in [(true, None), (false, Some(race.clone())), (true, Some(race))] {
+        (view.running, view.live) = (running, live);
+        view.own_fix = OwnFix::Restart;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("Restart the launcher after this session to update it.")
+        );
+        view.own_fix = OwnFix::UpdateLauncher;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("Update the launcher after this session.")
+        );
+        view.own_fix = OwnFix::Nothing;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("their launcher after this session may help.")
+        );
+    }
+    (view.running, view.live) = (false, Some(LivePage::default()));
+    view.own_fix = OwnFix::UpdateLauncher;
+    assert!(view.older_line().unwrap().ends_with("Update the launcher."));
+    view.own_fix = OwnFix::Nothing;
+    assert!(
+        view.older_line()
+            .unwrap()
+            .starts_with("Older room software: Bob.")
+    );
 }
 
 #[test]
