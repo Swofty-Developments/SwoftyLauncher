@@ -1770,5 +1770,11 @@
   "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "此电脑上的某个程序正在阻止连接，例如 VPN、杀毒软件或防火墙。请将其关闭后重试。",
   "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "此电脑上的某个程序可能正在阻止连接，例如 VPN、杀毒软件或防火墙。请将其关闭后重试。",
   "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "中继服务器没有响应。VPN、杀毒软件、防火墙或你的网络可能阻止了它。请关闭这些程序或换用其他网络，然后重试。",
-  "The relay isn't available right now. Try again in a few minutes.": "中继服务器当前不可用。请几分钟后重试。"
+  "The relay isn't available right now. Try again in a few minutes.": "中继服务器当前不可用。请几分钟后重试。",
+  "Close the launcher and your room?": "关闭启动器和你的房间？",
+  "Close the launcher and leave the room?": "关闭启动器并离开房间？",
+  "Your room's game is still running. Closing the launcher closes the room for everyone, and F1 25 with it.": "你房间的游戏仍在运行。关闭启动器会为所有人关闭房间，并关闭 F1 25。",
+  "Your room's game is still running. Closing the launcher takes you out of the room and closes F1 25.": "你房间的游戏仍在运行。关闭启动器会让你离开房间，并关闭 F1 25。",
+  "Your room's game is still running. Closing the launcher closes the room for everyone. The career is kept.": "你房间的游戏仍在运行。关闭启动器会为所有人关闭房间。生涯会保留。",
+  "Your room's game is still running. Closing the launcher takes you out of the room. The AI runs your team until you come back.": "你房间的游戏仍在运行。关闭启动器会让你离开房间。在你回来之前，由 AI 管理你的车队。"
 }

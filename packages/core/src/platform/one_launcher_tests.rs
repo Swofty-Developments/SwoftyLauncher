@@ -220,3 +220,26 @@ fn a_place_without_locks_still_opens_the_launcher() {
     ));
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn a_start_waits_for_a_launcher_that_still_leaves_its_room() {
+    let root = tmp("closing");
+    let data = root.join("data");
+    let mut one = first(&data);
+    one.close();
+    let at = data.clone();
+    let second = std::thread::spawn(move || OneLauncher::start(&at, Some("addons"), SHORT));
+    std::thread::sleep(SHORT * 4);
+    assert!(
+        !second.is_finished(),
+        "it waits longer than for one that is silent"
+    );
+    assert_eq!(one.asked(), None, "and isn't told that this one stays");
+    drop(one);
+    let next = match second.join().unwrap() {
+        Start::First(one) => one,
+        other => panic!("{other:?}"),
+    };
+    assert!(!next.is_closing());
+    std::fs::remove_dir_all(&root).ok();
+}

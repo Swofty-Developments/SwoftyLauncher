@@ -140,6 +140,7 @@ pub(crate) enum Work {
     OpenCareer,
     Choose,
     PutBack,
+    FreeTeam,
 }
 
 /// The popup over the page.
@@ -211,6 +212,20 @@ use super::manager_other::{self, Other, Seen};
 pub(crate) struct Join {
     pub(crate) look: Option<Look>,
     pub(crate) team: Option<i64>,
+}
+
+impl Join {
+    /// A player who had a team in the career finds it picked, and may pick another free one.
+    pub(super) fn took(&mut self, look: Look) {
+        self.team = look.mine;
+        self.look = Some(look);
+    }
+}
+
+/// Whether the host can free the team of `member`: they are away and have one, and the module takes it.
+#[allow(dead_code, reason = "the room page's redesign shows the button")]
+pub(crate) fn can_free_team(room: &Room, member: &mp::Member) -> bool {
+    room.host && room.keeps_teams && member.away && !member.host && member.team.is_some()
 }
 
 pub(crate) struct ManagerRooms {
@@ -1078,7 +1093,7 @@ impl Shell {
             Work::Look,
             move |ask, client| {
                 ask.copy_fits()?;
-                ask.with(|here| client.look(&ask.token, here, &code))
+                ask.with(|here| client.look(&ask.token, &ask.user, here, &code))
             },
             |this, got: Result<Look, String>, _| {
                 let Some(Dialog::Join(j)) = this.manager.dialog.as_mut() else {
@@ -1088,7 +1103,7 @@ impl Shell {
                     return;
                 };
                 match got {
-                    Ok(look) => j.look = Some(look),
+                    Ok(look) => j.took(look),
                     Err(e) => this.manager.error = Some(e),
                 }
             },
@@ -1167,6 +1182,7 @@ impl Shell {
                     let rooms = Signed {
                         client,
                         token: &ask.token,
+                        user: &ask.user,
                         here,
                     };
                     switch::switch(&rooms, &ask.root, &room, &code, closed)
@@ -1182,7 +1198,7 @@ impl Shell {
                     this.manager_left(Some(old), last, held, stays, cx);
                     match look {
                         Ok(look) => match this.manager.dialog.as_mut() {
-                            Some(Dialog::Join(j)) => j.look = Some(look),
+                            Some(Dialog::Join(j)) => j.took(look),
                             _ => this.manager_forget(look.code),
                         },
                         Err(e) => this.manager.error = Some(sentence(&e)),
@@ -1332,6 +1348,20 @@ impl Shell {
             },
             move |this, left: Result<(Option<mp::LastDays>, Option<mp::KeptSave>), String>, cx| match left {
                 Ok((last, held)) => this.manager_left(room, last, held, stays, cx),
+                Err(e) => this.manager.error = Some(e),
+            },
+            cx,
+        );
+    }
+
+    /// Frees the team of the player `user`, who is away from the room. They stay in the career.
+    #[allow(dead_code, reason = "the room page's redesign shows the button")]
+    pub(crate) fn manager_free_team(&mut self, user: String, cx: &mut Context<Self>) {
+        self.manager_run(
+            Work::FreeTeam,
+            move |_, client| client.free_team(&user).map_err(|e| sentence(&e)),
+            |this, freed: Result<Room, String>, _| match freed {
+                Ok(room) => this.manager.view.room = Some(room),
                 Err(e) => this.manager.error = Some(e),
             },
             cx,
