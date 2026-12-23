@@ -38,7 +38,6 @@ f1m::crash::Fault g_stack;
 ThreadName g_name;
 char g_line[3072];
 f1m::exit_record::Ring g_raised;
-thread_local bool t_noting = false;
 char g_user[64], g_computer[64];
 
 struct Line {
@@ -83,14 +82,36 @@ const char *thread_name()
     return out;
 }
 
+// The handler reads the game's memory through ReadProcessMemory, which fails on a bad pointer where a load would fault.
+bool read(uint64_t from, void *to, size_t n)
+{
+    SIZE_T got = 0;
+    return from && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(from), to, n, &got) && got == n;
+}
+
+template <class T> T value(uint64_t from)
+{
+    T v{};
+    read(from, &v, sizeof v);
+    return v;
+}
+
+// A string up to its NUL, cut to fit, read a piece at a time so it never crosses into a page it does not reach.
 bool copy_text(uint64_t from, char *to, size_t cap)
 {
     size_t i = 0;
-    __try {
-        auto *in = reinterpret_cast<const volatile char *>(from);
-        for (; from && i + 1 < cap && in[i]; i++)
-            to[i] = in[i];
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    while (from && i + 1 < cap) {
+        size_t n = 0x1000 - ((from + i) & 0xfff);
+        n = n < cap - 1 - i ? n : cap - 1 - i;
+        n = n < 64 ? n : 64;
+        if (!read(from + i, to + i, n))
+            break;
+        const void *end = std::memchr(to + i, 0, n);
+        if (end) {
+            i = static_cast<size_t>(static_cast<const char *>(end) - to);
+            break;
+        }
+        i += n;
     }
     to[i] = 0;
     return i != 0;
@@ -102,41 +123,37 @@ void cpp_exception(const EXCEPTION_RECORD *r, f1m::exit_record::Raised *out)
 {
     if (r->NumberParameters < 3)
         return;
-    __try {
-        const uint64_t object = r->ExceptionInformation[1], info = r->ExceptionInformation[2];
-        const uint64_t base = r->NumberParameters >= 4 ? r->ExceptionInformation[3] : 0;
-        auto at = [base](int32_t rva) { return base + static_cast<uint32_t>(rva); };
-        const uint64_t types = at(reinterpret_cast<const int32_t *>(info)[3]);
-        const int32_t count = *reinterpret_cast<const int32_t *>(types);
-        for (int32_t i = 0; i < count && i < 8; i++) {
-            auto *type = reinterpret_cast<const int32_t *>(at(reinterpret_cast<const int32_t *>(types)[1 + i]));
-            const uint64_t name = at(type[1]) + 16;
-            if (!i)
-                copy_text(name, out->type, sizeof out->type);
-            char this_name[32];
-            copy_text(name, this_name, sizeof this_name);
-            if (!std::strcmp(this_name, ".?AVexception@std@@")) {
-                copy_text(*reinterpret_cast<const uint64_t *>(object + static_cast<uint32_t>(type[2]) + 8), out->text,
-                          sizeof out->text);
-                break;
-            }
+    const uint64_t object = r->ExceptionInformation[1], info = r->ExceptionInformation[2];
+    const uint64_t base = r->NumberParameters >= 4 ? r->ExceptionInformation[3] : 0;
+    auto at = [base](int32_t rva) { return base + static_cast<uint32_t>(rva); };
+    const uint64_t types = at(value<int32_t>(info + 12));
+    const int32_t count = value<int32_t>(types);
+    for (int32_t i = 0; i < count && i < 8; i++) {
+        const uint64_t type = at(value<int32_t>(types + 4 + 4 * static_cast<uint64_t>(i)));
+        const uint64_t name = at(value<int32_t>(type + 4)) + 16;
+        if (!i)
+            copy_text(name, out->type, sizeof out->type);
+        char this_name[32];
+        copy_text(name, this_name, sizeof this_name);
+        if (!std::strcmp(this_name, ".?AVexception@std@@")) {
+            const uint64_t what = value<uint64_t>(object + static_cast<uint32_t>(value<int32_t>(type + 8)) + 8);
+            copy_text(what, out->text, sizeof out->text);
+            break;
         }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
 
 // Sees every exception first and only notes it: the search always goes on.
 LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
 {
-    if (!info || !info->ExceptionRecord || t_noting)
+    if (!info || !info->ExceptionRecord)
         return EXCEPTION_CONTINUE_SEARCH;
     const EXCEPTION_RECORD *r = info->ExceptionRecord;
     const uint32_t code = r->ExceptionCode;
     const uint32_t thread = GetCurrentThreadId();
     if (f1m::exit_record::noise(code) || f1m::crash::guarded(thread))
         return EXCEPTION_CONTINUE_SEARCH;
-    t_noting = true;
-    f1m::crash::guard_enter(thread);
+    const DWORD last_error = GetLastError();
     const uint64_t now = GetTickCount64();
     if (code == 0x40010006 || code == 0x4001000A) {
         // OutputDebugString: {length with the NUL, the text}; the wide one carries its ANSI copy third and fourth.
@@ -159,8 +176,7 @@ LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
             cpp_exception(r, &what);
         g_raised.raised(thread, what);
     }
-    f1m::crash::guard_exit(thread);
-    t_noting = false;
+    SetLastError(last_error);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 

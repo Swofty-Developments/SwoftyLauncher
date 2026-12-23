@@ -24,11 +24,14 @@ static DWORD WINAPI raise_elsewhere(void *)
     return 0;
 }
 
+// Its own function: clang's __try catches a fault only from inside a call.
+__attribute__((noinline)) static char load(const volatile char *at) { return *at; }
+
 static void read_null_handled()
 {
     __try {
-        static volatile char *volatile nothing = nullptr;
-        (void)*nothing;
+        static const volatile char *volatile nothing = nullptr;
+        load(nothing);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
 }
