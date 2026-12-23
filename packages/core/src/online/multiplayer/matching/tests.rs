@@ -425,6 +425,83 @@ fn the_room_profile_turns_on_exactly_the_hosts_addons_in_the_hosts_order_with_it
 }
 
 #[test]
+fn a_matched_profile_keeps_the_players_own_cosmetic_option_values() {
+    let slider = |id: &str, cosmetic: bool| {
+        let mut o = json!({ "id": id, "type": "slider", "min": 1, "max": 10, "step": 1, "default": 5, "binds": "native" });
+        if cosmetic {
+            o["multiplayer"] = json!("cosmetic");
+        }
+        o
+    };
+    let with = |id: &str, cosmetic: bool, options: serde_json::Value| {
+        let mut doc = serde_json::to_value(manifest(id, "1.0.0", &[], cosmetic)).unwrap();
+        doc["options"] = options;
+        serde_json::from_value::<AddonManifest>(doc).unwrap()
+    };
+    let values = |list: &[(&str, i32)]| -> BTreeMap<String, serde_json::Value> {
+        list.iter().map(|(id, v)| ((*id).to_owned(), json!(v))).collect()
+    };
+    let all = installed(&[
+        manifest(CORE_ID, "1.0.0", &[], false),
+        with(
+            "x.season",
+            false,
+            json!([
+                slider("laps", false),
+                slider("wear", false),
+                slider("hud", true),
+                slider("lights", true)
+            ]),
+        ),
+        with("x.mouse", true, json!([slider("sensitivity", false)])),
+        with("x.look", true, json!([slider("size", false)])),
+        with("x.off", true, json!([slider("size", false)])),
+    ]);
+    let mut own = Profile::new("mine");
+    own.options = BTreeMap::from([
+        (
+            "x.season".to_owned(),
+            values(&[("laps", 9), ("wear", 9), ("hud", 2), ("lights", 9)]),
+        ),
+        ("x.mouse".to_owned(), values(&[("sensitivity", 8)])),
+        ("x.look".to_owned(), values(&[("size", 4)])),
+        ("x.off".to_owned(), values(&[("size", 3)])),
+    ]);
+    let given = BTreeMap::from([
+        ("x.season".to_owned(), values(&[("laps", 7), ("lights", 1)])),
+        ("x.look".to_owned(), values(&[("size", 6)])),
+    ]);
+    let wanted = vec![
+        host("x.season", "Season", "1.0.0", None, Some(1)),
+        host("x.look", "Look", "1.0.0", None, Some(2)),
+    ];
+    let set = CareerProfile {
+        rev: 1,
+        addons: wanted.clone(),
+        options: given.clone(),
+    };
+    let mine = ["x.mouse".to_owned(), "x.look".to_owned()];
+    for mut p in [
+        room_profile(&wanted, &given, &mine, &all, None),
+        career_profile(&set, &[], &mine, &all, None),
+    ] {
+        keep_own_options(&mut p, &own, &all);
+        assert_eq!(
+            p.options["x.season"],
+            values(&[("laps", 7), ("hud", 2), ("lights", 1)]),
+            "given values stay, a gameplay option without one keeps its default, a cosmetic one is the player's"
+        );
+        assert_eq!(p.options["x.mouse"], values(&[("sensitivity", 8)]));
+        assert_eq!(
+            p.options["x.look"],
+            values(&[("size", 4)]),
+            "cosmetic, in the host's list too"
+        );
+        assert!(!p.options.contains_key("x.off"), "an addon that isn't on");
+    }
+}
+
+#[test]
 fn the_room_profile_is_hidden_and_a_player_cannot_name_one_like_it() {
     assert!(is_room_profile(ROOM_PROFILE));
     assert!(!is_room_profile("room"));

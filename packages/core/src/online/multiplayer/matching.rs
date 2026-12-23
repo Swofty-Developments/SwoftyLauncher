@@ -479,6 +479,36 @@ fn built_profile(
     p
 }
 
+/// Gives `p` the player's `own` option values that a match leaves out. A cosmetic addon plays with the player's
+/// own values, whether or not the host's list or a career's set has it too. Any other addon takes them only for
+/// its cosmetic options that have no value yet: a value the host or a career's setup gives stays.
+fn keep_own_options(p: &mut Profile, own: &Profile, installed: &BTreeMap<String, AddonManifest>) {
+    let on: Vec<String> = p.enabled().map(str::to_owned).collect();
+    for m in on.iter().filter_map(|id| installed.get(id)) {
+        let own = own.options.get(&m.id);
+        if m.multiplayer() == Multiplayer::Cosmetic {
+            p.options.remove(&m.id);
+            if let Some(own) = own {
+                p.options.insert(m.id.clone(), own.clone());
+            }
+            continue;
+        }
+        for o in m
+            .options
+            .iter()
+            .filter(|o| o.multiplayer == Some(Multiplayer::Cosmetic))
+        {
+            if let Some(value) = own.and_then(|own| own.get(&o.id)) {
+                p.options
+                    .entry(m.id.clone())
+                    .or_default()
+                    .entry(o.id.clone())
+                    .or_insert_with(|| value.clone());
+            }
+        }
+    }
+}
+
 /// Whether `m`, installed from the Addon Browser download `from`, is the version `catalog` lists with that
 /// download: the copy anyone in a room can install to match it.
 pub fn is_listed(catalog: &[Addon], m: &AddonManifest, from: Option<&str>) -> bool {
@@ -508,8 +538,8 @@ pub fn unlisted_on(store: &Store, profile: &str) -> crate::Result<Vec<String>> {
         .collect())
 }
 
-/// Writes the room profile for the host's addons ([`room_profile`]) with this player's cosmetic addons from
-/// `own_profile` when that profile reads, and returns it as the store reads it back.
+/// Writes the room profile for the host's addons ([`room_profile`]) with this player's cosmetic addons and
+/// cosmetic option values from `own_profile` when that profile reads, and returns it as the store reads it back.
 pub fn write_room_profile(
     store: &Store,
     addons: &[HostAddon],
@@ -517,18 +547,19 @@ pub fn write_room_profile(
     own_profile: &str,
 ) -> crate::Result<Profile> {
     let installed = store.addons()?;
-    let cosmetic: Vec<String> = store
-        .profile(own_profile)
-        .map(|p| p.enabled().map(str::to_owned).collect())
-        .unwrap_or_default();
+    let own = store.profile(own_profile).ok();
+    let cosmetic: Vec<String> = own.iter().flat_map(|p| p.enabled().map(str::to_owned)).collect();
     let kept = store.profile(ROOM_PROFILE).ok();
-    let p = room_profile(addons, options, &cosmetic, &installed, kept.as_ref());
+    let mut p = room_profile(addons, options, &cosmetic, &installed, kept.as_ref());
+    if let Some(own) = &own {
+        keep_own_options(&mut p, own, &installed);
+    }
     store.save_profile(&p)?;
     store.profile(ROOM_PROFILE)
 }
 
-/// Writes the career profile for a career's set ([`career_profile`]) with this player's cosmetic addons from
-/// `own_profile`, and returns it as the store reads it back.
+/// Writes the career profile for a career's set ([`career_profile`]) with this player's cosmetic addons and
+/// cosmetic option values from `own_profile`, and returns it as the store reads it back.
 pub fn write_career_profile(
     store: &Store,
     set: &CareerProfile,
@@ -536,12 +567,13 @@ pub fn write_career_profile(
     own_profile: &str,
 ) -> crate::Result<Profile> {
     let installed = store.addons()?;
-    let cosmetic: Vec<String> = store
-        .profile(own_profile)
-        .map(|p| p.enabled().map(str::to_owned).collect())
-        .unwrap_or_default();
+    let own = store.profile(own_profile).ok();
+    let cosmetic: Vec<String> = own.iter().flat_map(|p| p.enabled().map(str::to_owned)).collect();
     let kept = store.profile(CAREER_PROFILE).ok();
-    let p = career_profile(set, left_out, &cosmetic, &installed, kept.as_ref());
+    let mut p = career_profile(set, left_out, &cosmetic, &installed, kept.as_ref());
+    if let Some(own) = &own {
+        keep_own_options(&mut p, own, &installed);
+    }
     store.save_profile(&p)?;
     store.profile(CAREER_PROFILE)
 }
