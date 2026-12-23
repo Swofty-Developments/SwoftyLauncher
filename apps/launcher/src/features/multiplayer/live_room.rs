@@ -38,6 +38,8 @@ pub(super) enum Shown {
     /// The player looked the room up and hasn't confirmed a team, so their launcher has no connection to it yet.
     Choosing,
     InRoom,
+    /// This player, while another launcher of theirs has the room.
+    Elsewhere,
 }
 
 /// The seat state's word and colour on the page.
@@ -45,6 +47,7 @@ fn seat_word(shown: Shown, p: Palette) -> (&'static str, Hsla) {
     match shown {
         Shown::Choosing => (tr("Choosing a team"), p.accent),
         Shown::InRoom => (tr("In the room"), p.text_muted),
+        Shown::Elsewhere => (tr("Open elsewhere"), p.warning),
         Shown::Live(seat) => match seat {
             Seat::Spectating => (tr("Spectating"), p.text_muted),
             Seat::Away => (tr("Away"), p.text_placeholder),
@@ -119,24 +122,18 @@ impl Shell {
         };
         let session = page.and_then(|g| g.race.as_ref()).and_then(|r| r.session.clone());
         let next = page.and_then(|g| g.day.as_ref()).and_then(|d| d.next.clone());
-        let link = self
-            .manager
-            .view
-            .link
-            .as_ref()
-            .and_then(super::manager::link_line)
-            .map(|(text, mood)| {
-                let colour = match mood {
-                    super::manager::Mood::Good => p.success,
-                    super::manager::Mood::Waiting => p.warning,
-                    super::manager::Mood::Muted => p.text_muted,
-                };
-                h_flex()
-                    .gap(px(6.))
-                    .items_center()
-                    .child(div().size(px(8.)).rounded_full().bg(colour))
-                    .child(div().text_size(font_px(13.)).text_color(colour).child(text))
-            });
+        let link = self.manager.view.connection().map(|(text, mood)| {
+            let colour = match mood {
+                super::manager::Mood::Good => p.success,
+                super::manager::Mood::Waiting => p.warning,
+                super::manager::Mood::Muted => p.text_muted,
+            };
+            h_flex()
+                .gap(px(6.))
+                .items_center()
+                .child(div().size(px(8.)).rounded_full().bg(colour))
+                .child(div().text_size(font_px(13.)).text_color(colour).child(text))
+        });
         let head = h_flex()
             .gap(px(14.))
             .items_center()
@@ -391,6 +388,11 @@ impl Shell {
         let m = &self.manager;
         let taken = room.members.iter().map(|seat| {
             let (state, member) = seat_of(page, &m.view.online, seat);
+            // What this launcher last heard of the room is from before the other one took it.
+            let state = match m.view.other {
+                Some(_) if seat.user == room.user => Shown::Elsewhere,
+                _ => state,
+            };
             let who = crate::features::social::people::Person {
                 id: seat.user.clone(),
                 name: seat.name.clone(),

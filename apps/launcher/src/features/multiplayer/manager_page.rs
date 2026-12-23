@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Link, Listed, Room};
+use swofty_core::games::f1_manager_24::saves::BACKUPS;
 use swofty_core::online::modules;
 use swofty_core::social::{RoomRef, Status};
 use swofty_i18n::{tr, trf};
@@ -511,7 +512,11 @@ impl Shell {
     fn manager_room(&self, room: &Room, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let closed = matches!(m.view.link, Some(Link::Closed(_)));
-        let reopen = closed.then(|| {
+        let other = m
+            .view
+            .other
+            .map(|other| self.manager_other_callout(other, room, cx));
+        let reopen = (closed && (other.is_none() || m.not_back.as_deref() == Some(room.code.as_str()))).then(|| {
             let (text, button) = match room.host {
                 true => (
                     tr("Open the room again for this career. It gets a new invite code to share with the players."),
@@ -544,6 +549,25 @@ impl Shell {
                 "" => tr("The host edited the career.").to_owned(),
                 s => trf!("The host edited the career: {summary}", summary = sentence(s)),
             })
+        });
+        let replaced = m.view.replaced.then(|| {
+            let backups = self.store.root.join(BACKUPS);
+            Callout::info(tr(
+                "Your save of this career was replaced by the room's. The old one is in your backups.",
+            ))
+            .actions(
+                h_flex().child(
+                    Button::new("f1m-mp-backups")
+                        .ghost()
+                        .tap_sm()
+                        .icon(IconName::ArchiveRestore)
+                        .label(tr("Backups"))
+                        .on_click(move |_, _, cx| {
+                            std::fs::create_dir_all(&backups).ok();
+                            crate::services::reveal::show(&backups, cx);
+                        }),
+                ),
+            )
         });
         let editing = room.editing.filter(|_| room.host).map(|_| {
             Callout::info(tr(
@@ -578,6 +602,7 @@ impl Shell {
             .children(self.manager_save_missing(cx))
             .children(self.manager_choice(p, cx))
             .children(missing)
+            .children(replaced)
             .children(editing)
             .children(edited)
             .children(warnings)

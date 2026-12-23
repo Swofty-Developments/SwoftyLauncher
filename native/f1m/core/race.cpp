@@ -624,6 +624,18 @@ void car_fields(Platform &p, uintptr_t sim, unsigned car, swofty::json::Object &
 
 } // namespace
 
+std::optional<Battery> battery(Platform &p, uintptr_t sim, unsigned car)
+{
+    constexpr uintptr_t ERS_MODE = 0x5;
+    uint8_t d[cardata::SIZE];
+    Battery b;
+    if (!read_car_data(p, sim, car, d) || !p.get(sim + sim::DRIVER_COMMANDS + car * sim::COMMAND_STRIDE + ERS_MODE, &b.mode))
+        return std::nullopt;
+    b.lap = at<int32_t>(d, cardata::LAP_COUNT);
+    b.percent = at<int32_t>(d, cardata::ERS_PERCENT);
+    return b;
+}
+
 std::string poses_json(Platform &p, uintptr_t sim)
 {
     float clock = 0;
