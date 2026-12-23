@@ -96,6 +96,11 @@ impl CareerEditor {
         self.wrong = tracks.wrong;
     }
 
+    /// Whether `r` still has the wrong track id its game reported: a track the draft gives it has the right one.
+    fn marks(&self, r: &DraftRound) -> bool {
+        !r.retracked && self.wrong.contains(&r.weekend)
+    }
+
     fn took_list(&mut self, result: Result<CareerEdits, String>) {
         self.listing = false;
         match result {
@@ -573,7 +578,7 @@ impl Shell {
                         )),
                 )
             })
-            .when(rounds.iter().any(|r| e.wrong.contains(&r.weekend)), |d| {
+            .when(rounds.iter().any(|r| e.marks(r)), |d| {
                 d.child(Callout::warning(tr(
                     "A marked round has a modded track under a wrong number, so the game may race another track there or crash. Choose another track for it.",
                 )))
@@ -595,7 +600,7 @@ impl Shell {
             Some(Pill::new(tr("Done")))
         } else if r.current {
             Some(Pill::new(tr("Now")).tone(Tone::Info))
-        } else if e.wrong.contains(&r.weekend) {
+        } else if e.marks(r) {
             Some(Pill::new(tr("Wrong track")).tone(Tone::Warning))
         } else if r.retracked {
             Some(Pill::new(tr("Changed")).tone(Tone::Warning))
@@ -1189,7 +1194,7 @@ fn preview_report(missed: bool) -> CareerReport {
 
 #[cfg(test)]
 mod tests {
-    use swofty_core::online::multiplayer::edits::Refusal;
+    use swofty_core::online::multiplayer::edits::{Refusal, TrackPick};
 
     use super::super::preview::{EDITS, career_edits};
     use super::{PREVIEW_CAREER, preview_editor, refusal_text, shown_since};
@@ -1238,6 +1243,30 @@ mod tests {
         assert_eq!(pending.iter().map(|b| b.seq).collect::<Vec<_>>(), [3, 4]);
         assert_eq!(pending[1].ops.len(), 4);
         assert!(e.notice.is_some());
+    }
+
+    #[test]
+    fn a_round_keeps_its_wrong_mark_until_the_draft_gives_it_a_track() {
+        let mut e = preview_editor("edits").unwrap();
+        e.wrong = vec!["rw_abu_dhabi".into()];
+        let marked = |e: &super::CareerEditor| -> Vec<u32> {
+            e.draft
+                .rounds()
+                .iter()
+                .filter(|r| e.marks(r))
+                .map(|r| r.was)
+                .collect()
+        };
+        assert_eq!(marked(&e), [24]);
+        let other = e.picks[0].clone();
+        let same = TrackPick {
+            weekend: "rw_abu_dhabi".into(),
+            ..other.clone()
+        };
+        e.draft.set_track(24, other).unwrap();
+        assert!(marked(&e).is_empty());
+        e.draft.set_track(10, same).unwrap();
+        assert!(marked(&e).is_empty(), "round 10 has the track's right number");
     }
 
     #[test]
