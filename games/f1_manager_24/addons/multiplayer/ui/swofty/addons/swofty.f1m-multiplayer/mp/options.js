@@ -251,7 +251,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
 
         // A part, a driver or the room's word can change in any second, so all of it is asked again before the press.
         function ready() {
-            return declined !== stage && !went && !native.dialogOpen() && !!setup && typeof setup.onAdvanceNext === "function" && !(std.menu && std.menu.isOpen) && (!std.gate || std.gate.held !== false)
+            return declined !== stage && !went && !native.dialogOpen() && !!setup && typeof setup.onAdvanceNext === "function" && !(setup.state && setup.state.disableContinueButton) && !(std.menu && std.menu.isOpen) && (!std.gate || std.gate.held !== false)
                 && !!data && joins(state, context()) && complete(data, stage) && !(std.gate && std.gate.needs && (std.gate.needs() || []).length);
         }
 
