@@ -61,7 +61,7 @@ function world(tyres, me = "a") {
     vm.runInNewContext(fs.readFileSync(path.join(mp, "pitscreen.js"), "utf8"), { define: (_d, f) => { made = f(nativeModule()); } });
     w.module = made;
     w.warned = [];
-    const std = { h, screen: { view: "RaceWeekend" }, race: { session: w.session = { kind: "race" } }, log: { warn: (...a) => w.warned.push(a.join(" ")) }, game: { require: async (id) => w.mods[id], data: { get: ([, , , set], prop) => w.own[set] && w.own[set][prop] } } };
+    const std = { h, screen: { view: "RaceWeekend" }, race: { session: w.session = { kind: "race" } }, log: { warn: (...a) => w.warned.push(a.join(" ")) }, game: { require: async (id) => w.mods[id], data: { get: ([, , , set], prop) => prop === "newTyreSetID" ? w.ordered : w.own[set] && w.own[set][prop] } } };
     const store = { get: () => ({ live: w.live }), watch: (_s, fn) => { w.watchers.push(fn); return () => { w.watchers = []; }; } };
     w.stop = made.mount(std, store);
     const draw = (C, props, state) => { const c = new C(); c.props = props; c.state = state || {}; return c.render(props, state || {}); };
@@ -186,7 +186,7 @@ test("a guest reads beside the parts that the host's game can't replace them, bu
     await settle();
     assert.deepEqual(w.parts({ isExpanded: true }), []);
     w.session.kind = "qualifying";
-    assert.deepEqual(w.parts({ isExpanded: true }), ["The host's game can't replace parts on your car yet. It fits spare ones itself when the session ends."]);
+    assert.deepEqual(w.parts({ isExpanded: true }), ["The host's game can't replace parts on your car yet. If there are spare ones, it fits them when the session ends."]);
     assert.deepEqual(w.parts({ isExpanded: false }), []);
     w.live.me = "h";
     assert.deepEqual(w.parts({ isExpanded: true }), []);
@@ -200,4 +200,18 @@ test("more than three laps of fuel on top of a qualifying run get a hint", async
     assert.deepEqual(w.fuel(4), ["This run takes fuel for 4 laps more than it needs. The weight makes the car slower."]);
     w.live.me = "h";
     assert.deepEqual(w.fuel(5), []);
+});
+
+test("a stop called for the set the guest's own game has on the car stays the choice", async () => {
+    const w = world([TOLD]);
+    await settle();
+    const chosen = (pitStopState, ordered) => {
+        w.ordered = ordered;
+        const helper = new Helper({ playerCar: 1, pitStopState });
+        w.options(helper, {});
+        return [helper._currentTyreID, helper._selectedTyreID];
+    };
+    assert.deepEqual(chosen(w.module.model.REQUESTED, 1), [3, 1]);
+    assert.deepEqual(chosen(w.module.model.REQUESTED, -1), [3, 3]);
+    assert.deepEqual(chosen(undefined, 1), [3, 3]);
 });

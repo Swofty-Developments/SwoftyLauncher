@@ -28,7 +28,7 @@ function room(...guests) {
         page.nav = { get: () => page.at, set: (screen, props) => { page.at = screen; page.went.push([screen, props.playerCar]); } };
         let module = null;
         const document = { querySelector: (what) => (page.screens.some((s) => what.includes(s)) ? {} : null) };
-        vm.runInNewContext(fs.readFileSync(path.join(root, "mp/redflag.js"), "utf8"), { define: (_d, f) => { module = f(page.place = placeIn({ document })); }, Date: FakeDate, document });
+        vm.runInNewContext(fs.readFileSync(path.join(root, "mp/redflag.js"), "utf8"), { define: (_d, f) => { module = f(page.place = placeIn({ document }), { create: () => ({ dialogOpen: () => !!page.menu, remove() {} }) }); }, Date: FakeDate, document });
         const mine = r.members.find((m) => m.id === id);
         page.session = { inSession: true, kind: "race", stageName: "Race", lap: 12, redFlag: false, raceTime: r.time };
         page.cars = CARS.map(([carId, teamId, lastName]) => ({ carId, teamId, isPlayer: teamId === mine.team, finished: false, status: "running", driver: { lastName } }));
@@ -53,6 +53,7 @@ function room(...guests) {
                 return { ok: true };
             },
         };
+        page.redflag = module;
         page.stop = module.mount(std, { get: () => ({ live: page.live, topics: page.topics }) }, act);
         page.buttons = () => ((page.part && page.part()) || { kids: [] }).kids;
         page.text = (beside) => module.text(!!beside);
@@ -403,4 +404,51 @@ test("no pit screen for a car with a stop ordered, over the chat or from another
     await r.run();
     await r.red();
     assert.deepEqual(a.went, [[3, 2], [3, 1]]);
+});
+
+test("no pit screen opens under one of the game's menus or questions", async () => {
+    const r = room("a");
+    await r.run();
+    const a = r.pages.a;
+    a.menu = true;
+    await r.red();
+    assert.deepEqual(a.went, []);
+    a.menu = false;
+    await r.run();
+    assert.deepEqual(a.went, [[3, 1]]);
+});
+
+test("a pit screen that opened by itself pauses nobody, though the guest's own game knows of no red flag", async () => {
+    const r = room("a");
+    await r.run();
+    const a = r.pages.a;
+    let pauses = null, heard = null, room_ = { on: false, by: "", at: 1 };
+    const asked = [];
+    vm.runInNewContext(fs.readFileSync(path.join(root, "mp/pause.js"), "utf8"), { define: (_d, f) => { pauses = f(a.redflag); } });
+    const layer = (value) => heard({ command: "pause", args: { value, layer: 8 } });
+    // As the game does it: the screen holds the session as it comes, and lets go as it closes.
+    const set = a.nav.set;
+    a.nav.set = (...args) => { set(...args); layer(true); };
+    r.pages.a.stop();
+    a.polls.clear();
+    const state = () => ({ link: { state: "live" }, live: { ...a.live, race: { ...a.live.race, stands: true, pause: room_ } }, topics: a.topics });
+    const std = {
+        screen: { view: "RaceWeekend" }, race: { session: a.session, cars: a.cars }, after: () => ({ remove() {} }), log: { warn() {} },
+        native: { on: (_n, f) => { heard = f; return () => {}; } },
+        events: { on: (_n, f) => { a.polls.add(f); return { remove() {} }; } },
+        game: { data: { get: ([, car]) => ({ PlayerCar1: 4, PlayerCar2: 5 })[car] }, require: async (id) => (/RaceWeekend(Navigation|Screens)$/.test(id) ? { ...a.nav, ScreenID: { Race: 2, PitOptions: 3 } } : { SimPauseChange() {} }) },
+    };
+    a.redflag.mount(std, { get: state }, { topic: async () => ({ ok: true }) });
+    pauses.mount(std, { get: state, watch: () => () => {} }, { pause: async (x) => { asked.push(plain(x)); return { ok: true }; } });
+    const close = () => { a.at = 2; layer(false); };
+    await r.red();
+    assert.equal(a.session.redFlag, false);
+    assert.deepEqual([a.went, asked], [[[3, 1]], []]);
+    close();
+    await r.run();
+    assert.deepEqual([a.went, asked], [[[3, 1], [3, 2]], []], "nor does the second car's");
+    close();
+    a.at = 3;
+    layer(true);
+    assert.deepEqual(asked, [{ on: true, why: "setup" }], "one the player opens is the set-up screen it always was");
 });

@@ -15,7 +15,9 @@ define(["./native"], function (Native) {
     var UNKNOWN = "Not known";
     // More laps of fuel than this on top of the planned run get a hint.
     var SPARE_LAPS = 3;
-    var NO_PARTS = "The host's game can't replace parts on your car yet. It fits spare ones itself when the session ends.";
+    // EPitStopState: the stop is called.
+    var REQUESTED = 1;
+    var NO_PARTS = "The host's game can't replace parts on your car yet. If there are spare ones, it fits them when the session ends.";
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -121,10 +123,11 @@ define(["./native"], function (Native) {
     }
 
     // The game's pit screen counts a set as a change when it is not the one it has for the car. That is the host's.
-    function follow(helper, told) {
+    // `ordered`: the set of a stop that is called already. It can be the one the guest's own game has on the car.
+    function follow(helper, told, ordered) {
         if (helper._currentTyreID === told.on)
             return;
-        var chosen = helper._selectedTyreID !== helper._currentTyreID && helper._selectedTyreID !== -1;
+        var chosen = helper._selectedTyreID !== -1 && (helper._selectedTyreID !== helper._currentTyreID || helper._selectedTyreID === ordered);
         helper._currentTyreID = told.on;
         if (chosen)
             return;
@@ -179,6 +182,12 @@ define(["./native"], function (Native) {
             } });
         }
 
+        function orderedSet(helper) {
+            if (helper.pitStopState !== REQUESTED || !std.game.data)
+                return null;
+            return std.game.data.get(["RaceSim", "PlayerCar" + helper.playerCar, "CarInteraction"], "newTyreSetID", null);
+        }
+
         function line(h, text) {
             return h("div", { className: "CarSetupFuel_descr" }, text);
         }
@@ -205,7 +214,7 @@ define(["./native"], function (Native) {
                     var car = told(props.pitHelper.carID);
                     limit(props.pitHelper);
                     if (car && racing())
-                        follow(props.pitHelper, car);
+                        follow(props.pitHelper, car, orderedSet(props.pitHelper));
                     return props;
                 },
                 state: function (shown, self) {
@@ -269,5 +278,5 @@ define(["./native"], function (Native) {
         };
     }
 
-    return { id: "pitscreen", mount: mount, model: { carOf: carOf, setOf: setOf, overview: overview, follow: follow, fuelText: fuelText } };
+    return { id: "pitscreen", mount: mount, model: { carOf: carOf, setOf: setOf, overview: overview, follow: follow, fuelText: fuelText, REQUESTED: REQUESTED } };
 });
