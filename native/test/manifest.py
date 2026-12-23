@@ -171,6 +171,7 @@ UNITS = [
     Unit('mfd_rows', 'Race MFD addon rows unit test'),
     Unit('player_name', 'Player name sanitising unit test'),
     Unit('postfx', 'Post-process pass logic unit test'),
+    Unit('file_checks', 'Post-process file checks off the render thread unit test'),
     Unit('scene_lighting_logic', 'Scene lighting ownership and filtering unit test'),
     Unit('race_control', 'Race control events unit test', 'zig'),
     Unit('live_udp', 'Live state UDP source, race HUD visibility and broadcast race control events unit test', 'zig'),
