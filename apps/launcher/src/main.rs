@@ -45,6 +45,7 @@ fn main() {
     app_log::step("app runtime ready, entering the event loop");
     app.run(move |cx| {
         app_log::step("event loop running");
+        features::multiplayer::closing::follow_the_system(cx);
         cx.spawn(async move |cx| {
             loop {
                 app_log::beat();
@@ -83,6 +84,7 @@ fn main() {
     });
     app_log::note("closed");
     presence.shutdown(discord_worker);
+    features::multiplayer::closing::finish();
 }
 
 struct Launcher {

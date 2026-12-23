@@ -1781,5 +1781,12 @@
   "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Un programa de este PC está bloqueando la conexión, por ejemplo una VPN, un antivirus o un cortafuegos. Desactívalo y vuelve a intentarlo.",
   "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Es posible que un programa de este PC esté bloqueando la conexión, por ejemplo una VPN, un antivirus o un cortafuegos. Desactívalo y vuelve a intentarlo.",
   "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "El servidor de retransmisión no respondió. Es posible que una VPN, un antivirus, un cortafuegos o tu red lo estén bloqueando. Desactívalos o usa otra red y vuelve a intentarlo.",
-  "The relay isn't available right now. Try again in a few minutes.": "El servidor de retransmisión no está disponible ahora mismo. Vuelve a intentarlo en unos minutos."
+  "The relay isn't available right now. Try again in a few minutes.": "El servidor de retransmisión no está disponible ahora mismo. Vuelve a intentarlo en unos minutos.",
+  "Close the launcher and your room?": "¿Cerrar el launcher y tu sala?",
+  "Close the launcher and leave the room?": "¿Cerrar el launcher y salir de la sala?",
+  "Your room is no longer open, so you're back at the room list.": "Tu sala ya no está abierta, así que has vuelto a la lista de salas.",
+  "Your room's game is still running. Closing the launcher closes the room for everyone, and F1 25 with it.": "El juego de tu sala sigue abierto. Si cierras el launcher, la sala se cierra para todos y F1 25 también.",
+  "Your room's game is still running. Closing the launcher takes you out of the room and closes F1 25.": "El juego de tu sala sigue abierto. Si cierras el launcher, sales de la sala y se cierra F1 25.",
+  "Your room's game is still running. Closing the launcher closes the room for everyone. The career is kept.": "El juego de tu sala sigue abierto. Si cierras el launcher, la sala se cierra para todos. La carrera se conserva.",
+  "Your room's game is still running. Closing the launcher takes you out of the room. The AI runs your team until you come back.": "El juego de tu sala sigue abierto. Si cierras el launcher, sales de la sala. La IA dirige tu equipo hasta que vuelvas."
 }

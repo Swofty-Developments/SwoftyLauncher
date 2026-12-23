@@ -291,9 +291,20 @@ impl Shell {
 
     pub(crate) fn relaunch_for_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::app::one_launcher::release();
-        let started = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn());
+        let room = self.rooms.kept_across_restart();
+        let started = std::env::current_exe().and_then(|exe| {
+            std::process::Command::new(exe)
+                .args(swofty_core::platform::run_as_admin::args_opening(
+                    [],
+                    room.as_deref(),
+                ))
+                .spawn()
+        });
         match started {
-            Ok(_) => cx.quit(),
+            Ok(_) => {
+                crate::features::multiplayer::closing::stay();
+                cx.quit()
+            }
             Err(e) => {
                 crate::app::one_launcher::take_back(cx);
                 self.overlays.moving = None;

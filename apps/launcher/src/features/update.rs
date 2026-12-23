@@ -13,6 +13,7 @@ use gpui_kit::*;
 use semver::Version;
 use swofty_core::online::server::design::{self, Invite};
 use swofty_core::platform::app_control::Block;
+use swofty_core::platform::run_as_admin;
 use swofty_core::store::Store;
 use swofty_core::updates::managed;
 use swofty_core::updates::release::{self as update, Channel, Install, Release};
@@ -656,6 +657,8 @@ pub(crate) struct UpdatesNeeds<'a> {
     pub(crate) busy: bool,
     /// The signed-in session's token, for the redesign trial's question.
     pub(crate) token: Option<String>,
+    /// What a launcher that starts again opens to bring the player back into their room.
+    pub(crate) room: Option<String>,
 }
 
 pub(crate) enum UpdatesChange {
@@ -679,6 +682,7 @@ impl Host<Updates> for Shell {
                 locked,
                 busy,
                 token: self.account.session.as_ref().map(|s| s.token.clone()),
+                room: self.rooms.kept_across_restart(),
             },
         )
     }
@@ -941,7 +945,8 @@ impl Updates {
     }
 
     fn restart<H: Host<Self>>(host: &mut H, launcher: Option<String>, cx: &mut Context<H>) {
-        let u = host.split().0;
+        let (u, needs) = host.split();
+        let room = needs.room;
         let exe = match &u.copy {
             Ok(install) => Ok(install.launcher()),
             Err(_) => std::env::current_exe(),
@@ -959,6 +964,7 @@ impl Updates {
             }
         };
         command.env_remove(update::PRETEND_ENV);
+        command.args(run_as_admin::args_opening([], room.as_deref()));
         match &launcher {
             Some(tag) => command.env(updater::UPDATED_ENV, tag),
             None => command.env_remove(updater::UPDATED_ENV),
@@ -971,7 +977,10 @@ impl Updates {
             spawned.as_ref().map(std::process::Child::id),
         ));
         match spawned {
-            Ok(_) => cx.quit(),
+            Ok(_) => {
+                crate::features::multiplayer::closing::stay();
+                cx.quit()
+            }
             Err(e) => {
                 crate::app::one_launcher::take_back(cx);
                 u.phase = Phase::Failed(match Block::of(&program, &e) {
