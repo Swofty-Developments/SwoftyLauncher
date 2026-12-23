@@ -365,6 +365,11 @@ pub(crate) fn room_status(state: &SessionState) -> Status {
     }
 }
 
+/// Whether the room offers to show the game: it starts under its cover, which hides whatever the game asks.
+pub(crate) fn shows_game_button(state: &SessionState) -> bool {
+    state.game.as_ref().is_some_and(GameStatus::covered)
+}
+
 /// What the player does next once everyone is in F1 25's lobby.
 pub(crate) fn lobby_hint(host: bool, phase: &Phase) -> &'static str {
     match (host, phase) {

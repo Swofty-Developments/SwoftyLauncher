@@ -10,6 +10,7 @@ pub mod dress;
 #[cfg(test)]
 mod dress_tests;
 pub mod edit;
+mod face;
 mod game_names;
 pub mod grid;
 pub mod history;
