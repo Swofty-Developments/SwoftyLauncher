@@ -438,6 +438,8 @@ fn a_matched_profile_keeps_the_players_own_cosmetic_option_values() {
         doc["options"] = options;
         serde_json::from_value::<AddonManifest>(doc).unwrap()
     };
+    let mut kerbs = slider("kerbs", true);
+    kerbs["binds"] = json!("db");
     let values = |list: &[(&str, i32)]| -> BTreeMap<String, serde_json::Value> {
         list.iter().map(|(id, v)| ((*id).to_owned(), json!(v))).collect()
     };
@@ -450,7 +452,8 @@ fn a_matched_profile_keeps_the_players_own_cosmetic_option_values() {
                 slider("laps", false),
                 slider("wear", false),
                 slider("hud", true),
-                slider("lights", true)
+                slider("lights", true),
+                kerbs
             ]),
         ),
         with("x.mouse", true, json!([slider("sensitivity", false)])),
@@ -461,7 +464,7 @@ fn a_matched_profile_keeps_the_players_own_cosmetic_option_values() {
     own.options = BTreeMap::from([
         (
             "x.season".to_owned(),
-            values(&[("laps", 9), ("wear", 9), ("hud", 2), ("lights", 9)]),
+            values(&[("laps", 9), ("wear", 9), ("hud", 2), ("lights", 9), ("kerbs", 9)]),
         ),
         ("x.mouse".to_owned(), values(&[("sensitivity", 8)])),
         ("x.look".to_owned(), values(&[("size", 4)])),
@@ -489,7 +492,7 @@ fn a_matched_profile_keeps_the_players_own_cosmetic_option_values() {
         assert_eq!(
             p.options["x.season"],
             values(&[("laps", 7), ("hud", 2), ("lights", 1)]),
-            "given values stay, a gameplay option without one keeps its default, a cosmetic one is the player's"
+            "given values stay, a gameplay or database option without one keeps its default, another cosmetic one is the player's"
         );
         assert_eq!(p.options["x.mouse"], values(&[("sensitivity", 8)]));
         assert_eq!(

@@ -10,7 +10,7 @@ use crate::addons::builtin::CORE_ID;
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage};
 use crate::install::Game;
-use crate::manifest::{AddonManifest, Multiplayer};
+use crate::manifest::{AddonManifest, Binds, Multiplayer};
 use crate::profile::Profile;
 use crate::store::Store;
 
@@ -481,7 +481,9 @@ fn built_profile(
 
 /// Gives `p` the player's `own` option values that a match leaves out. A cosmetic addon plays with the player's
 /// own values, whether or not the host's list or a career's set has it too. Any other addon takes them only for
-/// its cosmetic options that have no value yet: a value the host or a career's setup gives stays.
+/// its cosmetic options that have no value yet: a value the host or a career's setup gives stays. One that binds
+/// the database changes what the build makes of the addon, which the match compares, so it keeps its default;
+/// the core's own are counted the same whatever their value.
 fn keep_own_options(p: &mut Profile, own: &Profile, installed: &BTreeMap<String, AddonManifest>) {
     let on: Vec<String> = p.enabled().map(str::to_owned).collect();
     for m in on.iter().filter_map(|id| installed.get(id)) {
@@ -497,6 +499,7 @@ fn keep_own_options(p: &mut Profile, own: &Profile, installed: &BTreeMap<String,
             .options
             .iter()
             .filter(|o| o.multiplayer == Some(Multiplayer::Cosmetic))
+            .filter(|o| m.id == CORE_ID || o.binds != Binds::Db)
         {
             if let Some(value) = own.and_then(|own| own.get(&o.id)) {
                 p.options
