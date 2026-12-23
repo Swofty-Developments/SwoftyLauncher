@@ -459,6 +459,8 @@ std::string Core::hello_json() const
     import_args.emplace_back(std::string("career"));
     import_args.emplace_back(std::string("own"));
     o["import_args"] = std::move(import_args);
+    // This core sends race.standing and takes race.puppet stand.
+    o["stands"] = true;
     return swofty::json::dump(swofty::json::Value(std::move(o)));
 }
 
@@ -531,6 +533,10 @@ void Core::core_method(const Call &call, Reply reply)
                          "{\"car\":" + std::to_string(n) + ",\"command\":\"" + command + "\",\"args\":" + v + "}", conn);
             };
         };
+        if (name == "radio" && live().keeps_answers()) {
+            reply(s, {});
+            return;
+        }
         auto n = static_cast<int32_t>(car->as_int());
         s = name.starts_with("strategy") || changes_setup(name)
                 ? live().setup_changed(n, name == "setup_submit", order("car_setup"))
@@ -685,8 +691,41 @@ void Core::run(const Call &call, Reply reply)
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "begin" || m == "end")) {
         s = live().puppet(m == "begin", call.conn);
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "knowledge") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("knowledge takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.knowledge");
+        s = has.ok() ? live().knowledge(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "messages") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("messages takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.events");
+        s = has.ok() ? live().messages(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "replays") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("replays takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.replays");
+        s = has.ok() ? live().replays(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "replay") {
+        s = live().replay_play(call.args, queued);
+        if (s.ok())
+            return;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "replay_stop") {
+        s = live().replay_stop(queued);
+        if (s.ok())
+            return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "feed") {
         s = live().puppet_feed(queued);
+        if (s.ok())
+            return;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "stand") {
+        s = live().puppet_stand(call.args, queued);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "finish") {

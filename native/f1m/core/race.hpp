@@ -231,7 +231,11 @@ std::optional<bool> command_pause(std::string_view args, std::string *why);
 // The sim's TMap<PauseLayer, {float scale, bool on}>, this far before the playback rate (Steam 1.11.0 and Epic 1.10.0:
 // the rows race.time_scale_push and race.puppet.rate).
 inline constexpr uintptr_t LAYERS_BEFORE_RATE = 0x50;
-// Whether a layer pauses the sim now, as the game looks it up; nullopt when the map does not read as one.
+// How many layers the game's PauseLayer has, and the one a replay runs on.
+inline constexpr uint8_t PAUSE_LAYERS = 20, PAUSE_REPLAY = 5;
+// The scale a layer holds now, as the game looks it up; -1 when it holds none, nullopt when the map does not read as one.
+std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer);
+// Whether it pauses the sim.
 std::optional<bool> layer_pauses(Platform &p, uintptr_t map, uint8_t layer);
 // The car argument of a session-wide command (JSON null).
 inline constexpr int32_t NO_CAR = -1;
