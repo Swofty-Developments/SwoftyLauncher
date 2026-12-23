@@ -369,8 +369,10 @@ private:
     int64_t messages_since_ms_ = 0;
     unsigned messages_shown_ = 0;
     bool shares_knowledge() const;
-    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for.
+    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for. Of two whose
+    // values were bad once, no more are taken.
     std::string knowledge_frame_;
+    std::optional<unsigned> knowledge_stopped_;
     unsigned knowledge_pairing_ = 0;
     void take_knowledge(const std::string &frame);
     void show_knowledge(uintptr_t sim);

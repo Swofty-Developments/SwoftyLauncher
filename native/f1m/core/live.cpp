@@ -550,6 +550,8 @@ void Live::on_race_tick(uintptr_t sim)
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
         if (shares_knowledge())
             known = knowledge_.due(*p_, sim, command_handlers(), who, now_ms());
+        if (const std::string bad = knowledge_.problem(); !bad.empty() && log_)
+            log_("race.puppet: what practice taught the other players' cars is not sent for the rest of this session: " + bad);
         if (shares_events())
             happened = events_out_.due(*p_, sim);
         if (shares_laps())
@@ -773,7 +775,7 @@ bool Live::shares_knowledge() const { return !knowledge_off_ && table_ && table_
 
 void Live::take_knowledge(const std::string &frame)
 {
-    if (!shares_knowledge() || frame.find("\"knowledge\"") == std::string::npos)
+    if (!shares_knowledge() || knowledge_stopped_ == puppet_.pairing() || frame.find("\"knowledge\"") == std::string::npos)
         return;
     knowledge_frame_ = frame;
     knowledge_pairing_ = puppet_.pairing();
@@ -787,10 +789,14 @@ void Live::show_knowledge(uintptr_t sim)
     if (knowledge_frame_.empty() || !shares_knowledge() || !puppet_.on() || !puppet_.shows(sim) || puppet_.replaced(*p_, sim) ||
         puppet_.host_ahead())
         return;
-    std::string why;
-    const unsigned changed = knowledge::show(*p_, sim, command_handlers(), std::exchange(knowledge_frame_, {}), &why);
+    const auto [changed, why, bad] =
+        knowledge::show(*p_, sim, command_handlers(), std::exchange(knowledge_frame_, {}), host_sets_up());
+    if (!bad.empty())
+        knowledge_stopped_ = puppet_.pairing();
     if (!log_)
         return;
+    if (!bad.empty())
+        log_("race.puppet: what practice taught the player's own cars is not shown for the rest of this session: " + bad);
     if (changed && !std::exchange(knowledge_told_, true))
         log_("race.puppet: what practice taught the player's own cars follows the host's game");
     if (!why.empty() && why != knowledge_why_)

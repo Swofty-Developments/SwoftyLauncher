@@ -658,9 +658,10 @@ static void core_start()
         expect(err.ok() && hello["capabilities"]["race.control"].as_string() == "unavailable: ue.guobjectarray" &&
                    hello["capabilities"]["race.control.session_setup"].as_string() == "unavailable: ue.guobjectarray",
                "a room is told that another player's car can be set up between runs wherever its addresses are found");
-        for (const char *kept : {"race.puppet.knowledge", "race.puppet.laps"})
-            expect(hello["capabilities"][kept].as_string() == "unavailable: it would stay in a career a guest saves",
-                   "but not that a guest's game takes what its save would keep");
+        expect(hello["capabilities"]["race.puppet.knowledge"].as_string() == "unavailable: ue.guobjectarray",
+               "and that a guest's game shows what practice taught its cars");
+        expect(hello["capabilities"]["race.puppet.laps"].as_string() == "unavailable: it would stay in a career a guest saves",
+               "but not that it takes the pit stops its save would keep");
         expect(hello["capabilities"]["race.puppet.replays"].as_string() ==
                    (*replays ? "unavailable: SWOFTY_F1M_REPLAYS turns it off" : "unavailable: ue.guobjectarray"),
                "the environment turns the shared replays off");
