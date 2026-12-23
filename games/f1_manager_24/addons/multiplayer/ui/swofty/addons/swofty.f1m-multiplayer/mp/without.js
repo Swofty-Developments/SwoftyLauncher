@@ -144,14 +144,14 @@ define(["./kit", "./race"], function (Kit, Race) {
             if (!last)
                 return h("div", null);
             var words = last;
-            return h("div", { className: Kit.cls("f1m-without", props.low && "f1m-without-low") },
+            return h("div", { className: Kit.cls("f1m-without", props.low && "f1m-without-low", props.under && "f1m-without-under") },
                 !props.waits ? null : h("div", { key: "do", className: "f1m-without-do" },
                     icon && names ? h(icon, { rootClassName: "f1m-without-key", inputName: names.Thumb_Right_Press }) : null,
                     h(Kit.Button, { label: props.said || words.label, disabled: props.busy || !!props.said, onSelect: ask })),
                 h(Kit.MessageBox, { key: "box", show: props.asking, title: words.title, text: words.text, buttons: [{ label: words.label, onSelect: go }, { label: "Wait", onSelect: wait }] }));
         }
 
-        var ui = std.ui.mount("screen.top", Way, { waits: null, asking: false, busy: false, said: null, low: false }, { live: false });
+        var ui = std.ui.mount("screen.top", Way, { waits: null, asking: false, busy: false, said: null, low: false, under: false }, { live: false });
 
         function visible() {
             return shown && box && !!player && !(std.menu && std.menu.isOpen)
@@ -160,7 +160,7 @@ define(["./kit", "./race"], function (Kit, Race) {
 
         function draw() {
             if (!gone)
-                ui.update({ waits: visible() ? player : null, asking: asking && visible(), busy: busy, said: said, low: std.screen.current === "weekend" });
+                ui.update({ waits: visible() ? player : null, asking: asking && visible(), busy: busy, said: said, low: std.screen.current === "weekend", under: std.screen.weekend === "SessionOptions" });
         }
 
         // The right stick opens the question. The game's message box then takes every button itself.

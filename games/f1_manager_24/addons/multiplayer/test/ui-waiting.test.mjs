@@ -175,9 +175,9 @@ test("sprint stages are compared by the weekend's order, not by number", () => {
 test("the choice to manage or simulate gets one line, and none when there is nobody to share it with", () => {
     const at = { ...AT, screen: "SessionOptions" };
     assert.match(model.choice(state("h", {}), at), /skipped for everyone/);
-    assert.match(model.choice(state("a", {}), at), /Manage it to take part/);
-    assert.equal(model.choice(state("a", {}), AT), null);
-    assert.equal(model.choice(state("a", { host_left: true }), at), null);
+    assert.equal(model.choice(state("a", {}), at), null, "a guest has nothing to choose");
+    assert.equal(model.choice(state("h", {}), AT), null);
+    assert.equal(model.choice(state("h", { paused: { member: "b", name: "Bo" } }), at), null);
 });
 
 test("what the room link explains is left to it: nothing of ours, and no word in the button", () => {
@@ -507,7 +507,7 @@ test("leaving takes everything away: our parts, the lights, timers, listeners an
 });
 
 test("the choice line is there only on the screen with the choice", () => {
-    const w = run(state("a", {}));
+    const w = run(state("h", {}));
     assert.equal(w.mounted.length, 0);
     w.go("SessionOptions");
     assert.equal(w.mounted.length, 1);
@@ -556,11 +556,10 @@ test("the toast is only for the player the room waits for, on a page without Con
     const say = plain(model.reminder(late, at("CarSetup")));
     assert.equal(say.title, "The room is waiting for you");
     assert.match(say.text, /go back and press the start button/);
-    assert.match(model.reminder(late, at("SessionOptions")).text, /Manage session/);
     assert.match(model.reminder(late, at("CarSetup", { kept: true })).text, /press I'm ready/);
     const parts = [{ member: "a", car: 7, player_car: 2, part: "front_wing", why: "missing" }];
     assert.match(model.reminder(state("a", gate(["a"], { ready: false, parts })), at("Warehouse")).text, /front wing on car 2/);
-    for (const screen of ["PreSession", "SessionOverview", "Race", "Practice", "SessionResults"])
+    for (const screen of ["PreSession", "SessionOverview", "SessionOptions", "Race", "Practice", "SessionResults"])
         assert.equal(model.reminder(late, at(screen)), null, screen);
     assert.equal(model.reminder(late, at("CarSetup", { raceView: true })), null);
     assert.equal(model.reminder(late, at("CarSetup", { silent: true })), null);

@@ -806,7 +806,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return null;
         var steps = typeof l.step === "number" && (l.value === null || l.value === undefined);
         var own = { value: l.value, at: steps ? l.step : undefined, of: steps ? STEPS.length : undefined };
-        var box = { className: Kit.cls("f1m-link", props.low && "f1m-link-low"), ref: props.lineRef };
+        var box = { className: Kit.cls("f1m-link", props.low && "f1m-link-low", props.under && "f1m-link-under"), ref: props.lineRef };
         // Nothing comes back when the game's banner style is not there. The line still has to say it then.
         var banner = Kit.Banner ? Kit.Banner(Object.assign({ title: l.head, text: props.long || l.text, tone: l.tone }, own)) : null;
         if (banner)
@@ -891,7 +891,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             el = node;
             enterLine();
         };
-        var lineUi = std.ui.mount("screen.top", Line, { line: null, long: null, low: false, lineRef: setLine }, { live: false });
+        var lineUi = std.ui.mount("screen.top", Line, { line: null, long: null, low: false, under: false, lineRef: setLine }, { live: false });
         var dialogUi = !OPTIONS.dialog ? null : std.ui.mount("screen", Dialog, { dialog: null, game: null, closing: false }, { live: false });
 
         function enterLine() {
@@ -937,18 +937,20 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             }
             // The game's race control banner has the top of the race screen, so the line stands under its place there.
             var low = !!std.screen && std.screen.current === "weekend";
+            // The session options have their heading in the middle, where the line is elsewhere.
+            var under = !!std.screen && std.screen.weekend === "SessionOptions";
             var wasLeaving = !!leaving;
             drop(leaving);
             leaving = null;
             if (wasLeaving)
                 Motion.stop(el);
-            var same = was && was.key === next.key && was.text === next.text && was.step === next.step && was.value === next.value && was.long === long && was.low === low;
-            line = Object.assign({ long: long, low: low }, next);
+            var same = was && was.key === next.key && was.text === next.text && was.step === next.step && was.value === next.value && was.long === long && was.low === low && was.under === under;
+            line = Object.assign({ long: long, low: low, under: under }, next);
             if (same && !wasLeaving)
                 return;
             if (!was || was.id !== next.id || wasLeaving)
                 entering = { name: quiet ? "drop" : enterKind(next), sound: !quiet };
-            lineUi.update({ line: next, long: long, low: low });
+            lineUi.update({ line: next, long: long, low: low, under: under });
             enterLine();
         }
 

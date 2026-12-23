@@ -171,8 +171,8 @@ define([], function () {
             queue: function () { return state.queue; },
             counts: function () { return queueCounts(state.queue); },
             receive: function (topic, body, sender) {
-                // The room's own word on a red flag, for module redflag.
-                if (body && body.red_flag)
+                // The room's own word on a red flag or the host's session, for the modules redflag and options.
+                if (body && (body.red_flag || body.weekend))
                     return;
                 if (topic === TOPIC_REPORT) {
                     var r = Object.assign({}, body, { sender: sender });
