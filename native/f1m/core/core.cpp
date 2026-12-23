@@ -258,6 +258,8 @@ int Core::start(const Env &env)
     live().set_track_bases(arm_.track_bases);
     if (table_.status(SWOFTY_F1M_CAP_CAREER_IMPORT_FILE).ok() && env.saved_dir.empty())
         table_.set_unavailable(SWOFTY_F1M_CAP_CAREER_IMPORT_FILE, "the game's save folder is not known");
+    if (table_.status(SWOFTY_F1M_CAP_CAREER_IMPORT_IN_PLACE).ok() && env.saved_dir.empty())
+        table_.set_unavailable(SWOFTY_F1M_CAP_CAREER_IMPORT_IN_PLACE, "the game's save folder is not known");
     if (arm_.armed("career.looks")) {
         auto guard = std::make_unique<LooksGuard>(env.saved_dir.empty() ? std::filesystem::path() : env.saved_dir / "Swofty", [] {
             return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
@@ -547,6 +549,15 @@ void Core::core_method(const Call &call, Reply reply)
         reply(Status::good(), {});
         return;
     }
+    if (m == "page_free") {
+        if (!args["free"].is_bool()) {
+            reply(Status::refused("page_free takes {\"free\": true | false}"), {});
+            return;
+        }
+        live().page_free(args["free"].as_bool(), call.conn);
+        reply(Status::good(), {});
+        return;
+    }
     if (m == "serve") {
         std::string name(args["name"].as_string());
         Status s = Status::good();
@@ -800,6 +811,20 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         s = live().import_file(std::move(bytes), queued, std::move(as), call.conn);
+        if (s.ok())
+            return;
+    } else if (cap == SWOFTY_F1M_CAP_CAREER_IMPORT_IN_PLACE && m == "import") {
+        std::string bytes;
+        ImportAs as;
+        if (Status st = import_as(args, &as); !st.ok()) {
+            reply(st, {});
+            return;
+        }
+        if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
+            reply(Status::refused("import takes {\"bytes\": \"<base64>\"}"), {});
+            return;
+        }
+        s = live().import_in_place(std::move(bytes), queued, std::move(as), std::string(args["from"].as_string()), call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "import") {

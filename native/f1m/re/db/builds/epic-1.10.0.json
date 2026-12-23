@@ -332,6 +332,10 @@
   "career.save_to_memory": {
    "match": "0x144256092",
    "target": "0x144255fd0"
+  },
+  "career.table_notice": {
+   "match": "0x141f47bcd",
+   "target": "0x141f2d980"
   }
  },
  "unresolvable": {
@@ -431,6 +435,7 @@
   "game": true,
   "career.live": false,
   "career.import_file": false,
+  "career.import_in_place": false,
   "career.humans": true,
   "career.looks": true,
   "race.rules": true,
