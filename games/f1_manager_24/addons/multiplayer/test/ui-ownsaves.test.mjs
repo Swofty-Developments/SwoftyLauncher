@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const mp = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
 const node = (nodeName, attributes, ...children) => ({ nodeName, attributes, children });
-const LINE = "This is the room's career. Save it as a new save instead.";
+const LINE = "This save can't be overwritten now. Use New save instead.";
 const at = (day, min = 0) => [0, 0, min, 20, day, 12, 2026];
 
 // The game's save screen over a list of saves: save3 is the room's, save1 and save2 are the player's own careers.
@@ -142,6 +142,33 @@ test("a save that only shows up late, two at once or one without the room's save
     unasked.saves.save7 = at(24);
     unasked.list();
     assert.equal(unasked.open("save7"), false);
+});
+
+test("while it isn't sure that the room's career is the one open, nothing can be overwritten", async () => {
+    const w = await mounted(room());
+    w.list().attributes.onSelect();
+    w.saves.save4 = at(23, 30);
+    w.list();
+    assert.equal(w.open("save4"), true);
+    const held = room();
+    held.live.career_held = true;
+    const all = (...slots) => slots.map(w.open);
+    w.set(held);
+    assert.deepEqual(all("save1", "save3", "save4"), [false, false, false]);
+    assert.equal(w.info("save3").line, LINE);
+    w.list().attributes.onSelect();
+    assert.deepEqual(w.sent, ["new", "new"], "New save stays");
+    w.saves.save5 = at(23, 50);
+    w.list();
+    assert.equal(w.open("save5"), false);
+    w.set(room({ live: null, link: { state: "down" } }));
+    assert.deepEqual(all("save1", "save3"), [false, false], "a lost link changes nothing");
+    w.set(room());
+    w.list();
+    assert.deepEqual(all("save1", "save3", "save4", "save5"), [false, true, true, false], "a save made meanwhile may be theirs");
+    w.set(held);
+    w.set({ room: null, live: null, link: null });
+    assert.deepEqual(all("save1", "save3", "save4"), [false, false, false], "the room's career can still be open after the room");
 });
 
 test("the host, a player without a room and the load screen keep the game's own buttons", async () => {

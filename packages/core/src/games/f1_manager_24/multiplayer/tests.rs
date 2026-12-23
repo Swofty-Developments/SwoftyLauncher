@@ -963,6 +963,7 @@ fn a_kept_career_reads_its_players_and_room_with_and_without_when_it_changed() {
     }))
     .unwrap();
     assert!(live.owned && live.room.is_none() && live.updated_at == 0);
+    assert_eq!(live.save.unwrap().sha256, "ab");
     assert!(live.members.len() == 1 && live.members[0].owner && live.members[0].name == "Host");
     let later: Career = serde_json::from_value(json!({
         "career_id": "1", "room": "F1-ABC123", "updated_at": 1_766_000_000,
@@ -970,6 +971,7 @@ fn a_kept_career_reads_its_players_and_room_with_and_without_when_it_changed() {
     .unwrap();
     assert_eq!(later.room.as_deref(), Some("F1-ABC123"));
     assert_eq!(later.updated_at, 1_766_000_000);
+    assert_eq!(later.save, None);
 }
 
 #[test]
@@ -987,4 +989,20 @@ fn leaving_reads_the_days_that_stay_on_this_computer_and_an_older_modules_answer
     );
     assert_eq!(of(Value::Null), None);
     assert_eq!(LastDays::of(Value::Null), None);
+}
+
+#[test]
+fn the_hosts_kept_save_is_named_by_its_day_and_checksum() {
+    let root = temp("mp-kept-save");
+    assert_eq!(super::kept_save(&root), None);
+    let path = root.join(super::KEPT_SAVE);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let bytes = career_file([b"main database", b"older one", b"oldest"]);
+    std::fs::write(&path, &bytes).unwrap();
+    let kept = super::kept_save(&root).unwrap();
+    assert_eq!(kept.day, 45737);
+    assert_eq!(kept.sha256, crate::game_folder::baseline::sha256_bytes(&bytes));
+    std::fs::write(&path, &bytes[..40]).unwrap();
+    assert_eq!(super::kept_save(&root), None);
+    std::fs::remove_dir_all(&root).ok();
 }

@@ -487,7 +487,10 @@ void Live::on_race_tick(uintptr_t sim)
     if (p_)
         puppet_.ticked(*p_, sim);
     old_laps_go();
-    if (check_session(sim)) {
+    const bool sound = check_session(sim);
+    if (p_)
+        puppet_.top_up(*p_, sim);
+    if (sound) {
         show_knowledge(sim);
         show_laps(sim);
     }
@@ -2692,7 +2695,10 @@ void Live::see_world(const GameState &g)
     // The core's own save before a reload is no reason to leave the imported career waiting for its load.
     const bool busy = !ours && (state != 0 || g.saving.value_or(false));
     const uint32_t said = page_says_;
-    if (g.world != world_ || said != page_heard_ || busy)
+    const bool moved = g.weekend_stage != stage_seen_ || g.session_state != session_seen_;
+    stage_seen_ = g.weekend_stage;
+    session_seen_ = g.session_state;
+    if (g.world != world_ || said != page_heard_ || busy || moved)
         steady_since_ms_ = world_look_ms_;
     if (said != page_heard_)
         page_world_ = g.world;
@@ -2709,7 +2715,7 @@ void Live::page_screen(std::string_view id, uint64_t conn)
 {
     page_conn_ = conn;
     page_up_ = id == "hub" || id == "weekend";
-    page_prepares_ = id == "preparation";
+    page_between_ = id == "preparation" || id == "overview";
     page_says_++;
 }
 
@@ -2718,7 +2724,8 @@ bool Live::steady() const { return now_ms() - steady_since_ms_ >= quiet_ms_; }
 bool Live::page_shows(const GameState &g) const
 {
     return page_up_ || !page_heard_ ||
-           (page_prepares_ && g.screen == Screen::race_weekend && g.weekend_stage && g.session_state == 0);
+           (page_between_ && g.screen == Screen::race_weekend && g.weekend_stage &&
+            (g.session_state == state::SESSION_NONE || g.session_state == state::SESSION_OVER));
 }
 
 void Live::when_settled(const GameState &g, WaitingLoad load)
@@ -2765,7 +2772,7 @@ void Live::connection_over(uint64_t conn)
     uint64_t page = conn;
     const bool was_page = page_conn_.compare_exchange_strong(page, 0);
     if (was_page) {
-        page_up_ = page_prepares_ = false;
+        page_up_ = page_between_ = false;
         steady_since_ms_ = now_ms();
     }
     if (!waiting_load_)

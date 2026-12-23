@@ -1,7 +1,7 @@
 // Keeps a guest's own careers: the game's save screen lists every save of the player, and overwriting one while the room's
 // career is loaded would replace it. Only the room's own save, which the launcher names after reading the file, and the new
 // saves this page saw the game make can be overwritten. The page can't read whose career any other save is, so those are
-// off and say why. "New save", deleting and the host's game stay as they are.
+// off, with a line. "New save", deleting and the host's game stay as they are.
 define(["./native"], function (Native) {
     "use strict";
 
@@ -10,12 +10,20 @@ define(["./native"], function (Native) {
     var OVERWRITE = "[LOADSAVE_OVERWRITE_DATA]";
     var NEW = "[LOADSAVE_NEWSAVE]";
     var LOCK_ICON = "img/icons/lock.svg";
-    var LINE = "This is the room's career. Save it as a new save instead.";
+    // Also true with a career of their own open, and after the room.
+    var LINE = "This save can't be overwritten now. Use New save instead.";
 
     function isGuest(state) {
         var live = state && state.live;
         var me = ((live && live.members) || []).filter(function (m) { return m.id === live.me; })[0];
         return !!(state && state.room) && !(me ? me.host : state.room.host);
+    }
+
+    // The room's engine isn't sure that the career open is the room's: the player may have one of their own open, which must
+    // not go into the room's save, but it can be the room's as well, so theirs stay off too. What was so (`before`) holds
+    // while the engine says nothing.
+    function unsure(state, before) {
+        return state && state.live ? state.live.career_held === true : !!before;
     }
 
     // The game keeps the room's career after its room is closed or left, so a guest's page stays careful until it ends.
@@ -79,6 +87,7 @@ define(["./native"], function (Native) {
         var native = Native.create(std);
         var data = std.game.data;
         var on = guards(store.get(), false);
+        var other = unsure(store.get(), false);
         var made = {};
         var asked = null;
         var shown = {};
@@ -109,7 +118,7 @@ define(["./native"], function (Native) {
 
         function allowed(info) {
             var slot = info && info.context ? data.get(info.context, "slotName", null) : null;
-            if (!slot)
+            if (!slot || other)
                 return false;
             settle();
             return made[slot] === true || roomSave() === String(slot);
@@ -140,7 +149,7 @@ define(["./native"], function (Native) {
                         var make = v.attributes && v.attributes.label === NEW ? v.attributes.onSelect : null;
                         return typeof make !== "function" ? v : Object.assign({}, v, { attributes: Object.assign({}, v.attributes, { onSelect: function () {
                             // Without the room's save in the list it can't be told whether that list is whole.
-                            asked = roomSave() in shown ? shown : null;
+                            asked = !other && roomSave() in shown ? shown : null;
                             return make.apply(this, arguments);
                         } }) });
                     });
@@ -149,8 +158,10 @@ define(["./native"], function (Native) {
         ];
         var off = store.watch(function (state) { return state; }, function (state) {
             var before = on;
+            var had = other;
             on = guards(state, before);
-            if (on !== before)
+            other = unsure(state, had);
+            if (on !== before || other !== had)
                 panels.forEach(function (p) { p.redraw(); });
         });
         return function () {

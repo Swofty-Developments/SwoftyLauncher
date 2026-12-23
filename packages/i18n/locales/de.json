@@ -1812,5 +1812,11 @@
   "The last start ran out of memory. Free up space on drive {drive}: before you start.": "Beim letzten Start ging der Speicher aus. Gib vor dem Start Platz auf Laufwerk {drive}: frei.",
   "The last start ran out of memory. Close other programs, or let Windows manage the page file.": "Beim letzten Start ging der Speicher aus. Schließe andere Programme oder lass Windows die Auslagerungsdatei verwalten.",
   "The page file is too small for this game. Let Windows manage the page file before you start.": "Die Auslagerungsdatei ist zu klein für dieses Spiel. Lass sie vor dem Start von Windows verwalten.",
-  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "Die Auslagerungsdatei kann nicht weiter wachsen. Gib vor dem Start Platz auf Laufwerk {drive}: frei."
+  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "Die Auslagerungsdatei kann nicht weiter wachsen. Gib vor dem Start Platz auf Laufwerk {drive}: frei.",
+  "Your room's career is saved up to {day}.": "Die Karriere deines Raums ist bis {day} gespeichert.",
+  "Your room's career is on the server without its last days.": "Die Karriere deines Raums liegt ohne ihre letzten Tage auf dem Server.",
+  "Your room's career is saved.": "Die Karriere deines Raums ist gespeichert.",
+  "Your room's career is still being saved.": "Die Karriere deines Raums wird noch gespeichert.",
+  "Open the room again to go on. Continue in the game opens your own career.": "Öffne den Raum wieder, um weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere.",
+  "Join the room again to go on with it. Continue in the game opens your own career.": "Tritt dem Raum wieder bei, um sie weiterzuspielen. „Fortsetzen“ im Spiel öffnet deine eigene Karriere."
 }

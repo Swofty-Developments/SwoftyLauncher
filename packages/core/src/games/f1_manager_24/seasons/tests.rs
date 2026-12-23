@@ -5080,3 +5080,16 @@ fn a_held_trigger_the_season_defines_again_keeps_the_seasons_text() {
         1
     );
 }
+
+#[test]
+fn the_cadillac_repair_never_touches_a_created_team_beside_the_team_the_player_manages() {
+    let c = cadillac_db([(13, 32), (99, 32)], 7);
+    c.execute_batch(
+        "INSERT INTO Staff_DriverData VALUES (99);\
+         ALTER TABLE Player ADD COLUMN CustomTeamEnabled INTEGER;\
+         UPDATE Player SET CustomTeamEnabled = 1;",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
+    assert_eq!(cadillac_seats(&c), vec![(13, 1), (99, 2)]);
+}

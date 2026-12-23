@@ -1735,5 +1735,11 @@
   "The last start ran out of memory. Free up space on drive {drive}: before you start.": "При прошлом запуске закончилась память. Освободите место на диске {drive}: перед запуском.",
   "The last start ran out of memory. Close other programs, or let Windows manage the page file.": "При прошлом запуске закончилась память. Закройте другие программы или разрешите Windows управлять файлом подкачки.",
   "The page file is too small for this game. Let Windows manage the page file before you start.": "Файл подкачки слишком мал для этой игры. Перед запуском разрешите Windows управлять им.",
-  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "Файлу подкачки некуда расти. Освободите место на диске {drive}: перед запуском."
+  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "Файлу подкачки некуда расти. Освободите место на диске {drive}: перед запуском.",
+  "Your room's career is saved up to {day}.": "Карьера вашей комнаты сохранена до {day}.",
+  "Your room's career is on the server without its last days.": "Карьера вашей комнаты хранится на сервере без последних дней.",
+  "Your room's career is saved.": "Карьера вашей комнаты сохранена.",
+  "Your room's career is still being saved.": "Карьера вашей комнаты ещё сохраняется.",
+  "Open the room again to go on. Continue in the game opens your own career.": "Откройте комнату снова, чтобы продолжить. «Продолжить» в игре открывает вашу собственную карьеру.",
+  "Join the room again to go on with it. Continue in the game opens your own career.": "Войдите в комнату снова, чтобы продолжить. «Продолжить» в игре открывает вашу собственную карьеру."
 }

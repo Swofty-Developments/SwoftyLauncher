@@ -36,6 +36,8 @@ use crate::shell::{Page, Shell};
 pub(super) const TICK: Duration = Duration::from_millis(500);
 pub(super) const GAME_EVERY: Duration = Duration::from_secs(2);
 pub(super) const ROOMS_EVERY: Duration = Duration::from_secs(5);
+/// The same while this player is in a room, where the list only stands beside it.
+const ROOMS_BESIDE_EVERY: Duration = Duration::from_secs(15);
 /// How long the room waits after its game exited for the game's session to write how it ended.
 pub(super) const EXIT_WAIT: Duration = Duration::from_secs(5);
 
@@ -661,8 +663,9 @@ impl Lobby {
         !self.game_polling && due(self.game_at, GAME_EVERY, now)
     }
 
-    pub(super) fn rooms_due(&self, now: Instant) -> bool {
-        !self.rooms_polling && !self.rooms_previewed && due(self.rooms_at, ROOMS_EVERY, now)
+    pub(super) fn rooms_due(&self, now: Instant, in_room: bool) -> bool {
+        let every = if in_room { ROOMS_BESIDE_EVERY } else { ROOMS_EVERY };
+        !self.rooms_polling && !self.rooms_previewed && due(self.rooms_at, every, now)
     }
 
     pub(super) fn print_due(&self) -> bool {
