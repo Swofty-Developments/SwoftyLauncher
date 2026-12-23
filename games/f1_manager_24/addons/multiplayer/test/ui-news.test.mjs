@@ -246,3 +246,14 @@ test("a name or message in square brackets is no key of the game's texts", async
     w.run(20000);
     assert.equal(w.told[1], "(X | a (b");
 });
+
+test("a notice that comes now is told, however far this PC's clock is from the room's", async () => {
+    for (const off of [-3600, 45, 3600]) {
+        const w = await world();
+        [...w.listeners].forEach((f) => f({ id: "n1", kind: "info", text: "New.", at: START / 1000 - off }, { old: off > 10 }));
+        w.run(10000);
+        [...w.listeners].forEach((f) => f({ id: "n2", kind: "info", text: "Another room's.", at: START / 1000 - off }, { old: true, first: true }));
+        w.run(10000);
+        assert.deepEqual(w.told, ["The room | New."], String(off));
+    }
+});

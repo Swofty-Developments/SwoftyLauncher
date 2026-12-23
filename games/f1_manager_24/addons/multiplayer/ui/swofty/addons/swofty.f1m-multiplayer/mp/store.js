@@ -213,9 +213,10 @@ define([], function () {
             }
         }
 
-        function tell(name, value, old) {
+        // old: from before now. first: it came with the room itself.
+        function tell(name, value, old, first) {
             listeners[name].slice().forEach(function (fn) {
-                safely(name + " listener", function () { fn(value, { old: old }); });
+                safely(name + " listener", function () { fn(value, { old: old, first: !!first }); });
             });
         }
 
@@ -235,7 +236,7 @@ define([], function () {
                 if (noticeIds[n.id])
                     return;
                 noticeIds[n.id] = true;
-                tell("notice", share(null, n), old || now() / 1000 - n.at > RECENT_S);
+                tell("notice", share(null, n), old || now() / 1000 - n.at > RECENT_S, old);
             });
         }
 

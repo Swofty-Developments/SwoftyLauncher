@@ -360,12 +360,12 @@ define(["./tell"], function (Tell) {
             }
         }
 
-        function notice(n, info) {
+        function notice(n, before) {
             var now = Date.now() / 1000;
             if (hasOwn("inbox") || !n)
                 return;
             // One from before this view: told only when the last view of this room didn't.
-            if (info && info.old) {
+            if (before) {
                 var last = seen();
                 if (last === null || !(n.at > last) || now - n.at > LATE_S)
                     return;
@@ -432,8 +432,9 @@ define(["./tell"], function (Tell) {
             service = m;
             pump();
         }, function () { return null; });
-        list(store.get() && store.get().notices).slice().reverse().forEach(function (n) { notice(n, { old: true }); });
-        undo.push(store.on("notice", notice));
+        list(store.get() && store.get().notices).slice().reverse().forEach(function (n) { notice(n, true); });
+        // What comes from here on is new, however far this PC's clock is from the room's, unless another room brings it along.
+        undo.push(store.on("notice", function (n, info) { notice(n, !!(info && info.first)); }));
         undo.push(store.watch("live", look, { now: true }));
         undo.push(store.watch("chat", chat, { now: true }));
         if (!hasOwn("chat"))
