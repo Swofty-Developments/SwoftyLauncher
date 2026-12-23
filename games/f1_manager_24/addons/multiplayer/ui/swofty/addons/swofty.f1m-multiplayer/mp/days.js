@@ -120,7 +120,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     // Who the room waits for, as the button's second row. The connection line explains a pause and a host who left;
     // nothing here says it again.
     function waits(view, now) {
-        if (!view.day || view.day.advancing || view.paused || view.hostLeft || view.notLive)
+        if (!view.day || view.racing || view.day.advancing || view.paused || view.hostLeft || view.notLive)
             return null;
         var left = autoLeft(view, now);
         var going = left === null ? [] : view.members.filter(function (m) { return list(view.day.auto.without).indexOf(m.id) >= 0; });
@@ -165,7 +165,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return null;
         var wait = waits(v, i.now);
         if (me.spectator)
-            return { mode: "watch", label: "Watching", sub: wait ? wait.text : "The days run when the players are ready", press: "none", left: wait ? wait.left : null };
+            return { mode: "watch", label: v.racing ? "Race weekend" : "Watching", sub: wait ? wait.text : v.racing ? "The days go on after it" : "The days run when the players are ready", press: "none", left: wait ? wait.left : null };
         if (i.moment)
             return { mode: "ready", label: "Everyone is ready", sub: "The days go on", press: "hold" };
         if (v.day && v.day.advancing)

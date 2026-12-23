@@ -135,15 +135,21 @@ test("a refusal is said in the button", async () => {
 test("who the host can go on without", async () => {
     const { model } = (await world()).module;
     const live = (more) => ({ live: Object.assign({ me: "h", members: [
-        { id: "h", name: "Ari", host: true, connected: true }, { id: "b", name: "Jo", connected: true },
+        { id: "h", name: "Ari", host: true, connected: true, ready: true }, { id: "b", name: "Jo", connected: true },
         { id: "c", name: "Kim", connected: false }, { id: "s", name: "Eve", connected: true, spectator: true }] }, more) });
     const who = (more) => { const w = model.waitsFor(live(more)); return w ? [w.why, w.ids.join()] : null; };
-    const day = (more) => ({ day: Object.assign({ waiting_for: ["h", "b", "c", "s"], can_advance_without: true, advancing: false }, more) });
+    const day = (more) => ({ day: Object.assign({ waiting_for: ["b", "c", "s"], can_advance_without: true, advancing: false }, more) });
     assert.deepEqual(who(day()), ["day", "b,c"]);
     assert.equal(who(day({ can_advance_without: false })), null, "the room doesn't allow it yet");
     assert.equal(who(day({ advancing: true })), null);
     assert.deepEqual(who(Object.assign(day(), { paused: { member: "c" } })), ["paused", "c"], "a pause comes before the day");
-    assert.equal(who({ paused: { member: "h" } }), null, "not without the host's own game");
+    assert.equal(who(day({ waiting_for: ["h", "b"] })), null, "the host isn't ready either");
+    assert.equal(who(Object.assign(day({ waiting_for: ["h", "c"] }), { paused: { member: "c" } })), null);
+    assert.equal(who({ paused: { member: "c" } }), null, "no day waits");
+    for (const race of [{ in_session: true, session: "Practice 1" }, { in_session: false }])
+        for (const paused of [null, { member: "c" }])
+            assert.equal(who(Object.assign(day(), { race, paused })), null, "a race weekend waits for nobody but at a session start");
+    assert.equal(who(Object.assign(day(), { paused: { member: "h" } })), null, "not without the host's own game");
     assert.deepEqual(who({ paused: { member: "c" }, race: { gate: { can_start_without: ["b"] } } }), ["start", "b,c"], "one answer for the start and the pause");
     assert.equal(who({ paused: { member: "c" }, race: { gate: { can_start_without: [] } } }), null);
     assert.equal(who(Object.assign(day(), { me: "b" })), null, "guests can't");
@@ -155,4 +161,20 @@ test("who the host can go on without", async () => {
     assert.match(say(day({ waiting_for: ["c"] })).text, /^Kim is away\./);
     assert.equal(say({ race: { gate: { can_start_without: ["b"] } } }).label, "Start without Jo");
     assert.equal(say({ race: { gate: { can_start_without: ["b"], why: "Jo's car is missing a part" } } }).text, "Jo's car is missing a part. The session starts without them.");
+    const parts = [{ member: "b", car: 1, part: "FrontWing", why: "destroyed" }, { member: "b", car: 2, part: "FrontWing", why: "destroyed" }];
+    const start = (without, more) => ({ race: { gate: { can_start_without: without, parts: parts.concat(more || []), why: "Jo's car has a destroyed part" } } });
+    assert.match(say(start(["b"])).text, /^Jo's car has a destroyed part\. The/);
+    assert.match(say(start(["c"])).text, /^Kim is away\./, "another player's parts are not the reason");
+    assert.equal(who(start(["b"], [{ member: "h", car: 1, part: "FrontWing", why: "missing" }])), null, "the host's own car holds the start too");
+});
+
+test("no button in a running practice while the room still lists who the next day waits for", async () => {
+    const w = await world({ room: "practice", screen: "weekend", change: (live) => {
+        live.day.waiting_for = live.members.filter((m) => !m.spectator).map((m) => m.id);
+        live.day.can_advance_without = true;
+        live.members.forEach((m) => { m.ready = false; });
+    } });
+    await w.stage.run(40000);
+    assert.equal(w.button(), "");
+    assert.deepEqual(await w.press("R3"), [false, false], "the game keeps the stick");
 });
