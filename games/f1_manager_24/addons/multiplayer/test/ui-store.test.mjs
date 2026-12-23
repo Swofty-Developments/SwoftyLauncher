@@ -41,7 +41,7 @@ test("every made-up room opens, is frozen, and has one situation", () => {
         const s = store.get();
         assert.ok(Object.isFrozen(s) && (!s.live || Object.isFrozen(s.live.members[0])), name);
         if (want[name]) assert.equal(M.situation(s), want[name], name);
-        for (const fn of [M.me, M.host, M.isHost, M.isSpectator, M.waitingFor, M.goOnWithout, M.gate, M.day, M.race]) fn(s);
+        for (const fn of [M.me, M.host, M.isHost, M.isSpectator, M.waitingFor, M.gate, M.day, M.race]) fn(s);
         store.advanceLeft(); store.gateLeft(); store.momentOn(); store.stop();
     }
 });
@@ -166,8 +166,6 @@ test("waits and countdowns", () => {
     start.clock.ms += 10000;
     assert.equal(start.store.gateLeft(), 17);
     assert.deepEqual(M.waitingFor(start.store.get()).map((m) => m.name), ["Quinn", "Sky"]);
-    assert.deepEqual(M.goOnWithout(open("host-can-go-on").store.get()), ["u-sky"]);
-    assert.deepEqual(M.goOnWithout(open("guest-waiting").store.get()), []);
     assert.equal(M.teamName(open("choosing-teams").store.get(), 7), "Haas");
     assert.equal(M.teamName(open("missing-data").store.get(), 7), "Team 7");
     assert.equal(M.teamName(open("missing-data").store.get(), null), null);

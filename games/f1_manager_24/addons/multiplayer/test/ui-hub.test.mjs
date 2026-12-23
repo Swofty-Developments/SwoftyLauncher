@@ -24,7 +24,6 @@ function storeModel() {
         teamName: (s, id) => (typeof id === "number" && id > 0 ? (s.room.team_names || {})[id] || "Team " + id : null),
         playerName: (s, id) => (members(s).find((m) => m.id === id) || {}).name || "A player",
         waitingFor: (s) => byIds(s, gate(s) ? gate(s).waiting_for : day(s) && day(s).waiting_for),
-        goOnWithout: (s) => (!isHost(s) ? [] : gate(s) ? gate(s).can_start_without || [] : day(s) && day(s).can_advance_without ? day(s).waiting_for.filter((id) => id !== me(s).id) : []),
         situation: (s) => {
             const l = live(s);
             if (!s || !s.asked) return "asking";

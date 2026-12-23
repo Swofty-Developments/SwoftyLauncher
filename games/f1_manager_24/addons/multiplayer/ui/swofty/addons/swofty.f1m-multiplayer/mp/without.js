@@ -21,8 +21,24 @@ define(["./kit", "./race"], function (Kit, Race) {
         return name.length > NAME_MAX ? name.slice(0, NAME_MAX - 1).trim() + "…" : name;
     }
 
-    // Who the host can go on without right now: { why, ids, names, away }, or null. A session start comes first, because
-    // the room then takes the answer for that start only, also while it is paused.
+    function has(ids, id) {
+        return list(ids).indexOf(id) >= 0;
+    }
+
+    // What the start waits for these players for, in the room's own words when it names nobody's parts.
+    function startReason(gate, ids, nameOf) {
+        var parts = list(gate.parts);
+        if (!parts.length)
+            return typeof gate.why === "string" ? gate.why.replace(/\.$/, "") : "";
+        return parts.filter(function (p) { return has(ids, p.member); }).map(function (p) {
+            return nameOf(p.member) + (p.why === "destroyed" ? "'s car has a destroyed part" : "'s car is missing a part");
+        }).filter(function (text, i, all) { return all.indexOf(text) === i; }).join(", ");
+    }
+
+    // Who the host can go on without right now: { why, ids, names, away }, or null. Only where the room stands still for
+    // someone else alone: at a session start the host has pressed, or on a day the host is ready to leave. The room keeps
+    // its list for the next day through a whole race weekend, and a session never waits for it. A session start comes
+    // first, because the room then takes the answer for that start only, also while it is paused.
     function waitsFor(state) {
         var live = state && state.live;
         var members = list(live && live.members);
@@ -34,18 +50,22 @@ define(["./kit", "./race"], function (Kit, Race) {
             return null;
         var gate = live.race && live.race.gate;
         var day = live.day;
+        if (gate ? list(gate.parts).some(function (p) { return p.member === live.me; })
+            : live.race || !day || day.advancing || has(day.waiting_for, live.me))
+            return null;
         var why = gate ? "start" : live.paused ? "paused" : "day";
         var ids = gate ? list(gate.can_start_without) : live.paused ? [live.paused.member]
-            : day && day.can_advance_without && !day.advancing ? list(day.waiting_for) : [];
+            : day.can_advance_without ? list(day.waiting_for) : [];
         // A paused player isn't in the room's list for the start, but the start waits for them too: one answer covers both.
         if (gate && ids.length && live.paused && ids.indexOf(live.paused.member) < 0)
             ids = ids.concat([live.paused.member]);
         ids = ids.filter(function (id) { var m = byId(id); return id && id !== live.me && !(m && m.spectator); });
         if (!ids.length)
             return null;
+        var nameOf = function (id) { var m = byId(id); return String((m && m.name) || (why === "paused" && live.paused.name) || "a player"); };
         return {
-            why: why, ids: ids, reason: gate && typeof gate.why === "string" ? gate.why.replace(/\.$/, "") : "",
-            names: ids.map(function (id) { var m = byId(id); return String((m && m.name) || (why === "paused" && live.paused.name) || "a player"); }),
+            why: why, ids: ids, reason: gate ? startReason(gate, ids, nameOf) : "",
+            names: ids.map(nameOf),
             away: ids.every(function (id) { var m = byId(id); return !!m && m.connected === false; })
         };
     }
