@@ -269,8 +269,9 @@ fn valid_weekend(name: &str) -> bool {
 }
 
 /// The weekends still to come whose track id isn't their track's in the career's build of `tracks`: a modded track's
-/// weekend that holds another id than the track has, or an id no track has.
-pub fn wrong_tracks(calendar: &Calendar, tracks: &[ProfileTrack]) -> Vec<String> {
+/// weekend that holds another id than the track has, or an id no track has. `complete` says whether `tracks` has every
+/// track the game does; without it an unknown id is left alone, since it can be right.
+pub fn wrong_tracks(calendar: &Calendar, tracks: &[ProfileTrack], complete: bool) -> Vec<String> {
     let names: Vec<String> = calendar.rounds.iter().map(|r| r.weekend.clone()).collect();
     let picks = track_picks(tracks, &names);
     calendar
@@ -282,7 +283,7 @@ pub fn wrong_tracks(calendar: &Calendar, tracks: &[ProfileTrack]) -> Vec<String>
                 picks
                     .iter()
                     .any(|p| p.modded && p.weekend == r.weekend && u32::from(p.track_stat_id) != id)
-                    || tracks.iter().all(|t| t.stat_id != id)
+                    || complete && tracks.iter().all(|t| t.stat_id != id)
             })
         })
         .map(|r| r.weekend.clone())
@@ -951,13 +952,21 @@ mod tests {
             round("rw_okayama_26", 43, true),
             round("rw_suzuka_26", 13, true),
         ]);
-        assert!(wrong_tracks(&right, &tracks).is_empty());
+        assert!(wrong_tracks(&right, &tracks, true).is_empty());
         let wrong = calendar(vec![
             round("rw_okayama_26", 13, true),
             round("rw_sepang_26", 60, true),
             round("rw_gone_26", 61, false),
         ]);
-        assert_eq!(wrong_tracks(&wrong, &tracks), ["rw_okayama_26", "rw_sepang_26"]);
+        assert_eq!(
+            wrong_tracks(&wrong, &tracks, true),
+            ["rw_okayama_26", "rw_sepang_26"]
+        );
+        assert_eq!(
+            wrong_tracks(&wrong, &tracks, false),
+            ["rw_okayama_26"],
+            "sepang can be a track only the game adds"
+        );
         let old = track_picks(&tracks, &["rw_monza".to_owned()]);
         assert_eq!(old[1].weekend, "rw_suzuka");
         assert_eq!(old[2].weekend, "rw_okayama");

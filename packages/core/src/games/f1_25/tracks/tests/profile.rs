@@ -32,6 +32,28 @@ fn a_build_holds_a_set_only_with_its_addons_and_no_other_track() {
 }
 
 #[test]
+fn a_track_without_a_row_in_the_build_is_the_games_to_add() {
+    let plan: PlanListing = serde_json::from_value(serde_json::json!({
+        "tracks": [
+            {"code": "okayama", "name": "Okayama", "addon": "mod.okayama"},
+            {"code": "sepang", "name": "Sepang", "addon": "mod.sepang"},
+        ],
+        "recorded": ["mod.other", "mod.sepang"],
+    }))
+    .unwrap();
+    let listed = [crate::launcher::ProfileTrack {
+        code: "okayama".into(),
+        stat_id: 43,
+        events: Vec::new(),
+        playable: true,
+        modded: true,
+        name: None,
+        addon: None,
+    }];
+    assert_eq!(plan.in_game(&listed), ["Sepang", "mod.other"]);
+}
+
+#[test]
 fn events_resolve_through_activities_and_packages_name_modded_tracks() {
     let added = [PlanTrack {
         code: "okayama".into(),

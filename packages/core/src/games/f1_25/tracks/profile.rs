@@ -108,6 +108,18 @@ pub(super) struct PlanListing {
     addons: BTreeMap<String, String>,
     #[serde(default)]
     tracks: Vec<PlanTrack>,
+    /// The addons whose track records add their rows in game, so the build's database lacks them.
+    #[serde(default)]
+    recorded: Vec<String>,
+}
+
+/// The tracks of a build that holds a set of addons.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetTracks {
+    /// The ones in the build's database, each with its id.
+    pub tracks: Vec<ProfileTrack>,
+    /// The ones only the game adds, whose ids the launcher can't know: a track's name, or the addon's id.
+    pub in_game: Vec<String>,
 }
 
 impl PlanListing {
@@ -118,6 +130,22 @@ impl PlanListing {
                 .tracks
                 .iter()
                 .all(|t| t.addon.as_ref().is_some_and(|a| addons.contains_key(a)))
+    }
+
+    /// The build's tracks that aren't among `listed`, its database's.
+    pub(super) fn in_game(&self, listed: &[ProfileTrack]) -> Vec<String> {
+        let missing = self
+            .tracks
+            .iter()
+            .filter(|t| listed.iter().all(|l| l.code != t.code));
+        let unnamed = self
+            .recorded
+            .iter()
+            .filter(|id| self.tracks.iter().all(|t| t.addon.as_ref() != Some(*id)));
+        missing
+            .map(|t| t.name.clone().unwrap_or_else(|| t.code.clone()))
+            .chain(unnamed.cloned())
+            .collect()
     }
 }
 
@@ -141,14 +169,21 @@ pub fn for_addons(
     game: &crate::install::Game,
     profile: &str,
     addons: &BTreeMap<String, String>,
-) -> Result<Option<ProfileTracks>> {
+) -> Result<Option<SetTracks>> {
     let Some(plan) = crate::cache::latest_plan(&data.join("cache/overlay").join(profile)) else {
         return Ok(None);
     };
-    if !crate::read_json::<PlanListing>(&plan).is_ok_and(|l| l.holds(addons)) {
+    let Some(listing) = crate::read_json::<PlanListing>(&plan)
+        .ok()
+        .filter(|l| l.holds(addons))
+    else {
         return Ok(None);
-    }
-    of_build(data, game, Some(plan)).map(Some)
+    };
+    let tracks = of_build(data, game, Some(plan))?.tracks;
+    Ok(Some(SetTracks {
+        in_game: listing.in_game(&tracks),
+        tracks,
+    }))
 }
 
 /// The game's own tracks, with no addon.

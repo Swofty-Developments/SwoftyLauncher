@@ -133,6 +133,7 @@ impl Pipeline<'_, '_> {
                 "buildhash": built.buildhash,
                 "addons": plan_addons,
                 "tracks": plan_tracks,
+                "recorded": fitted.recorded,
                 "replace": built.plan.data,
                 "add": built.plan.added,
                 "loader": built.plan.loader,

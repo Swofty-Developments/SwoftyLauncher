@@ -13,7 +13,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
 use swofty_core::install::Game;
-use swofty_core::launcher::ProfileTracks;
 use swofty_core::online::multiplayer::client as diag;
 use swofty_core::online::multiplayer::edits::{
     BatchOutcome, CareerEdits, CareerReport, Draft, DraftDriver, DraftRound, EditBatch, EditOp, Refusal,
@@ -21,6 +20,7 @@ use swofty_core::online::multiplayer::edits::{
 };
 use swofty_core::online::multiplayer::matching::CAREER_PROFILE;
 use swofty_core::store::Store;
+use swofty_core::tracks::SetTracks;
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::career_title;
@@ -43,6 +43,8 @@ pub(crate) struct CareerEditor {
     picks: Vec<TrackPick>,
     /// Why no modded track is among `picks`, when this career's own build can't name them.
     no_modded: Option<&'static str>,
+    /// The career's tracks that can't be among `picks`, since only the game knows their ids.
+    in_game: Vec<String>,
     /// The weekends still to come that hold another track id than their track has in this career's own build.
     wrong: Vec<String>,
     edits: Option<CareerEdits>,
@@ -66,6 +68,7 @@ impl CareerEditor {
             draft: Draft::default(),
             picks: Vec::new(),
             no_modded: None,
+            in_game: Vec::new(),
             wrong: Vec::new(),
             edits: None,
             listing: false,
@@ -83,9 +86,14 @@ impl CareerEditor {
             self.draft = local.report.as_ref().map(Draft::new).unwrap_or_default();
         }
         self.report = Some(local.report);
-        self.picks = local.picks;
-        self.no_modded = local.no_modded;
-        self.wrong = local.wrong;
+        self.took_tracks(local.tracks);
+    }
+
+    fn took_tracks(&mut self, tracks: LocalTracks) {
+        self.picks = tracks.picks;
+        self.no_modded = tracks.no_modded;
+        self.in_game = tracks.in_game;
+        self.wrong = tracks.wrong;
     }
 
     fn took_list(&mut self, result: Result<CareerEdits, String>) {
@@ -135,48 +143,69 @@ fn refusal_text(r: Refusal) -> &'static str {
 #[derive(Default)]
 struct LocalCareer {
     report: Option<CareerReport>,
+    tracks: LocalTracks,
+}
+
+#[derive(Default)]
+struct LocalTracks {
     picks: Vec<TrackPick>,
     no_modded: Option<&'static str>,
+    in_game: Vec<String>,
     wrong: Vec<String>,
 }
 
-/// Reads the career's report from the game folder, and the tracks its rounds can race: the ones of the career's
-/// own build, else the game's own with why no modded one is offered.
-fn read_local(data: &Path, dir: Option<PathBuf>, token: &str, career_id: &str) -> LocalCareer {
+fn season_of(report: &CareerReport) -> Vec<String> {
+    let rounds = report.calendar.iter().flat_map(|c| &c.rounds);
+    rounds.map(|r| r.weekend.clone()).collect()
+}
+
+/// Reads the career's report from the game folder, and the game's own tracks its rounds can race. Nothing here waits
+/// for the server.
+fn read_local(data: &Path, dir: Option<PathBuf>, career_id: &str) -> LocalCareer {
     let Some(dir) = dir else {
         return LocalCareer::default();
     };
-    let report = read_report(&dir, career_id);
-    let season: Vec<String> = report
-        .as_ref()
-        .and_then(|r| r.calendar.as_ref())
-        .map(|c| c.rounds.iter().map(|r| r.weekend.clone()).collect())
-        .unwrap_or_default();
-    let Some(game) = Game::locate(data, dir).ok().filter(|_| report.is_some()) else {
-        return LocalCareer {
-            report,
-            ..Default::default()
-        };
+    let Some(report) = read_report(&dir, career_id) else {
+        return LocalCareer::default();
     };
-    let shown_at = report.as_ref().map_or(0, |r| r.at);
-    let (tracks, no_modded) = match career_tracks(data, &game, token, career_id, shown_at) {
-        Ok(tracks) => (Some(tracks), None),
-        Err(why) => (swofty_core::tracks::stock(data, &game).ok(), Some(why)),
-    };
-    let wrong = report
-        .as_ref()
-        .and_then(|r| r.calendar.as_ref())
-        .zip(tracks.as_ref().filter(|_| no_modded.is_none()))
-        .map(|(calendar, t)| wrong_tracks(calendar, &t.tracks))
-        .unwrap_or_default();
+    let stock = Game::locate(data, dir)
+        .ok()
+        .and_then(|game| swofty_core::tracks::stock(data, &game).ok());
     LocalCareer {
-        report,
-        picks: tracks
-            .map(|t| track_picks(&t.tracks, &season))
-            .unwrap_or_default(),
-        no_modded,
-        wrong,
+        tracks: LocalTracks {
+            picks: stock
+                .map(|t| track_picks(&t.tracks, &season_of(&report)))
+                .unwrap_or_default(),
+            no_modded: Some(tr("Reading the career's modded tracks…")),
+            ..Default::default()
+        },
+        report: Some(report),
     }
+}
+
+/// The tracks of the career's own build for its rounds, or why no modded one is offered. Asks the server for the
+/// career's addons, which can take a while.
+fn read_tracks(
+    data: &Path,
+    dir: PathBuf,
+    token: &str,
+    career_id: &str,
+    report: &CareerReport,
+) -> Result<LocalTracks, &'static str> {
+    let game = Game::locate(data, dir)
+        .map_err(|_| tr("Modded tracks aren't offered: the game folder couldn't be read."))?;
+    let set = career_tracks(data, &game, token, career_id, report.at)?;
+    let complete = set.in_game.is_empty();
+    Ok(LocalTracks {
+        picks: track_picks(&set.tracks, &season_of(report)),
+        no_modded: None,
+        wrong: report
+            .calendar
+            .as_ref()
+            .map(|c| wrong_tracks(c, &set.tracks, complete))
+            .unwrap_or_default(),
+        in_game: set.in_game,
+    })
 }
 
 /// The tracks of the build the career last ran in, which hold its addons' tracks at the ids its save uses, or why
@@ -188,7 +217,7 @@ fn career_tracks(
     token: &str,
     career_id: &str,
     shown_at: u64,
-) -> Result<ProfileTracks, &'static str> {
+) -> Result<SetTracks, &'static str> {
     let set = diag::career_set(token, career_id)
         .map_err(|e| {
             diag::line(format!("launcher: couldn't read career {career_id}'s addons: {e}"));
@@ -246,14 +275,34 @@ impl Shell {
         let data = self.store.root.clone();
         let token = e.account.clone();
         cx.spawn(async move |this, cx| {
-            let asked = id.clone();
+            let (asked, at, root) = (id.clone(), dir.clone(), data.clone());
             let local = cx
                 .background_executor()
-                .spawn(async move { read_local(&data, dir, &token, &asked) })
+                .spawn(async move { read_local(&root, at, &asked) })
                 .await;
+            let report = local.report.clone();
             this.update(cx, |s, cx| {
                 if let Some(e) = s.rooms.editor.as_mut().filter(|e| e.career_id == id) {
                     e.took_local(local);
+                }
+                cx.notify();
+            })
+            .ok();
+            let (Some(dir), Some(report)) = (dir, report) else {
+                return;
+            };
+            let (asked, read) = (id.clone(), report.clone());
+            let tracks = cx
+                .background_executor()
+                .spawn(async move { read_tracks(&data, dir, &token, &asked, &report) })
+                .await;
+            this.update(cx, |s, cx| {
+                let shown = |e: &&mut CareerEditor| e.career_id == id && e.report == Some(Some(read.clone()));
+                if let Some(e) = s.rooms.editor.as_mut().filter(shown) {
+                    match tracks {
+                        Ok(tracks) => e.took_tracks(tracks),
+                        Err(why) => e.no_modded = Some(why),
+                    }
                 }
                 cx.notify();
             })
@@ -513,6 +562,17 @@ impl Shell {
                 "The first round keeps the game's own track, and a track you choose here is raced this season only.",
             )))
             .children(e.no_modded.map(note))
+            .when(!e.in_game.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(font_px(12.))
+                        .text_color(p.text_muted)
+                        .child(trf!(
+                            "Not offered, since only the game knows their track numbers: {tracks}.",
+                            tracks = e.in_game.join(", ")
+                        )),
+                )
+            })
             .when(rounds.iter().any(|r| e.wrong.contains(&r.weekend)), |d| {
                 d.child(Callout::warning(tr(
                     "A marked round has a modded track under a wrong number, so the game may race another track there or crash. Choose another track for it.",
@@ -994,9 +1054,10 @@ pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
     ];
     e.took_local(LocalCareer {
         report: has_report.then(|| preview_report(missed)),
-        picks: picks.clone(),
-        no_modded: None,
-        wrong: Vec::new(),
+        tracks: LocalTracks {
+            picks: picks.clone(),
+            ..Default::default()
+        },
     });
     let op = |op: &str, label: &str| EditOp {
         op: op.into(),
