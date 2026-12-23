@@ -683,6 +683,13 @@ fn circuits(
         ));
         return Ok(None);
     }
+    let (levels, parts) = track_pack::main_levels(levels);
+    notes.extend(parts.iter().map(|l| {
+        format!(
+            "{} is a further level of the same circuit: its files stay in, and the circuit is one track",
+            l.package
+        )
+    }));
     let addon = format!("{}track-{}", ID_PREFIX, track_pack::key_for(&levels[0].folder));
     let mut drop = std::collections::BTreeSet::new();
     let mut kept = Vec::new();
@@ -1507,6 +1514,27 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(track_records(&a.dir)[0]["data"]["id"], 126);
+    }
+
+    #[test]
+    fn a_circuit_with_several_levels_gets_one_record() {
+        let d = Dir::new("levels");
+        let src = d.sub("Madring");
+        let base = "F1Manager24/Content/Circuits/Madring";
+        let levels: Vec<String> = ["Lvl_Madring_Day", "Lvl_Madring", "Lvl_Madring_Night"]
+            .iter()
+            .map(|l| format!("{base}/{l}.umap"))
+            .collect();
+        let refs: Vec<&str> = levels.iter().map(String::as_str).collect();
+        make_set(&src, "zzz_Madring_9_P", &refs);
+        let made = adopt(&[src], Some("Madring"), &d.sub("out")).unwrap();
+        assert_eq!(made.len(), 1);
+        let records = track_records(&made[0]);
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0]["key"], "madring");
+        assert_eq!(records[0]["data"]["level"], "/Game/Circuits/Madring/Lvl_Madring");
+        let said = notes(&made[0]).join("\n");
+        assert!(said.contains("Lvl_Madring_Night is a further level"), "{said}");
     }
 
     #[test]
