@@ -1,8 +1,7 @@
 // Keeps a guest's own careers: the game's save screen lists every save of the player, and overwriting one while the room's
 // career is loaded would replace it. Only the room's own save, which the launcher names after reading the file, and the new
 // saves this page saw the game make can be overwritten. The page can't read whose career any other save is, so those are
-// off and say why. "New save", deleting and the
-// host's game stay as they are.
+// off, with a line. "New save", deleting and the host's game stay as they are.
 define(["./native"], function (Native) {
     "use strict";
 
@@ -12,7 +11,7 @@ define(["./native"], function (Native) {
     var NEW = "[LOADSAVE_NEWSAVE]";
     var LOCK_ICON = "img/icons/lock.svg";
     // Also true with a career of their own open, and after the room.
-    var LINE = "Overwriting is off to protect your careers. Use New save instead.";
+    var LINE = "This save can't be overwritten now. Use New save instead.";
 
     function isGuest(state) {
         var live = state && state.live;
