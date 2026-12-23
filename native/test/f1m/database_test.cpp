@@ -35,7 +35,8 @@ int main(int argc, char **argv)
     for (const auto &[name, why] : changed) {
         const auto d = same(base, image(name));
         expect(!d.same && d.why == why, std::string(name) + ": one change is a difference: " + d.why);
-        expect(d.read && d.tables.size() == 1 && has(d.why, "table " + d.tables[0]), std::string(name) + ": and its table is named");
+        expect(d.read && d.tables.size() == 1 && has(d.why, "table " + d.tables[0]),
+               std::string(name) + ": and its table is named");
     }
     for (const std::string &bad : {std::string(), std::string("SQLite format 3"), std::string(4096, 'x')}) {
         const auto d = same(base, bad);

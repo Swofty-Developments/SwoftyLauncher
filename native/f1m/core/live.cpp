@@ -2529,14 +2529,14 @@ Status Live::import_in_place(std::string bytes, Done done, ImportAs as, std::str
         return Status::unavailable("the game's save folder is not known");
     if (career_busy_.exchange(true))
         return Status::busy("another career call is running");
-    Status s = game_queue().post([this, in = InPlace{std::move(bytes), std::move(done), std::move(as), std::move(from), conn,
-                                                     now_ms()}]() mutable {
-        GameState g = read_state(*p_, state_rows_, false);
-        see_world(g);
-        in.world = world_;
-        in_place_ = std::move(in);
-        poll_in_place();
-    });
+    Status s = game_queue().post(
+        [this, in = InPlace{std::move(bytes), std::move(done), std::move(as), std::move(from), conn, now_ms()}]() mutable {
+            GameState g = read_state(*p_, state_rows_, false);
+            see_world(g);
+            in.world = world_;
+            in_place_ = std::move(in);
+            poll_in_place();
+        });
     if (!s.ok())
         career_busy_ = false;
     return s;
@@ -2584,8 +2584,8 @@ void Live::poll_in_place()
         return;
     }
     uintptr_t dbm = 0, theirs = 0;
-    if (!events || !p_->get(handler + career::HANDLER_DBM, &dbm) || !dbm ||
-        !p_->get(events + EVENT_MANAGER_DB, &theirs) || theirs != dbm)
+    if (!events || !p_->get(handler + career::HANDLER_DBM, &dbm) || !dbm || !p_->get(events + EVENT_MANAGER_DB, &theirs) ||
+        theirs != dbm)
         return end_in_place(Status::unavailable("the event manager is not this career's"));
     // What the player did since the caller last saw this career would be lost under it.
     std::string running;

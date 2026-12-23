@@ -320,7 +320,11 @@ std::string day_image(uint8_t day)
     image.replace(0, 18, std::string("SQLite format 3\0\2\0", 18));
     image[59] = 1;
     const std::string name = "Player_State", sql = "CREATE TABLE Player_State(Day)";
-    std::string row{6, 23, static_cast<char>(13 + name.size() * 2), static_cast<char>(13 + name.size() * 2), 1,
+    std::string row{6,
+                    23,
+                    static_cast<char>(13 + name.size() * 2),
+                    static_cast<char>(13 + name.size() * 2),
+                    1,
                     static_cast<char>(13 + sql.size() * 2)};
     row += "table" + name + name + '\2' + sql;
     auto leaf = [&](size_t page, size_t head, const std::string &body) {
@@ -382,11 +386,12 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 24, "twenty-four capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
-                                           "race.control.practice_drivers, race.puppet.writes, career.humans, "
-                                           "career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 24,
+           "twenty-four capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+           "race.control.practice_drivers, race.puppet.writes, career.humans, "
+           "career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -4522,7 +4527,8 @@ static void game_state()
         int32_t next, hash;
     };
     static_assert(sizeof(Listener) == career::LISTENER);
-    std::vector<Listener> listeners{{{w.name("Player_State"), 0}, {}, -1, 0}, {{w.name("Mail_Inbox"), 0}, {}, -1, 0},
+    std::vector<Listener> listeners{{{w.name("Player_State"), 0}, {}, -1, 0},
+                                    {{w.name("Mail_Inbox"), 0}, {}, -1, 0},
                                     {{w.name("Finance_TeamBalance"), 0}, {}, -1, 0}};
     p.allow(listeners.data(), listeners.size() * sizeof(Listener));
     w.put(db + career::DBM_LISTENERS + ue::MAP_DATA, reinterpret_cast<uintptr_t>(listeners.data()));
