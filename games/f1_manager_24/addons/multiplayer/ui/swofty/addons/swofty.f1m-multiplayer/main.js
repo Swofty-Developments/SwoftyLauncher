@@ -57,6 +57,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                     store: store,
                     act: Object.assign({}, store.act, {
                         here: function (a) { return tell("here", a); },
+                        pause: function (a) { return tell("pause", a); },
                         seasonSeen: function (a) { return tell("season_seen", a); }
                     }, LAUNCH ? { openCareer: function (a) { return LAUNCH.open(a && a.slot); } } : {}),
                     log: warn,
@@ -1139,15 +1140,22 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var status = h("div", { className: "f1m-mp-status" },
             (typeof race.session === "string" ? race.session + ": the host's game" : "The host's game") + " runs the session" +
             (typeof race.rate === "number" ? " at " + race.rate + "x" : "") + (host ? "." : ". Speed changes are asks to the host."));
+        var part = UI ? UI.part("pause") : null;
+        var paused = pausedBy(live);
+        var stands = !!(race.pause && race.pause.on);
+        var pause = [
+            paused ? h("div", { className: "f1m-mp-note" }, paused + ".") : null,
+            part && part.can() ? h("div", { className: "f1m-mp-row" }, button(h, stands ? "RESUME" : "PAUSE", function () { part.press(!stands); }, { light: true })) : null
+        ];
         if (host)
-            return h("div", { className: "f1m-mp-race" }, status, asks.map(function (a) {
+            return h("div", { className: "f1m-mp-race" }, status, pause, asks.map(function (a) {
                 return h("div", { className: "f1m-mp-row" },
                     h("span", null, nameOf(live, a.member) + " asks for " + a.rate + "x"),
                     button(h, "SET " + a.rate + "X", function () { c.act("rate", { rate: a.rate }); }, { off: !!c.busy }));
             }));
         if (c.me() && c.me().spectator)
-            return h("div", { className: "f1m-mp-race" }, status);
-        return h("div", { className: "f1m-mp-race" }, status,
+            return h("div", { className: "f1m-mp-race" }, status, pause);
+        return h("div", { className: "f1m-mp-race" }, status, pause,
             h("div", { className: "f1m-mp-row" },
                 RATES.map(function (r) {
                     return button(h, (race.my_ask === r ? "ASKED " : "ASK ") + r + "X", function () { c.act("rate", { rate: r }); }, { off: !!c.busy || race.rate === r, light: true });
@@ -1369,11 +1377,68 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return c && c.goneAt && now - c.goneAt < ALONE_MS ? ALONE : null;
     }
 
+    var NAME_FITS = 20;
+
+    // Players choose their names, and the line at the top of the race has one row for them.
+    function shortName(name) {
+        var letters = Array.from(String(name));
+        return letters.length > NAME_FITS ? letters.slice(0, NAME_FITS - 3).join("").trim() + "..." : letters.join("");
+    }
+
+    function shortNames(live, text) {
+        return ((live && live.members) || []).reduce(function (said, m) {
+            var name = String(m.name || "");
+            // The room starts its sentences with a capital, also when a name comes first.
+            return name ? [name, name.charAt(0).toUpperCase() + name.slice(1)].reduce(function (t, n) { return t.split(n).join(shortName(n)); }, said) : said;
+        }, String(text));
+    }
+
+    // Who has the running session paused. The host's game also stands still for its menus or for itself, which is no
+    // press of the player and only told to the others.
+    function pausedBy(live) {
+        var race = live && live.race;
+        if (!race || !race.session || !race.paused)
+            return null;
+        var by = race.paused.by;
+        var pressed = !!(race.pause && race.pause.on);
+        if (by === live.me)
+            return pressed ? "You paused the session" : null;
+        var name = shortName((pressed && race.pause.who) || nameOf(live, by) || "The host");
+        return pressed ? name + " paused the session" : name + "'s game is paused";
+    }
+
+    var RACE_NOTICE_S = 8;
+    var RACE_NOTICES = ["order_refused", "stuck", "race"];
+    // The line itself says it while it is so.
+    var PAUSE_NOTICE = /(paused the session|game is paused)\.?$/;
+
+    // What a player must hear during a session and no screen says.
+    function raceText(live, notices, now, note) {
+        if (!live || !live.race || !live.race.session)
+            return null;
+        var stale = live.race.frames_stale === true;
+        var fresh = (notices || []).filter(function (n) { return RACE_NOTICES.indexOf(n.kind) >= 0 && n.text && Math.abs(now / 1000 - n.at) < RACE_NOTICE_S; });
+        var problem = fresh.filter(function (n) { return n.kind === "order_refused" || (n.kind === "stuck" && !stale); })[0];
+        if (problem)
+            return problem.text;
+        if (note)
+            return note;
+        var paused = pausedBy(live);
+        if (paused)
+            return paused;
+        if (stale)
+            return "Nothing has come from the host's race for 5 seconds. The connection may have dropped.";
+        var said = fresh.filter(function (n) { return n.kind === "race" && !PAUSE_NOTICE.test(n.text); })[0];
+        return said ? shortNames(live, said.text) : null;
+    }
+
     // No screen says that the game opened an older day, so this line always does.
-    function lineText(live) {
+    function lineText(live, notices, now, note) {
         if (inTrouble(live) && !troubleTold())
             return troubleText(live).text;
-        return live && live.older ? dayChoice(live, false).text + " Choose on the Multiplayer page." : null;
+        if (live && live.older)
+            return dayChoice(live, false).text + " Choose on the Multiplayer page.";
+        return raceText(live, notices, now, note);
     }
 
     function towerRows() {
@@ -1409,7 +1474,9 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     // Nothing of the room lies over the game, except this one line while its own screen can't say it.
     function Strip(props) {
         var live = client ? client.live() : null;
-        var line = aloneText(client, Date.now()) || lineText(live);
+        var now = Date.now();
+        var pause = UI ? UI.part("pause") : null;
+        var line = aloneText(client, now) || lineText(live, client && client.notices, now, pause && pause.note(now));
         return line ? props.std.h("div", { className: "f1m-mp-line" }, line) : null;
     }
 
@@ -1513,6 +1580,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         dayLabel: dayLabel,
         dayChoice: dayChoice,
         lineText: lineText,
+        pausedBy: pausedBy,
         aloneText: aloneText,
         Client: Client,
         dayChoiceBlock: dayChoiceBlock,
