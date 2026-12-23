@@ -30,18 +30,15 @@ pub fn is_custom(conn: &Connection) -> Result<bool> {
     if !exists(conn, "main", "Player")? {
         return Ok(false);
     }
-    let cols = columns(conn, "main", "Player")?;
-    if !["CustomTeamEnabled", "TeamID"]
+    if !columns(conn, "main", "Player")?
         .iter()
-        .all(|want| cols.iter().any(|c| c.0 == *want))
+        .any(|c| c.0 == "CustomTeamEnabled")
     {
         return Ok(false);
     }
     Ok(one(
         conn,
-        &format!(
-            "SELECT count(*) FROM main.Player WHERE IFNULL(CustomTeamEnabled, 0) = 1 AND TeamID = {TEAM}"
-        ),
+        "SELECT count(*) FROM main.Player WHERE IFNULL(CustomTeamEnabled, 0) = 1",
     )? > 0)
 }
 
@@ -942,19 +939,46 @@ mod tests {
     }
 
     #[test]
-    fn only_a_player_on_team_32_with_the_custom_team_switch_is_a_custom_team_career() {
+    fn the_custom_team_switch_makes_a_custom_team_career_whichever_team_the_player_manages() {
         let c = Connection::open_in_memory().unwrap();
         assert!(!is_custom(&c).unwrap());
         c.execute_batch(SCHEMA).unwrap();
-        c.execute_batch("INSERT INTO Player VALUES (7, 0)").unwrap();
+        c.execute_batch("INSERT INTO Player VALUES (32, 0)").unwrap();
         assert!(!is_custom(&c).unwrap());
-        c.execute_batch("UPDATE Player SET TeamID = 32").unwrap();
-        assert!(!is_custom(&c).unwrap());
-        c.execute_batch("UPDATE Player SET CustomTeamEnabled = 1")
+        for team in [32, 9] {
+            c.execute_batch(&format!(
+                "UPDATE Player SET TeamID = {team}, CustomTeamEnabled = 1"
+            ))
             .unwrap();
-        assert!(is_custom(&c).unwrap());
-        c.execute_batch("UPDATE Player SET TeamID = 7").unwrap();
-        assert!(!is_custom(&c).unwrap());
+            assert!(is_custom(&c).unwrap(), "team {team}");
+        }
+    }
+
+    #[test]
+    fn the_created_team_is_kept_and_the_player_stays_on_the_team_they_manage() {
+        for team in [32, 9] {
+            let c = career();
+            seat(&c, 20, TEAM, 1);
+            c.execute_batch(&format!(
+                "UPDATE Player SET TeamID = {team};\
+                 INSERT INTO Parts_TeamHistory VALUES (2024, 32, 4);"
+            ))
+            .unwrap();
+            remember(&c).unwrap();
+            keep(&c, 2026, -728, -2).unwrap();
+            assert_eq!(q(&c, "SELECT TeamID FROM Player"), team);
+            assert_eq!(
+                q(&c, "SELECT TeamID FROM Staff_Contracts WHERE StaffID = 20"),
+                TEAM
+            );
+            assert_eq!(
+                q(
+                    &c,
+                    "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE TeamID = 32 AND SeasonID = 2026"
+                ),
+                4
+            );
+        }
     }
 
     fn career() -> Connection {
