@@ -4719,6 +4719,7 @@ static void puppet_apply()
     host.commit(46, 0, 0x46);
     r.apply(recorded_frame(host));
     r.l.on_sim_step(guest.at());
+    r.l.on_sim_step(guest.at());
     float mid = guest.x(43 * FPS + 15, 5), want = host.x(43 * FPS + 15, 5);
     expect(guest.get<float>(PUBLISHED) == 46 && std::fabs(mid - want) < 40,
            "over seconds that never came the cars are drawn moving");
@@ -4753,6 +4754,60 @@ static void puppet_apply()
     expect(has(r.feed(), "\"state\":\"finished\"") && has(r.feed(), "\"host_state\":5") && r.l.puppeted(),
            "and the feed says the host's session is over");
     expect(r.apply(frame).code == Code::refused, "nothing is taken after the end");
+}
+
+// A guest at the host's playback rate, whose link stands still for a while and then brings what it held.
+static void puppet_pace()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    for (float rate : {1.0f, 8.0f, 16.0f}) {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20, 400), guest(r.p, 20, 400);
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        r.l.puppet(true);
+        guest.put(r.p.layout.rate, rate);
+        r.p.fns[at(r.rows, "race.cmd.set_playback_rate")] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+        host.put(hp.layout.rate, rate);
+        // 60 frames a second of the player's own time. The link stands for a second and a half of it, or for the three
+        // race seconds a guest at the normal rate may trail.
+        const float frame = rate / 60;
+        const unsigned stall = rate > 1 ? static_cast<unsigned>(rate * 1.5f) : 3;
+        const unsigned from = 50, held = from + 20, all = held + stall * 8;
+        std::vector<std::string> waiting;
+        float sent = float(from), most = 0;
+        unsigned next = from;
+        bool every = true, close = true;
+        for (; next <= all; sent += frame) {
+            for (; float(next) <= sent && next <= all; next++) {
+                host.commit(next, 0, uint8_t(next), 40000);
+                waiting.push_back(recorded_frame(host));
+            }
+            if (next <= held || next > held + stall) {
+                for (const auto &f : waiting)
+                    every = every && r.apply(f).ok();
+                waiting.clear();
+            }
+            // The game's own Tick: the clock up to the last second, then the step for the next one.
+            float published = guest.get<float>(PUBLISHED), clock = guest.get<float>(CLOCK);
+            if (r.l.puppeted())
+                guest.put(CLOCK, clock = std::min(clock + frame, published - 1.0f / 30));
+            if (guest.get<float>(NEXT) - clock < 0.5f || published < float(from))
+                r.l.on_sim_step(guest.at());
+            float now = guest.get<float>(PUBLISHED);
+            if (published >= float(from)) {
+                most = std::max(most, now - published);
+                close = close && now <= guest.get<float>(CLOCK) + 2.5f;
+            }
+        }
+        const std::string speed = "at " + std::to_string(int(rate)) + "x ";
+        expect(every, (speed + "every frame is taken").c_str());
+        expect(most <= 2, (speed + "a guest that fell behind still gets the race a second or two at a time").c_str());
+        expect(close, (speed + "and the standing never runs far ahead of the cars").c_str());
+        expect(float(next) - guest.get<float>(PUBLISHED) >= 2, (speed + "though it is behind to the end").c_str());
+    }
 }
 
 static void puppet_guards()
@@ -5926,6 +5981,7 @@ int main()
         game = layout;
         std::printf("the live race on a sim laid out as %s has it\n", layout.build);
         puppet_apply();
+        puppet_pace();
         real_practice();
         puppet_guards();
         puppet_finish();
