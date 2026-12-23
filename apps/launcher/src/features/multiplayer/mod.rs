@@ -9,6 +9,7 @@ mod coop;
 mod copy_check;
 mod deal_cards;
 mod fix;
+mod kept_room;
 mod live_room;
 mod manager;
 mod manager_born;
@@ -47,5 +48,6 @@ mod trade_dialog_tests;
 
 pub(crate) use career_set::kind_name;
 pub(crate) use manager::{ManagerRooms, SEATS, before_start, session_over};
+pub(crate) use model::{barred_lines, left_off_title};
 pub(crate) use state::{Multiplayer, RoomLaunch};
 pub(crate) use tracker::PlayWord;

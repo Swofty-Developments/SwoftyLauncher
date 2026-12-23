@@ -2,7 +2,9 @@ use std::time::Duration;
 
 use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::Local;
-use swofty_core::online::multiplayer::matching::{self, Blocker, Need, Own, Plan, Unlisted};
+use swofty_core::online::multiplayer::matching::{
+    self, Barred, Blocker, LeftOff, Need, Own, Plan, RoomCheck, Unlisted,
+};
 use swofty_core::online::multiplayer::types::FixStep;
 use swofty_core::online::multiplayer::types::{
     GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomInfo,
@@ -184,6 +186,62 @@ pub(crate) fn replace_lines(plan: &Plan) -> Vec<String> {
             ))
         })
         .collect()
+}
+
+/// One line per cosmetic addon a room can't use: its name and why.
+pub(crate) fn barred_lines(left_off: &[LeftOff]) -> Vec<String> {
+    left_off
+        .iter()
+        .map(|l| {
+            let why = match l.why {
+                Barred::NotListed => tr("not in the Addon Browser"),
+                Barred::Changed => tr("files changed since it was installed"),
+                Barred::NoList => tr("install it again from the Addon Browser"),
+                Barred::Unreachable => tr("the Addon Browser can't be reached"),
+            };
+            trf!("{name}: {why}", name = l.name, why = why)
+        })
+        .collect()
+}
+
+pub(crate) fn left_off_title(count: usize) -> String {
+    trn(
+        count,
+        "{count} cosmetic addon of yours is off in this room",
+        "{count} cosmetic addons of yours are off in this room",
+    )
+}
+
+/// What the create popup says of the profile's addons. Only [`CreateCheck::Ready`] lets the room be created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CreateCheck<'a> {
+    Checking,
+    Ready,
+    /// A public room, with addons the Addon Browser doesn't list.
+    Unlisted(&'a [String]),
+    /// Cosmetic addons no room can use.
+    Barred(&'a [LeftOff]),
+    /// These can't be checked, as the Addon Browser's listing can't be read.
+    Unreachable(Vec<String>),
+}
+
+pub(crate) fn create_check(public: bool, check: Option<&RoomCheck>) -> CreateCheck<'_> {
+    let Some(check) = check else {
+        return CreateCheck::Checking;
+    };
+    let unlisted = public && !check.unlisted.is_empty();
+    if !unlisted && check.barred.is_empty() {
+        CreateCheck::Ready
+    } else if !check.listing {
+        CreateCheck::Unreachable(match unlisted {
+            true => check.unlisted.clone(),
+            false => check.barred.iter().map(|l| l.name.clone()).collect(),
+        })
+    } else if unlisted {
+        CreateCheck::Unlisted(&check.unlisted)
+    } else {
+        CreateCheck::Barred(&check.barred)
+    }
 }
 
 /// One of the host's addons as a room's addon strip shows it.
@@ -681,6 +739,21 @@ pub(super) fn return_failed(state: &SessionState, waited: Duration) -> bool {
         .filter_map(|s| s.problem.as_ref())
         .any(|p| p.code == "room_not_found");
     gone || (waited > RETURN_WAIT && !state.phase.is_over())
+}
+
+/// `start`, as a host's return when it joins a listed room that the account `me` hosts: its launcher crashed, and the
+/// room waits.
+pub(super) fn own_room(start: Start, me: Option<&str>, rooms: &[RoomSummary]) -> Start {
+    match start {
+        Start::Join(code)
+            if rooms
+                .iter()
+                .any(|r| r.code.eq_ignore_ascii_case(&code) && Some(r.host.id.as_str()) == me) =>
+        {
+            Start::Return(code)
+        }
+        start => start,
+    }
 }
 
 /// The restart dialog's button: what pressing it does.

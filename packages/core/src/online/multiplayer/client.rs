@@ -708,7 +708,8 @@ pub fn cant_host_again(why: &str) -> bool {
     why == format!("this module has no op `{HOST_AGAIN}`")
 }
 
-/// One session in the module. Dropping it leaves the session.
+/// One session in the module. Dropping it leaves the session, unless the launcher is crashing: a host can go back to
+/// a room that wasn't left.
 pub struct Session {
     game_dir: PathBuf,
     library: Arc<Library>,
@@ -854,6 +855,9 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
         self.leave();
         self.send("session.close", json!({})).ok();
         if let Some(r) = lock(&REFRESHES).as_mut() {

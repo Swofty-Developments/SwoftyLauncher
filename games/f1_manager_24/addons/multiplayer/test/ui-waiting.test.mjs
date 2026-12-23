@@ -5,6 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { focusable, nativeModule } from "./native-module.mjs";
+import { Note } from "./note-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
@@ -53,7 +54,7 @@ function world() {
     w.motion = { enter: (el, kind) => w.moved.push(kind), stop: () => {}, reduced: () => !!w.reduced };
     vm.runInNewContext(source, w.globals);
     w.native = nativeModule();
-    w.lane = w.factory(w.kit, w.motion, w.native);
+    w.lane = w.factory(w.kit, w.motion, w.native, Note);
     return w;
 }
 

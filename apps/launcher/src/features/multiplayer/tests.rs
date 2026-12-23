@@ -8,8 +8,8 @@ use swofty_core::online::multiplayer::types::{
 
 use super::model::{
     GameState, OwnPrint, RETURN_WAIT, Start, Tile, Tone, content_check, content_word, exit_leaves,
-    exit_notice, frozen_members, joined, member_word, refusal, refusal_text, restart_ok_text, return_failed,
-    room_meta_players, room_tiles, round_trip_ms,
+    exit_notice, frozen_members, joined, member_word, own_room, refusal, refusal_text, restart_ok_text,
+    return_failed, room_meta_players, room_tiles, round_trip_ms,
 };
 use super::model::{
     ROOM_NAME_MAX, RoomFocus, StepCard, StepRow, closed_subtitle, default_room_name, fit_room_name,
@@ -535,6 +535,17 @@ fn a_host_back_after_a_restart_gives_up_on_a_room_that_is_gone() {
         .unwrap(),
     );
     assert!(!return_failed(&trying, late));
+}
+
+#[test]
+fn joining_ones_own_listed_room_goes_back_to_hosting_it() {
+    let rooms = [room(1, 8, None)];
+    let code = rooms[0].code.to_lowercase();
+    let start = |me, code: &str| own_room(Start::Join(code.to_owned()), me, &rooms);
+    assert!(matches!(start(Some("u1"), &code), Start::Return(c) if c == code));
+    assert!(matches!(start(Some("u2"), &code), Start::Join(_)));
+    assert!(matches!(start(None, &code), Start::Join(_)));
+    assert!(matches!(start(Some("u1"), "F1-ABC123"), Start::Join(_)));
 }
 
 #[test]
@@ -3577,5 +3588,81 @@ mod career_sets {
             "another member's problem warns"
         );
         assert!(fixture("terms-nope").is_none());
+    }
+}
+
+mod room_cosmetics {
+    use swofty_core::online::multiplayer::matching::{Barred, LeftOff, RoomCheck};
+    use swofty_core::online::multiplayer::types::{Phase, StepState};
+
+    use super::super::fix::{RoomFix, note_left_off};
+    use super::super::model::{CreateCheck, barred_lines, create_check};
+    use super::{step, stepped};
+
+    fn left(name: &str, why: Barred) -> LeftOff {
+        LeftOff {
+            id: name.to_lowercase(),
+            name: name.into(),
+            why,
+        }
+    }
+
+    #[test]
+    fn a_host_with_a_cosmetic_addon_no_room_takes_is_named_and_blocked() {
+        assert_eq!(create_check(false, None), CreateCheck::Checking);
+        let barred = vec![left("Seats", Barred::NotListed)];
+        let check = RoomCheck {
+            unlisted: vec!["Seats".into(), "Handling".into()],
+            barred: barred.clone(),
+            listing: true,
+        };
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Barred(&barred));
+        assert_eq!(
+            create_check(true, Some(&check)),
+            CreateCheck::Unlisted(&check.unlisted)
+        );
+        let gameplay_only = RoomCheck {
+            barred: Vec::new(),
+            ..check.clone()
+        };
+        assert_eq!(create_check(false, Some(&gameplay_only)), CreateCheck::Ready);
+    }
+
+    #[test]
+    fn without_a_listing_nothing_is_called_unlisted() {
+        let check = RoomCheck {
+            unlisted: vec!["Seats".into()],
+            barred: vec![left("Seats", Barred::Unreachable)],
+            listing: false,
+        };
+        for public in [true, false] {
+            assert_eq!(
+                create_check(public, Some(&check)),
+                CreateCheck::Unreachable(vec!["Seats".into()])
+            );
+        }
+        assert_eq!(
+            barred_lines(&check.barred),
+            ["Seats: the Addon Browser can't be reached"]
+        );
+    }
+
+    #[test]
+    fn a_done_addons_step_warns_of_what_the_match_left_off() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        note_left_off(&mut state, &[]);
+        assert!(!state.steps[0].warns());
+        note_left_off(&mut state, &[left("Seats", Barred::Changed)]);
+        assert!(state.steps[0].warns());
+        assert_eq!(state.steps[0].state, StepState::Done);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "1 cosmetic addon of yours is off in this room");
+        assert_eq!(problem.fix_plan.len(), 1);
+    }
+
+    #[test]
+    fn a_career_resumed_after_leaving_is_matched_again() {
+        let fix = RoomFix::default();
+        assert!(fix.due(Some("career:3"), false));
     }
 }

@@ -5,6 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { clockIn } from "./clock-module.mjs";
 import { fileURLToPath } from "node:url";
+import { Note } from "./note-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mp = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
@@ -67,7 +68,7 @@ function text(node) {
     return cells.concat([a.text, a.over, a.sub, a.stateText, a.label, a.name, a.note].filter((x) => typeof x === "string")).concat([a.title].filter(Boolean).map(text), node.children.map(text)).join("|");
 }
 
-const realKit = amd("kit.js", []);
+const realKit = amd("kit.js", [Note]);
 const realNames = realKit.names;
 const lineups = { followed: [], stopped: 0 };
 const teams = { model: Object.assign({}, amd("teams.js", []).model, { lineups: () => ({ follow: (t) => { lineups.followed = t; }, of: (t) => (t === 1 ? ["Berg", "Larsen"] : [undefined, null]), stop: () => { lineups.stopped++; } }) }) };
