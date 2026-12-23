@@ -76,6 +76,7 @@ private:
     void lift(Lift why, uint64_t now);
     void take(Lift why, uint64_t now);
     bool touched();
+    void over();
 
     std::mutex lock;
     Cover cover;
@@ -90,7 +91,8 @@ private:
     KeyEdge key;
     Touch touch;
     Hand hand;
-    std::atomic<bool> device{false};
+    Unblock unblock;
+    std::atomic<bool> device{false}, unblock_due{false};
     uint64_t up_at = 0, request_at = 0;
     char last_screen[64] = {}, last_message[64] = {};
 };
@@ -168,12 +170,19 @@ void CoverScreen::draw_line(hud::drawlist::Frame &f)
 
 void CoverScreen::screen_opened(const char *name)
 {
-    if (!name || !armed.load())
+    if (!name || (!armed.load() && !unblock_due.load()))
         return;
     uint64_t now = GetTickCount64();
     std::lock_guard<std::mutex> g(lock);
     if (kind != Kind::room)
         return;
+    if (!armed.load()) {
+        if (unblock.screen(name)) {
+            unblock_due.store(false);
+            runtime::pad::gate().block(false);
+        }
+        return;
+    }
     watch.screen(name, now);
     if (std::strncmp(last_screen, name, sizeof last_screen - 1) != 0)
         swofty::log("[cover] room launch: screen %.63s after %llu s", name,
@@ -186,7 +195,7 @@ void CoverScreen::message(const char *id)
     if (!id || !armed.load())
         return;
     std::lock_guard<std::mutex> g(lock);
-    if (kind != Kind::room)
+    if (kind != Kind::room || !armed.load())
         return;
     snprintf(last_message, sizeof last_message, "%s", id);
     if (device_message(id)) {
@@ -262,6 +271,17 @@ bool CoverScreen::touched()
     return touch.pressed(held, front);
 }
 
+void CoverScreen::over()
+{
+    armed.store(false);
+    if (kind != Kind::room)
+        return;
+    if (unblock.over(cover.why(), watch.menus()))
+        runtime::pad::gate().block(false);
+    else
+        unblock_due.store(true);
+}
+
 void CoverScreen::step(const char *what, float fraction, float ceiling)
 {
     uint64_t now = GetTickCount64();
@@ -334,7 +354,7 @@ void CoverScreen::paint(hud::drawlist::Frame &f, uint64_t now)
         return;
     std::lock_guard<std::mutex> g(lock);
     if (kind == Kind::room && dialog.load()) {
-        armed.store(false);
+        over();
         swofty::log("[cover] room launch cover off for the game's online services dialog");
         return;
     }
@@ -370,9 +390,7 @@ void CoverScreen::paint(hud::drawlist::Frame &f, uint64_t now)
     else if (ev == Event::came_off)
         swofty::log("[cover] %s cover off: %s", what, why_name(cover.why()));
     if (!cover.drawing()) {
-        armed.store(false);
-        if (kind == Kind::room && cover.why() == Why::shown)
-            runtime::pad::gate().block(false);
+        over();
         return;
     }
     if (cover.lifted())

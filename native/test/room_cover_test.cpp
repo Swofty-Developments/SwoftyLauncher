@@ -26,6 +26,7 @@ struct Start {
     rc::Watch watch;
     rc::Touch touch;
     rc::Hand hand;
+    rc::Unblock unblock;
     runtime::pad::Gate gate;
     runtime::pad::Presser presser;
     rc::Signal signal = rc::Signal::waiting;
@@ -56,8 +57,19 @@ struct Start {
         } else if (cover.lifted() && (device || touch.pressed(held, true)) && hand.take(device ? why : rc::Lift::stalled)) {
             gate.block(true);
         }
+        bool drawing = cover.drawing();
         cover.frame(now, signal);
+        if (drawing && !cover.drawing() && unblock.over(cover.why(), watch.menus()))
+            gate.block(false);
         presser.tick(now + 1, gate, 0x1000);
+    }
+
+    void screen(const char *name, uint64_t now)
+    {
+        if (cover.drawing())
+            watch.screen(name, now);
+        else if (unblock.screen(name))
+            gate.block(false);
     }
 
     uint32_t held()
@@ -391,6 +403,37 @@ int main()
         s.message("device_unplugged");
         s.frame(26050);
         expect(s.hand.taken() && s.hand.why() == rc::Lift::device && s.held() == 0, "a question after the lift hands over too");
+    }
+    for (rc::Why end : {rc::Why::shown, rc::Why::failed, rc::Why::timeout}) {
+        for (bool menus : {false, true}) {
+            Start s;
+            for (uint64_t t = 0; t < 26050; t += 50)
+                s.frame(t);
+            rc::Held key;
+            key.keys[0] = 1ull << 0x20;
+            s.frame(26050, key);
+            expect(s.hand.taken() && s.gate.blocked(), "the player has the game, and the pad is blocked");
+            if (menus)
+                s.screen("fe_home", 27000);
+            uint64_t at = 28000;
+            if (end == rc::Why::timeout)
+                at = 26000 + rc::LIFTED_CAP_MS;
+            else
+                s.signal = end == rc::Why::shown ? rc::Signal::shown : rc::Signal::failed;
+            int presses = s.presser.count();
+            for (uint64_t t = at; t < at + 1000; t += 50)
+                s.frame(t);
+            expect(!s.cover.drawing() && s.cover.why() == end, "the start ends");
+            if (end == rc::Why::shown || menus) {
+                expect(!s.gate.blocked(), "the pad is free again after every end with the main menu up");
+                continue;
+            }
+            s.screen("splash", at + 1000);
+            s.frame(at + 3000);
+            expect(s.gate.blocked() && s.presser.count() == presses, "before the main menu nothing presses for the player");
+            s.screen("fe_home", at + 4000);
+            expect(!s.gate.blocked(), "and the main menu frees the pad");
+        }
     }
     {
         rc::Touch t;

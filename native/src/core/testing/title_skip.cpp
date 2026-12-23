@@ -102,8 +102,7 @@ void listener_detour(void *el, void *input, int *range)
 {
     h_listener.call<void>(el, input, range);
     if (*reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(el) + NODE_ID) != START_KEY_LISTENER || !title_wanted.load() ||
-        title_engaged.load() || title_view.load() != 2 || runtime::pad::gate().blocked() ||
-        !login.listening(GetTickCount64()))
+        title_engaged.load() || title_view.load() != 2 || runtime::pad::gate().blocked() || !login.listening(GetTickCount64()))
         return;
     const uint32_t event = EVENT_PRESSED, player = 0;
     const int32_t controller = -1;
@@ -131,8 +130,7 @@ void press_tick()
     if (!before && presser.count())
         swofty::log("[title] pressing the virtual pad's a for the player: %d sign-in(s) through the title's key listener, "
                     "which updated %llu time(s); the game is %s",
-                    login.tries(), (unsigned long long)login.updates(),
-                    runtime::game_in_front() ? "in front" : "not in front");
+                    login.tries(), (unsigned long long)login.updates(), runtime::game_in_front() ? "in front" : "not in front");
 }
 
 uint8_t *addr_of(uintptr_t a) { return reinterpret_cast<uint8_t *>(a); }
