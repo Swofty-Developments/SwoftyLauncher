@@ -864,7 +864,7 @@ bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
     if (start_over_ || (!hold_start_ && !start_since_ms_))
         return false;
     const int64_t now = now_ms();
-    const char *why = !hold_start_ || !on_ || quiet() ? "it was told to"
+    const char *why = !hold_start_ || !on_ || quiet()                                     ? "it was told to"
                       : !buffer_.empty() && buffer_.rbegin()->first >= HOLD_START_SECONDS ? "the host's race runs"
                       : start_since_ms_ && now - start_since_ms_ >= HOLD_START_MS         ? "the host took too long"
                                                                                           : nullptr;
