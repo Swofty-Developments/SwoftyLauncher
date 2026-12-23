@@ -745,8 +745,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         off(store.watch(facts, function (next) {
             var said = changes(before, next);
             before = next;
+            // Who paused, and whose game stands still, stays on the line at the top for as long as it is so.
             if (inSession(next))
-                said.forEach(stage.say);
+                said.filter(function (m) { return m.kind !== "pause" && m.kind !== "stands"; }).forEach(stage.say);
             entry.update(entryProps());
         }));
         if (store.on)

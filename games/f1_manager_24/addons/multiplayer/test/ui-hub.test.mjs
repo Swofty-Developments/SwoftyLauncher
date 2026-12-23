@@ -339,13 +339,14 @@ test("the line redraws only on a change and animates only the player who changed
     const s = start(g);
     await settle();
     const l = draw(statusBar(s)[1]);
-    assert.match(text(l.tree), /Ari.*Jo.*Kim.*Waiting for you and 2 more/);
+    assert.match(text(l.tree), /Ari.*Jo.*Kim/);
+    assert.doesNotMatch(text(l.tree), /Waiting for/, "the Continue button says it");
     s.Motion.seen.length = 0;
     l.update();
     same(s.Motion.seen, []);
     s.push(room({ members: [ari, ready(jo), kim] }));
-    assert.match(text(l.update()), /Ready.*Waiting for you and Kim/);
-    same(s.Motion.seen.map((m) => [m[0].of, m[1]]), [["StatusBar_label mp-tone-ready", "ready"], ["StatusBar_label mp-hub-now", "swap"]]);
+    assert.match(text(l.update()), /Ready/);
+    same(s.Motion.seen.map((m) => [m[0].of, m[1]]), [["StatusBar_label mp-tone-ready", "ready"]]);
     s.push({ asked: true, room: null });
     assert.equal(text(l.update()), "");
     l.c.componentWillUnmount();

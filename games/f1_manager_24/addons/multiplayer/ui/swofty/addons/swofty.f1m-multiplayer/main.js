@@ -1541,7 +1541,9 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var red = UI ? UI.part("redflag") : null;
         var at = props.std.screen || {};
         var between = at.view === "RaceWeekend" && BETWEEN.test(String(at.weekend || ""));
-        var line = aloneText(client, now) || lineText(live, client && client.notices, now, pause && pause.note(now), red && red.text(false), between);
+        // A refused order stands in the driver's own panel while module orders is there.
+        var heard = client && UI && UI.part("orders") && !(client.me() && client.me().host) ? (client.notices || []).filter(function (n) { return n.kind !== "order_refused"; }) : client && client.notices;
+        var line = aloneText(client, now) || lineText(live, heard, now, pause && pause.note(now), red && red.text(false), between);
         return line ? props.std.h("div", { className: "f1m-mp-line" + (at.weekend === "SessionOptions" ? " f1m-mp-line-under" : "") }, line) : null;
     }
 

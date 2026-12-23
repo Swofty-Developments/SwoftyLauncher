@@ -517,6 +517,8 @@ define([], function () {
             var tell = part("tell");
             if (waiting && waiting.tellWith)
                 waiting.tellWith((tell && tell.say) || null);
+            if (tell && tell.bannerSays)
+                tell.bannerSays(!!part("race"));
             joins.forEach(function (j) {
                 var from = part(j.from);
                 var to = part(j.to);
