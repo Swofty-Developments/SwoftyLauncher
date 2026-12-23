@@ -619,8 +619,7 @@ fn apply_parts(
     }
     if store.vanilla_active() {
         let before = Applied::read(store);
-        let placed = before.as_ref().is_some_and(|b| !b.files.is_empty());
-        if placed && busy() {
+        if before.is_some() && busy() {
             return Ok(None);
         }
         let lines = match before {

@@ -743,6 +743,48 @@ fn a_failed_step_carries_its_problem_and_dims_the_steps_after_it() {
 }
 
 #[test]
+fn the_room_servers_answer_to_too_many_rooms_gives_its_minutes() {
+    use super::model::room_limit_minutes;
+    let said =
+        |when: &str| format!("You opened or joined too many rooms in a short time. Try again in {when}");
+    assert_eq!(room_limit_minutes(&said("1 minute.")), Some(1));
+    assert_eq!(room_limit_minutes(&said("39 minutes.")), Some(39));
+    for other in [
+        said("a while."),
+        said("5 days."),
+        said(""),
+        "Too many relay credentials requested; try again later.".into(),
+        "Today's relay allowance is used up.".into(),
+    ] {
+        assert_eq!(room_limit_minutes(&other), None, "{other}");
+    }
+
+    let text = said("12 minutes.");
+    let steps = vec![failed_step(
+        "network",
+        serde_json::json!({"code": "turn_refused", "text": text, "retry": true}),
+    )];
+    let card = StepCard::of(&stepped(Phase::Connecting("x".into()), true, steps), false).unwrap();
+    let problem = row(&card, "network").problem.as_ref().unwrap();
+    assert_eq!(problem.text, text);
+    assert!(problem.retry);
+}
+
+#[test]
+fn the_room_modules_sentences_for_a_silent_relay_are_known() {
+    use super::model::relay_silent;
+    for text in [
+        "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+        "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.",
+        "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.",
+        "The relay isn't available right now. Try again in a few minutes.",
+    ] {
+        assert_eq!(relay_silent(text), Some(text));
+    }
+    assert_eq!(relay_silent("Couldn't reach the relay."), None);
+}
+
+#[test]
 fn the_headline_shows_above_the_steps_only_for_what_no_step_says() {
     use super::tracker::{Banner, banner};
     let steps = || vec![step("account", "done"), step("room", "active")];
@@ -2834,6 +2876,7 @@ mod career_sets {
             seasons: Seasons::of(Some(&semver::Version::new(0, 12, 0)), Vec::new()),
             needed,
             extras: vec![extra],
+            manifests: Vec::new(),
         }
     }
 
@@ -3013,6 +3056,22 @@ mod career_sets {
         assert!(!form.single(), "a single season needs 0.12.0");
         assert_eq!(form.rnd(), None, "and so does the R&D mode");
         assert_eq!(form.offer().unwrap().seasons.years, [2009, 2010]);
+    }
+
+    #[test]
+    fn two_picked_addons_that_conflict_are_named_and_stop_the_career() {
+        let (_, mut form, _) = career_dialog(true, Some("kinds-conflict".into()));
+        assert_eq!(
+            form.conflict().as_deref(),
+            Some("Pit Wall conflicts with Coop Instant Drive In. A career can't use both.")
+        );
+        assert_eq!(form.candidates(), None, "Next waits until one is left out");
+        form.extras.remove("swofty.coop-instant-drive");
+        assert_eq!(form.conflict(), None);
+        assert!(form.candidates().is_some());
+        form.extras = ["swofty.coop-instant-drive".to_owned()].into();
+        assert_eq!(form.conflict(), None, "Pit Wall isn't in the career");
+        assert!(form.candidates().is_some());
     }
 
     #[test]

@@ -1,11 +1,15 @@
-use swofty_core::games::f1_manager_24::multiplayer::{HostEdit, Link, Loads, Member, Refusal, Room};
+use swofty_core::games::f1_manager_24::multiplayer::{
+    HostEdit, Link, LivePage, Loads, Member, PageMember, Race, Refusal, Room, Seat,
+};
 use swofty_core::online::server::sign_in::Session;
 
-use super::live_room::loads_line;
+use super::live_room::{Shown, loads_line, seat_of};
 use super::manager::{
-    Access, Mood, View, access, can_get_addons, can_update_addons, host_edit_news, link_line, missing_line,
-    refused, room_addons_news, room_code, sentence, watch_token,
+    Access, FromInvite, Leaving, Mood, View, access, can_get_addons, can_update_addons, from_invite,
+    host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code, sentence,
+    watch_token,
 };
+use super::model::OwnFix;
 
 #[test]
 fn the_section_opens_for_anyone_signed_in_unless_the_server_refuses_the_account() {
@@ -267,8 +271,140 @@ fn the_room_names_the_connected_players_whose_module_is_older() {
     view.outdated = vec!["2".into(), "3".into()];
     assert_eq!(
         view.older_line().as_deref(),
-        Some("Older room software: Bob. Restarting their launcher updates it.")
+        Some("Older room software: Bob. Restarting or updating their launcher may help.")
     );
     view.outdated.push("1".into());
-    assert!(view.older_line().unwrap().starts_with("Your room software"));
+    view.own_fix = OwnFix::Restart;
+    assert!(
+        view.older_line()
+            .unwrap()
+            .ends_with("Restart the launcher to update it.")
+    );
+    let race = LivePage {
+        race: Some(Race {
+            session: Some("race".into()),
+            ..Race::default()
+        }),
+        ..LivePage::default()
+    };
+    for (running, live) in [(true, None), (false, Some(race.clone())), (true, Some(race))] {
+        (view.running, view.live) = (running, live);
+        view.own_fix = OwnFix::Restart;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("Restart the launcher after this session to update it.")
+        );
+        view.own_fix = OwnFix::UpdateLauncher;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("Update the launcher after this session.")
+        );
+        view.own_fix = OwnFix::Nothing;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("their launcher after this session may help.")
+        );
+    }
+    (view.running, view.live) = (false, Some(LivePage::default()));
+    view.own_fix = OwnFix::UpdateLauncher;
+    assert!(view.older_line().unwrap().ends_with("Update the launcher."));
+    view.own_fix = OwnFix::Nothing;
+    assert!(
+        view.older_line()
+            .unwrap()
+            .starts_with("Older room software: Bob.")
+    );
+}
+
+#[test]
+fn a_friends_room_is_joined_from_a_closed_room_at_once_and_from_an_open_one_or_a_running_game_after_asking() {
+    let old = Room {
+        code: "F1-OLD001".into(),
+        ..Room::default()
+    };
+    let closed = Link::Closed("the host closed the room".into());
+    let first = |room: Option<&Room>, link: Option<&Link>, running: bool| {
+        from_invite(room, link, running, "F1-NEW001")
+    };
+    assert_eq!(first(None, None, false), FromInvite::Look);
+    assert_eq!(first(None, None, true), FromInvite::Look);
+    assert_eq!(first(Some(&old), Some(&closed), false), FromInvite::Switch);
+    assert_eq!(
+        first(Some(&old), Some(&closed), true),
+        FromInvite::Ask,
+        "its game runs"
+    );
+    let hosted = Room {
+        host: true,
+        ..old.clone()
+    };
+    for running in [false, true] {
+        assert_eq!(first(Some(&hosted), Some(&closed), running), FromInvite::Ask);
+        assert_eq!(first(Some(&hosted), Some(&Link::Live), running), FromInvite::Ask);
+    }
+    assert_eq!(leaving(true, Some(&closed)), Leaving::Unsaved);
+    assert_eq!(leaving(true, Some(&Link::Live)), Leaving::Closes);
+    assert_eq!(leaving(false, Some(&closed)), Leaving::Leaves);
+    assert_eq!(leaving(false, Some(&Link::Live)), Leaving::Leaves);
+    for unsure in [None, Some(Link::Connecting), Some(Link::Down("lost".into()))] {
+        assert_eq!(leaving(true, unsure.as_ref()), Leaving::Unsure, "{unsure:?}");
+    }
+    for open in [
+        None,
+        Some(Link::Connecting),
+        Some(Link::Live),
+        Some(Link::Down("lost".into())),
+    ] {
+        assert_eq!(
+            first(Some(&old), open.as_ref(), false),
+            FromInvite::Ask,
+            "{open:?}"
+        );
+        assert_eq!(
+            first(Some(&old), open.as_ref(), true),
+            FromInvite::Ask,
+            "{open:?}"
+        );
+    }
+    assert_eq!(
+        from_invite(Some(&old), Some(&closed), true, "F1-OLD001"),
+        FromInvite::Here
+    );
+}
+
+#[test]
+fn a_seat_says_who_is_in_the_room_while_no_game_runs() {
+    let seat = |team: Option<i64>| Member {
+        user: "2".into(),
+        team,
+        ..Member::default()
+    };
+    let shown = |page: Option<&LivePage>, here: Option<bool>, team| {
+        let online = here.map(|on| ("2".to_owned(), on)).into_iter().collect();
+        seat_of(page, &online, &seat(team)).0
+    };
+    let away = Shown::Live(Seat::Away);
+    assert_eq!(shown(None, Some(true), Some(3)), Shown::InRoom);
+    assert_eq!(shown(None, Some(true), None), Shown::InRoom);
+    assert_eq!(shown(None, Some(false), None), Shown::Choosing);
+    assert_eq!(shown(None, Some(false), Some(3)), away, "the connection dropped");
+    assert_eq!(shown(None, None, None), away, "in the career and not in the room");
+
+    let page = |connected: bool| LivePage {
+        members: vec![PageMember {
+            id: "2".into(),
+            connected,
+            ..PageMember::default()
+        }],
+        ..LivePage::default()
+    };
+    assert_eq!(
+        shown(Some(&page(true)), Some(true), Some(3)),
+        Shown::Live(Seat::InGame)
+    );
+    assert_eq!(shown(Some(&page(false)), Some(false), None), Shown::Choosing);
+    assert_eq!(shown(Some(&page(false)), None, Some(3)), away);
 }
