@@ -150,15 +150,6 @@ define([], function () {
         }, function () { return null; });
 
         var mine = {
-            // The same as the game's own button.
-            press: function (value) {
-                if (game)
-                    game.SimPauseChange(value, USER);
-            },
-            can: function () {
-                var state = store.get();
-                return !!game && !!roomPause(state) && !(meIn(state.live) || {}).spectator;
-            },
             note: function (now) {
                 return note && now < note.until ? "The session is still " + (note.on ? "paused" : "running") + ". Try again in a few seconds." : null;
             }
@@ -180,8 +171,6 @@ define([], function () {
 
     return {
         id: "pause", mount: mount,
-        press: function (on) { if (current) current.press(on); },
-        can: function () { return !!current && current.can(); },
         note: function (now) { return current ? current.note(now) : null; },
         model: { roomPause: roomPause, greeting: greeting }
     };

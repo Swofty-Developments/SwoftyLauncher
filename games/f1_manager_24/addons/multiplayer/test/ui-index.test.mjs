@@ -258,7 +258,7 @@ function wholeAddon(module, covers) {
     Object.keys(frame.PLACES).forEach((p) => { frame.PLACES[p] = covers.includes(p) ? ["test"] : []; });
     frame.SHARED.splice(0);
     const files = { "./mp/store": read("mp/store")(), "./mp/test": module };
-    const main = read("main")(read("deals")(), read("racecontrol")(), (ids, ok) => ok(files[ids[0]]), frame);
+    const main = read("main")(read("racecontrol")(), (ids, ok) => ok(files[ids[0]]), frame);
     const on = {};
     const mounts = [];
     const logs = [];

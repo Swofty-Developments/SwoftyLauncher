@@ -184,7 +184,6 @@ test("an older room leaves the game's own button alone", async () => {
     r.change((s) => { s.live.race.session = null; });
     r.stop();
     assert.deepEqual([r.sent, r.game], [[], []]);
-    assert.equal(r.Pause.can(), false);
 });
 
 test("a spectator's button stops only their own picture", async () => {
@@ -192,7 +191,6 @@ test("a spectator's button stops only their own picture", async () => {
     await settle();
     r.command(true, 2);
     assert.deepEqual(r.sent, []);
-    assert.equal(r.Pause.can(), false);
 });
 
 test("the host's page says that it follows, again after the connection came back", async () => {
@@ -203,14 +201,6 @@ test("the host's page says that it follows, again after the connection came back
     r.change((s) => { s.link.state = "down"; });
     r.change((s) => { s.link.state = "live"; });
     assert.ok(r.sent.length >= 3 && r.sent.every((x) => !("on" in x)));
-});
-
-test("the page's own button presses the game's", async () => {
-    const r = rig();
-    await settle();
-    assert.equal(r.Pause.can(), true);
-    r.Pause.press(true);
-    assert.deepEqual([r.game, r.sent], [[true], [{ on: true }]]);
 });
 
 test("the line in the race says who paused, what was refused, and that nothing comes", () => {
