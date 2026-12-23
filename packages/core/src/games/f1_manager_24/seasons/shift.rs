@@ -1538,6 +1538,14 @@ pub fn repair_save_facts(
             skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
             n
         }),
+        (super::bonuses::NAME, {
+            let mut seen = Vec::new();
+            let n = guarded(conn, super::bonuses::NAME, skipped, |c| {
+                super::bonuses::repair(c, &mut seen)
+            })?;
+            facts.extend(seen);
+            n
+        }),
         (FIGURES, guarded(conn, FIGURES, skipped, figures::repair)?),
         (ENGINEERS, {
             let mut told = Vec::new();
@@ -1786,7 +1794,7 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
          AND EXISTS (SELECT 1 FROM main.Teams WHERE TeamID = 32) \
          AND NOT EXISTS (SELECT 1 FROM main.Player WHERE TeamID = 32)",
     )?;
-    if wrong == 0 {
+    if wrong == 0 || custom_team::is_custom(conn)? {
         return Ok(0);
     }
     conn.execute_batch(CADILLAC_REPAIR).map_err(sql)?;

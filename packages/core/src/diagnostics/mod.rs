@@ -15,3 +15,4 @@ pub mod phases;
 pub mod quarantine;
 pub mod send_logs;
 pub mod session_end;
+pub mod start_memory;

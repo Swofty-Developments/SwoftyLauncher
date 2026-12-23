@@ -121,6 +121,12 @@ impl Diagnosis {
             .collect::<Vec<_>>()
             .join(" ")
     }
+
+    /// Whether the game itself reported that Windows had no memory left. A graphics allocation that failed while
+    /// memory was nearly full has a title of its own and doesn't count.
+    pub fn windows_ran_out(&self) -> bool {
+        self.title == memory::WINDOWS_MEMORY
+    }
 }
 
 /// The cause of the crash `session` ended with, when a rule recognises it.
@@ -235,6 +241,7 @@ const RULES: &[Rule] = &[
     |c| (c.evidence.code == Some(APP_CONTROL)).then(app_control),
     |c| dll_blocked(c.evidence),
     |c| quit_fault(c.evidence).then(|| stuck_weekend(c.evidence).unwrap_or_else(quit_fault_diagnosis)),
+    startup::slow_load,
     hooks::crash_in_hook,
     startup::storage_startup,
     startup::packed_game_data,

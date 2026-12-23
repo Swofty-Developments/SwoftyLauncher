@@ -685,6 +685,36 @@ fn the_room_says_when_its_software_is_the_copy_saved_on_this_pc() {
 }
 
 #[test]
+fn the_room_says_who_runs_older_room_software() {
+    let (mut state, here) = named("restart-needed");
+    let said = |state: &SessionState, here: Here| {
+        let texts = texts(&page(state, here));
+        texts
+            .iter()
+            .filter(|t| t.contains("room software"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert!(said(&state, here).is_empty());
+    let other = state.members.iter().position(|m| !m.me).unwrap();
+    state.members[other].name = "Max".into();
+    state.members[other].connected = true;
+    state.members[other].outdated = true;
+    assert_eq!(
+        said(&state, here),
+        ["Older room software: Max. Restarting their launcher updates it."]
+    );
+    state.members[other].connected = false;
+    assert!(said(&state, here).is_empty());
+    let me = state.members.iter_mut().find(|m| m.me).unwrap();
+    (me.connected, me.outdated) = (true, true);
+    assert_eq!(
+        said(&state, here),
+        ["Your room software is older than another player's. Restart the launcher to update it."]
+    );
+}
+
+#[test]
 fn a_start_for_a_game_the_player_just_closed_is_not_called_a_restart() {
     let (mut state, here) = named("restart-needed");
     let closed = Here {

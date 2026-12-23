@@ -191,8 +191,10 @@ impl Shell {
                         cx.notify();
                     }))
                 });
-                let summary = view
-                    .map(|v| v.headline())
+                let summary = self
+                    .low_memory_line()
+                    .filter(|_| self.last_start_ran_out())
+                    .or_else(|| view.map(|v| v.headline()))
                     .or_else(|| ending.and_then(|e| e.as_ref().ok()).cloned())
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| tr("reading the log…").into());
@@ -260,6 +262,14 @@ impl Shell {
                                         .child(n.detail),
                                 ),
                         );
+                }
+                let saves_need_you = !rebuild
+                    && (self.saves_refused().is_some()
+                        || self.saves.visible_banner().and_then(|b| b.lost()).is_some());
+                if let Some(text) = self.low_memory_line().filter(|_| !saves_need_you) {
+                    return row
+                        .child(dot(p.warning))
+                        .child(div().min_w_0().truncate().child(text));
                 }
                 if rebuild {
                     let changes = trn(
