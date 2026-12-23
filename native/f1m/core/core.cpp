@@ -459,6 +459,8 @@ std::string Core::hello_json() const
     import_args.emplace_back(std::string("career"));
     import_args.emplace_back(std::string("own"));
     o["import_args"] = std::move(import_args);
+    // This core sends race.standing and takes race.puppet stand.
+    o["stands"] = true;
     return swofty::json::dump(swofty::json::Value(std::move(o)));
 }
 
@@ -687,6 +689,10 @@ void Core::run(const Call &call, Reply reply)
         s = live().puppet(m == "begin", call.conn);
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "feed") {
         s = live().puppet_feed(queued);
+        if (s.ok())
+            return;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "stand") {
+        s = live().puppet_stand(call.args, queued);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "finish") {

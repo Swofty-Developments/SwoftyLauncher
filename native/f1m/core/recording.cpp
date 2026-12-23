@@ -26,6 +26,11 @@ constexpr uint8_t RUN_STATES = 0xc, PIT_STATES = 0x10;
 // How far past the clock the host's seconds are written, in seconds of the race and of the player's own time: the game
 // asks for the next half a second before it needs it, and its clock moves on by a whole frame at a time.
 constexpr float AHEAD = 0.5f, AHEAD_REAL = 0.25f;
+// A guest that trails by more than this many seconds, and as many of its player's own time, plays up to twice as fast.
+constexpr float TRAILS = 2, TRAILS_REAL = 1.5f;
+// The clock is set back when it is past the host's by no more than this, in the player's own time.
+constexpr float MAX_BACK_REAL = 4;
+constexpr float STANDS_WITHIN = 0.001f;
 constexpr float MAX_RATE = 16, MAX_BEST_LAP = 3600, MAX_HOST_RATE = 64;
 constexpr unsigned KEY_STEP = 3;
 constexpr unsigned RPM_BITS = 0x3fff, SPEED_SHIFT = 4, SPEED_BITS = 0x1ff;
@@ -695,6 +700,8 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
         newest_ = written_ = 0;
         under_way_ = skip_ = false;
         next_ = attached();
+        stand_.reset();
+        rates_.clear();
     }
     if (now)
         host_stage_ = now;
@@ -703,6 +710,9 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     // 0 is a pause, which is this game's own affair.
     if (float rate = 0; number(rec->find("rate"), &rate) && rate > 0 && rate <= MAX_HOST_RATE)
         host_rate_ = rate;
+    if (host_rate_ > 0)
+        for (const auto &s : seconds)
+            rates_.try_emplace(s.number, host_rate_);
     Taken t;
     for (auto &s : seconds) {
         unsigned n = s.number;
@@ -729,6 +739,7 @@ void Puppet::set_on(bool on, End end)
         again_ = true;
     } else {
         end_ = end;
+        ended_ = true;
     }
     on_ = on;
 }
@@ -768,7 +779,53 @@ float Puppet::rate(Platform &p, uintptr_t sim) const
     float rate = 1;
     if (!rate_at_ || !p.get(sim + rate_at_, &rate) || !std::isfinite(rate))
         rate = 1;
-    return std::clamp(rate, 1.0f, MAX_RATE);
+    return std::clamp(std::max(rate, played_), 1.0f, MAX_RATE);
+}
+
+float Puppet::played_at(float clock) const
+{
+    // A second carries the rate it began with, so a change shows in the next one's.
+    const auto n = static_cast<unsigned>(std::max(clock, 0.0f)) + 1;
+    float rate = 0;
+    for (unsigned at : {n, n + 1})
+        if (auto it = rates_.find(at); it != rates_.end())
+            rate = std::max(rate, it->second);
+    return rate > 0 ? rate : host_rate_;
+}
+
+float Puppet::advance(Platform &p, uintptr_t sim, float delta)
+{
+    if (ended_.exchange(false))
+        stand_.reset();
+    played_ = 0;
+    float clock = 0, game = 0;
+    if (!attached_ || attached_ != sim || quiet() || finish_ != Finish::none || next_ || !p.get(sim + CLOCK, &clock) ||
+        !std::isfinite(clock))
+        return delta;
+    if (stand_ && clock >= *stand_) {
+        const float past = clock - *stand_;
+        if (past > 0 && past <= MAX_BACK_REAL * std::max(1.0f, played_at(clock)))
+            p.put(sim + CLOCK, *stand_);
+        return 0;
+    }
+    if (!rate_at_ || !p.get(sim + rate_at_, &game) || !std::isfinite(game) || !(game > 0) || !(delta > 0))
+        return delta;
+    rates_.erase(rates_.begin(), rates_.lower_bound(static_cast<unsigned>(std::max(clock, 0.0f))));
+    float rate = played_at(clock);
+    if (!(rate > 0))
+        rate = game;
+    const float trails = float(newest_) - clock, most = TRAILS + TRAILS_REAL * rate;
+    if (trails > most)
+        rate *= 1 + std::min(1.0f, (trails - most) / most);
+    played_ = rate;
+    const float step = delta / game * rate;
+    return stand_ ? std::min(step, *stand_ - clock) : step;
+}
+
+bool Puppet::stands(Platform &p) const
+{
+    float clock = 0;
+    return stand_ && attached_ && p.get(attached_ + CLOCK, &clock) && clock >= *stand_ - STANDS_WITHIN;
 }
 
 bool Puppet::ahead(Platform &p, uintptr_t sim) const
@@ -786,7 +843,7 @@ void Puppet::top_up(Platform &p, uintptr_t sim)
 
 void Puppet::write_buffered(Platform &p, uintptr_t sim)
 {
-    auto behind = static_cast<unsigned>(float(MAX_BEHIND) * rate(p, sim));
+    auto behind = static_cast<unsigned>(float(MAX_LATE) * std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE));
     // With all of them in at once the next ones would pile up for as long as these play, so a guest that fell behind once
     // would get its race in lumps from then on, and the standing and the lap times, which are those of the last one
     // written, would run ahead of the cars. The first ones and a jump go in whole.
@@ -1215,6 +1272,7 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
     finish_weekend_ = weekend;
     finish_ms_ = now_ms;
     finish_ = Finish::ending;
+    stand_.reset();
     return Status::good();
 }
 
