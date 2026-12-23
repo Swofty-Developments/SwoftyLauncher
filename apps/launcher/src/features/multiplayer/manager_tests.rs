@@ -3,8 +3,9 @@ use swofty_core::online::server::sign_in::Session;
 
 use super::live_room::loads_line;
 use super::manager::{
-    Access, FromInvite, Mood, View, access, can_get_addons, can_update_addons, from_invite, host_edit_news,
-    link_line, missing_line, refused, room_addons_news, room_code, sentence, watch_token,
+    Access, FromInvite, Leaving, Mood, View, access, can_get_addons, can_update_addons, from_invite,
+    host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code, sentence,
+    watch_token,
 };
 
 #[test]
@@ -291,6 +292,21 @@ fn a_friends_room_is_joined_from_a_closed_room_at_once_and_from_an_open_one_or_a
         FromInvite::Ask,
         "its game runs"
     );
+    let hosted = Room {
+        host: true,
+        ..old.clone()
+    };
+    for running in [false, true] {
+        assert_eq!(first(Some(&hosted), Some(&closed), running), FromInvite::Ask);
+        assert_eq!(first(Some(&hosted), Some(&Link::Live), running), FromInvite::Ask);
+    }
+    assert_eq!(leaving(true, Some(&closed)), Leaving::Unsaved);
+    assert_eq!(leaving(true, Some(&Link::Live)), Leaving::Closes);
+    assert_eq!(leaving(false, Some(&closed)), Leaving::Leaves);
+    assert_eq!(leaving(false, Some(&Link::Live)), Leaving::Leaves);
+    for unsure in [None, Some(Link::Connecting), Some(Link::Down("lost".into()))] {
+        assert_eq!(leaving(true, unsure.as_ref()), Leaving::Unsaved, "{unsure:?}");
+    }
     for open in [
         None,
         Some(Link::Connecting),

@@ -20,6 +20,8 @@ pub trait Rooms {
     fn leave(&self) -> Result<Option<LastDays>, String>;
     /// Leaves the room `code` on the server after a look.
     fn forget(&self, code: &str);
+    /// The code of the room this launcher's record names now.
+    fn now(&self) -> Option<String>;
 }
 
 /// [`Rooms`] through the module, for one signed-in player.
@@ -49,6 +51,10 @@ impl Rooms for Signed<'_> {
     fn forget(&self, code: &str) {
         self.client.forget(self.token, code).ok();
     }
+
+    fn now(&self) -> Option<String> {
+        self.client.room().map(|r| r.code)
+    }
 }
 
 /// Where a move ended.
@@ -64,7 +70,8 @@ pub enum Moved {
 }
 
 /// Moves from `room` to the room `code`. An error leaves this launcher in `room`. A `closed` room is let go of only once
-/// the other one answered; the server lets nobody look at a room from an open one, so that is left first.
+/// the other one answered; the server lets nobody look at a room from an open one, so that is left first. The server may
+/// have the player in the other room already, from a look or a link, so a move that fails leaves it there.
 pub fn switch(
     rooms: &dyn Rooms,
     root: &Path,
@@ -72,6 +79,16 @@ pub fn switch(
     code: &str,
     closed: bool,
 ) -> Result<Moved, String> {
+    let moved = go(rooms, root, room, code, closed);
+    let failed = matches!(&moved, Err(_) | Ok(Moved::Left { look: Err(_), .. }));
+    // Going back to a career names its new room before the first sync, which can fail with the player rightly in it.
+    if failed && rooms.now().as_deref() != Some(code) {
+        rooms.forget(code);
+    }
+    moved
+}
+
+fn go(rooms: &dyn Rooms, root: &Path, room: &Room, code: &str, closed: bool) -> Result<Moved, String> {
     if let Some(career) = room.career.as_ref().filter(|_| !room.host) {
         let same = rooms
             .careers()?
@@ -85,18 +102,8 @@ pub fn switch(
         true => Some(rooms.look(code)?),
         false => None,
     };
-    let left = set_aside(root, &room.code)
-        .map_err(|e| format!("the old room's files couldn't be kept: {e}"))
-        .and_then(|_| rooms.leave());
-    let last = match left {
-        Ok(last) => last,
-        Err(e) => {
-            if seen.is_some() {
-                rooms.forget(code);
-            }
-            return Err(e);
-        }
-    };
+    set_aside(root, &room.code).map_err(|e| format!("the old room's files couldn't be kept: {e}"))?;
+    let last = rooms.leave()?;
     Ok(Moved::Left {
         look: seen.map_or_else(|| rooms.look(code), Ok),
         last,
@@ -120,17 +127,18 @@ fn set_aside(root: &Path, code: &str) -> std::io::Result<PathBuf> {
         .unwrap_or_else(|| left.join(&name));
     std::fs::create_dir_all(&to)?;
     for item in GOES {
-        let from = dir.join(item);
-        if from.exists() {
-            copy(&from, &to.join(item))?;
-        }
+        copy(&dir.join(item), &to.join(item))?;
     }
     Ok(to)
 }
 
+/// Copies a file or a folder. What isn't there is skipped: the room's running game replaces files of its round.
 fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     if !from.is_dir() {
-        return std::fs::copy(from, to).map(drop);
+        return match std::fs::copy(from, to) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            done => done.map(drop),
+        };
     }
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
@@ -157,6 +165,10 @@ mod tests {
         plays: &'static str,
         gone: bool,
         stuck: bool,
+        /// The careers don't load.
+        mute: bool,
+        /// Going back fails, and this is the room the record names then.
+        back: Option<&'static str>,
         calls: RefCell<Vec<String>>,
     }
 
@@ -173,6 +185,8 @@ mod tests {
                 plays,
                 gone: false,
                 stuck: false,
+                mute: false,
+                back: None,
                 calls: RefCell::default(),
             }
         }
@@ -197,6 +211,9 @@ mod tests {
     impl Rooms for Fake {
         fn careers(&self) -> Result<Vec<Career>, String> {
             self.call("careers");
+            if self.mute {
+                return Err("no answer".to_owned());
+            }
             Ok(vec![Career {
                 career_id: self.plays.to_owned(),
                 room: Some(NEW.to_owned()),
@@ -206,6 +223,9 @@ mod tests {
 
         fn rejoin(&self, code: &str) -> Result<Room, String> {
             self.call("rejoin");
+            if self.back.is_some() {
+                return Err("no answer".to_owned());
+            }
             Ok(Room {
                 code: code.to_owned(),
                 team: Some(3),
@@ -239,6 +259,10 @@ mod tests {
         fn forget(&self, _code: &str) {
             self.call("forget");
         }
+
+        fn now(&self) -> Option<String> {
+            Some(self.back.unwrap_or(OLD).to_owned())
+        }
     }
 
     fn room() -> Room {
@@ -270,7 +294,7 @@ mod tests {
         let mut fake = Fake::new("f1m-switch-closed", "other");
         fake.gone = true;
         assert!(switch(&fake, &fake.root, &room(), NEW, true).is_err());
-        assert_eq!(fake.calls(), ["careers", "look"]);
+        assert_eq!(fake.calls(), ["careers", "look", "forget"]);
         assert_eq!(fake.files(""), kept(), "still in the old room");
 
         fake.gone = false;
@@ -287,7 +311,7 @@ mod tests {
         fake.gone = true;
         let got = switch(&fake, &fake.root, &room(), NEW, false).unwrap();
         assert!(matches!(got, Moved::Left { look: Err(_), .. }));
-        assert_eq!(fake.calls(), ["careers", "leave", "look"]);
+        assert_eq!(fake.calls(), ["careers", "leave", "look", "forget"]);
         assert_eq!(fake.files("left/F1-OLD001"), kept());
     }
 
@@ -298,6 +322,39 @@ mod tests {
         assert!(switch(&fake, &fake.root, &room(), NEW, true).is_err());
         assert_eq!(fake.calls(), ["careers", "look", "leave", "forget"]);
         assert_eq!(fake.files(""), kept());
+    }
+
+    #[test]
+    fn a_failed_move_leaves_the_other_room_unless_the_record_names_it() {
+        let mut fake = Fake::new("f1m-switch-mute", "mine");
+        fake.mute = true;
+        assert!(switch(&fake, &fake.root, &room(), NEW, true).is_err());
+        assert_eq!(fake.calls(), ["careers", "forget"]);
+
+        for (now, calls) in [
+            (OLD, vec!["careers", "rejoin", "forget"]),
+            (NEW, vec!["careers", "rejoin"]),
+        ] {
+            let mut fake = Fake::new("f1m-switch-back", "mine");
+            fake.back = Some(now);
+            assert!(switch(&fake, &fake.root, &room(), NEW, true).is_err());
+            assert_eq!(fake.calls(), calls);
+            assert_eq!(fake.files(""), kept());
+        }
+    }
+
+    #[test]
+    fn a_file_that_went_while_the_others_are_copied_is_skipped() {
+        let fake = Fake::new("f1m-switch-went", "other");
+        let dir = fake.root.join(STATE_DIR);
+        copy(&dir.join("round/gone"), &dir.join("copy")).unwrap();
+        assert!(!dir.join("copy").exists());
+        std::fs::remove_dir_all(dir.join("round")).unwrap();
+        set_aside(&fake.root, OLD).unwrap();
+        assert_eq!(
+            fake.files("left/F1-OLD001"),
+            [Some("seat".to_owned()), Some("base".to_owned()), None]
+        );
     }
 
     #[test]
