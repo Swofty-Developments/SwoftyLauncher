@@ -136,6 +136,7 @@ impl Shell {
             updates: crate::features::update::Updates::started(),
             blocks: crate::blocks::Blocks::default(),
             painted: Instant::now(),
+            low_memory: None,
             dock: crate::shell::download_dock::Dock::default(),
             addons: crate::features::addons::AddonsPage::new(window, cx),
             saves: crate::features::career_saves::SavesPage::default(),
@@ -413,36 +414,54 @@ impl Shell {
     fn poll_game(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let Ok((store, rediscover, seen, profile, banner_due, saves_open, manager, dir)) = this
-                    .update(cx, |s, _| {
-                        let r = s.game.take_rediscover();
-                        let profile = s.library.profile.name.clone();
-                        let due = r || s.saves.banner_profile != profile || game::banner_stale();
-                        (
-                            s.store.clone(),
-                            r,
-                            s.requests,
-                            profile,
-                            due,
-                            s.navigation.page == Page::Careers,
-                            s.games.active == GameId::F1Manager24 || s.save_editor.open.is_some(),
-                            s.game.install.as_ref().map(|i| i.dir.clone()),
-                        )
-                    })
+                let Ok((
+                    store,
+                    rediscover,
+                    seen,
+                    profile,
+                    banner_due,
+                    saves_open,
+                    manager,
+                    active,
+                    low_memory,
+                    dir,
+                )) = this.update(cx, |s, _| {
+                    let r = s.game.take_rediscover();
+                    let profile = s.library.profile.name.clone();
+                    let due = r || s.saves.banner_profile != profile || game::banner_stale();
+                    (
+                        s.store.clone(),
+                        r,
+                        s.requests,
+                        profile,
+                        due,
+                        s.navigation.page == Page::Careers,
+                        s.games.active == GameId::F1Manager24 || s.save_editor.open.is_some(),
+                        s.games.active,
+                        s.low_memory.clone(),
+                        s.game.install.as_ref().map(|i| i.dir.clone()),
+                    )
+                })
                 else {
                     break;
                 };
-                let probe = cx
+                let (probe, low_memory) = cx
                     .background_executor()
                     .spawn(async move {
-                        game::probe(
+                        let probe = game::probe(
                             &store, rediscover, seen, &profile, banner_due, saves_open, manager,
                         )
-                        .look_for_freeze(dir.as_deref())
+                        .look_for_freeze(dir.as_deref());
+                        let low_memory =
+                            swofty_core::diagnostics::start_memory::now(active, low_memory.as_ref());
+                        (probe, low_memory)
                     })
                     .await;
                 if this
-                    .update_in(cx, |s, window, cx| s.apply(probe, window, cx))
+                    .update_in(cx, |s, window, cx| {
+                        s.take_low_memory(low_memory, cx);
+                        s.apply(probe, window, cx)
+                    })
                     .is_err()
                 {
                     break;

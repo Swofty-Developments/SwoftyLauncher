@@ -1727,5 +1727,11 @@
   "A game sound file is damaged": "Звуковой файл игры повреждён",
   "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "Повреждено в папке игры (audio/2025/bundles): {files}. F1 25 вылетает при загрузке машины, использующей такой звуковой файл. Проверьте целостность файлов игры в Steam или восстановите F1 25 в EA app.",
   "An add-on texture is incomplete": "Текстура дополнения неполная",
-  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 может вылететь или дать сбой графики при загрузке неполной текстуры. Обновите дополнение или отключите его и сообщите автору."
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 может вылететь или дать сбой графики при загрузке неполной текстуры. Обновите дополнение или отключите его и сообщите автору.",
+  "Windows is almost out of memory. Free up space on drive {drive}: before you start.": "В Windows почти закончилась память. Освободите место на диске {drive}: перед запуском.",
+  "Windows is almost out of memory. Close other programs before you start.": "В Windows почти закончилась память. Закройте другие программы перед запуском.",
+  "The last start ran out of memory. Free up space on drive {drive}: before you start.": "При прошлом запуске закончилась память. Освободите место на диске {drive}: перед запуском.",
+  "The last start ran out of memory. Close other programs, or let Windows manage the page file.": "При прошлом запуске закончилась память. Закройте другие программы или разрешите Windows управлять файлом подкачки.",
+  "The page file is too small for this game. Let Windows manage the page file before you start.": "Файл подкачки слишком мал для этой игры. Перед запуском разрешите Windows управлять им.",
+  "The page file has no room to grow. Free up space on drive {drive}: before you start.": "Файлу подкачки некуда расти. Освободите место на диске {drive}: перед запуском."
 }
