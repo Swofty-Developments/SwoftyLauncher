@@ -21,7 +21,6 @@ const NOT_DELTA: &[&str] = &[
     "Board_Confidence",
     "Seasons_Deadlines",
     "Staff_PerformanceStats_StartOfMonth",
-    "Finance_TeamBalance",
     MARKER,
 ];
 
@@ -164,7 +163,12 @@ fn join(names: &[String], prefix: &str) -> String {
         .join(", ")
 }
 
+const TEAM_BALANCE: &str = "Finance_TeamBalance";
+
 pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
+    if table == TEAM_BALANCE {
+        return balances(conn);
+    }
     if NOT_DELTA.contains(&table)
         || !exists(conn, "main", table)?
         || !exists(conn, "s", table)?
@@ -253,26 +257,20 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
     Ok(touched)
 }
 
-const OPENING_SPONSORSHIP: i64 = 36;
-
-pub(super) fn balances(conn: &Connection) -> Result<()> {
-    for (schema, table) in [
-        ("main", "Finance_TeamBalance"),
-        ("main", "Finance_Transactions"),
-        ("s", "Finance_TeamBalance"),
-        ("v", "Finance_TeamBalance"),
-    ] {
-        if !exists(conn, schema, table)? {
-            return Ok(());
+fn balances(conn: &Connection) -> Result<usize> {
+    for schema in ["main", "s", "v"] {
+        if !exists(conn, schema, TEAM_BALANCE)? {
+            return Ok(0);
         }
     }
-    conn.execute_batch(&format!(
-        "UPDATE main.Finance_TeamBalance AS m SET Balance = ss.Balance + \
-         (SELECT coalesce(sum(t.Value), 0) FROM main.Finance_Transactions t \
-          WHERE t.TeamID = m.TeamID AND t.TransactionType = {OPENING_SPONSORSHIP}) \
-         FROM v.Finance_TeamBalance AS vv, s.Finance_TeamBalance AS ss \
-         WHERE m.TeamID = ss.TeamID AND vv.TeamID = ss.TeamID AND ss.Balance IS NOT vv.Balance"
-    ))
+    conn.execute(
+        &format!(
+            "UPDATE main.{TEAM_BALANCE} AS m SET Balance = ss.Balance + (m.Balance - vv.Balance) \
+             FROM v.{TEAM_BALANCE} AS vv, s.{TEAM_BALANCE} AS ss \
+             WHERE m.TeamID = ss.TeamID AND vv.TeamID = ss.TeamID AND ss.Balance IS NOT vv.Balance"
+        ),
+        [],
+    )
     .map_err(sql)
 }
 
@@ -492,7 +490,6 @@ fn body(
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
     }
-    balances(conn)?;
     expertise(conn)?;
     races(conn, base, year, w1)?;
     standings(conn, base, year, custom)?;
