@@ -315,6 +315,34 @@ struct World {
     }
 };
 
+// A career of one table, Player_State, with its day: two pages of 512 bytes, as SQLite writes them.
+std::string day_image(uint8_t day)
+{
+    std::string image(1024, '\0');
+    image.replace(0, 18, std::string("SQLite format 3\0\2\0", 18));
+    image[59] = 1;
+    const std::string name = "Player_State", sql = "CREATE TABLE Player_State(Day)";
+    std::string row{6,
+                    23,
+                    static_cast<char>(13 + name.size() * 2),
+                    static_cast<char>(13 + name.size() * 2),
+                    1,
+                    static_cast<char>(13 + sql.size() * 2)};
+    row += "table" + name + name + '\2' + sql;
+    auto leaf = [&](size_t page, size_t head, const std::string &body) {
+        const std::string cell = std::string{static_cast<char>(body.size()), 1} + body;
+        const size_t at = 512 - cell.size();
+        image[page + head] = 13;
+        image[page + head + 4] = 1;
+        image[page + head + 5] = image[page + head + 8] = static_cast<char>(at >> 8);
+        image[page + head + 6] = image[page + head + 9] = static_cast<char>(at & 0xff);
+        image.replace(page + at, cell.size(), cell);
+    };
+    leaf(0, 100, row);
+    leaf(512, 0, {2, 1, static_cast<char>(day)});
+    return image;
+}
+
 struct Events {
     std::vector<std::pair<std::string, std::string>> got;
     f1m::Live::Emit emit()
@@ -360,12 +388,13 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 27, "twenty-seven capabilities, with career.import_file, race.control.no_pause, "
-                                           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, "
-                                           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, career.humans, "
-                                           "career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 28,
+           "twenty-eight capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, "
+           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, career.humans, "
+           "career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -4607,6 +4636,119 @@ static void game_state()
     expect(a.called && a.status.code == Code::failed && autosave() == 0 && ev.has(FAILED, "false"),
            "an import in place that loses the career is told and held the same way");
     p.fns[at(all, "career.import_step2")] = takes;
+    plays(fifth);
+    // A day in place: it waits for the page, then goes in, and whoever listens for a table that differs is told, once each.
+    struct Listener {
+        uint32_t name[2];
+        uint64_t calls[2];
+        int32_t next, hash;
+    };
+    static_assert(sizeof(Listener) == career::LISTENER);
+    std::vector<Listener> listeners{{{w.name("player_state"), 0}, {}, -1, 0},
+                                    {{w.name("Mail_Inbox"), 0}, {}, -1, 0},
+                                    {{w.name("Finance_TeamBalance"), 0}, {}, -1, 0}};
+    p.allow(listeners.data(), listeners.size() * sizeof(Listener));
+    w.put(db + career::DBM_LISTENERS + ue::MAP_DATA, reinterpret_cast<uintptr_t>(listeners.data()));
+    w.put(db + career::DBM_LISTENERS + ue::MAP_NUM, int32_t{3});
+    w.put(db + career::DBM_LISTENERS + ue::MAP_BITS_INLINE, uint32_t{0b101});
+    w.put(db + career::DBM_LISTENERS + ue::MAP_BITS_NUM, int32_t{3});
+    std::vector<uint8_t> both(ue::ITEM_SIZE * 2, 0);
+    std::memcpy(both.data(), &handler, sizeof handler);
+    std::memcpy(both.data() + ue::ITEM_SIZE, &events, sizeof events);
+    p.allow(both.data(), both.size());
+    chunks[0] = reinterpret_cast<uintptr_t>(both.data());
+    w.put(reinterpret_cast<uintptr_t>(w.arr.data()) + ue::ARRAY_COUNT, int32_t{2});
+    w.put(events + uintptr_t{0x248}, db);
+    std::vector<std::string> noticed;
+    std::string at_notice;
+    p.fns[at(all, "career.table_notice")] = [&](uintptr_t to, uintptr_t name, uintptr_t) {
+        const auto *who = reinterpret_cast<const uintptr_t *>(to);
+        expect(who[0] == db && who[1] == events, "the notice gets the database manager and the event manager");
+        noticed.push_back(*reinterpret_cast<uint32_t *>(name) == listeners[0].name[0] ? "Player_State" : "another");
+        at_notice = in_db;
+        return uintptr_t(0);
+    };
+    const std::string today = day_image(10), tomorrow = day_image(11);
+    auto sees = [&] {
+        in_db = today;
+        Answer seen;
+        l.career_export(seen.done());
+        game_queue().drain();
+        expect(seen.called && seen.status.ok() && seen.result == today, "the caller sees the career first");
+    };
+    bool answers = false;
+    auto answer = [&] {
+        l.page_free(true, 21);
+        l.on_engine_tick();
+    };
+    auto goes_in = [&](uint64_t conn = 21) {
+        noticed.clear();
+        ev.got.clear();
+        a = {};
+        expect(l.import_in_place(tomorrow, a.done(), {}, "Swofty", conn).ok(), "a day in place is queued");
+        game_queue().drain();
+        if (answers)
+            answer();
+    };
+    const char *LINE = "\"waiting\":true";
+    l.set_free_wait(0, 60000);
+    sees();
+    goes_in();
+    expect(!a.called && in_db == today && ev.has("career.load_waits", LINE) && ev.has("career.load_waits", "\"from\":\"Swofty\""),
+           "with something open on the page nothing goes in, and the player is told whose day waits");
+    expect(l.career_export([](const Status &, std::string) {}).code == Code::busy, "no other career call runs meanwhile");
+    answer();
+    l.on_engine_tick();
+    expect(!a.called && in_db == today && ev.has("career.page_ask", "{}"),
+           "a page that says it is free is asked once more right before the day goes in");
+    l.page_free(false, 21);
+    l.on_engine_tick();
+    expect(!a.called && in_db == today, "a dialog that opened meanwhile keeps the day out");
+    answer();
+    expect(!a.called, "and the page is asked again after it");
+    answers = true;
+    answer();
+    expect(a.called && a.status.ok() && in_db == tomorrow && at_notice == tomorrow,
+           "it goes in once the page is free, and the listeners hear of it only with the whole career in");
+    expect(noticed == std::vector<std::string>{"Player_State"} && has(a.result, "\"told\":1") && has(a.result, "Player_State") &&
+               ev.has("career.load_waits", "\"waiting\":false"),
+           "only the table that differs is told, a listener that is gone never, and the line goes");
+    expect(autosave() == 0 && order.empty(), "a received day holds autosaves and loads nothing");
+    sees();
+    in_db = day_image(12);
+    goes_in();
+    expect(a.called && a.status.code == Code::busy && in_db == day_image(12) && noticed.empty(),
+           "what the player did since the export is never lost under it");
+    sees();
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{1});
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
+    goes_in();
+    expect(!a.called && in_db == today && noticed.empty(), "it waits for a save that runs");
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    p.fns.erase(at(all, "career.table_notice"));
+    l.on_engine_tick();
+    answer();
+    expect(a.called && a.status.code == Code::failed && in_db == tomorrow,
+           "a notice that does not get through is a failure, so the caller loads the career");
+    sees();
+    answers = false;
+    l.page_free(false, 21);
+    l.set_free_wait(0, 0);
+    goes_in();
+    expect(a.called && a.status.code == Code::unavailable && in_db == today, "a page that stays open ends the wait");
+    l.set_free_wait(0, 60000);
+    goes_in(22);
+    l.closed(22);
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::busy && in_db == today, "so does the connection that asked");
+    w.put(events + uintptr_t{0x248}, uintptr_t{1});
+    l.page_free(true, 21);
+    answers = true;
+    goes_in();
+    expect(a.called && a.status.code == Code::unavailable && in_db == today, "another career's event manager is told nothing");
+    in_db = mine;
+    order.clear();
     plays(fifth);
     p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
     l.set_settle(0, 0, 0, 60000, 0);

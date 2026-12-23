@@ -226,6 +226,17 @@ public:
     // career.import_file: the image as a save file in a std-owned slot, then the game's own load of it; answers
     // {name, slot} once the career is in. The reload mode of career_import is the same.
     Status import_file(std::string bytes, Done done, ImportAs as = {}, uint64_t conn = 0);
+    // career.import_in_place, the mode in_place of career.live's import: a received career put in under the page the player is on, without a load, and the screens told
+    // of the tables that differ. It waits while the page has something open (page_free), and `from` is whose day it is, for
+    // the line that says so. Answers {tables, told, waited_ms, took_ms}. busy: nothing was changed; one reason is that the
+    // career is not the last exported one any more, for the player went on with it: the caller exports it again first. Any other failure means
+    // that the screens may be stale, and the caller loads the career instead.
+    Status import_in_place(std::string bytes, Done done, ImportAs as, std::string from, uint64_t conn);
+    // Whether the page shows a screen that may change under the player: one that only shows, with no dialog over it. From
+    // any thread. A page that never says so is never free.
+    void page_free(bool on, uint64_t conn = 0);
+    // For the tests: how long the page has to be free, and how long an import in place waits for that.
+    void set_free_wait(int64_t quiet_ms, int64_t limit_ms) { free_quiet_ms_ = quiet_ms, free_limit_ms_ = limit_ms; }
     // The game's Saved folder.
     // A received career's slot left there by a game that ended during its load is removed: Continue would open it.
     // Undoes what a game that ended during a received career's load left there, and says what it did ("" for nothing).
@@ -572,6 +583,30 @@ private:
     std::optional<int64_t> stage_seen_, session_seen_;
     // The world whose career was replaced in place.
     uintptr_t changed_world_ = 0;
+    struct InPlace {
+        std::string bytes;
+        Done done;
+        ImportAs as;
+        std::string from;
+        uint64_t conn = 0;
+        int64_t since_ms = 0;
+        uintptr_t world = 0;
+        bool told = false;
+        // How often the page had said whether it is free when it was asked once more, right before the import.
+        std::optional<uint64_t> asked;
+    };
+    std::optional<InPlace> in_place_;
+    // The image of the last export, which an import in place compares the running career with.
+    std::string exported_;
+    static constexpr int64_t FREE_QUIET_MS = 700, FREE_LIMIT_MS = 90000;
+    int64_t free_quiet_ms_ = FREE_QUIET_MS, free_limit_ms_ = FREE_LIMIT_MS;
+    std::atomic<bool> page_free_{false};
+    std::atomic<int64_t> page_free_ms_{0};
+    std::atomic<uint64_t> page_free_said_{0};
+    std::atomic<uint64_t> page_free_conn_{0};
+    void poll_in_place();
+    void end_in_place(Status st, std::string result = {});
+    Status put_in(uintptr_t handler, const std::string &bytes, const ImportAs &as, TablesDiffer *changed);
     void see_world(const GameState &g);
     bool steady() const;
     bool page_shows(const GameState &g) const;
@@ -580,6 +615,7 @@ private:
     void cancel_wait(const std::string &why);
     void connection_over(uint64_t conn);
     void tell_waiting(bool on);
+    void tell_in_place(bool on, const std::string &from);
     void poll_settled();
     // Whether the game has loaded the very career that came in.
     bool holds_already(const GameState &g, const Import &in);

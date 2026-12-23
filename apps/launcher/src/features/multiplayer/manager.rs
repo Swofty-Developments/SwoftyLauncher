@@ -140,6 +140,7 @@ pub(crate) enum Work {
     OpenCareer,
     Choose,
     PutBack,
+    DaysInPlace,
 }
 
 /// The popup over the page.

@@ -298,9 +298,10 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 27,
-           "twenty-seven capabilities (std-native 1.0, career.import_file, race.control.no_pause, "
-           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, race.puppet.knowledge, race.puppet.events, race.puppet.replays, "
+    expect(defs.size() == 28,
+           "twenty-eight capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.puppet.writes, race.puppet.knowledge, race.puppet.events, "
+           "race.puppet.replays, "
            "track.ai_base, "
            "career.looks, career.guard, track.guard, "
            "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");

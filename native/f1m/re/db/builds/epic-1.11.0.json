@@ -778,6 +778,10 @@
   "race.puppet.replay_play": {
    "match": "0x150971500",
    "target": "0x150971500"
+  },
+  "career.table_notice": {
+   "match": "0x141f4fe0d",
+   "target": "0x141f34b80"
   }
  },
  "unresolvable": {},
@@ -785,6 +789,7 @@
   "game": true,
   "career.live": true,
   "career.import_file": true,
+  "career.import_in_place": true,
   "career.humans": true,
   "career.looks": true,
   "race.rules": true,
