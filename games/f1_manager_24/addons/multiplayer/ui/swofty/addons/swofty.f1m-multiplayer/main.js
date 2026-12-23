@@ -270,6 +270,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             return flow.then(function (f) {
                 if (f.state === "running") {
                     trace("create: the " + intent.career + " season is being applied (" + f.stage + "), the hub reports it");
+                    if (f.ended)
+                        f.ended.then(function (end) { return end && end.state === "failed" ? fail("season", end.why) : null; });
                     return "resuming";
                 }
                 if (f.state === "failed")
@@ -318,7 +320,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 if (slot === null || !SLOT.test(slot))
                     return fail("save", "the game reported no slot the launcher can use");
                 return report("/room/created", slot, "created");
-            }, function (e) { return fail("save", (e && e.message) || e); });
+            }, function (e) { return fail((e && e.step) || "save", (e && e.message) || e); });
         }
 
         function resume() {
