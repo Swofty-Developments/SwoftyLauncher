@@ -2523,10 +2523,9 @@ static void track_guard()
 {
     using namespace f1m;
     auto rows = all_rows();
-    expect(capability_def("track.guard") &&
-               capability_def("track.guard")->rows ==
-                   std::vector<std::string>{"track.guard.circuit_info", "track.guard.shot_last", "track.guard.shot_last_again",
-                                            "track.guard.shot_tail"},
+    expect(capability_def("track.guard") && capability_def("track.guard")->rows ==
+                                                std::vector<std::string>{"track.guard.circuit_info", "track.guard.shot_last",
+                                                                         "track.guard.shot_last_again", "track.guard.shot_tail"},
            "track.guard needs its four rows and nothing of the running game");
     expect(standalone("track.guard") && standalone("track.slots") && !standalone("race.read"),
            "the guard and the loader's capability need no game");
