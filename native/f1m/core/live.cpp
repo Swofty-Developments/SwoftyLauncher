@@ -488,7 +488,10 @@ void Live::on_race_tick(uintptr_t sim)
         puppet_.ticked(*p_, sim);
     old_laps_go();
     // With a room but nothing of the host's in it yet, this race is still the player's own.
-    if (check_session(sim) && puppet_.shows(sim))
+    const bool good = check_session(sim);
+    if (good)
+        show_knowledge(sim);
+    if (good && puppet_.shows(sim))
         show_laps(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
@@ -525,12 +528,24 @@ void Live::on_race_tick(uintptr_t sim)
 
 bool Live::shares_knowledge() const { return !knowledge_off_ && table_ && table_->status("race.puppet.knowledge").ok(); }
 
-void Live::show_knowledge(const std::string &frame)
+void Live::take_knowledge(const std::string &frame)
 {
-    if (!shares_knowledge())
+    if (!shares_knowledge() || frame.find("\"knowledge\"") == std::string::npos)
+        return;
+    knowledge_frame_ = frame;
+    knowledge_pairing_ = puppet_.pairing();
+}
+
+// With a room but nothing of the host's in it yet, or with the host in another session, this one is still the player's own.
+void Live::show_knowledge(uintptr_t sim)
+{
+    if (knowledge_pairing_ != puppet_.pairing())
+        knowledge_frame_.clear();
+    if (knowledge_frame_.empty() || !shares_knowledge() || !puppet_.on() || !puppet_.shows(sim) || puppet_.replaced(*p_, sim) ||
+        puppet_.host_ahead())
         return;
     std::string why;
-    const unsigned changed = knowledge::show(*p_, sim(), command_handlers(), frame, &why);
+    const unsigned changed = knowledge::show(*p_, sim, command_handlers(), std::exchange(knowledge_frame_, {}), &why);
     if (!log_)
         return;
     if (changed && !std::exchange(knowledge_told_, true))
@@ -1834,6 +1849,8 @@ Status Live::puppet(bool on, uint64_t conn)
             echo_.clear();
             if (on && !puppet_.attached())
                 pages_.forget();
+            if (!on || !puppet_.attached())
+                knowledge_frame_.clear();
             if (!on)
                 restore_incidents();
         });
@@ -3065,7 +3082,8 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
             second_at_ms_ = now_ms();
             if (check_session(sim())) {
                 echo_.show(*p_, sim(), frame);
-                show_knowledge(frame);
+                take_knowledge(frame);
+                show_knowledge(sim());
                 old_laps_go();
                 if (shares_laps())
                     pages_.take(*p_, sim(), frame);

@@ -5638,7 +5638,7 @@ struct RoomGame {
     uintptr_t weekend = 0;
     std::vector<uint8_t> screen = std::vector<uint8_t>(0x100, 0);
 
-    explicit RoomGame(const Layout &layout) : r(layout), own(r.p, 20, 200)
+    explicit RoomGame(const Layout &layout, uint8_t weekend_stage = 9) : r(layout), own(r.p, 20, 200)
     {
         using namespace f1m;
         using namespace f1m::recording;
@@ -5649,7 +5649,7 @@ struct RoomGame {
         w.put(weekend + state::WEEKEND_STAGES + state::STAGES_ARRAY, stages);
         w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{0});
         w.put(stages, stage);
-        w.put(stage + state::STAGE_VALUE, uint8_t{9});
+        w.put(stage + state::STAGE_VALUE, weekend_stage);
         w.put(weekend + WEEKEND_SIM, own.at());
         w.put(weekend + WEEKEND_STATE, uint8_t(STATE_RUNS));
         w.put(weekend + WEEKEND_PHASE, uint8_t(PHASE_RUNS));
@@ -5772,7 +5772,7 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
     std::array<uint8_t, 0x40> asset{};
     const float weights[2] = {0.25f, 0.5f};
     std::memcpy(asset.data() + knowledge::TRACK_WEIGHT, weights, sizeof weights);
-    RoomGame host(host_build), guest(guest_build);
+    RoomGame host(host_build), guest(guest_build), apart(guest_build, 1), late(guest_build);
     auto block = [](const RoomGame &g, unsigned car) { return setup::block(g.weekend, car) - setup::IN_BLOCK; };
     auto team_of = [](const RoomGame &g, unsigned car) { return g.weekend + setup::BLOCK - 8 + (car >> 1) * setup::TEAM_STRIDE; };
     auto teach = [&](RoomGame &g, unsigned car, float track, float part, float confidence = 0.5f) {
@@ -5802,7 +5802,7 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
             same = same && near(value(guest, car, knowledge::PARTS + i * knowledge::PART_STRIDE), part * float(i + 1));
         return same;
     };
-    for (RoomGame *g : {&host, &guest}) {
+    for (RoomGame *g : {&host, &guest, &apart, &late}) {
         g->r.p.allow(asset.data(), asset.size());
         std::memcpy(g->screen.data() + setup::WEEKEND, &g->weekend, sizeof g->weekend);
         g->own.session[sim::TEAM_COUNT] = 10;
@@ -5844,7 +5844,11 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
     ok(swofty::json::dump(sent).size() < 240, "in under 120 bytes a car");
     ok(!has(second(3), "\"knowledge\"") && !has(second(4), "\"knowledge\""), "not with every second");
 
-    ok(guest.r.apply(first).ok() && shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && changed(2) == 1,
+    ok(guest.r.apply(first).ok() && value(guest, 2, knowledge::TRACK) == 0 && kept(2, 0) == 0 && changed(2) == 0,
+       "nothing is written before the host's race is on the guest's screen");
+    guest.r.l.on_sim_step(guest.own.at());
+    guest.r.tick(guest.own.at());
+    ok(shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && changed(2) == 1,
        "the guest's game shows it for its own two cars, and fills their screen again");
     ok(near(value(guest, 2, knowledge::TRACK_SHARE), 0.105f) && near(value(guest, 2, knowledge::PARTS_SHARE), 0.175f),
        "with the shares of the set-up confidence the game would work out");
@@ -5943,6 +5947,53 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
     ok(!has(second(n++), "\"knowledge\""), "turned off, a host sends none");
     host.r.l.closed(9);
     ok(has(second(n++), "\"knowledge\""), "until the connection that turned it off is gone");
+
+    host.r.l.knowledge(false, 4);
+    host.own.put(sim::SESSION_TYPE, uint8_t(2));
+    auto teaches = [&](std::string frame) {
+        ok(!has(frame, "\"knowledge\""), "the test's own values are the only ones");
+        return frame.insert(frame.size() - 1, ",\"knowledge\":" + known(2, 9000, 9000));
+    };
+    // A guest in the same room whose own practice goes on while the host is in another session.
+    for (RoomGame *g : {&apart, &late}) {
+        std::memcpy(g->own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
+        g->own.put(sim::PLAYER_TEAM, uint8_t(1));
+    }
+    apart.r.l.puppet(true, 4);
+    apart.r.l.on_engine_tick();
+    apart.own.commit(1, 900000, 1);
+    apart.r.tick(apart.own.at());
+    teach(apart, 2, 0.2f, 0.1f);
+    bool own_goes_on = true;
+    for (unsigned i = 0; i < 4; i++) {
+        own_goes_on = apart.r.apply(teaches(second(n++))).ok() && apart.r.l.on_sim_step(apart.own.at()) && own_goes_on;
+        apart.r.tick(apart.own.at());
+    }
+    ok(own_goes_on && near(value(apart, 2, knowledge::TRACK), 0.2f) && near(value(apart, 2, knowledge::CONFIDENCE), 0.5f),
+       "a practice of the guest's own takes nothing from a host in another session");
+
+    // The host is in its next session, and the guest's game still shows the last one.
+    RoomGame next(host_build);
+    next.r.control(4);
+    next.own.commit(1, 900000, 1);
+    next.r.tick(next.own.at());
+    next.own.commit(2, 0, 2, 40000);
+    const std::string begun = next.finished();
+    ok(guest.r.apply(teaches(begun)).ok() && near(value(guest, 2, knowledge::TRACK), 0.5f),
+       "what comes of the host's next session waits");
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    guest.r.tick(guest.own.at());
+    ok(near(value(guest, 2, knowledge::TRACK), 0.5f), "and goes with the session it waited in");
+
+    // The host's session ends before the guest's game shows any of it.
+    late.r.l.puppet(true, 4);
+    late.own.commit(1, 900000, 1);
+    late.r.tick(late.own.at());
+    ok(late.r.apply(teaches(second(n++))).ok() && late.r.apply(begun).ok() && !late.r.l.on_sim_step(late.own.at()),
+       "the next one is shown");
+    late.r.tick(late.own.at());
+    ok(value(late, 2, knowledge::TRACK) == 0, "without what came for the one before");
 }
 
 // A game in the race, with what its screens keep of it: the rows of the finished laps, the plans of the player's cars and
