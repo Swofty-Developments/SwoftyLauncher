@@ -106,14 +106,17 @@ impl Shell {
         if self.low_memory == now {
             return;
         }
-        let left = swofty_core::diagnostics::live_memory::now().unwrap_or_default();
-        crate::app::app_log::note(&format!("memory before Play: short {now:?}; {left}"));
+        let same = matches!((&self.low_memory, &now), (Some(was), Some(now)) if was.same_kind(now));
+        if !same {
+            let left = swofty_core::diagnostics::live_memory::now().unwrap_or_default();
+            crate::app::app_log::note(&format!("memory before Play: short {now:?}; {left}"));
+        }
         self.low_memory = now;
         cx.notify();
     }
 
-    /// The memory line for the game Play starts.
-    pub(super) fn low_memory_line(&self) -> Option<String> {
+    /// The memory lines for the game Play starts.
+    pub(super) fn low_memory_line(&self) -> Option<super::play_bar::low_memory::MemoryLine> {
         let short = self
             .low_memory
             .as_ref()
