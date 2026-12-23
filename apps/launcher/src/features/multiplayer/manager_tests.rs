@@ -61,10 +61,7 @@ fn the_room_says_how_it_is_connected() {
     assert_eq!(link_line(&Link::Live), Some(("Connected".into(), Mood::Good)));
     assert_eq!(
         link_line(&Link::Down("the room's live connection dropped".into())),
-        Some((
-            "Reconnecting: The room's live connection dropped.".into(),
-            Mood::Waiting
-        ))
+        Some(("Reconnecting to the room…".into(), Mood::Waiting))
     );
     assert_eq!(
         link_line(&Link::Closed("the room closed".into())),

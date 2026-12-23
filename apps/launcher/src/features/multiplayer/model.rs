@@ -775,6 +775,8 @@ pub(crate) fn frozen_members(state: &SessionState) -> Option<String> {
 pub(crate) enum OwnFix {
     Restart,
     UpdateLauncher,
+    /// A restart does if the download that failed at this start works then.
+    RestartMayHelp,
     /// Nothing does, or the server hasn't clearly said so.
     #[default]
     Nothing,
@@ -786,6 +788,7 @@ impl OwnFix {
         match newer_module {
             _ if newer_launcher => Self::UpdateLauncher,
             Newer::Yes => Self::Restart,
+            Newer::Missed => Self::RestartMayHelp,
             Newer::No | Newer::Unasked | Newer::Unknown => Self::Nothing,
         }
     }
@@ -812,6 +815,12 @@ pub(crate) fn older_line<'a>(
             )),
             OwnFix::UpdateLauncher => Some(tr(
                 "Your room software is older than another player's. Update the launcher.",
+            )),
+            OwnFix::RestartMayHelp if ends_room => Some(tr(
+                "Your room software is older than another player's. Restarting the launcher after this session may help.",
+            )),
+            OwnFix::RestartMayHelp => Some(tr(
+                "Your room software is older than another player's. Restarting the launcher may help.",
             )),
             OwnFix::Nothing => None,
         };

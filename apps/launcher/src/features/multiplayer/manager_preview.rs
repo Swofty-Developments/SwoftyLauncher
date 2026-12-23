@@ -7,11 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gpui_kit::*;
 use serde_json::{Value, json};
 use swofty_core::games::f1_manager_24::multiplayer::{
-    Career, Link, Listed, LivePage, Look, MissingAddon, Room,
+    Career, Keep, Link, Listed, LivePage, Look, MissingAddon, Room, SaveChoice,
 };
 use swofty_core::social::Friend;
 
 use super::manager::{Create, Dialog, Join};
+use super::manager_start::{Start, Way};
 use crate::shell::Shell;
 
 /// Names one of [`NAMES`]: the page as it shows that room, list or popup.
@@ -26,15 +27,34 @@ pub(super) const NAMES: &[&str] = &[
     "trade",
     "trade-card",
     "closed",
+    "choose",
+    "choose-pc",
+    "choose-room",
+    "save-missing",
     "create",
     "join",
     "join-teams",
     "live-host",
     "live-player",
+    "start-new",
+    "start-host",
+    "start-player",
+    "start-back-host",
+    "start-back-player",
+    "start-slow-host",
+    "start-slow-player",
+    "start-closed-host",
+    "start-closed-player",
+    "start-fault-host",
+    "start-fault-player",
+    "start-others",
+    "start-waits",
+    "start-loads",
 ];
 
 const ME: &str = "u-me";
 const NOW_DAY: i64 = 45_802;
+const CHOICE: &str = "c4";
 
 /// The preview asked for, in a debug build.
 pub(super) fn named(debug: bool, value: Option<&str>) -> Option<&'static str> {
@@ -74,6 +94,11 @@ pub(super) fn hold(shell: &mut Shell, cx: &mut Context<Shell>) -> bool {
     }
     shell.manager_read_logos(cx);
     true
+}
+
+/// Whether the preview is the lobby while the game makes a new room's career.
+pub(super) fn making() -> bool {
+    name() == Some("start-new")
 }
 
 /// The friends the lobby lists in rooms, in a lobby preview.
@@ -139,6 +164,30 @@ fn show(shell: &mut Shell, name: &str) {
             m.view.link = Some(Link::Closed("the host closed the room".into()));
             m.view.online = online();
         }
+        "choose" | "choose-pc" | "choose-room" => {
+            m.view.room = room(true).map(|r| Room {
+                choice: choice(),
+                loads: None,
+                ..r
+            });
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            let keep = match name {
+                "choose-pc" => Some(Keep::ThisPc),
+                "choose-room" => Some(Keep::Room),
+                _ => None,
+            };
+            m.dialog = keep.map(|k| Dialog::Choose(k, CHOICE.into()));
+        }
+        "save-missing" => {
+            m.view.room = room(true).map(|r| Room {
+                save_missing: true,
+                loads: None,
+                ..r
+            });
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+        }
         "create" => {
             m.dialog = Some(Dialog::Create(Create {
                 team: Some(3),
@@ -156,6 +205,21 @@ fn show(shell: &mut Shell, name: &str) {
             m.view.link = Some(Link::Live);
             m.view.online = online();
             m.view.live = live_page(false);
+        }
+        n if n.starts_with("start-") && n != "start-new" => {
+            let host = n.ends_with("host") || n == "start-others";
+            m.view.room = room(host);
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            m.view.live = start_page(n, host);
+            let way = match n {
+                "start-host" | "start-player" => Some(Way::Starting),
+                "start-back-host" | "start-back-player" => Some(Way::Returning),
+                "start-slow-host" | "start-slow-player" => Some(Way::Slow),
+                "start-closed-host" | "start-closed-player" => Some(Way::Closed),
+                _ => None,
+            };
+            m.start = way.map(Start::preview).unwrap_or_default();
         }
         "join" => m.dialog = Some(Dialog::Join(Join::default())),
         "join-teams" => {
@@ -289,6 +353,17 @@ fn room(host: bool) -> Option<Room> {
     .ok()
 }
 
+/// The room's save with a race more, and this PC's save further on without it.
+fn choice() -> Option<SaveChoice> {
+    serde_json::from_value(json!({
+        "save": CHOICE,
+        "room": {"day": NOW_DAY, "race": {"day": NOW_DAY, "track": 6}},
+        "pc": {"day": NOW_DAY + 2, "race": {"day": NOW_DAY - 7, "track": 24}},
+        "line": "The room's save and this PC's save are different.",
+    }))
+    .ok()
+}
+
 /// The live document the room page reads, as the host's game (`host`) or a player's game sends it.
 fn live_page(host: bool) -> Option<LivePage> {
     let now = crate::services::game::now_secs() as u64;
@@ -327,6 +402,56 @@ fn live_page(host: bool) -> Option<LivePage> {
                                   "notices": notices, "host_left": false, "paused": paused}),
     )
     .ok()
+}
+
+/// The live document of the start preview `name`, with the module's own words for each state.
+fn start_page(name: &str, host: bool) -> Option<LivePage> {
+    let why = match name.starts_with("start-fault") {
+        true => "this computer's game is not held yet; career.flow is unavailable: a hook is missing",
+        false => "this computer's game is not held yet; connection timed out",
+    };
+    let words = [
+        "the room can't start live yet (",
+        why,
+        ") and this game's Continue is not held",
+    ]
+    .concat();
+    let mut page = json!({"phase": 2, "me": ME});
+    let own = match name {
+        "start-closed-host" | "start-closed-player" => return None,
+        "start-others" => Value::Null,
+        "start-waits" => {
+            page["not_live"] = json!("the host's game hasn't started the room's live session yet");
+            page["not_live_kind"] = json!("joining");
+            Value::Null
+        }
+        "start-loads" => {
+            page["not_live"] = json!("this game is taking the host's career");
+            page["not_live_kind"] = json!("importing");
+            Value::Null
+        }
+        _ => {
+            page["not_live"] = json!(why);
+            page["not_live_kind"] = json!("starting");
+            page["blocked"] = json!(words);
+            page["blocked_kind"] = json!("starting");
+            json!(words)
+        }
+    };
+    let member = |id: &str, name: &str, team: i64, host: bool, connected: bool| json!({"id": id, "name": name, "team": team, "host": host, "connected": connected, "spectator": false});
+    let mut me = member(ME, "Alex", 2, host, true);
+    if own.is_string() {
+        me["blocked"] = own;
+        me["blocked_kind"] = json!("starting");
+    }
+    let mut jordi = member("u-jordi", "Jordi", 1, !host, true);
+    let mut kai = member("u-kai", "Kai", 10, false, true);
+    if name == "start-others" {
+        jordi["starting"] = json!(true);
+        kai["live"] = json!({"missing": ["race.control"]});
+    }
+    page["members"] = json!([me, jordi, member("u-maya", "Maya", 6, false, false), kai]);
+    serde_json::from_value(page).ok()
 }
 
 fn online() -> std::collections::BTreeMap<String, bool> {
@@ -425,6 +550,16 @@ mod tests {
         }));
         assert!(room(false).is_some_and(|r| !r.host && r.edits.len() == 2));
         assert_eq!(careers().len(), 3);
+        assert!(choice().is_some_and(|c| c.save == CHOICE && c.room.race.is_some() && c.pc.day > c.room.day));
         assert!(look().is_some_and(|l| l.choices.len() == 10));
+        for name in NAMES
+            .iter()
+            .filter(|n| n.starts_with("start-") && !n.contains("closed"))
+        {
+            assert!(
+                start_page(name, true).is_some_and(|p| p.members.len() == 4),
+                "{name}"
+            );
+        }
     }
 }
