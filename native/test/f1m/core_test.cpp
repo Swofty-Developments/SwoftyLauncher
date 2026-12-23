@@ -341,6 +341,11 @@ static void table()
            "armed with every row resolved: ok");
     expect(has(t.status("race.puppet").reason, "not armed"), "a capability no addon asked for is not armed");
     expect(has(t.status("nope").reason, "unknown capability"), "an unknown name is unavailable");
+    in.held["race.read"] = "held back";
+    t.compute(in);
+    expect(t.status("race.read").reason == "held back" && t.status("career.live").ok(),
+           "a held one stays off with every row resolved, and it alone");
+    in.held.clear();
     in.row_missing = [](const std::string &row) { return row == "ue.guobjectarray" ? std::string() : std::string("x"); };
     t.compute(in);
     expect(t.status("race.read").reason == "ue.name_pool", "the first row that does not resolve is the reason");
@@ -635,6 +640,20 @@ static void core_start()
         expect(has(lines, "build: unknown") && has(lines, "capability race.read: unavailable: build"),
                "the log says the build is unknown and each capability's status");
         expect(has(c.hello_json(), "\"build\":\"unknown\""), "the hello says the build is unknown");
+        c.stop();
+        f1m::log().close();
+    }
+    {
+        Game g(STEAM);
+        check::write(g.env.native_dir / "arm.json", arm_json("[\"race.control\"]", "{\"swofty.mp\": [\"race.control\"]}"));
+        Core c;
+        c.start(g.env);
+        swofty::json::Error err;
+        const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
+        expect(err.ok() && hello["capabilities"]["race.control"].as_string() == "unavailable: ue.guobjectarray" &&
+                   hello["capabilities"]["race.control.session_setup"].as_string() ==
+                       "unavailable: not proven in a race weekend yet",
+               "no room is told that another player's car can be set up between runs");
         c.stop();
         f1m::log().close();
     }
