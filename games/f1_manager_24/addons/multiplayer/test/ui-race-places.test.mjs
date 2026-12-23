@@ -180,22 +180,22 @@ test("which view the race is in", () => {
 test("the page's own line: trouble, then what must be heard, then the link's words, then a pause", () => {
     const may = (kind, where, { link = null, host = false, up = [] } = {}) => {
         const place = placeIn({ document: page(...up) });
-        place.claim("strip", kind === "trouble" ? "trouble" : kind === "line" ? "line" : "must");
+        place.claim("strip", kind === "trouble" ? "trouble" : ["line", "stands"].includes(kind) ? "line" : "must");
         place.claim("link", link);
         let main = null;
         vm.runInNewContext(fs.readFileSync(path.join(root, "main.js"), "utf8"), { define: (_d, f) => { main = f({}, {}, {}, place); }, setTimeout, clearTimeout });
         return main.stripMay(kind, where, host);
     };
-    const kinds = ["trouble", "problem", "flag", "line"];
+    const kinds = ["trouble", "problem", "flag", "line", "stands"];
     const said = (where, more) => kinds.filter((k) => may(k, where, more));
     assert.deepEqual(said("race"), kinds);
     assert.deepEqual(said("race", { link: "note" }), ["trouble", "problem", "flag"]);
     assert.deepEqual(said("race", { link: "weak" }), kinds, "a pause goes before a weak connection");
     assert.deepEqual(said("race", { link: "trouble" }), []);
-    assert.deepEqual(said("page"), ["trouble"]);
+    assert.deepEqual(said("page"), ["trouble", "stands"]);
     assert.deepEqual(said("page", { up: [".Notification_root"] }), []);
-    assert.deepEqual(said("hidden"), ["trouble", "flag"], "a guest has to answer the red flag");
-    assert.deepEqual(said("hidden", { host: true }), ["trouble"]);
+    assert.deepEqual(said("hidden"), ["trouble", "flag", "stands"], "a guest has to answer the red flag");
+    assert.deepEqual(said("hidden", { host: true }), ["trouble", "stands"]);
     assert.deepEqual(said(null), kinds);
     assert.equal(may(null, "race"), false);
 });

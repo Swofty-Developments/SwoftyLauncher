@@ -295,13 +295,43 @@ test("the host gone: line, then the screen, then what happens to the career", ()
     const idle = watch();
     const racing = room({ host_left: true, race: { session: "race" } });
     idle.at(0, racing);
-    assert.equal(idle.at(4000, racing).line.text, "The room waits for them");
+    const way = "Leave the room in the launcher to go on alone.";
+    assert.equal(idle.at(4000, racing).line.text, way);
+    assert.ok(idle.at(25000, racing).dialog.body.endsWith(way));
     w.ok(26000, d.key);
     const alone = w.at(300000, gone([{ id: "9", kind: "host", text: "The host has been gone for 5 minutes, so Continue works in your game again.", at: 1 }]));
     assert.equal(alone.dialog, null);
     assert.match(alone.line.text, /these days are lost/);
     w.at(310000, room());
     assert.equal(w.at(311500, room()).line.text, "The host is here again");
+});
+
+test("whatever the line says, a guest whose race stands reads the way out in it", () => {
+    const way = "Leave the room in the launcher to go on alone.";
+    const last = (live, over, now = 60_000) => {
+        const w = watch();
+        const s = room(live, over);
+        w.at(0, s);
+        return w.at(now, s);
+    };
+    const race = { session: "race" };
+    const host = room({}).live.members.find((x) => x.host).id;
+    const stands = [{ race: { ...race, frames_stale: true } }, { race, host_left: true }, { race: { ...race, at_lights: true } },
+        { race: { ...race, paused: { by: host } } }, { race: { ...race, paused: { by: host }, stand: { by: host, why: "pause" } } }];
+    const troubles = [[{}, { link: { state: "down" } }], [{ not_live: "the host's game has not started the live session" }, {}],
+        [{ paused: { member: "x", name: "Bea", capability: "race.read" } }, {}]];
+    for (const live of stands)
+        for (const [more, over] of troubles)
+            for (const now of [7000, 60_000, 300_000]) {
+                const v = last({ ...live, ...more }, over, now);
+                const said = JSON.stringify([live, more, now, v]);
+                assert.ok(v.line, said);
+                assert.equal(v.line.text, way, said);
+                assert.equal(v.long, null, said);
+                assert.ok(!v.dialog || v.dialog.body.endsWith(way), said);
+            }
+    assert.notEqual(last({ race }, { link: { state: "down" } }, 7000).line.text, way, "the host's race still comes");
+    assert.notEqual(last({ race: { ...race, frames_stale: true } }, { link: { state: "closed", why: "the room closed" } }).line.text, way, "its game is free");
 });
 
 test("a room that is over says why at once and offers the way on", () => {
