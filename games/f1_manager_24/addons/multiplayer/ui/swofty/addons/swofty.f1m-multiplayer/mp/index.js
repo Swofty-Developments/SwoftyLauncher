@@ -27,6 +27,8 @@ define([], function () {
         { id: "tell", css: false },
         { id: "replay", css: false },
         { id: "keepteam", css: false },
+        // After waiting, whose words in the same button it replaces.
+        { id: "loadlock", css: false },
         // The game still has the room's career after the room.
         { id: "ownsaves", css: false, when: STAYS },
         { id: "here", css: false },
