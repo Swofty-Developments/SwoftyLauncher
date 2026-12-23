@@ -131,3 +131,41 @@ test("the room has no page in the SWOFTY menu, and nothing sends a player to one
         assert.doesNotMatch(fs.readFileSync(path.join(ui, f), "utf8"), /Multiplayer page|MultiplayerPage/, f);
     assert.equal(lineText({ older: { date: "2024-02-18", room_date: "2024-02-28", days: 10 } }), null, "the message box asks, not the line");
 });
+
+// The session objects of a real room: the state of the host's game while a session runs, its page's press for an open start.
+const HOSTS = (stage) => ({ advancing: false, build: "Steam 1.11.0", career_loaded: true, day: 45350, in_session: true, mode: "BP_RaceSimGameMode_C",
+    saving: false, screen: "race_weekend", session_state: 1, team_id: 3, weekend_stage: stage });
+
+test("the session of a real room reaches every page as a name, and the guest's session options follow it", () => {
+    const load = (file, ...deps) => {
+        let made = null;
+        vm.runInNewContext(fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp", file), "utf8"), { define: (_d, f) => { made = f(...deps); }, setTimeout, clearTimeout });
+        return made;
+    };
+    const kit = { names: (all) => all.join(" and ") };
+    const Waiting = load("waiting.js", kit, {}, {}, {});
+    const { model } = load("options.js", kit, {}, Waiting);
+    const members = [{ id: "h", name: "Jo", host: true, connected: true }, { id: "a", name: "Ari", connected: true }];
+    const NAMES = { 1: "Practice 1", 2: "Practice 2", 4: "Practice 3", 5: "Qualifying 1", 6: "Qualifying 2", 7: "Qualifying 3", 9: "Race",
+        12: "Sprint", 14: "Sprint Qualifying 1", 15: "Sprint Qualifying 2", 16: "Sprint Qualifying 3" };
+    for (const stage of Object.keys(NAMES).map(Number)) {
+        const client = new Client({});
+        const at = { view: "RaceWeekend", screen: "SessionOptions", stage, order: null, kept: false, silent: false };
+        const see = (race) => {
+            client.take({ room: { code: "F1-ABCD" }, link: { state: "live" }, live: { me: "a", members, race: { stage, ...race } } }, true);
+            return model.scene(model.pickState({ ...client.doc, topics: [], notices: [] }), at);
+        };
+        const open = see({ in_session: false, session: null, gate: { session: { session_type: stage, stage: "P1" }, waiting_for: ["a"], parts: [] } });
+        assert.equal(client.doc.live.race.gate.session, NAMES[stage]);
+        assert.equal(open.enter, "start", NAMES[stage]);
+        const runs = see({ in_session: true, session: HOSTS(stage), gate: null });
+        assert.equal(client.doc.live.race.session, NAMES[stage]);
+        assert.equal(runs.enter, "session", NAMES[stage]);
+        assert.equal(Waiting.model.stageOf(client.doc.live.race.session), stage);
+    }
+    const client = new Client({});
+    client.take({ room: {}, live: { me: "a", members, race: { session: HOSTS(0), gate: null } } }, true);
+    assert.equal(client.doc.live.race.session, "The session");
+    client.take({ room: {}, live: { me: "a", members, race: { session: null, gate: null } } }, true);
+    assert.equal(client.doc.live.race.session, null);
+});

@@ -21,8 +21,9 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
     var CAREER_FIRST = ["grid", "practice", "no_order", "unfinished"];
     // The game takes no choice in the first half second of the page.
     var ENTER_MS = 700;
-    var AGAIN_MS = 4000;
-    var TRIES = 2;
+    // How long the game gets to leave the page after that. Then the page's buttons are the player's again: another press of
+    // ours could take a session that is already on its way one step too far.
+    var LEAVE_MS = 4000;
     // An older room brings no career to a guest who is behind: then simulating is the only way on.
     var STRANDED_MS = 60000;
     var RETRY_MS = 3000;
@@ -32,6 +33,8 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
     var RACES = [9, 12];
     // Only one of the two cars may be left in these.
     var KNOCKOUT = [6, 7, 15, 16];
+    // The places module here tells for a host whose game is in the race weekend, or on its way.
+    var IN_WEEKEND = ["weekend", "results", "loading"];
     var model = Waiting.model;
 
     function list(v) {
@@ -56,6 +59,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             kind: state.live.not_live_kind || null,
             hostAt: race ? model.stageOf(race.stage) : null,
             stale: !!race && race.frames_stale === true,
+            hostPlace: (list(state.live.members).filter(function (m) { return m && m.host; })[0] || {}).where || null,
             alone: !!said && /continue works/i.test(String(said.text || "")),
             word: wordOf(state.topics)
         });
@@ -93,6 +97,9 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             return say("Joining " + name, { enter: "start" });
         if (runs === r.stage)
             return say("Joining " + name, { enter: "session" });
+        // Back in the career, the host has to come into the weekend first, and what it chose there before counts no more.
+        if (state.hostPlace && IN_WEEKEND.indexOf(state.hostPlace) < 0)
+            return say("Waiting for " + r.hostName + " to enter the race weekend");
         var word = state.word && state.word.stage === r.stage ? state.word : null;
         if (word && word.choice === SIMULATE)
             return say(r.hostName + " is simulating " + name);
@@ -195,12 +202,12 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         var shown = null;
         var drawn = "";
         var followed = {};
-        var tries = 0;
         var enterTimer = null;
         var strandedTimer = null;
         var stranded = false;
         var choice = null;
         var word = "";
+        var toldOf = "";
         var wordId = "";
         var retry = null;
         var setup = null;
@@ -218,14 +225,23 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             return !!shown && !!shown.enter && followed[shown.enter] === stage && !enterTimer;
         }
 
+        function note(what) {
+            if (std.log && std.log.info)
+                std.log.info("options: " + what);
+        }
+
         function enter() {
             enterTimer = null;
             var c = page;
             if (gone || !shown || !shown.enter || screen !== NAME || !c || typeof c.onConfirmGoTo !== "function")
                 return look();
             followed[shown.enter] = stage;
-            tries += 1;
-            enterTimer = setTimeout(tries < TRIES ? enter : function () { enterTimer = null; look(); }, AGAIN_MS);
+            note("Manage session pressed for the player, " + model.stageName(stage) + ", " + shown.enter);
+            enterTimer = setTimeout(function () {
+                enterTimer = null;
+                note("the game is still on the page, its buttons are the player's again");
+                look();
+            }, LEAVE_MS);
             // What the page itself does once its "Manage session" question is answered and closed.
             c.onConfirmGoTo(true);
         }
@@ -233,7 +249,6 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         function forget() {
             clearTimeout(enterTimer);
             enterTimer = null;
-            tries = 0;
         }
 
         function look() {
@@ -354,16 +369,20 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             retry = null;
             var live = state && state.live;
             var me = live ? list(live.members).filter(function (m) { return m.id === live.me; })[0] : null;
+            var others = me ? live.members.filter(function (m) { return m.connected && m.id !== me.id; }).map(function (m) { return m.id; }).sort() : [];
+            // Who comes back, or into the next room, has not heard it.
+            if (!others.length)
+                word = "";
             if (gone || !me || !me.host || !screen || !act || typeof act.topic !== "function" || !model.isSession(stage))
                 return;
-            var others = live.members.filter(function (m) { return m.connected && m.id !== me.id; }).map(function (m) { return m.id; }).sort();
             var key = stage + "|" + choice;
-            var full = key + "|" + others.join();
+            var full = key + "|" + codeOf() + "|" + others.join();
             if (!others.length || full === word)
                 return;
             // Somebody who joins hears it again under the same number, so nobody follows one choice twice.
-            if (word.indexOf(key + "|") !== 0)
+            if (toldOf !== key)
                 wordId = String(Date.now());
+            toldOf = key;
             word = full;
             var failed = function () {
                 if (gone || word !== full)

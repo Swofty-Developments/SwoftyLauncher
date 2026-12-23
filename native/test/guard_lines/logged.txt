@@ -261,6 +261,13 @@
 [tow] check: %llu steps compared (%llu cars, %llu pairs pulled, %llu cars towed), %llu cars differ
 [tow] check on (%s): the core's pass runs beside the game's up to %u cars and the two are compared
 
+[log cars/tyre_compounds_guard.cpp]
+[tyres] compounds guard: a car's compound class has none of the track's compounds for %u dry option(s); %s (softer %d, medium %d, harder %d)%s
+[tyres] compounds guard off (SWOFTY_TYRE_COMPOUNDS_GUARD=%s)
+[tyres] compounds guard off: needs %s, which this build does not resolve
+[tyres] compounds guard: %s: the hook failed: %s
+[tyres] compounds guard armed: a car whose compound class lacks the track's compounds keeps its dry tyres, track data %s
+
 [log cars/tyre_curve_guard.cpp]
 [car] a tyre curve lookup got a key that is not a number, so it uses the curve's first point%s
 
