@@ -236,6 +236,7 @@ UNITS = [
     Unit('career_rnd', 'Career R&D walks, requests and transitions plan unit test'),
     Unit('stall_locks', 'Load-stall report critical section owner unit test'),
     Unit('stall_order', 'Load-stall report running-threads order unit test'),
+    Unit('stall_limit', 'Load-stall report time limits and window log unit test'),
     Unit('standings_drop', 'Standings dropped scores unit test'),
     Unit('standings_read', 'Season standings read unit test'),
     Unit('standings_snapshot', 'Championship standings snapshot and SDK fake unit test'),
