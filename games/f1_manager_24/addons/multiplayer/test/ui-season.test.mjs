@@ -209,7 +209,7 @@ async function read(world, state, team) {
     const s = stage(world, state);
     await wait(20);
     const { tree } = standings(s, 3, team);
-    const cells = table(tree).columnsData.filter((c) => c.headerLabel === "Gap").map((c) => h(c.cellConstructor, { value: team, modifiers: "" }));
+    const cells = table(tree).columnsData.filter((c) => c.headerLabel === "Interval").map((c) => h(c.cellConstructor, { value: team, modifiers: "" }));
     const shown = await live(h("div", {}, tree, ...cells));
     const reading = shown.all().find((c) => c.state && c.state.season);
     return { ...s, tree, shown, words: shown.words, season: reading.state.season, now: () => reading.state.season };

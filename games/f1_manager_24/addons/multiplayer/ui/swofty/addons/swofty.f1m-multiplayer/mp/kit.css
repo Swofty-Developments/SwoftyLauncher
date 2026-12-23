@@ -171,6 +171,9 @@ body {
 .mp-banner-lost { --modifier: var(--mp-lost); }
 /* A length, because the game keeps its own 0rem where a sheet says none. */
 .mp-banner .RaceControlNotification_right { max-width: 40rem; min-width: 0; animation: none; }
+/* Too long for its place: the text is cut, never the title before it. */
+.mp-banner .RaceControlNotification_container { min-width: 0; }
+.mp-banner .RaceControlNotification_left { flex-shrink: 0; }
 .mp-banner .RaceControlNotification_label { overflow: hidden; text-overflow: ellipsis; }
 .mp-banner .RaceControlNotification_titleContainer { padding-left: 1.1111111111rem; }
 .mp-banner-icon { position: relative; margin: 0.4444444444rem -0.5555555556rem 0 1.1111111111rem; }
