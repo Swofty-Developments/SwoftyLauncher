@@ -6647,6 +6647,9 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
     }
     host.r.p.allow(raw.data(), raw.size());
     guest.r.p.allow(raw.data(), raw.size());
+    const int64_t host_team = 20, guest_team = 4;
+    std::memcpy(host.own.session.data() + sim::PLAYER_TEAM_ID, &host_team, sizeof host_team);
+    std::memcpy(guest.own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
     guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
     std::vector<Event> got;
     guest.r.l.on_host_event([&](const Event &e) { got.push_back(e); });
@@ -6657,9 +6660,14 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
         raw[events::OTHER] = other;
         g.r.l.on_race_event(reinterpret_cast<uintptr_t>(raw.data()));
     };
+    // The guest's race plays on to where the host's is: its seconds go in as its clock gets near them.
     auto shows = [&](RoomGame &g) {
-        g.r.l.on_sim_step(g.own.at());
-        g.r.tick(g.own.at());
+        for (float was = -1; was != g.own.get<float>(PUBLISHED);) {
+            was = g.own.get<float>(PUBLISHED);
+            g.own.put(CLOCK, host.own.get<float>(CLOCK));
+            g.r.l.on_sim_step(g.own.at());
+            g.r.tick(g.own.at());
+        }
         g.r.l.on_engine_tick();
     };
     auto types = [&] {
