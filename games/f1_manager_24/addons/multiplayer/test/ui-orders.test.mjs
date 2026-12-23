@@ -514,6 +514,10 @@ test("mount follows the room, and leaves nothing behind", async () => {
     garage.children[1].attributes.onSelect();
     assert.deepEqual(toasts.splice(1), ["Changing the set-up during a session is switched off right now. Set the car up before the session starts."]);
     assert.equal(bar().children[0].children[0], "VER: Set-up only before a session");
+    set({ ...older, live: { ...older.live, race: { ...older.live.race, session_setup: false, session_setup_why: "game" } } });
+    garage.children[1].attributes.onSelect();
+    assert.deepEqual(toasts.splice(1), ["You can't change the set-up during a session on this game version yet. Set the car up before the session starts."]);
+    assert.equal(bar().children[0].children[0], "VER: Set-up only before a session");
     assert.deepEqual(pressed, ["SendOut"]);
     set(older);
     const setUp = wraps.PitOptionsCarSetup;

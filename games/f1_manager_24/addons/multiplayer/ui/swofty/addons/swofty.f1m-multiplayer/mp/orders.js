@@ -97,6 +97,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     // The core keeps the confirm of a set-up in a guest's game unless the room says that the host's game can take one.
     var NO_SET_UP = "Both players need launcher 1.13.25 or newer to change the set-up during a session.";
     var SET_UP_OFF = "Changing the set-up during a session is switched off right now. Set the car up before the session starts.";
+    var SET_UP_GAME = "You can't change the set-up during a session on this game version yet. Set the car up before the session starts.";
     var NOTICE = /^The host's game refused your (\S*) order: ([\s\S]*)$/;
 
     function has(o, k) {
@@ -815,8 +816,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function whyFixed() {
-            var l = live();
-            return l && l.race && l.race.session_setup_off === true ? SET_UP_OFF : NO_SET_UP;
+            var l = live(), race = l && l.race || {};
+            if (race.session_setup_why === "game")
+                return SET_UP_GAME;
+            return race.session_setup_off === true ? SET_UP_OFF : NO_SET_UP;
         }
 
         function follow(guest) {
