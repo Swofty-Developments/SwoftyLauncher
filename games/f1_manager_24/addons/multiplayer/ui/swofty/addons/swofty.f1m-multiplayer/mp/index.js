@@ -9,7 +9,7 @@ define([], function () {
     var MODULES = [
         { id: "menu" },
         { id: "hub", on: false },
-        { id: "days", on: false },
+        { id: "days" },
         { id: "deals", on: false },
         { id: "inbox", on: false },
         // Only its words in the game's own start button: its band and lights are not drawn.
