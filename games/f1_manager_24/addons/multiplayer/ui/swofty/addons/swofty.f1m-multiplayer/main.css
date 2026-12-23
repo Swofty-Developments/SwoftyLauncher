@@ -5,6 +5,10 @@
 .f1m-mp-line { max-width: 34vw; padding: 1vh 1.6vh; font-size: 1.7vh; line-height: 1.25; text-align: center; color: #ffffff; background-color: rgba(21, 21, 30, 0.94); border-top: 0.45vh solid rgba(247, 244, 241, 0.3); pointer-events: none; }
 /* The session options have their heading there: the line goes under it. */
 .f1m-mp-line-under { margin-top: 18vh; }
+/* The race view: under the game's banner, its toasts and its replay prompt, two rows at most. The slot starts at 2vh: 6.8rem more is 8rem. */
+.f1m-mp-line-low { box-sizing: border-box; max-width: 50rem; max-height: 6.8vh; margin-top: 6.8rem; overflow: hidden; }
+/* Over a page of the game: the banner's own place, while that is empty. */
+.f1m-mp-line-page { box-sizing: border-box; max-width: 50rem; max-height: 6.8vh; margin-top: 1.0222rem; overflow: hidden; }
 .f1m-mp-beside { max-width: 14vw; font-size: 1.7vh; line-height: 1.35; color: #ffffff; pointer-events: none; }
 .f1m-mp-skips { display: flex; flex-direction: row; justify-content: center; margin-top: 0.8vh; }
 .f1m-mp-skip { margin: 0 0.4vh; pointer-events: auto; }

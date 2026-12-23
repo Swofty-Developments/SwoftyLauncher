@@ -4,7 +4,7 @@
 // `onShouldBlockInput` before each one is used. So while a player types, that signal answers yes to everything, and the
 // answer comes from the focused element itself: once the field is not focused any more, the keys are the game's again.
 // The key that ends the typing stays blocked until it is up, because the game sees the same press a frame later.
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./place"], function (Kit, Motion, Place) {
     "use strict";
 
     var BODY_MAX = 300;
@@ -302,6 +302,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return !!(std.screen && std.screen.is && std.screen.is("weekend"));
         }
 
+        // The game's data or strategy page is open: a message waits behind the button's count, and T opens the panel.
+        function onPage() {
+            return Place.view(std) === "page";
+        }
+
         function typing() {
             return !!input && typeof document !== "undefined" && document.activeElement === input;
         }
@@ -429,7 +434,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             armed = false;
             if (!mayOpen())
                 return;
-            if (inSession() && !panel)
+            if (inSession() && !panel && !onPage())
                 openQuick();
             else
                 openPanel(true);
@@ -753,7 +758,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function Panel() {
             var there = members(state()).length;
             return h(Kit.Panel, {
-                className: "mp-chat mp-chat-panel", elRef: setPanel, title: "Room chat",
+                className: Kit.cls("mp-chat mp-chat-panel", inSession() && "mp-chat-panel-race"), elRef: setPanel, title: "Room chat",
                 sub: there + (there === 1 ? " player" : " players") + " in the room", onClose: closePanel
             }, h("div", { key: "split", className: "mp-chat-split" }, mutes(), h("div", { key: "talk", className: "mp-chat-talk" }, messages())));
         }
@@ -761,6 +766,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function openPanel(write) {
             if (gone)
                 return;
+            Place.opening("chat");
             closeQuick();
             ui.away = false;
             ui.error = null;
@@ -813,6 +819,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function openQuick() {
+            Place.opening("chat");
             ui.quick = true;
             ui.error = null;
             ui.phrase = -1;
@@ -951,7 +958,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 if (panel && !ui.away)
                     markSeen();
                 var error = chat.send_error || null;
-                if (inSession() && !panel && !ui.hidden) {
+                if (inSession() && !panel && !ui.hidden && !onPage()) {
                     if (ui.live)
                         fresh.slice(-FEED_MAX).forEach(function (l) { show(l, false); });
                     if (error && error !== lastSendError && !ui.quick && now() - sentAt < FRESH_MS)
@@ -1029,6 +1036,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         watchHiddenUi();
         entryMounts.push(std.ui.mount("hub", HubEntry, {}, { live: false }));
         entryMounts.push(std.ui.mount("weekend", RaceEntry, {}, { live: false }));
+        undo.push(Place.panel("chat", closeAll));
+        hear("poll", function () {
+            if ((ui.quick || ui.feed.length) && onPage())
+                closeAll();
+        });
         undo.push(store.watch(function (s) { return s && s.chat; }, changed));
         undo.push(store.watch(function (s) { return s && s.live && s.live.members; }, draw));
         if (typeof store.openChat === "function")

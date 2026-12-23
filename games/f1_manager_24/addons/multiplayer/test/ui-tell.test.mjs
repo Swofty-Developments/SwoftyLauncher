@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import { placeIn } from "./place-module.mjs";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -13,7 +14,7 @@ async function world({ host = false, toast = true, view = "RaceWeekend", kind = 
     let now = 1000000;
     let module = null;
     class FakeDate extends Date { static now() { return now; } }
-    vm.runInNewContext(source, { define: (_d, f) => { module = f(); }, Date: FakeDate, Promise });
+    vm.runInNewContext(source, { define: (_d, f) => { module = f(placeIn()); }, Date: FakeDate, Promise });
     const shown = [];
     const polls = new Set();
     const topics = new Set();
