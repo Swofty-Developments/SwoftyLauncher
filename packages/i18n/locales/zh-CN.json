@@ -1741,5 +1741,10 @@
   "Your room's career is saved.": "你房间的生涯已保存。",
   "Your room's career is still being saved.": "你房间的生涯仍在保存中。",
   "Open the room again to go on. Continue in the game opens your own career.": "重新打开房间即可继续。游戏中的“继续”会打开你自己的生涯。",
-  "Join the room again to go on with it. Continue in the game opens your own career.": "重新加入房间即可继续。游戏中的“继续”会打开你自己的生涯。"
+  "Join the room again to go on with it. Continue in the game opens your own career.": "重新加入房间即可继续。游戏中的“继续”会打开你自己的生涯。",
+  "You opened or joined too many rooms in a short time. Try again in {count} minute.": ["你在短时间内打开或加入的房间过多。请在 {count} 分钟后重试。"],
+  "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "此电脑上的某个程序正在阻止连接，例如 VPN、杀毒软件或防火墙。请将其关闭后重试。",
+  "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "此电脑上的某个程序可能正在阻止连接，例如 VPN、杀毒软件或防火墙。请将其关闭后重试。",
+  "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "中继服务器没有响应。VPN、杀毒软件、防火墙或你的网络可能阻止了它。请关闭这些程序或换用其他网络，然后重试。",
+  "The relay isn't available right now. Try again in a few minutes.": "中继服务器当前不可用。请几分钟后重试。"
 }
