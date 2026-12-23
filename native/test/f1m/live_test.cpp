@@ -5909,6 +5909,63 @@ struct RoomGame {
     float rate() const { return own.get<float>(r.p.layout.rate); }
 };
 
+// The host's result comes while the session stands: the pause that came from the host goes, and one the game makes as its
+// session ends stays.
+static void puppet_stand_ends()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame guest(game);
+    Fake hp;
+    SimImage host(hp, 20, 200);
+    struct {
+        uint8_t layer = USER_PAUSE;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } layer;
+    guest.r.p.allow(&layer, sizeof layer);
+    const uintptr_t layers = guest.r.p.layout.rate - LAYERS_BEFORE_RATE;
+    guest.own.put(layers, reinterpret_cast<uintptr_t>(&layer));
+    guest.own.put(layers + 0x48, int32_t(1));
+    auto press = [&](bool on) {
+        if (!on || guest.r.l.on_time_scale_push(USER_PAUSE, true, 0))
+            guest.own.put(layers + 0x8, int32_t(on));
+    };
+    guest.r.p.fns[at(guest.r.rows, "race.cmd.sim_pause")] = [&](uintptr_t, uintptr_t on, uintptr_t) {
+        press(on != 0);
+        return uintptr_t(0);
+    };
+    auto paused = [&] { return guest.own.get<int32_t>(layers + 0x8) != 0; };
+    guest.own.commit(1, 0, 1);
+    guest.r.tick(guest.own.at());
+    guest.r.l.puppet(true);
+    host.commit(50, 0, 1);
+    expect(guest.r.apply(recorded_frame(host)).ok() && !guest.r.l.on_sim_step(guest.own.at()), "the guest shows the host's race");
+    guest.r.tick(guest.own.at());
+    guest.r.l.on_engine_tick();
+    Answer stand, end;
+    const double clock = guest.own.get<float>(CLOCK);
+    guest.r.l.puppet_stand("{\"clock\": " + swofty::json::dump(swofty::json::Value(clock)) + "}", stand.done());
+    guest.r.l.on_engine_tick();
+    expect(stand.status.ok() && paused(), "and stands with it");
+    press(false);
+    guest.r.l.on_engine_tick();
+    expect(paused(), "also when its player goes on");
+    std::string result = "{\"stage\": 9, \"cars\": [";
+    for (unsigned i = 0; i < 20; i++)
+        result += std::string(i ? ", " : "") + "{\"car\": " + std::to_string(i) + ", \"place\": " + std::to_string(20 - i) +
+                  ", \"best_lap\": 80.5}";
+    guest.r.l.puppet_finish(result + "]}", end.done());
+    guest.r.l.on_engine_tick();
+    guest.r.l.on_engine_tick();
+    expect(end.status.ok() && !paused(), "the host's result takes that pause off");
+    press(true);
+    for (int i = 0; i < 3; i++)
+        guest.r.l.on_engine_tick();
+    expect(paused(), "and leaves one that the game makes after it");
+}
+
 // The log has the battery of each player's car once a lap, on both PCs, and none outside a room.
 static void battery_log()
 {
@@ -6501,6 +6558,7 @@ int main()
         puppet_finish();
         own_session_orders();
         room_gone();
+        puppet_stand_ends();
     }
     game = STEAM;
     for (const Layout &host : {STEAM, EPIC})
