@@ -45,7 +45,7 @@
    "claimed": "L2",
    "verdict": "agree",
    "evidence": "xref:0x1424540aa,0x142453253,0x14245325a,0x142455caa",
-   "notes": "V120009 Disassembly of both exes: r15=r8 set only at entry and unchanged to the site, no branch into the patch window, the 0x14245325a path leaves rsp and nonvolatile registers as the call path does and the continuation reloads every volatile it reads; sole direct caller passes the 1445a28f0 entrant_N row cursor, rdx is the vehicle column string and the callee looks it up in vehicle."
+   "notes": "V120017 Disassembly of both exes: r15=r8 set only at entry and unchanged to the site, no branch into the patch window, the 0x14245325a path leaves rsp and nonvolatile registers as the call path does and the continuation reloads every volatile it reads; sole direct caller passes the 1445a28f0 entrant_N row cursor, rdx is the vehicle column string and the callee looks it up in vehicle."
   }
  ],
  "proofs": [
