@@ -122,8 +122,8 @@ impl Diagnosis {
             .join(" ")
     }
 
-    /// Whether the game itself reported that Windows had no memory left. A graphics allocation that failed while
-    /// memory was nearly full has a title of its own and doesn't count.
+    /// Whether Windows had no memory left: the game reported it, or a graphics allocation failed with less than
+    /// 1 GB left. One that failed with more left has a title of its own and doesn't count.
     pub fn windows_ran_out(&self) -> bool {
         self.title == memory::WINDOWS_MEMORY
     }
