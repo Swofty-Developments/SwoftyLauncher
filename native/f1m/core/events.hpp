@@ -55,6 +55,9 @@ inline constexpr uintptr_t MANAGER_SIM = 0x440;
 // The pause layer a message holds or slows the race with until it is answered (rva 0x22bb760).
 inline constexpr uint8_t MESSAGE_LAYER = 3;
 
+// The most messages a guest's game is given in a second, whatever the host sends.
+inline constexpr unsigned MAX_MESSAGES = 16;
+
 // Whether a guest's game is given the event for its messages. Its own session's start it has already told.
 bool has_message(uint8_t type);
 // Has this game make its messages of the event, as if its own sim had it: the row race.puppet.events with the manager,

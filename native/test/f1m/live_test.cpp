@@ -1557,6 +1557,7 @@ static void race_messages(const Layout &layout)
         expect(!guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0) &&
                    !guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1),
                "a message neither holds nor slows the guest's race");
+        expect(!guest.r.l.on_time_scale_push(PAUSE_PIT_OPTIONS_UI, true, 0), "nor do the pit options it can open");
         return uintptr_t(0);
     };
     std::array<uint8_t, 16> raw{};
@@ -1569,7 +1570,21 @@ static void race_messages(const Layout &layout)
         raw[events::OTHER] = 0xff;
         host.r.l.on_race_event(reinterpret_cast<uintptr_t>(raw.data()));
     };
-    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0), "the player's own race before the room pauses as ever");
+    // The game's time-scale map with the message's layer, or nothing.
+    struct {
+        uint8_t layer = events::MESSAGE_LAYER;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } held;
+    static_assert(sizeof held == 0x14);
+    guest.r.p.allow(&held, sizeof held);
+    const uintptr_t layers = guest.r.p.layout.rate - LAYERS_BEFORE_RATE;
+    guest.own.put(layers, reinterpret_cast<uintptr_t>(&held));
+    guest.own.put(layers + 0x48, int32_t(1));
+    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0) &&
+               guest.r.l.on_time_scale_push(PAUSE_PIT_OPTIONS_UI, true, 0),
+           "the player's own race before the room pauses as ever");
     host.r.control(4);
     guest.r.l.puppet(true, 4);
     host.own.commit(1, 900000, 1);
@@ -1587,7 +1602,11 @@ static void race_messages(const Layout &layout)
         return in;
     };
     expect(second() && told.empty(), "nothing happened yet");
-    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1), "what held the game before the room lets go");
+    expect(!guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1),
+           "a message that held the game before the room and is gone keeps no later one at normal speed");
+    guest.own.put(layers + 0x8, int32_t(1));
+    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1), "one that still holds it lets go");
+    guest.own.put(layers + 0x8, int32_t(0));
     happens(0x1a);
     expect(second() && second() && told.size() == 1 && told[0] == raw,
            "the guest's game is given the host's event, once and whole");
@@ -1621,6 +1640,10 @@ static void race_messages(const Layout &layout)
     guest.r.p.fns.erase(row);
     happens(0x1a);
     expect(second(), "a function that faults does no harm to the second");
+    guest.r.p.fns[row] = tells;
+    for (size_t i = 0; i < events::MAX_EVENTS; i++)
+        happens(0x1a);
+    expect(second() && !told.empty() && told.size() <= events::MAX_MESSAGES, "no host can flood a guest with messages");
 }
 
 // A guest whose core has the field turned off, or a frame of a core without it: all else stays as it was.

@@ -553,6 +553,10 @@ void Live::hand_out_events()
 {
     if (!events_in_.waiting() || !puppet_.on() || !puppet_.attached())
         return;
+    if (const int64_t now = now_ms(); now - messages_since_ms_ >= 1000) {
+        messages_since_ms_ = now;
+        messages_shown_ = 0;
+    }
     for (const auto &e : events_in_.reached(puppet_.feed().second)) {
         for (const auto &use : event_uses_)
             use(e);
@@ -563,8 +567,10 @@ void Live::hand_out_events()
 // The game's own message of what happened in the host's race. Without the pause filter in, one could hold the guest's game.
 void Live::show_message(const events::Event &e)
 {
-    if (messages_off_ || !events::has_message(e.type) || !table_->status("race.control").ok())
+    if (messages_off_ || !events::has_message(e.type) || !table_->status("race.control").ok() ||
+        messages_shown_ >= events::MAX_MESSAGES)
         return;
+    messages_shown_++;
     const std::string why = events::show(*p_, row("race.puppet.events"), read_state(*p_, state_rows_, false).comms, sim(), e);
     if (!log_)
         return;
@@ -705,12 +711,15 @@ bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
 {
     if (layer == USER_PAUSE && !ordering_pause_)
         ordered_pause_ = 0;
-    if (layer == events::MESSAGE_LAYER) {
-        // The host's race waits for no guest's message. One that held the game before may still let go.
+    if (p_ && puppet_.on() && puppet_.attached()) {
+        // The host's race waits for no guest's message, nor for the pit options one can open.
         const bool holds = on && scale < 1;
-        if (puppet_.on() && puppet_.attached() && (holds || !message_holds_))
+        if (holds && (layer == events::MESSAGE_LAYER || layer == PAUSE_PIT_OPTIONS_UI))
             return false;
-        message_holds_ = holds;
+        // A message that held the game before may still let go; any other would keep the guest at normal speed.
+        if (layer == events::MESSAGE_LAYER &&
+            !(rate_at_ && sim() && layer_scale(*p_, sim() + rate_at_ - LAYERS_BEFORE_RATE, layer).value_or(1) < 1))
+            return false;
     }
     return pause_.push(layer, on, scale);
 }

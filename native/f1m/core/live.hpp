@@ -303,7 +303,9 @@ private:
     std::atomic<bool> messages_off_{false};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;
-    bool messages_told_ = false, message_holds_ = false;
+    bool messages_told_ = false;
+    int64_t messages_since_ms_ = 0;
+    unsigned messages_shown_ = 0;
     bool shares_knowledge() const;
     void show_knowledge(const std::string &frame);
     recording::Recorder recorder_;
