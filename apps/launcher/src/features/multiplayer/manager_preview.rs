@@ -29,6 +29,7 @@ pub(super) const NAMES: &[&str] = &[
     "choose",
     "choose-pc",
     "choose-room",
+    "save-missing",
     "create",
     "join",
     "join-teams",
@@ -157,6 +158,15 @@ fn show(shell: &mut Shell, name: &str) {
                 _ => None,
             };
             m.dialog = keep.map(|k| Dialog::Choose(k, CHOICE.into()));
+        }
+        "save-missing" => {
+            m.view.room = room(true).map(|r| Room {
+                save_missing: true,
+                loads: None,
+                ..r
+            });
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
         }
         "create" => {
             m.dialog = Some(Dialog::Create(Create {

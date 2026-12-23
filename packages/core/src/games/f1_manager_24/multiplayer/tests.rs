@@ -278,6 +278,7 @@ fn a_host_is_asked_which_save_goes_on_and_not_again_as_a_warning() {
     let line = "The room's save and this PC's save are different.";
     let room: Room = serde_json::from_value(json!({
         "code": "F1-ABC123", "host": true, "members": [], "warnings": [line, "the tutorial is on"],
+        "save_missing": true,
         "choice": { "save": "aa11", "line": line,
                     "room": { "day": 45748, "race": { "day": 45746, "track": 2 } },
                     "pc": { "day": null, "race": null } },
@@ -288,12 +289,13 @@ fn a_host_is_asked_which_save_goes_on_and_not_again_as_a_warning() {
     assert_eq!(choice.room.race.as_ref().unwrap().track, Some(2));
     assert_eq!(choice.pc, SaveAt::default(), "a save that can't be read");
     assert_eq!(room.told().collect::<Vec<_>>(), ["the tutorial is on"]);
+    assert!(room.save_missing);
 
     let none: Room = serde_json::from_value(
         json!({ "code": "F1-ABC123", "members": [], "choice": null, "warnings": [line] }),
     )
     .unwrap();
-    assert_eq!(none.choice, None);
+    assert_eq!((none.choice.as_ref(), none.save_missing), (None, false));
     assert_eq!(none.told().collect::<Vec<_>>(), [line]);
 
     for (keep, word) in [(Keep::ThisPc, "this_pc"), (Keep::Room, "room")] {

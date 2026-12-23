@@ -1,5 +1,6 @@
 //! The host's choice between the room's save and this PC's save when neither carries on from the other. The module finds
-//! the two and holds everything back until there is an answer; the page shows them and asks once more.
+//! the two and holds everything back until there is an answer; the page shows them and asks once more. Also the way
+//! back for a host whose save of the room is gone from the saves folder.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -61,7 +62,48 @@ fn asks(keep: Keep, choice: &Choice) -> String {
     }
 }
 
+fn save_gone(view: &View) -> bool {
+    view.room.as_ref().is_some_and(|r| r.host && r.save_missing)
+}
+
 impl Shell {
+    pub(super) fn manager_save_missing(&self, cx: &mut Context<Self>) -> Option<Callout> {
+        if !save_gone(&self.manager.view) {
+            return None;
+        }
+        let running = self.manager_running();
+        let says = match running {
+            true => tr("The room's save isn't on this PC any more. Close F1 Manager 2024 to get it back."),
+            false => tr(
+                "The room's save isn't on this PC any more. You can get back this PC's furthest save of the career, or the room's if there is none here.",
+            ),
+        };
+        let working = self.manager.working;
+        let button = Button::new("f1m-mp-put-back")
+            .primary()
+            .tap_sm()
+            .label(tr("Get the save back"))
+            .loading(working == Some(Work::PutBack))
+            .disabled(working.is_some() || running)
+            .on_click(cx.listener(|this, _, _, cx| this.manager_put_back(cx)));
+        Some(Callout::warning(says).actions(h_flex().child(button)))
+    }
+
+    fn manager_put_back(&mut self, cx: &mut Context<Self>) {
+        self.manager_run(
+            Work::PutBack,
+            |ask, client| ask.with(|here| client.career_put_back(&ask.token, here)),
+            |this, got: Result<Room, String>, cx| match got {
+                Ok(_) => post(
+                    Notification::success(tr("The room's save is back on this PC.")),
+                    cx,
+                ),
+                Err(e) => this.manager.error = Some(e),
+            },
+            cx,
+        );
+    }
+
     pub(super) fn manager_choice(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
         let choice = offered(&self.manager.view)?;
         let busy = self.manager.working.is_some();
@@ -179,13 +221,14 @@ impl Shell {
                     this.manager.dialog = None;
                 }
                 match got {
-                    Ok(_) => {
-                        let line = match keep {
-                            Keep::ThisPc => tr("The room goes on from this PC's save."),
-                            Keep::Room => tr("The room's save opens the next time you start the room."),
-                        };
-                        post(Notification::success(line), cx);
+                    Ok(_) if keep == Keep::ThisPc => {
+                        post(
+                            Notification::success(tr("The room goes on from this PC's save.")),
+                            cx,
+                        );
                     }
+                    // The room says itself when its save opens.
+                    Ok(_) => {}
                     Err(e) => this.manager.error = Some(e),
                 }
             },
@@ -208,7 +251,7 @@ impl Shell {
 mod tests {
     use serde_json::json;
 
-    use super::{Choice, Keep, Room, SaveAt, View, asks, how_far, offered};
+    use super::{Choice, Keep, Room, SaveAt, View, asks, how_far, offered, save_gone};
 
     fn view(host: bool, choice: bool) -> View {
         let mut room = json!({"code": "F1-ABC123", "host": host, "members": []});
@@ -247,6 +290,17 @@ mod tests {
             offered(&coded("closed")).is_some(),
             "a closed room keeps the question"
         );
+    }
+
+    #[test]
+    fn only_the_host_whose_save_is_gone_gets_it_back() {
+        let gone = |host: bool, missing: bool| {
+            let mut view = view(host, false);
+            view.room.as_mut().unwrap().save_missing = missing;
+            save_gone(&view)
+        };
+        assert!(gone(true, true));
+        assert!(!gone(true, false) && !gone(false, true) && !save_gone(&View::default()));
     }
 
     #[test]

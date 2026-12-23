@@ -107,6 +107,7 @@ pub(crate) enum Work {
     Advance,
     OpenCareer,
     Choose,
+    PutBack,
 }
 
 /// The popup over the page.

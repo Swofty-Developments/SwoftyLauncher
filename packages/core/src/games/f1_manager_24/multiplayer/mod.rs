@@ -375,6 +375,9 @@ pub struct Room {
     /// The two saves the host has to choose between before anything more is sent to the room. None while there is
     /// nothing to choose, for a player who isn't the host, and from a module that doesn't ask.
     pub choice: Option<Choice>,
+    /// The host's save of the room is gone from the saves folder, and the module can put one back
+    /// ([`Client::career_put_back`]). An older module doesn't say so.
+    pub save_missing: bool,
 }
 
 /// Two saves of the room's career of which neither carries on from the other.
@@ -1123,6 +1126,12 @@ impl Client {
     /// module copies the other save to the backups and replaces it with the next upload or start.
     pub fn career_choose(&self, token: &str, here: &Here, keep: Keep, save: &str) -> Result<Room, String> {
         self.read("career.choose", choose_args(token, here, keep, save))
+    }
+
+    /// Puts a save of the room's career back where [`Room::save_missing`] says there is none: this computer's furthest,
+    /// or the room server's when it has none. Only while the game is closed.
+    pub fn career_put_back(&self, token: &str, here: &Here) -> Result<Room, String> {
+        self.read("career.put_back", json!({ "token": token, "here": here }))
     }
 
     /// The room's addons next to the ones on here: the room this launcher is in, or with `code` a room looked at and
