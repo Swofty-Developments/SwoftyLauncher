@@ -5112,6 +5112,23 @@ static void puppet_stand()
     const float stood = room.shown();
     room.run(0.5f);
     expect(room.paused() && room.shown() == stood, "nor does it go on alone");
+    // A game that takes no pause is not asked with every frame.
+    auto &press = room.r.p.fns[at(room.r.rows, "race.cmd.sim_pause")];
+    const auto takes = press;
+    unsigned asked = 0;
+    press = [&](uintptr_t, uintptr_t, uintptr_t) {
+        asked++;
+        return uintptr_t(0);
+    };
+    room.hold(false);
+    room.run(1);
+    expect(asked >= 1 && asked < 20, "a pause the game does not take is tried now and then");
+    press = takes;
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    room.run(0.1f);
+    expect(!room.paused(), "and ends once the game takes it");
+    room.hold(true);
+    room.run(1);
     room.r.l.puppet(false);
     room.r.l.on_engine_tick();
     expect(!room.paused(), "the pause ends with the room");
@@ -5374,7 +5391,12 @@ static void race_standing()
     own.put(layers + 0x8, int32_t(0));
     expect(has(tick(true), "\"on\":false"), "until its clip is over");
     std::this_thread::sleep_for(std::chrono::milliseconds(550));
-    said = tick(false);
+    expect(tick(false).empty(), "a stutter of the whole game is no pause");
+    said.clear();
+    for (int i = 0; i < 60 && said.empty(); i++) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        said = tick(false);
+    }
     expect(has(said, "\"on\":true") && has(said, "\"layers\":[]"), "a clock that stops without a cause stands too");
     own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
     expect(has(tick(false), "\"on\":false"), "a session that is over does not");
