@@ -605,6 +605,7 @@
 %s
 %s
 %s
+[career] missing weekend guard: SessionExit %s (%u), %s (%u) before setWhereToNext, going to eTEAM_HQ; called from game+0x%llx
 [career] missing weekend guard: the season has no current race weekend; back to Team HQ instead of faulting
 [career] missing weekend guard off: the weekend state read or its Team HQ branch is not found on this build
 [saves] career calendar track list guard off (SWOFTY_TRACK_LIST_GUARD=%s); the custom_track_list count lines stay
@@ -614,6 +615,8 @@
 [saves] career calendar track list guard %s
 [saves] custom_track_list count lines %s
 [saves] career season completion log %s
+[career] missing weekend guard: next flow state %s
+[career] session load with no current weekend (%s): %s; %s; %s
 
 [log tracks/track_select.cpp]
 [tracks] track data lookup guard: %s%s
