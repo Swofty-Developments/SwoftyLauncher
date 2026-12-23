@@ -195,6 +195,7 @@ fn open(data: &Path, token: Option<&str>) -> Result<(Library, String, Option<Str
         "data": data,
         "server": api.server(),
         "launcher": crate::updates::release::current_version().to_string(),
+        "module": module.version,
     });
     let hooks = Hooks {
         call: Box::new(answer),

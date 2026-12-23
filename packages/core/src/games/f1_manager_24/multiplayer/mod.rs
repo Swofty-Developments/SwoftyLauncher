@@ -817,6 +817,8 @@ pub struct Live {
     pub link: Option<Link>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub online: BTreeMap<String, bool>,
+    /// The account ids of the players whose module is older than another player's.
+    pub outdated: Vec<String>,
     /// The live room's state for this player, while a live session runs.
     pub live: Option<LivePage>,
 }
@@ -847,6 +849,7 @@ impl Client {
             "data": data,
             "server": server,
             "launcher": crate::updates::release::current_version().to_string(),
+            "module": module.version,
         });
         let window = grant::Window::default();
         let held = window.clone();

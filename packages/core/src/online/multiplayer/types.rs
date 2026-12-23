@@ -913,6 +913,9 @@ pub struct MemberState {
     #[serde(default)]
     pub frozen: bool,
     pub traffic: Option<MemberStats>,
+    /// Another member's session module is newer; a module from before the notice doesn't say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outdated: bool,
 }
 
 /// The module asks the launcher to start the game for the session.
