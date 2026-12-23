@@ -1585,8 +1585,10 @@ static void race_messages(const Layout &layout)
     expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0) &&
                guest.r.l.on_time_scale_push(PAUSE_PIT_OPTIONS_UI, true, 0),
            "the player's own race before the room pauses as ever");
+    expect(!guest.r.l.keeps_answers(), "and an answer to its radio is told");
     host.r.control(4);
     guest.r.l.puppet(true, 4);
+    expect(guest.r.l.keeps_answers() && !host.r.l.keeps_answers(), "a guest's answer goes no further than its own game");
     host.own.commit(1, 900000, 1);
     host.r.tick(host.own.at());
     guest.own.commit(1, 900000, 1);

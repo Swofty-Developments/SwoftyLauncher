@@ -531,6 +531,10 @@ void Core::core_method(const Call &call, Reply reply)
                          "{\"car\":" + std::to_string(n) + ",\"command\":\"" + command + "\",\"args\":" + v + "}", conn);
             };
         };
+        if (name == "radio" && live().keeps_answers()) {
+            reply(s, {});
+            return;
+        }
         auto n = static_cast<int32_t>(car->as_int());
         s = name.starts_with("strategy") || changes_setup(name)
                 ? live().setup_changed(n, name == "setup_submit", order("car_setup"))

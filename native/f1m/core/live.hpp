@@ -191,6 +191,9 @@ public:
     Status incident_rows_json(std::string *json);
     Status incident_rows_apply(std::string json, Done done);
     bool puppeted() const { return puppet_.on() || puppet_.attached(); }
+    // Whether the player's answer to a team radio message is this game's alone: the host's game takes none for another
+    // player's car, and what an answer opens is a panel of the guest's own page. Any thread.
+    bool keeps_answers() const { return puppet_.on(); }
     // career.live; the export answers the image's bytes, raw.
     // `stage`, when given, is filled before the answer: whether the image carries the weekend's stage.
     Status career_export(Done done, std::shared_ptr<ExportStage> stage = nullptr);
