@@ -26399,6 +26399,11 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Sess_RedFlag_UnlapLapCount: Binding = Binding {
+        id: "site_Sess_RedFlag_UnlapLapCount",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Sess_SessionEnter_VehicleLookup: Binding = Binding {
         id: "site_Sess_SessionEnter_VehicleLookup",
         kind: "site",
@@ -26466,6 +26471,11 @@ pub mod bindings {
     };
     pub const site_Sess_VirtualSession_EstimateTyreQuery: Binding = Binding {
         id: "site_Sess_VirtualSession_EstimateTyreQuery",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_VirtualSession_SimulateLapEntry: Binding = Binding {
+        id: "site_Sess_VirtualSession_SimulateLapEntry",
         kind: "site",
         status: Status::Experimental,
     };

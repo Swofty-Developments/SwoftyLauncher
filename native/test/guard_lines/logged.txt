@@ -469,6 +469,7 @@
 %s
 %s
 %s
+%s
 
 [log session/camera_target_key_guard.cpp]
 [camera] a camera event handler (%c) found a target table entry with no key, as happens right after a session ends; the entry is read as having no entity instead of faulting%s
@@ -480,6 +481,8 @@
 
 [log session/estimate_laptime_guard.cpp]
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s
+[session] a red flag asks for %d laps to unlap a car, so %d are simulated%s
+[session] a virtual session simulates lap index %d, past its lap history, so it uses no recorded lap%s
 
 [log session/grid_portrait_guard.cpp]
 [load] grid portrait %zu of %zu (id 0x%x, task state %u %s, entrant driver id %s) released after %.1f s: %s
