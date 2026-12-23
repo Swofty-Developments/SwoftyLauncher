@@ -412,7 +412,7 @@ test("a long player name is cut, never replaced", () => {
     const w = watch();
     const s = room({ paused: { member: "c", name, capability: "race.read" } });
     w.at(0, s);
-    assert.equal(w.at(4000, s).line.text, "Waiting for Bartholomew-M...");
+    assert.equal(w.at(4000, s).line.text, "Waiting for Bartholomew-Maxim...");
     const o = watch();
     const other = room({ members: [member("a", "Ari", { host: true }), member("b", "Bea"), member("c", name, { live: { missing: ["race.puppet"] } })] });
     o.at(0, other);
