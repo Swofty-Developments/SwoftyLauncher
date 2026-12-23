@@ -141,16 +141,17 @@ impl<'a> Installer<'a> {
         }
         let built = crate::store::linkable_root(self.data);
         let apart = crate::cache::link::apart((self.volume)(&built), (self.volume)(&self.game.dir))?;
+        let unlinkable = (self.unlinkable)(&self.game.dir).is_some();
         let cached: Vec<(&str, &Path)> = sources(plan)
             .into_iter()
-            .filter(|(_, src)| through_cache(Some(apart), &built, src))
+            .filter(|(_, src)| unlinkable || through_cache(Some(apart), &built, src))
             .map(|(rel, src)| (rel, src.as_path()))
             .collect();
         if cached.is_empty() {
             return Some((Pending::default(), 0));
         }
         let copying = cached.iter().map(|(rel, src)| self.copied(plan, rel, src)).sum();
-        if (self.unlinkable)(&self.game.dir).is_some() {
+        if unlinkable {
             let frees = crate::data::space::dir_size(&crate::cache::link::root(&self.game.dir));
             return Some((
                 Pending {
