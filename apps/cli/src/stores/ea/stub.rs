@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, anyhow};
@@ -225,37 +225,42 @@ pub(super) fn refused_after_link<'a>(store: &'a Store, game: &'a Path) -> impl F
 /// The EA app's lines saying it could not start F1 25, since the link.
 pub(super) struct Refusal {
     titles: Vec<String>,
+    program: PathBuf,
     since: i64,
-    pending: Option<(Instant, i64)>,
+    pending: Option<(Instant, ea_diag::Refused)>,
 }
 
 impl Refusal {
-    pub(super) fn new(titles: Vec<String>, since: i64) -> Self {
+    pub(super) fn new(titles: Vec<String>, program: PathBuf, since: i64) -> Self {
         Self {
             titles,
+            program,
             since,
             pending: None,
         }
     }
 
-    /// Whether such a line has stood for the grace with nothing `started`.
-    pub(super) fn stands(&mut self, logs: &[String], started: bool, now: Instant) -> bool {
+    /// Such a line, once it has stood for the grace with nothing `started`.
+    pub(super) fn stands(
+        &mut self,
+        logs: &[String],
+        started: bool,
+        now: Instant,
+    ) -> Option<ea_diag::Refused> {
         let latest = logs
             .iter()
-            .filter_map(|l| ea_diag::start_refused(l, &self.titles, self.since))
-            .max();
+            .filter_map(|l| ea_diag::start_refused(l, &self.titles, &self.program, self.since))
+            .max_by_key(|r| r.at);
         if self.pending.is_none() {
-            self.pending = latest.map(|at| (now, at));
+            self.pending = latest.map(|r| (now, r));
         }
-        let Some((first, at)) = self.pending else {
-            return false;
-        };
+        let (first, refused) = self.pending?;
         if started {
-            self.since = latest.unwrap_or(at).max(at) + 1;
+            self.since = latest.map_or(refused.at, |r| r.at.max(refused.at)) + 1;
             self.pending = None;
-            return false;
+            return None;
         }
-        now.duration_since(first) >= REFUSAL_GRACE
+        (now.duration_since(first) >= REFUSAL_GRACE).then_some(refused)
     }
 }
 
@@ -269,7 +274,8 @@ pub(super) fn start_refused_after_link<'a>(
     let titles = std::fs::read_to_string(game.join(ea_app::MARKER))
         .map(|xml| ea_app::content_ids(&xml))
         .unwrap_or_default();
-    let mut refusal = Refusal::new(titles, swofty_core::catalog::now_secs());
+    let program = offline::stub_removed(game).program;
+    let mut refusal = Refusal::new(titles, program.clone(), swofty_core::catalog::now_secs());
     let before = ea_diag::running_watched();
     let journal = offline::journal_path(&store.root);
     let mut next = Instant::now();
@@ -279,24 +285,29 @@ pub(super) fn start_refused_after_link<'a>(
         }
         next = Instant::now() + REFUSAL_POLL;
         let started = ea_diag::running_watched().iter().any(|p| !before.contains(p));
-        if !refusal.stands(&ea_diag::app_logs(), started, Instant::now())
-            || !matches!(offline::slot(&journal), Ok(Some(Slot::Staged)))
-        {
+        let Some(refused) = refusal.stands(&ea_diag::app_logs(), started, Instant::now()) else {
+            return Ok(());
+        };
+        if !matches!(offline::slot(&journal), Ok(Some(Slot::Staged))) {
             return Ok(());
         }
+        let code = refused.code.map(|c| format!(", error {c}")).unwrap_or_default();
         say(
             "ea app",
-            "the EA app could not start offline play's file: Windows did not let it create the process \
-             (ErrorCreatingProcess)",
+            &format!(
+                "the EA app could not start offline play's file: Windows did not let it create the process\
+                 {code}"
+            ),
         );
         say_removal(store, game);
-        let failure = record(
-            store,
-            launch::Cause::StartRefused {
-                program: offline::stub_removed(game).program,
-                smart_app_control: loader_check::smart_app_control_on(),
+        let cause = match refused.code.and_then(|c| Block::from_code(&program, c)) {
+            Some(block) => launch::Cause::Blocked(block),
+            None => launch::Cause::StartRefused {
+                program: program.clone(),
+                smart_app_control: refused.code.is_none() && loader_check::smart_app_control_on(),
             },
-        );
+        };
+        let failure = record(store, cause);
         Err(anyhow!("{}", failure.text()))
     }
 }

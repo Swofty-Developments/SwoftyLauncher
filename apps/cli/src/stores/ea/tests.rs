@@ -1,4 +1,3 @@
-#[cfg(unix)]
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::time::SystemTime;
@@ -93,7 +92,8 @@ fn refused_line(time: &str) -> String {
 
 fn refusal() -> Refusal {
     let link = swofty_core::catalog::epoch("2026-11-13T10:00:00Z").unwrap();
-    Refusal::new(vec!["16425845".to_owned()], link)
+    let program = PathBuf::from(r"E:\F1 25\EAAntiCheat.GameServiceLauncher.exe");
+    Refusal::new(vec!["16425845".to_owned()], program, link)
 }
 
 #[test]
@@ -101,9 +101,12 @@ fn a_refused_start_ends_the_wait_only_after_the_grace() {
     let logs = [refused_line("2026-11-13T10:00:11.000Z")];
     let mut r = refusal();
     let t0 = Instant::now();
-    assert!(!r.stands(&logs, false, t0));
-    assert!(!r.stands(&[], false, t0 + REFUSAL_GRACE - Duration::from_secs(1)));
-    assert!(r.stands(&[], false, t0 + REFUSAL_GRACE));
+    assert!(r.stands(&logs, false, t0).is_none());
+    assert!(
+        r.stands(&[], false, t0 + REFUSAL_GRACE - Duration::from_secs(1))
+            .is_none()
+    );
+    assert!(r.stands(&[], false, t0 + REFUSAL_GRACE).is_some());
 }
 
 #[test]
@@ -111,9 +114,9 @@ fn a_game_that_starts_within_the_grace_wins() {
     let logs = [refused_line("2026-11-13T10:00:11.000Z")];
     let mut r = refusal();
     let t0 = Instant::now();
-    assert!(!r.stands(&logs, false, t0));
-    assert!(!r.stands(&logs, true, t0 + Duration::from_secs(4)));
-    assert!(!r.stands(&logs, false, t0 + REFUSAL_GRACE * 2));
+    assert!(r.stands(&logs, false, t0).is_none());
+    assert!(r.stands(&logs, true, t0 + Duration::from_secs(4)).is_none());
+    assert!(r.stands(&logs, false, t0 + REFUSAL_GRACE * 2).is_none());
 }
 
 #[test]
@@ -122,8 +125,8 @@ fn a_line_from_before_the_link_or_no_log_changes_nothing() {
     let mut r = refusal();
     let t0 = Instant::now();
     for logs in [&old[..], &[]] {
-        assert!(!r.stands(logs, false, t0));
-        assert!(!r.stands(logs, false, t0 + REFUSAL_GRACE * 2));
+        assert!(r.stands(logs, false, t0).is_none());
+        assert!(r.stands(logs, false, t0 + REFUSAL_GRACE * 2).is_none());
     }
 }
 
