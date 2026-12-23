@@ -59,21 +59,55 @@ test("a title keeps what happened to a player with the longest name", () => {
     assert.ok(Note.fits(Note.name("W".repeat(32)) + " lost the connection"));
 });
 
-test("only our own text changes the bar around it", () => {
-    const el = (className, parentElement) => ({ className, parentElement, style: {} });
-    const outside = el("NotificationContainer_inner", null);
-    const root = el("Notification_root Yellow", outside);
-    const content = el("Notification_content Yellow", el("Notification_body Yellow", root));
-    const title = content.firstElementChild = el("Notification_title Yellow", content);
-    const body = el("Notification_footer_body Yellow", el("Notification_footer Yellow", content));
-    const icon = body.nextElementSibling = el("Notification_footer_iconContainer Yellow", body.parentElement);
-    const made = Note.description((type, props, said) => ({ type, props, said }), "Hello.").description;
-    assert.deepEqual([made.type, made.said, made.props.style.color], ["div", "Hello.", "#F7F4F1"]);
-    made.props.ref(el("", el("Notification_description", body)));
-    assert.deepEqual([root.style.maxHeight, title.style.maxWidth, body.style.paddingRight, icon.style.display], ["12rem", "25.5555555556rem", "1.1111111111rem", "none"]);
-    assert.deepEqual(outside.style, {});
-    made.props.ref(null);
-    made.props.ref(el("", null));
+// Bars as the game's Preact makes them: an element is in its bar only after its ref was called, and the elements of a bar
+// that is gone are used again for the next one, with what was set on them.
+function bars() {
+    const el = (className) => ({ className, parentElement: null, style: {}, kids: [], get firstElementChild() { return this.kids[0]; }, get nextElementSibling() { const all = this.parentElement.kids; return all[all.indexOf(this) + 1] || null; } });
+    const put = (into, ...kids) => { into.kids = kids; kids.forEach((k) => { k.parentElement = into; }); return into; };
+    const [outside, root, content, title, footer, body, icon, line] = ["NotificationContainer_inner", "Notification_root Yellow", "Notification_content Yellow", "Notification_title Yellow", "Notification_footer Yellow", "Notification_footer_body Yellow", "Notification_footer_iconContainer Yellow", "Notification_description Yellow"].map(el);
+    put(root, put(content, title, footer));
+    const styles = () => [outside, root, content, title, footer, body, icon, line].map((n) => Object.fromEntries(Object.entries(n.style).filter(([, v]) => v !== "")));
+    let mounted = null;
+    return {
+        styles,
+        show(vnode) {
+            const one = typeof vnode === "object" && typeof vnode.type === "function" ? new vnode.type() : null;
+            const drawn = one ? one.render(vnode.props) : vnode;
+            const made = el("");
+            if (drawn.props?.ref) drawn.props.ref(made);
+            put(outside, root);
+            put(footer, put(body, put(line, made)), icon);
+            if (one) { one.base = made; one.componentDidMount(); }
+            mounted = one;
+            return drawn;
+        },
+        end() {
+            root.parentElement = null;
+            root.style = {};
+            if (mounted) mounted.componentWillUnmount();
+            mounted = null;
+        }
+    };
+}
+const std = { h: (type, props, said) => ({ type, props, said }), preact: { Component: class {} } };
+
+test("our text opens the bar around it, and the game's next notification in the same elements has nothing of it", () => {
+    const b = bars();
+    const none = b.styles();
+    for (let i = 0; i < 2; i++) {
+        const drawn = b.show(Note.description(std, "Hello.").description);
+        assert.deepEqual([drawn.type, drawn.said, drawn.props.style.color], ["div", "Hello.", "#F7F4F1"]);
+        assert.deepEqual(b.styles(), [{}, { maxHeight: "12rem" }, {}, { boxSizing: "border-box", maxWidth: "25.5555555556rem" }, {}, { paddingRight: "1.1111111111rem" }, { display: "none" }, {}]);
+        b.end();
+        b.show("The game's own text");
+        assert.deepEqual(b.styles(), none);
+        b.end();
+    }
+});
+
+test("a text still shows where the game's parts are missing", () => {
+    assert.equal(Note.description({}, "Hello.").description, "Hello.");
+    assert.equal(Note.description({ h: std.h }, "Hello.").description.props.style.color, "#F7F4F1");
 });
 
 test("every toast of ours goes through the one piece that makes it readable", () => {

@@ -734,7 +734,7 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
             if (!says)
                 return;
             dropToast();
-            var mine = toast = { wanted: true, description: Note.description(std.h, Note.clip(says.title, says.text)) };
+            var mine = toast = { wanted: true, description: Note.description(std, Note.clip(says.title, says.text)) };
             var args = [says.title, 0, "img/icons/timer.svg", undefined, mine.description, { duration: TOAST_MS }];
             try {
                 if (!sayFirst || !sayFirst(args, function () { return mine.wanted; }))

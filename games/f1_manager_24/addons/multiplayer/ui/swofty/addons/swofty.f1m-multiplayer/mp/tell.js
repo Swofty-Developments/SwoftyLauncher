@@ -222,7 +222,7 @@ define(["./place", "./note"], function (Place, Note) {
         }
 
         function toast(title, text, icon, still) {
-            add([Note.title(title), YELLOW, "img/icons/" + icon + ".svg", undefined, Note.description(std.h, Note.clip(title, text)), { duration: SHOW_MS }], still);
+            add([Note.title(title), YELLOW, "img/icons/" + icon + ".svg", undefined, Note.description(std, Note.clip(title, text)), { duration: SHOW_MS }], still);
         }
 
         function once(key) {

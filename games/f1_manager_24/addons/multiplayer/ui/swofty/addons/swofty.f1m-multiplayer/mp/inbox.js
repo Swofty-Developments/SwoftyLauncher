@@ -743,7 +743,7 @@ define(["./kit", "./native", "./teams", "./note"], function (Kit, Native, Teams,
                 var page = pages.shift();
                 wait = page.ms + TOAST_OUT_MS;
                 try {
-                    service.show(page.title, STATUS[page.tone], "img/icons/" + page.icon + ".svg", undefined, Note.description(std.h, page.text), { duration: page.ms });
+                    service.show(page.title, STATUS[page.tone], "img/icons/" + page.icon + ".svg", undefined, Note.description(std, page.text), { duration: page.ms });
                 } catch (x) {
                     pages = [];
                     std.log.warn("room inbox: the game's toast failed", x);

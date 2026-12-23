@@ -13,6 +13,7 @@ define([], function () {
     // For letters a little wider than the ones listed.
     var SAFE = 1.04;
     var CUT = "\u2026";
+    var Text = null;
     // The widths of the characters from the space to the tilde, in hundredths of the font size.
     var TEXT_WIDTHS = [22, 25, 37, 56, 56, 56, 69, 21, 26, 26, 42, 56, 22, 44, 22, 41, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 22, 25, 56, 56, 56, 45, 98, 60, 62, 54, 64, 55, 53, 62, 68, 25, 29, 57, 48, 84, 68, 66, 59, 66, 62, 54, 53, 64, 58, 89, 56, 54, 54, 33, 44, 33, 56, 63, 24, 50, 53, 44, 53, 50, 33, 51, 54, 22, 22, 48, 23, 84, 54, 53, 53, 53, 35, 46, 35, 53, 48, 76, 45, 48, 46, 35, 23, 35, 56];
     var TITLE_WIDTHS = [23, 32, 52, 83, 74, 85, 79, 30, 43, 43, 52, 58, 28, 36, 31, 37, 80, 60, 66, 66, 78, 66, 72, 65, 71, 72, 31, 29, 44, 44, 44, 60, 83, 84, 75, 68, 80, 71, 68, 80, 85, 33, 59, 77, 65, 113, 94, 83, 74, 83, 76, 70, 76, 82, 77, 117, 79, 75, 68, 42, 37, 42, 71, 43, 71];
@@ -121,29 +122,60 @@ define([], function () {
     }
 
     // The bar around our text: its height is free for larger letters, and the place of the icon it doesn't have is the text's.
-    // The game makes a new bar for each notification, so nothing of this stays.
+    // Returns what it changed.
     function open(el) {
+        var changed = [];
+        function set(node, key, value) {
+            if (!node)
+                return;
+            node.style[key] = value;
+            changed.push(function () { node.style[key] = ""; });
+        }
         for (var up = el; up; up = up.parentElement) {
             var has = " " + (up.className || "") + " ";
             if (has.indexOf(" Notification_footer_body ") >= 0) {
-                up.style.paddingRight = "1.1111111111rem";
-                if (up.nextElementSibling)
-                    up.nextElementSibling.style.display = "none";
+                set(up, "paddingRight", "1.1111111111rem");
+                set(up.nextElementSibling, "display", "none");
             }
-            else if (has.indexOf(" Notification_content ") >= 0 && up.firstElementChild) {
-                up.firstElementChild.style.boxSizing = "border-box";
-                up.firstElementChild.style.maxWidth = "25.5555555556rem";
+            else if (has.indexOf(" Notification_content ") >= 0) {
+                set(up.firstElementChild, "boxSizing", "border-box");
+                set(up.firstElementChild, "maxWidth", "25.5555555556rem");
             }
             else if (has.indexOf(" Notification_root ") >= 0) {
-                up.style.maxHeight = "12rem";
-                return;
+                set(up, "maxHeight", "12rem");
+                break;
             }
         }
+        return changed;
     }
 
-    // What the game's show() takes as its description.
-    function description(h, said) {
-        return { description: typeof h === "function" && said ? h("div", { ref: open, style: { color: "#F7F4F1" } }, said) : said };
+    // The game's Preact calls a ref before the element is in its bar, so only a mounted component finds the bar. It also uses
+    // the elements of a bar that is gone for the next one, which may be the game's: what we changed goes back.
+    function textIn(Component) {
+        if (Text && Text.of === Component)
+            return Text;
+        Text = class RoomNoteText extends Component {
+            componentDidMount() {
+                this.changed = open(this.base);
+            }
+            componentWillUnmount() {
+                (this.changed || []).forEach(function (undo) { undo(); });
+                this.changed = [];
+            }
+            render(props) {
+                return props.draw("div", { style: { color: "#F7F4F1" } }, props.said);
+            }
+        };
+        Text.of = Component;
+        return Text;
+    }
+
+    // What the game's show() takes as its description. std has the game's h and preact.
+    function description(std, said) {
+        if (!said || !std || typeof std.h !== "function")
+            return { description: said };
+        var preact = std.preact;
+        return { description: preact && preact.Component ? std.h(textIn(preact.Component), { draw: std.h, said: said }) : std.h("div", { style: { color: "#F7F4F1" } }, said) };
     }
 
     return { title: title, name: name, fits: fits, about: about, clip: clip, pieces: pieces, description: description };

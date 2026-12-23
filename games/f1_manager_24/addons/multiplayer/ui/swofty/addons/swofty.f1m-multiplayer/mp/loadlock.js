@@ -155,7 +155,7 @@ define(["./kit", "./native", "./note"], function (Kit, Native, Note) {
                 return;
             toldAt = clock();
             try {
-                toasts.show(TITLE, 0, LOCK_ICON, undefined, Note.description(std.h, text), { duration: SAY_AGAIN_MS });
+                toasts.show(TITLE, 0, LOCK_ICON, undefined, Note.description(std, text), { duration: SAY_AGAIN_MS });
             } catch (e) {
                 toasts = null;
                 std.log.warn("loadlock: the game's toast failed", e);

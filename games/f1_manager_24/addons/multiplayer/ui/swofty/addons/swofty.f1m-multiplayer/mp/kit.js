@@ -601,7 +601,7 @@ define(["./note"], function (Note) {
                 game.show(Note.title(title, true), tone, iconPath(o.icon));
             else
                 Note.pieces(title, o.text).forEach(function (part) {
-                    game.show(Note.title(title), tone, iconPath(o.icon), undefined, Note.description(h, part));
+                    game.show(Note.title(title), tone, iconPath(o.icon), undefined, Note.description({ h: h, preact: current && current.preact || peek(PREACT) }, part));
                 });
             return true;
         }

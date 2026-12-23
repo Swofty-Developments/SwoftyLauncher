@@ -291,7 +291,7 @@ define(["./tell", "./note"], function (Tell, Note) {
             var total = 0;
             all.forEach(function (part) {
                 var ms = duration(part);
-                var args = [Note.title(say.title), STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, Note.description(std.h, part), { duration: ms }];
+                var args = [Note.title(say.title), STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, Note.description(std, part), { duration: ms }];
                 var show = function () {
                     if (gone || (Tell && Tell.say && Tell.say(args)))
                         return;
