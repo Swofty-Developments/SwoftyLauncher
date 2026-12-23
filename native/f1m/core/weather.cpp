@@ -69,8 +69,8 @@ std::string Page::follow(Platform &p, uintptr_t sim, uintptr_t show)
     float clock = 0;
     int32_t seconds = 0;
     std::array<uint8_t, recording::WEATHER_STRIDE> now{};
-    if (!p.get(sim + sim::CLOCK, &clock) || !std::isfinite(clock) || clock < 0 || !p.get(sim + recording::WEATHER_NUM, &seconds) ||
-        seconds <= 0 || seconds > int32_t(recording::MAX_SECOND) + 1)
+    if (!p.get(sim + sim::CLOCK, &clock) || !std::isfinite(clock) || clock < 0 ||
+        !p.get(sim + recording::WEATHER_NUM, &seconds) || seconds <= 0 || seconds > int32_t(recording::MAX_SECOND) + 1)
         return {};
     const auto second = std::min(static_cast<uintptr_t>(std::min(clock, float(recording::MAX_SECOND))), uintptr_t(seconds - 1));
     if (!p.get(sim + recording::WEATHER + second * recording::WEATHER_STRIDE, &now))

@@ -392,13 +392,14 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 31,
-           "thirty-one capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
-           "race.control.practice_drivers, race.control.line_up, race.control.session_setup, race.puppet.writes, "
-           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.weather, career.humans, "
-           "career.looks, career.guard, track.slots, "
-           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-           "career.advance_lock and string.guard");
+    expect(
+        capability_defs().size() == 31,
+        "thirty-one capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+        "race.control.practice_drivers, race.control.line_up, race.control.session_setup, race.puppet.writes, "
+        "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.weather, career.humans, "
+        "career.looks, career.guard, track.slots, "
+        "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+        "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -6958,8 +6959,8 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
 struct SkyRig {
     static constexpr int32_t STEPS = 60;
     SimImage &sim;
-    std::vector<uint8_t> plan = std::vector<uint8_t>(STEPS * f1m::weather::PLAN_STRIDE, 0),
-                         page = std::vector<uint8_t>(0x200, 0), team = std::vector<uint8_t>(0x700, 0);
+    std::vector<uint8_t> plan = std::vector<uint8_t>(STEPS * f1m::weather::PLAN_STRIDE, 0), page = std::vector<uint8_t>(0x200, 0),
+                         team = std::vector<uint8_t>(0x700, 0);
     std::vector<uintptr_t> teams = std::vector<uintptr_t>(10, 0);
 
     explicit SkyRig(SimImage &of) : sim(of)
