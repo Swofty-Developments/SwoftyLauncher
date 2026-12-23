@@ -495,7 +495,6 @@ impl Host<Account> for Shell {
             crate::features::browser::Browser::fetch_catalog(self, cx);
         }
         self.follow_online_access(cx);
-        crate::features::settings::sync_privacy(self, cx);
         self.social_follow_account(cx);
     }
 }

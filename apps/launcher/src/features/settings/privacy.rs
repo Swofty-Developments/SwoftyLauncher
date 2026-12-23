@@ -241,7 +241,9 @@ fn dimmed(control: Switch, enabled: bool) -> Div {
 fn retry_delay(error: &ApiError, attempt: usize) -> Option<Duration> {
     let seconds = *[1, 3, 8].get(attempt)?;
     match error.status {
-        0 | 408 | 500..=599 => Some(Duration::from_secs(seconds.max(error.retry_after.unwrap_or(0)))),
+        0 | 408 | 500..=599 if error.retry_after.is_none_or(|after| after <= 30) => {
+            Some(Duration::from_secs(seconds.max(error.retry_after.unwrap_or(0))))
+        }
         _ => None,
     }
 }
@@ -605,6 +607,9 @@ mod tests {
         e.retry_after = Some(10);
         assert_eq!(retry_delay(&e, 1), Some(Duration::from_secs(10)));
         assert_eq!(retry_delay(&e, 3), None);
+        e.retry_after = Some(31);
+        assert_eq!(retry_delay(&e, 1), None);
+        e.retry_after = None;
         e.status = 401;
         assert_eq!(retry_delay(&e, 0), None);
     }
