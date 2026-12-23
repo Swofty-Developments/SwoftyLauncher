@@ -662,7 +662,7 @@ std::string poses_json(Platform &p, uintptr_t sim)
 }
 
 std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &applied,
-                       const std::string &fields_missing, const std::string &recording)
+                       const std::string &fields_missing, const std::string &recording, uintptr_t handlers)
 {
     using swofty::json::Value;
     swofty::json::Object o;
@@ -700,6 +700,17 @@ std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Contr
         }
         if (fields_missing.empty())
             car_fields(p, sim, i, c);
+        if (const auto sets =
+                it != applied.end() && it->second == Controller::remote ? car_setup::tyre_sets(p, handlers, i) : std::nullopt) {
+            swofty::json::Array rows;
+            for (const auto &set : *sets) {
+                swofty::json::Array row;
+                for (int64_t v : {int64_t(set.id), int64_t(set.type), int64_t(set.left), int64_t(set.away)})
+                    row.emplace_back(v);
+                rows.emplace_back(std::move(row));
+            }
+            c["tyre_sets"] = std::move(rows);
+        }
         cars.emplace_back(std::move(c));
     }
     o["cars"] = std::move(cars);

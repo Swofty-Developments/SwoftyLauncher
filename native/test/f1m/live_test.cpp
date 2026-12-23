@@ -3755,6 +3755,35 @@ static void car_setups()
     session[car_setup::STAGE] = car_setup::RACE;
     expect(has(give(car_setup::dump(*v)).reason, "during a race"), "no fuel or set-up change in a race");
 
+    // What a frame says of the tyre sets of another player's car.
+    {
+        const auto before = sets;
+        auto set_left = [&](unsigned set, std::array<float, 4> of) {
+            std::memcpy(&sets[set * car_setup::TYRE_SET_SIZE + car_setup::TYRE_SET_LEFT], of.data(), sizeof of);
+        };
+        for (uint8_t i = 0; i < 4; i++) {
+            sets[i * car_setup::TYRE_SET_SIZE] = i;
+            set_left(i, {1, 1, 1, 1});
+        }
+        set_left(1, {0.9f, 0.62f, 0.8f, 0.7f});
+        sets[2 * car_setup::TYRE_SET_SIZE + car_setup::TYRE_SET_AWAY] = 1;
+        const std::map<uint8_t, Controller> who = {{0, Controller::player}, {2, Controller::remote}};
+        auto sets_told = [&](uintptr_t handlers_at) { return frame_json(p, s, who, "no fields here", {}, handlers_at); };
+        const std::string rows_told = "\"tyre_sets\":[[0,0,100,0],[1,0,62,0],[2,0,100,1],[3,2,100,0]]";
+        const std::string frame = sets_told(h);
+        expect(has(frame, rows_told), "every set with its compound, what is left of it and whether the car still has it");
+        expect(frame.find("tyre_sets") == frame.rfind("tyre_sets"), "only for another player's car");
+        expect(!has(sets_told(0), "tyre_sets"), "and not without the race handlers");
+        set_left(1, {1, 0.997f, 1, 1});
+        expect(has(sets_told(h), "[1,0,99,0]"), "a set that was driven is never told as new");
+        set_left(1, {0.9f, 1.5f, 0.8f, 0.7f});
+        expect(!has(sets_told(h), "tyre_sets"), "a value that is no wear takes them all out");
+        set_left(1, {0.9f, 0.62f, 0.8f, 0.7f});
+        sets[car_setup::TYRE_SET_SIZE] = 9;
+        expect(!has(sets_told(h), "tyre_sets"), "and so does a set with another number than its place");
+        sets = before;
+    }
+
     // The game builds the session and asks for the set each car starts on.
     using orders::GAME_DECIDES, orders::PLAYER_DECIDES;
     std::vector<uint8_t> strategy(0x200, 0), list_of(4 * 8, 0), ai(4 * 0x200, 0);

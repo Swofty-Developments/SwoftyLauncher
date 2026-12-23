@@ -82,6 +82,30 @@ std::optional<uint8_t> tyre_type(Platform &p, uintptr_t handlers, unsigned car, 
     return type;
 }
 
+std::optional<std::vector<TyreSet>> tyre_sets(Platform &p, uintptr_t handlers, unsigned car)
+{
+    const uintptr_t weekend = weekend_of(p, handlers), at = weekend + TYRE_SETS + car * TYRE_SETS_STRIDE;
+    uintptr_t rows = 0;
+    int32_t count = 0;
+    if (!weekend || car >= sim::MAX_CARS || !p.get(at, &rows) || !p.get(at + 8, &count) || !rows || count <= 0 ||
+        count > MAX_TYRE_SETS)
+        return std::nullopt;
+    std::vector<TyreSet> sets;
+    for (int32_t i = 0; i < count; i++) {
+        std::array<uint8_t, TYRE_SET_SIZE> row{};
+        std::array<float, 4> left{};
+        if (!p.get(rows + i * TYRE_SET_SIZE, &row) || row[0] != i)
+            return std::nullopt;
+        std::memcpy(left.data(), &row[TYRE_SET_LEFT], sizeof left);
+        if (!std::all_of(left.begin(), left.end(), [](float v) { return v >= 0 && v <= 1; }))
+            return std::nullopt;
+        const float least = *std::min_element(left.begin(), left.end());
+        const auto percent = least < 1 ? std::min(std::lround(least * 100), 99L) : 100L;
+        sets.push_back({row[0], row[TYRE_SET_TYPE], static_cast<uint8_t>(percent), row[TYRE_SET_AWAY] != 0});
+    }
+    return sets;
+}
+
 std::optional<bool> part_is(Platform &p, uintptr_t handlers, unsigned car, uint8_t part, bool on)
 {
     uintptr_t weekend = weekend_of(p, handlers);
