@@ -10,6 +10,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use swofty_core::diagnostics::send_logs::RoomRun;
 use swofty_core::install::Game;
+use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::{self as diag, Local, Session};
 use swofty_core::online::multiplayer::matching::{self, CAREER_PROFILE, Own, ROOM_PROFILE};
 use swofty_core::online::multiplayer::types::{
@@ -175,6 +176,8 @@ pub(crate) struct Multiplayer {
     /// Set when leaving a room closed the game: the outro interstitial shows until the player dismisses it.
     pub(super) outro: Option<Instant>,
     pub(crate) game: RoomGame,
+    /// Whether the server offers newer room software than the loaded one, asked while another player has it.
+    pub(super) newer_module: Newer,
     pub(super) fix: RoomFix,
     /// The profile the session plays: the room profile it started with or the match built, or the career's.
     pub(super) played: Played,
@@ -289,6 +292,7 @@ impl Multiplayer {
             copied: None,
             outro: None,
             game: RoomGame::default(),
+            newer_module: Newer::default(),
             fix: RoomFix::default(),
             played: Played::default(),
             host_print: None,

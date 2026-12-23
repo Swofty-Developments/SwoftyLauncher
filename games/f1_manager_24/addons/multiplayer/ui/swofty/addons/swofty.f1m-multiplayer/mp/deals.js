@@ -24,10 +24,10 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         { kind: "loan", note: "A driver races for the other team, then comes back" },
         { kind: "reserve_loan", note: "A reserve driver races one weekend for the other team" },
         { kind: "swap", note: "One of your drivers for one of theirs" },
-        { kind: "design", note: "A copy of a part you have designed" },
-        { kind: "engine_supply", note: "One team runs the other's engines for a season" },
         { kind: "hire", note: "A driver changes teams for good" }
     ];
+    // The room module can't carry out design copies and engine supplies rightly yet: they are drawn, but nobody can offer or accept one.
+    var NOT_YET = "This kind of offer isn't available yet.";
     var REASONS = {
         lineup: "A team would be left without two race drivers.",
         cash: "A team can't pay for it.",
@@ -45,6 +45,10 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         no_engine: "The team has no engine to supply.",
         hire_off: "The host has turned driver hires off."
     };
+
+    function available(kind) {
+        return OFFERS.some(function (o) { return o.kind === kind; });
+    }
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -245,7 +249,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         var live = liveOf(state) || {};
         return OFFERS.map(function (o) {
             var why = o.kind === "hire" && live.hire_on !== true ? "Hires are off in this career."
-                : o.kind === "engine_supply" && !seasonOf(state) ? "The season isn't known yet." : null;
+                : null;
             return { kind: o.kind, title: KINDS[o.kind], note: o.note, why: why };
         });
     }
@@ -473,8 +477,8 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             return { key: "draft", word: "Not sent yet", tone: "text", line: "The room checks the money and the seats when the day moves on." };
         case "offered":
             return mine(deal, c.me)
-                ? { key: "yours", short: "Your answer", word: other + " is waiting for your answer", tone: "text", line: num(deal.revision) ? "They changed the terms." : null }
-                : { key: "theirs", word: "Waiting for " + other, tone: "waiting", line: "They have your offer." };
+                ? { key: "yours", short: "Your answer", word: other + " is waiting for your answer", tone: "text", line: !available(deal.kind) ? NOT_YET : num(deal.revision) ? "They changed the terms." : null }
+                : { key: "theirs", word: "Waiting for " + other, tone: "waiting", line: available(deal.kind) ? "They have your offer." : NOT_YET };
         case "ready":
             return { key: "accepted", word: "Accepted", tone: "ready", line: "Both managers said yes. " + startText(deal) };
         case "applied":
@@ -542,9 +546,9 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             time: pending ? null : timeLeft(deal, now), note: deal.status === "offered" ? clean(deal.note) : "",
             closed: !isOpen(deal), result: p.key !== "yours" && p.key !== "theirs" && p.key !== "sending" && p.key !== "draft",
             can: {
-                accept: deal.status === "offered" && deal.by !== c.me && waits,
+                accept: deal.status === "offered" && deal.by !== c.me && waits && available(deal.kind),
                 decline: deal.status === "offered" && deal.by !== c.me && waits,
-                counter: deal.status === "offered" && deal.by !== c.me && waits && canEdit(deal),
+                counter: deal.status === "offered" && deal.by !== c.me && waits && available(deal.kind) && canEdit(deal),
                 withdraw: deal.status === "offered" && deal.by === c.me && waits
             },
             why: linkProblem(state)
@@ -782,6 +786,11 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         }
 
         function send(answer, deal, terms) {
+            if ((answer === "accept" || answer === "counter") && !available(deal.kind)) {
+                ui.error = { id: deal.id, text: NOT_YET };
+                redraw();
+                return;
+            }
             var revision = num(deal.revision);
             var mark = { id: deal.id, answer: answer, revision: revision, late: false };
             pending[deal.id] = mark;
