@@ -2,6 +2,7 @@
 //! one, and playing a game from one.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
@@ -146,32 +147,56 @@ pub(crate) enum Went<'a> {
     Not(&'a str),
 }
 
-/// The log's line for an invite made while `game` was on screen. It never names the friend, the account or the room.
-fn invite_line(to: Option<&InviteTo>, game: GameId, online: bool, went: &Went<'_>) -> String {
-    let what = match to {
-        Some(InviteTo::Game(_)) => "game invite",
-        _ => "room invite",
-    };
-    let friend = if online { "online" } else { "offline" };
-    let went = match went {
-        Went::Sent => "sent".to_owned(),
-        Went::Not(why) => format!("not sent: {why}"),
-        Went::Failed(e) => {
-            let why = match e {
-                SocialError::Api(e) => e.message.as_str(),
-                SocialError::Banned(_) => "the account is banned",
-                SocialError::Muted(_) => "the account can't post",
-                SocialError::Blocked(_) => "the text was turned down",
-                SocialError::Unavailable => "the server has no invites",
-            };
-            match e.status() {
-                0 => format!("failed: {why}"),
-                s if s >= 500 => format!("failed ({s}): {why}"),
-                s => format!("refused ({s}): {why}"),
-            }
+impl fmt::Display for Went<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let e = match self {
+            Went::Sent => return f.write_str("sent"),
+            Went::Not(why) => return write!(f, "not sent: {why}"),
+            Went::Failed(e) => e,
+        };
+        let why = match e {
+            SocialError::Api(e) => e.message.as_str(),
+            SocialError::Banned(_) => "the account is banned",
+            SocialError::Muted(_) => "the account can't post",
+            SocialError::Blocked(_) => "the text was turned down",
+            SocialError::Unavailable => "the server has no invites",
+        };
+        match e.status() {
+            0 => write!(f, "failed: {why}"),
+            s if s >= 500 => write!(f, "failed ({s}): {why}"),
+            s => write!(f, "refused ({s}): {why}"),
         }
-    };
-    format!("social: {what} in {}, friend {friend}: {went}", game.info().name)
+    }
+}
+
+/// The log's line for an invite made while `game` was on screen. It never names the friend, the account or the room.
+struct InviteLine<'a> {
+    to: Option<&'a InviteTo>,
+    game: GameId,
+    online: bool,
+    went: &'a Went<'a>,
+}
+
+impl fmt::Display for InviteLine<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let what = match self.to {
+            Some(InviteTo::Game(_)) => "game invite",
+            _ => "room invite",
+        };
+        let friend = if self.online { "online" } else { "offline" };
+        let (game, went) = (self.game.info().name, self.went);
+        write!(f, "social: {what} in {game}, friend {friend}: {went}")
+    }
+}
+
+fn invite_line(to: Option<&InviteTo>, game: GameId, online: bool, went: &Went<'_>) -> String {
+    InviteLine {
+        to,
+        game,
+        online,
+        went,
+    }
+    .to_string()
 }
 
 /// The invite popover and who was invited to what, when.
