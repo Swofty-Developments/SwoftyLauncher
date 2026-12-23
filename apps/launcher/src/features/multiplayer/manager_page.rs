@@ -850,6 +850,10 @@ impl Shell {
                 "Your career has days that haven't been saved online yet. Open your room again to save them first.",
             )
             .to_owned(),
+            Leaving::Unsure => tr(
+                "Your room isn't connected right now, so its last days may not be saved online yet. Wait until it is connected again.",
+            )
+            .to_owned(),
             Leaving::Closes => trf!(
                 "You host room {code}. It closes for everyone in it. If the other room is gone, you are in no room.",
                 code = old
@@ -886,7 +890,8 @@ impl Shell {
                     }));
                 (open, Some(go.outline().label(tr("Join anyway"))))
             }
-            _ => (go.primary().label(tr("Leave and join")), None),
+            Leaving::Unsure => (go.outline().label(tr("Join anyway")), None),
+            Leaving::Closes | Leaving::Leaves => (go.primary().label(tr("Leave and join")), None),
         };
         dialog_card(480., p)
             .child(self.dialog_head(

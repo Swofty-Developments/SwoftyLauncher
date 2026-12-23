@@ -305,7 +305,7 @@ fn a_friends_room_is_joined_from_a_closed_room_at_once_and_from_an_open_one_or_a
     assert_eq!(leaving(false, Some(&closed)), Leaving::Leaves);
     assert_eq!(leaving(false, Some(&Link::Live)), Leaving::Leaves);
     for unsure in [None, Some(Link::Connecting), Some(Link::Down("lost".into()))] {
-        assert_eq!(leaving(true, unsure.as_ref()), Leaving::Unsaved, "{unsure:?}");
+        assert_eq!(leaving(true, unsure.as_ref()), Leaving::Unsure, "{unsure:?}");
     }
     for open in [
         None,

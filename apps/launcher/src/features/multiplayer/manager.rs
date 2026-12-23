@@ -135,8 +135,11 @@ pub(crate) enum FromInvite {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Leaving {
     /// The host of a closed room may have days the server doesn't have, and it takes them only once the room is open
-    /// again. The launcher can't tell whether there are any, nor that a room without a live connection is still open.
+    /// again. The launcher can't tell whether there are any.
     Unsaved,
+    /// The host's room has no connection now, so it may have such days too. It may still be open, and opening it again
+    /// would put everyone else out.
+    Unsure,
     /// The host's open room closes for everyone.
     Closes,
     /// A player leaves a room.
@@ -146,7 +149,8 @@ pub(crate) enum Leaving {
 pub(crate) fn leaving(host: bool, link: Option<&Link>) -> Leaving {
     match (host, link) {
         (true, Some(Link::Live)) => Leaving::Closes,
-        (true, _) => Leaving::Unsaved,
+        (true, Some(Link::Closed(_))) => Leaving::Unsaved,
+        (true, _) => Leaving::Unsure,
         (false, _) => Leaving::Leaves,
     }
 }

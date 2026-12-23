@@ -129,6 +129,12 @@ fn set_aside(root: &Path, code: &str) -> std::io::Result<PathBuf> {
     for item in GOES {
         copy(&dir.join(item), &to.join(item))?;
     }
+    if !to.join(ROOM_FILE).is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the room's record is missing",
+        ));
+    }
     Ok(to)
 }
 
@@ -354,6 +360,14 @@ mod tests {
         assert_eq!(
             fake.files("left/F1-OLD001"),
             [Some("seat".to_owned()), Some("base".to_owned()), None]
+        );
+
+        std::fs::remove_file(dir.join("room.json")).unwrap();
+        assert!(switch(&fake, &fake.root, &room(), NEW, false).is_err());
+        assert_eq!(
+            fake.calls(),
+            ["careers", "forget"],
+            "no seat to keep, so nothing is left"
         );
     }
 
