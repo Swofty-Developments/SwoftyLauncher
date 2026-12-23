@@ -523,7 +523,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         this.noteDay(doc.live);
         if (pushed)
             this.pushed = Date.now();
-        var topics = Array.isArray(doc.topics) ? doc.topics : [];
+        var topics = (Array.isArray(doc.topics) ? doc.topics : []).concat((doc.live && doc.live.topics) || []);
         for (var k = 0; k < topics.length; k++)
             this.topic(topics[k]);
         var list = doc.live && Array.isArray(doc.live.notices) ? doc.live.notices : [];
