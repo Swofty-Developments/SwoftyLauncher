@@ -444,9 +444,10 @@ pub(crate) fn update_with_tracks(
         return Err(why);
     }
     let update = diag::update_set(token, career_id, &candidates, false).map_err(|e| {
+        let said = capitalised(&e);
+        let stop = if said.ends_with(['.', '!', '?']) { "" } else { "." };
         format!(
-            "{} {}",
-            capitalised(&e),
+            "{said}{stop} {}",
             tr("Open this again to see what the career has now.")
         )
     })?;
