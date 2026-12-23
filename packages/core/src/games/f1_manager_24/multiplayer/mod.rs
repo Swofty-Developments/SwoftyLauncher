@@ -331,6 +331,9 @@ pub struct Member {
     pub standing: Standing,
     /// Not in the room, or only watching: the AI runs their team, which stays theirs.
     pub away: bool,
+    /// The player's launcher lost the room, which waits for it until then, in Unix seconds. An older module or room
+    /// server doesn't say.
+    pub lost_until: Option<u64>,
 }
 
 /// The room this launcher is in, as the page shows it.
