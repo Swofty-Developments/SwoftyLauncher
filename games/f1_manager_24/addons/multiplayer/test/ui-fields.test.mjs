@@ -15,10 +15,10 @@ const FREE = null;
 const of = (names, more) => Object.assign(Object.fromEntries(names.split(" ").map((n) => [n, FREE])), more);
 
 // What a room sends. FREE isn't looked into; [x] is a list of x.
-const RACE = of("in_session at_lights stage frames_stale session session_setup session_setup_off rate my_ask stands replays replay setup", {
+const RACE = of("in_session at_lights session_ready stage frames_stale session session_setup session_setup_off rate my_ask stands replays replay setup", {
     showing: of("shows"), rate_by: of("member asked_by at"), paused: of("by"), pause: of("on by who at why"), stand: of("clock why by who"),
-    asks: [of("member rate at")], orders: [of("id car command pressed_at state reason note at")],
-    gate: of("why session waiting_for not_here ready can_start_without wait_s wait_until_ms", { parts: [of("member car part why")] }),
+    asks: [of("member rate at")], orders: [of("id car command pressed_at state reason note at")], tyres: [of("car set left sets")],
+    gate: of("why session waiting_for not_here ready can_start_without can_stop stopped working wait_s wait_until_ms", { parts: [of("member car part why")] }),
 });
 const DOC = of("ui_off running link_code addons live_ready error", {
     link: of("state why"), transfer: of("got total"),

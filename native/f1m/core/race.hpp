@@ -286,8 +286,10 @@ std::optional<Battery> battery(Platform &p, uintptr_t sim, unsigned car);
 // the session's table gives it), controller and driver-command
 // bytes, and with `fields_missing` empty each car's FCarData fields; otherwise unavailable.fields says why not.
 // `applied` names the cars the core gave a controller; `recording` is recording::frame_recording's text, left out when empty.
+// With the race handlers' `handlers`, another player's car has "tyre_sets": [[set, type, percent left, 1 once the car has it
+// no more], ...], for that player's pit screen. The set on the car is in "tyre", with what is left of it now.
 std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &applied,
-                       const std::string &fields_missing, const std::string &recording = {});
+                       const std::string &fields_missing, const std::string &recording = {}, uintptr_t handlers = 0);
 // The race control's incident rows as the frame carries them: [{severity, location, practice, qualifying, race}] in
 // incident_rows order, so a host's list lines up with a member's by index (severity and location checked on apply).
 std::string incidents_json(Platform &p, uintptr_t sim, const IsA &is_a);
