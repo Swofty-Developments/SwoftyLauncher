@@ -967,9 +967,9 @@ Status Live::host_state(bool on, uint64_t conn)
     return Status::good();
 }
 
-Status Live::hold_start(bool on, uint64_t conn)
+Status Live::hold_start(bool on, uint64_t conn, bool renews)
 {
-    puppet_.hold_start(on);
+    puppet_.hold_start(on, renews);
     start_conn_ = on ? conn : 0;
     return Status::good();
 }
