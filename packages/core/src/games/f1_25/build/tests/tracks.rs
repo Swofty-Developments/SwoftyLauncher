@@ -1410,6 +1410,7 @@ fn a_career_whose_calendar_races_more_tracks_than_fit_names_the_ones_it_cannot_l
             .update_profile("default", |p| {
                 p.calendar.racing = weekends(racing);
                 p.calendar.others = weekends(others);
+                Ok(())
             })
             .unwrap();
         let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
