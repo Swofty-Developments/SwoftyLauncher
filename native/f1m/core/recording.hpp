@@ -310,6 +310,7 @@ private:
     int64_t finish_ms_ = 0;
     float host_rate_ = 0, rate_ = 0, played_ = 0;
     std::optional<float> stand_;
+    bool hurries_ = false;
     bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;

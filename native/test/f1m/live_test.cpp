@@ -5714,8 +5714,10 @@ struct RoomClock {
     float out = 1.5f;
     unsigned next = 51, jitter = 0;
     bool stands = false, every = true;
-    // Of the seconds the host makes, one in `carried` gets through, and none before `dead_until`.
+    // Of the seconds the host makes, one in `carried` gets through, and none before `dead_until`. The newest one waits,
+    // and goes out before a stand does.
     unsigned carried = 1;
+    std::string waits;
     float dead_until = 0;
     struct Sent {
         float at;
@@ -5760,6 +5762,8 @@ struct RoomClock {
     }
     void send_stand()
     {
+        if (!waits.empty())
+            send(std::exchange(waits, {}), {});
         send({}, stands ? "{\"clock\": " + swofty::json::dump(swofty::json::Value(double(clock))) + "}" : "{\"clock\": null}");
     }
     void hold(bool on)
@@ -5780,8 +5784,9 @@ struct RoomClock {
         while (float(next) < clock + out) {
             host.commit(next, 0, uint8_t(next), 40000);
             host.put(CLOCK, clock);
+            waits = recorded_frame(host);
             if (next % carried == 0)
-                send(recorded_frame(host), {});
+                send(std::exchange(waits, {}), {});
             next++;
         }
         host.put(CLOCK, clock);
@@ -5858,9 +5863,9 @@ static void puppet_near()
         RoomClock room(rate);
         room.run(5);
         room.dead_until = room.time + 12;
-        room.run(12);
+        room.run(11.5f);
         expect(room.clock - room.shown() > 8 * rate, (at_rate + "a guest whose link stops shows an old race").c_str());
-        room.run(0.5f);
+        room.run(1);
         expect(room.clock - room.shown() < recording::Puppet::most_late(rate), (at_rate + "and jumps once it goes on").c_str());
         room.run(10);
         expect(room.clock - room.shown() < 3 + 1.5f * rate && room.every, (at_rate + "where it stays near").c_str());
