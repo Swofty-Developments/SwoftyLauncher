@@ -190,6 +190,7 @@ public:
     std::optional<std::pair<unsigned, unsigned>> jumped();
     // Off, a guest jumps only once it has more than FAR_SECONDS of the host's waiting at the normal rate, and never hurries.
     void keep_near(bool on) { near_ = on; }
+    bool keeps_near() const { return near_; }
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
     // How long the game has to begin a session's end after finish.
