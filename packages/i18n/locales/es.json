@@ -1212,6 +1212,7 @@
   "{count} download": ["{count} descarga", "{count} descargas"],
   "{count} driver": ["{count} piloto", "{count} pilotos"],
   "{count} entry": ["{count} entrada", "{count} entradas"],
+  "{count} failed": "{count} con error",
   "{count} field": ["{count} campo", "{count} campos"],
   "{count} imported": "{count} importados",
   "{count} item": ["{count} elemento", "{count} elementos"],
@@ -1830,5 +1831,17 @@
   "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "No se pueden comprobar estos complementos: {names}. Inténtalo más tarde o desactívalos en tu perfil.",
   "The Addon Browser can't be reached": "No se puede acceder al Explorador de complementos",
   "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "No se puede acceder al Explorador de complementos, así que no se pueden comprobar estos complementos: {names}. Inténtalo más tarde o desactívalos.",
-  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "Las salas solo admiten complementos estéticos tal como los instala el Explorador de complementos. Desactiva o arregla estos y vuelve a intentarlo: {addons}"
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "Las salas solo admiten complementos estéticos tal como los instala el Explorador de complementos. Desactiva o arregla estos y vuelve a intentarlo: {addons}",
+  "Get room addons": "Obtener los addons de la sala",
+  "Try all again": "Volver a intentar todos",
+  "{done} of {total} ready": "{done} de {total} listos",
+  "{size} to download": "{size} por descargar",
+  "{have} to {version}": "{have} → {version}",
+  "This room needs {count} addon": ["Esta sala necesita {count} addon", "Esta sala necesita {count} addons"],
+  "The download broke off. Check your connection.": "La descarga se interrumpió. Comprueba tu conexión.",
+  "This version is no longer offered. Ask the host to update the room's addons.": "Esta versión ya no está disponible. Pide al anfitrión que actualice los addons de la sala.",
+  "There isn't enough free space on the disk.": "No hay suficiente espacio libre en el disco.",
+  "It couldn't be installed.": "No se pudo instalar.",
+  "You have every addon this room plays with.": "Tienes todos los addons con los que juega esta sala.",
+  "Room sessions turn on exactly the room's addons, and your own come back after.": "Las sesiones de la sala activan exactamente sus addons, y los tuyos vuelven después."
 }

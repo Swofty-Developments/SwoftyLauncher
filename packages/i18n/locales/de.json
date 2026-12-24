@@ -1907,5 +1907,17 @@
   "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "Diese Addons können nicht geprüft werden: {names}. Versuche es später erneut oder schalte sie in deinem Profil aus.",
   "The Addon Browser can't be reached": "Der Addon-Browser ist nicht erreichbar",
   "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "Der Addon-Browser ist nicht erreichbar, deshalb können diese Addons nicht geprüft werden: {names}. Versuche es später erneut oder schalte sie aus.",
-  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "Räume nehmen kosmetische Addons nur so, wie der Addon-Browser sie installiert. Schalte diese aus oder repariere sie und versuche es erneut: {addons}"
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "Räume nehmen kosmetische Addons nur so, wie der Addon-Browser sie installiert. Schalte diese aus oder repariere sie und versuche es erneut: {addons}",
+  "Get room addons": "Raum-Addons holen",
+  "Try all again": "Alle erneut versuchen",
+  "{done} of {total} ready": "{done} von {total} bereit",
+  "{size} to download": "{size} herunterzuladen",
+  "{have} to {version}": "{have} auf {version}",
+  "This room needs {count} addon": ["Dieser Raum braucht {count} Addon", "Dieser Raum braucht {count} Addons"],
+  "The download broke off. Check your connection.": "Der Download ist abgebrochen. Prüfe deine Verbindung.",
+  "This version is no longer offered. Ask the host to update the room's addons.": "Diese Version gibt es nicht mehr. Bitte den Host, die Addons des Raums zu aktualisieren.",
+  "There isn't enough free space on the disk.": "Auf dem Laufwerk ist nicht genug Platz frei.",
+  "It couldn't be installed.": "Es konnte nicht installiert werden.",
+  "You have every addon this room plays with.": "Du hast alle Addons, mit denen dieser Raum spielt.",
+  "Room sessions turn on exactly the room's addons, and your own come back after.": "Sitzungen im Raum schalten genau die Addons des Raums ein, danach kommen deine eigenen zurück."
 }

@@ -1212,6 +1212,7 @@
   "{count} download": ["{count} загрузка", "{count} загрузки", "{count} загрузок"],
   "{count} driver": ["{count} пилот", "{count} пилота", "{count} пилотов"],
   "{count} entry": ["{count} запись", "{count} записи", "{count} записей"],
+  "{count} failed": "Не удалось: {count}",
   "{count} field": ["{count} поле", "{count} поля", "{count} полей"],
   "{count} imported": "Импортировано: {count}",
   "{count} item": ["{count} элемент", "{count} элемента", "{count} элементов"],
@@ -1830,5 +1831,17 @@
   "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "Не удаётся проверить эти аддоны: {names}. Повторите позже или выключите их в профиле.",
   "The Addon Browser can't be reached": "Каталог аддонов недоступен",
   "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "Каталог аддонов недоступен, поэтому эти аддоны не проверить: {names}. Повторите позже или выключите их.",
-  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "В комнатах косметические аддоны работают только в том виде, в каком их устанавливает каталог аддонов. Выключите или исправьте эти и повторите: {addons}"
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "В комнатах косметические аддоны работают только в том виде, в каком их устанавливает каталог аддонов. Выключите или исправьте эти и повторите: {addons}",
+  "Get room addons": "Получить аддоны комнаты",
+  "Try all again": "Повторить все",
+  "{done} of {total} ready": "Готово: {done} из {total}",
+  "{size} to download": "Нужно скачать {size}",
+  "{have} to {version}": "{have} → {version}",
+  "This room needs {count} addon": ["Комнате нужен {count} аддон", "Комнате нужно {count} аддона", "Комнате нужно {count} аддонов"],
+  "The download broke off. Check your connection.": "Загрузка прервалась. Проверьте соединение.",
+  "This version is no longer offered. Ask the host to update the room's addons.": "Эта версия больше не доступна. Попросите хоста обновить аддоны комнаты.",
+  "There isn't enough free space on the disk.": "На диске недостаточно свободного места.",
+  "It couldn't be installed.": "Не удалось установить.",
+  "You have every addon this room plays with.": "У вас есть все аддоны этой комнаты.",
+  "Room sessions turn on exactly the room's addons, and your own come back after.": "В сессиях комнаты включаются только её аддоны, а ваши вернутся после."
 }

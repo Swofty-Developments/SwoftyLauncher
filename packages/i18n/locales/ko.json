@@ -1904,5 +1904,17 @@
   "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "다음 애드온을 확인할 수 없습니다: {names}. 나중에 다시 시도하거나 프로필에서 끄세요.",
   "The Addon Browser can't be reached": "Addon Browser에 연결할 수 없습니다",
   "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "Addon Browser에 연결할 수 없어 다음 애드온을 확인할 수 없습니다: {names}. 나중에 다시 시도하거나 끄세요.",
-  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "방에서는 Addon Browser가 설치한 그대로의 외형 애드온만 사용할 수 있습니다. 다음을 끄거나 고친 뒤 다시 시도하세요: {addons}"
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "방에서는 Addon Browser가 설치한 그대로의 외형 애드온만 사용할 수 있습니다. 다음을 끄거나 고친 뒤 다시 시도하세요: {addons}",
+  "Get room addons": "방 애드온 받기",
+  "Try all again": "모두 다시 시도",
+  "{done} of {total} ready": "{total}개 중 {done}개 준비됨",
+  "{size} to download": "다운로드할 용량 {size}",
+  "{have} to {version}": "{have} → {version}",
+  "This room needs {count} addon": ["이 방에는 애드온 {count}개가 필요합니다"],
+  "The download broke off. Check your connection.": "다운로드가 중단되었습니다. 연결을 확인하세요.",
+  "This version is no longer offered. Ask the host to update the room's addons.": "이 버전은 더 이상 제공되지 않습니다. 호스트에게 방 애드온을 업데이트해 달라고 하세요.",
+  "There isn't enough free space on the disk.": "디스크에 여유 공간이 부족합니다.",
+  "It couldn't be installed.": "설치하지 못했습니다.",
+  "You have every addon this room plays with.": "이 방에서 사용하는 애드온이 모두 있습니다.",
+  "Room sessions turn on exactly the room's addons, and your own come back after.": "방 세션에서는 방의 애드온만 켜지고, 끝나면 내 애드온이 다시 켜집니다."
 }

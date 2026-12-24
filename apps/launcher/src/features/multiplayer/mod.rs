@@ -12,6 +12,7 @@ mod fix;
 mod kept_room;
 mod live_room;
 mod manager;
+mod manager_addons;
 mod manager_born;
 mod manager_careers;
 mod manager_choice;

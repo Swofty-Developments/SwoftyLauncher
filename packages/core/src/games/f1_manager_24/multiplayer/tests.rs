@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, FILES, answer, install, set_bridge};
 use super::{
-    AddonAt, Career, Here, Keep, LastDays, Link, Listed, ListedCareer, Live, Look, MissingAddon, OpenSeat,
-    REPLACED, Refusal, Room, RoomAddons, RoomCareer, START_GRACE, SUMMARY_MAX, SaveAt, Standing, choose_args,
-    edit_summary, get_room_addons, missing_room_addons, play_own, play_room_set,
+    AddonAt, Career, Here, Keep, LastDays, Link, Listed, ListedCareer, Live, Look, MissingAddon, NotGot,
+    OpenSeat, REPLACED, Refusal, Room, RoomAddons, RoomCareer, START_GRACE, SUMMARY_MAX, SaveAt, Standing,
+    choose_args, edit_summary, get_room_addon, missing_room_addons, play_own, play_room_set,
 };
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
@@ -611,17 +611,16 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_left_as_it_is() {
             have: None,
         }]
     );
-    let missing = [MissingAddon {
+    let missing = MissingAddon {
         id: "a.track".into(),
         version: "0.1.4".into(),
         have: None,
-    }];
+    };
     assert_eq!(
-        get_room_addons(&data, None, &missing).unwrap(),
-        ["a.track 0.1.4 is here already"]
+        get_room_addon(&data, None, &missing, &|got| panic!("nothing to get: {got:?}")).unwrap(),
+        "a.track 0.1.4 is here already"
     );
     assert!(store.on().is_empty(), "the player's own profile stays as it was");
-    assert_eq!(get_room_addons(&data, None, &[]).unwrap(), Vec::<String>::new());
     let read: RoomAddons = serde_json::from_value(json!({
         "addons": [{ "id": "a.track", "version": "0.1.4" }],
         "missing": [{ "id": "a.track", "version": "0.1.4", "have": "0.1.3" }],
@@ -629,6 +628,38 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_left_as_it_is() {
     }))
     .unwrap();
     assert_eq!(read.missing[0].have.as_deref(), Some("0.1.3"));
+}
+
+#[test]
+fn why_a_room_addon_did_not_get_here_is_told_by_kind() {
+    let io = |kind| crate::Error::Io {
+        path: "a.zip".into(),
+        source: std::io::Error::from(kind),
+    };
+    let full = NotGot::of(&io(std::io::ErrorKind::StorageFull));
+    assert!(
+        matches!(&full, NotGot::DiskFull(e) if e.contains("a.zip")),
+        "{full:?}"
+    );
+    assert!(matches!(
+        NotGot::of(&io(std::io::ErrorKind::PermissionDenied)),
+        NotGot::Failed(_)
+    ));
+    let broke = crate::Error::Other(format!("{}\n(host: reset)", crate::updates::transfer::ADVICE));
+    assert!(matches!(NotGot::of(&broke), NotGot::Offline(_)));
+    for text in [
+        "the download from host stayed below 50 KB in 30 s, 3 times; check your connection or VPN",
+        "https://host/a.zip: HTTP 503 after 4 attempts",
+    ] {
+        assert!(matches!(
+            NotGot::of(&crate::Error::Other(text.into())),
+            NotGot::Offline(_)
+        ));
+    }
+    let gone = NotGot::of(&crate::Error::Other("https://host/a.zip: HTTP 404".into()));
+    assert!(matches!(gone, NotGot::Unlisted(_)));
+    let other = NotGot::of(&crate::Error::Other("SHA-256 mismatch".into()));
+    assert_eq!(other.detail(), "SHA-256 mismatch");
 }
 
 #[test]
