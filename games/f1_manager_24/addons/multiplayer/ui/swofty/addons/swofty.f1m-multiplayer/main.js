@@ -237,6 +237,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         var tries = 0;
         var busy = false;
         var resumed = false;
+        var unsent = false;
         var trace = deps.trace || function () {};
         var info = { state: "pending", action: null, slot: null, step: null, why: null };
 
@@ -264,6 +265,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
             if (!SLOT.test(String(intent.slot || "")))
                 return fail("load", "the launcher named no slot");
             trace("loadGame " + intent.slot);
+            unsent = false;
             return Promise.resolve().then(function () { return api.load(intent.slot); })
                 .then(function () { return deps.waitHub(HUB_WAIT_MS); })
                 .then(function (reached) {
@@ -271,7 +273,9 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                         return deps.atMenu() ? fail("load", "the career did not open") : handed("load");
                     return report("/room/loaded", intent.slot, "loaded");
                 }, function (e) {
-                    return deps.atMenu() ? fail("load", (e && e.message) || e) : handed("load");
+                    // The game never got this load: whatever career opens next isn't the room's.
+                    unsent = !!(e && e.notSent);
+                    return unsent || deps.atMenu() ? fail("load", (e && e.message) || e) : handed("load");
                 });
         }
 
@@ -344,6 +348,8 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
             return deps.fetch().then(function (intent) {
                 var i = intent || { action: "none" };
                 trace("hub: launcher asks " + i.action);
+                if (i.action === "load" && unsent)
+                    return "none";
                 if (i.action === "load" && SLOT.test(String(i.slot || "")))
                     return report("/room/loaded", i.slot, "loaded");
                 if (i.action !== "create")

@@ -537,21 +537,35 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     // load goes on after a menu change, with its season cars set again.
     function dropLoad(everything) {
         if (!loading || loading.sentAt)
-            return;
+            return false;
         if (loading.show || everything) {
-            log.core.info("career: " + loading.key + " was still waiting for its season cars and is given up");
-            loading.dropped = true;
+            const old = loading;
+            log.core.info("career: " + old.key + " was still waiting for its season cars and is given up");
+            old.dropped = true;
+            loading = null;
+            opening = false;
+            if (old.show && ui && ui.opening)
+                ui.opening(false);
+            old.giveUp(notSent(old.key + " was given up before it was sent"));
+            return true;
         }
-        else {
-            loading.stale = true;
-        }
+        loading.stale = true;
+        return false;
     }
 
-    function loadWait() {
+    // An error that says the game was never told to open the save, so whatever opens next is another career.
+    function notSent(message) {
+        const e = new Error(message);
+        e.notSent = true;
+        return e;
+    }
+
+    // `absent`: a full search had found no native side before the load, whose own search hides that again.
+    function loadWait(absent) {
         const started = Date.now();
         const look = () => {
             const passed = Date.now() - started;
-            if (passed >= LOAD_WAIT_MS || (passed >= LOAD_WAIT_ABSENT_MS && nativeApi && nativeApi.state === "absent"))
+            if (passed >= LOAD_WAIT_MS || (passed >= LOAD_WAIT_ABSENT_MS && (absent || (nativeApi && nativeApi.state === "absent"))))
                 return true;
             return pause(250).then(look);
         };
@@ -1414,13 +1428,14 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             if (waiting && last.key === key)
                 return last.promise;
             if (!show && last.key !== key && (waiting || Date.now() - last.sentAt < LOAD_QUIET_MS))
-                return Promise.reject(new Error("another career is being opened"));
+                return Promise.reject(notSent("Another career is opening. Go back to the main menu and open the room's career again."));
             if (waiting)
                 dropLoad(true);
         }
-        const mine = { key, show, sentAt: 0, dropped: false, stale: false, promise: null };
+        const mine = { key, show, sentAt: 0, dropped: false, stale: false, promise: null, giveUp: null };
         loading = mine;
-        mine.promise = openSave(mine, named).then((v) => {
+        const given = new Promise((resolve, reject) => { mine.giveUp = reject; });
+        mine.promise = Promise.race([given, openSave(mine, named)]).then((v) => {
             if (loading === mine && !mine.sentAt)
                 loading = null;
             return v;
@@ -1436,17 +1451,18 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         const show = mine.show;
         const checked = () => {
             if (mine.dropped)
-                throw new Error(mine.key + " was given up before it was sent");
+                throw notSent(mine.key + " was given up before it was sent");
         };
+        const absent = !!nativeApi && nativeApi.state === "absent";
         const prepared = (tries) => {
             mine.stale = false;
-            return Promise.race([forgetCreated().then(() => prepareLoad(named, () => mine.dropped)), loadWait()])
+            return Promise.race([forgetCreated().then(() => prepareLoad(named, () => mine.dropped)), loadWait(absent)])
                 .then((ok) => (mine.stale && tries > 1 && !mine.dropped ? prepared(tries - 1) : ok));
         };
         let noticeTimer = 0;
         const notice = (on) => {
             clearTimeout(noticeTimer);
-            if (show && ui && ui.opening)
+            if (!mine.dropped && show && ui && ui.opening)
                 ui.opening(on);
         };
         return startClear(mine.key).then((clear) => {

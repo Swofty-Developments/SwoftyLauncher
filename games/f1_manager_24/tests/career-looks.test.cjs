@@ -145,6 +145,7 @@ function slowNative(answer, options) {
     const sent = [];
     const order = [];
     const notices = [];
+    let state = o.state || "open";
     const log = { core: { info() {}, warn() {}, error() {}, debug() {} }, flush: () => Promise.resolve() };
     const quiet = define(QUIET, { "./log": log });
     const http = { stats: () => ({}), failure: (r) => new Error("HTTP " + r.status), request: () => Promise.resolve({ status: 200, json: { career: "s/2022", year: 2022 } }) };
@@ -155,8 +156,8 @@ function slowNative(answer, options) {
     career.setup({ bridge: { career: "http://127.0.0.1:1/career" }, careers: TYPES, records: { "car.look": looks } }, { emit() {} });
     career.registerUi({ opening: (on) => notices.push(on) });
     career.setNative({
-        ready: Promise.resolve(true),
-        state: o.state || "open",
+        get ready() { state = o.state ? "probing" : "open"; return Promise.resolve(!o.state); },
+        get state() { return state; },
         call: (cap, method) => new Promise((resolve) => setTimeout(() => { order.push(method); resolve({ status: "ok", reason: null, result: null }); }, answer)),
     });
     return { career, sent, order, notices };
@@ -190,9 +191,9 @@ test("the player's newer choice takes the place of a load that still waits", asy
 test("a room's load is refused while another career is being opened, and just after it was", async () => {
     const t = slowNative(50);
     const player = t.career.load(null);
-    await assert.rejects(t.career.load("save9", { show: false }), /another career/);
+    await assert.rejects(t.career.load("save9", { show: false }), /Another career/);
     await player;
-    await assert.rejects(t.career.load("save9", { show: false }), /another career/);
+    await assert.rejects(t.career.load("save9", { show: false }), /Another career/);
     assert.deepStrictEqual(t.sent, [["ContinueGame"]]);
 });
 
@@ -228,4 +229,19 @@ test("without a native side a load waits no longer than five seconds", async () 
     const took = Date.now() - started;
     assert.ok(took >= 4900 && took < 7000, took + " ms");
     assert.strictEqual(t.sent.length, 1);
+});
+
+test("a room's load is told at once, and as never sent, when the player starts something else", async () => {
+    const t = slowNative(3000);
+    const room = t.career.load("save2", { show: false });
+    await pass(30);
+    const started = Date.now();
+    const gone = assert.rejects(room, (e) => e.notSent === true);
+    t.career.dropLoad(true);
+    await gone;
+    assert.ok(Date.now() - started < 200);
+    const own = t.career.load("save3");
+    await assert.rejects(t.career.load("save2", { show: false }), (e) => e.notSent === true && /open the room's career again/.test(e.message));
+    await own;
+    assert.deepStrictEqual(t.sent, [["LoadGame", "save3"]]);
 });

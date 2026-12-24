@@ -679,8 +679,10 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                     career.load(name === "LoadGame" ? arg : null).catch(() => null);
                     return undefined;
                 }
-                if ((name === "NewCareer" || name === "StartScenario") && !career.isBypassing())
-                    career.dropLoad(true);
+                if ((name === "NewCareer" || name === "StartScenario") && !career.isBypassing() && career.dropLoad(true) && name === "StartScenario") {
+                    career.reset();
+                    career.restoreLooks();
+                }
                 if (name === "NewCareer" && career.isPending() && !career.isFlowing() && !career.isBypassing()) {
                     const self = this;
                     const args = Array.prototype.slice.call(arguments);
