@@ -513,18 +513,14 @@ impl Shell {
             ),
             false => says,
         };
-        let tip = SharedString::from(says.clone());
         Some(
             rows.unwrap_or_else(|| v_flex().w_full()).child(
                 div()
-                    .id("f1m-mp-addons-off")
                     .w_full()
-                    .line_clamp(2)
                     .text_size(font_px(12.))
                     .line_height(line_px(17.))
                     .text_color(p.text_muted)
-                    .child(says)
-                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                    .child(says),
             ),
         )
     }
