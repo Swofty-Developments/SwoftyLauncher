@@ -18,6 +18,7 @@
 #include "capabilities.hpp"
 #include "career.hpp"
 #include "frame_limit.hpp"
+#include "grid.hpp"
 #include "gui.hpp"
 #include "humans.hpp"
 #include "load.hpp"
@@ -38,6 +39,7 @@
 #include "state.hpp"
 #include "guard.hpp"
 #include "status.hpp"
+#include "weather.hpp"
 
 // The core's side of the running game: it puts in the hooks of every capability that is ok (a hook that does not go
 // in turns off the capabilities that need it, and only those), answers the hooks' callbacks, and runs the capability
@@ -86,6 +88,9 @@ public:
     // Around the game's pick of the first practice's drivers for one team (practice.hpp); `cars` are its two.
     practice::Held practice_begin(uintptr_t manager, uint8_t team);
     void practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2);
+    // Before the game puts the car of the start entry at `entry` on the grid (grid.hpp): with the first of them the grid is
+    // logged, and a race's broken one mended in a game that was shown sessions of the room's host. Not the game thread.
+    void on_grid_place(uintptr_t sim, uintptr_t entry);
     void on_registrar(uintptr_t handlers);
     // Whether the game's AdvanceToNextEvent handler runs (not while held: the press is reported instead).
     bool on_advance_pressed(uintptr_t view);
@@ -177,6 +182,16 @@ public:
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
+    // race.puppet host_state {"on"}: off, a guest's session keeps its own state, until the connection that turned it off is
+    // gone.
+    Status host_state(bool on, uint64_t conn = 0);
+    // race.puppet hold_start {"on"}: this game's own race stands before its lights until the host's runs, it is told to go
+    // on, the connection is gone or HOLD_START_MS are over. Told again while it is at its lights, it stands again.
+    // The end of race.puppet and a begin from another connection turn it off.
+    Status hold_start(bool on, uint64_t conn = 0);
+    // race.puppet weather {"on"}: off leaves the weather on a guest's page as its session began, until the connection that
+    // turned it off is gone.
+    Status weather(bool on, uint64_t conn = 0);
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
@@ -371,6 +386,18 @@ private:
     bool replay_looked_ = false, replay_on_ = false, replay_asked_ = false;
     std::string replays_why_;
     replay::Cut cut_;
+    std::atomic<uint64_t> state_conn_{0}, start_conn_{0};
+    void say_problem();
+    std::atomic<bool> weather_off_{false};
+    std::atomic<uint64_t> weather_conn_{0};
+    weather::Page weather_;
+    uintptr_t weather_sim_ = 0;
+    unsigned weather_pairing_ = 0;
+    std::string weather_plan_;
+    int64_t weather_look_ms_ = 0;
+    // Says once a session which weather this game made for it, on the host's side and the guest's.
+    void tell_weather();
+    void show_weather();
     std::atomic<bool> messages_off_{false}, messages_allowed_{true};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;
@@ -378,8 +405,10 @@ private:
     int64_t messages_since_ms_ = 0;
     unsigned messages_shown_ = 0;
     bool shares_knowledge() const;
-    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for.
+    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for. Of two whose
+    // values were bad once, no more are taken.
     std::string knowledge_frame_;
+    std::optional<unsigned> knowledge_stopped_;
     unsigned knowledge_pairing_ = 0;
     void take_knowledge(const std::string &frame);
     void show_knowledge(uintptr_t sim);
@@ -397,6 +426,8 @@ private:
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
     uintptr_t rate_at_ = 0;
     std::atomic<uint64_t> puppet_conn_{0};
+    // Off after a grid that did not read as one.
+    std::atomic<bool> grid_off_{false};
     // The connection that began the puppet, also after its end; the last one that released Continue and has not asked for
     // anything of a session since, as a room does when it is left; and when a guest counts as having left (0: has not).
     std::atomic<uint64_t> puppet_owner_{0}, bye_conn_{0};
@@ -437,6 +468,8 @@ private:
     std::atomic<int64_t> doubt_ms_{DOUBT_MS};
     bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};
+    // The last sim that ticked. Only the game's thread uses it.
+    uintptr_t ticked_sim_ = 0;
     float last_second_ = -1;
     int64_t last_pose_ms_ = 0;
     // Each incident row the core set to None and its three responses before, game thread only.
@@ -474,6 +507,9 @@ private:
     uint64_t pause_conn_ = 0;
     // The room's say in the first practice's drivers and the connection that gave it; under m_.
     std::optional<practice::Choice> practice_;
+    // The host's last qualifying result, the first car first, until its next race is over; under m_.
+    std::vector<uint8_t> host_order_;
+    void keep_host_order(int64_t stage, const std::vector<recording::Puppet::Result> &cars);
     uint64_t practice_conn_ = 0;
     std::optional<uint64_t> setup_conn_;
     bool session_setup_ = false;

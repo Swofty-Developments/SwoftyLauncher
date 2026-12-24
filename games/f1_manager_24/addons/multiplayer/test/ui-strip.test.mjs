@@ -47,13 +47,14 @@ const FROM = 45740;
 const DATES = { currentDay: FROM, currentDate: [0, 0, 0, 0, 27, 2, 2025] };
 
 // The parts of the game's own panel that the strip drives, with their names and their order of calls.
-function gamePanel(events, later) {
+function gamePanel(events, later, data) {
     const ContinueButton = function ContinueButton() {};
     class TimeProgressionPanel {
         constructor() {
             this.state = { advancing: false, animateHide: false };
             this._days = [];
             this.seen = [];
+            this._dateListenerID = 0;
             this.onDayChange = () => events.push("own day");
             this.onDayChangeAnimateComplete = () => events.push("TimelineDayAnimateComplete");
             this.onStopAdvancing = () => events.push("AdvanceToNextEvent");
@@ -61,9 +62,10 @@ function gamePanel(events, later) {
                 events.push(on ? "show" : "hide");
                 if (on) {
                     this.setState({ advancing: true });
+                    this._dateListenerID = data.getPropertyListener(["Calendar"], "currentDay", this.onDayChange);
                     this.updateCurrentDay();
                     this.getAllDays();
-                } else if (later) {
+                } else if (data.releaseListener(this._dateListenerID), later) {
                     later(() => this.setState({ advancing: false, animateHide: true }), 500);
                     later(() => this.setState({ animateHide: false }), 1000);
                 } else {
@@ -98,11 +100,8 @@ async function mounted(first = room(null), { screen = "Drivers", view = "TeamMan
     const said = [];
     const errors = [];
     const went = [];
-    const Panel = gamePanel(events, fades ? env.clock.later : null);
-    const panel = new Panel();
-    const ids = { 0: "None", 1: "Dashboard", 19: "Drivers", None: 0, Dashboard: 1, Drivers: 19, Staff: 21 };
-    const heard = [];
-    const nav = { at: ids[screen], get: () => nav.at, set: (id) => went.push(ids[id] || id), onChange: { add: (f) => heard.push(f), remove: (f) => heard.splice(heard.indexOf(f), 1) } };
+    const listeners = new Map();
+    let ids_ = 0;
     const data = {
         getValue: (c, k) => {
             const at = c.join("/");
@@ -112,8 +111,15 @@ async function mounted(first = room(null), { screen = "Drivers", view = "TeamMan
                 return { day: FROM - 2, dayOfWeek: 2 }[k];
             return at === "Calendar/UpcomingDays/2" ? { day: FROM, dayOfWeek: 4 }[k] : undefined;
         },
+        getPropertyListener: (c, k, fn) => { listeners.set(++ids_, { at: c.concat(k).join("/"), fn }); return ids_; },
+        releaseListener: (id) => listeners.delete(id),
         setValue: () => { throw new Error("the strip writes nothing"); },
     };
+    const Panel = gamePanel(events, fades ? env.clock.later : null, data);
+    const panel = new Panel();
+    const ids = { 0: "None", 1: "Dashboard", 19: "Drivers", None: 0, Dashboard: 1, Drivers: 19, Staff: 21 };
+    const heard = [];
+    const nav = { at: ids[screen], get: () => nav.at, set: (id) => went.push(ids[id] || id), onChange: { add: (f) => heard.push(f), remove: (f) => heard.splice(heard.indexOf(f), 1) } };
     const std = {
         screen: { view }, h, log: { warn: (...a) => errors.push(a.join(" ")), error: (...a) => errors.push(a.join(" ")) },
         game: { require: async (id) => ({
@@ -133,7 +139,7 @@ async function mounted(first = room(null), { screen = "Drivers", view = "TeamMan
     panel.forceUpdate();
     if (watcher)
         watcher();
-    return { ...env, panel, Panel, events, said, errors, went, stop, watching: () => !!watcher || heard.length > 0,
+    return { ...env, panel, Panel, events, said, errors, went, stop, listeners, watching: () => !!watcher || heard.length > 0,
         set: (s) => { now = s; if (watcher) watcher(); } };
 }
 
@@ -219,6 +225,27 @@ test("until the strip is gone its button says why the days stopped, and never th
     }
 });
 
+for (const first of ["the panel", "the room"])
+    test("the strip gives way when the guest's own game runs days, and shows those, with " + first + " told first", async () => {
+        const t = await mounted(room(run(1)));
+        const ours = () => [...t.listeners.values()].filter((l) => l.at === "MainHud/advancing").forEach((l) => l.fn(true));
+        const steps = [() => t.panel.onAdvancingChange(true), ours];
+        (first === "the panel" ? steps : steps.reverse()).forEach((f) => f());
+        assert.deepEqual(t.events.slice(-2), ["own update", "own days"], "the game's own days are read");
+        assert.equal(t.panel.state.advancing, true);
+        assert.deepEqual([t.panel.button().label, t.panel.button().disabled], ["Stop", false]);
+        assert.deepEqual([...t.listeners].map(([id, l]) => [id, l.at]), [[t.panel._dateListenerID, "Calendar/currentDay"]], "one is left, and the panel knows it");
+        [...t.listeners.values()].forEach((l) => l.fn(FROM + 1));
+        t.panel.onDayChangeAnimateComplete();
+        assert.deepEqual(t.events.slice(-2), ["own day", "TimelineDayAnimateComplete"], "a new day of the game's reaches its panel");
+        assert.deepEqual([t.said, t.clock.open(), t.errors], [[{ run: 7, screen: "Drivers" }, {}], 0, []]);
+        t.set(room(run(1), { me: "b" }));
+        t.clock.pass(3000);
+        assert.deepEqual([t.events.includes("hide"), t.panel.state.advancing], [false, true]);
+        t.stop();
+        assert.equal(t.panel.state.advancing, true, "leaving the room doesn't close it either");
+    });
+
 test("the panel is the game's again after the run, after the room and with the page", async () => {
     for (const end of [(t) => t.set(room(null)), (t) => t.set({ room: null }), (t) => t.set({ ...room(run(1)), link: { state: "closed" } }), (t) => t.stop()]) {
         const t = await mounted(room(run(1)));
@@ -228,7 +255,7 @@ test("the panel is the game's again after the run, after the room and with the p
         assert.deepEqual(["updateCurrentDay", "getAllDays"].filter((k) => Object.hasOwn(t.panel, k)), []);
         t.panel.onStopAdvancing();
         assert.equal(t.events.pop(), "AdvanceToNextEvent");
-        assert.equal(t.clock.open(), 0);
+        assert.deepEqual([t.clock.open(), t.listeners.size], [0, 0]);
         t.stop();
         assert.equal(t.watching(), false);
         assert.deepEqual(t.errors, []);

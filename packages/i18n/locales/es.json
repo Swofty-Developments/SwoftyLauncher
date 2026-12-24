@@ -1498,6 +1498,8 @@
   "You": "Tú",
   "The host's game runs the career, so its difficulty and created team are the host's. A seat is fixed once the career moves past the day it was taken.": "El juego del anfitrión lleva la trayectoria, así que la dificultad y el equipo creado son los del anfitrión. Un puesto queda fijo cuando la trayectoria pasa del día en que se ocupó.",
   "No career saves yet": "Aún no hay partidas guardadas de trayectoria",
+  "Careers from rooms are under Multiplayer.": "Las trayectorias de las salas están en Multijugador.",
+  "This is the career of room {code}. Its host edits it from the room's page under Multiplayer.": "Esta es la trayectoria de la sala {code}. Su anfitrión la edita desde la página de la sala, en Multijugador.",
   "Players join with the invite code.": "Los jugadores se unen con el código de invitación.",
   "Listed for every F1 Manager 2024 player.": "Visible para todos los jugadores de F1 Manager 2024.",
   "Find room": "Buscar sala",
