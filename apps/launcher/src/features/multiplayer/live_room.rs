@@ -19,6 +19,7 @@ use super::manager_shown::team_colour;
 use super::manager_start::{Way, fault_text, log_notices, own_fault_text};
 use crate::app::app_log::note;
 use crate::shell::Shell;
+use crate::ui::format::game_day;
 use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::{Callout, SeatCard, Toggle, fit_columns, rail_card, rail_note, team_mark};
@@ -97,7 +98,7 @@ pub(super) fn seat_of(
 /// doesn't say.
 pub(super) fn loads_line(room: &Room) -> Option<String> {
     let loads = room.loads.as_ref()?;
-    let date = loads.date.as_deref().and_then(names::day).map(names::shown);
+    let date = loads.date.as_deref().and_then(names::day).map(game_day);
     Some(match date {
         Some(date) => trf!(
             "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.",
@@ -130,7 +131,8 @@ impl Shell {
         let date = page
             .and_then(|g| g.day.as_ref())
             .and_then(|d| d.date.clone())
-            .or_else(|| room.day.map(names::shown));
+            .map(|d| names::day(&d).map(game_day).unwrap_or(d))
+            .or_else(|| room.day.map(game_day));
         let day = match date {
             Some(date) => trf!("Day {date}", date = date),
             None => tr("The career starts on the host's game").to_owned(),

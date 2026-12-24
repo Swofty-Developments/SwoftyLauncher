@@ -1,5 +1,6 @@
 //! Numbers, sizes and times as the launcher shows them, so every page words them the same.
 
+use swofty_core::games::f1_manager_24::career::names;
 use swofty_i18n::{tr, trf, trn};
 
 const KB: f64 = 1024.;
@@ -86,6 +87,26 @@ pub fn heading(text: &str) -> String {
     }
 }
 
+/// A game day of F1 Manager 24 as the game's top bar writes it, `18 Feb, 2024`, in the launcher's language.
+pub fn game_day(day: i64) -> String {
+    let iso = names::date(day);
+    let (year, day) = (&iso[..4], iso[8..].trim_start_matches('0'));
+    match &iso[5..7] {
+        "01" => trf!("{day} Jan, {year}", day = day, year = year),
+        "02" => trf!("{day} Feb, {year}", day = day, year = year),
+        "03" => trf!("{day} Mar, {year}", day = day, year = year),
+        "04" => trf!("{day} Apr, {year}", day = day, year = year),
+        "05" => trf!("{day} May, {year}", day = day, year = year),
+        "06" => trf!("{day} Jun, {year}", day = day, year = year),
+        "07" => trf!("{day} Jul, {year}", day = day, year = year),
+        "08" => trf!("{day} Aug, {year}", day = day, year = year),
+        "09" => trf!("{day} Sep, {year}", day = day, year = year),
+        "10" => trf!("{day} Oct, {year}", day = day, year = year),
+        "11" => trf!("{day} Nov, {year}", day = day, year = year),
+        _ => trf!("{day} Dec, {year}", day = day, year = year),
+    }
+}
+
 /// An id as words: `team_simplified` becomes `Team Simplified`.
 pub fn title_case(word: &str) -> String {
     word.split(['_', '-'])
@@ -132,6 +153,13 @@ mod tests {
         assert_eq!(ago(60.), "1 minute ago");
         assert_eq!(ago(5. * 3600.), "5 hours ago");
         assert_eq!(ago(3. * 86_400.), "3 days ago");
+    }
+
+    #[test]
+    fn a_game_day_reads_as_the_game_writes_it() {
+        for day in (45_292..45_658).step_by(5) {
+            assert_eq!(game_day(day), names::shown(day));
+        }
     }
 
     #[test]

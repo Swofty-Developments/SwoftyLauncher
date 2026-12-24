@@ -4,14 +4,13 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::names;
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Career, LastDays, Room, Source};
 use swofty_i18n::{tr, trf};
 
 use super::manager::Work;
 use crate::app::app_log::note;
 use crate::shell::Shell;
-use crate::ui::format::ago_since;
+use crate::ui::format::{ago_since, game_day};
 
 /// How often the careers are read again while the lobby shows them.
 const CAREERS_EVERY: Duration = Duration::from_secs(60);
@@ -121,7 +120,7 @@ pub(super) fn team_name(c: &Career) -> Option<String> {
 
 /// The day the career is on.
 pub(super) fn day(c: &Career) -> Option<String> {
-    c.meta["day"].as_i64().map(names::shown)
+    c.meta["day"].as_i64().map(game_day)
 }
 
 /// When the career last changed, when the module says so.
@@ -142,7 +141,7 @@ pub(super) fn stays_line(room: &Room) -> Option<&'static str> {
 
 /// Where the host's last days are when the server didn't get them.
 pub(super) fn behind_line(last: &LastDays) -> String {
-    let day = names::shown(last.day);
+    let day = game_day(last.day);
     match &last.slot {
         Some(slot) => trf!(
             "The career's last days, up to {day}, didn't reach the server. They are only on this PC, in {slot}.",
