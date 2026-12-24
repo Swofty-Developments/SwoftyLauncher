@@ -80,7 +80,15 @@ pub(crate) const STOCK_TEAMS: [(i64, &str); 10] = [
 ];
 
 /// The game's difficulty options, by value.
-pub(crate) const LEVELS: [&str; 5] = ["Very easy", "Easy", "Medium", "Hard", "Very hard"];
+fn level_names() -> [&'static str; 5] {
+    [
+        tr("Very easy"),
+        tr("Easy"),
+        tr("Medium"),
+        tr("Hard"),
+        tr("Very hard"),
+    ]
+}
 
 /// The width the five difficulty options need beside each other; two such rows stack when the dialog is narrower.
 const LEVELS_WIDTH: f32 = 410.;
@@ -540,11 +548,11 @@ impl Shell {
             .item(tr("Off"), !c.guidance, set(|c, _| c.guidance = false, 0))
             .item(tr("On"), c.guidance, set(|c, _| c.guidance = true, 1));
         let levels = |id: &'static str, now: u8, change: fn(&mut Create, u8)| {
-            LEVELS
-                .iter()
+            level_names()
+                .into_iter()
                 .enumerate()
                 .fold(Segmented::new(id, p), |s, (i, name)| {
-                    s.item(tr(name), now == i as u8, set(change, i as u8))
+                    s.item(name, now == i as u8, set(change, i as u8))
                 })
         };
         let race_ai = levels("f1m-mp-race-ai", c.race_ai, |c, v| c.race_ai = v);
