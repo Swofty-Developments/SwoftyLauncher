@@ -270,7 +270,10 @@ mod tests {
     #[test]
     fn a_build_file_without_a_count_still_reads() {
         let dir = temp("count");
-        let b = Busy::new("default", vec!["mod.a".into()]);
+        let b = Busy {
+            since: 100.0,
+            ..Busy::new("default", vec!["mod.a".into()])
+        };
         b.write(&dir).unwrap();
         let text = std::fs::read_to_string(Busy::path(&dir)).unwrap();
         assert!(!text.contains("count"), "{text}");
