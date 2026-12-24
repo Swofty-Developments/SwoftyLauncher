@@ -630,8 +630,8 @@ private:
     bool pause_is_of(uint64_t conn, uintptr_t sim);
     // SimPauseChange(on, layer) for an order, on the game thread. False when it faulted.
     bool order_pause(uintptr_t handlers, bool on, uint8_t layer = USER_PAUSE);
-    // Takes off the pause of a screen that was open before this game followed the host: no later one gets in, and the
-    // host's race would wait for that one. The screen stays open.
+    // Takes off the pause of a screen that was open before this game followed the host, once the host's race can be shown
+    // here: no later one gets in, and the race would wait for that one. The screen stays open.
     void drop_screen_pauses(uintptr_t handlers, uintptr_t sim);
     unsigned screen_tries_ = 0;
     int64_t screen_tried_ms_ = 0;

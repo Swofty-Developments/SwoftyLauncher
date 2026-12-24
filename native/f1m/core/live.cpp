@@ -2337,13 +2337,15 @@ std::optional<bool> Live::user_paused(uintptr_t s)
 
 void Live::follow_stand()
 {
-    if (!p_ || !with_host_ || !puppet_.attached())
+    if (!p_ || !with_host_)
         return;
     const uintptr_t s = sim(), handlers = command_handlers();
+    if (s && handlers && rate_at_ && puppet_.on() && !puppet_.finish_asked() && !puppet_.shows_replay())
+        drop_screen_pauses(handlers, s);
+    if (!puppet_.attached())
+        return;
     const bool on = puppet_.on(), stands = on && stands_paused_ && puppet_.stands(*p_) && !puppet_.shows_replay();
     const auto paused = handlers ? user_paused(s) : std::nullopt;
-    if (paused && on && !puppet_.finish_asked() && !puppet_.shows_replay())
-        drop_screen_pauses(handlers, s);
     // At the end of a session only the pause that came from here is taken off.
     if (!paused || *paused == stands || (puppet_.finish_asked() && !pressed_)) {
         // Only once the pause is off as well.
@@ -2376,6 +2378,9 @@ void Live::drop_screen_pauses(uintptr_t handlers, uintptr_t s)
         screen_tries_ = 0;
         return;
     }
+    // Paused, this game never comes to the second it would start to show the host's race with.
+    if (!puppet_.attached() && !puppet_.can_start(*p_, s, weekend_stage()))
+        return;
     const int64_t now = now_ms();
     if (screen_tries_ && now - screen_tried_ms_ < PAUSE_AGAIN_MS)
         return;
@@ -2384,8 +2389,13 @@ void Live::drop_screen_pauses(uintptr_t handlers, uintptr_t s)
     for (uint8_t layer : SCREEN_LAYERS) {
         if (!holds(layer))
             continue;
-        const bool ran = order_pause(handlers, false, layer);
-        const bool off = ran && !holds(layer);
+        if (!order_pause(handlers, false, layer)) {
+            with_host_ = false;
+            if (log_)
+                log_("race.puppet: the game's SimPauseChange faulted; the session no longer pauses with the host's");
+            return;
+        }
+        const bool off = !holds(layer);
         if (log_ && (off || last_word))
             log_("race.puppet: the pause of a screen that was open before (layer " + std::to_string(layer) +
                  (off ? ") is off" : ") does not come off"));

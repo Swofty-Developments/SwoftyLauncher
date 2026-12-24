@@ -6211,6 +6211,14 @@ static void puppet_screen_open_before()
         unheard.run(8);
         expect(runs(unheard) && told(unheard) == 1, (named + "with it that pause goes").c_str());
     }
+    // With nothing of the host's to show the session is still the guest's own.
+    RoomClock own(1);
+    own.set(PAUSE_PIT_OPTIONS_UI, 0, true);
+    for (float to = own.time + 3; own.time < to; own.frame())
+        std::erase_if(own.link, [](const RoomClock::Sent &s) { return s.stand.empty(); });
+    expect(own.paused() && own.every, "a screen pauses a session that the host's can't be shown in yet");
+    own.run(8);
+    expect(!own.paused() && own.shown() > own.clock - 3.5f, "until it can");
     // The red flag's own pause on the pit options comes without `on`; a message and a replay end by themselves.
     for (const auto &[layer, on] :
          {std::pair(PAUSE_PIT_OPTIONS_UI, false), {events::MESSAGE_LAYER, true}, {PAUSE_REPLAY, true}}) {

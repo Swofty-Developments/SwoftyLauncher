@@ -218,6 +218,8 @@ public:
     std::optional<Taken> take(Platform &p, uintptr_t sim, std::string_view frame_json, std::string *why);
     // StepSecond of `sim`: whether the game's own runs. `stage` is this game's weekend stage.
     bool step(Platform &p, uintptr_t sim, std::optional<int64_t> stage);
+    // Whether that step will have `sim` show the host's session from then on.
+    bool can_start(Platform &p, uintptr_t sim, std::optional<int64_t> stage) const;
     // After the game's Tick of `sim`.
     void ticked(Platform &p, uintptr_t sim);
     // The time the game's Tick of `sim` gets instead of `delta`. Each second plays at the rate the host played it at, a
@@ -289,7 +291,7 @@ private:
         std::vector<Times> times;
         float clock = 0;
     };
-    bool ready(std::optional<int64_t> stage);
+    bool ready(std::optional<int64_t> stage) const;
     float rate(Platform &p, uintptr_t sim) const;
     // The rate the host played the second at `clock` at; 0 when it never said.
     float played_at(float clock) const;
