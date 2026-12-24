@@ -593,6 +593,7 @@ impl Shell {
             .gap(px(16.))
             .child(self.manager_live_card(room, page, p, cx))
             .children(self.manager_other_lines(page, p))
+            .children(other)
             .children(reopen)
             .children(self.manager_save_missing(cx))
             .children(self.manager_choice(p, cx))

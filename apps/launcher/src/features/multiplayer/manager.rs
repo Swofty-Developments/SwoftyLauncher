@@ -724,6 +724,8 @@ impl Shell {
         }
         if room.is_none() {
             m.held = None;
+        }
+        if room.is_none() || live.link == Some(Link::Live) {
             m.not_back = None;
         }
         let bringing = m.working == Some(Work::BringHere);
@@ -959,7 +961,7 @@ impl Shell {
         }
         let held = self.manager.held;
         if let Some(other) = held {
-            post(Notification::warning(other.no_play()), cx);
+            post(Notification::warning(other.no_play(self.manager_running())), cx);
         }
         self.manager.attaching || bringing || held.is_some()
     }
