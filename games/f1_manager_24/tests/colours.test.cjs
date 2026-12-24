@@ -77,6 +77,23 @@ test("the tiles the game paints in a fixed colour follow the season for as long 
     assert.strictEqual(sheets[0].css, "");
 });
 
+test("a painted logo is black or white, whichever can be read on the season's tile", () => {
+    const colours = load();
+    let css = "";
+    colours.install(color, body(), (first) => { css = first; return { set(next) { css = next; } }; });
+    const ink = (slot) => (css.match(new RegExp("hasTeamColorBackground\\.team" + slot + " \\{ filter: var\\(--(\\w+)Color-filter")) || [])[1];
+    colours.set("team.5", { primary: "#FFF500" }, "a");
+    colours.set("team.6", { primary: "#FFFFFF", fanfare1: "#0F2A66" }, "a");
+    colours.set("team.7", { primary: "#B0404C" }, "a");
+    colours.set("team.8", { primary: "#FFFFFF", fanfare1: "#141E46", fanfare2: "#C8102E" }, "a");
+    assert.deepStrictEqual([5, 6, 7, 8].map(ink), ["black", "black", "white", "white"]);
+    assert.strictEqual(ink(10), undefined);
+    const later = colours.set("team.5", { primary: "#17191C" }, "b");
+    assert.strictEqual(ink(5), "white");
+    later.remove();
+    assert.strictEqual(ink(5), "black");
+});
+
 test("two records on one slot stack and the earlier one returns when the later one goes", () => {
     const colours = load();
     const page = body();

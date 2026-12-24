@@ -21,6 +21,9 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     ];
     const FIXED_BAR = ".RaceStandingsRow_teamColor.isInCamera.team#";
 
+    // Slots whose logo the game paints in one fixed colour on the team's tile, with the record's colour of that tile.
+    const PAINTED_LOGOS = { 2: "primary", 5: "primary", 6: "primary", 7: "primary", 8: "fanfare2", 10: "primary" };
+
     let Color = null;
     let target = null;
     let addSheet = null;
@@ -36,13 +39,31 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         sheetCss = "";
     }
 
+    function luminance(hex) {
+        const n = parseInt(hex.slice(1), 16);
+        const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => v / 255 <= 0.04045 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055, 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    // Black or white, whichever has the higher contrast ratio on the tile.
+    function logoRule(slot) {
+        const stack = stacks.get(slot);
+        const data = stack[stack.length - 1].data;
+        const tile = data[PAINTED_LOGOS[slot]] || data.fanfare1 || data.primary;
+        if (!/^#[0-9A-F]{6}$/i.test(tile))
+            return "";
+        const l = luminance(tile);
+        const ink = (l + 0.05) / 0.05 > 1.05 / (l + 0.05) ? "black" : "white";
+        return "body .TeamLogo_root.hasTeamColorBackground.team" + slot + " { filter: var(--" + ink + "Color-filter); }";
+    }
+
     // "body " puts each rule above the game's, whose sheets may load after this one.
     function refreshTiles() {
         const css = FIXED_SLOTS.filter((slot) => stacks.has(slot)).map((slot) => {
             const at = (selector) => "body " + selector.replace("#", slot);
             return FIXED_TILES.map(at).join(", ") + " { background-color: var(--team" + slot + "-fanfare1); }\n"
                 + at(FIXED_BAR) + " { background-color: var(--team" + slot + "); }";
-        }).join("\n");
+        }).concat(Object.keys(PAINTED_LOGOS).map(Number).filter((slot) => stacks.has(slot)).map(logoRule)).filter(Boolean).join("\n");
         if (!addSheet || css === sheetCss)
             return;
         try {
