@@ -557,7 +557,8 @@
   "race.puppet.tyres": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "race.puppet.stints": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "race.puppet.stints_values": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
-  "race.puppet.stints_next": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
+  "race.puppet.stints_next": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.puppet.restart": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
  },
  "capabilities": {
   "game": true,
@@ -597,6 +598,7 @@
   "race.puppet.start": false,
   "race.puppet.weather": false,
   "race.puppet.tyres": false,
-  "race.puppet.stints": false
+  "race.puppet.stints": false,
+  "race.puppet.restart_camera": false
  }
 }

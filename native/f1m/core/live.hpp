@@ -35,6 +35,7 @@
 #include "race.hpp"
 #include "recording.hpp"
 #include "replay.hpp"
+#include "restart.hpp"
 #include "track_fallback.hpp"
 #include "sites.hpp"
 #include "state.hpp"
@@ -208,6 +209,9 @@ public:
     // race.puppet stints {"on"}: off sends no car's stints and draws none on a guest's tyre history, until the connection
     // that turned it off is gone.
     Status stints(bool on, uint64_t conn = 0);
+    // race.puppet restart_camera {"on"}: a guest takes the camera view of a restart after a red flag (restart.hpp). Off
+    // unless a connection turned it on and is still there.
+    Status restart_camera(bool on, uint64_t conn = 0);
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
@@ -418,6 +422,10 @@ private:
     // Says once a session which weather this game made for it, on the host's side and the guest's.
     void tell_weather();
     void show_weather();
+    std::atomic<bool> restart_on_{false};
+    std::atomic<uint64_t> restart_conn_{0};
+    restart::Camera restart_;
+    void show_restart();
     std::atomic<bool> messages_off_{false}, messages_allowed_{true};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;

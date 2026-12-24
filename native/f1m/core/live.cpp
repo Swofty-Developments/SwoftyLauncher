@@ -464,6 +464,7 @@ void Live::on_engine_tick(float delta)
     hand_out_events();
     tell_weather();
     show_weather();
+    show_restart();
     follow_host_rate();
     report_replay();
     follow_stand();
@@ -969,6 +970,27 @@ Status Live::hold_start(bool on, uint64_t conn)
     puppet_.hold_start(on);
     start_conn_ = on ? conn : 0;
     return Status::good();
+}
+
+Status Live::restart_camera(bool on, uint64_t conn)
+{
+    restart_conn_ = on ? conn : 0;
+    restart_on_ = on;
+    return Status::good();
+}
+
+void Live::show_restart()
+{
+    if (!restart_on_)
+        return restart_.leave();
+    if (!p_ || !table_ || !table_->status("race.puppet.restart_camera").ok())
+        return;
+    const uintptr_t s = sim();
+    const bool live = puppet_.on() && puppet_.shows(s) && !puppet_.barred() && !puppet_.shows_replay() && !puppet_.finish_asked();
+    restart_.follow(*p_, row("race.puppet.restart"), s, puppet_.pairing(), live, [this](const std::string &line) {
+        if (log_)
+            log_(line);
+    });
 }
 
 float Live::race_delta(uintptr_t sim, float delta)
@@ -2777,6 +2799,8 @@ void Live::closed(uint64_t conn)
         setups_off_ = false;
     if (uint64_t off = conn; weather_conn_.compare_exchange_strong(off, 0))
         weather_off_ = false;
+    if (uint64_t held = conn; restart_conn_.compare_exchange_strong(held, 0))
+        restart_on_ = false;
     if (uint64_t off = conn; replays_conn_.compare_exchange_strong(off, 0))
         replays_off_ = false;
     if (uint64_t off = conn; tyres_conn_.compare_exchange_strong(off, 0))
