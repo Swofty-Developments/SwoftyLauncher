@@ -1919,5 +1919,8 @@
   "There isn't enough free space on the disk.": "Auf dem Laufwerk ist nicht genug Platz frei.",
   "It couldn't be installed.": "Es konnte nicht installiert werden.",
   "You have every addon this room plays with.": "Du hast alle Addons, mit denen dieser Raum spielt.",
-  "Room sessions turn on exactly the room's addons, and your own come back after.": "Sitzungen im Raum schalten genau die Addons des Raums ein, danach kommen deine eigenen zurück."
+  "Room sessions turn on exactly the room's addons, and your own come back after.": "Sitzungen im Raum schalten genau die Addons des Raums ein, danach kommen deine eigenen zurück.",
+  "Off while you play in this room: {list}. They come back on after.": "Aus, während du in diesem Raum spielst: {list}. Danach sind sie wieder an.",
+  "Update room addons": "Raum-Addons aktualisieren",
+  "Update room addons sets the room's addons from the ones you have on.": "„Raum-Addons aktualisieren“ legt die Addons des Raums anhand deiner eingeschalteten Addons fest."
 }

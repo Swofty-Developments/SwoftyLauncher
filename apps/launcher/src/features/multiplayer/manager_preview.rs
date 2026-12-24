@@ -13,7 +13,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{
 use swofty_core::social::Friend;
 
 use super::manager::{Create, Dialog, Join};
-use super::manager_addons::{Getting, Row, State};
+use super::manager_addons::{Getting, Off, Row, State};
 use super::manager_careers::Kept;
 use super::manager_left::Left;
 use super::manager_start::{Start, Way};
@@ -48,6 +48,7 @@ pub(super) const NAMES: &[&str] = &[
     "join-addons-20",
     "join-addons-start",
     "player-addons",
+    "player-addons-off",
     "live-host",
     "live-player",
     "live-away",
@@ -332,6 +333,13 @@ fn show(shell: &mut Shell, name: &str) {
             let rows = addon_rows(6);
             m.missing = rows.iter().map(|r| r.addon.clone()).collect();
             m.getting = Getting::preview(rows);
+            m.off = Off::preview(&["Cleaner HUD", "My liveries"]);
+        }
+        "player-addons-off" => {
+            m.view.room = room(false);
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            m.off = Off::preview(&["Cleaner HUD", "My liveries"]);
         }
         _ => {}
     }

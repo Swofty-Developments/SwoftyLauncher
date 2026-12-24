@@ -11,14 +11,14 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Got, Look, MissingAddon, NotGot};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, AddonAt, Got, Look, MissingAddon, NotGot};
 use swofty_i18n::{tr, trf, trn};
 
 use super::manager::{Dialog, Join, Work};
 use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
-use crate::ui::scale::{Hit, font_px, px};
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::{ProgressBar, badge, format};
 
@@ -189,6 +189,31 @@ impl Getting {
             self.scroll.set_offset(point(here.x, self.put));
         }
         self.followed = active.or(self.followed);
+    }
+}
+
+/// What [`Off`] was read for: the room, its career and set, and the addons on here.
+#[derive(Debug, Clone, PartialEq)]
+struct OffFor {
+    room: String,
+    career: Option<String>,
+    set: Vec<AddonAt>,
+    on: Vec<String>,
+}
+
+/// The player's own addons that are off while they play in the room, by name.
+#[derive(Default)]
+pub(crate) struct Off {
+    read_for: Option<OffFor>,
+    names: Vec<String>,
+}
+
+impl Off {
+    pub(super) fn preview(names: &[&str]) -> Self {
+        Self {
+            read_for: None,
+            names: names.iter().map(|n| (*n).to_owned()).collect(),
+        }
     }
 }
 
@@ -419,6 +444,85 @@ impl Shell {
             return;
         }
         self.manager_look_again(cx);
+    }
+
+    /// Reads which of the player's addons the room has off, when the room, its set or the addons on here changed.
+    pub(super) fn manager_off_check(&mut self, cx: &mut Context<Self>) {
+        let Some(room) = self.manager.view.room.clone().filter(|r| r.room_addons) else {
+            self.manager.off = Off::default();
+            return;
+        };
+        let on = self.games.side().map(|side| {
+            let on = side.listing.addons.iter().filter(|a| a.enabled);
+            on.map(|a| a.manifest.id.clone()).collect::<Vec<_>>()
+        });
+        let now = OffFor {
+            room: room.code.clone(),
+            career: room.career.clone(),
+            set: room.played_set().to_vec(),
+            on: on.unwrap_or_default(),
+        };
+        if self.manager.off.read_for.as_ref() == Some(&now) {
+            return;
+        }
+        self.manager.off.read_for = Some(now.clone());
+        let root = self.store.root.clone();
+        let token = self.manager_token();
+        cx.spawn(async move |this, cx| {
+            let names = cx
+                .background_executor()
+                .spawn(async move {
+                    let set = mp::session_set(room.played_set(), room.host, || {
+                        mp::loaded()?.room_states(token.as_deref()?, &room)
+                    });
+                    set.map(|set| mp::off_in_room(&root, &set)).unwrap_or_default()
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let off = &mut this.manager.off;
+                if off.read_for.as_ref() == Some(&now) && off.names != names {
+                    off.names = names;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The room page's part about addons: the ones to get, and what the room has off. None when there is neither.
+    pub(super) fn manager_room_addons(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let rows = self.manager_addons_box(&self.manager.missing, p, cx);
+        let off = &self.manager.off.names;
+        let says = match (off.is_empty(), &rows) {
+            (true, None) => return None,
+            (true, Some(_)) => {
+                tr("Room sessions turn on exactly the room's addons, and your own come back after.")
+                    .to_owned()
+            }
+            (false, _) => trf!(
+                "Off while you play in this room: {list}. They come back on after.",
+                list = off.join(", ")
+            ),
+        };
+        let host = self.manager.view.room.as_ref().is_some_and(|r| r.host);
+        let says = match host && !off.is_empty() {
+            true => format!(
+                "{says} {}",
+                tr("Update room addons sets the room's addons from the ones you have on.")
+            ),
+            false => says,
+        };
+        Some(
+            rows.unwrap_or_else(|| v_flex().w_full()).child(
+                div()
+                    .w_full()
+                    .text_size(font_px(12.))
+                    .line_height(line_px(17.))
+                    .text_color(p.text_muted)
+                    .child(says),
+            ),
+        )
     }
 
     pub(super) fn manager_addon_name(&self, id: &str) -> Option<String> {

@@ -1843,5 +1843,8 @@
   "There isn't enough free space on the disk.": "На диске недостаточно свободного места.",
   "It couldn't be installed.": "Не удалось установить.",
   "You have every addon this room plays with.": "У вас есть все аддоны этой комнаты.",
-  "Room sessions turn on exactly the room's addons, and your own come back after.": "В сессиях комнаты включаются только её аддоны, а ваши вернутся после."
+  "Room sessions turn on exactly the room's addons, and your own come back after.": "В сессиях комнаты включаются только её аддоны, а ваши вернутся после.",
+  "Off while you play in this room: {list}. They come back on after.": "Выключены, пока вы играете в этой комнате: {list}. Потом они включатся снова.",
+  "Update room addons": "Обновить аддоны комнаты",
+  "Update room addons sets the room's addons from the ones you have on.": "«Обновить аддоны комнаты» задаёт аддоны комнаты на основе включённых у вас."
 }
