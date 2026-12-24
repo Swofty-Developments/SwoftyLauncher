@@ -17,6 +17,7 @@ const REPORTS_DIR: &str = "careers";
 /// The most ops one batch carries, and the longest label the server keeps.
 pub const MAX_OPS: usize = 200;
 const MAX_LABEL: usize = 200;
+const CALENDAR_OPS: &str = "season.calendar.";
 const MAX_NUMBER: u8 = 99;
 
 /// One op in a batch, as the server keeps it.
@@ -48,6 +49,12 @@ pub struct EditBatch {
     pub applied_version: Option<u64>,
 }
 
+impl EditBatch {
+    pub fn changes_calendar(&self) -> bool {
+        self.ops.iter().any(|o| o.op.starts_with(CALENDAR_OPS))
+    }
+}
+
 /// A career's batches as the server lists them.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct CareerEdits {
@@ -73,6 +80,32 @@ impl CareerEdits {
         out.sort_by_key(|b| b.seq);
         out
     }
+
+    /// Why the calendar in the game's last `report` can't take another change. A round is named by its number, so a
+    /// change made over an older order would reach another race.
+    pub fn calendar_hold(&self, report: &CareerReport) -> Option<CalendarHold> {
+        let waiting = self.pending().into_iter().rfind(|b| b.changes_calendar());
+        if let Some(b) = waiting {
+            return Some(CalendarHold::Waiting(b.seq));
+        }
+        let made = |b: &BatchOutcome| {
+            b.ops
+                .iter()
+                .any(|o| o.applied() && o.op.starts_with(CALENDAR_OPS))
+        };
+        let unsaved = u64::try_from(report.version) == Ok(self.version)
+            && report.results.iter().any(|b| b.seq > self.applied && made(b));
+        unsaved.then_some(CalendarHold::Unsaved)
+    }
+}
+
+/// Why a career's calendar takes no further change for now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CalendarHold {
+    /// The newest batch with calendar changes that no save has taken in.
+    Waiting(u64),
+    /// The report shows calendar changes of a batch that no save took in and that isn't queued any more.
+    Unsaved,
 }
 
 /// How one op of a batch went in a game.
@@ -447,6 +480,11 @@ impl Draft {
 
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty()
+    }
+
+    pub fn changes_calendar(&self) -> bool {
+        let calendar = |c: &Change| matches!(c, Change::Move { .. } | Change::Track { .. });
+        self.changes.iter().any(calendar)
     }
 
     pub fn has_calendar(&self) -> bool {
@@ -1130,6 +1168,51 @@ mod tests {
             d.ops()[0].args["expect"],
             json!({ "aTeamStatId": 1, "bTeamStatId": null })
         );
+    }
+
+    #[test]
+    fn the_calendar_waits_only_until_a_save_took_its_batch() {
+        let edits = |version: u64, applied: u64, batches: Value| -> CareerEdits {
+            serde_json::from_value(json!({
+                "career_id": "c-1", "version": version, "applied": applied, "batches": batches,
+            }))
+            .unwrap()
+        };
+        let batch = |seq: u64, op: &str, saved: Option<u64>| json!({ "seq": seq, "base_version": 4, "ops": [{ "op": op, "args": {} }], "applied_version": saved });
+        let (order, swap) = ("season.calendar.reorder", "drivers.swap");
+        let mut r = report();
+        assert_eq!((r.version, r.applied), (4, 2));
+        let hold = |r: &CareerReport, e: CareerEdits| e.calendar_hold(r);
+
+        assert_eq!(hold(&r, edits(4, 2, json!([batch(3, swap, None)]))), None);
+        let two = json!([batch(3, order, None), batch(4, swap, None), batch(5, order, None)]);
+        assert_eq!(hold(&r, edits(4, 2, two)), Some(CalendarHold::Waiting(5)));
+
+        let went = |op: &str, result: &str| -> Vec<BatchOutcome> {
+            let ops = json!([{ "op": op, "label": "", "result": result }]);
+            serde_json::from_value(json!([{ "seq": 3, "ok": result == "ok", "ops": ops }])).unwrap()
+        };
+        r.applied = 3;
+        r.results = went(order, "refused");
+        let waits = edits(4, 2, json!([batch(3, order, None)]));
+        assert_eq!(hold(&r, waits), Some(CalendarHold::Waiting(3)), "no save yet");
+        let saved = edits(5, 3, json!([batch(3, order, Some(5))]));
+        assert_eq!(hold(&r, saved), None, "a refused batch is taken in as well");
+        r.role = "partner".into();
+        let saved = edits(5, 3, json!([batch(3, order, Some(5))]));
+        assert_eq!(hold(&r, saved), None, "the other player hosted");
+
+        assert_eq!(
+            hold(&r, edits(4, 2, json!([]))),
+            None,
+            "refused, so nothing moved"
+        );
+        r.results = went(swap, "ok");
+        assert_eq!(hold(&r, edits(4, 2, json!([]))), None, "only seats changed");
+        r.results = went(order, "ok");
+        let dropped = edits(4, 2, json!([]));
+        assert_eq!(hold(&r, dropped), Some(CalendarHold::Unsaved));
+        assert_eq!(hold(&r, edits(6, 2, json!([]))), None, "a later save ends it");
     }
 
     #[test]
