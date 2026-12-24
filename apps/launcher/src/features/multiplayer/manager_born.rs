@@ -90,9 +90,6 @@ fn level_names() -> [&'static str; 5] {
     ]
 }
 
-/// The width the five difficulty options need beside each other; two such rows stack when the dialog is narrower.
-const LEVELS_WIDTH: f32 = 410.;
-
 /// The New Career a room starts from, as the dialog has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Create {
@@ -586,13 +583,6 @@ impl Shell {
             );
         let busy = working.is_some();
         let column = |field: Field| div().flex_1().min_w_0().child(field);
-        let wide = |field: Field| {
-            div()
-                .flex_grow(1.)
-                .flex_basis(px(LEVELS_WIDTH))
-                .min_w_0()
-                .child(field)
-        };
         let sideways =
             |id: &'static str, row: Segmented| h_flex().id(id).w_full().overflow_x_scroll().child(row);
         let kinds = side_scroll_on(
@@ -637,20 +627,15 @@ impl Shell {
                             .child(Input::new(&self.manager.last).disabled(busy)),
                     ),
             ))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(12.))
-                    .items_start()
-                    .child(wide(Field::new(
-                        tr("Race simulation AI difficulty"),
-                        sideways("f1m-mp-race-ai-row", race_ai).restrict_scroll_to_axis(),
-                    )))
-                    .child(wide(Field::new(
-                        tr("Car development difficulty"),
-                        sideways("f1m-mp-car-dev-row", car_dev).restrict_scroll_to_axis(),
-                    ))),
-            )
+            // Below each other: in most languages the five options need more than half the dialog's width.
+            .child(Field::new(
+                tr("Race simulation AI difficulty"),
+                sideways("f1m-mp-race-ai-row", race_ai).restrict_scroll_to_axis(),
+            ))
+            .child(Field::new(
+                tr("Car development difficulty"),
+                sideways("f1m-mp-car-dev-row", car_dev).restrict_scroll_to_axis(),
+            ))
             .child(
                 h_flex()
                     .gap(px(12.))
