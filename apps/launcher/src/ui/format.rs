@@ -76,6 +76,16 @@ pub fn capitalised(text: &str) -> String {
     }
 }
 
+/// A heading written in capitals as a sentence: `OPEN ROOMS` becomes `Open rooms`. One whose first word is not all
+/// capitals is shown as it is, for a language whose nouns keep theirs.
+pub fn heading(text: &str) -> String {
+    let first = text.split(' ').next().unwrap_or_default();
+    match first.contains(char::is_lowercase) {
+        true => text.to_owned(),
+        false => capitalised(&text.to_lowercase()),
+    }
+}
+
 /// An id as words: `team_simplified` becomes `Team Simplified`.
 pub fn title_case(word: &str) -> String {
     word.split(['_', '-'])
@@ -122,6 +132,15 @@ mod tests {
         assert_eq!(ago(60.), "1 minute ago");
         assert_eq!(ago(5. * 3600.), "5 hours ago");
         assert_eq!(ago(3. * 86_400.), "3 days ago");
+    }
+
+    #[test]
+    fn a_heading_keeps_the_capitals_of_a_translation() {
+        assert_eq!(heading("OPEN ROOMS \u{00b7} 3"), "Open rooms \u{00b7} 3");
+        assert_eq!(heading("TEAMS \u{00b7} 2 of 10"), "Teams \u{00b7} 2 of 10");
+        assert_eq!(heading("ОТКРЫТЫЕ КОМНАТЫ"), "Открытые комнаты");
+        assert_eq!(heading("Offene Räume \u{00b7} 3"), "Offene Räume \u{00b7} 3");
+        assert_eq!(heading("열린 방"), "열린 방");
     }
 
     #[test]
