@@ -2389,6 +2389,7 @@
   "The host edited the career.": "호스트가 커리어를 편집했습니다.",
   "The host edited the career: {summary}": "호스트가 커리어를 편집했습니다: {summary}",
   "The host updated the room's addons. Get them before the next session.": "호스트가 방 애드온을 업데이트했습니다. 다음 세션 전에 받으세요.",
+  "The host updated the room's addons. You have every addon you need.": "호스트가 방 애드온을 업데이트했습니다. 필요한 애드온이 모두 있습니다.",
   "Your edit didn't reach the room: {e}": "편집한 내용이 방에 전달되지 않았습니다: {e}",
   "Your room is being brought here. Press Play again in a moment.": "방을 여기로 가져오는 중입니다. 잠시 후 플레이를 다시 누르세요.",
   "Car development difficulty": "차량 개발 난이도",

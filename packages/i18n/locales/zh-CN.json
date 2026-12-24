@@ -2338,6 +2338,7 @@
   "The host edited the career.": "房主编辑了生涯。",
   "The host edited the career: {summary}": "房主编辑了生涯：{summary}",
   "The host updated the room's addons. Get them before the next session.": "房主更新了房间插件。请在下一次会话前获取。",
+  "The host updated the room's addons. You have every addon you need.": "房主更新了房间插件。你已有全部所需的插件。",
   "Your edit didn't reach the room: {e}": "你的编辑未能送达房间：{e}",
   "Your room is being brought here. Press Play again in a moment.": "正在将你的房间移到此处。请稍后再次点击“开始游戏”。",
   "Car development difficulty": "赛车研发难度",

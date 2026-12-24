@@ -131,19 +131,25 @@ fn a_player_is_told_when_the_host_updates_the_rooms_addons_and_what_is_missing()
     let before = room(false, vec![at("a.track", "0.1.3")]);
     let after = room(false, vec![at("a.track", "0.1.4")]);
     assert_eq!(
-        room_addons_news(Some(&before), Some(&after)).as_deref(),
+        room_addons_news(Some(&before), Some(&after), true).as_deref(),
         Some("The host updated the room's addons. Get them before the next session.")
     );
-    assert_eq!(room_addons_news(Some(&after), Some(&after)), None);
     assert_eq!(
-        room_addons_news(Some(&room(false, vec![])), Some(&after)),
+        room_addons_news(Some(&after), Some(&room(false, vec![])), false).as_deref(),
+        Some("The host updated the room's addons. You have every addon you need."),
+        "nothing to get once one is out"
+    );
+    assert_eq!(room_addons_news(Some(&after), Some(&after), false), None);
+    assert_eq!(
+        room_addons_news(Some(&room(false, vec![])), Some(&after), true),
         None,
         "not when the launcher first reads the set"
     );
     assert_eq!(
         room_addons_news(
             Some(&room(true, vec![])),
-            Some(&room(true, vec![at("a.track", "0.1.4")]))
+            Some(&room(true, vec![at("a.track", "0.1.4")])),
+            true
         ),
         None,
         "the host made it"
@@ -166,7 +172,10 @@ fn a_room_from_the_first_published_module_offers_no_room_addons() {
         id: "a.track".into(),
         version: "0.1.4".into(),
     }];
-    assert_eq!(room_addons_news(Some(&with_set), Some(&first(false))), None);
+    assert_eq!(
+        room_addons_news(Some(&with_set), Some(&first(false)), false),
+        None
+    );
     let look: Look = serde_json::from_value(serde_json::json!({
         "code": "F1-ABC123", "name": "Room", "host": "Host", "shared": true,
         "problems": ["turn on the host's addons first, at the host's versions: a.track 0.1.4"],

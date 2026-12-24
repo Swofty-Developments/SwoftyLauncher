@@ -2338,6 +2338,7 @@
   "The host edited the career.": "El anfitrión ha editado la trayectoria.",
   "The host edited the career: {summary}": "El anfitrión ha editado la trayectoria: {summary}",
   "The host updated the room's addons. Get them before the next session.": "El anfitrión ha actualizado los addons de la sala. Obtenlos antes de la próxima sesión.",
+  "The host updated the room's addons. You have every addon you need.": "El anfitrión ha actualizado los addons de la sala. Ya tienes todos los que necesitas.",
   "Your edit didn't reach the room: {e}": "Tu cambio no ha llegado a la sala: {e}",
   "Your room is being brought here. Press Play again in a moment.": "Se está trayendo tu sala aquí. Vuelve a pulsar Jugar en un momento.",
   "Car development difficulty": "Dificultad del desarrollo del coche",

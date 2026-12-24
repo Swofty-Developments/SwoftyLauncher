@@ -470,12 +470,15 @@ pub(crate) fn host_edit_news(was: Option<&Room>, now: Option<&Room>) -> Option<S
     })
 }
 
-/// What a player is told when the room they are in plays with other addons than it did: the host updated them.
-pub(crate) fn room_addons_news(was: Option<&Room>, now: Option<&Room>) -> Option<String> {
+/// What a player is told when the room they are in plays with other addons than it did: the host updated them. `lacks`:
+/// some of them aren't here yet. There is nothing to get after the host only took one out.
+pub(crate) fn room_addons_news(was: Option<&Room>, now: Option<&Room>, lacks: bool) -> Option<String> {
     let (was, now) = (was?, now?);
     let (had, has) = (was.played_set(), now.played_set());
-    (!now.host && was.code == now.code && !had.is_empty() && had != has)
-        .then(|| tr("The host updated the room's addons. Get them before the next session.").to_owned())
+    (!now.host && was.code == now.code && !had.is_empty() && had != has).then(|| match lacks {
+        true => tr("The host updated the room's addons. Get them before the next session.").to_owned(),
+        false => tr("The host updated the room's addons. You have every addon you need.").to_owned(),
+    })
 }
 
 /// Whether the host can update the room's addons: the module keeps them ([`Room::room_addons`]).
@@ -781,22 +784,26 @@ impl Shell {
         self.manager.log_load(view.room.is_some());
         if view != self.manager.view {
             let was = self.manager.view.room.as_ref();
+            let missing =
+                (was.map(Room::played_set) != view.room.as_ref().map(Room::played_set)).then(|| {
+                    view.room
+                        .as_ref()
+                        .map(|r| mp::missing_room_addons(&self.store.root, r.played_set()))
+                        .unwrap_or_default()
+                });
+            let lacks = missing.as_ref().is_some_and(|m| !m.is_empty());
             for text in [
                 host_edit_news(was, view.room.as_ref()),
-                room_addons_news(was, view.room.as_ref()),
+                room_addons_news(was, view.room.as_ref(), lacks),
             ]
             .into_iter()
             .flatten()
             {
                 post(Notification::info(text), cx);
             }
-            if was.map(Room::played_set) != view.room.as_ref().map(Room::played_set) {
+            if let Some(missing) = missing {
                 self.manager.getting.settle();
-                self.manager.missing = view
-                    .room
-                    .as_ref()
-                    .map(|r| mp::missing_room_addons(&self.store.root, r.played_set()))
-                    .unwrap_or_default();
+                self.manager.missing = missing;
             }
             if let Some(Link::Down(why)) = &view.link
                 && self.manager.view.link != view.link

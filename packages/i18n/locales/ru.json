@@ -2338,6 +2338,7 @@
   "The host edited the career.": "Хост изменил карьеру.",
   "The host edited the career: {summary}": "Хост изменил карьеру: {summary}",
   "The host updated the room's addons. Get them before the next session.": "Хост обновил аддоны комнаты. Получите их до следующей сессии.",
+  "The host updated the room's addons. You have every addon you need.": "Хост обновил аддоны комнаты. У вас есть все нужные.",
   "Your edit didn't reach the room: {e}": "Ваше изменение не дошло до комнаты: {e}",
   "Your room is being brought here. Press Play again in a moment.": "Ваша комната переносится сюда. Нажмите «Играть» ещё раз через мгновение.",
   "Car development difficulty": "Сложность разработки болида",
