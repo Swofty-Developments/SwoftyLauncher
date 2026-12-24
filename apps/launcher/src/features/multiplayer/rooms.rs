@@ -410,7 +410,7 @@ impl Shell {
         let action = if own {
             Btn::new(
                 SharedString::from(format!("mp-open-{}", room.code)),
-                tr("Open room"),
+                tr("Open"),
                 p,
             )
             .go()
