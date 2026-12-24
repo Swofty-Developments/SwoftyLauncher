@@ -18,6 +18,7 @@
 #include "capabilities.hpp"
 #include "career.hpp"
 #include "frame_limit.hpp"
+#include "grid.hpp"
 #include "gui.hpp"
 #include "humans.hpp"
 #include "load.hpp"
@@ -87,6 +88,9 @@ public:
     // Around the game's pick of the first practice's drivers for one team (practice.hpp); `cars` are its two.
     practice::Held practice_begin(uintptr_t manager, uint8_t team);
     void practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2);
+    // Before the game puts the car of the start entry at `entry` on the grid (grid.hpp): with the first of them the grid is
+    // logged, and a race's broken one mended in a game that was shown sessions of the room's host. Not the game thread.
+    void on_grid_place(uintptr_t sim, uintptr_t entry);
     void on_registrar(uintptr_t handlers);
     // Whether the game's AdvanceToNextEvent handler runs (not while held: the press is reported instead).
     bool on_advance_pressed(uintptr_t view);
@@ -402,8 +406,10 @@ private:
     int64_t messages_since_ms_ = 0;
     unsigned messages_shown_ = 0;
     bool shares_knowledge() const;
-    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for.
+    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for. Of two whose
+    // values were bad once, no more are taken.
     std::string knowledge_frame_;
+    std::optional<unsigned> knowledge_stopped_;
     unsigned knowledge_pairing_ = 0;
     void take_knowledge(const std::string &frame);
     void show_knowledge(uintptr_t sim);
@@ -421,6 +427,8 @@ private:
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
     uintptr_t rate_at_ = 0;
     std::atomic<uint64_t> puppet_conn_{0};
+    // Off after a grid that did not read as one.
+    std::atomic<bool> grid_off_{false};
     // The connection that began the puppet, also after its end; the last one that released Continue and has not asked for
     // anything of a session since, as a room does when it is left; and when a guest counts as having left (0: has not).
     std::atomic<uint64_t> puppet_owner_{0}, bye_conn_{0};
@@ -500,6 +508,9 @@ private:
     uint64_t pause_conn_ = 0;
     // The room's say in the first practice's drivers and the connection that gave it; under m_.
     std::optional<practice::Choice> practice_;
+    // The host's last qualifying result, the first car first, until its next race is over; under m_.
+    std::vector<uint8_t> host_order_;
+    void keep_host_order(int64_t stage, const std::vector<recording::Puppet::Result> &cars);
     uint64_t practice_conn_ = 0;
     std::optional<uint64_t> setup_conn_;
     bool session_setup_ = false;

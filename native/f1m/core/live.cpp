@@ -151,6 +151,8 @@ const char *hook_name(Hook h)
         return "RaceSimNotificationsManager::ProcessRaceSimEvent";
     case Hook::practice_pick:
         return "the weekend manager's practice driver pick";
+    case Hook::grid_place:
+        return "RaceSim's place on the grid";
     case Hook::registrar:
         return "RaceGUIEvents::RegisterEvents";
     case Hook::advance_handler:
@@ -317,6 +319,11 @@ void Live::install_hooks(bool first)
         if (first || control)
             log_(gate_hooked_ ? std::string("hook RaceWeekendManager::StageProceed: in (race.gate)")
                               : "hook RaceWeekendManager::StageProceed: not in (" + gate_why + "); race.gate is unavailable");
+    }
+    if (writes_ok_ && attempted_.insert(Hook::grid_place).second) {
+        const uintptr_t at = row("race.grid.place");
+        const std::string why = at ? p_->hook(Hook::grid_place, at, 0, false) : "race.grid.place";
+        log_("hook " + std::string(hook_name(Hook::grid_place)) + (why.empty() ? ": in" : ": not in (" + why + ")"));
     }
     if (!attempted_.count(Hook::car_da_load) && table.status("career.looks").ok()) {
         auto install = [&](Hook h, const char *id) {
@@ -570,6 +577,8 @@ void Live::on_race_tick(uintptr_t sim)
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
         if (shares_knowledge())
             known = knowledge_.due(*p_, sim, command_handlers(), who, now_ms());
+        if (const std::string bad = knowledge_.problem(); !bad.empty() && log_)
+            log_("race.puppet: what practice taught the other players' cars is not sent for the rest of this session: " + bad);
         if (shares_events())
             happened = events_out_.due(*p_, sim);
         if (shares_laps())
@@ -832,7 +841,7 @@ bool Live::shares_knowledge() const { return !knowledge_off_ && table_ && table_
 
 void Live::take_knowledge(const std::string &frame)
 {
-    if (!shares_knowledge() || frame.find("\"knowledge\"") == std::string::npos)
+    if (!shares_knowledge() || knowledge_stopped_ == puppet_.pairing() || frame.find("\"knowledge\"") == std::string::npos)
         return;
     knowledge_frame_ = frame;
     knowledge_pairing_ = puppet_.pairing();
@@ -846,10 +855,14 @@ void Live::show_knowledge(uintptr_t sim)
     if (knowledge_frame_.empty() || !shares_knowledge() || !puppet_.on() || !puppet_.shows(sim) || puppet_.replaced(*p_, sim) ||
         puppet_.host_ahead())
         return;
-    std::string why;
-    const unsigned changed = knowledge::show(*p_, sim, command_handlers(), std::exchange(knowledge_frame_, {}), &why);
+    const auto [changed, why, bad] =
+        knowledge::show(*p_, sim, command_handlers(), std::exchange(knowledge_frame_, {}), host_sets_up());
+    if (!bad.empty())
+        knowledge_stopped_ = puppet_.pairing();
     if (!log_)
         return;
+    if (!bad.empty())
+        log_("race.puppet: what practice taught the player's own cars is not shown for the rest of this session: " + bad);
     if (changed && !std::exchange(knowledge_told_, true))
         log_("race.puppet: what practice taught the player's own cars follows the host's game");
     if (!why.empty() && why != knowledge_why_)
@@ -1168,6 +1181,38 @@ void Live::practice_end(const practice::Held &held, uintptr_t manager, uintptr_t
         log_("race.practice_drivers: team " + std::to_string(held.team) + (held.kept ? ", a player's: " : ": ") +
              std::to_string(practice::driver(*p_, manager, car1)) + " and " +
              std::to_string(practice::driver(*p_, manager, car2)));
+}
+
+void Live::on_grid_place(uintptr_t sim, uintptr_t entry)
+{
+    uintptr_t entries = 0, session = 0;
+    uint8_t stage = 0;
+    if (!p_ || grid_off_)
+        return;
+    const bool reads = p_->get(sim + grid::ENTRIES, &entries) && entries && p_->get(sim + sim::SESSION, &session) && session &&
+                       p_->get(session + car_setup::STAGE, &stage);
+    if (reads && entry != entries)
+        return;
+    const auto places = reads ? grid::read(*p_, sim, entries) : std::nullopt;
+    if (!places) {
+        grid_off_ = true;
+        log_("race.grid: the starting grid does not read; it is left alone from now on");
+        return;
+    }
+    const bool whole = grid::whole(*places);
+    log_("race.grid: session " + std::to_string(stage) + ", the places by car " + grid::text(*places) +
+         (whole ? "" : ": not one for each car"));
+    if (whole || (stage != car_setup::RACE && stage != car_setup::SPRINT) || !puppet_owner_)
+        return;
+    std::vector<uint8_t> order;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        order = host_order_;
+    }
+    const auto after = grid::mended(*places, order);
+    const bool written = grid::write(*p_, sim, entries, *places, after);
+    log_("race.grid: " + std::string(written ? "mended to " : "could not be mended to ") + grid::text(after) +
+         (order.empty() ? ", with no result of the host" : ""));
 }
 
 void Live::on_registrar(uintptr_t handlers) { handlers_ = handlers; }
@@ -3954,6 +3999,19 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
     });
 }
 
+// A race takes its grid from the qualifying before it, whether or not this game could end that session itself.
+void Live::keep_host_order(int64_t stage, const std::vector<recording::Puppet::Result> &cars)
+{
+    std::vector<uint8_t> order;
+    if (recording::qualifying_stage(stage)) {
+        order.resize(cars.size());
+        for (size_t car = 0; car < cars.size(); car++)
+            order[cars[car].place - 1] = static_cast<uint8_t>(car);
+    }
+    std::lock_guard<std::mutex> lock(m_);
+    host_order_ = std::move(order);
+}
+
 Status Live::puppet_finish(std::string_view json, Done done)
 {
     if (!p_)
@@ -3976,6 +4034,7 @@ Status Live::puppet_finish(std::string_view json, Done done)
             return Status::refused("the result's places are not one for each car");
         cars[static_cast<size_t>(car)] = {static_cast<unsigned>(place), static_cast<float>(c["best_lap"].as_double())};
     }
+    keep_host_order(args["stage"].as_int(), cars);
     return game_queue().post([this, stage = args["stage"].as_int(), cars = std::move(cars), done = std::move(done)] {
         if (!writes_ok_) {
             done(table_->status("race.puppet.writes"), {});

@@ -33,6 +33,9 @@ enum class Hook {
     // race.practice.pick: the weekend manager's pick of a team's first practice drivers; Live::practice_begin before it
     // and practice_end after.
     practice_pick,
+    // race.grid.place: RaceSim's step that puts one start entry's car on the grid, once a car as a session starts;
+    // Live::on_grid_place before it.
+    grid_place,
     // race.cmd_registrar: RegisterEvents(this, view); Live::on_registrar gets the handlers' `this`.
     registrar,
     // career.flow.advance_handler: the AdvanceToNextEvent handler; skipped while Live::on_advance_pressed says so.
