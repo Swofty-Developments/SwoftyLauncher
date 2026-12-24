@@ -1519,7 +1519,11 @@ mod not_loaded_tests {
         let session = dir.join(super::super::play::SESSION_FILE);
         std::fs::write(&session, r#"{"launcher":"1.0.0"}"#).unwrap();
         assert!(super::note_outside_end(&dir, Some(1)).is_none());
-        std::fs::write(dir.join("native.log"), "19:50:50.585 exit record: on\n").unwrap();
+        std::fs::write(
+            dir.join("native.log"),
+            "19:50:50.585 exit record: on, its start too\n",
+        )
+        .unwrap();
         assert!(super::note_outside_end(&dir, Some(0)).is_none());
         assert!(super::note_outside_end(&dir, Some(0xC000_0409_u32 as i32)).is_none());
         assert_eq!(super::note_outside_end(&dir, Some(1)), Some(super::ENDED_OUTSIDE));
