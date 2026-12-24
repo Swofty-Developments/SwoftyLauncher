@@ -225,21 +225,26 @@ test("until the strip is gone its button says why the days stopped, and never th
     }
 });
 
-test("the strip gives way when the guest's own game runs days, and stays open for them", async () => {
-    const t = await mounted(room(run(1)));
-    t.panel.onAdvancingChange(true);
-    [...t.listeners.values()].filter((l) => l.at === "MainHud/advancing").forEach((l) => l.fn(true));
-    assert.deepEqual(t.events.slice(-2), ["own update", "own days"], "the game's own days are read");
-    assert.equal(t.panel.state.advancing, true);
-    assert.deepEqual([t.panel.button().label, t.panel.button().disabled], ["Stop", false]);
-    assert.deepEqual([...t.listeners.values()].map((l) => l.at), ["Calendar/currentDay"], "only the game's newest one is left");
-    assert.deepEqual([t.said, t.clock.open(), t.errors], [[{ run: 7, screen: "Drivers" }, {}], 0, []]);
-    t.set(room(run(1), { me: "b" }));
-    t.clock.pass(3000);
-    assert.deepEqual([t.events.includes("hide"), t.panel.state.advancing], [false, true]);
-    t.stop();
-    assert.equal(t.panel.state.advancing, true, "leaving the room doesn't close it either");
-});
+for (const first of ["the panel", "the room"])
+    test("the strip gives way when the guest's own game runs days, and shows those, with " + first + " told first", async () => {
+        const t = await mounted(room(run(1)));
+        const ours = () => [...t.listeners.values()].filter((l) => l.at === "MainHud/advancing").forEach((l) => l.fn(true));
+        const steps = [() => t.panel.onAdvancingChange(true), ours];
+        (first === "the panel" ? steps : steps.reverse()).forEach((f) => f());
+        assert.deepEqual(t.events.slice(-2), ["own update", "own days"], "the game's own days are read");
+        assert.equal(t.panel.state.advancing, true);
+        assert.deepEqual([t.panel.button().label, t.panel.button().disabled], ["Stop", false]);
+        assert.deepEqual([...t.listeners].map(([id, l]) => [id, l.at]), [[t.panel._dateListenerID, "Calendar/currentDay"]], "one is left, and the panel knows it");
+        [...t.listeners.values()].forEach((l) => l.fn(FROM + 1));
+        t.panel.onDayChangeAnimateComplete();
+        assert.deepEqual(t.events.slice(-2), ["own day", "TimelineDayAnimateComplete"], "a new day of the game's reaches its panel");
+        assert.deepEqual([t.said, t.clock.open(), t.errors], [[{ run: 7, screen: "Drivers" }, {}], 0, []]);
+        t.set(room(run(1), { me: "b" }));
+        t.clock.pass(3000);
+        assert.deepEqual([t.events.includes("hide"), t.panel.state.advancing], [false, true]);
+        t.stop();
+        assert.equal(t.panel.state.advancing, true, "leaving the room doesn't close it either");
+    });
 
 test("the panel is the game's again after the run, after the room and with the page", async () => {
     for (const end of [(t) => t.set(room(null)), (t) => t.set({ room: null }), (t) => t.set({ ...room(run(1)), link: { state: "closed" } }), (t) => t.stop()]) {

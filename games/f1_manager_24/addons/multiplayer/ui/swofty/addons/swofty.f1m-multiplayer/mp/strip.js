@@ -271,12 +271,16 @@ define(["./native"], function (Native) {
             return was;
         }
 
-        // This game runs days itself: its panel has just opened the strip for them, which now shows those.
+        // This game runs days itself, and the strip now shows those. The panel hears of them before us or after us. A listener
+        // it made before has our function for a new day, so it gets one with its own.
         function giveWay() {
             var was = release();
+            var opened = panel._dateListenerID !== was.date0;
             closing = null;
-            if (panel._dateListenerID !== was.date0)
-                game.data.releaseListener(was.date0);
+            game.data.releaseListener(was.date0);
+            if (opened)
+                game.data.releaseListener(panel._dateListenerID);
+            panel._dateListenerID = opened ? game.data.getPropertyListener(["Calendar"], "currentDay", panel.onDayChange) : 0;
             panel.setState({ animateDayChange: false });
             panel.updateCurrentDay();
             panel.getAllDays();
