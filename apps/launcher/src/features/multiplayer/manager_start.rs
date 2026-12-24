@@ -367,7 +367,7 @@ pub(super) fn other_lines(page: &LivePage) -> Vec<Line> {
     lines.extend(
         page.members
             .iter()
-            .filter(|m| m.id != page.me && !m.spectator && m.connected && m.is_starting())
+            .filter(|m| m.id != page.me && !m.watches() && m.connected && m.is_starting())
             .filter(|m| m.fault().is_none() && !named(&m.id))
             .map(|m| Line::Loading(trf!("{name}'s game is starting.", name = m.name))),
     );
