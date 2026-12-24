@@ -486,15 +486,15 @@ define(["./kit", "./motion", "./native", "./note", "./words", "./table"], functi
     }
 
     // The game simulates the rest of qualifying once both cars of its own player are out, whoever else is still in. Whose
-    // game does: "all" when it is the host's, "own" when it is only this player's. Null when it goes on, or nobody is left.
+    // game does: "all" when it is the host's, "own" when it is only this player's and another one is in. Null when it goes on.
     function simulates(r, out) {
-        if (!out || r.live.not_live || r.live.host_left || !r.host)
+        if (!out || r.live.not_live || r.live.host_left || !r.host || !r.others.length)
             return null;
         var racing = r.members.filter(function (m) { return !m.spectator && (m.connected || m.id === r.me.id) && !cannotRace(m) && has(out.field, m.team); });
         var gone = function (m) { return has(racing, m) && !has(out.left, m.team); };
-        if (!racing.some(function (m) { return has(out.left, m.team); }))
-            return null;
-        return gone(r.host) ? "all" : gone(r.me) ? "own" : null;
+        if (gone(r.host))
+            return "all";
+        return gone(r.me) && racing.some(function (m) { return has(out.left, m.team); }) ? "own" : null;
     }
 
     // That line, as a text of the add-on's in the game's language. Null where this game has no words for it.
