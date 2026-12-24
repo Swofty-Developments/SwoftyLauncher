@@ -75,6 +75,17 @@ fn lost_line(name: &str, until: Option<u64>, now: u64) -> Option<String> {
     ))
 }
 
+/// The line under a player's name: the host's or your own word, never both, then the ping.
+fn seat_note(host: bool, me: bool, ping: Option<String>) -> Option<String> {
+    let role = match (host, me) {
+        (true, _) => Some(tr("Host").to_owned()),
+        (false, true) => Some(tr("You").to_owned()),
+        (false, false) => None,
+    };
+    let parts: Vec<String> = role.into_iter().chain(ping).collect();
+    (!parts.is_empty()).then(|| parts.join(" \u{00b7} "))
+}
+
 /// The state of `seat` and the live document's copy of the player. `online` lists who is in the room and whether their
 /// launcher is connected to it; it says where a player is while no game runs the room's session.
 pub(super) fn seat_of(
@@ -505,13 +516,16 @@ impl Shell {
                 true => card.action(self.manager_free_action(seat, p, cx)),
                 false => card,
             };
-            let card = match member.as_ref().and_then(|x| x.ping_ms) {
-                Some(ms) if state != Shown::Live(Seat::Away) => card.tag(trf!("{ms} ms", ms = ms)),
-                _ => card,
-            };
-            let card = if seat.host { card.tag(tr("Host")) } else { card };
-            let card = if who.me { card.tag(tr("You")) } else { card };
-            card.into_any_element()
+            let ping = member
+                .as_ref()
+                .and_then(|x| x.ping_ms)
+                .filter(|_| state != Shown::Live(Seat::Away));
+            card.note(seat_note(
+                seat.host,
+                who.me,
+                ping.map(|ms| trf!("{ms} ms", ms = ms)),
+            ))
+            .into_any_element()
         });
         let open: Vec<AnyElement> = match &room.open_seats {
             Some(seats) => seats
@@ -718,7 +732,18 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::lost_line;
+    use super::{lost_line, seat_note, tr};
+
+    #[test]
+    fn the_line_under_a_name_says_host_or_you_but_not_both() {
+        let ping = || Some("42 ms".to_owned());
+        let host = format!("{} \u{00b7} 42 ms", tr("Host"));
+        assert_eq!(seat_note(true, true, ping()), Some(host.clone()));
+        assert_eq!(seat_note(true, false, ping()), Some(host));
+        assert_eq!(seat_note(false, true, None), Some(tr("You").to_owned()));
+        assert_eq!(seat_note(false, false, ping()), ping());
+        assert_eq!(seat_note(false, false, None), None);
+    }
 
     #[test]
     fn a_lost_launcher_is_waited_for_until_its_time_has_passed() {
