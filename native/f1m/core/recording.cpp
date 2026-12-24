@@ -29,6 +29,13 @@ constexpr uint8_t RUN_STATES = 0xc, PIT_STATES = 0x10;
 constexpr float AHEAD = 0.5f, AHEAD_REAL = 0.25f;
 // A guest that trails by more than this many seconds, and as many of its player's own time, plays up to twice as fast.
 constexpr float TRAILS = 2, TRAILS_REAL = 1.5f;
+// How far it may trail before it jumps instead: this many seconds and as many of its player's own time, or LATE_LEAST.
+constexpr float LATE = 2, LATE_REAL = 2, LATE_LEAST = 6;
+// The same where it is not kept near: as many seconds waiting, at the normal rate.
+constexpr float FAR_SECONDS = 20;
+// Where the host's session stands or is over, a guest still this far off in its player's own time plays twice as fast,
+// and one HURRY_REAL off faster still until it is that near: it stands there too within about a second.
+constexpr float NEARLY_REAL = 0.3f, HURRY_REAL = 2, HURRY = 5;
 // The clock is set back when it is past the host's by no more than this, in the player's own time.
 constexpr float MAX_BACK_REAL = 4;
 constexpr float STANDS_WITHIN = 0.001f;
@@ -820,6 +827,10 @@ float Puppet::played_at(float clock) const
     return rate > 0 ? rate : host_rate_;
 }
 
+float Puppet::most_late(float rate) { return std::max(LATE_LEAST, LATE + LATE_REAL * rate); }
+
+unsigned Puppet::lands_behind(float rate) { return 1 + static_cast<unsigned>(std::ceil(AHEAD_REAL * rate)); }
+
 float Puppet::advance(Platform &p, uintptr_t sim, float delta)
 {
     if (ended_.exchange(false)) {
@@ -859,6 +870,16 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
     const float trails = float(newest_) - clock, most = TRAILS + TRAILS_REAL * rate;
     if (trails > most)
         rate *= 1 + std::min(1.0f, (trails - most) / most);
+    if (near_ && (stand_ || host_state_ == STATE_OVER)) {
+        const float left = (stand_ ? *stand_ : float(newest_)) - clock, own = std::max(played_at(clock), 1.0f);
+        hurries_ = left > (hurries_ ? NEARLY_REAL : HURRY_REAL) * own;
+        if (hurries_)
+            rate = std::max(rate, HURRY * left);
+        else if (left > NEARLY_REAL * own)
+            rate = std::max(rate, 2 * own);
+    } else {
+        hurries_ = false;
+    }
     played_ = rate;
     const float step = delta / game * rate;
     return stand_ ? std::min(step, *stand_ - clock) : step;
@@ -944,19 +965,36 @@ void Puppet::top_up(Platform &p, uintptr_t sim)
 
 void Puppet::write_buffered(Platform &p, uintptr_t sim)
 {
-    auto behind = static_cast<unsigned>(float(MAX_LATE) * std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE));
+    if (buffer_.empty())
+        return;
+    const bool keeps = near_;
+    const float fast = std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE),
+                most = keeps ? most_late(fast) : FAR_SECONDS * fast;
+    float clock = 0;
+    const bool jumps = attached_ && (keeps ? p.get(sim + CLOCK, &clock) && float(newest_) - clock > most
+                                           : buffer_.size() > static_cast<unsigned>(most));
     // With all of them in at once the next ones would pile up for as long as these play, so a guest that fell behind once
     // would get its race in lumps from then on, and the standing and the lap times, which are those of the last one
     // written, would run ahead of the cars. The first ones and a jump go in whole.
     bool paced = attached_ != 0;
-    if (buffer_.size() > (attached_ ? behind : MAX_BEHIND)) {
+    // The second a jump lands on. The one before it goes in as well: what the game shows at the start of a second besides
+    // the cars' places is that one's, and a host can stand right there.
+    std::optional<unsigned> lands;
+    if (jumps && keeps) {
+        const unsigned last = std::prev(buffer_.end())->first, back = lands_behind(fast);
+        lands = buffer_.lower_bound(last - std::min(last, back - 1))->first;
+        buffer_.erase(buffer_.begin(), buffer_.lower_bound(*lands - std::min(*lands, 1u)));
+        paced = false;
+    } else if (jumps || (!attached_ && buffer_.size() > MAX_BEHIND)) {
         buffer_.erase(buffer_.begin(), std::prev(buffer_.end(), 2));
         paced = false;
     }
     while (!buffer_.empty()) {
         auto b = std::move(buffer_.begin()->second);
         buffer_.erase(buffer_.begin());
-        std::string why = write(p, sim, b, behind);
+        std::string why = write(p, sim, b, lands ? 0 : static_cast<unsigned>(most));
+        if (lands && why.empty() && b.second.number >= *lands)
+            lands.reset();
         if (!why.empty() && why != last_reason_)
             problem_ = "second " + std::to_string(b.second.number) + " of the host's race was not written: " + why;
         last_reason_ = std::move(why);

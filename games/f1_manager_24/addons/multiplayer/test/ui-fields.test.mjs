@@ -15,7 +15,7 @@ const FREE = null;
 const of = (names, more) => Object.assign(Object.fromEntries(names.split(" ").map((n) => [n, FREE])), more);
 
 // What a room sends. FREE isn't looked into; [x] is a list of x.
-const RACE = of("chooses in_session at_lights session_ready stage frames_stale session session_setup session_setup_off rate my_ask stands replays replay setup", {
+const RACE = of("chooses in_session at_lights session_ready stage frames_stale session session_setup session_setup_off rate my_ask stands replays replay behind setup", {
     showing: of("shows"), rate_by: of("member asked_by at"), paused: of("by"), pause: of("on by who at why"), stand: of("clock why by who"),
     follow: of("from to by step"), choice: of("id stage to by asked decided go"), scene: of("stage step"), result: of("stage rows"),
     asks: [of("member rate at")], orders: [of("id car stage command pressed_at state reason note at")], tyres: [of("car set left sets")],

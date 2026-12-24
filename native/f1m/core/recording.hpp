@@ -175,9 +175,15 @@ class Puppet {
 public:
     // Seconds of the host's a guest starts with at most, and how far a new session's lie below the old one's.
     static constexpr unsigned MAX_BEHIND = 4;
-    // Seconds the guest may trail the newest one before its clock jumps (at the normal rate), and the most kept: more than
-    // it may trail at the highest rate, or it would lose the oldest and never jump. A guest catches up long before that.
-    static constexpr unsigned MAX_LATE = 20, MAX_BUFFERED = 330;
+    // The most seconds kept.
+    static constexpr unsigned MAX_BUFFERED = 330;
+    // The seconds the guest may trail the newest one at `rate` before its clock jumps: two of its player's own time, and
+    // enough at the normal rate that a link's short stop is caught up with instead.
+    static float most_late(float rate);
+    // How far behind the newest second a jump lands, so that the race runs on from there.
+    static unsigned lands_behind(float rate);
+    // Off, a guest jumps only once it has more than FAR_SECONDS of the host's waiting at the normal rate, and never hurries.
+    void keep_near(bool on) { near_ = on; }
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
     // How long the game has to begin a session's end after finish.
@@ -324,6 +330,8 @@ private:
     int64_t finish_ms_ = 0;
     float host_rate_ = 0, rate_ = 0, played_ = 0;
     std::optional<float> stand_;
+    bool hurries_ = false;
+    std::atomic<bool> near_{true};
     bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;
