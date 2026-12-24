@@ -649,17 +649,28 @@ void Live::take_events(const std::string &frame, int64_t shown)
 
 void Live::hand_out_events()
 {
-    if (!events_in_.waiting() || !puppet_.on() || !puppet_.attached())
+    if (!puppet_.on() || !puppet_.attached())
+        return;
+    const auto jumped = puppet_.jumped();
+    if (!events_in_.waiting())
         return;
     if (const int64_t now = now_ms(); now - messages_since_ms_ >= 1000) {
         messages_since_ms_ = now;
         messages_shown_ = 0;
     }
-    for (const auto &e : events_in_.reached(puppet_.feed().second)) {
+    std::optional<events::Jump> jump;
+    if (jumped) {
+        jump = {jumped->first, jumped->second};
+        messages_shown_ = 0;
+    }
+    for (const auto &[e, told, shown] : events_in_.reached(
+             puppet_.feed().second, jump, events::MAX_MESSAGES - std::min(messages_shown_, events::MAX_MESSAGES))) {
         for (const auto &use : event_uses_)
             use(e);
-        show_message(e);
-        list_replay(e);
+        if (told)
+            show_message(e);
+        if (shown)
+            list_replay(e);
     }
 }
 

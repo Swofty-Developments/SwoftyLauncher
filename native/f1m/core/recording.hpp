@@ -186,6 +186,8 @@ public:
     static float most_late(float rate);
     // How far behind the newest second a jump lands, so that the race runs on from there.
     static unsigned lands_behind(float rate);
+    // The last second that went in before a jump and the first one after it, once all of that jump is in; once a jump.
+    std::optional<std::pair<unsigned, unsigned>> jumped();
     // Off, a guest jumps only once it has more than FAR_SECONDS of the host's waiting at the normal rate, and never hurries.
     void keep_near(bool on) { near_ = on; }
     // In a race the guest's own start runs until a host car is this far into a lap.
@@ -362,6 +364,7 @@ private:
     // The host's session: its stage, its state, the newest second it sent and the last one written.
     std::optional<int64_t> host_stage_, host_state_;
     unsigned newest_ = 0, written_ = 0;
+    std::optional<std::pair<unsigned, unsigned>> jumped_;
     // How often the host began another session.
     unsigned moves_ = 0;
     // The buffered seconds are of a session after the one attached.
