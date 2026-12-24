@@ -5553,6 +5553,33 @@
    "used_by": [],
    "capability": "race.puppet.weather",
    "match_count": 1
+  },
+  {
+   "id": "race.puppet.tyres",
+   "section": ".udata",
+   "pattern": "0F B6 86 78 09 00 00 C0 E0 05 0A C1 0F B6 4F 21 88 47 20",
+   "match": "0x14227a2db",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14227a2db",
+   "kind": "mid",
+   "names": [
+    "site_RaceSimManager_StageRecord_TyreType"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-tyre-history",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.tyres",
+   "match_count": 1,
+   "expect": "0F B6 86 78"
   }
  ]
 }

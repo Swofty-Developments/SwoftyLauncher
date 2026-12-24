@@ -74,6 +74,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                     act: Object.assign({}, store.act, {
                         here: function (a) { return tell("here", a); },
                         choice: function (a) { return tell("choice", a); },
+                        together: function (a) { return tell("together", a); },
                         result: function (a) { return tell("result", a); },
                         pause: function (a) { return tell("pause", a); },
                         seasonSeen: function (a) { return tell("season_seen", a); },

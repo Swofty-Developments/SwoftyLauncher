@@ -473,8 +473,12 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         var r = read(state, ctx);
         if (!r || r.me.spectator || ctx.silent || linkOnly(state, ctx))
             return null;
-        if (ctx.view === WEEKEND_VIEW && !ctx.raceView && has(LAST, ctx.screen)) {
+        var leaves = leaving && leaving.screen === ctx.screen ? leaving : null;
+        if (ctx.view === WEEKEND_VIEW && !ctx.raceView && (leaves || has(LAST, ctx.screen))) {
             var next = r.others.length ? nextStage(ctx) : null;
+            var shared = leaves && Words.leaving(r, leaves, next && stageName(next));
+            if (shared)
+                return shared;
             return next ? { subLabel: "Next is " + stageName(next) } : null;
         }
         if (r.kind !== "setup" && r.kind !== "overview")
@@ -622,7 +626,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
                 }),
                 race: race ? {
                     session: stageOf(race.session), in_session: race.in_session, setup: race.setup || null, session_ready: race.session_ready, follow: race.follow, choice: race.choice,
-                    chooses: race.chooses, scene: race.scene || null,
+                    chooses: race.chooses, scene: race.scene || null, together: race.together || null,
                     gate: gate ? { session: stageOf(gate.session), waiting_for: gate.waiting_for, parts: gate.parts, ready: gate.ready, can_start_without: gate.can_start_without,
                         working: gate.working, stopped: gate.stopped === true, can_stop: gate.can_stop === true } : null
                 } : null
@@ -649,6 +653,8 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
     var says = { here: false, options: false };
     // The seconds until module options presses the start for a guest whose host's session already runs, or null.
     var joinsIn = null;
+    // The results page module together shares with the room, { stage, screen, kept }, or null.
+    var leaving = null;
     var redrawWords = null;
 
     function explains(on, who) {
@@ -1229,6 +1235,11 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         also: function (on) { explains(on, "options"); },
         joining: function (seconds) {
             joinsIn = seconds;
+            if (redrawWords)
+                redrawWords();
+        },
+        leaving: function (page) {
+            leaving = page;
             if (redrawWords)
                 redrawWords();
         },

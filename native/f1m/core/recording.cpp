@@ -104,6 +104,7 @@ template <size_t N, size_t M> void tame(std::array<uint8_t, N> &data, const std:
 
 // From 0, the leader's.
 unsigned place_of(const Car &c) { return c.records.back()[RECORD_PLACE] & 0x1f; }
+uint8_t tyre_type_of(const Car &c) { return static_cast<uint8_t>(c.records.back()[RECORD_PLACE] >> TYRE_TYPE_SHIFT); }
 
 void put_pose(std::string &out, const Pose &q)
 {
@@ -777,12 +778,19 @@ void Puppet::set_on(bool on, End end)
     on_ = on;
 }
 
-bool Puppet::ready(std::optional<int64_t> stage)
+bool Puppet::ready(std::optional<int64_t> stage) const
 {
     if (buffer_.empty() || (host_stage_ && stage && *host_stage_ != *stage))
         return false;
     auto known = host_stage_ ? host_stage_ : stage;
     return under_way_ || (known && !race_stage(*known));
+}
+
+bool Puppet::can_start(Platform &p, uintptr_t sim, std::optional<int64_t> stage) const
+{
+    // The session's own first step comes before its first tick, while its cars are still being set up.
+    return on_ && !attached_ && !quiet() && sim && sim == ticked_ && ready(stage) && idle(p, sim) &&
+           session_problem(p, sim, rate_at_).empty();
 }
 
 bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
@@ -793,8 +801,7 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
         return !attached_;
     own_race_ = on_ && stage && race_stage(*stage) && host_at_ == stage ? sim : 0;
     if (!attached_) {
-        // The session's own first step comes before its first tick, while its cars are still being set up.
-        if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !session_problem(p, sim, rate_at_).empty())
+        if (!can_start(p, sim, stage))
             return true;
         write_buffered(p, sim);
         // Nothing of the host's went in, so the guest's own race goes on.
@@ -1257,6 +1264,8 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
         running += run[0] <= 1;
         if (run[0] != UNKNOWN_RUN)
             out.emplace_back(block + CAR_RUN, bytes_of(run));
+        if (tyres_)
+            out.emplace_back(block + CAR_TYRE_TYPE, bytes_of(tyre_type_of(s.cars[i])));
     }
     if (whole && takes_part(p, sim, order, ordered)) {
         for (uint8_t car : order)
