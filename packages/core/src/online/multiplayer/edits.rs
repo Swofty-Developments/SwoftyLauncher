@@ -222,9 +222,9 @@ pub fn report_path(game_dir: &Path, career_id: &str) -> PathBuf {
         .join(format!("{}.json", report_name(career_id)))
 }
 
-/// The career's report from this game folder; `None` when the game hasn't written one for it, or wrote one this
-/// launcher can't read.
-pub fn read_report(game_dir: &Path, career_id: &str) -> Option<CareerReport> {
+/// The career's report the game wrote last, in the game folder or in the data folder's addon storage, where a session's
+/// end moves it; `None` when the game hasn't written one for it, or wrote one this launcher can't read.
+pub fn read_report(_data: &Path, game_dir: &Path, career_id: &str) -> Option<CareerReport> {
     let text = std::fs::read_to_string(report_path(game_dir, career_id)).ok()?;
     serde_json::from_str::<CareerReport>(&text)
         .ok()
@@ -880,10 +880,24 @@ mod tests {
         let path = report_path(&dir, "c-1");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, r#"{"career_id":"c-2"}"#).unwrap();
-        assert!(read_report(&dir, "c-1").is_none());
+        assert!(read_report(&dir.join("data"), &dir, "c-1").is_none());
         std::fs::write(&path, r#"{"career_id":"c-1","calendar":null,"drivers":null}"#).unwrap();
-        assert!(read_report(&dir, "c-1").is_some());
+        assert!(read_report(&dir.join("data"), &dir, "c-1").is_some());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_report_still_reads_once_the_sessions_end_moved_it_out_of_the_game_folder() {
+        let root = std::env::temp_dir().join(format!("career-edits-kept-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (data, game) = (root.join("data"), root.join("game"));
+        let path = report_path(&game, "c-1");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"career_id":"c-1","version":3}"#).unwrap();
+        crate::addons::storage::keep(&data, &game, EDITOR_ADDON, &Default::default()).unwrap();
+        assert!(!path.exists());
+        assert_eq!(read_report(&data, &game, "c-1").map(|r| r.version), Some(3));
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

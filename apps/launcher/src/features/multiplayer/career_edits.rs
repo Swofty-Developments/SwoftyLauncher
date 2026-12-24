@@ -177,13 +177,13 @@ fn season_of(report: &CareerReport) -> Vec<String> {
     rounds.map(|r| r.weekend.clone()).collect()
 }
 
-/// Reads the career's report from the game folder, and the game's own tracks its rounds can race. Nothing here waits
+/// Reads the career's report its game wrote last, and the game's own tracks its rounds can race. Nothing here waits
 /// for the server.
 fn read_local(data: &Path, dir: Option<PathBuf>, career_id: &str) -> LocalCareer {
     let Some(dir) = dir else {
         return LocalCareer::default();
     };
-    let Some(report) = read_report(&dir, career_id) else {
+    let Some(report) = read_report(data, &dir, career_id) else {
         return LocalCareer::default();
     };
     let stock = Game::locate(data, dir)
@@ -1221,7 +1221,7 @@ fn preview_report(missed: bool) -> CareerReport {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use serde_json::json;
     use swofty_core::game_folder::baseline::Identity;
@@ -1315,7 +1315,7 @@ mod tests {
 
     /// The report the game writes at `at` (Unix ms) for a season at Okayama with `okayama` as its track id, at Suzuka
     /// and at a track with the id 60.
-    fn written_report(game: &Game, at: u64, okayama: u32) -> super::CareerReport {
+    fn written_report(data: &Path, game: &Game, at: u64, okayama: u32) -> super::CareerReport {
         let round = |n: u32, weekend: &str, id: u32| {
             json!({"round": n, "weekend": weekend, "track": "", "track_stat_id": id,
                    "completed": false, "current": false, "editable": true})
@@ -1329,7 +1329,7 @@ mod tests {
         let path = swofty_core::online::multiplayer::edits::report_path(&game.dir, "4411");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, report.to_string()).unwrap();
-        read_report(&game.dir, "4411").expect("the report reads")
+        read_report(data, &game.dir, "4411").expect("the report reads")
     }
 
     fn career_set(version: &str) -> Option<Vec<SetCandidate>> {
@@ -1347,7 +1347,7 @@ mod tests {
             &data,
             &game,
             career_set("1.2.0"),
-            &written_report(&game, 2_500_000, 43),
+            &written_report(&data, &game, 2_500_000, 43),
         )
         .unwrap_or_else(|why| panic!("{why}"));
         let picks: Vec<_> = right
@@ -1367,7 +1367,7 @@ mod tests {
             &data,
             &game,
             career_set("1.2.0"),
-            &written_report(&game, 2_500_000, 44),
+            &written_report(&data, &game, 2_500_000, 44),
         )
         .unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(wrong.wrong, ["rw_okayama", "rw_sepang"]);
@@ -1381,7 +1381,7 @@ mod tests {
             &data,
             &game,
             career_set("1.2.0"),
-            &written_report(&game, 2_500_000, 43),
+            &written_report(&data, &game, 2_500_000, 43),
         )
         .unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(tracks.in_game, ["Sepang"]);
@@ -1393,7 +1393,7 @@ mod tests {
     fn a_build_that_is_not_the_careers_offers_no_modded_track_and_says_why() {
         let (data, game) = built_career("reasons", false);
         let why = |set: Option<Vec<SetCandidate>>, at: u64| {
-            tracks_for(&data, &game, set, &written_report(&game, at, 43))
+            tracks_for(&data, &game, set, &written_report(&data, &game, at, 43))
                 .err()
                 .expect("no modded track")
         };
