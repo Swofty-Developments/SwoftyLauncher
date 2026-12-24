@@ -45,6 +45,7 @@ async function mounted(first, { view = "TeamManagement", values = {} } = {}) {
         render(_props, state) { return state.fanfareCount > 0 && state.isTopLevelScreen ? h("layer", {}, state.showFanfare && state.fanfareVNode) : null; }
         forceUpdate() { this.tree = this.render(this.props, this.state); }
     }
+    const stock = FanfareDialogsModule.prototype.render;
     const game = new FanfareDialogsModule();
     const told = [];
     const errors = [];
@@ -59,7 +60,7 @@ async function mounted(first, { view = "TeamManagement", values = {} } = {}) {
     await flush();
     const drawn = () => { game.forceUpdate(); const f = game.tree && game.tree.children[0]; return f ? f.attributes : null; };
     const about = () => { const a = drawn(); return a && plain([a.fanfareType, a.items, a.subReferenceID]); };
-    return { game, told, errors, events, stop, DS, listeners, timers, later, drawn, about, Class: FanfareDialogsModule,
+    return { game, told, errors, events, stop, DS, listeners, timers, later, drawn, about, untouched: () => FanfareDialogsModule.prototype.render === stock,
         advancing: (on) => { DS["MainHud/advancing"] = on; [...listeners.values()].forEach((l) => l.fn(on)); },
         set: (s) => { now = s; if (watcher) watcher(); } };
 }
@@ -142,12 +143,12 @@ test("unknown pop-ups and older rooms show nothing", async () => {
 });
 
 test("taken out, it leaves nothing behind", async () => {
-    const stock = await mounted(room([]));
     const t = await mounted(room([design, rating(201, 2, 90)]));
+    assert.equal(t.untouched(), false);
     t.stop();
     assert.equal(t.about(), null);
     assert.deepEqual([t.listeners.size, t.timers.size, t.told], [0, 0, []]);
-    assert.equal(String(t.Class.prototype.render), String(stock.Class.prototype.render));
+    assert.equal(t.untouched(), true);
     t.set(room([design]));
     assert.equal(t.about(), null);
 });
