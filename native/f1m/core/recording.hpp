@@ -56,6 +56,8 @@ inline constexpr uintptr_t TRACK = 0x238, TRACK_SEGMENTS = 0x538, TRACK_SEGMENT_
 inline constexpr uintptr_t ROW_SEGMENT = 0x1, ROW_SEGMENT_DISTANCE = 0x30;
 // sim::SESSION_TYPE once the session is over.
 inline constexpr int64_t STATE_OVER = 5;
+// While it runs, and before its lights go out: at a race's start and at its restart after a red flag.
+inline constexpr uint8_t STATE_RACES = 1, STATE_LIGHTS = 2;
 // The classification the race's result is made from: kept once built, so a count of 0 has the game build it again.
 inline constexpr uintptr_t CLASSIFIED_NUM = 0x972f90;
 // Each car's lap times, by its sim index: a TArray of LAP_SIZE {float set at, uint32 ms, uint8 car}, best last. The
@@ -141,6 +143,9 @@ std::string misfit(const Second &s, const Track &track);
 // A frame carries its new seconds and REPEATED older ones, at most FRAME_SECONDS.
 inline constexpr unsigned FRAME_SECONDS = 4, REPEATED = 1;
 
+// EWeekendStage: a part of a qualifying or of a sprint shootout.
+bool qualifying_stage(int64_t stage);
+
 // The host's side: keeps each second as it finishes. Game thread.
 class Recorder {
 public:
@@ -180,6 +185,8 @@ public:
 
     enum class End { ended, closed };
     void set_on(bool on, End end = End::ended);
+    // Whoever feeds it ends it when the host is gone for good. Without that this game's own race never stands for a pause.
+    void freed(bool frees) { frees_ = frees; }
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
     // Whether the session `sim` runs shows the host's: only then has one of the host's seconds gone in.
@@ -216,7 +223,16 @@ public:
     // The time the game's Tick of `sim` gets instead of `delta`. Each second plays at the rate the host played it at, a
     // guest that trails far plays faster, and a session that stands stops on the host's own clock.
     float advance(Platform &p, uintptr_t sim, float delta);
-    // Where the host's clock stands; the guest plays up to it and stops there. nullopt while the host's session runs.
+    // A shown session takes the host's state, running or before its lights, in the host's second: the game's own step,
+    // which would change it, doesn't run.
+    void follow_state(bool on) { follow_state_ = on; }
+    // This game's own race stands before its lights until the host's runs or this is off again. Who asked for it lets go
+    // of a host that is gone after 5 minutes, as with stand(); HOLD_START_MS is for one that never does.
+    static constexpr int64_t HOLD_START_MS = 420000;
+    static constexpr unsigned HOLD_START_SECONDS = 3;
+    void hold_start(bool on) { hold_start_ = on; }
+    // Where the host's clock stands; the guest plays up to it and stops there, in a race with its own start too. nullopt
+    // while the host's session runs.
     void stand(std::optional<float> clock)
     {
         ended_ = false;
@@ -283,6 +299,8 @@ private:
     // Why the second is not in; empty once it is.
     std::string write(Platform &p, uintptr_t sim, const Buffered &b, unsigned behind);
     void attach(uintptr_t sim, unsigned stands);
+    void show_state(Platform &p, uintptr_t sim);
+    bool waits_at_lights(Platform &p, uintptr_t sim);
     void drop(const char *why);
 
     enum class Finish { none, ending, ended, failed };
@@ -309,6 +327,17 @@ private:
     bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;
+    // The host's state from the second on it was first sent with.
+    std::map<unsigned, uint8_t> states_;
+    std::atomic<bool> follow_state_{true}, hold_start_{false}, frees_{false};
+    // The newest frame is of a race that runs.
+    bool host_races_ = false;
+    bool state_failed_ = false, start_over_ = false;
+    int64_t start_since_ms_ = 0;
+    // The stage of the newest frame, one this game could not take included.
+    std::optional<int64_t> host_at_;
+    // This game's session, when it is the race the host is in.
+    uintptr_t own_race_ = 0;
     uint8_t state_before_ = 0;
     unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;

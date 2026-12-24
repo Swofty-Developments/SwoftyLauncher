@@ -5,7 +5,7 @@ use std::time::Instant;
 use gpui_kit::component::h_flex;
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::names;
-use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Career, KeptSave, LastDays, Link, Room};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Career, KeptSave, LastDays, Room};
 use swofty_i18n::{tr, trf};
 
 use super::manager::Work;
@@ -49,6 +49,11 @@ impl Left {
             since,
             dismissed: false,
         })
+    }
+
+    /// The same line for a room that closed with the player in it.
+    pub(super) fn when_closed(self) -> Self {
+        Self { closed: true, ..self }
     }
 
     pub(super) fn after(self, last: Option<&LastDays>, held: Option<KeptSave>) -> Self {
@@ -107,8 +112,7 @@ fn stands(left: &Left, room: Option<&Room>, closed: bool) -> bool {
 
 impl Shell {
     pub(super) fn manager_room_closed(&self) -> bool {
-        let view = &self.manager.view;
-        matches!(view.link, Some(Link::Closed(_))) && view.other.is_none()
+        self.manager.view.closed()
     }
 
     /// Takes the line away once a room is open again, and has one for a room that closed.
@@ -127,7 +131,7 @@ impl Shell {
             return;
         };
         let (since, host) = (left.since, left.host);
-        m.left = Some(Left { closed: true, ..left });
+        m.left = Some(left.when_closed());
         m.kept.look_again();
         cx.notify();
         if !host {

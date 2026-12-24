@@ -249,9 +249,9 @@ int Core::start(const Env &env)
     in.twin = twin != nullptr;
     in.conflict = conflict_.name;
     in.arm = arm_;
-    // A guest that saves by hand keeps what these wrote: the game's save takes the driver's confidence and track knowledge
-    // (rva 0x2261710, Save_CarConfig), the stop count and with it the race's pit stop results (rva 0x2227540).
-    in.held["race.puppet.knowledge"] = in.held["race.puppet.laps"] = "it would stay in a career a guest saves";
+    // A guest that saves by hand keeps what this wrote: the game's save takes the stop count and with it the race's pit stop
+    // results (rva 0x2227540).
+    in.held["race.puppet.laps"] = "it would stay in a career a guest saves";
     const auto off = [](const std::string &v) { return v == "off" || v == "0"; };
     if (off(env.replays_env))
         in.held["race.puppet.replays"] = "SWOFTY_F1M_REPLAYS turns it off";
@@ -757,7 +757,7 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "begin" || m == "end")) {
-        s = live().puppet(m == "begin", call.conn);
+        s = live().puppet(m == "begin", call.conn, args["frees"].is_bool() && args["frees"].as_bool());
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "knowledge") {
         if (!args["on"].is_bool()) {
             reply(Status::refused("knowledge takes {\"on\": true | false}"), {});
@@ -765,6 +765,13 @@ void Core::run(const Call &call, Reply reply)
         }
         const Status has = table_.status("race.puppet.knowledge");
         s = has.ok() ? live().knowledge(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "feedback") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("feedback takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.feedback");
+        s = has.ok() ? live().feedback(args["on"].as_bool(), call.conn) : has;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "messages") {
         if (!args["on"].is_bool()) {
             reply(Status::refused("messages takes {\"on\": true | false}"), {});
@@ -772,6 +779,21 @@ void Core::run(const Call &call, Reply reply)
         }
         const Status has = table_.status("race.puppet.events");
         s = has.ok() ? live().messages(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "host_state" || m == "hold_start")) {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused(m + " takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.start");
+        const bool on = args["on"].as_bool();
+        s = !has.ok() ? has : m == "hold_start" ? live().hold_start(on, call.conn) : live().host_state(on, call.conn);
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "weather") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("weather takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.weather");
+        s = has.ok() ? live().weather(args["on"].as_bool(), call.conn) : has;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "replays") {
         if (!args["on"].is_bool()) {
             reply(Status::refused("replays takes {\"on\": true | false}"), {});

@@ -369,6 +369,22 @@
    "match": "0x142298c25",
    "target": "0x142298c25"
   },
+  "race.puppet.feedback": {
+   "match": "0x142284c85",
+   "target": "0x142284c85"
+  },
+  "race.puppet.feedback_best": {
+   "match": "0x142284d44",
+   "target": "0x142284d44"
+  },
+  "race.puppet.feedback_zones": {
+   "match": "0x142299c50",
+   "target": "0x142299c50"
+  },
+  "race.puppet.feedback_share": {
+   "match": "0x142299268",
+   "target": "0x142299268"
+  },
   "race.puppet.events": {
    "match": "0x1422ea800",
    "target": "0x1422ea800"
@@ -532,7 +548,10 @@
   "race.puppet.laps_screens": "the screens and the fuel tables are elsewhere in this build's sim, so the pattern does not match",
   "race.puppet.laps_sim": "the screens and the fuel tables are elsewhere in this build's sim, so the pattern does not match",
   "race.setup.ready": "its bytes are not in this Epic build",
-  "race.setup.times": "its bytes are not in this Epic build"
+  "race.setup.times": "its bytes are not in this Epic build",
+  "race.puppet.feedback_count": "its bytes are not in this Epic build",
+  "race.grid.place": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.weather": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
  },
  "capabilities": {
   "game": true,
@@ -561,10 +580,13 @@
   "race.control.practice_drivers": false,
   "race.control.line_up": false,
   "race.puppet.knowledge": false,
+  "race.puppet.feedback": false,
   "race.puppet.events": false,
   "race.puppet.replays": false,
   "race.control.session_setup": false,
   "race.control.start_tyres": false,
-  "race.puppet.laps": false
+  "race.puppet.laps": false,
+  "race.puppet.start": false,
+  "race.puppet.weather": false
  }
 }

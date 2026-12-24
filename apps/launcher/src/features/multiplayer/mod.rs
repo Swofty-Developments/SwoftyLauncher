@@ -15,6 +15,7 @@ mod manager;
 mod manager_born;
 mod manager_careers;
 mod manager_choice;
+mod manager_closed;
 mod manager_left;
 mod manager_lobby;
 mod manager_other;

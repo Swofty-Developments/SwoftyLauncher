@@ -7,6 +7,7 @@
 
 #include <swofty/json.hpp>
 
+#include "clock.hpp"
 #include "race.hpp"
 #include "ws.hpp"
 
@@ -641,9 +642,10 @@ std::optional<std::vector<Times>> frame_times(const swofty::json::Value &frame, 
 
 // EWeekendStage: the race and the sprint.
 bool race_stage(int64_t stage) { return stage == 9 || stage == 12; }
-bool qualifying_stage(int64_t stage) { return (stage >= 5 && stage <= 7) || (stage >= 14 && stage <= 16); }
 
 } // namespace
+
+bool qualifying_stage(int64_t stage) { return (stage >= 5 && stage <= 7) || (stage >= 14 && stage <= 16); }
 
 std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::string_view frame_json, std::string *why)
 {
@@ -655,6 +657,9 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     const auto frame = swofty::json::parse(frame_json, &err);
     if (!err.ok() || !frame.is_object())
         return refuse("the frame is not a race.read frame");
+    // Known from a frame that comes before this game's race is loaded as well: a host that pauses sends no other.
+    if (const auto *of = frame.find("recording"); of && of->is_object() && (*of)["stage"].is_int())
+        host_at_ = (*of)["stage"].as_int();
     unsigned cars = car_count(p, sim);
     if (!cars)
         return refuse("no race session on this game");
@@ -719,11 +724,15 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
         next_ = attached();
         stand_.reset();
         rates_.clear();
+        states_.clear();
     }
     if (now)
         host_stage_ = now;
     host_state_ = frame["session_type"].is_int() ? std::optional(frame["session_type"].as_int()) : std::nullopt;
+    host_races_ = !skip_ && now && race_stage(*now) && host_state_ == STATE_RACES;
     newest_ = std::max(newest_, last);
+    if (host_state_ == STATE_RACES || host_state_ == STATE_LIGHTS)
+        states_[last] = static_cast<uint8_t>(*host_state_);
     // 0 is a pause, which is this game's own affair.
     if (float rate = 0; number(rec->find("rate"), &rate) && rate > 0 && rate <= MAX_HOST_RATE)
         host_rate_ = rate;
@@ -775,6 +784,7 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
         drop("the game started another session");
     if (quiet())
         return !attached_;
+    own_race_ = on_ && stage && race_stage(*stage) && host_at_ == stage ? sim : 0;
     if (!attached_) {
         // The session's own first step comes before its first tick, while its cars are still being set up.
         if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !session_problem(p, sim, rate_at_).empty())
@@ -812,12 +822,21 @@ float Puppet::played_at(float clock) const
 
 float Puppet::advance(Platform &p, uintptr_t sim, float delta)
 {
-    if (ended_.exchange(false))
+    if (ended_.exchange(false)) {
         stand_.reset();
+        host_at_.reset();
+    }
     played_ = 0;
     float clock = 0, game = 0;
     if (replays_)
         return delta;
+    if (waits_at_lights(p, sim))
+        return 0;
+    // Before its lights the race goes on: the host may wait for this game to get there.
+    if (uint8_t state = 0; !attached_ && on_ && frees_ && !quiet() && stand_ && own_race_ == sim &&
+                           p.get(sim + sim::SESSION_TYPE, &state) && state == STATE_RACES && p.get(sim + CLOCK, &clock) &&
+                           std::isfinite(clock))
+        return std::min(delta, std::max(*stand_ - clock, 0.0f));
     if (!attached_ || attached_ != sim || quiet() || finish_ != Finish::none || next_ || !p.get(sim + CLOCK, &clock) ||
         !std::isfinite(clock))
         return delta;
@@ -839,6 +858,58 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
     played_ = rate;
     const float step = delta / game * rate;
     return stand_ ? std::min(step, *stand_ - clock) : step;
+}
+
+void Puppet::show_state(Platform &p, uintptr_t sim)
+{
+    float clock = 0;
+    uint8_t state = 0;
+    if (!follow_state_ || state_failed_ || !attached_ || attached_ != sim || quiet() || finish_ != Finish::none || next_ ||
+        replays_ || states_.empty() || !p.get(sim + CLOCK, &clock) || !std::isfinite(clock) ||
+        !p.get(sim + sim::SESSION_TYPE, &state) || (state != STATE_RACES && state != STATE_LIGHTS))
+        return;
+    // A second is sent as it ends, so its state holds from the one before it on.
+    auto after = states_.upper_bound(static_cast<unsigned>(std::max(clock, 0.0f)) + 1);
+    if (after == states_.begin())
+        return;
+    const auto now = std::prev(after);
+    states_.erase(states_.begin(), now);
+    if (now->second == state || p.put(sim + sim::SESSION_TYPE, now->second))
+        return;
+    state_failed_ = true;
+    problem_ = "the state of the host's session does not write";
+}
+
+bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
+{
+    uint8_t state = 0;
+    if (attached_ || !p.get(sim + sim::SESSION_TYPE, &state) || state != STATE_LIGHTS) {
+        start_over_ = false;
+        start_since_ms_ = 0;
+        return false;
+    }
+    // Told to go on, it can be told to wait again, as with stand().
+    const bool asked = hold_start_ && on_ && !quiet();
+    if (start_over_ || (!asked && !start_since_ms_))
+        return false;
+    const int64_t now = now_ms();
+    const bool runs = host_races_ || (!buffer_.empty() && buffer_.rbegin()->first >= HOLD_START_SECONDS);
+    const char *why = !asked                                                      ? "it was told to"
+                      : runs                                                      ? "the host's race runs"
+                      : start_since_ms_ && now - start_since_ms_ >= HOLD_START_MS ? "the host took too long"
+                                                                                  : nullptr;
+    if (!why) {
+        if (!start_since_ms_) {
+            start_since_ms_ = now;
+            problem_ = "this game's start waits at the lights";
+        }
+        return true;
+    }
+    if (start_since_ms_)
+        problem_ = std::string("this game's start goes on: ") + why;
+    start_over_ = asked;
+    start_since_ms_ = 0;
+    return false;
 }
 
 bool Puppet::stands(Platform &p) const
@@ -920,10 +991,12 @@ void Puppet::drop(const char *why)
     last_poses_.clear();
     times_.clear();
     dropped_ = why;
+    state_failed_ = false;
     if (std::exchange(next_, false))
         return;
     buffer_.clear();
-    under_way_ = false;
+    states_.clear();
+    under_way_ = host_races_ = false;
     skip_ = true;
 }
 
@@ -946,6 +1019,7 @@ void Puppet::ticked(Platform &p, uintptr_t sim)
             return;
     }
     ticked_ = sim;
+    show_state(p, sim);
     if (on_ || attached_)
         return;
     buffer_.clear();
