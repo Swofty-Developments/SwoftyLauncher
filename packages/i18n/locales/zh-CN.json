@@ -1855,7 +1855,7 @@
   "You have the F1 2026 content": "你拥有 F1 2026 内容",
   "Your copy of F1 25 doesn't have the F1 2026 content": "你的 F1 25 没有 F1 2026 内容",
   "F1 25 hasn't said yet whether you have it": "F1 25 尚未确认你是否拥有该内容",
-  "Add this addon to your Library to join": ["请将这 {count} 个插件添加到你的库以加入"],
+  "Add this addon to your Library to join": ["请将这些插件添加到你的库以加入"],
   "{count} addon comes from the Addon Browser.": ["{count} 个插件将从插件浏览器获取。"],
   "Co-op careers": "合作生涯",
   "Play Co-op with addons": "使用插件玩合作模式",

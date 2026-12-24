@@ -1855,7 +1855,7 @@
   "You have the F1 2026 content": "Tienes el contenido F1 2026",
   "Your copy of F1 25 doesn't have the F1 2026 content": "Tu copia de F1 25 no tiene el contenido F1 2026",
   "F1 25 hasn't said yet whether you have it": "F1 25 aún no ha indicado si lo tienes",
-  "Add this addon to your Library to join": ["Añade este complemento a tu biblioteca para unirte", "Añade estos {count} complementos a tu biblioteca para unirte"],
+  "Add this addon to your Library to join": ["Añade este complemento a tu biblioteca para unirte", "Añade estos complementos a tu biblioteca para unirte"],
   "{count} addon comes from the Addon Browser.": ["{count} complemento viene del Explorador de complementos.", "{count} complementos vienen del Explorador de complementos."],
   "Co-op careers": "Trayectorias cooperativas",
   "Play Co-op with addons": "Juega en cooperativo con complementos",
