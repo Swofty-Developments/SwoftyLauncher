@@ -12,7 +12,7 @@ use gpui_kit::*;
 use swofty_core::online::modules;
 use swofty_core::online::multiplayer::client;
 use swofty_core::online::multiplayer::types::RoomSummary;
-use swofty_i18n::{tr, trf, trn};
+use swofty_i18n::{tr, trc, trf, trn};
 
 use super::model::*;
 use crate::features::social::people::{Person, host_then_friends};
@@ -302,7 +302,12 @@ impl Shell {
             .items_center()
             .text_size(font_px(12.))
             .text_color(p.text_placeholder)
-            .child(div().w(px(COVER_W)).whitespace_nowrap().child(tr("Season")))
+            .child(
+                div()
+                    .w(px(COVER_W))
+                    .whitespace_nowrap()
+                    .child(trc("column", "Season")),
+            )
             .child(div().flex_1().min_w_0().child(tr("Track")))
             .when(!narrow, |d| d.child(div().w(px(HOST_W)).child(tr("Host"))))
             .child(div().w(px(SEATS_W)).child(tr("Drivers")))
