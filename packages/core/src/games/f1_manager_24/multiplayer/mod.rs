@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
 pub use page::{Day, Fault, Gate, LivePage, Notice, PageMember, Race, Seat, refused_players};
-pub use session::{START_GRACE, play_own, play_room_set};
+pub use session::{START_GRACE, off_in_room, play_own, play_room_set, session_set, stated_addons};
 
 use super::saves::look;
 use crate::online::modules::library::{Hooks, Library};
@@ -1109,6 +1109,13 @@ impl Client {
     /// The careers the server keeps for this player.
     pub fn careers(&self, token: &str) -> Result<Vec<Career>, String> {
         self.read("careers", json!({ "token": token }))
+    }
+
+    /// The addons the career of `room` states on the server ([`stated_addons`]), None when the server doesn't say.
+    pub fn room_states(&self, token: &str, room: &Room) -> Option<Vec<AddonAt>> {
+        let id = room.career.as_ref().filter(|_| room.room_addons)?;
+        let careers = self.careers(token).ok()?;
+        stated_addons(&careers.iter().find(|c| c.career_id == *id)?.meta)
     }
 
     /// Opens a room that plays the career of `source`, with this player (`user`) as its host, listed when `public`.

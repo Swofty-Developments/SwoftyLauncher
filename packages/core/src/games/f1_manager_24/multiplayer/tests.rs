@@ -9,7 +9,8 @@ use super::host::{ADDON_ID, FILES, answer, install, set_bridge};
 use super::{
     AddonAt, Career, Here, Keep, LastDays, Link, Listed, ListedCareer, Live, Look, MissingAddon, NotGot,
     OpenSeat, REPLACED, Refusal, Room, RoomAddons, RoomCareer, START_GRACE, SUMMARY_MAX, SaveAt, Standing,
-    choose_args, edit_summary, get_room_addon, missing_room_addons, play_own, play_room_set,
+    choose_args, edit_summary, get_room_addon, missing_room_addons, off_in_room, play_own, play_room_set,
+    session_set, stated_addons,
 };
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
@@ -725,6 +726,113 @@ fn a_room_session_plays_exactly_the_rooms_addons_and_gives_the_players_back_afte
     play_room_set(&data, &[at("b.cars", "1.0.0")], 6000).unwrap();
     play_own(&data, true, 6001);
     assert_eq!(on(&store), mine, "the session's end gives them back at once");
+}
+
+/// A data folder with two addons on, one off and the in-game Multiplayer addon.
+fn with_own_addons(name: &str) -> (PathBuf, Vec<String>) {
+    let data = temp(name).join("data");
+    for (id, v) in [("a.track", "0.1.4"), ("b.cars", "1.0.0"), ("c.mine", "2.0.0")] {
+        installed(&data, id, v);
+    }
+    installed(&data, ADDON_ID, "1.0.0");
+    let store = Store::new(&data);
+    for id in ["b.cars", "c.mine", ADDON_ID] {
+        store.set_enabled(id, true).unwrap();
+    }
+    let mine = on_in(&data);
+    (data, mine)
+}
+
+fn on_in(data: &Path) -> Vec<String> {
+    let on = Store::new(data).on();
+    on.into_iter().map(|a| a.manifest.id).collect()
+}
+
+#[test]
+fn a_room_that_states_no_addons_plays_without_the_players_own() {
+    let (data, mine) = with_own_addons("mp-room-empty");
+    let set = session_set(&[], false, || stated_addons(&json!({ "addons": [] }))).unwrap();
+    assert!(set.is_empty());
+    assert_eq!(off_in_room(&data, &set).len(), 2);
+    let lines = play_room_set(&data, &set, 1000).unwrap();
+    assert_eq!(on_in(&data), [ADDON_ID]);
+    assert_eq!(lines[0], "the room plays without addons");
+    assert_eq!(
+        off_in_room(&data, &set).len(),
+        2,
+        "told while the session runs too"
+    );
+    assert_eq!(play_own(&data, true, 1001).len(), 1);
+    assert_eq!(on_in(&data), mine, "put back as they were");
+}
+
+#[test]
+fn a_room_whose_addons_nobody_knows_changes_nothing() {
+    let unknown = [
+        json!({}),
+        json!({ "addons": null }),
+        json!({ "addons": "none" }),
+        json!({ "addons": [{ "id": "a.track" }] }),
+        json!(null),
+    ];
+    for meta in unknown {
+        assert_eq!(stated_addons(&meta), None, "{meta}");
+        assert_eq!(session_set(&[], false, || stated_addons(&meta)), None, "{meta}");
+        assert_eq!(session_set(&[], true, || stated_addons(&meta)), None, "{meta}");
+    }
+    assert_eq!(
+        session_set(&[], false, || None),
+        None,
+        "the server wasn't reached"
+    );
+}
+
+#[test]
+fn the_players_addons_come_back_after_a_restart_from_a_room_without_addons() {
+    let (data, mine) = with_own_addons("mp-room-empty-restart");
+    play_room_set(&data, &[], 1000).unwrap();
+    // The launcher that started the session is gone; the next one only has the data folder.
+    assert!(play_own(&data, false, 1000 + START_GRACE - 1).is_empty());
+    assert_eq!(play_own(&data, false, 1000 + START_GRACE).len(), 1);
+    assert_eq!(on_in(&data), mine);
+
+    // It also went away before it wrote which profile the session left, and the player starts the room again.
+    play_room_set(&data, &[], 2000).unwrap();
+    std::fs::remove_file(
+        Store::new(&data)
+            .addon_data_dir(ADDON_ID)
+            .join("room-session.json"),
+    )
+    .unwrap();
+    play_room_set(&data, &[], 2001).unwrap();
+    play_own(&data, true, 2002);
+    assert_eq!(on_in(&data), mine);
+}
+
+#[test]
+fn a_host_plays_its_room_without_addons_and_keeps_its_own_for_later() {
+    let (data, mine) = with_own_addons("mp-room-empty-host");
+    let states = |addons: Value| move || stated_addons(&json!({ "addons": addons }));
+    let set = session_set(&[], true, states(json!([]))).unwrap();
+    play_room_set(&data, &set, 1000).unwrap();
+    assert_eq!(on_in(&data), [ADDON_ID]);
+    play_own(&data, true, 1001);
+    assert_eq!(on_in(&data), mine);
+
+    let had = json!([{ "id": "b.cars", "version": "1.0.0" }]);
+    assert_eq!(
+        session_set(&[], true, states(had.clone())),
+        None,
+        "its own addons of then are no set of the room"
+    );
+    assert_eq!(
+        session_set(&[], false, states(had)).unwrap(),
+        [at("b.cars", "1.0.0")],
+        "a guest plays what the host's version has"
+    );
+    let kept = [at("a.track", "0.1.4")];
+    let asked = || -> Option<Vec<AddonAt>> { panic!("the room's set is known") };
+    assert_eq!(session_set(&kept, true, asked).unwrap(), kept);
 }
 
 #[test]

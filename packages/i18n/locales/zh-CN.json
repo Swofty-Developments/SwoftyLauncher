@@ -1843,5 +1843,8 @@
   "There isn't enough free space on the disk.": "磁盘可用空间不足。",
   "It couldn't be installed.": "无法安装。",
   "You have every addon this room plays with.": "你已拥有此房间使用的所有插件。",
-  "Room sessions turn on exactly the room's addons, and your own come back after.": "房间会话只启用房间的插件，结束后会恢复你自己的插件。"
+  "Room sessions turn on exactly the room's addons, and your own come back after.": "房间会话只启用房间的插件，结束后会恢复你自己的插件。",
+  "Off while you play in this room: {list}. They come back on after.": "在此房间游玩期间关闭：{list}。之后会重新启用。",
+  "Update room addons": "更新房间插件",
+  "Off while you play in this room: {list}. To play with them, press Update room addons.": "在此房间游玩期间关闭：{list}。若要启用它们，请按“更新房间插件”。"
 }

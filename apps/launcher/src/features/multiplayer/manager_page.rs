@@ -586,12 +586,7 @@ impl Shell {
                 "The career is open in your DB Editor. Players' changes wait until you close it there.",
             ))
         });
-        let missing = self.manager_addons_box(&m.missing, p, cx).map(|addons| {
-            addons.child(hint(
-                tr("Room sessions turn on exactly the room's addons, and your own come back after."),
-                p,
-            ))
-        });
+        let missing = self.manager_room_addons(p, cx);
         let page = m.view.live.as_ref();
         let host = self.manager_live_host(room, page, p, cx);
         v_flex()

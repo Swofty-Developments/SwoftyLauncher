@@ -314,6 +314,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) room_name: Entity<InputState>,
     /// The room's addons this computer hasn't installed at the room's versions, read when the room changes.
     pub(crate) missing: Vec<MissingAddon>,
+    /// The player's addons that are off while they play in this room.
+    pub(super) off: super::manager_addons::Off,
     /// The room addons on their way here.
     pub(crate) getting: super::manager_addons::Getting,
     pub(crate) code: Entity<InputState>,
@@ -370,6 +372,7 @@ impl ManagerRooms {
             last: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Last name"))),
             room_name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name (optional)"))),
             missing: Vec::new(),
+            off: Default::default(),
             getting: Default::default(),
             code: cx.new(|cx| InputState::new(window, cx).placeholder(tr("F1-ABC123"))),
             scroll: ScrollHandle::new(),
@@ -797,6 +800,7 @@ impl Shell {
             cx.notify();
         }
         self.manager_addons_check(cx);
+        self.manager_off_check(cx);
         self.manager_start_tick(cx);
         self.manager_left_tick(cx);
         self.career_lease(cx);
@@ -1693,20 +1697,27 @@ pub(crate) fn before_start(
         }
     }
     let room = client.as_ref().and_then(|c| c.room());
-    let mut set: Vec<AddonAt> = room.as_ref().map(|r| r.played_set().to_vec()).unwrap_or_default();
-    if set.is_empty()
+    let mut kept: Vec<AddonAt> = room.as_ref().map(|r| r.played_set().to_vec()).unwrap_or_default();
+    if kept.is_empty()
         && let (Some(c), Some(r), Some(t)) = (client.as_ref(), room.as_ref(), token)
         && r.room_addons
         && !r.host
         && r.career.is_some()
     {
         let here = Here::read(root, &saves_folder()?, Some(copy));
-        set = c
+        kept = c
             .room_addons(t, &here, None)
             .map_err(|e| format!("{}: {}", tr("Couldn't read the room's addons"), sentence(&e)))?
             .addons;
     }
-    if !set.is_empty() {
+    let host = room.as_ref().is_some_and(|r| r.host);
+    let set = mp::session_set(&kept, host, || {
+        client.as_ref()?.room_states(token?, room.as_ref()?)
+    });
+    if set.is_none() && room.is_some() {
+        note("play: F1 Manager 2024: multiplayer: the room's addons aren't known; the player's own stay on");
+    }
+    if let Some(set) = set {
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
