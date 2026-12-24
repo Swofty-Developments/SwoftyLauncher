@@ -118,6 +118,7 @@ core/diagnostics/crash/fatal_paths.cpp: hook_fast_fail_path("the CRT invalid-par
 core/diagnostics/crash/fatal_paths.cpp: hook_fast_fail_path("the CRT abort path", RVA_INVALID_PARAMETER_ABORT, PATTERN_INVALID_PARAMETER_ABORT, game_paths.abort_fn, => mid prologue RVA_INVALID_PARAMETER_ABORT PATTERN_INVALID_PARAMETER_ABORT
 core/diagnostics/cutscene_wait.cpp: if (auto r = runtime::loader::install(preparing_hook, at, PREPARING, reinterpret_cast<void *>(&preparing_busy)); !r) => inline binding PREPARING
 core/diagnostics/cutscene_wait.cpp: if (auto r = runtime::loader::install(hook, at, S_LOADED.what, reinterpret_cast<void *>(&loaded_hook)); !r) => inline sig S_LOADED
+core/diagnostics/graphics_heap.cpp: auto made = safetyhook::MidHook::create(reinterpret_cast<void *>(at), to); => mid sig BLOCK SINGLE
 core/diagnostics/net_trace.cpp: if (!runtime::write_slot(s.slot, h.detour)) { => import ws2_32.dll!*
 core/diagnostics/net_trace.cpp: auto made = safetyhook::InlineHook::create(h.target, h.detour, safetyhook::InlineHook::StartDisabled); => outside ws2_32
 core/diagnostics/perf/frames.cpp: if (!runtime::write_slot(reinterpret_cast<ULONG_PTR *>(e.slot), repl)) => import sl.interposer.dll!slGetNewFrameToken
