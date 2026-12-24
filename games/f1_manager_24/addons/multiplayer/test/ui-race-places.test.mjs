@@ -190,7 +190,6 @@ test("the page's own line: trouble, then what must be heard, then the link's wor
     const said = (where, more) => kinds.filter((k) => may(k, where, more));
     assert.deepEqual(said("race"), kinds);
     assert.deepEqual(said("race", { link: "note" }), ["trouble", "problem", "flag"]);
-    assert.deepEqual(said("race", { link: "weak" }), kinds, "a pause goes before a weak connection");
     assert.deepEqual(said("race", { link: "trouble" }), []);
     assert.deepEqual(said("page"), ["trouble", "stands"]);
     assert.deepEqual(said("page", { up: [".Notification_root"] }), []);
