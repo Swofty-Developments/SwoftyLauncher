@@ -1,4 +1,4 @@
-//! The F1 Manager 2024 room and career pages and the F1 25 co-op career dialogs are translated in full: a text added
+//! The F1 Manager 2024 room and career pages and the F1 25 co-op pages are translated in full: a text added
 //! there needs a translation in every language.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,13 +9,16 @@ use crate::scan::{LAUNCHER_SRC, rust_files, used_keys};
 const FOLDER: &str = "features/multiplayer";
 
 /// The files of the pages; every `manager*.rs` is one too.
-const PAGES: [&str; 7] = [
+const PAGES: [&str; 10] = [
     "career_dialog.rs",
     "career_edits.rs",
     "career_set.rs",
+    "coop.rs",
     "copy_check.rs",
     "deal_cards.rs",
     "live_room.rs",
+    "room.rs",
+    "room_dialog.rs",
     "trade_dialog.rs",
 ];
 
@@ -66,6 +69,8 @@ fn every_text_of_the_room_and_career_pages_is_translated() {
         "Add friend",
         "Extra addons",
         "Left out",
+        "Two Player Career",
+        "WHEN YOU JOIN",
         "{count} CHANGE TO SEND",
         "Newer room software is out. Restart the launcher to get it.",
     ] {

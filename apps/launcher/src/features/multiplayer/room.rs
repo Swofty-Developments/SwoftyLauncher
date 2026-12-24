@@ -270,7 +270,7 @@ impl Shell {
                     Btn::new(
                         "mp-copy-code",
                         if m.copied.is_some() {
-                            "Copied".to_owned()
+                            tr("Copied").to_owned()
                         } else {
                             code
                         },
