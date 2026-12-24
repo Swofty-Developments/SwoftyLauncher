@@ -842,8 +842,12 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
         return delta;
     if (stand_ && clock >= *stand_) {
         const float past = clock - *stand_;
-        if (past > 0 && past <= MAX_BACK_REAL * std::max(1.0f, played_at(clock)))
-            p.put(sim + CLOCK, *stand_);
+        // Behind the furthest its clock has been the game takes the picture for a replay, and its panels show every car as
+        // out on the road (rva 0x21f2d70).
+        float top = 0;
+        if (past <= MAX_BACK_REAL * std::max(1.0f, played_at(clock)) && (past <= 0 || p.put(sim + CLOCK, *stand_)) &&
+            p.get(sim + CLOCK_MAX, &top) && top > *stand_)
+            p.put(sim + CLOCK_MAX, *stand_);
         return 0;
     }
     if (!rate_at_ || !p.get(sim + rate_at_, &game) || !std::isfinite(game) || !(game > 0) || !(delta > 0))

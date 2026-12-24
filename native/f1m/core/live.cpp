@@ -2147,7 +2147,7 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             return;
         }
         if (name == "pit_call_in" || name == "pit_request")
-            refusal = orders::pit_refusal(*p_, s, u_car);
+            refusal = orders::pit_call_refusal(*p_, s, u_car);
         else if ((name == "strategy" || name == "radio") && !orders::own_car(*p_, s, u_car))
             refusal = name == "radio" ? "only the player's own team can answer this game's team radio"
                                       : "the race plan of another player's car is kept in that player's game";
