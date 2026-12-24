@@ -499,6 +499,24 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         opening = true;
     }
 
+    let forgetting = null;
+
+    // A new career that was left before its first save keeps the launcher waiting for its hub. The next hub is another
+    // career's, which would be saved again and get the season, so the wait ends as soon as that one is opened.
+    function forgetCreated() {
+        if (!forgetting)
+            forgetting = pendingGet().then((p) => {
+                if (!p || p.stage !== "created")
+                    return null;
+                log.core.info("career start: " + p.career + " was left before its first save, another career is being opened");
+                return pendingPut(null);
+            }).catch((e) => {
+                log.core.warn("career start: couldn't ask for a new career that was left: " + (e && e.message));
+                return null;
+            }).then(() => { forgetting = null; });
+        return forgetting;
+    }
+
     function isOpening() {
         return opening;
     }
@@ -1355,7 +1373,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         }).then((M) => {
             quiet.hold("career load", LOAD_QUIET_MS);
             const wait = new Promise((resolve) => setTimeout(() => resolve(true), LOAD_WAIT_MS));
-            return Promise.race([prepareLoad(named), wait]).then((ok) => {
+            return Promise.race([forgetCreated().then(() => prepareLoad(named)), wait]).then((ok) => {
                 if (ok === false) {
                     log.core.error("a stock career was blocked: career.looks.restore failed");
                     if (show && ui && ui.blocked)
@@ -1448,6 +1466,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.beginCreate = beginCreate;
     exports.resumeCreated = resumeCreated;
     exports.registerCover = registerCover;
+    exports.forgetCreated = forgetCreated;
     exports.settleThenQuit = settleThenQuit;
     exports.settleBeforeStart = settleBeforeStart;
     exports.created = created;

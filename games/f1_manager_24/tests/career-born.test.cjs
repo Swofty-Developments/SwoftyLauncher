@@ -322,19 +322,29 @@ test("the cover comes off when the new career can't be saved", { timeout: 5000 }
     assert.strictEqual(seen[seen.length - 1][0], "hide");
 });
 
-test("the cover draws the season's year and takes itself off after its cap", (c) => {
+test("the cover draws the season's year, holds the keys and takes itself off after its cap", async (c) => {
     c.mock.timers.enable({ apis: ["setTimeout"] });
     const node = () => ({ kids: [], parentNode: null, appendChild(k) { this.kids.push(k); k.parentNode = this; }, removeChild(k) { this.kids.splice(this.kids.indexOf(k), 1); k.parentNode = null; } });
     const document = { body: node(), createElement: node };
+    const held = [];
+    const input = { onShouldBlockInput: { add: (f) => held.push(f), remove: (f) => held.splice(held.indexOf(f), 1) } };
     const building = {};
-    new Function("define", "document", fs.readFileSync(path.join(__dirname, "..", "core", "std", "building.js"), "utf8"))((deps, factory) => factory(null, building, { core: { warn() {} } }), document);
+    new Function("define", "document", fs.readFileSync(path.join(__dirname, "..", "core", "std", "building.js"), "utf8"))((deps, factory) => factory(null, building, { core: { warn() {} } }, { load: () => Promise.resolve(input) }), document);
+    const soon = () => new Promise((resolve) => setImmediate(resolve));
     building.show(2017, "Saving the new career first");
     building.show(2017, "Saving the new career first");
+    await soon();
     assert.strictEqual(document.body.kids.length, 1);
     assert.deepStrictEqual(document.body.kids[0].kids.map((k) => k.textContent), ["Building your 2017 season", "Saving the new career first"]);
+    assert.strictEqual(held.length, 1);
+    assert.strictEqual(held[0]({ inputName: "Continue" }), true);
     c.mock.timers.tick(building.CAP_MS);
     assert.strictEqual(document.body.kids.length, 0);
+    assert.strictEqual(held.length, 0);
+    building.show(2017, "Saving the new career first");
     building.hide();
+    await soon();
+    assert.strictEqual(held.length, 0, "a cover taken off before the game's input is there never holds the keys");
 });
 
 test("a room's career, one opened again and one coming back with its season are never covered", async () => {
@@ -370,4 +380,13 @@ test("the cover stays below our own windows and notices", () => {
     const cover = layer(css("core.css"), "swofty-building");
     assert.ok(cover < layer(css("core.css"), "swofty-root"));
     assert.ok(cover < layer(css("picker.css"), "swofty-notice-root"));
+});
+
+test("a new career left before its first save is forgotten when another is opened, any later stage is kept", async () => {
+    for (const [stage, kept] of [["created", false], ["born-quit", true], ["born-load", true]]) {
+        const { career, state } = rig();
+        state.pending = { career: TYPE.id, team: 3, slot: null, stage };
+        await career.forgetCreated();
+        assert.strictEqual(state.pending !== null, kept, stage);
+    }
 });
