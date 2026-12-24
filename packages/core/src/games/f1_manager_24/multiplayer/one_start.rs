@@ -51,6 +51,19 @@ pub enum Verdict {
     InRoom,
     /// The game has to start again, and why.
     Again(String),
+    /// The player left the room meanwhile: the open game is theirs, whatever they play in it now.
+    Left,
+}
+
+impl Verdict {
+    /// What it comes to for a player who is still in the room or not (`in_room`). Only a game that is still the room's
+    /// is started again.
+    pub fn while_in_room(self, in_room: bool) -> Self {
+        match in_room {
+            true => self,
+            false => Self::Left,
+        }
+    }
 }
 
 /// The wait for a take-over.
@@ -158,6 +171,11 @@ impl Client {
             .map(|a| a.lines.into_iter().chain(look).collect())
     }
 
+    /// Whether this launcher is still in the room `code`.
+    pub fn still_in(&self, code: &str) -> bool {
+        self.room().is_some_and(|r| r.code == code)
+    }
+
     pub fn taken_over(&self) -> Result<Taken, String> {
         self.read("session.taken_over", json!(null))
     }
@@ -227,6 +245,25 @@ mod tests {
         assert!(again(said(json!({ "state": "waiting" }), "running"), 180).contains("first screens"));
         assert!(again(said(json!({ "state": "opening" }), "running"), 300).contains("loading"));
         assert!(again(said(json!(null), "core"), 180).contains("core"));
+    }
+
+    #[test]
+    fn a_player_who_left_the_room_during_the_take_over_keeps_their_game() {
+        let t = Instant::now();
+        for (secs, answer) in [
+            (900, said(json!({ "state": "waiting" }), "waiting")),
+            (900, said(json!(null), "waiting")),
+            (
+                1,
+                said(json!({ "state": "failed", "why": "no such file" }), "running"),
+            ),
+            (1, said(json!({ "state": "waiting" }), "running")),
+            (1, Err("the room's live engine isn't running".into())),
+        ] {
+            let verdict = Waiting::since(t).look(after(t, secs), answer);
+            assert_eq!(verdict.clone().while_in_room(true), verdict);
+            assert_eq!(verdict.while_in_room(false), Verdict::Left);
+        }
     }
 
     #[test]

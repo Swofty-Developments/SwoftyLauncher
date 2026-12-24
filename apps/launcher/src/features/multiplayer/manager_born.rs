@@ -464,12 +464,20 @@ impl Shell {
                 if !this.update(cx, |this, _| this.manager.playing).unwrap_or(false) {
                     return;
                 }
-                let asked = client.clone();
-                let said = cx
+                let (asked, code) = (client.clone(), room.code.clone());
+                let (in_room, said) = cx
                     .background_executor()
-                    .spawn(async move { asked.taken_over() })
+                    .spawn(async move { (asked.still_in(&code), asked.taken_over()) })
                     .await;
-                verdict = waiting.look(Instant::now(), said);
+                verdict = waiting.look(Instant::now(), said).while_in_room(in_room);
+            }
+            if matches!(verdict, Verdict::Again(_)) {
+                let code = room.code.clone();
+                let in_room = cx
+                    .background_executor()
+                    .spawn(async move { client.still_in(&code) })
+                    .await;
+                verdict = verdict.while_in_room(in_room);
             }
             this.update(cx, |this, cx| {
                 match verdict {
@@ -479,6 +487,9 @@ impl Shell {
                         ));
                         this.manager_start_again(&room, window, cx);
                     }
+                    Verdict::Left => note(
+                        "play: F1 Manager 2024: multiplayer: one start: the player left the room; the game stays open",
+                    ),
                     Verdict::InRoom => note(
                         "play: F1 Manager 2024: multiplayer: one start: the game has the room's save and is in the room",
                     ),
