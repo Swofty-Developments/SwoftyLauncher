@@ -459,6 +459,18 @@ test("the line in the race says who paused, what was refused, and that nothing c
     assert.equal(lineText({ ...both, race: { ...both.race, session: null } }, [refused], now), null, "only during a session");
 });
 
+test("a guest whose race stands before its lights reads who it waits for", () => {
+    const { lineText } = load("main.js");
+    const live = (race, more) => ({ me: "b", members: [{ id: "a", name: "Hana", host: true }, { id: "b", name: "Ari" }], race: { session: null, ...race }, ...more });
+    const waits = { scene: { stage: 9, step: "waiting" } };
+    assert.equal(lineText(live(waits), [], 0), "Waiting for Hana");
+    assert.equal(lineText({ ...live(waits), members: [{ id: "b", name: "Ari" }] }, [], 0), "Waiting for the host");
+    assert.equal(lineText(live({ scene: { stage: 9, step: "starting" } }), [], 0), null, "the scene has the screen to itself");
+    assert.equal(lineText(live({ scene: null }), [], 0), null);
+    assert.equal(lineText(live({ ...waits, session: "race" }), [], 0), null, "the host's race is there");
+    assert.equal(lineText(live(waits), [], 0, null, null, true), null);
+});
+
 test("a long name is cut, so the line keeps to one row", () => {
     const { lineText } = load("main.js");
     const long = "W".repeat(60);

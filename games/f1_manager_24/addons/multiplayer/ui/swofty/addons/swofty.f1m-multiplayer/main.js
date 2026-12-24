@@ -73,6 +73,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                     store: store,
                     act: Object.assign({}, store.act, {
                         here: function (a) { return tell("here", a); },
+                        choice: function (a) { return tell("choice", a); },
                         pause: function (a) { return tell("pause", a); },
                         seasonSeen: function (a) { return tell("season_seen", a); },
                         strip: function (a) { return tell("strip", a); }
@@ -775,6 +776,9 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
 
     // What a player must hear during a session and no screen says.
     function raceText(live, notices, now, note, red) {
+        // A guest's race stands before its lights until the host's is there, and the room names no session before that.
+        if (live && live.race && !live.race.session && live.race.scene && live.race.scene.step === "waiting" && !live.host_left)
+            return "Waiting for " + shortName(nameOf(live, (live.members.filter(function (m) { return m.host; })[0] || {}).id) || "the host");
         if (!live || !live.race || !live.race.session)
             return null;
         var stale = live.race.frames_stale === true;

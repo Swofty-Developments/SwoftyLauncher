@@ -6,6 +6,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { focusable, nativeModule } from "./native-module.mjs";
 import { Note } from "./note-module.mjs";
+import { Words } from "./words-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
@@ -54,7 +55,7 @@ function world() {
     w.motion = { enter: (el, kind) => w.moved.push(kind), stop: () => {}, reduced: () => !!w.reduced };
     vm.runInNewContext(source, w.globals);
     w.native = nativeModule();
-    w.lane = w.factory(w.kit, w.motion, w.native, Note);
+    w.lane = w.factory(w.kit, w.motion, w.native, Note, Words);
     return w;
 }
 
@@ -106,7 +107,7 @@ test("the game's Continue carries the message on the overview too, and keeps its
 });
 
 test("a guest who pressed start reads it in the button; the column gives help only once it takes long", () => {
-    assert.deepEqual(plain(model.button(state("a", {}), { ...AT, kept: true })), { label: "Ready", subLabel: "Waiting for Jo" });
+    assert.deepEqual(plain(model.button(state("a", {}), { ...AT, kept: true })), { label: "Ready", subLabel: "Waiting for Jo to start", disabled: true });
     const v = see(state("a", {}), { kept: true });
     assert.equal(v.later, true);
     assert.equal(v.said, true);
@@ -136,7 +137,7 @@ test("missing parts are named, hold the start, and give no countdown", () => {
 
 test("the late guest reads that the host waits; a ready one can take it back and be ready again", () => {
     const s = state("a", gate(["a", "b"], { ready: false }));
-    assert.deepEqual(plain(model.button(s, AT)), { subLabel: "Jo waits for you" });
+    assert.deepEqual(plain(model.button(s, AT)), { label: "I'm ready, 1 of 3", subLabel: "Jo waits for you" });
     assert.deepEqual(see(s).actions, []);
     assert.equal(see(state("a", gate(["b"]))).actions[0].id, "unready");
     assert.equal(see(state("a", gate(["a"], { ready: false })), { kept: true }).actions[0].id, "ready", "the game already holds the press, so only the room can hear it again");
@@ -146,8 +147,8 @@ test("the late guest reads that the host waits; a ready one can take it back and
 test("a player who is still on the set-up is named, and the countdown stands", () => {
     const live = gate(["a", "b"], { working: ["a"], can_stop: true });
     const button = (me, l) => plain(model.button(state(me, l), { ...AT, kept: true, left: 0 }));
-    assert.deepEqual(button("h", live), { label: "Ready", subLabel: "Ari is still on the set-up" });
-    assert.deepEqual(button("b", gate(["a"], { working: ["a"] })), { label: "Ready", subLabel: "Ari is still on the set-up", ready: false });
+    assert.deepEqual(button("h", live), { label: "Ready, 1 of 3", subLabel: "Ari is still on the set-up", disabled: true });
+    assert.deepEqual(button("b", gate(["a"], { working: ["a"] })), { label: "Ready, 2 of 3", subLabel: "Ari is still on the set-up", ready: false });
     assert.equal(button("h", gate(["a", "b"], { working: ["a", "b"] })).subLabel, "Ari and Bo are still on the set-up");
     assert.equal(see(state("h", live)).countdown, null);
     assert.equal(see(state("h", gate(["a", "b"], { working: [] }))).countdown, "them");
@@ -164,7 +165,7 @@ test("the host stops the countdown and lets it go on, and the others read who di
         assert.deepEqual(see(stopped).actions, [{ id: "ready", label: "Let it go on" }]);
     }
     const guest = state("a", gate(["h"], { stopped: true }));
-    assert.deepEqual(plain(model.button(guest, at)), { label: "Ready", subLabel: "Jo stopped the countdown", ready: false });
+    assert.deepEqual(plain(model.button(guest, at)), { label: "Ready, 2 of 3", subLabel: "Jo stopped the countdown", ready: false });
     assert.equal(see(guest).title, "Jo stopped the countdown");
     const mark = model.startMark(state("h", gate([], { stopped: true })));
     assert.equal(mark.clear, false, "no start lights while it stands");
@@ -173,15 +174,15 @@ test("the host stops the countdown and lets it go on, and the others read who di
 test("a guest takes its ready back before the host has pressed, where the room can", () => {
     const at = { ...AT, kept: true };
     const button = (race) => plain(model.button(state("a", { race: { session: null, gate: null, ...race } }), at));
-    assert.deepEqual(button({ session_ready: true }), { label: "Ready", subLabel: "Waiting for Jo", ready: false });
+    assert.deepEqual(button({ session_ready: true }), { label: "Ready", subLabel: "Waiting for Jo to start", ready: false });
     assert.deepEqual(button({ session_ready: false }), { label: "I'm ready", subLabel: "Tell Jo when your cars are set", ready: true });
-    assert.deepEqual(button({ session_ready: null }), { label: "Ready", subLabel: "Waiting for Jo" }, "an older module");
+    assert.deepEqual(button({ session_ready: null }), { label: "Ready", subLabel: "Waiting for Jo to start", disabled: true }, "an older module");
     assert.equal(see(state("a", { race: { session: null, gate: null, session_ready: false } }), { kept: true }), null);
 });
 
 test("a guest who presses the start before the host, when the room says nothing of a session yet", () => {
     const first = state("a", { race: null });
-    assert.deepEqual(plain(model.button(first, { ...AT, kept: true })), { label: "Ready", subLabel: "Waiting for Jo" });
+    assert.deepEqual(plain(model.button(first, { ...AT, kept: true })), { label: "Ready", subLabel: "Waiting for Jo to start", disabled: true });
     for (const at of [{ kept: true }, { kept: true, waitedMs: 3600000 }, { kept: false }])
         assert.doesNotThrow(() => see(first, at));
 });
@@ -194,7 +195,7 @@ test("a guest who comes in the middle of a session can go in; one behind is told
     const later = state("a", { race: { session: { session_type: 5 }, gate: null } });
     const v = see(later);
     assert.equal(v.title, "Jo is in Qualifying 1");
-    assert.equal(v.said, false);
+    assert.equal(v.said, true, "the button names the host's session");
     assert.match(v.text, /Simulate Practice 1, Practice 2, Practice 3 to catch up/);
     assert.equal(see(running, { stage: 2 }), null, "the host's last session says nothing about the next one");
     assert.equal(see(state("a", { race: { session: { session_type: 1 }, gate: null, in_session: false } })), null);
@@ -243,7 +244,7 @@ test("what the room link explains is left to it: nothing of ours, and no word in
     const ok = { missing: [], capabilities: { "race.read": "ok", "race.control": "ok", "race.puppet": "ok" } };
     assert.equal(model.cannotRace({ live: ok }), false);
     assert.equal(model.cannotRace({ live: { missing: ["race.puppet"] } }), true);
-    assert.equal(model.button(state("h", { members: [JO, old] }), AT), null);
+    assert.equal(plain(model.button(state("h", { members: [JO, old] }), AT)).subLabel, "Ari can't play live");
 });
 
 test("while a session start is open it is shown, and a pause is named with it", () => {
@@ -381,9 +382,9 @@ function run(first, opts) {
         h: vnode, log: { warn: (...a) => assert.fail(a.join(" ")) },
         preact: { Component: class { constructor(props) { this.props = props; } } },
         screen: (w.screen = { view: o.view, weekend: o.screen }),
-        gate: { kept: false, onStartPressed: (fn) => { w.pressed = fn; return handle(); } },
+        gate: { kept: !!o.kept, onStartPressed: (fn) => { w.pressed = fn; return handle(); } },
         events: { on: (_n, fn) => { onScreen = fn; return handle(); } },
-        game: { data: { get: (_c, p) => (p === "currentStage" ? 1 : null), watch: handle }, require: (id) => Promise.resolve(/Navigation/.test(id) ? { onChange: { add: (fn) => { w.nav = fn; }, remove: (fn) => { if (w.nav === fn) w.nav = null; } } }
+        game: { data: { get: (_c, p) => (p === "currentStage" ? o.stage || 1 : null), watch: handle }, require: (id) => Promise.resolve(/Navigation/.test(id) ? { onChange: { add: (fn) => { w.nav = fn; }, remove: (fn) => { if (w.nav === fn) w.nav = null; } } }
             : /Screens/.test(id) ? { ScreenID: { 0: "PreSession", 1: "Practice", 2: "Race" } } : /PreSessionView/.test(id) ? { PreSessionView: focusable(w.screens.setup, vnode) } : /SessionOverviewContent/.test(id) ? { SessionOverviewContent: w.screens.overview } : /NotificationsService/.test(id) ? service : /NotificationsContainer/.test(id) ? { NotificationContainer } : { _ContinueButton: Button }) },
         ui: {
             mount: (place, type, props, options) => {
@@ -396,6 +397,7 @@ function run(first, opts) {
     const store = { get: () => now, watch: (sel, fn) => { watcher = () => fn(sel(now)); return () => { watcher = null; }; }, gateLeft: () => 30 };
     const act = { ready: (a) => { w.sent.push(["ready", a]); return Promise.resolve(w.answer || { ok: true }); }, advance: (a) => { w.sent.push(["advance", a]); return Promise.resolve({ ok: true }); } };
     w.std = std;
+    w.act = act;
     w.store = store;
     w.set = (s) => { now = s; if (watcher) watcher(); };
     w.go = (screen) => { std.screen.weekend = screen; onScreen(); };
@@ -435,13 +437,13 @@ test("the parts stand inside the game's own column: rows under the session's det
     assert.equal(w.screenOf("overview").kids.length, 1);
 });
 
-test("while nothing changes there is no timer but the one for help, and nothing is drawn again", async () => {
+test("while nothing changes there is no timer but the one for help and the look at the kept start, and nothing is drawn again", async () => {
     const w = run(state("a", {}));
     await w.settle();
     w.std.gate.kept = true;
     w.pressed();
     assert.equal(w.screenOf("setup").kids.length, 1, "the button says it");
-    assert.equal(w.timers.length, 1);
+    assert.equal(w.timers.length, 2);
     const before = w.draws;
     for (let i = 0; i < 50; i++)
         w.set(state("a", {}));
@@ -450,7 +452,10 @@ test("while nothing changes there is no timer but the one for help, and nothing 
     w.pass(2000);
     assert.equal(w.screenOf("setup").kids.length, 2);
     assert.match(text(w.column()), /only they can start/);
-    assert.equal(w.timers.length, 0, "after the help came nothing runs any more");
+    assert.equal(w.timers.length, 1, "after the help came only the kept start is looked at");
+    w.std.gate.kept = false;
+    w.pass(1100);
+    assert.equal(w.timers.length, 0, "without it nothing runs any more");
     w.stop();
 });
 
@@ -699,12 +704,12 @@ test("a guest takes ready back and gives it again with the game's start button",
     let stock = 0;
     const b = new w.Button({ onSelect: () => { stock += 1; } });
     const drawn = () => b.render(b.props, {});
-    assert.deepEqual([drawn().label, drawn().subLabel], ["[STRING_LITERAL:Value=|Ready|]", "[STRING_LITERAL:Value=|Waiting for Bo|]"]);
+    assert.deepEqual([drawn().label, drawn().subLabel], ["[STRING_LITERAL:Value=|Ready, 2 of 3|]", "[STRING_LITERAL:Value=|Waiting for Bo|]"]);
     b.onSelect();
     await w.settle();
     w.std.gate.kept = true;
     w.set(state("a", gate(["a", "b"], { ready: false })));
-    assert.deepEqual([drawn().label, drawn().subLabel], ["[STRING_LITERAL:Value=|I'm ready|]", "[STRING_LITERAL:Value=|Jo waits for you|]"]);
+    assert.deepEqual([drawn().label, drawn().subLabel], ["[STRING_LITERAL:Value=|I'm ready, 1 of 3|]", "[STRING_LITERAL:Value=|Jo waits for you|]"]);
     w.answer = { ok: false, reason: "The room is busy." };
     b.onSelect();
     await w.settle();
@@ -736,4 +741,233 @@ test("the host sees when the session starts by itself, unless a car misses a par
     assert.equal(sub("h", gate(["a"]), 0), "Waiting for Ari");
     assert.equal(sub("a", gate(["b"]), 23), "Waiting for Bo", "a guest's launcher doesn't know");
     assert.equal(sub("h", gate(["a"], { parts: [{ member: "a", car: 1, part: "engine", why: "missing" }] }), 23), "Waiting for Ari");
+});
+
+// What a room with the new module says; a member's `step` and `career` come from its own page and game.
+const HOST = (more) => ({ members: [{ ...JO, ...more }, ARI] });
+const NEW = { session: null, gate: null, in_session: false, follow: null, choice: null, setup: { a: "working" }, session_ready: null };
+const NEW_OPEN = { ...NEW, session_ready: undefined };
+const word = (me, live, ctx) => plain(model.button(model.pickState(state(me, live)), { ...AT, ...ctx }));
+
+test("the host is on the session options and the guest still sets up: a press counts, and the button says what he waits for", () => {
+    const at = { stage: 5 };
+    const open = { ...HOST({ step: "options" }), race: { ...NEW, session_ready: false } };
+    assert.deepEqual(word("a", open, at), { label: "I'm ready, 0 of 2", subLabel: "Jo is choosing the session" });
+    assert.deepEqual(word("a", { ...open, race: { ...open.race, session_ready: true } }, { ...at, kept: true }),
+        { label: "Ready, 1 of 2", subLabel: "Jo is choosing the session", ready: false });
+    assert.deepEqual(word("a", { ...open, race: NEW }, at), { label: "Waiting for Jo", subLabel: "Choosing: manage or simulate", disabled: true });
+    const { session_ready: _gone, ...missing } = NEW;
+    assert.deepEqual(word("a", { ...open, race: missing }, at), { label: "I'm ready, 0 of 2", subLabel: "Jo is choosing the session" }, "a room that doesn't say when a press counts locks nothing");
+    assert.deepEqual(word("a", { ...open, race: missing }, { ...at, kept: true }), { label: "Ready, 1 of 2", subLabel: "Jo is choosing the session", disabled: true });
+});
+
+test("an older room names no activity, only who it waits for", () => {
+    const race = { session: null, gate: null, setup: { a: "working" } };
+    assert.deepEqual(word("a", { race }), { label: "I'm ready, 0 of 3", subLabel: "Then waits for Jo" });
+    assert.deepEqual(word("a", { race: null }), { label: "I'm ready", subLabel: "Then waits for Jo" });
+    assert.deepEqual(word("a", { race: null }, { kept: true }), { label: "Ready", subLabel: "Waiting for Jo to start", disabled: true });
+});
+
+test("the host presses I'm ready too, and alone in the room the button is the game's own", () => {
+    const two = (more) => ({ members: [JO, { ...ARI, ...more }], race: NEW });
+    assert.deepEqual(word("h", two({ step: "setup" })), { label: "I'm ready, 0 of 2", subLabel: "Ari is setting up" });
+    assert.deepEqual(word("h", two({ career: "loading", step: "setup" })), { label: "I'm ready, 0 of 2", subLabel: "Ari is loading your career" });
+    assert.deepEqual(word("h", { ...two({}), ...gate(["a"]), members: [JO, { ...ARI, step: "results" }] }, { left: 30, kept: true }),
+        { label: "Ready, 1 of 2", subLabel: "Ari is on the results, starts in 30 s", disabled: true });
+    assert.equal(word("h", { members: [JO, { ...ARI, connected: false }], race: NEW }), null);
+});
+
+test("while the host's career comes by itself the guest's button is locked, and nothing tells him to simulate", () => {
+    const follow = (step, to) => ({ ...HOST({ step: "results" }), race: { ...NEW, follow: { from: 5, to, by: "h", step } } });
+    for (const screen of ["PreSession", "SessionOverview"]) {
+        assert.deepEqual(word("a", follow("host", null), { screen, stage: 5 }), { label: "Waiting for Jo", subLabel: "Jo is on the results", disabled: true });
+        assert.deepEqual(word("a", follow("loading", 6), { screen, stage: 5 }), { label: "Loading Jo's career", subLabel: "Next is Qualifying 2", disabled: true });
+    }
+    const ahead = { ...follow("loading", 5), race: { session: { session_type: 5 }, in_session: true, gate: null, follow: { from: 1, to: 5, by: "h", step: "loading" } } };
+    assert.doesNotMatch(words(see(state("a", ahead))), /simulat/i);
+    const old = { not_live: "taking the career", not_live_kind: "importing" };
+    assert.deepEqual(word("a", { ...old, race: NEW }), { subLabel: "Loading Jo's career" }, "module loadlock has the lock and its time limit");
+});
+
+test("a session further on, a game that can't play live and a lost host are said on the button", () => {
+    const later = { race: { session: { session_type: 5 }, gate: null } };
+    assert.deepEqual(word("a", later), { subLabel: "Jo is in Qualifying 1" }, "without a word on the career the way on stays open");
+    assert.deepEqual(word("a", later, { kept: true }), { label: "Waiting for Jo", subLabel: "Jo is in Qualifying 1", disabled: true });
+    assert.equal(word("a", { members: [JO, { ...ARI, live: { missing: ["race.puppet"] } }] }).subLabel, "Your game can't play live");
+    assert.deepEqual(word("a", { host_left: true }), { label: "I'm ready", subLabel: "Jo is away" });
+    assert.deepEqual(word("a", { host_left: true }, { kept: true }), { label: "Ready", subLabel: "Jo is away", disabled: true });
+    const alone = state("a", { host_left: true }, { notices: [{ kind: "host", text: "Continue works for you alone" }] });
+    assert.equal(model.button(model.pickState(alone), AT), null);
+    assert.deepEqual(word("a", { not_live: "x", not_live_kind: "grid" }), { subLabel: "Not live yet" });
+});
+
+test("everyone is ready: the pressed button says what starts and takes no press", () => {
+    assert.deepEqual(word("a", gate([]), { kept: true, stage: 5, starting: true }), { label: "Starting Qualifying 1", subLabel: "Everyone is ready", disabled: true });
+    assert.equal(word("a", gate([])), null, "a player the host didn't wait for can still press");
+    assert.equal(word("a", gate([]), { screen: "SessionOverview", starting: true }), null, "the overview only leads to the set-up");
+});
+
+test("from the guest's Start Race to the race itself the button always says what it waits for, and no press is lost on it", async () => {
+    const w = run(state("a", { members: [JO, ARI], race: NEW_OPEN }), { stage: 9 });
+    await w.settle();
+    let stock = 0;
+    const b = new w.Button({ label: "Start Race", subLabel: "Bahrain", onSelect: () => { stock += 1; w.std.gate.kept = true; w.pressed(); } });
+    const says = () => { const p = b.render(b.props, {}); return [p.label, p.subLabel, !!p.disabled].map((t) => String(t).replace(/^\[STRING_LITERAL:Value=\|(.*)\|\]$/, "$1")); };
+    const room = (race) => w.set(state("a", { members: [JO, ARI], race: { ...NEW_OPEN, setup: { a: "ready" }, ...race } }));
+    const starting = ["Starting the race", "Everyone is ready", "true"];
+    assert.deepEqual(says(), ["I'm ready, 0 of 2", "Then waits for Jo", "false"]);
+    b.onSelect();
+    assert.equal(stock, 1);
+    assert.deepEqual(says(), ["Ready, 1 of 2", "Waiting for Jo to start", "true"], "at once, before the room answers");
+    w.pass(24000);
+    room({});
+    assert.deepEqual(says(), ["Ready, 1 of 2", "Waiting for Jo to start", "true"]);
+
+    const clear = { session: { session_type: 9 }, waiting_for: [], parts: [], ready: true, can_start_without: [] };
+    room({ gate: clear });
+    assert.deepEqual(says(), starting, "the host pressed");
+    w.std.gate.kept = false;
+    room({ gate: { ...clear } });
+    assert.deepEqual(says(), starting, "the game took its press");
+    room({});
+    w.pass(26000);
+    assert.deepEqual(says(), starting, "the room's start is through, and the race isn't there yet");
+    room({ session: { session_type: 9 }, in_session: true });
+    w.pass(13000);
+    assert.deepEqual(says(), starting, "the host's race runs, and this game goes in");
+    b.onSelect();
+    assert.equal(stock, 1);
+    w.screen.weekend = "Race";
+    assert.equal(b.render(b.props, {}).label, "Start Race", "the race is there");
+    w.stop();
+});
+
+test("a guest whose race already loads or stands before its lights has no start to press", () => {
+    const race = { ...NEW_OPEN, scene: { stage: 9, step: "starting" } };
+    for (const step of ["starting", "waiting"])
+        assert.deepEqual(word("a", { members: [JO, ARI], race: { ...race, scene: { stage: 9, step } } }, { stage: 9 }), { label: "Starting the race", subLabel: "Everyone is ready", disabled: true });
+    assert.equal(word("a", { members: [JO, ARI], race: { ...race, scene: null } }, { stage: 9 }).label, "I'm ready, 0 of 2");
+});
+
+test("a start the room throws away opens the button again, although nothing in the room changes", async () => {
+    const lives = { waits: NEW_OPEN, runs: { ...NEW_OPEN, session: { session_type: 9 }, in_session: true }, further: { ...NEW_OPEN, session: { session_type: 9 } } };
+    for (const [name, race] of Object.entries(lives)) {
+        const w = run(state("a", { members: [JO, ARI], race }), { stage: name === "further" ? 5 : 9 });
+        await w.settle();
+        let stock = 0;
+        const b = new w.Button({ label: "Start", subLabel: "Bahrain", onSelect: () => { stock += 1; w.std.gate.kept = true; w.pressed(); } });
+        const drawn = () => b.render(b.props, {});
+        drawn();
+        b.onSelect();
+        w.pass(5000);
+        assert.equal(drawn().disabled, true, name);
+        b.onSelect();
+        assert.equal(stock, 1, name + ": locked while the start is kept");
+        w.std.gate.kept = false;
+        w.pass(1100);
+        assert.ok(!drawn().disabled, name);
+        b.onSelect();
+        assert.equal(stock, 2, name + ": the press reaches the game");
+        assert.equal(drawn().disabled, true, name);
+        w.stop();
+        assert.equal(w.timers.length, 0, name);
+    }
+});
+
+test("a start that is called off or never comes gives the button back", async () => {
+    const at = { ...AT, stage: 1 };
+    const pick = (live) => model.pickState(state("a", { members: [JO, ARI], ...live }));
+    const clear = pick(gate([]));
+    const begun = model.startSeen(null, clear, { ...at, kept: true }, 1000);
+    assert.equal(model.starting(begun, 2000), true);
+    assert.equal(model.starting(model.startSeen(begun, pick(gate(["a"])), { ...at, kept: true }, 2000), 2000), false, "somebody isn't ready any more");
+    assert.equal(model.startSeen(begun, pick({ host_left: true }), at, 2000), null);
+    assert.equal(model.starting(model.startSeen(begun, pick({ race: RACE }), { ...at, stage: 2 }, 2000), 2000), false, "the next stage");
+    assert.equal(model.starting(model.startSeen(null, clear, at, 1000), 1000), false, "nothing was pressed here");
+    const first = model.startSeen(null, pick({ race: RACE }), { ...at, kept: true }, 1000);
+    const lost = model.startSeen(first, pick({ race: RACE }), at, 30000);
+    assert.equal(model.starting(model.startSeen(lost, clear, at, 30400), 30400), true, "the game took the press before the room said so");
+
+    const w = run(state("a", { members: [JO, ARI], ...gate([]) }), { stage: 1, kept: true });
+    await w.settle();
+    const b = new w.Button({ label: "Start", subLabel: "Bahrain", onSelect() { } });
+    w.std.gate.kept = false;
+    w.set(state("a", { members: [JO, ARI], race: NEW_OPEN }));
+    assert.equal(b.render(b.props, {}).disabled, true);
+    w.pass(61000);
+    assert.ok(!b.render(b.props, {}).disabled, "after a minute, without a word of the room");
+    w.stop();
+});
+
+test("the last page of the results says which session is next, and only in company", () => {
+    assert.deepEqual(word("a", {}, { screen: "PostPracticeSummary", stage: 4 }), { subLabel: "Next is Qualifying 1" });
+    assert.deepEqual(word("h", {}, { screen: "PostQualifyingSummary", stage: 7 }), { subLabel: "Next is the race" });
+    assert.equal(word("h", { members: [JO] }, { screen: "PostQualifyingSummary", stage: 7 }), null);
+    assert.equal(word("a", {}, { screen: "PostRaceSummary", stage: 10 }), null);
+});
+
+const CHOICE = (by, more) => ({ members: [JO, ARI], race: { ...NEW, session_ready: false, chooses: true, choice: { id: 3, stage: 5, to: null, by, asked: ["h", "a"], decided: null, go: false, ...more } } });
+
+test("the host wants to simulate: the guest agrees with the same button and can take it back", () => {
+    const at = { stage: 5 };
+    assert.deepEqual(word("a", CHOICE({ h: "simulate" }), at), { label: "Simulate too, 1 of 2", subLabel: "Jo wants to simulate Qualifying 1", vote: "simulate" });
+    assert.deepEqual(word("a", CHOICE({ h: "simulate" }, { to: 9 }), at).subLabel, "Jo wants to simulate up to the race");
+    assert.deepEqual(word("a", CHOICE({ h: "simulate", a: "simulate" }), at), { label: "Simulate, 2 of 2", subLabel: "Everyone agrees", vote: null });
+    assert.deepEqual(word("a", CHOICE({ h: "simulate" }, { decided: "simulate" }), at), { label: "Simulating", subLabel: "Jo simulates Qualifying 1", disabled: true });
+    assert.equal(word("a", CHOICE({ h: "simulate" }, { asked: ["h"] }), at).disabled, true, "a vote that doesn't count isn't asked for");
+    assert.equal(word("a", CHOICE({ h: "simulate" }), { stage: 6 }).label, "I'm ready, 0 of 2", "a vote on another session");
+});
+
+test("a locked button swallows the press and looks locked, a vote is sent, and the parts button keeps the game's press", async () => {
+    const w = run(state("a", { ...HOST({ step: "options" }), race: NEW }));
+    const choices = [];
+    await w.settle();
+    let stock = 0;
+    const b = new w.Button({ label: "Start", subLabel: "Bahrain", onSelect: () => { stock += 1; } });
+    const drawn = () => b.render(b.props, {});
+    assert.equal(drawn().disabled, true);
+    b.onSelect();
+    assert.equal(stock, 0);
+    const parts = new w.Button({ subLabel: "[PRE_SESSION_CAR_X_COMPONENTS:CarNumber={1}]", onSelect: () => { stock += 10; } });
+    const p = parts.render(parts.props, {});
+    assert.deepEqual([p.label, p.subLabel, p.disabled], ["[STRING_LITERAL:Value=|Fit the parts|]", "[PRE_SESSION_CAR_X_COMPONENTS:CarNumber={1}]", undefined]);
+    parts.onSelect();
+    assert.equal(stock, 10);
+    w.act.choice = (a) => { choices.push(plain(a)); return Promise.resolve({ ok: true }); };
+    w.set(state("a", CHOICE({ h: "simulate" }, { stage: 1, to: 9 })));
+    drawn();
+    b.onSelect();
+    await w.settle();
+    assert.deepEqual([choices, stock], [[{ choice: "simulate", to: 9, alone: false }], 10]);
+    w.stop();
+});
+
+test("every text fits the game's button, also with the longest name a player can have", () => {
+    const long = { name: "WWWWWWWWWWWWWWWW" };
+    const host = (more) => ({ members: [{ ...JO, ...long, ...more }, { ...ARI, ...long }] });
+    for (const step of ["targets", "overview", "setup", "options", "simulating", "session", "results", null])
+        for (const race of [NEW, { ...NEW, session_ready: false }, { ...NEW, follow: { from: 1, to: 2, by: "h", step: "loading" } }])
+            for (const me of ["h", "a"]) {
+                const b = word(me, { ...host({ step }), race });
+                assert.ok(!b.label || Words.width(b.label) <= Words.TITLE_ROW, b.label);
+                assert.ok(!b.subLabel || Words.width(b.subLabel) <= Words.ROW, b.subLabel);
+            }
+});
+
+test("a long name is cut in the button's second row, so what the player does stays readable", () => {
+    const LONG = "Maximilian Habsburg-Lothringen";
+    const sub = (me, live, ctx) => { const b = word(me, live, ctx); return b && b.subLabel; };
+    const room = (name) => ({ members: [{ ...JO, name }, { ...ARI, name }, { ...BO, name }] });
+    assert.equal(sub("a", { ...room("Maximilian Habsburg"), ...gate(["a"]) }), "Maximilian Habsburg waits for you", "a name that fits stays whole");
+    assert.equal(sub("a", { ...room(LONG), ...gate(["h"], { stopped: true }) }, { kept: true }), "Maximilian Habs\u2026 stopped the countdown");
+    assert.equal(sub("h", { ...room(LONG), ...gate(["a"]) }, { kept: true, left: 30 }), "Waiting for Maximilian Habs\u2026, starts in 30 s");
+    for (const name of ["W".repeat(32), LONG, "\u6f22".repeat(32)])
+        for (const screen of ["PreSession", "SessionOverview"])
+            for (const me of ["h", "a"])
+                for (const live of [gate(["a"]), gate(["h"]), gate(["b"]), gate(["a", "b"]), gate(["a", "b"], { working: ["a", "b"] }), gate(["h"], { stopped: true }),
+                    { host_left: true }, { race: { session: { session_type: 16 }, gate: null } }, { not_live: "x" }])
+                    for (const kept of [false, true]) {
+                        const said = sub(me, { ...room(name), ...live }, { screen, kept, left: 30, stage: 5 });
+                        assert.ok(!said || Words.width(said) <= Words.ROW, said);
+                    }
 });

@@ -12,6 +12,7 @@ define([], function () {
         { id: "days" },
         // After days, whose words on the calendar strip it replaces.
         { id: "strip", css: false },
+        { id: "targets", css: false },
         { id: "deals" },
         { id: "inbox" },
         // Only its words in the game's own start button: its band and lights are not drawn.
