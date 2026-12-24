@@ -2561,7 +2561,7 @@ Status Live::frame_limit(bool on, uint64_t conn)
     return Status::good();
 }
 
-Status Live::puppet(bool on, uint64_t conn)
+Status Live::puppet(bool on, uint64_t conn, bool frees)
 {
     puppet_conn_ = on ? conn : 0;
     // The hold is one for whoever shows the session now: another module may not know how to end it.
@@ -2572,6 +2572,7 @@ Status Live::puppet(bool on, uint64_t conn)
         left_at_ms_ = 0;
         stays(conn);
     }
+    puppet_.freed(on && frees);
     puppet_.set_on(on);
     if (p_)
         game_queue().post([this, on] {
@@ -2644,6 +2645,7 @@ void Live::closed(uint64_t conn)
         left_at_ms_ = now_ms() + (bye_conn_ == conn ? 0 : gone_ms_.load());
     if (!puppet_conn_.compare_exchange_strong(conn, 0))
         return;
+    puppet_.freed(false);
     puppet_.set_on(false, recording::Puppet::End::closed);
     if (p_)
         game_queue().post([this] { restore_incidents(); });

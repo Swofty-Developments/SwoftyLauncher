@@ -7749,6 +7749,129 @@ static void race_start_hold_swap(const Layout &layout)
         }
 }
 
+// A host that pauses before its race is on the guest's screen holds the guest's own start as well.
+static void race_stand_before_shown(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    enum class Ends { drives, ended, gone, swapped, crossed };
+    for (auto [ends, loads] : {std::pair(Ends::drives, false),
+                               {Ends::drives, true},
+                               {Ends::ended, true},
+                               {Ends::gone, true},
+                               {Ends::swapped, true},
+                               {Ends::crossed, true}}) {
+        RoomGame host(layout), guest(layout);
+        const uintptr_t at = guest.own.at();
+        unsigned n = 1;
+        float clock = 0;
+        const auto near = [](float a, float b) { return std::fabs(a - b) < 0.05f; };
+        const auto second = [&](float metres) {
+            host.own.commit(n, 0, uint8_t(n), metres);
+            n++;
+            return host.finished();
+        };
+        // What the game's own Tick does with the time it gets.
+        const auto runs = [&](float seconds) {
+            const float from = clock;
+            for (float t = 0; t < seconds; t += 0.02f) {
+                clock += guest.r.l.race_delta(at, 0.02f);
+                guest.own.put(sim::CLOCK, clock);
+                guest.r.l.on_sim_step(at);
+            }
+            return clock - from;
+        };
+        const auto stand = [&](const char *json) {
+            Answer a;
+            guest.r.l.puppet_stand(json, a.done());
+            guest.r.l.on_engine_tick();
+            return a.status.ok();
+        };
+        host.r.control(4);
+        guest.own.commit(1, 0, 1);
+        guest.r.tick(at);
+        guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+        guest.r.l.puppet(true, 4, true);
+        // A game that still loads the race has no cars, and takes none of the host's seconds.
+        const uint8_t cars = guest.own.session[sim::COUNT];
+        if (loads)
+            guest.own.session[sim::COUNT] = 0;
+        bool taken = true;
+        for (int i = 0; i < 7; i++)
+            taken = guest.r.apply(second(100)).ok() == !loads && taken;
+        expect(taken && stand("{\"clock\": 7.5}"), "the host pauses at second 7, which the guest's game takes");
+        // The guest's race is there only now.
+        guest.own.session[sim::COUNT] = cars;
+        guest.own.put(sim::CLOCK, 9.0f);
+        clock = 9;
+        expect(near(runs(1), 1), "a guest that is not through its lights yet goes on to them");
+        guest.own.put(sim::SESSION_TYPE, STATE_RACES);
+        clock = 0;
+        guest.own.put(sim::CLOCK, clock);
+        expect(near(runs(15), 7.5f), "the guest's own start goes as far as the host's race");
+        expect(runs(9) == 0, "and stands there while nothing comes, as with a lost link");
+        expect(stand("{\"clock\": 7.5}") && runs(1) == 0, "nor does hearing of the pause again start it");
+        if (ends == Ends::drives) {
+            expect(stand("{\"clock\": null}") && near(runs(1), 1), "it goes on with the host");
+            expect(stand("{\"clock\": 8}") && runs(1) == 0 && near(clock, 8.5f), "one ahead of the host stands where it is");
+            expect(stand("{\"clock\": null}") && guest.r.apply(second(400)).ok() && !guest.r.l.on_sim_step(at),
+                   "past the start it shows the host's race");
+        }
+        if (ends == Ends::ended)
+            guest.r.l.puppet(false, 4);
+        if (ends == Ends::gone)
+            guest.r.l.closed(4);
+        // An older module takes over, after the newer one closed its connection or before.
+        if (ends == Ends::swapped)
+            guest.r.l.closed(4);
+        if (ends == Ends::swapped || ends == Ends::crossed)
+            guest.r.l.puppet(true, 5);
+        if (ends == Ends::crossed)
+            guest.r.l.closed(4);
+        if (ends != Ends::drives)
+            expect(near(runs(1), 1), "a guest whose room is over, or whose module can't free it, has its race back");
+        if (ends == Ends::swapped || ends == Ends::crossed) {
+            expect(guest.r.apply(second(100)).ok() && stand("{\"clock\": 7.5}") && near(runs(1), 1),
+                   "an older module's pause holds no race of its own");
+            guest.r.l.closed(5);
+            guest.r.l.puppet(true, 6, true);
+            expect(guest.r.apply(second(100)).ok() && stand("{\"clock\": 7.5}") && runs(1) == 0, "and a newer one's does again");
+        }
+    }
+    // An older module never says that it frees its guest.
+    {
+        RoomGame host(layout), guest(layout);
+        host.r.control(4);
+        guest.own.commit(1, 0, 1);
+        guest.r.tick(guest.own.at());
+        guest.r.l.puppet(true, 4);
+        host.own.commit(1, 0, 1, 100);
+        Answer a;
+        expect(guest.r.apply(host.finished()).ok(), "a guest of an older module takes the host's race");
+        guest.r.l.puppet_stand("{\"clock\": 1}", a.done());
+        guest.own.put(sim::SESSION_TYPE, STATE_RACES);
+        guest.own.put(sim::CLOCK, 5.0f);
+        guest.r.l.on_engine_tick();
+        guest.r.l.on_sim_step(guest.own.at());
+        expect(a.status.ok() && guest.r.l.race_delta(guest.own.at(), 0.02f) == 0.02f, "and its own start goes on as before");
+    }
+    // Another session than the host's is the guest's own affair.
+    RoomGame host(layout), guest(layout, 7);
+    host.r.control(4);
+    guest.own.commit(1, 0, 1);
+    guest.r.tick(guest.own.at());
+    guest.r.l.puppet(true, 4, true);
+    host.own.commit(1, 0, 1, 100);
+    Answer a;
+    expect(guest.r.apply(host.finished()).ok(), "a guest in qualifying hears of the host's race");
+    guest.r.l.puppet_stand("{\"clock\": 1}", a.done());
+    guest.own.put(sim::SESSION_TYPE, STATE_RACES);
+    guest.own.put(sim::CLOCK, 5.0f);
+    guest.r.l.on_engine_tick();
+    guest.r.l.on_sim_step(guest.own.at());
+    expect(a.status.ok() && guest.r.l.race_delta(guest.own.at(), 0.02f) == 0.02f, "and its own session goes on");
+}
+
 // The weather a game made for its session and the race page that shows it.
 struct SkyRig {
     static constexpr int32_t STEPS = 60;
@@ -9429,6 +9552,7 @@ int main()
         race_state(layout);
         race_start_hold(layout);
         race_start_hold_swap(layout);
+        race_stand_before_shown(layout);
         race_weather(layout);
         session_start(layout);
         puppet_stand_ends();
