@@ -125,10 +125,10 @@ impl Shell {
                 let text = match self.launching.cancelling {
                     true => tr("Cancelling the build…").to_owned(),
                     false => format!(
-                        "{} for {} · {}",
+                        "{} · {} · {}",
                         crate::ui::format::capitalised(&b.progress()),
-                        b.profile,
-                        duration((b.minutes() * 60).max(1))
+                        duration((b.minutes() * 60).max(1)),
+                        b.profile
                     ),
                 };
                 row.child(dot(p.warning))

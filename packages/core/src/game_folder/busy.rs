@@ -20,7 +20,7 @@ pub enum Step {
     Copying,
 }
 
-/// How far a long part of a build got, as "reading the addons (12 of 115)".
+/// How far a long part of a build got, as "reading the addons (12 of 115)", or only what it is on without a total.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Count {
     pub what: String,
@@ -30,6 +30,9 @@ pub struct Count {
 
 impl std::fmt::Display for Count {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.total == 0 {
+            return f.write_str(&self.what);
+        }
         write!(
             f,
             "{} ({} of {})",
@@ -243,6 +246,11 @@ mod tests {
             total: 1115,
         });
         assert_eq!(b.progress(), "reading the addons (12 of 1,115)");
+        b.count = Some(Count {
+            what: "reading the tracks and menus".into(),
+            ..Count::default()
+        });
+        assert_eq!(b.progress(), "reading the tracks and menus");
         b.step = Step::Copying;
         b.done = 443;
         b.total = 2544;
@@ -257,6 +265,16 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("close F1 25"), "{text}");
+    }
+
+    #[test]
+    fn a_build_file_without_a_count_still_reads() {
+        let dir = temp("count");
+        let b = Busy::new("default", vec!["mod.a".into()]);
+        b.write(&dir).unwrap();
+        let text = std::fs::read_to_string(Busy::path(&dir)).unwrap();
+        assert!(!text.contains("count"), "{text}");
+        assert_eq!(Busy::read(&dir), Some(b));
     }
 
     #[test]
