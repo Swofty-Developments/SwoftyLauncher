@@ -666,7 +666,7 @@ impl Shell {
                 badge(IconName::Users, 40., p).into_any_element(),
                 tr("New multiplayer career").to_owned(),
                 Some(
-                    tr("The game starts a new career for the room and loads you into it. Your own saves are never used.")
+                    tr("The game starts and makes the new career. Then it closes and starts again by itself, once, and you are in the room. Your own saves are never used.")
                         .to_owned(),
                 ),
                 p,

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer");
 const load = (file) => {
     let made = null;
-    vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), { define: (_d, f) => { made = f(); }, Promise, setTimeout, clearTimeout });
+    vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), { define: (_d, f) => { made = f({ cameByItself: () => false }); }, Promise, setTimeout, clearTimeout });
     return made;
 };
 const settle = () => new Promise(setImmediate);
