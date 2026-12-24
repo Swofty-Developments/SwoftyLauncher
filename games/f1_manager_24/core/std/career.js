@@ -456,6 +456,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const STEPS = ["quit", "start", "load"];
 
     let ui = null;
+    let cover = null;
     let calls = {};
     let flowing = false;
     let bypass = false;
@@ -467,6 +468,15 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
 
     function registerUi(hooks) {
         ui = hooks || null;
+    }
+
+    function registerCover(hooks) {
+        cover = hooks || null;
+    }
+
+    function uncover() {
+        if (cover)
+            cover.hide();
     }
 
     function isFlowing() {
@@ -1063,6 +1073,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             }
             catch (e) {
                 log.core.error("career quit: QuitGame threw", e);
+                uncover();
                 quiet.release("career quit");
             }
             resolve();
@@ -1091,6 +1102,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             const type = p.career && p.career !== "stock" ? find(p.career) : null;
             const team = typeof p.team === "number" ? p.team : null;
             log.core.info("career created: " + (type ? type.id : "stock") + ", saving once the hub is live");
+            if (type && cover)
+                cover.show(type.year, "Saving the new career first");
             const since = Math.floor(Date.now() / 1000);
             return modules().then((M) => waitHubLive(team).then((live) => {
                 if (!live)
@@ -1099,6 +1112,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             }).then(() => saveFresh(M, since)).then((slot) => {
                 if (!slot) {
                     log.core.error("career created: no new save appeared");
+                    uncover();
                     const failure = new Error("Couldn't find the saved career after " + SAVE_TRIES + " tries. Your saves are untouched, try again.");
                     finishCreated(null, failure);
                     return pendingPut(null).then(() => { throw failure; });
@@ -1115,6 +1129,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             }));
         }).catch((e) => {
             log.core.error("career created flow failed", e);
+            uncover();
             if (!createdResult && !createdFailure)
                 finishCreated(null, e instanceof Error ? e : new Error(String(e)));
             return null;
@@ -1432,6 +1447,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.abandonStart = abandonStart;
     exports.beginCreate = beginCreate;
     exports.resumeCreated = resumeCreated;
+    exports.registerCover = registerCover;
     exports.settleThenQuit = settleThenQuit;
     exports.settleBeforeStart = settleBeforeStart;
     exports.created = created;
