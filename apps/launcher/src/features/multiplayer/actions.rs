@@ -12,6 +12,7 @@ use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
 use swofty_core::online::multiplayer::matching::{self, RoomCheck};
 use swofty_core::online::multiplayer::types::Career;
+use swofty_core::profile::CareerCalendar;
 use swofty_i18n::{tr, trf};
 
 use super::career::{Pick, coop_room_name, delete_question, delete_warning};
@@ -899,6 +900,7 @@ impl Multiplayer {
         }
         let (store, profile) = (needs.store.clone(), needs.profile.to_owned());
         let token = needs.token.map(str::to_owned);
+        let career_id = session.state().room.and_then(|r| r.career_id);
         cx.spawn(async move |this, cx| {
             let worker = job.clone();
             let result = cx
@@ -919,6 +921,14 @@ impl Multiplayer {
                                         .unwrap_or_default()
                                 })
                                 .unwrap_or_default();
+                            // A career the game hasn't made yet has no changes to its calendar.
+                            let calendar = match (&token, &career_id) {
+                                (Some(token), Some(id)) => fix::read_calendar(
+                                    || diag::career_edits(token, id).map(|e| e.calendar()),
+                                    std::thread::sleep,
+                                ),
+                                _ => Ok(CareerCalendar::default()),
+                            };
                             fix::run_career(
                                 &store,
                                 &profile,
@@ -927,6 +937,7 @@ impl Multiplayer {
                                 left_out,
                                 *host,
                                 room_addons,
+                                calendar,
                                 &worker,
                             )
                         }
