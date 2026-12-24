@@ -1447,6 +1447,7 @@
   "The game holds {room} tracks, so {count} track of this career is left out: {list}.": ["游戏最多容纳 {room} 条赛道，因此本生涯有 {count} 条赛道被排除：{list}。"],
   "{list} was put on its calendar. If a later round still races there, the player who started the career should choose another track for it in Edit career.": ["{list} 已被排入赛历。如果之后仍有分站在那里进行，应由开始该生涯的玩家在“编辑生涯”中为其选择其他赛道。"],
   "The game holds {room} tracks, and these tracks on the career's calendar don't fit: {list}. The game would crash while loading the career, so it wasn't started. The saved career is unchanged. Please use Send logs so we can help.": "游戏最多容纳 {room} 条赛道，生涯赛历中的这些赛道放不下：{list}。游戏会在加载生涯时崩溃，因此没有启动。已保存的生涯没有变化。请使用“发送日志”，以便我们提供帮助。",
+  "The game holds {room} tracks, and these tracks of a change to the career's calendar that is still waiting don't fit: {list}. Close the room. The player who started the career then drops the waiting changes in Edit career. The saved career is unchanged.": "游戏最多容纳 {room} 条赛道，仍在等待的生涯赛历更改中的这些赛道放不下：{list}。请关闭房间，然后由开始该生涯的玩家在“编辑生涯”中丢弃等待中的更改。已保存的生涯没有变化。",
   "the career's calendar couldn't be read from the room server": "无法从房间服务器读取生涯的赛历",
   "The launcher couldn't reach Swofty's server in time.": "启动器未能及时连接到 Swofty 的服务器。",
   "Swofty's server didn't offer it to you.": "Swofty 的服务器没有向你提供它。",

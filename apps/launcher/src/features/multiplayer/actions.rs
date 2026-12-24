@@ -10,6 +10,7 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
+use swofty_core::online::multiplayer::edits::read_report;
 use swofty_core::online::multiplayer::matching::{self, RoomCheck};
 use swofty_core::online::multiplayer::types::Career;
 use swofty_core::profile::CareerCalendar;
@@ -923,10 +924,13 @@ impl Multiplayer {
                                 .unwrap_or_default();
                             // A career the game hasn't made yet has no changes to its calendar.
                             let calendar = match (&token, &career_id) {
-                                (Some(token), Some(id)) => fix::read_calendar(
-                                    || diag::career_edits(token, id).map(|e| e.calendar()),
-                                    std::thread::sleep,
-                                ),
+                                (Some(token), Some(id)) => {
+                                    let report = read_report(&store.root, &dir, id);
+                                    fix::read_calendar(
+                                        || diag::career_edits(token, id).map(|e| e.calendar(report.as_ref())),
+                                        std::thread::sleep,
+                                    )
+                                }
                                 _ => Ok(CareerCalendar::default()),
                             };
                             fix::run_career(

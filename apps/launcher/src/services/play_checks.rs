@@ -549,10 +549,20 @@ pub(crate) fn career_limit_text(room: usize, names: &[String], calendar: &[Strin
 }
 
 /// What stops Play on a career that races more added tracks than the game holds: the game reads the missing track's
-/// record as it loads the career and closes.
+/// record as it loads the career and closes. A waiting change stops it too, since the game would put its rounds into
+/// the save.
 pub(crate) fn career_limit_stop(limit: &swofty_core::tracks::TrackLimit) -> Option<String> {
-    if !limit.career || limit.racing.is_empty() {
+    if !limit.career {
         return None;
+    }
+    if limit.racing.is_empty() {
+        return (!limit.waiting.is_empty()).then(|| {
+            trf!(
+                "The game holds {room} tracks, and these tracks of a change to the career's calendar that is still waiting don't fit: {list}. Close the room. The player who started the career then drops the waiting changes in Edit career. The saved career is unchanged.",
+                room = limit.room,
+                list = some_of(&limit.waiting)
+            )
+        });
     }
     Some(trf!(
         "The game holds {room} tracks, and these tracks on the career's calendar don't fit: {list}. The game would crash while loading the career, so it wasn't started. The saved career is unchanged. Please use Send logs so we can help.",
@@ -1023,6 +1033,16 @@ mod tests {
             "{stop}"
         );
         assert_eq!(track_stop(Verdict::Go, Some(stop.clone())), Verdict::Stop(stop));
+        let waits = swofty_core::tracks::TrackLimit {
+            racing: Vec::new(),
+            waiting: vec!["Kyalami".into()],
+            ..limit.clone()
+        };
+        let stop = career_limit_stop(&waits).unwrap();
+        assert!(
+            stop.contains("still waiting don't fit: Kyalami. Close the room."),
+            "{stop}"
+        );
         let own = swofty_core::tracks::TrackLimit {
             career: false,
             ..limit
