@@ -167,6 +167,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
     {"race.puppet.stints_values", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
     {"race.puppet.stints_next", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
     {"race.puppet.restart", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
+    {"race.control.own_out", "not ported to this Epic build: only a test of the game on Steam uses it"},
+    {"race.control.own_out_press", "not ported to this Epic build: only a test of the game on Steam uses it"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B1_SECTIONS[] = {
@@ -200,7 +202,8 @@ static const SwoftyF1mRowOverride SWOFTY_F1M_B1_OVERRIDES[] = {
     {{"race.puppet.rate", "mid", ".udata", "41 0F 2E B7 ?? ?? ?? ?? 74 1E 49 8D 8F 18 02 00 00 F3 41 0F 11 B7", 0, 0, 0, 4, "F0 29 A1 00", 0}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B1_MISSES[] = {
-    {NULL, NULL},
+    {"race.control.own_out", "not ported to this Epic build: only a test of the game on Steam uses it"},
+    {"race.control.own_out_press", "not ported to this Epic build: only a test of the game on Steam uses it"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B2_SECTIONS[] = {
@@ -214,8 +217,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 108, 0u, 1732564587u},
-    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 24, SWOFTY_F1M_B1_MISSES, 0, 0u, 1739472822u},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 110, 0u, 1732564587u},
+    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 24, SWOFTY_F1M_B1_MISSES, 2, 0u, 1739472822u},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0, 561684480u, 1739474423u},
 };
 
@@ -435,6 +438,8 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"race.puppet.stints_values", "mid", ".udata", "0F B6 84 11 E4 C3 95 00 48 8D 15 ?? ?? ?? ?? FE C0 48 8D 8D 98 00 00 00 88 44 24 30 48 8B 86 D0 00 00 00 F3 0F 10 80 24 AF 99 00 F3 0F 58 80 2C AF 99 00", 0, 0, 0, 0, "0F B6 84 11", 0},
     {"race.puppet.stints_next", "mid", ".udata", "41 FE 46 24 66 41 C7 46 25 00 FF 45 88 7E 27 41 C7 46 28 00 00 00 00", 0, 0, 0, 0, "41 FE 46 24", 0},
     {"race.puppet.restart", "mid", ".udata", "48 8B 87 98 00 00 00 48 85 C0 75 08 48 8B CF E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 8D 8F 78 45 A0 00 48 8B D8 E8 ?? ?? ?? ?? 48 8B D0 45 33 C0 48 8B CB E8 ?? ?? ?? ?? 48 8B 8F 78 01 00 00 E8 ?? ?? ?? ?? 48 8B C7 48 8B 80 98 00 00 00 48 85 C0 75 08 48 8B CF E8 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 45 33 C0 B2 0D 48 8B C8 E8 ?? ?? ?? ?? 48 8B 8F 38 D4 A0 00 E8", 0, 0, 0, 0, "48 8B 87 98", 0},
+    {"race.control.own_out", "mid", ".udata", "45 84 E4 75 68 40 80 FF 01 75 62 40 3A DF 75 5D 41 88 BE F3 00 00 00", 0, 0, 0, 0, "45 84 E4 75", 0},
+    {"race.control.own_out_press", "mid", ".xtext", "40 53 48 83 EC 20 80 B9 F2 00 00 00 00 48 89 CB 0F 85 E7 00 00 00 80 B9 F3 00 00 00 00 C6 81 F2 00 00 00 01", 0, 0, 0, 0, "40 53 48 83", 0},
     {"race.read.debug", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.incidents", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.cmd.args", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -500,4 +505,5 @@ static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {
     {"race.read", "debug_read", "race.read.debug"},
     {"race.puppet", "incident_rows", "race.incidents"},
     {"race.puppet", "apply_incidents", "race.incidents"},
+    {"race.control", "quali_live", "game.weekend.stages,game.sim.session_state,race.control.own_out,race.control.own_out_press"},
 };

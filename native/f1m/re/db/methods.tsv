@@ -13,3 +13,4 @@ career.flow	views	career.gui.fanfares_class,career.gui.mail_class	Read only: the
 race.read	debug_read	race.read.debug	Box-only mapping read of the sim object or one car block (base64). Shipped builds keep the gate.
 race.puppet	incident_rows	race.incidents	Read the race control response rows of this game (the host's list for a member to match by index).
 race.puppet	apply_incidents	race.incidents	Write the host's incident response rows onto this game's rows (matched by index, severity and location).
+race.control	quali_live	game.weekend.stages,game.sim.session_state,race.control.own_out,race.control.own_out_press	Clears the mark that has the game simulate the rest of qualifying once both cars of its own player are out. Refused without quali_live.on beside arm.json: only for a test of the game.

@@ -924,7 +924,10 @@
    "target": "0x1422df0f1"
   }
  },
- "unresolvable": {},
+ "unresolvable": {
+  "race.control.own_out": "not ported to this Epic build: only a test of the game on Steam uses it",
+  "race.control.own_out_press": "not ported to this Epic build: only a test of the game on Steam uses it"
+ },
  "capabilities": {
   "game": true,
   "career.live": true,

@@ -7802,6 +7802,60 @@ static void session_start(const Layout &layout)
     expect(lines(PRESS) == 2 && lines(NOTHING) == 1, "a session that runs by then is worth no line");
 }
 
+// After a part of qualifying with both own cars out, a test can keep the next part from being simulated: one byte, only on that
+// page, and never unless the test asked for it.
+static void quali_live(const Layout &layout)
+{
+    using namespace f1m;
+    for (uint8_t stage : {5, 6, 14, 15}) {
+        RoomGame g(layout, stage);
+        World &w = g.r.world;
+        const uintptr_t mark = g.weekend + state::WEEKEND_OWN_OUT;
+        auto results = [&] {
+            w.put(mark, uint8_t{1});
+            w.put(g.weekend + state::WEEKEND_PRESSED, uint8_t{0});
+            w.put(g.weekend + state::WEEKEND_STEP, uint8_t{0});
+            g.own.put(state::SIM_SESSION_STATE, uint8_t(state::SESSION_OVER));
+        };
+        auto left = [&] {
+            uint8_t v = 0xff;
+            g.r.p.get(mark, &v);
+            return v;
+        };
+        std::string why;
+        auto ask = [&](int64_t of) {
+            Status answer = Status::failed("no answer");
+            const Status s = g.r.l.quali_live(of, [&](const Status &st, std::string) { answer = st; });
+            if (s.ok())
+                g.r.l.on_engine_tick();
+            else
+                answer = s;
+            why = answer.reason;
+            return answer.ok();
+        };
+        results();
+        expect(!ask(stage) && has(why, "off") && left() == 1, "without the test's own switch nothing is written");
+        g.r.l.allow_quali_live(true);
+        expect(ask(stage) && left() == 0, "on the results of that part the mark goes");
+        expect(!ask(stage) && has(why, "does not simulate") && left() == 0, "a game that goes on by itself is left alone");
+        results();
+        expect(!ask(stage == 5 ? 6 : 5) && has(why, "is in stage") && left() == 1, "another part's results are not these");
+        for (int64_t none : {1, 7, 9, 12, 16})
+            expect(!ask(none) && has(why, "first two parts") && left() == 1, "nothing comes after Q3, nor after another session");
+        w.put(g.weekend + state::WEEKEND_PRESSED, uint8_t{1});
+        expect(!ask(stage) && has(why, "goes on already") && left() == 1, "after the press it is too late");
+        results();
+        w.put(g.weekend + state::WEEKEND_STEP, uint8_t{2});
+        expect(!ask(stage) && has(why, "goes on already") && left() == 1, "and while the weekend steps on");
+        results();
+        g.own.put(state::SIM_SESSION_STATE, uint8_t{1});
+        expect(!ask(stage) && has(why, "not over") && left() == 1, "a part that still runs has no such mark yet");
+        results();
+        w.put(mark, uint8_t{2});
+        expect(!ask(stage) && has(why, "not one we know") && left() == 2, "a value the game never writes stays");
+    }
+}
+
 // What happens in the host's race comes to a guest once, in its second, whatever becomes of a frame.
 static void race_events(const Layout &host_build, const Layout &guest_build)
 {
@@ -11015,6 +11069,7 @@ int main()
         race_weather(layout);
         tyre_history(layout);
         session_start(layout);
+        quali_live(layout);
         puppet_stand_ends();
     }
     game = STEAM;

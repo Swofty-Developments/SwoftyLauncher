@@ -5741,6 +5741,60 @@
    "capability": "race.puppet.restart_camera",
    "match_count": 1,
    "expect": "48 8B 87 98"
+  },
+  {
+   "id": "race.control.own_out",
+   "section": ".udata",
+   "pattern": "45 84 E4 75 68 40 80 FF 01 75 62 40 3A DF 75 5D 41 88 BE F3 00 00 00",
+   "match": "0x1422e58b0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422e58b0",
+   "kind": "mid",
+   "names": [
+    "site_RaceWeekend_OwnCarsOut"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-25",
+     "by": "f1m-quali-live",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1,
+   "expect": "45 84 E4 75"
+  },
+  {
+   "id": "race.control.own_out_press",
+   "section": ".xtext",
+   "pattern": "40 53 48 83 EC 20 80 B9 F2 00 00 00 00 48 89 CB 0F 85 E7 00 00 00 80 B9 F3 00 00 00 00 C6 81 F2 00 00 00 01",
+   "match": "0x153b36aa0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x153b36aa0",
+   "kind": "mid",
+   "names": [
+    "site_RaceWeekend_Proceed"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-25",
+     "by": "f1m-quali-live",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1,
+   "expect": "40 53 48 83"
   }
  ]
 }
