@@ -164,7 +164,7 @@ test("with today's module the order, the laps and the gaps are the host's, and w
     assert.deepEqual(guest.practice(), wanted);
     assert.equal(guest.leader(idOf("LEC")), "VER 1 100");
     assert.doesNotMatch(guest.said, /counts|Waiting/);
-    order[9].lap = null;
+    await guest.room({ final: { stage: 1, state: "final", order: order.map((r, i) => (i === 9 ? { ...r, lap: null } : r)) } });
     assert.equal(guest.practice()[9], "10 ALO - - - -");
 });
 
@@ -211,6 +211,15 @@ test("a guest that comes back to a page without rows of its own gets the host's"
     const { result } = await hostRows();
     const guest = await practice("a", [], { race: { result } });
     assert.deepEqual(guest.practice(), WANTED);
+});
+
+test("the driver beside the table is the host's too when this game's rows come a moment after the page", async () => {
+    const order = hostPractice().map((r) => ({ car: r.driverID - 100, team: teamOf(r.driverID), lap: r.bestLapTime }));
+    const guest = await practice("a", [], { final: { stage: 1, state: "final", order } });
+    assert.equal(guest.leader(idOf("LEC")), "LEC 3 " + idOf("LEC"));
+    guest.store[P1.join("/")] = guestPractice();
+    assert.equal(guest.practice()[0], `1 VER ${lap(LEAD)} - - -`);
+    assert.equal(guest.leader(idOf("LEC")), "VER 1 100");
 });
 
 test("qualifying: each part's lap, who is out, and the fastest of each part", async () => {

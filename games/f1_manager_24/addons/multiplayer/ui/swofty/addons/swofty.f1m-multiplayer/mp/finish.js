@@ -563,6 +563,7 @@ define(["./kit", "./motion", "./native", "./place", "./table"], function (Kit, M
         var drawn = null;
         var screen = "";
         var own = {};
+        var found = null;
         var empty = {};
         var gave = { at: 0, tried: 0, key: "" };
 
@@ -602,14 +603,30 @@ define(["./kit", "./motion", "./native", "./place", "./table"], function (Kit, M
             return next === null ? "Next: back to the team." : "Next: " + stageText(next) + ".";
         }
 
-        // The host's result for the page that is open, as the game's rows are to show it.
+        // The host's result for the page that is open, as the game's rows are to show it. Every row asks at each of its draws.
         function shown() {
-            var type = on ? Table.typeAt(screen, std.game.data.get(["Weekend"], "currentStage", null)) : null;
             var state = store.get();
-            var player = type === null ? null : me(state);
-            if (!player || player.host)
+            var now = Date.now();
+            if (!on)
                 return null;
-            return hostResult(known(), type, mine(type), drawn.knows);
+            if (!found || found.state !== state || found.screen !== screen || now - found.at > Table.READ_MS) {
+                var type = Table.typeAt(screen, std.game.data.get(["Weekend"], "currentStage", null));
+                var player = type === null ? null : me(state);
+                found = { state: state, screen: screen, at: now, is: player && !player.host ? hostResult(known(), type, mine(type), drawn.knows) : null };
+            }
+            return found.is;
+        }
+
+        // The game's table draws anew when its rows are in, after the driver beside it: that one draws again if it then differs.
+        function anew() {
+            var before = !!(found && found.is);
+            found = null;
+            own = {};
+            if (!!shown() !== before)
+                Promise.resolve().then(function () {
+                    if (on)
+                        drawn.handles.forEach(function (w) { w.redraw(); });
+                });
         }
 
         function rowsOf(type) {
@@ -621,7 +638,6 @@ define(["./kit", "./motion", "./native", "./place", "./table"], function (Kit, M
             }
         }
 
-        // Every row asks at each of its draws.
         function mine(type) {
             if (!own[type] || Date.now() - own[type].at > Table.READ_MS)
                 own[type] = { at: Date.now(), rows: rowsOf(type) };
@@ -896,6 +912,7 @@ define(["./kit", "./motion", "./native", "./place", "./table"], function (Kit, M
         }
 
         function drawTable(vnode, c) {
+            anew();
             return h(Board, { type: c.props.tableType, items: c.props.tableItems, rootClassName: c.props.rootClassName, modifiers: c.props.modifiers, game: drawn.table(vnode, c.props) });
         }
 

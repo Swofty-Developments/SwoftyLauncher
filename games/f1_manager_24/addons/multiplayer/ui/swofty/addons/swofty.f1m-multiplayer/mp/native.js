@@ -187,6 +187,8 @@ define([], function () {
                 return;
             try {
                 shown = p.state(copy(shown), self) || shown;
+                if (changed.indexOf(p) < 0)
+                    changed.push(p);
             } catch (e) {
                 strike(p, e);
             }
@@ -205,30 +207,30 @@ define([], function () {
             next[k] = undefined;
         });
         var out;
-        // The game reads this.state in some of its drawing too.
-        var kept = self.state;
-        if (shown !== state)
-            self.state = shown;
-        if (next === given) {
-            try {
-                out = stock.call(self, given, shown, context);
-            } finally {
-                if (self.state === shown)
-                    self.state = kept;
-            }
+        if (next === given && shown === state) {
+            out = stock.call(self, given, state, context);
         } else {
+            // The game reads this.state in some of its drawing too.
+            var kept = self.state;
+            var restore = function (used) {
+                self.props = given;
+                if (self.state === used)
+                    self.state = kept;
+            };
+            var drawn = shown;
             self.props = next;
+            if (shown !== state)
+                self.state = shown;
             try {
                 out = stock.call(self, next, shown, context);
             } catch (e) {
-                self.props = given;
+                restore(drawn);
                 next = given;
-                out = stock.call(self, given, shown, context);
+                shown = state;
+                out = stock.call(self, given, state, context);
                 changed.forEach(function (p) { strike(p, e); });
             } finally {
-                self.props = given;
-                if (self.state === shown)
-                    self.state = kept;
+                restore(drawn);
             }
         }
         active.forEach(function (p) {
