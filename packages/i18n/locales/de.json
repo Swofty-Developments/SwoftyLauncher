@@ -1572,6 +1572,8 @@
   "You": "Du",
   "The host's game runs the career, so its difficulty and created team are the host's. A seat is fixed once the career moves past the day it was taken.": "Das Spiel des Hosts führt die Karriere, daher sind Schwierigkeit und erstelltes Team die des Hosts. Ein Platz steht fest, sobald die Karriere über den Tag hinaus ist, an dem er genommen wurde.",
   "No career saves yet": "Noch keine Karriere-Spielstände",
+  "Careers from rooms are under Multiplayer.": "Karrieren aus Räumen findest du unter Mehrspieler.",
+  "This is the career of room {code}. Its host edits it from the room's page under Multiplayer.": "Das ist die Karriere von Raum {code}. Ihr Host bearbeitet sie über die Seite des Raums unter Mehrspieler.",
   "Players join with the invite code.": "Spieler treten mit dem Einladungscode bei.",
   "Listed for every F1 Manager 2024 player.": "Für alle Spieler von F1 Manager 2024 aufgelistet.",
   "Find room": "Raum suchen",
