@@ -389,23 +389,21 @@ impl Shell {
             false if join => button.primary().large().w_full().h(px(40.)),
             false => {
                 // The custom colour fills at a fifth of its strength: a quiet tint of the accent.
+                // The text keeps its colour: under a mouse that hasn't moved, only the background follows a hover.
+                let lit = p.accent.opacity(0.35);
                 let look = ButtonCustomVariant::new(cx)
                     .color(p.accent)
-                    .foreground(p.accent)
-                    .hover(p.accent)
-                    .hover_foreground(p.on_accent)
-                    .active(p.accent_hover);
-                let (accent, ink) = (p.accent, p.on_accent);
+                    .foreground(p.text)
+                    .hover(lit)
+                    .active(p.accent.opacity(0.5));
                 button
                     .custom(look)
                     .border_1()
-                    .border_color(accent)
+                    .border_color(p.accent)
                     .large()
                     .w_full()
                     .h(px(40.))
-                    .when(!blocked, |b| {
-                        b.group_hover(career_key(c), move |s| s.bg(accent).text_color(ink))
-                    })
+                    .when(!blocked, |b| b.group_hover(career_key(c), move |s| s.bg(lit)))
             }
         })
     }
