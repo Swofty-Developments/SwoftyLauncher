@@ -2957,7 +2957,8 @@ static void humans_day()
     l.on_day_begin(100, ai);
     expect(now(ai) == Teams({1, 2, 4, 5}) && lines.empty(), "with no room the game's list stays as it is, and nothing is logged");
 
-    expect(l.set_human_teams("[1, 3]", &result, 9).ok() && has(result, "now"), "a guest joins while the career is open");
+    expect(l.set_human_teams("{\"teams\": [1, 3]}", &result, 9).ok() && has(result, "now"),
+           "a guest joins while the career is open");
     expect(now(ai) == Teams({1, 2, 4, 5}), "the list is the game's until its next day");
     l.on_day_begin(101, ai);
     expect(now(ai) == Teams({2, 4, 5}), "the guest's team is off the list before the AI's day");

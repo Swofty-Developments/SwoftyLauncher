@@ -2540,7 +2540,7 @@ Status Live::incidents(bool on, Done done)
 Status Live::set_human_teams(std::string_view json, std::string *result, uint64_t conn)
 {
     swofty::json::Error err;
-    auto v = swofty::json::parse(json, &err);
+    const auto v = swofty::json::parse(json, &err);
     const auto *arr = err.ok() ? v.if_array() : nullptr;
     if (!arr && err.ok() && v.if_object())
         arr = v["teams"].if_array();
