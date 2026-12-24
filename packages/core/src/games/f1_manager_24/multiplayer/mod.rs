@@ -30,6 +30,7 @@ pub use host::ADDON_ID;
 pub use page::{Day, Fault, Gate, LivePage, Notice, PageMember, Race, Seat, refused_players};
 pub use session::{START_GRACE, play_own, play_room_set};
 
+use super::saves::look;
 use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Kind, Unavailable};
@@ -350,6 +351,8 @@ pub struct Room {
     pub career: Option<String>,
     /// The room's own save slot.
     pub slot: Option<PathBuf>,
+    /// The type of the room's career. None from a module that doesn't say, or while the room has no career.
+    pub career_type: Option<look::Kind>,
     /// The team this player manages, and its name.
     pub team: Option<i64>,
     pub team_name: Option<String>,
@@ -1221,7 +1224,11 @@ impl Client {
     /// run New Career for the room and save it into a new slot. Set it after the room is open and before
     /// [`Client::session_start`]; it replaces an earlier intent and forgets its outcome.
     pub fn set_launch_intent(&self, intent: &launch::LaunchIntent) -> Result<(), String> {
-        self.call("launch.set", json!({ "intent": intent })).map(drop)
+        self.call("launch.set", json!({ "intent": intent }))?;
+        if let launch::LaunchIntent::Create { career, .. } = intent {
+            look::start_as(&self.data, Some(look::Look::of_new(career.as_deref())));
+        }
+        Ok(())
     }
 
     /// How the game's launch went: poll it while the game runs. `Created { slot }` is the launcher's cue to hand the
@@ -1320,10 +1327,23 @@ impl Client {
             own_saves::copy_in_background(self.data.clone(), dir, room.slot, |line| lock(&LINES).add(line));
         }
         match self.read::<Lines>("session.start", Value::Null) {
-            Ok(a) => Ok(a.lines),
+            Ok(mut a) => {
+                a.lines.extend(self.play_rooms_look());
+                Ok(a.lines)
+            }
             Err(e) if self.room().is_some() => Err(e),
             Err(e) => Ok(vec![e]),
         }
+    }
+
+    /// The game is built with the look of the room's career, not of the newest save on this computer. A room without a
+    /// career keeps the look of the one its game makes. Gives a line with the reason.
+    fn play_rooms_look(&self) -> Option<String> {
+        let room = self.room().filter(|r| r.career.is_some())?;
+        let look = look::Look::of_room(&self.data, room.slot.as_deref(), room.career_type.as_ref());
+        let line = format!("cars and pictures of career {}: {}", look.id_or_stock(), look.why);
+        look::start_as(&self.data, Some(look));
+        Some(line)
     }
 
     /// Goes on with the room's game that is open already in the copy `game_dir`, started by an earlier launcher with
@@ -1334,12 +1354,13 @@ impl Client {
         game_dir: &Path,
         grant: &super::native::Grant,
     ) -> Result<Vec<String>, String> {
-        let lines = self
+        let mut lines = self
             .read::<Lines>("session.attach", json!({ "room": grant.room, "grant": grant }))?
             .lines;
         self.window
             .open(grant::Opened::of(self.room().as_ref(), game_dir));
         super::native::take_grant(game_dir, grant).map_err(|e| e.to_string())?;
+        lines.extend(self.play_rooms_look());
         Ok(lines)
     }
 
@@ -1349,6 +1370,7 @@ impl Client {
         let mut lines = self
             .read::<Lines>("session.exited", Value::Null)
             .map_or_else(|e| vec![e], |a| a.lines);
+        look::start_as(&self.data, None);
         own_saves::told(&self.data);
         lines.extend(self.window.end());
         lines
