@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::shell::notices::{Notification, Notify};
+use crate::ui::Answers;
 use crate::ui::scale::px;
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
@@ -146,8 +146,7 @@ impl Shell {
                 .description(tr(
                     "F1 25 is open, so it restarts for this room. Unsaved progress is lost.",
                 ))
-                .ok_text(ok)
-                .show_cancel(true)
+                .footer(Answers::new(ok))
                 .on_ok(move |_, window, cx| {
                     shell
                         .update(cx, |s, cx| s.room_begin(start.clone(), window, cx))
@@ -1168,9 +1167,7 @@ fn ask_to_delete(career: &Career, delete: impl Fn(&mut App) + 'static, window: &
             .width(px(460.))
             .title(question.clone())
             .description(warning.clone())
-            .ok_text(tr("Delete career"))
-            .ok_variant(ButtonVariant::Danger)
-            .show_cancel(true)
+            .footer(Answers::danger(tr("Delete career")))
             .on_ok(move |_, _, cx| {
                 delete(cx);
                 true

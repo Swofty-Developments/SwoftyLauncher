@@ -3,7 +3,7 @@ use crate::shell::notices::Notification;
 use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::{AlertDialog, DialogFooter};
 use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -217,25 +217,20 @@ pub(super) fn saves_alert(
                     .child(div().text_size(font_px(13.)).text_color(p.text_muted).child(m)),
             )
     });
-    alert
-        .width(px(480.))
-        .title(saves::TITLE)
-        .child(
-            v_flex()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(font_px(13.))
-                        .text_color(p.text)
-                        .child(saves::BODY),
-                )
-                .children(note)
-                .when_some(then, |d, t| {
-                    d.child(div().text_size(font_px(13.)).text_color(p.text_muted).child(t))
-                }),
-        )
-        .ok_variant(ButtonVariant::Danger)
-        .show_cancel(true)
+    alert.width(px(480.)).title(saves::TITLE).child(
+        v_flex()
+            .gap(px(12.))
+            .child(
+                div()
+                    .text_size(font_px(13.))
+                    .text_color(p.text)
+                    .child(saves::BODY),
+            )
+            .children(note)
+            .when_some(then, |d, t| {
+                d.child(div().text_size(font_px(13.)).text_color(p.text_muted).child(t))
+            }),
+    )
 }
 
 pub(super) fn note_notification(note: &play_checks::Note) -> Notification {

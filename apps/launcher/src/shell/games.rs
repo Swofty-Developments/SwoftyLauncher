@@ -25,6 +25,7 @@ use crate::services::library::Library;
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::tabs::Tab;
 use crate::shell::{Page, Shell};
+use crate::ui::Answers;
 
 /// How often a running game is checked for having closed.
 const TICK: Duration = Duration::from_secs(1);
@@ -1557,8 +1558,7 @@ impl Shell {
             alert
                 .title(tr("Set up Steam"))
                 .description(text.clone())
-                .ok_text(tr("Set up"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Set up")))
                 .on_ok(move |_, window, cx| {
                     window.close_dialog(cx);
                     let opening = opening.clone();
@@ -1686,8 +1686,7 @@ impl Shell {
             alert
                 .title(title)
                 .description(text.clone())
-                .ok_text(ok)
-                .show_cancel(true)
+                .footer(Answers::new(ok))
                 .on_ok(move |_, window, cx| {
                     window.close_dialog(cx);
                     let (root, copy) = (root.clone(), copy.clone());
