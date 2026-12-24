@@ -847,7 +847,7 @@ define(["./kit", "./motion", "./native", "./place", "./table"], function (Kit, M
             var last = props.tabs.length;
             var change = props.onChange;
             return Object.assign({}, props, {
-                tabs: props.tabs.concat([h(parts.Tab, { rootClassName: "PostRaceSummaryView_tab", label: Kit.model.gameText("Room"), focusOnHover: false, modifiers: "right", notificationIcon: !looked[stage] && !shown() && raceDiffers() })]),
+                tabs: props.tabs.concat([h(parts.Tab, { rootClassName: "PostRaceSummaryView_tab f1m-finish-tab", label: Kit.model.gameText("Room"), focusOnHover: false, modifiers: "right", notificationIcon: !looked[stage] && !shown() && raceDiffers() })]),
                 toggledIndex: opened[stage] && props.toggledIndex === 0 ? last : props.toggledIndex,
                 onChange: function (i) {
                     opened[stage] = i === last;
