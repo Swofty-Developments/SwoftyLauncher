@@ -69,6 +69,8 @@ struct Need {
     std::vector<const char *> caps;
 };
 
+constexpr const char *PRACTICE_SETUPS = "race.control.practice_setups";
+
 const std::vector<Need> &needs()
 {
     static const std::vector<Need> list = {
@@ -87,6 +89,7 @@ const std::vector<Need> &needs()
           "race.puppet.laps", "race.puppet.weather"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::start_tyre, "race.control.start_tyre", {"race.control.start_tyres"}},
+        {Hook::practice_setup, "race.control.practice_setup", {PRACTICE_SETUPS}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
         {Hook::race_event, "race.puppet.events", {"race.puppet.events"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
@@ -145,6 +148,8 @@ const char *hook_name(Hook h)
         return "RaceSim_ControllerForCar";
     case Hook::start_tyre:
         return "RaceTeamStrategy_FirstTyreSet";
+    case Hook::practice_setup:
+        return "RaceWeekend_PickPracticeSetup";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
     case Hook::race_event:
@@ -274,8 +279,8 @@ void Live::install_hooks(bool first)
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::ai_team_filter ||
-                 n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
+        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::practice_setup ||
+                 n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -868,6 +873,8 @@ void Live::take_taught(Taught *t, bool shares, const std::string &frame)
 {
     if (!shares || t->stopped == puppet_.pairing() || frame.find('"' + std::string(t->key) + '"') == std::string::npos)
         return;
+    if (t->pairing != puppet_.pairing())
+        t->why.clear();
     t->frame = frame;
     t->pairing = puppet_.pairing();
 }
@@ -1222,6 +1229,32 @@ uint8_t Live::on_start_tyre(uint8_t car, uint8_t game_value)
         log_("race.control.start_tyres: car " + std::to_string(car) +
              (given ? " starts on its set " + std::to_string(set) : ": the game picks its set, no player drives it"));
     return given ? set : game_value;
+}
+
+bool Live::keeps_setup(uint8_t car)
+{
+    if (setups_off_ || !on_game_thread() || puppeted())
+        return false;
+    const uintptr_t s = sim();
+    if (!s || orders::own_car(*p_, s, car))
+        return false;
+    const auto teams = car_teams(*p_, s);
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        const auto who = car < teams.size() ? controllers_.teams.find(teams[car]) : controllers_.teams.end();
+        if (who == controllers_.teams.end() || who->second != Controller::remote)
+            return false;
+    }
+    if (log_)
+        log_("race.control.practice_setups: car " + std::to_string(car) + " keeps its player's set-up in this practice");
+    return true;
+}
+
+Status Live::practice_setups(bool on, uint64_t conn)
+{
+    setups_off_ = !on;
+    setups_conn_ = on ? 0 : conn;
+    return Status::good();
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
@@ -2729,6 +2762,8 @@ void Live::closed(uint64_t conn)
         puppet_.follow_state(true);
     if (uint64_t held = conn; start_conn_.compare_exchange_strong(held, 0))
         puppet_.hold_start(false);
+    if (uint64_t off = conn; setups_conn_.compare_exchange_strong(off, 0))
+        setups_off_ = false;
     if (uint64_t off = conn; weather_conn_.compare_exchange_strong(off, 0))
         weather_off_ = false;
     if (uint64_t off = conn; replays_conn_.compare_exchange_strong(off, 0))

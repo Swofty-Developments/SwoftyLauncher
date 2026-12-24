@@ -287,6 +287,10 @@
    "match": "0x1422ed92f",
    "target": "0x142324940"
   },
+  "race.control.practice_setup": {
+   "match": "0x1422efa2a",
+   "target": "0x142341110"
+  },
   "race.practice.pick": {
    "match": "0x142336770",
    "target": "0x142336770"
@@ -950,6 +954,7 @@
   "race.puppet.replays": true,
   "race.control.session_setup": true,
   "race.control.start_tyres": true,
+  "race.control.practice_setups": true,
   "race.puppet.laps": true,
   "race.puppet.start": true,
   "race.puppet.weather": true,

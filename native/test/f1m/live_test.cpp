@@ -394,10 +394,10 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 37,
-           "thirty-seven capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 38,
+           "thirty-eight capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
-           "race.control.start_tyres, race.puppet.writes, "
+           "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
            "race.puppet.start, "
            "race.puppet.weather, race.puppet.tyres, race.puppet.stints, "
@@ -456,6 +456,9 @@ static void database()
            "race.control.session_setup is told with race.control, and only with it");
     expect(t.status("race.control.start_tyres").ok() && !table(arm_of({"race.puppet"})).status("race.control.start_tyres").ok(),
            "race.control.start_tyres is told with race.control, and only with it");
+    expect(t.status("race.control.practice_setups").ok() &&
+               !table(arm_of({"race.puppet"})).status("race.control.practice_setups").ok(),
+           "and so is race.control.practice_setups");
     expect(t.status("race.puppet.laps").ok() && table(arm_of({"race.puppet"})).status("race.puppet.laps").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.laps").ok(),
            "and so is race.puppet.laps");
@@ -558,9 +561,9 @@ static void hooks()
         std::vector<std::string> lines;
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
         expect(p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) && p.hooked(Hook::sim_step) &&
-                   p.hooked(Hook::controller_for) && p.hooked(Hook::start_tyre) && p.hooked(Hook::time_scale_push) &&
-                   p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) &&
-                   p.hooked(Hook::can_advance_day),
+                   p.hooked(Hook::controller_for) && p.hooked(Hook::start_tyre) && p.hooked(Hook::practice_setup) &&
+                   p.hooked(Hook::time_scale_push) && p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) &&
+                   p.hooked(Hook::day_end) && p.hooked(Hook::can_advance_day),
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
@@ -3985,6 +3988,7 @@ static void car_setups()
     put(sim::SESSION_TYPE, uint8_t(0));
     expect(give(car_setup::dump(*v)).ok(), "a set for the start of the race");
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "with no player on the car the game picks its set");
+    expect(!l.keeps_setup(2), "and its set-up for a practice");
     expect(l.set_controllers("{\"teams\": {\"7\": \"player\", \"32\": \"remote\"}}", &said, 4).ok(), "a room gives its map");
     expect(built(2) == 3 && decides(2) == PLAYER_DECIDES, "another player's car starts on the set that player chose");
     expect(built(3) == 8 && decides(3) == GAME_DECIDES, "one without an order starts on the game's");
@@ -4001,6 +4005,23 @@ static void car_setups()
     v->start_tyre = true;
     expect(!has(car_setup::dump(*v), "start_tyre") && give(car_setup::dump(*v)).ok() && built(2) == 3,
            "the next one gives it back");
+
+    // The game has its AI set up every car but its own player's as a practice starts.
+    expect(l.keeps_setup(2) && l.keeps_setup(3), "another player's cars keep their set-ups, ordered or not");
+    expect(!l.keeps_setup(0) && !l.keeps_setup(9), "every other car is left to the game");
+    expect(l.practice_setups(false, 6).ok() && !l.keeps_setup(2), "a room can leave them to the game's AI too");
+    l.closed(5);
+    expect(!l.keeps_setup(2), "another connection's end changes nothing");
+    l.closed(6);
+    expect(l.keeps_setup(2), "it ends with the connection that said so");
+    p.thread++;
+    expect(!l.keeps_setup(2), "off the game thread the game does what it does alone");
+    p.thread--;
+    l.puppet(true);
+    expect(!l.keeps_setup(2), "and so does a game that shows another's race");
+    l.puppet(false);
+    l.on_engine_tick();
+
     stored[setup::TYRE_ID] = 1;
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "a set the car no longer has in its set-up is not used");
     stored[setup::TYRE_ID] = 3;
@@ -9534,6 +9555,7 @@ static void driver_feedback(const Layout &host_build, const Layout &guest_build)
     confirm(guest, 2, 0.6f);
     ok(give(cars).changed == 0 && left(2) == 5 && all_near(scored(2, 1), {}) && near(scored(2, 0)[4], 0.5f),
        "what he said of the set-up before does not count for the one just confirmed");
+    ok(has(give(cars).why, "car 2 has another set-up here"), "and the log says why nothing is shown");
     confirm(host, 2, 0.6f + 0.00004f);
     speaks(2, 1, 0);
     cars = sent();

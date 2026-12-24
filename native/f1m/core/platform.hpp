@@ -26,6 +26,9 @@ enum class Hook {
     // race.control.start_tyre: the rel32 call in a session build for the tyre set a car starts on, pointed at
     // Live::on_start_tyre through a relay.
     start_tyre,
+    // race.control.practice_setup: the rel32 call in a session build that has the game's AI set up a car for a practice,
+    // pointed at a relay to Live::keeps_setup, `target` the game's.
+    practice_setup,
     // race.time_scale_push: filtered by Live::on_time_scale_push.
     time_scale_push,
     // race.puppet.events: RaceSimNotificationsManager::ProcessRaceSimEvent(manager, event), told of by Live::on_race_event.

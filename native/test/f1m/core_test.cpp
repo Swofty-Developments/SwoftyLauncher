@@ -300,10 +300,10 @@ static void table()
     using namespace f1m;
     const auto &defs = capability_defs();
     expect(
-        defs.size() == 37,
-        "thirty-seven capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
+        defs.size() == 38,
+        "thirty-eight capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
         "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
-        "race.control.start_tyres, race.puppet.writes, "
+        "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
         "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, "
         "race.puppet.replays, race.puppet.laps, race.puppet.start, race.puppet.weather, race.puppet.tyres, race.puppet.stints, "
         "track.ai_base, "
