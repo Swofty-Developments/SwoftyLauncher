@@ -670,17 +670,22 @@ impl Shell {
                 })),
             };
             let card = card.when(!m.missing.is_empty(), |d| {
+                let update = self.manager_update_button("f1m-mp-rail-update-addons", cx);
                 d.child(
-                    h_flex().child(
-                        Button::new("f1m-mp-rail-get-addons")
-                            .outline()
-                            .tap_sm()
-                            .icon(IconName::Download)
-                            .label(tr("Get room addons"))
-                            .loading(m.getting.running() || m.working == Some(Work::GetAddons))
-                            .disabled(m.getting.running() || m.working.is_some())
-                            .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
-                    ),
+                    h_flex()
+                        .gap(px(8.))
+                        .flex_wrap()
+                        .child(
+                            Button::new("f1m-mp-rail-get-addons")
+                                .outline()
+                                .tap_sm()
+                                .icon(IconName::Download)
+                                .label(tr("Get room addons"))
+                                .loading(m.getting.running() || m.working == Some(Work::GetAddons))
+                                .disabled(m.getting.running() || m.working.is_some())
+                                .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
+                        )
+                        .children(update.map(|b| b.outline().tap_sm())),
                 )
             });
             rail.push(card.into_any_element());

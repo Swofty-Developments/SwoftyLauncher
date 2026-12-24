@@ -317,6 +317,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) room_name: Entity<InputState>,
     /// The room's addons this computer hasn't installed at the room's versions, read when the room changes.
     pub(crate) missing: Vec<MissingAddon>,
+    /// The addons installed here when [`Self::missing`] was last read.
+    pub(super) installed: super::manager_addons::Installed,
     /// The player's addons that are off while they play in this room.
     pub(super) off: super::manager_addons::Off,
     /// The room addons on their way here.
@@ -376,6 +378,7 @@ impl ManagerRooms {
             last: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Last name"))),
             room_name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name (optional)"))),
             missing: Vec::new(),
+            installed: Default::default(),
             off: Default::default(),
             getting: Default::default(),
             code: cx.new(|cx| InputState::new(window, cx).placeholder("F1-ABC123")),
@@ -811,6 +814,7 @@ impl Shell {
             self.career_room_check(cx);
             cx.notify();
         }
+        self.manager_missing_check(cx);
         self.manager_addons_check(cx);
         self.manager_off_check(cx);
         self.manager_start_tick(cx);
@@ -1751,6 +1755,16 @@ pub(crate) fn before_start(
         note("play: F1 Manager 2024: multiplayer: the room's addons aren't known; the player's own stay on");
     }
     if let Some(set) = set {
+        if room.as_ref().is_some_and(can_update_addons) {
+            let missing = mp::missing_room_addons(root, &set);
+            let name = |id: &str| listed_name(root, id);
+            if let Some(why) = super::manager_addons::host_lacks(&missing, name) {
+                note(&format!(
+                    "play: F1 Manager 2024: multiplayer: refused: {missing:?}"
+                ));
+                return Err(why.into());
+            }
+        }
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
@@ -1815,6 +1829,15 @@ pub(crate) fn before_start(
         }
     }
     Ok(())
+}
+
+/// The addon `id`'s name in the catalog the launcher last saved under `root`.
+fn listed_name(root: &Path, id: &str) -> Option<String> {
+    let saved = swofty_core::games::def(GameId::F1Manager24)
+        .addons?
+        .feed(root)
+        .cached()?;
+    saved.into_iter().find(|a| a.id == id).map(|a| a.name)
 }
 
 /// Whether the start for `intent` makes a room's career in a game that goes on in the room: `one_start` says whether the

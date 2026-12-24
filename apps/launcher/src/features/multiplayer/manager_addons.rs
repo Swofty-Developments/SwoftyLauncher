@@ -11,10 +11,12 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, AddonAt, Got, Look, MissingAddon, NotGot};
 use swofty_i18n::{tr, trf, trn};
 
-use super::manager::{Dialog, Join, Work};
+use super::live_room::session_open;
+use super::manager::{Dialog, Join, Work, can_update_addons};
 use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
@@ -215,6 +217,34 @@ impl Off {
             names: names.iter().map(|n| (*n).to_owned()).collect(),
         }
     }
+}
+
+/// The addons installed here, by id and version, as the page last saw them.
+#[derive(Default)]
+pub(crate) struct Installed(Option<Vec<(String, String)>>);
+
+impl Installed {
+    /// Whether they are others than the last time, or the first ones.
+    pub(super) fn changed(&mut self, now: Vec<(String, String)>) -> bool {
+        let changed = self.0.as_ref() != Some(&now);
+        self.0 = Some(now);
+        changed
+    }
+}
+
+/// What stops the host's start in a room whose addons `missing` aren't installed here, each by the name `name` knows it
+/// by, and both ways out. None when nothing is missing.
+pub(super) fn host_lacks(missing: &[MissingAddon], name: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let names: Vec<String> = missing
+        .iter()
+        .map(|a| format!("{} {}", name(&a.id).unwrap_or_else(|| a.id.clone()), a.version))
+        .collect();
+    (!names.is_empty()).then(|| {
+        trf!(
+            "These room addons aren't installed here at the room's version: {addons}. On the Multiplayer page, Get room addons installs them, and Update room addons makes the ones you have on now the room's, so it no longer needs them.",
+            addons = names.join(", ")
+        )
+    })
 }
 
 /// Gets the waiting `rows` one after the other with `get`. One that fails doesn't stop the ones after it.
@@ -434,6 +464,48 @@ impl Shell {
         cx.notify();
     }
 
+    /// Reads again which room addons are missing once the addons installed here changed: one removed while the room is
+    /// open is missing right away. Addons on their way here are read when they are done.
+    pub(super) fn manager_missing_check(&mut self, cx: &mut Context<Self>) {
+        let Some(side) = self.games.side_of(GameId::F1Manager24) else {
+            return;
+        };
+        let installed = side.listing.addons.iter();
+        let now = installed
+            .map(|a| (a.manifest.id.clone(), a.manifest.version.to_string()))
+            .collect();
+        let m = &mut self.manager;
+        if !m.installed.changed(now) || m.getting.running {
+            return;
+        }
+        let Some(room) = &m.view.room else {
+            return;
+        };
+        let missing = mp::missing_room_addons(&self.store.root, room.played_set());
+        if m.missing != missing {
+            m.missing = missing;
+            m.getting.settle();
+            cx.notify();
+        }
+    }
+
+    /// The host's "Update room addons" as the button `id`, for each place on the page that has it. None for a player.
+    pub(super) fn manager_update_button(&self, id: &'static str, cx: &mut Context<Self>) -> Option<Button> {
+        let m = &self.manager;
+        m.view.room.as_ref().filter(|r| can_update_addons(r))?;
+        let waits = session_open(self.manager_running(), m.view.other);
+        Some(
+            Button::new(id)
+                .label(tr("Update room addons"))
+                .tooltip(tr(
+                    "Make the addons you have on now the room's. Only between sessions.",
+                ))
+                .loading(m.working == Some(Work::UpdateAddons))
+                .disabled(m.working.is_some() || waits.is_some())
+                .on_click(cx.listener(|this, _, _, cx| this.manager_update_room_addons(cx))),
+        )
+    }
+
     /// Looks at the room in the join dialog again once all its addons are here, so that its box closes by itself.
     pub(super) fn manager_addons_check(&mut self, cx: &mut Context<Self>) {
         let m = &self.manager;
@@ -492,7 +564,11 @@ impl Shell {
 
     /// The room page's part about addons: the ones to get, and what the room has off. None when there is neither.
     pub(super) fn manager_room_addons(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let rows = self.manager_addons_box(&self.manager.missing, p, cx);
+        let update = self.manager_update_button("f1m-mp-box-update-addons", cx);
+        let host = update.is_some();
+        let rows = self.manager_addons_rows(&self.manager.missing, update, p, cx);
+        let lacks = host && rows.is_some();
+        let waits = session_open(self.manager_running(), self.manager.view.other).filter(|_| lacks);
         let off = &self.manager.off.names;
         let says = match (off.is_empty(), &rows) {
             (true, None) => return None,
@@ -505,23 +581,34 @@ impl Shell {
                 list = off.join(", ")
             ),
         };
-        let host = self.manager.view.room.as_ref().is_some_and(|r| r.host);
-        let says = match host && !off.is_empty() {
-            true => format!(
+        let says = match (lacks, host && !off.is_empty()) {
+            (true, _) => format!(
+                "{} {says}",
+                tr(
+                    "Get room addons installs what is missing here. Update room addons makes the ones you have on now the room's, so it no longer needs the missing ones."
+                )
+            ),
+            (false, true) => format!(
                 "{says} {}",
                 tr("Update room addons sets the room's addons from the ones you have on.")
             ),
-            false => says,
+            (false, false) => says,
+        };
+        let line = |text: String, colour: Hsla| {
+            div()
+                .w_full()
+                .text_size(font_px(12.))
+                .line_height(line_px(17.))
+                .text_color(colour)
+                .child(text)
         };
         Some(
-            rows.unwrap_or_else(|| v_flex().w_full()).child(
-                div()
-                    .w_full()
-                    .text_size(font_px(12.))
-                    .line_height(line_px(17.))
-                    .text_color(p.text_muted)
-                    .child(says),
-            ),
+            rows.unwrap_or_else(|| v_flex().w_full())
+                .children(waits.map(|why| {
+                    let what = tr("Update room addons");
+                    line(format!("{what}: {why}"), p.warning)
+                }))
+                .child(line(says, p.text_muted)),
         )
     }
 
@@ -537,6 +624,17 @@ impl Shell {
     pub(super) fn manager_addons_box(
         &self,
         wanted: &[MissingAddon],
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        self.manager_addons_rows(wanted, None, p, cx)
+    }
+
+    /// [`Self::manager_addons_box`] with the host's `update` beside its button.
+    fn manager_addons_rows(
+        &self,
+        wanted: &[MissingAddon],
+        update: Option<Button>,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
@@ -660,6 +758,7 @@ impl Shell {
                                 .text_color(p.text_muted)
                                 .child(line),
                         )
+                        .children(update.map(|b| b.outline().tap_sm()))
                         .children(action),
                 ),
         )
@@ -814,7 +913,9 @@ mod tests {
 
     use swofty_core::games::f1_manager_24::multiplayer::{Choice, Got, Look, MissingAddon, NotGot};
 
-    use super::{Getting, Join, Row, State, lock, other_problems, rows_in_view, total, work};
+    use super::{
+        Getting, Installed, Join, Row, State, host_lacks, lock, other_problems, rows_in_view, total, work,
+    };
 
     fn addon(id: &str) -> MissingAddon {
         MissingAddon {
@@ -985,6 +1086,33 @@ mod tests {
             [build, addons],
             "no row to show instead"
         );
+    }
+
+    #[test]
+    fn a_host_without_a_room_addon_hears_both_ways_out() {
+        let name = |id: &str| (id == "a.season").then(|| "2014 Season".to_owned());
+        assert_eq!(host_lacks(&[], name), None);
+        let why = host_lacks(&[addon("a.season"), addon("b.look")], name).unwrap();
+        for part in [
+            "2014 Season 1.2.12, b.look 1.2.12",
+            "Get room addons",
+            "Update room addons",
+        ] {
+            assert!(why.contains(part), "{part}: {why}");
+        }
+    }
+
+    #[test]
+    fn an_addon_removed_or_changed_while_the_room_is_open_is_noticed_once() {
+        let at = |id: &str, version: &str| (id.to_owned(), version.to_owned());
+        let mut seen = Installed::default();
+        assert!(seen.changed(vec![at("a", "1.0.0"), at("b", "1.0.0")]));
+        assert!(!seen.changed(vec![at("a", "1.0.0"), at("b", "1.0.0")]));
+        assert!(seen.changed(vec![at("a", "1.0.0"), at("b", "1.0.1")]));
+        assert!(seen.changed(vec![at("a", "1.0.0")]));
+        assert!(!seen.changed(vec![at("a", "1.0.0")]));
+        assert!(seen.changed(Vec::new()), "the last one");
+        assert!(!seen.changed(Vec::new()));
     }
 
     #[test]
