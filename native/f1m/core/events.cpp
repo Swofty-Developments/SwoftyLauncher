@@ -308,8 +308,7 @@ std::vector<Event> Receiver::reached(int64_t shown)
 {
     std::vector<Event> out;
     while (!waiting_.empty() && waiting_.front().second <= shown) {
-        // The race on screen may have jumped over it.
-        if (waiting_.front().second + JUMPED_SECONDS >= shown)
+        if (waiting_.front().second + KEPT_SECONDS >= shown)
             out.push_back(waiting_.front());
         waiting_.pop_front();
     }

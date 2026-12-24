@@ -26,7 +26,7 @@ inline constexpr uint8_t NO_CAR = 0xff;
 inline constexpr uint8_t BODY_DAMAGE = 0x20, MAX_LEVEL = 3;
 inline constexpr uintptr_t CAR_LEVELS = 0x9c8;
 // How long the host repeats an event, and how late a guest still takes it, in seconds of the race.
-inline constexpr int64_t KEPT_SECONDS = 5, JUMPED_SECONDS = 600;
+inline constexpr int64_t KEPT_SECONDS = 5;
 inline constexpr size_t MAX_EVENTS = 32, MAX_WAITING = 64, MAX_RUNS = 8;
 
 struct Event {
