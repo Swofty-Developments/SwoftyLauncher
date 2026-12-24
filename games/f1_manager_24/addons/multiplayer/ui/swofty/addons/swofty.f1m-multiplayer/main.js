@@ -3,6 +3,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
 
     var POLL_MS = 2000;
     var REDRAW_MS = 500;
+    var XHR_LIMIT_MS = 15000;
     var PLUGIN = "swofty.mp";
     var client = null;
     var UI = null;
@@ -567,6 +568,14 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         return new Promise(function (resolve) {
             if (!self.bridge)
                 return resolve({ error: "Start the game from the launcher while you are in a room: the launcher runs the room." });
+            // Every request ends, whatever becomes of it: one that never does would be waited for until the view closes.
+            // The core stops a request that takes too long, and the page only hears of that as an abort.
+            var limit = setTimeout(function () { gone(); }, XHR_LIMIT_MS);
+            var finish = function (answer) {
+                clearTimeout(limit);
+                resolve(answer);
+            };
+            var gone = function () { finish({ error: "The launcher isn't answering. Keep it open while you play in a room." }); };
             var xhr = new XMLHttpRequest();
             xhr.open(method, self.bridge + path, true);
             xhr.timeout = 10000;
@@ -578,13 +587,16 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                     doc = null;
                 }
                 if (xhr.status >= 200 && xhr.status < 300 && doc)
-                    resolve({ doc: doc });
+                    finish({ doc: doc });
                 else
-                    resolve({ doc: doc, error: (doc && doc.error) || "The launcher answered " + xhr.status + "." });
+                    finish({ doc: doc, error: (doc && doc.error) || "The launcher answered " + xhr.status + "." });
             };
-            xhr.onerror = function () { resolve({ error: "The launcher isn't answering. Keep it open while you play in a room." }); };
-            xhr.ontimeout = xhr.onerror;
-            xhr.send(method === "POST" ? JSON.stringify(body || {}) : null);
+            xhr.onerror = xhr.ontimeout = xhr.onabort = gone;
+            try {
+                xhr.send(method === "POST" ? JSON.stringify(body || {}) : null);
+            } catch (e) {
+                gone();
+            }
         });
     };
 

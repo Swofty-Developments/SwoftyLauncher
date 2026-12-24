@@ -10,8 +10,10 @@ define([], function () {
     var TOAST = ".Notification_root";
     var BANNER = ".mp-rc-place";
     var PAGE_LINE = ".f1m-link-page, .f1m-mp-line-page";
-    var CHAT = ".mp-chat-panel";
-    var OPENED = CHAT + ", .mp-chat-quick, .mp-rc-panel";
+    // In a session the chat is a column beside the timing list, clear of every line and banner.
+    var CHAT = ".mp-chat-panel-side";
+    var RACE_CONTROL = ".mp-rc-panel";
+    var OPENED = ".mp-chat-panel, .mp-chat-quick, " + RACE_CONTROL;
 
     var claims = {};
     var closers = {};
@@ -42,6 +44,7 @@ define([], function () {
         taken: function () { return bannerUp() || !!find(TOAST) || !!find(BANNER); },
         lineOnPage: function () { return !!find(PAGE_LINE); },
         chatOpen: function () { return !!find(CHAT); },
+        raceControl: function () { return !!find(RACE_CONTROL); },
         // Something the player opened and works in: the chat, its typing row or race control.
         opened: function () { return !!find(OPENED); },
         // `what`: "trouble", "must", "note", "line", or null when `who` has nothing to say.
