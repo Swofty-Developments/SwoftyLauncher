@@ -8385,6 +8385,18 @@ static void tyre_history(const Layout &layout)
                 hard = hard && tyre == 0;
         expect(without.r.l.puppeted() && hard && without_page.stints[4].size() == 4,
                "a game without the place it is read from is followed as before, its compounds left alone");
+
+        const uintptr_t type = sim::CARS + 7 * sim::CAR_STRIDE + CAR_TYRE_TYPE;
+        guest.r.l.tyres(false, 9);
+        host.own.tyres[7] = 3;
+        seconds(2, false);
+        expect(guest.own.get<uint8_t>(type) == 2, "switched off, no compound is written");
+        guest.r.l.closed(8);
+        seconds(1, false);
+        expect(guest.own.get<uint8_t>(type) == 2, "also when another connection closes");
+        guest.r.l.closed(9);
+        seconds(2, false);
+        expect(taken && guest.own.get<uint8_t>(type) == 3, "until the connection that did it is gone");
     }
 }
 

@@ -1264,7 +1264,7 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
         running += run[0] <= 1;
         if (run[0] != UNKNOWN_RUN)
             out.emplace_back(block + CAR_RUN, bytes_of(run));
-        if (tyres_)
+        if (tyres_ && !tyres_left_)
             out.emplace_back(block + CAR_TYRE_TYPE, bytes_of(tyre_type_of(s.cars[i])));
     }
     if (whole && takes_part(p, sim, order, ordered)) {

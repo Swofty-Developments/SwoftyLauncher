@@ -199,6 +199,9 @@ public:
     // race.puppet weather {"on"}: off leaves the weather on a guest's page as its session began, until the connection that
     // turned it off is gone.
     Status weather(bool on, uint64_t conn = 0);
+    // race.puppet tyres {"on"}: off gives a guest's cars no compounds of the host's any more, until the connection that turned
+    // it off is gone.
+    Status tyres(bool on, uint64_t conn = 0);
     // race.puppet stints {"on"}: off sends no car's stints and draws none on a guest's tyre history, until the connection
     // that turned it off is gone.
     Status stints(bool on, uint64_t conn = 0);
@@ -446,7 +449,7 @@ private:
     stints::Sender stints_out_;
     stints::Page stints_;
     std::atomic<bool> stints_off_{false};
-    std::atomic<uint64_t> stints_conn_{0};
+    std::atomic<uint64_t> stints_conn_{0}, tyres_conn_{0};
     unsigned stints_pairing_ = 0;
     bool stints_drawn_told_ = false;
     bool shares_stints() const;

@@ -1043,6 +1043,13 @@ void Live::show_stints(uintptr_t sim)
         log_("race.puppet: stints of the tyre history are not shown: " + why);
 }
 
+Status Live::tyres(bool on, uint64_t conn)
+{
+    puppet_.leave_tyres(!on);
+    tyres_conn_ = on ? 0 : conn;
+    return Status::good();
+}
+
 Status Live::stints(bool on, uint64_t conn)
 {
     stints_off_ = !on;
@@ -2723,6 +2730,8 @@ void Live::closed(uint64_t conn)
         weather_off_ = false;
     if (uint64_t off = conn; replays_conn_.compare_exchange_strong(off, 0))
         replays_off_ = false;
+    if (uint64_t off = conn; tyres_conn_.compare_exchange_strong(off, 0))
+        puppet_.leave_tyres(false);
     if (uint64_t off = conn; stints_conn_.compare_exchange_strong(off, 0))
         stints_off_ = false;
     if (uint64_t off = conn; laps_conn_.compare_exchange_strong(off, 0))
