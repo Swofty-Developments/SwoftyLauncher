@@ -1859,7 +1859,5 @@
   "These saves of it are still in the game: {saves}. Delete them there if you don't need them.": "该生涯的以下存档仍在游戏中：{saves}。如果不需要，请在游戏中删除。",
   "You are in {count} F1 Manager 2024 careers, the most an account can have. Leave or delete a career first.": "你已加入 {count} 个 F1 Manager 2024 生涯，这是一个账号的上限。请先退出或删除一个生涯。",
   "Your F1 Manager 2024 careers have used up your space on the server. Leave or delete a career first.": "你的 F1 Manager 2024 生涯已用完你在服务器上的空间。请先退出或删除一个生涯。",
-  "Delete this career": "删除此生涯",
-  "Leave this career": "退出此生涯",
   "Close F1 Manager 2024 first": "请先关闭 F1 Manager 2024"
 }
