@@ -215,6 +215,7 @@ impl Shell {
             .disabled(blocked || m.busy())
             .on_click(cx.listener(|this, _, window, cx| this.room_create(window, cx)));
         let who = h_flex()
+            .items_stretch()
             .gap(px(10.))
             .child(self.visibility_choice(
                 true,

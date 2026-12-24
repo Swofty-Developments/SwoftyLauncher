@@ -644,7 +644,7 @@ impl Multiplayer {
             return;
         };
         let Some(dir) = needs.game_dir.map(Path::to_path_buf) else {
-            m.error = Some("F1 25 was not found. Locate it from the play bar first.".into());
+            m.error = Some(tr("F1 25 was not found. Locate it from the play bar first.").into());
             cx.notify();
             return;
         };
