@@ -60,7 +60,7 @@ async function game(me, screen, stage, tables, more) {
             const { retired, previousDriverContext, mostLaps } = this.props, { lapCount, totalRaceTime, timeInterval } = this.state;
             return retired ? "OUT" : !previousDriverContext ? "T" + Math.round(totalRaceTime) : lapCount >= mostLaps ? gap(timeInterval) : "+" + (mostLaps - lapCount) + " laps";
         }
-        render(p, s) { return cell("PostRaceResultItem_root " + p.modifiers, s.racePosition, s.driverFullName, s.positionChange, lap(s.bestLapTime), cell("PostRaceResultItem_cell time", this.timeContent), cell("PostRaceResultItem_cell points", s.pointGain > 0 ? s.pointGain : "-")); }
+        render(p, s) { return cell("PostRaceResultItem_root " + p.modifiers, s.racePosition, s.driverFullName, s.positionChange, s.lapCount > 0 ? lap(s.bestLapTime) : "-", cell("PostRaceResultItem_cell time", this.timeContent), cell("PostRaceResultItem_cell points", s.pointGain > 0 ? s.pointGain : "-")); }
     }
     class Leader {
         constructor(id) { this.props = { context: ["DriverData", String(id)] }; this.state = { driverLastName: DRIVERS[id]?.driverLastName ?? "?", racePosition: 3, staffID: id }; }
@@ -251,8 +251,10 @@ test("the race: time, gaps, laps down, retired, points and the fastest lap", asy
 
     const order = rows.map((r) => ({ car: r.driverID - 100, team: teamOf(r.driverID), lap: r.bestLapTime || null }));
     const older = await game("a", "PostRaceSummary", 10, { [RACE.join("/")]: mixed }, { final: { stage: 9, state: "final", order } });
-    assert.deepEqual(older.draw(0, RACE, "PostRaceResultItem"), [`1 VER 2 ${lap(95)} - -`, `2 LEC 0 ${lap(94)} - -`, `3 PER 0 ${lap(93)} - -`, `4 NOR 0 ${lap(92)} - -`, `5 ALB 0 ${lap(0)} - -`]);
+    assert.deepEqual(older.draw(0, RACE, "PostRaceResultItem"), [`1 VER 2 ${lap(95)} - -`, `2 LEC 0 ${lap(94)} - -`, `3 PER 0 ${lap(93)} - -`, `4 NOR 0 ${lap(92)} - -`, "5 ALB 0 - - -"]);
     assert.doesNotMatch(older.said, /counts/);
+    const never = await game("a", "PostRaceSummary", 10, { [RACE.join("/")]: mixed.map((r) => ({ ...r, lapCount: 0 })) }, { final: { stage: 9, state: "final", order } });
+    assert.deepEqual(never.draw(0, RACE, "PostRaceResultItem"), [`1 VER 2 ${lap(95)} - -`, `2 LEC 0 ${lap(94)} - -`, `3 PER 0 ${lap(93)} - -`, `4 NOR 0 ${lap(92)} - -`, "5 ALB 0 - - -"], "a game that drove none of it shows the laps too");
 });
 
 test("the host's page sends its rows once, again to a room that lost them, and nothing to an older room", async () => {

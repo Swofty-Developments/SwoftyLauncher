@@ -154,8 +154,9 @@ define(["./native"], function (Native) {
                 row[lap] = o.lap;
             else if (kind !== "qualifying")
                 row[lap] = 0;
+            // The game's row shows a best lap only for a car that has done laps, and this game may have seen none of them.
             if (kind === "race")
-                return Object.assign(row, { total: null, gap: null, points: null });
+                return Object.assign(row, { total: null, gap: null, points: null, laps: row.lap ? row.laps || 1 : 0 });
             // A car with a time here has done laps: none of its own means this game never saw them.
             if (!row.laps)
                 Object.assign(row, { laps: null }, kind === "practice" ? { tyre: null } : {});
