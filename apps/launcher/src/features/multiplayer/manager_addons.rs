@@ -206,11 +206,15 @@ pub(super) fn work(rows: &Mutex<Vec<Row>>, get: impl Fn(&MissingAddon, &dyn Fn(G
 /// Gets `addon` and writes how it went to the log.
 fn get(root: &Path, token: Option<&str>, addon: &MissingAddon, report: &dyn Fn(Got)) -> Result<(), NotGot> {
     let got = mp::get_room_addon(root, token, addon, report);
-    let line = match &got {
-        Ok(line) => line.clone(),
-        Err(why) => format!("{} {} failed: {}", addon.id, addon.version, why.detail()),
-    };
-    note(&format!("multiplayer: F1 Manager 2024: room addons: {line}"));
+    match &got {
+        Ok(line) => note(&format!("multiplayer: F1 Manager 2024: room addons: {line}")),
+        Err(why) => note(&format!(
+            "multiplayer: F1 Manager 2024: room addons: {} {} failed: {}",
+            addon.id,
+            addon.version,
+            why.detail()
+        )),
+    }
     got.map(drop)
 }
 
