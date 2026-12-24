@@ -78,6 +78,9 @@ public:
     // The tyre set a car starts the session on that the game builds: the one another player's car_setup gave it, else
     // the game's.
     uint8_t on_start_tyre(uint8_t car, uint8_t game_value);
+    // Whether a car keeps the set-up it has as a practice starts. The game gives every car but its own player's one its AI
+    // picks, which another player's game knows nothing of.
+    bool keeps_setup(uint8_t car);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
     // The game hands the event at `event` on to its messages.
     void on_race_event(uintptr_t event);
@@ -208,6 +211,9 @@ public:
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
+    // race.control practice_setups: off, the game's AI sets up another player's cars for a practice, as it does alone,
+    // until it is on again or the connection is gone.
+    Status practice_setups(bool on, uint64_t conn = 0);
     // race.control setup_answer: whether the host's game took the set-up `args` this game's player confirmed in a session.
     Status setup_answer(int32_t car, bool taken, std::string_view args, Done done);
     // race.puppet laps: the same for a race's finished laps and stops (laps.hpp).
@@ -536,6 +542,8 @@ private:
     // The tyre sets the cars were given before the session, until it runs; on the game thread.
     std::map<uint8_t, uint8_t> start_tyres_;
     std::atomic<bool> start_off_thread_{false};
+    std::atomic<bool> setups_off_{false};
+    std::atomic<uint64_t> setups_conn_{0};
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.

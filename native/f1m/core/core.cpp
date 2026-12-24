@@ -728,6 +728,12 @@ void Core::run(const Call &call, Reply reply)
         const auto *on = args.find("on");
         s = on && on->is_bool() ? live().session_setup(on->as_bool(), call.conn)
                                 : Status::refused("session_setup takes {\"on\": true | false}");
+    } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "practice_setups") {
+        const auto *on = args.find("on");
+        const Status has = table_.status("race.control.practice_setups");
+        s = !on || !on->is_bool() ? Status::refused("practice_setups takes {\"on\": true | false}")
+            : has.ok()            ? live().practice_setups(on->as_bool(), call.conn)
+                                  : has;
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "setup_answer") {
         const auto *car = args.find("car");
         const auto *ok = args.find("ok");
