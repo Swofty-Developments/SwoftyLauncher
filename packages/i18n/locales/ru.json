@@ -2474,7 +2474,7 @@
   "Take every career of this mode out of the save. The launcher asks first and keeps a copy.": "Убрать из сохранения все карьеры этого режима. Лаунчер сначала спросит и оставит копию.",
   "Remove these careers from the save?": "Убрать эти карьеры из сохранения?",
   "Every career in {mode} leaves your save: {careers}. Careers of this mode that the launcher can't show here go too. This happens the next time you press Play. The launcher keeps a copy.": "Все карьеры в режиме {mode} исчезнут из вашего сохранения: {careers}. Карьеры этого режима, которые лаунчер не может здесь показать, тоже будут убраны. Это произойдёт при следующем нажатии «Играть». Лаунчер оставит копию.",
-  "F1 25 is running or starting. Close it, then choose Remove again.": "F1 25 запущена или запускается. Закройте её и снова выберите «Убрать».",
+  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Remove again.": "F1 25 запущена, или её файлы ещё возвращаются в исходное состояние. Закройте игру, немного подождите и снова выберите «Убрать».",
   "{mode} leaves the save the next time you press Play. A copy is kept in {folder}.": "{mode} исчезнет из сохранения при следующем нажатии «Играть». Копия останется в {folder}.",
   "The career was not removed: {error}": "Карьера не убрана: {error}",
   "From an add-on that isn't installed": "Из аддона, который не установлен",

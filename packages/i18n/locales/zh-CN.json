@@ -2474,7 +2474,7 @@
   "Take every career of this mode out of the save. The launcher asks first and keeps a copy.": "从存档中移除此模式的所有生涯。启动器会先询问并保留一份副本。",
   "Remove these careers from the save?": "要从存档中移除这些生涯吗？",
   "Every career in {mode} leaves your save: {careers}. Careers of this mode that the launcher can't show here go too. This happens the next time you press Play. The launcher keeps a copy.": "{mode} 中的所有生涯都会从你的存档中移除：{careers}。启动器无法在此显示的该模式生涯也会一并移除。这会在你下次按“开始游戏”时进行。启动器会保留一份副本。",
-  "F1 25 is running or starting. Close it, then choose Remove again.": "F1 25 正在运行或启动。请先关闭它，然后再次选择“移除”。",
+  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Remove again.": "F1 25 正在运行，或其文件仍在还原。请关闭游戏，稍等片刻，然后再次选择“移除”。",
   "{mode} leaves the save the next time you press Play. A copy is kept in {folder}.": "下次按“开始游戏”时，{mode} 会从存档中移除。副本保留在 {folder}。",
   "The career was not removed: {error}": "生涯未被移除：{error}",
   "From an add-on that isn't installed": "来自未安装的插件",

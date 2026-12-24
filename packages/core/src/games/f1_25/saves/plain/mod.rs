@@ -146,7 +146,7 @@ pub fn ask_remove(data: &Path, source: &str, mode: &str, now: i64) -> Result<Vec
     let lock = crate::game_folder::recovery::SessionLock::try_acquire(data)?;
     if lock.is_none() || crate::saves::vault::restore::Running::now().game {
         return Err(crate::Error::Other(
-            "F1 25 is running or starting; close it, then ask for the removal again".to_owned(),
+            "F1 25 is running, or its files are still being put back; close the game, wait a moment, then ask for the removal again".to_owned(),
         ));
     }
     let plain = Plain::of_source(data, source);
