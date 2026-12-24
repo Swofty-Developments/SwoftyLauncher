@@ -435,6 +435,8 @@ private:
     std::atomic<int64_t> doubt_ms_{DOUBT_MS};
     bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};
+    // The last sim that ticked. Only the game's thread uses it.
+    uintptr_t ticked_sim_ = 0;
     float last_second_ = -1;
     int64_t last_pose_ms_ = 0;
     // Each incident row the core set to None and its three responses before, game thread only.
