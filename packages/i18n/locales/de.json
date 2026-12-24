@@ -2515,5 +2515,14 @@
   "Your careers were not restored": "Deine Karrieren wurden nicht wiederhergestellt",
   "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "Die Wiederherstellung von {modes} wurde nicht ausgeführt, weil der Launcher deinen Spielstand vorher nicht sichern konnte. Deine Karrieren sind unverändert.",
   "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Prüfe, ob auf dem Laufwerk Speicherplatz frei ist. Schließe dann das Spiel, wähle unter den Karriere-Spielständen erneut Wiederherstellen und drücke auf Spielen.",
-  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "F1 25 läuft, oder seine Dateien werden noch zurückgesetzt. Schließe das Spiel, warte einen Moment und wähle dann erneut Wiederherstellen."
+  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "F1 25 läuft, oder seine Dateien werden noch zurückgesetzt. Schließe das Spiel, warte einen Moment und wähle dann erneut Wiederherstellen.",
+  "Take every career of this mode out of the save. The launcher asks first and keeps a copy.": "Alle Karrieren dieses Modus aus dem Spielstand entfernen. Der Launcher fragt vorher nach und behält eine Kopie.",
+  "Remove these careers from the save?": "Diese Karrieren aus dem Spielstand entfernen?",
+  "Every career in {mode} leaves your save: {careers}. Careers of this mode that the launcher can't show here go too. This happens the next time you press Play. The launcher keeps a copy.": "Jede Karriere in {mode} verschwindet aus deinem Spielstand: {careers}. Auch Karrieren dieses Modus, die der Launcher hier nicht anzeigen kann, werden entfernt. Das passiert, wenn du das nächste Mal auf Spielen drückst. Der Launcher behält eine Kopie.",
+  "F1 25 is running or starting. Close it, then choose Remove again.": "F1 25 läuft oder startet gerade. Schließe es und wähle dann erneut Entfernen.",
+  "{mode} leaves the save the next time you press Play. A copy is kept in {folder}.": "{mode} wird aus dem Spielstand entfernt, wenn du das nächste Mal auf Spielen drückst. Eine Kopie bleibt in {folder}.",
+  "The career was not removed: {error}": "Die Karriere wurde nicht entfernt: {error}",
+  "From an add-on that isn't installed": "Aus einem Addon, das nicht installiert ist",
+  "Removal waits for Play": "Entfernen wartet auf Spielen",
+  "A removal is waiting. The game applies it the next time you press Play.": "Ein Entfernen steht aus. Das Spiel führt es aus, wenn du das nächste Mal auf Spielen drückst."
 }

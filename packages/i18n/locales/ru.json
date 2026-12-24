@@ -2470,5 +2470,14 @@
   "Your careers were not restored": "Ваши карьеры не восстановлены",
   "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "Восстановление {modes} не выполнено, потому что лаунчер не смог сначала сделать копию вашего сохранения. Ваши карьеры не изменились.",
   "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Проверьте, есть ли на диске свободное место. Затем закройте игру, снова выберите «Восстановить» в сохранениях карьеры и нажмите «Играть».",
-  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "F1 25 запущена, или её файлы ещё возвращаются в исходное состояние. Закройте игру, немного подождите и снова выберите «Восстановить»."
+  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "F1 25 запущена, или её файлы ещё возвращаются в исходное состояние. Закройте игру, немного подождите и снова выберите «Восстановить».",
+  "Take every career of this mode out of the save. The launcher asks first and keeps a copy.": "Убрать из сохранения все карьеры этого режима. Лаунчер сначала спросит и оставит копию.",
+  "Remove these careers from the save?": "Убрать эти карьеры из сохранения?",
+  "Every career in {mode} leaves your save: {careers}. Careers of this mode that the launcher can't show here go too. This happens the next time you press Play. The launcher keeps a copy.": "Все карьеры в режиме {mode} исчезнут из вашего сохранения: {careers}. Карьеры этого режима, которые лаунчер не может здесь показать, тоже будут убраны. Это произойдёт при следующем нажатии «Играть». Лаунчер оставит копию.",
+  "F1 25 is running or starting. Close it, then choose Remove again.": "F1 25 запущена или запускается. Закройте её и снова выберите «Убрать».",
+  "{mode} leaves the save the next time you press Play. A copy is kept in {folder}.": "{mode} исчезнет из сохранения при следующем нажатии «Играть». Копия останется в {folder}.",
+  "The career was not removed: {error}": "Карьера не убрана: {error}",
+  "From an add-on that isn't installed": "Из аддона, который не установлен",
+  "Removal waits for Play": "Удаление ждёт «Играть»",
+  "A removal is waiting. The game applies it the next time you press Play.": "Удаление ожидает. Игра выполнит его при следующем нажатии «Играть»."
 }

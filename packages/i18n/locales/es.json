@@ -2470,5 +2470,14 @@
   "Your careers were not restored": "Tus trayectorias no se restauraron",
   "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "La restauración de {modes} no se realizó porque el launcher no pudo guardar antes una copia de tu partida. Tus trayectorias no han cambiado.",
   "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Comprueba que el disco tenga espacio libre. Después cierra el juego, elige Restaurar de nuevo en las partidas guardadas de Trayectoria y pulsa Jugar.",
-  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "F1 25 está abierto o sus archivos aún se están restableciendo. Cierra el juego, espera un momento y elige Restaurar de nuevo."
+  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "F1 25 está abierto o sus archivos aún se están restableciendo. Cierra el juego, espera un momento y elige Restaurar de nuevo.",
+  "Take every career of this mode out of the save. The launcher asks first and keeps a copy.": "Quita todas las trayectorias de este modo de la partida guardada. El launcher pregunta antes y conserva una copia.",
+  "Remove these careers from the save?": "¿Quitar estas trayectorias de la partida guardada?",
+  "Every career in {mode} leaves your save: {careers}. Careers of this mode that the launcher can't show here go too. This happens the next time you press Play. The launcher keeps a copy.": "Todas las trayectorias de {mode} salen de tu partida guardada: {careers}. También se quitan las trayectorias de este modo que el launcher no puede mostrar aquí. Esto ocurre la próxima vez que pulses Jugar. El launcher conserva una copia.",
+  "F1 25 is running or starting. Close it, then choose Remove again.": "F1 25 está abierto o iniciándose. Ciérralo y elige Quitar de nuevo.",
+  "{mode} leaves the save the next time you press Play. A copy is kept in {folder}.": "{mode} sale de la partida guardada la próxima vez que pulses Jugar. Se conserva una copia en {folder}.",
+  "The career was not removed: {error}": "No se quitó la trayectoria: {error}",
+  "From an add-on that isn't installed": "De un complemento que no está instalado",
+  "Removal waits for Play": "La eliminación espera a Jugar",
+  "A removal is waiting. The game applies it the next time you press Play.": "Hay una eliminación pendiente. El juego la aplica la próxima vez que pulses Jugar."
 }
