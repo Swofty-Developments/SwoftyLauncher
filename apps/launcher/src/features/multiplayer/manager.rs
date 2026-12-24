@@ -307,6 +307,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) dialog: Option<Dialog>,
     /// Whether the section was on the screen a second ago.
     shown_before: bool,
+    /// Whether the game that makes a room's career goes on in the room, as the module said when the page was opened.
+    pub(super) one_start: Option<bool>,
     pub(crate) pending: Option<Pending>,
     /// The window that starts the game again for the room once the game that made its career has closed.
     pub(crate) relaunch: Option<AnyWindowHandle>,
@@ -367,6 +369,7 @@ impl ManagerRooms {
             error: None,
             dialog: None,
             shown_before: false,
+            one_start: None,
             pending: None,
             relaunch: None,
             first: cx.new(|cx| InputState::new(window, cx).placeholder(tr("First name"))),
@@ -705,6 +708,12 @@ impl Shell {
         let opened = !std::mem::replace(&mut self.manager.shown_before, shown) && shown;
         if opened {
             self.ask_room_software();
+        }
+        if let Some(c) = client
+            .as_ref()
+            .filter(|_| opened || (shown && self.manager.one_start.is_none()))
+        {
+            self.manager.one_start = Some(c.one_start());
         }
         if let Some(t) = token.as_ref().filter(|_| shown || room.is_some()) {
             mp::NEWER.ask(t);

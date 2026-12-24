@@ -144,6 +144,42 @@ impl Create {
     }
 }
 
+/// What the dialog for a new career says the game does: today's second start, or none with `one_start`.
+fn dialog_text(one_start: bool) -> &'static str {
+    match one_start {
+        true => tr(
+            "The game starts and makes the new career. It stays open, and you are in the room once the new career's first screens are closed. Your own saves are never used.",
+        ),
+        false => tr(
+            "The game starts and makes the new career. Then it closes and starts again by itself, once, and you are in the room. Your own saves are never used.",
+        ),
+    }
+}
+
+/// The same while the game makes the career.
+pub(super) fn making_text(one_start: bool) -> &'static str {
+    match one_start {
+        true => tr(
+            "Your game is starting and makes the new career. It stays open and joins the room once the new career's first screens are closed.",
+        ),
+        false => tr(
+            "Your game is starting and makes the new career. Then it closes and starts again by itself, once, for the room.",
+        ),
+    }
+}
+
+/// The same for the page's first step.
+pub(super) fn first_step_text(one_start: bool) -> &'static str {
+    match one_start {
+        true => tr(
+            "The game makes a new career for the room and stays open. Once the new career's first screens are closed you are in the room, and it has an invite code to share.",
+        ),
+        false => tr(
+            "The game makes a new career for the room, then closes and starts again by itself, once. After that you are in the room, and it has an invite code to share.",
+        ),
+    }
+}
+
 /// How long the game that made a room's career has to close before the launcher ends it to start it for the room.
 const CLOSE_WITHIN: Duration = Duration::from_secs(20);
 /// How often the module is asked how far the game that made the career is with the room's save.
@@ -749,16 +785,16 @@ impl Shell {
             .gap(px(12.))
             .p(px(18.))
             .max_h((height - fixed(crate::shell::BAR_HEIGHT) - px(48.)).max(px(320.)))
-            .child(self.dialog_head(
-                badge(IconName::Users, 40., p).into_any_element(),
-                tr("New multiplayer career").to_owned(),
-                Some(
-                    tr("The game starts and makes the new career. Then it closes and starts again by itself, once, and you are in the room. Your own saves are never used.")
-                        .to_owned(),
-                ),
-                p,
-                cx,
-            ).flex_shrink_0())
+            .child(
+                self.dialog_head(
+                    badge(IconName::Users, 40., p).into_any_element(),
+                    tr("New multiplayer career").to_owned(),
+                    Some(dialog_text(self.manager.one_start == Some(true)).to_owned()),
+                    p,
+                    cx,
+                )
+                .flex_shrink_0(),
+            )
             .child(body)
             // Under the scrolling part, so that it is in sight in a low window too.
             .children(
@@ -941,6 +977,14 @@ mod tests {
             ] {
                 assert!(!code.contains(banned), "{banned}");
             }
+        }
+    }
+
+    #[test]
+    fn the_texts_announce_a_second_start_unless_the_module_has_one_start_on() {
+        for text in [dialog_text, making_text, first_step_text] {
+            assert!(text(false).contains("starts again by itself, once"));
+            assert!(text(true).contains("stays open") && !text(true).contains("starts again"));
         }
     }
 

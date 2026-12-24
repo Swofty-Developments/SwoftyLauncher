@@ -12,6 +12,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{Fault, LivePage, Notice, Ro
 use swofty_i18n::{tr, trf};
 
 use super::manager::sentence;
+use super::manager_born::making_text;
 use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::ui::Callout;
@@ -242,11 +243,8 @@ impl Line {
 }
 
 /// The line while the game makes the career of a new room.
-pub(super) fn making_career(p: Palette) -> AnyElement {
-    Line::Loading(
-        tr("Your game is starting and makes the new career. Then it closes and starts again by itself, once, for the room.").to_owned(),
-    )
-    .draw(p)
+pub(super) fn making_career(one_start: bool, p: Palette) -> AnyElement {
+    Line::Loading(making_text(one_start).to_owned()).draw(p)
 }
 
 /// What the player does about their own game when the room can't play with it.
