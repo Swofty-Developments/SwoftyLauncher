@@ -3,6 +3,8 @@ use std::time::{Duration, SystemTime};
 use swofty_core::install::Game;
 use swofty_core::saves::backup as save_backup;
 use swofty_core::saves::launcher as launcher_saves;
+use swofty_core::saves::plain::Plain;
+use swofty_core::saves::plain::inject::{self, Refused, Request};
 use swofty_core::saves::vault::restore::Running;
 use swofty_core::saves::vault::{self, Checked, Location, Meta, Notice, Reason, Vault, migrate, watch};
 use swofty_core::store::Store;
@@ -169,15 +171,27 @@ pub(super) fn before_session_at(
     if p.as_ref().is_ok_and(|p| p.is_vanilla()) && !absent.is_empty() {
         meta = meta.pin("vanilla-session");
     }
+    let plain = Plain::of_source(&store.root, &loc.source);
+    let restores =
+        p.as_ref().is_ok_and(|p| !p.is_vanilla()) && plain.pending().iter().any(Request::is_restore);
+    if restores {
+        meta = meta.pin(vault::BEFORE_RESTORE);
+    }
     let vault = match Vault::of(&store.root, &loc) {
         Ok(v) => v,
         Err(e) => {
             say("warning", &format!("saves: {e}"));
+            if restores {
+                refuse_restores(store, &plain);
+            }
             return None;
         }
     };
     let snapshot = match vault.before_session(&loc, meta.clone(), vault::now()) {
         Ok(c) => {
+            if restores {
+                Refused::clear(&store.root);
+            }
             if let Some(n) = &c.notice {
                 say("warning", &format!("saves: {}", n.text()));
             }
@@ -190,6 +204,9 @@ pub(super) fn before_session_at(
                 "warning",
                 &format!("saves: could not snapshot the profile save: {e}"),
             );
+            if restores {
+                refuse_restores(store, &plain);
+            }
             None
         }
     };
@@ -212,6 +229,20 @@ pub(super) fn before_session_at(
         meta,
         steam,
     })
+}
+
+/// A restore replaces every career of its mode, so none runs without a copy of the save to go back to.
+fn refuse_restores(store: &Store, plain: &Plain) {
+    match inject::refuse_restores(&store.root, &plain.root) {
+        Ok(_) => say(
+            "warning",
+            &format!("saves: no career is restored: {}", inject::NO_COPY),
+        ),
+        Err(e) => say(
+            "warning",
+            &format!("saves: could not take the waiting career restore back: {e}"),
+        ),
+    }
 }
 
 fn seed_if_empty(store: &Store, profile: &str, from: &Location, to: &Location) {

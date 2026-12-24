@@ -329,13 +329,11 @@ impl Shell {
                         .child(div().min_w_0().truncate().child(trf!(
                             "Careers missing from the save the game read: {names}. Saved copy: {at}",
                             names = names,
-                            at = swofty_core::saves::vault::human(at)
+                            at = crate::features::career_saves::copy_time(at)
                         )))
                         .child(link("career-restore", tr("Restore"), p).on_click(cx.listener(
                             move |this, _, window, cx| {
-                                for mode in &modes {
-                                    this.restore_mode(&source, mode, generation, window, cx);
-                                }
+                                this.ask_restore_modes(&source, &modes, generation, window, cx);
                             },
                         )))
                         .child(
