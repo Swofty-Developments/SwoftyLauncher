@@ -47,6 +47,10 @@ inline constexpr uintptr_t TYRE_ROWS = 0x972f9c, TYRE_ROW_SIZE = 0x34, TYRE_ROW_
 inline constexpr uintptr_t ORDER_CARS = 0x972e98, ORDER = 0x972f50, ORDER_NUM = 0x972f68;
 inline constexpr uintptr_t NEXT = 0x99af1c, PUBLISHED = 0x99af20, CLOCK = 0x99af24, CLOCK_MAX = 0x99af28;
 inline constexpr uintptr_t CAR_LAP_DISTANCE = 0x194, CAR_PLACE = 0x7e0, CAR_LAP = 0x7e4, CAR_RACE_TIME = 0x7e8, CAR_RUN = 0x8a8;
+// The compound (WeekendTyreType) a car has on. The page of the tyre history takes it when a stint starts or ends, and the
+// sim's step copies it into the upper bits of RECORD_PLACE (rva 0x227a2db, row race.puppet.tyres). No save
+// takes it, unlike the car's set, which is left alone.
+inline constexpr uintptr_t CAR_TYRE_TYPE = 0x978;
 // How many cars still run (run state 0 or 1).
 inline constexpr uintptr_t RUNNING = 0x760;
 // The track object: its segment table's data and count, the main lap's segments, and the pit lane's ends. A row names
@@ -143,6 +147,9 @@ std::string misfit(const Second &s, const Track &track);
 // A frame carries its new seconds and REPEATED older ones, at most FRAME_SECONDS.
 inline constexpr unsigned FRAME_SECONDS = 4, REPEATED = 1;
 
+// EWeekendStage: a part of a qualifying or of a sprint shootout.
+bool qualifying_stage(int64_t stage);
+
 // The host's side: keeps each second as it finishes. Game thread.
 class Recorder {
 public:
@@ -172,9 +179,15 @@ class Puppet {
 public:
     // Seconds of the host's a guest starts with at most, and how far a new session's lie below the old one's.
     static constexpr unsigned MAX_BEHIND = 4;
-    // Seconds the guest may trail the newest one before its clock jumps (at the normal rate), and the most kept: more than
-    // it may trail at the highest rate, or it would lose the oldest and never jump. A guest catches up long before that.
-    static constexpr unsigned MAX_LATE = 20, MAX_BUFFERED = 330;
+    // The most seconds kept.
+    static constexpr unsigned MAX_BUFFERED = 330;
+    // The seconds the guest may trail the newest one at `rate` before its clock jumps: two of its player's own time, and
+    // enough at the normal rate that a link's short stop is caught up with instead.
+    static float most_late(float rate);
+    // How far behind the newest second a jump lands, so that the race runs on from there.
+    static unsigned lands_behind(float rate);
+    // Off, a guest jumps only once it has more than FAR_SECONDS of the host's waiting at the normal rate, and never hurries.
+    void keep_near(bool on) { near_ = on; }
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
     // How long the game has to begin a session's end after finish.
@@ -182,6 +195,8 @@ public:
 
     enum class End { ended, closed };
     void set_on(bool on, End end = End::ended);
+    // Whoever feeds it ends it when the host is gone for good. Without that this game's own race never stands for a pause.
+    void freed(bool frees) { frees_ = frees; }
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
     // Whether the session `sim` runs shows the host's: only then has one of the host's seconds gone in.
@@ -202,6 +217,10 @@ public:
     // The game's TArray resize for a car's records; 0 leaves an array at the size it has.
     void set_grow(uintptr_t fn) { grow_ = fn; }
     void set_rate_at(uintptr_t offset) { rate_at_ = offset; }
+    // Whether each car also gets the compound the host's has on.
+    void set_tyres(bool on) { tyres_ = on; }
+    // Off for as long as a connection wants it.
+    void leave_tyres(bool left) { tyres_left_ = left; }
     // The version of this game, which a host's must be.
     void set_build(std::string build) { build_ = std::move(build); }
 
@@ -213,6 +232,8 @@ public:
     std::optional<Taken> take(Platform &p, uintptr_t sim, std::string_view frame_json, std::string *why);
     // StepSecond of `sim`: whether the game's own runs. `stage` is this game's weekend stage.
     bool step(Platform &p, uintptr_t sim, std::optional<int64_t> stage);
+    // Whether that step will have `sim` show the host's session from then on.
+    bool can_start(Platform &p, uintptr_t sim, std::optional<int64_t> stage) const;
     // After the game's Tick of `sim`.
     void ticked(Platform &p, uintptr_t sim);
     // The time the game's Tick of `sim` gets instead of `delta`. Each second plays at the rate the host played it at, a
@@ -226,7 +247,8 @@ public:
     static constexpr int64_t HOLD_START_MS = 420000;
     static constexpr unsigned HOLD_START_SECONDS = 3;
     void hold_start(bool on) { hold_start_ = on; }
-    // Where the host's clock stands; the guest plays up to it and stops there. nullopt while the host's session runs.
+    // Where the host's clock stands; the guest plays up to it and stops there, in a race with its own start too. nullopt
+    // while the host's session runs.
     void stand(std::optional<float> clock)
     {
         ended_ = false;
@@ -283,7 +305,7 @@ private:
         std::vector<Times> times;
         float clock = 0;
     };
-    bool ready(std::optional<int64_t> stage);
+    bool ready(std::optional<int64_t> stage) const;
     float rate(Platform &p, uintptr_t sim) const;
     // The rate the host played the second at `clock` at; 0 when it never said.
     float played_at(float clock) const;
@@ -310,7 +332,7 @@ private:
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
     uintptr_t grow_ = 0, grow_laps_ = 0, rate_at_ = 0, attached_ = 0, ticked_ = 0;
     std::string barred_;
-    bool held_ = false;
+    bool held_ = false, tyres_ = false;
     bool quiet() const { return held_ || barred(); }
     unsigned drops_ = 0;
     Finish finish_ = Finish::none;
@@ -318,16 +340,22 @@ private:
     int64_t finish_ms_ = 0;
     float host_rate_ = 0, rate_ = 0, played_ = 0;
     std::optional<float> stand_;
+    bool hurries_ = false;
+    std::atomic<bool> near_{true};
     bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;
     // The host's state from the second on it was first sent with.
     std::map<unsigned, uint8_t> states_;
-    std::atomic<bool> follow_state_{true}, hold_start_{false};
+    std::atomic<bool> follow_state_{true}, hold_start_{false}, frees_{false}, tyres_left_{false};
     // The newest frame is of a race that runs.
     bool host_races_ = false;
     bool state_failed_ = false, start_over_ = false;
     int64_t start_since_ms_ = 0;
+    // The stage of the newest frame, one this game could not take included.
+    std::optional<int64_t> host_at_;
+    // This game's session, when it is the race the host is in.
+    uintptr_t own_race_ = 0;
     uint8_t state_before_ = 0;
     unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;

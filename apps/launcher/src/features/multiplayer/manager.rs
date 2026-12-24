@@ -103,6 +103,18 @@ impl View {
         self.running || race.is_some_and(|r| r.session.is_some())
     }
 
+    /// Whether the room closed or let this player go. A connection that is tried again or that another launcher has
+    /// now isn't that.
+    pub(super) fn closed(&self) -> bool {
+        matches!(self.link, Some(Link::Closed(_))) && self.other.is_none()
+    }
+
+    /// The room this launcher is in, while it can be played, invited to and talked in. A closed one stays in `room`
+    /// for its career.
+    pub(crate) fn open_room(&self) -> Option<&Room> {
+        self.room.as_ref().filter(|_| !self.closed())
+    }
+
     /// The line about this launcher's connection to the room.
     pub(super) fn connection(&self) -> Option<(String, Mood)> {
         match self.other {
@@ -142,6 +154,7 @@ pub(crate) enum Work {
     UpdateAddons,
     Advance,
     OpenCareer,
+    DropCareer,
     Choose,
     PutBack,
     DaysInPlace,
@@ -213,16 +226,24 @@ pub(crate) fn from_invite(room: Option<&Room>, link: Option<&Link>, running: boo
 pub(crate) use super::manager_born::{Create, Pending};
 use super::manager_other::{self, Other, Seen};
 
+/// The room moved to with the addons it still needs, and the save that was kept from the room left.
+type Switched = (Moved, Vec<MissingAddon>, Option<mp::KeptSave>);
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Join {
     pub(crate) look: Option<Look>,
     pub(crate) team: Option<i64>,
+    /// The room's addons this computer still needs, as the module read them with the look.
+    pub(crate) addons: Vec<MissingAddon>,
+    /// The room couldn't be looked at again after its addons came.
+    pub(super) asked_again: bool,
 }
 
 impl Join {
     /// A player who had a team in the career finds it picked, and may pick another free one.
-    pub(super) fn took(&mut self, look: Look) {
+    pub(super) fn took(&mut self, look: Look, addons: Vec<MissingAddon>) {
         self.team = look.mine;
+        self.addons = addons;
         self.look = Some(look);
     }
 }
@@ -286,6 +307,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) dialog: Option<Dialog>,
     /// Whether the section was on the screen a second ago.
     shown_before: bool,
+    /// Whether the game that makes a room's career goes on in the room, as the module said when the page was opened.
+    pub(super) one_start: Option<bool>,
     pub(crate) pending: Option<Pending>,
     /// The window that starts the game again for the room once the game that made its career has closed.
     pub(crate) relaunch: Option<AnyWindowHandle>,
@@ -294,6 +317,10 @@ pub(crate) struct ManagerRooms {
     pub(crate) room_name: Entity<InputState>,
     /// The room's addons this computer hasn't installed at the room's versions, read when the room changes.
     pub(crate) missing: Vec<MissingAddon>,
+    /// The player's addons that are off while they play in this room.
+    pub(super) off: super::manager_addons::Off,
+    /// The room addons on their way here.
+    pub(crate) getting: super::manager_addons::Getting,
     pub(crate) code: Entity<InputState>,
     pub(crate) scroll: ScrollHandle,
     /// Where the Create dialog's row of career types is scrolled to.
@@ -342,13 +369,16 @@ impl ManagerRooms {
             error: None,
             dialog: None,
             shown_before: false,
+            one_start: None,
             pending: None,
             relaunch: None,
             first: cx.new(|cx| InputState::new(window, cx).placeholder(tr("First name"))),
             last: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Last name"))),
             room_name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name (optional)"))),
             missing: Vec::new(),
-            code: cx.new(|cx| InputState::new(window, cx).placeholder(tr("F1-ABC123"))),
+            off: Default::default(),
+            getting: Default::default(),
+            code: cx.new(|cx| InputState::new(window, cx).placeholder("F1-ABC123")),
             scroll: ScrollHandle::new(),
             kinds_scroll: ScrollHandle::new(),
             smooth: Default::default(),
@@ -456,21 +486,20 @@ pub(crate) fn can_get_addons(look: &Look) -> bool {
     look.room_addons && !look.problems.is_empty()
 }
 
-/// The room's addons as a line for the page: each id and version, with the version this computer has.
-pub(crate) fn missing_line(missing: &[MissingAddon]) -> String {
-    missing
-        .iter()
-        .map(|m| match &m.have {
-            Some(have) => trf!(
-                "{id} {version} (you have {have})",
-                id = m.id,
-                version = m.version,
-                have = have
-            ),
-            None => format!("{} {}", m.id, m.version),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+/// The addons the room looked at needs from this computer, read with the look. None when the module can't say them.
+fn addons_for(client: &Client, token: &str, here: &Here, look: &Look) -> Vec<MissingAddon> {
+    if !can_get_addons(look) {
+        return Vec::new();
+    }
+    match client.room_addons(token, here, Some(&look.code)) {
+        Ok(read) => read.missing,
+        Err(e) => {
+            note(&format!(
+                "multiplayer: F1 Manager 2024: the room's addons couldn't be read: {e}"
+            ));
+            Vec::new()
+        }
+    }
 }
 
 /// `text` as a sentence: a capital first letter and a full stop.
@@ -610,7 +639,7 @@ impl Shell {
 
     /// The F1 Manager 2024 room this launcher is in, as presence names it.
     pub(crate) fn manager_room_now(&self) -> Option<RoomNow> {
-        let room = self.manager.view.room.as_ref()?;
+        let room = self.manager.view.open_room()?;
         Some(RoomNow {
             code: room.code.clone(),
             coop: false,
@@ -680,6 +709,12 @@ impl Shell {
         if opened {
             self.ask_room_software();
         }
+        if let Some(c) = client
+            .as_ref()
+            .filter(|_| opened || (shown && self.manager.one_start.is_none()))
+        {
+            self.manager.one_start = Some(c.one_start());
+        }
         if let Some(t) = token.as_ref().filter(|_| shown || room.is_some()) {
             mp::NEWER.ask(t);
         }
@@ -698,6 +733,8 @@ impl Shell {
         }
         if room.is_none() {
             m.held = None;
+        }
+        if room.is_none() || live.link == Some(Link::Live) {
             m.not_back = None;
         }
         let bringing = m.working == Some(Work::BringHere);
@@ -751,6 +788,7 @@ impl Shell {
                 post(Notification::info(text), cx);
             }
             if was.map(Room::played_set) != view.room.as_ref().map(Room::played_set) {
+                self.manager.getting.settle();
                 self.manager.missing = view
                     .room
                     .as_ref()
@@ -764,11 +802,17 @@ impl Shell {
                     "multiplayer: F1 Manager 2024: the room's connection dropped: {why}"
                 ));
             }
+            let was_open = self.manager.view.open_room().is_some();
             self.manager.view = view;
+            if was_open {
+                self.manager_closed_check();
+            }
             self.manager_choice_check();
             self.career_room_check(cx);
             cx.notify();
         }
+        self.manager_addons_check(cx);
+        self.manager_off_check(cx);
         self.manager_start_tick(cx);
         self.manager_left_tick(cx);
         self.career_lease(cx);
@@ -926,9 +970,15 @@ impl Shell {
         }
         let held = self.manager.held;
         if let Some(other) = held {
-            post(Notification::warning(other.no_play()), cx);
+            post(Notification::warning(other.no_play(self.manager_running())), cx);
         }
-        self.manager.attaching || bringing || held.is_some()
+        let live = mp::loaded().map(|c| c.live()).unwrap_or_default();
+        let there = manager_other::refuses_play(self.manager.view.other, live.link.as_ref(), live.link_age)
+            .filter(|_| held.is_none());
+        if let Some(why) = there {
+            post(Notification::warning(why), cx);
+        }
+        self.manager.attaching || bringing || held.is_some() || there.is_some()
     }
 
     /// Goes on with the room's game when an earlier launcher left it open: the module's session starts around it and the
@@ -1141,18 +1191,68 @@ impl Shell {
             Work::Look,
             move |ask, client| {
                 ask.copy_fits()?;
-                ask.with(|here| client.look(&ask.token, &ask.user, here, &code))
+                ask.with(|here| {
+                    let look = client.look(&ask.token, &ask.user, here, &code)?;
+                    let addons = addons_for(client, &ask.token, here, &look);
+                    Ok((look, addons))
+                })
             },
-            |this, got: Result<Look, String>, _| {
+            |this, got: Result<(Look, Vec<MissingAddon>), String>, _| {
                 let Some(Dialog::Join(j)) = this.manager.dialog.as_mut() else {
-                    if let Ok(look) = got {
+                    if let Ok((look, _)) = got {
                         this.manager_forget(look.code);
                     }
                     return;
                 };
                 match got {
-                    Ok(look) => j.took(look),
+                    Ok((look, addons)) => {
+                        this.manager.getting.settle();
+                        j.took(look, addons);
+                    }
                     Err(e) => this.manager.error = Some(e),
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Looks at the room in the join dialog again after its addons came, with the dialog as it is meanwhile.
+    pub(super) fn manager_look_again(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Join(Join { look: Some(look), .. })) = &self.manager.dialog else {
+            return;
+        };
+        let code = look.code.clone();
+        let asked = code.clone();
+        self.manager_run(
+            Work::Look,
+            move |ask, client| {
+                ask.with(|here| {
+                    let look = client.look(&ask.token, &ask.user, here, &code)?;
+                    let addons = addons_for(client, &ask.token, here, &look);
+                    Ok((look, addons))
+                })
+            },
+            move |this, got: Result<(Look, Vec<MissingAddon>), String>, _| {
+                let same = |j: &&mut Join| j.look.as_ref().is_some_and(|l| l.code == asked);
+                let dialog = match this.manager.dialog.as_mut() {
+                    Some(Dialog::Join(j)) => Some(j).filter(same),
+                    _ => None,
+                };
+                let Some(j) = dialog else {
+                    if let Ok((look, _)) = got {
+                        this.manager_forget(look.code);
+                    }
+                    return;
+                };
+                match got {
+                    Ok((look, addons)) => {
+                        this.manager.getting.settle();
+                        j.took_again(look, addons);
+                    }
+                    Err(e) => {
+                        j.asked_again = true;
+                        this.manager.error = Some(e);
+                    }
                 }
             },
             cx,
@@ -1226,27 +1326,35 @@ impl Shell {
                 }
                 // Leaving takes the kept save away.
                 let held = mp::kept_save(&ask.root);
-                let moved = ask.with(|here| {
+                let (moved, addons) = ask.with(|here| {
                     let rooms = Signed {
                         client,
                         token: &ask.token,
                         user: &ask.user,
                         here,
                     };
-                    switch::switch(&rooms, &ask.root, &room, &code, closed)
+                    let moved = switch::switch(&rooms, &ask.root, &room, &code, closed)?;
+                    let addons = match &moved {
+                        Moved::Left { look: Ok(look), .. } => addons_for(client, &ask.token, here, look),
+                        _ => Vec::new(),
+                    };
+                    Ok((moved, addons))
                 })?;
-                Ok((moved, held))
+                Ok((moved, addons, held))
             },
-            move |this, got: Result<(Moved, Option<mp::KeptSave>), String>, cx| match got {
-                Ok((Moved::Back(room), _)) => {
+            move |this, got: Result<Switched, String>, cx| match got {
+                Ok((Moved::Back(room), _, _)) => {
                     this.manager.dialog = None;
                     post(Notification::success(sentence(&room.status)), cx);
                 }
-                Ok((Moved::Left { look, last }, held)) => {
+                Ok((Moved::Left { look, last }, addons, held)) => {
                     this.manager_left(Some(old), last, held, stays, cx);
                     match look {
                         Ok(look) => match this.manager.dialog.as_mut() {
-                            Some(Dialog::Join(j)) => j.took(look),
+                            Some(Dialog::Join(j)) => {
+                                this.manager.getting.settle();
+                                j.took(look, addons);
+                            }
                             _ => this.manager_forget(look.code),
                         },
                         Err(e) => this.manager.error = Some(sentence(&e)),
@@ -1316,6 +1424,7 @@ impl Shell {
         let Some(Dialog::Join(Join {
             look: Some(look),
             team,
+            ..
         })) = self.manager.dialog.as_ref()
         else {
             return;
@@ -1472,59 +1581,6 @@ impl Shell {
         );
     }
 
-    /// Gets the room's addons this computer doesn't have at the room's versions from the registry: the room this
-    /// launcher is in, or the room looked at in the join dialog. Room sessions turn them on.
-    pub(crate) fn manager_get_room_addons(&mut self, cx: &mut Context<Self>) {
-        let code = match (&self.manager.dialog, &self.manager.view.room) {
-            (Some(Dialog::Join(Join { look: Some(l), .. })), _) if l.room_addons => Some(l.code.clone()),
-            (Some(Dialog::Join(_)), _) => return,
-            (_, Some(r)) if r.room_addons => None,
-            _ => return,
-        };
-        let again = code.clone();
-        self.manager_run(
-            Work::GetAddons,
-            move |ask, client| {
-                let missing = ask
-                    .with(|here| client.room_addons(&ask.token, here, code.as_deref()))?
-                    .missing;
-                mp::get_room_addons(&ask.root, Some(&ask.token), &missing)
-            },
-            move |this, got: Result<Vec<String>, String>, cx| {
-                match got {
-                    Ok(lines) if lines.is_empty() => post(
-                        Notification::info(tr("You have every addon this room plays with.")),
-                        cx,
-                    ),
-                    Ok(lines) => {
-                        for line in &lines {
-                            note(&format!("multiplayer: F1 Manager 2024: room addons: {line}"));
-                        }
-                        post(
-                            Notification::success(trf!(
-                                "Got the room's addons: {list}",
-                                list = sentence(&lines.join(", "))
-                            )),
-                            cx,
-                        );
-                    }
-                    Err(e) => this.manager.error = Some(e),
-                }
-                this.manager.missing = this
-                    .manager
-                    .view
-                    .room
-                    .as_ref()
-                    .map(|r| mp::missing_room_addons(&this.store.root, r.played_set()))
-                    .unwrap_or_default();
-                if let Some(code) = again {
-                    this.manager_look(code, cx);
-                }
-            },
-            cx,
-        );
-    }
-
     /// The host's "Update room addons" between sessions: the addons on now become the room's set.
     pub(crate) fn manager_update_room_addons(&mut self, cx: &mut Context<Self>) {
         if !self.manager.view.room.as_ref().is_some_and(can_update_addons) {
@@ -1585,7 +1641,7 @@ impl Shell {
         self.manager_born_closed(cx);
         let relaunch = self.manager.relaunch.take();
         if relaunch.is_some() {
-            self.manager.start.starts_again();
+            self.manager.start.starts_again(Instant::now());
         }
         if !std::mem::take(&mut self.manager.playing) {
             return;
@@ -1659,20 +1715,42 @@ pub(crate) fn before_start(
         }
     }
     let room = client.as_ref().and_then(|c| c.room());
-    let mut set: Vec<AddonAt> = room.as_ref().map(|r| r.played_set().to_vec()).unwrap_or_default();
-    if set.is_empty()
+    let mut kept: Vec<AddonAt> = room.as_ref().map(|r| r.played_set().to_vec()).unwrap_or_default();
+    if kept.is_empty()
         && let (Some(c), Some(r), Some(t)) = (client.as_ref(), room.as_ref(), token)
         && r.room_addons
         && !r.host
         && r.career.is_some()
     {
         let here = Here::read(root, &saves_folder()?, Some(copy));
-        set = c
+        kept = c
             .room_addons(t, &here, None)
             .map_err(|e| format!("{}: {}", tr("Couldn't read the room's addons"), sentence(&e)))?
             .addons;
     }
-    if !set.is_empty() {
+    let first = client
+        .as_ref()
+        .filter(|c| goes_on_in_room(intent, || c.one_start()));
+    let host = room.as_ref().is_some_and(|r| r.host);
+    let set = match first {
+        // The room's starts play its addons in this order.
+        Some(_) => {
+            let mut own: Vec<AddonAt> = Here::read(root, &saves_folder()?, Some(copy))
+                .addons
+                .into_iter()
+                .map(|(id, version)| AddonAt { id, version })
+                .collect();
+            own.sort_by(|a, b| a.id.cmp(&b.id));
+            Some(own)
+        }
+        None => mp::session_set(&kept, host, || {
+            client.as_ref()?.room_states(token?, room.as_ref()?)
+        }),
+    };
+    if set.is_none() && room.is_some() {
+        note("play: F1 Manager 2024: multiplayer: the room's addons aren't known; the player's own stay on");
+    }
+    if let Some(set) = set {
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
@@ -1695,7 +1773,7 @@ pub(crate) fn before_start(
             i,
         )?;
     }
-    if let Some(c) = client {
+    if let Some(c) = &client {
         let me = room
             .as_ref()
             .and_then(|r| r.members.iter().find(|m| m.user == r.user))
@@ -1726,7 +1804,26 @@ pub(crate) fn before_start(
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
     }
+    if let Some(c) = first {
+        match c.arm_first_start(copy) {
+            Ok(()) => note(
+                "play: F1 Manager 2024: multiplayer: one start: the game goes on in the room once it made the career",
+            ),
+            Err(e) => note(&format!(
+                "play: F1 Manager 2024: multiplayer: one start: not for this start, it starts again: {e}"
+            )),
+        }
+    }
     Ok(())
+}
+
+/// Whether the start for `intent` makes a room's career in a game that goes on in the room: `one_start` says whether the
+/// module does that, and is asked only for a new career. Any other start is what it always was.
+pub(super) fn goes_on_in_room(
+    intent: Option<&mp::launch::LaunchIntent>,
+    one_start: impl FnOnce() -> bool,
+) -> bool {
+    matches!(intent, Some(mp::launch::LaunchIntent::Create { .. })) && one_start()
 }
 
 /// What the launcher asks of the module to hand the game its launch intent.

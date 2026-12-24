@@ -3,11 +3,11 @@ use swofty_core::games::f1_manager_24::multiplayer::{
 };
 use swofty_core::online::server::sign_in::Session;
 
-use super::live_room::{Shown, loads_line, seat_of};
+use super::live_room::{Shown, between_sessions, can_edit, career_line, loads_line, seat_of};
 use super::manager::{
     Access, FromInvite, Join, Leaving, Mood, View, access, can_free_team, can_get_addons, can_update_addons,
-    from_invite, host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code,
-    sentence, still_asked, watch_token,
+    from_invite, host_edit_news, leaving, link_line, refused, room_addons_news, room_code, sentence,
+    still_asked, watch_token,
 };
 use super::model::OwnFix;
 
@@ -116,7 +116,7 @@ fn a_player_is_told_once_of_each_host_edit_they_take() {
 
 #[test]
 fn a_player_is_told_when_the_host_updates_the_rooms_addons_and_what_is_missing() {
-    use swofty_core::games::f1_manager_24::multiplayer::{AddonAt, MissingAddon};
+    use swofty_core::games::f1_manager_24::multiplayer::AddonAt;
     let at = |id: &str, version: &str| AddonAt {
         id: id.into(),
         version: version.into(),
@@ -147,22 +147,6 @@ fn a_player_is_told_when_the_host_updates_the_rooms_addons_and_what_is_missing()
         ),
         None,
         "the host made it"
-    );
-    let missing = [
-        MissingAddon {
-            id: "a.track".into(),
-            version: "0.1.4".into(),
-            have: Some("0.1.3".into()),
-        },
-        MissingAddon {
-            id: "b.cars".into(),
-            version: "1.0.0".into(),
-            have: None,
-        },
-    ];
-    assert_eq!(
-        missing_line(&missing),
-        "a.track 0.1.4 (you have 0.1.3), b.cars 1.0.0"
     );
 }
 
@@ -202,6 +186,41 @@ fn a_room_from_the_first_published_module_offers_no_room_addons() {
     let mut hosting = first(true);
     hosting.room_addons = true;
     assert!(can_update_addons(&hosting));
+}
+
+#[test]
+fn the_room_card_offers_the_career_only_while_no_other_launcher_plays_it() {
+    use super::manager_other::Other;
+    let room = Room {
+        host: true,
+        loads: Some(Loads {
+            slot: "save4".into(),
+            team: "McLaren".into(),
+            date: None,
+            line: String::new(),
+        }),
+        ..Room::default()
+    };
+    let refused = Link::Down("This room is open on your other PC.".into());
+    let plays = loads_line(&room).unwrap();
+    for other in [Other::Playing, Other::WindowPlays, Other::PcPlays] {
+        let line = career_line(&room, Some(&refused), Some(other));
+        assert_eq!(Some(line.as_str()), other.game_there());
+        assert!(!can_edit(false, Some(&refused), Some(other)), "{other:?}");
+        assert!(
+            !between_sessions(false, Some(other)),
+            "no new room addons: {other:?}"
+        );
+    }
+    let lost = Link::Down("timeout".into());
+    for link in [None, Some(&Link::Live), Some(&lost)] {
+        assert_eq!(career_line(&room, link, None), plays);
+        assert!(can_edit(false, link, None) && !can_edit(true, link, None));
+    }
+    assert!(between_sessions(false, None) && !between_sessions(true, None));
+    let closed = Link::Closed("the room closed".into());
+    assert_ne!(career_line(&room, Some(&closed), None), plays);
+    assert!(!can_edit(false, Some(&closed), None));
 }
 
 #[test]
@@ -428,9 +447,10 @@ fn a_seat_says_who_is_in_the_room_while_no_game_runs() {
 #[test]
 fn a_player_who_comes_back_finds_their_team_picked_and_only_an_away_ones_can_be_freed() {
     let mut join = Join::default();
-    join.took(serde_json::from_value(serde_json::json!({ "code": "F1-ABC123", "mine": 3 })).unwrap());
+    let mine = serde_json::from_value(serde_json::json!({ "code": "F1-ABC123", "mine": 3 })).unwrap();
+    join.took(mine, Vec::new());
     assert_eq!(join.team, Some(3));
-    join.took(Look::default());
+    join.took(Look::default(), Vec::new());
     assert_eq!(join.team, None, "another room's team");
 
     let read = |keeps: bool, host: bool| -> Room {

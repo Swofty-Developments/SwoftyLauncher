@@ -8,11 +8,12 @@ use std::time::Instant;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use swofty_core::games::f1_manager_24::multiplayer::{
-    Career, Keep, LastDays, Link, Listed, LivePage, Look, MissingAddon, Room, SaveChoice,
+    Career, Keep, LastDays, Link, Listed, LivePage, Look, MissingAddon, NotGot, Room, SaveChoice,
 };
 use swofty_core::social::Friend;
 
 use super::manager::{Create, Dialog, Join};
+use super::manager_addons::{Getting, Off, Row, State};
 use super::manager_careers::Kept;
 use super::manager_left::Left;
 use super::manager_start::{Start, Way};
@@ -42,6 +43,12 @@ pub(super) const NAMES: &[&str] = &[
     "create",
     "join",
     "join-teams",
+    "join-addons-1",
+    "join-addons-6",
+    "join-addons-20",
+    "join-addons-start",
+    "player-addons",
+    "player-addons-off",
     "live-host",
     "live-player",
     "live-away",
@@ -198,7 +205,14 @@ fn show(shell: &mut Shell, name: &str) {
         }
         "closed" => {
             m.view.room = room(false);
-            m.view.link = Some(Link::Closed("the host closed the room".into()));
+            m.view.link = Some(Link::Closed("the room closed".into()));
+            m.view.link_code = Some("closed".into());
+            m.left = m
+                .view
+                .room
+                .as_ref()
+                .and_then(|r| Left::of(r, Instant::now()))
+                .map(Left::when_closed);
             m.view.online = online();
         }
         "choose" | "choose-pc" | "choose-room" => {
@@ -286,7 +300,46 @@ fn show(shell: &mut Shell, name: &str) {
             m.dialog = Some(Dialog::Join(Join {
                 look: look(),
                 team: Some(6),
+                ..Join::default()
             }));
+        }
+        "join-addons-1" | "join-addons-6" | "join-addons-20" | "join-addons-start" => {
+            let count = match name {
+                "join-addons-1" => 1,
+                "join-addons-20" => 20,
+                _ => 6,
+            };
+            let rows = addon_rows(count);
+            let addons = rows.iter().map(|r| r.addon.clone()).collect();
+            if name != "join-addons-start" {
+                m.getting = Getting::preview(rows);
+            }
+            m.dialog = Some(Dialog::Join(Join {
+                look: look().map(|l| Look {
+                    problems: vec![
+                        "get the room's addons first (Get room addons), at the room's versions".into(),
+                    ],
+                    ..l
+                }),
+                team: Some(6),
+                addons,
+                ..Join::default()
+            }));
+        }
+        "player-addons" => {
+            m.view.room = room(false);
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            let rows = addon_rows(6);
+            m.missing = rows.iter().map(|r| r.addon.clone()).collect();
+            m.getting = Getting::preview(rows);
+            m.off = Off::preview(&["Cleaner HUD", "My liveries"]);
+        }
+        "player-addons-off" => {
+            m.view.room = room(false);
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            m.off = Off::preview(&["Cleaner HUD", "My liveries"]);
         }
         _ => {}
     }
@@ -591,6 +644,40 @@ fn online() -> std::collections::BTreeMap<String, bool> {
     [(ME, true), ("u-jordi", true), ("u-maya", false), ("u-kai", true)]
         .into_iter()
         .map(|(u, on)| (u.to_owned(), on))
+        .collect()
+}
+
+/// `count` made-up addons in every state in turn, one with a name longer than its row.
+fn addon_rows(count: usize) -> Vec<Row> {
+    let named = [
+        "2014 Season",
+        "2020 Season",
+        "Realistic AI",
+        "A season with a very long name that never ends, with every team, car, driver and calendar of its year",
+        "2023 Season",
+        "2026 Season",
+    ];
+    (0..count)
+        .map(|i| {
+            let size = 40_000_000 + 37_000_000 * i as u64;
+            let state = match i {
+                0 if count == 1 => State::Downloading(size / 3),
+                0 => State::Ready,
+                1 => State::Downloading(size * 42 / 100),
+                2 => State::Failed(NotGot::Offline("the connection broke".into())),
+                _ => State::Waiting,
+            };
+            let addon = MissingAddon {
+                id: format!("made.up-{i}"),
+                version: "1.2.12".into(),
+                have: (i % 2 == 1).then(|| "1.2.10".into()),
+            };
+            Row {
+                name: Some(named[i % named.len()].into()),
+                size: Some(size),
+                ..Row::new(&addon, state)
+            }
+        })
         .collect()
 }
 

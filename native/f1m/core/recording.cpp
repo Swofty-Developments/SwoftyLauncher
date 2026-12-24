@@ -29,6 +29,13 @@ constexpr uint8_t RUN_STATES = 0xc, PIT_STATES = 0x10;
 constexpr float AHEAD = 0.5f, AHEAD_REAL = 0.25f;
 // A guest that trails by more than this many seconds, and as many of its player's own time, plays up to twice as fast.
 constexpr float TRAILS = 2, TRAILS_REAL = 1.5f;
+// How far it may trail before it jumps instead: this many seconds and as many of its player's own time, or LATE_LEAST.
+constexpr float LATE = 2, LATE_REAL = 2, LATE_LEAST = 6;
+// The same where it is not kept near: as many seconds waiting, at the normal rate.
+constexpr float FAR_SECONDS = 20;
+// Where the host's session stands or is over, a guest still this far off in its player's own time plays twice as fast,
+// and one HURRY_REAL off faster still until it is that near: it stands there too within about a second.
+constexpr float NEARLY_REAL = 0.3f, HURRY_REAL = 2, HURRY = 5;
 // The clock is set back when it is past the host's by no more than this, in the player's own time.
 constexpr float MAX_BACK_REAL = 4;
 constexpr float STANDS_WITHIN = 0.001f;
@@ -97,6 +104,7 @@ template <size_t N, size_t M> void tame(std::array<uint8_t, N> &data, const std:
 
 // From 0, the leader's.
 unsigned place_of(const Car &c) { return c.records.back()[RECORD_PLACE] & 0x1f; }
+uint8_t tyre_type_of(const Car &c) { return static_cast<uint8_t>(c.records.back()[RECORD_PLACE] >> TYRE_TYPE_SHIFT); }
 
 void put_pose(std::string &out, const Pose &q)
 {
@@ -201,6 +209,20 @@ template <class T> std::vector<uint8_t> bytes_of(const T &v)
 {
     auto at = reinterpret_cast<const uint8_t *>(&v);
     return {at, at + sizeof v};
+}
+
+// Whether the host's places suit the list this game keeps of the cars that take part: every one of them is placed ahead
+// of the cars that are out. In the second and third qualifying the list has fewer cars than the session.
+bool takes_part(Platform &p, uintptr_t sim, const std::vector<uint8_t> &order, int32_t listed)
+{
+    if (listed < 1 || size_t(listed) > order.size())
+        return false;
+    std::vector<uint8_t> own(static_cast<size_t>(listed)), host(order.begin(), order.begin() + listed);
+    if (!p.read(sim + ORDER, own.data(), own.size()))
+        return false;
+    std::sort(own.begin(), own.end());
+    std::sort(host.begin(), host.end());
+    return own == host;
 }
 
 } // namespace
@@ -628,9 +650,10 @@ std::optional<std::vector<Times>> frame_times(const swofty::json::Value &frame, 
 
 // EWeekendStage: the race and the sprint.
 bool race_stage(int64_t stage) { return stage == 9 || stage == 12; }
-bool qualifying_stage(int64_t stage) { return (stage >= 5 && stage <= 7) || (stage >= 14 && stage <= 16); }
 
 } // namespace
+
+bool qualifying_stage(int64_t stage) { return (stage >= 5 && stage <= 7) || (stage >= 14 && stage <= 16); }
 
 std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::string_view frame_json, std::string *why)
 {
@@ -642,6 +665,9 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     const auto frame = swofty::json::parse(frame_json, &err);
     if (!err.ok() || !frame.is_object())
         return refuse("the frame is not a race.read frame");
+    // Known from a frame that comes before this game's race is loaded as well: a host that pauses sends no other.
+    if (const auto *of = frame.find("recording"); of && of->is_object() && (*of)["stage"].is_int())
+        host_at_ = (*of)["stage"].as_int();
     unsigned cars = car_count(p, sim);
     if (!cars)
         return refuse("no race session on this game");
@@ -752,12 +778,19 @@ void Puppet::set_on(bool on, End end)
     on_ = on;
 }
 
-bool Puppet::ready(std::optional<int64_t> stage)
+bool Puppet::ready(std::optional<int64_t> stage) const
 {
     if (buffer_.empty() || (host_stage_ && stage && *host_stage_ != *stage))
         return false;
     auto known = host_stage_ ? host_stage_ : stage;
     return under_way_ || (known && !race_stage(*known));
+}
+
+bool Puppet::can_start(Platform &p, uintptr_t sim, std::optional<int64_t> stage) const
+{
+    // The session's own first step comes before its first tick, while its cars are still being set up.
+    return on_ && !attached_ && !quiet() && sim && sim == ticked_ && ready(stage) && idle(p, sim) &&
+           session_problem(p, sim, rate_at_).empty();
 }
 
 bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
@@ -766,9 +799,9 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
         drop("the game started another session");
     if (quiet())
         return !attached_;
+    own_race_ = on_ && stage && race_stage(*stage) && host_at_ == stage ? sim : 0;
     if (!attached_) {
-        // The session's own first step comes before its first tick, while its cars are still being set up.
-        if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !session_problem(p, sim, rate_at_).empty())
+        if (!can_start(p, sim, stage))
             return true;
         write_buffered(p, sim);
         // Nothing of the host's went in, so the guest's own race goes on.
@@ -801,23 +834,38 @@ float Puppet::played_at(float clock) const
     return rate > 0 ? rate : host_rate_;
 }
 
+float Puppet::most_late(float rate) { return std::max(LATE_LEAST, LATE + LATE_REAL * rate); }
+
+unsigned Puppet::lands_behind(float rate) { return 1 + static_cast<unsigned>(std::ceil(AHEAD_REAL * rate)); }
+
 float Puppet::advance(Platform &p, uintptr_t sim, float delta)
 {
-    if (ended_.exchange(false))
+    if (ended_.exchange(false)) {
         stand_.reset();
+        host_at_.reset();
+    }
     played_ = 0;
     float clock = 0, game = 0;
     if (replays_)
         return delta;
     if (waits_at_lights(p, sim))
         return 0;
+    // Before its lights the race goes on: the host may wait for this game to get there.
+    if (uint8_t state = 0; !attached_ && on_ && frees_ && !quiet() && stand_ && own_race_ == sim &&
+                           p.get(sim + sim::SESSION_TYPE, &state) && state == STATE_RACES && p.get(sim + CLOCK, &clock) &&
+                           std::isfinite(clock))
+        return std::min(delta, std::max(*stand_ - clock, 0.0f));
     if (!attached_ || attached_ != sim || quiet() || finish_ != Finish::none || next_ || !p.get(sim + CLOCK, &clock) ||
         !std::isfinite(clock))
         return delta;
     if (stand_ && clock >= *stand_) {
         const float past = clock - *stand_;
-        if (past > 0 && past <= MAX_BACK_REAL * std::max(1.0f, played_at(clock)))
-            p.put(sim + CLOCK, *stand_);
+        // Behind the furthest its clock has been the game takes the picture for a replay, and its panels show every car as
+        // out on the road (rva 0x21f2d70).
+        float top = 0;
+        if (past <= MAX_BACK_REAL * std::max(1.0f, played_at(clock)) && (past <= 0 || p.put(sim + CLOCK, *stand_)) &&
+            p.get(sim + CLOCK_MAX, &top) && top > *stand_)
+            p.put(sim + CLOCK_MAX, *stand_);
         return 0;
     }
     if (!rate_at_ || !p.get(sim + rate_at_, &game) || !std::isfinite(game) || !(game > 0) || !(delta > 0))
@@ -829,6 +877,16 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
     const float trails = float(newest_) - clock, most = TRAILS + TRAILS_REAL * rate;
     if (trails > most)
         rate *= 1 + std::min(1.0f, (trails - most) / most);
+    if (near_ && (stand_ || host_state_ == STATE_OVER)) {
+        const float left = (stand_ ? *stand_ : float(newest_)) - clock, own = std::max(played_at(clock), 1.0f);
+        hurries_ = left > (hurries_ ? NEARLY_REAL : HURRY_REAL) * own;
+        if (hurries_)
+            rate = std::max(rate, HURRY * left);
+        else if (left > NEARLY_REAL * own)
+            rate = std::max(rate, 2 * own);
+    } else {
+        hurries_ = false;
+    }
     played_ = rate;
     const float step = delta / game * rate;
     return stand_ ? std::min(step, *stand_ - clock) : step;
@@ -914,19 +972,36 @@ void Puppet::top_up(Platform &p, uintptr_t sim)
 
 void Puppet::write_buffered(Platform &p, uintptr_t sim)
 {
-    auto behind = static_cast<unsigned>(float(MAX_LATE) * std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE));
+    if (buffer_.empty())
+        return;
+    const bool keeps = near_;
+    const float fast = std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE),
+                most = keeps ? most_late(fast) : FAR_SECONDS * fast;
+    float clock = 0;
+    const bool jumps = attached_ && (keeps ? p.get(sim + CLOCK, &clock) && float(newest_) - clock > most
+                                           : buffer_.size() > static_cast<unsigned>(most));
     // With all of them in at once the next ones would pile up for as long as these play, so a guest that fell behind once
     // would get its race in lumps from then on, and the standing and the lap times, which are those of the last one
     // written, would run ahead of the cars. The first ones and a jump go in whole.
     bool paced = attached_ != 0;
-    if (buffer_.size() > (attached_ ? behind : MAX_BEHIND)) {
+    // The second a jump lands on. The one before it goes in as well: what the game shows at the start of a second besides
+    // the cars' places is that one's, and a host can stand right there.
+    std::optional<unsigned> lands;
+    if (jumps && keeps) {
+        const unsigned last = std::prev(buffer_.end())->first, back = lands_behind(fast);
+        lands = buffer_.lower_bound(last - std::min(last, back - 1))->first;
+        buffer_.erase(buffer_.begin(), buffer_.lower_bound(*lands - std::min(*lands, 1u)));
+        paced = false;
+    } else if (jumps || (!attached_ && buffer_.size() > MAX_BEHIND)) {
         buffer_.erase(buffer_.begin(), std::prev(buffer_.end(), 2));
         paced = false;
     }
     while (!buffer_.empty()) {
         auto b = std::move(buffer_.begin()->second);
         buffer_.erase(buffer_.begin());
-        std::string why = write(p, sim, b, behind);
+        std::string why = write(p, sim, b, lands ? 0 : static_cast<unsigned>(most));
+        if (lands && why.empty() && b.second.number >= *lands)
+            lands.reset();
         if (!why.empty() && why != last_reason_)
             problem_ = "second " + std::to_string(b.second.number) + " of the host's race was not written: " + why;
         last_reason_ = std::move(why);
@@ -1168,13 +1243,13 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
     }
     out.emplace_back(sim + TYRE_ROW_NUM, bytes_of(tyre_rows));
 
-    // The race order, when the host's places are one for each car and this game's list is one it can be put into.
+    // The race order, when the host's places are one for each car and this game's list has the same cars in front.
     std::vector<uint8_t> order(cars, 0xff);
     std::vector<uint8_t> cars_at;
     int32_t ordered = 0;
     int32_t running = 0;
     bool runs_known = true;
-    bool whole = p.get(sim + ORDER_NUM, &ordered) && ordered == int32_t(cars);
+    bool whole = p.get(sim + ORDER_NUM, &ordered);
     for (unsigned i = 0; i < cars; i++) {
         unsigned place = place_of(s.cars[i]);
         whole = whole && place < cars && order[place] == 0xff;
@@ -1189,12 +1264,14 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
         running += run[0] <= 1;
         if (run[0] != UNKNOWN_RUN)
             out.emplace_back(block + CAR_RUN, bytes_of(run));
+        if (tyres_ && !tyres_left_)
+            out.emplace_back(block + CAR_TYRE_TYPE, bytes_of(tyre_type_of(s.cars[i])));
     }
-    if (whole) {
+    if (whole && takes_part(p, sim, order, ordered)) {
         for (uint8_t car : order)
             for (uint8_t byte : bytes_of(car_block(sim, car)))
                 cars_at.push_back(byte);
-        out.emplace_back(sim + ORDER, order);
+        out.emplace_back(sim + ORDER, std::vector<uint8_t>(order.begin(), order.begin() + ordered));
         out.emplace_back(sim + ORDER_CARS, std::move(cars_at));
     }
 
@@ -1274,9 +1351,11 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
 
     const unsigned count = car_count(p, sim);
     int32_t ordered = 0;
+    const bool timed = qualifying_stage(host_stage);
     if (!count || cars.size() != count || !session_problem(p, sim, rate_at_).empty() || !p.get(sim + ORDER_NUM, &ordered) ||
-        ordered != int32_t(count))
-        return Status::refused("the result is not of this session's cars (" + std::to_string(count) + ")");
+        (ordered != int32_t(count) && !timed))
+        return Status::refused("the result is not of this session's cars (" + std::to_string(count) + ", " +
+                               std::to_string(ordered) + " take part)");
     std::vector<uint8_t> order(count, 0xff);
     for (unsigned i = 0; i < count; i++) {
         unsigned place = cars[i].place;
@@ -1286,8 +1365,9 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
             return Status::refused("a best lap of the result is out of range");
         order[place - 1] = static_cast<uint8_t>(i);
     }
+    if (!takes_part(p, sim, order, ordered))
+        return Status::refused("the first " + std::to_string(ordered) + " of the result are not the cars that take part");
     auto ms_of = [&](unsigned car) { return static_cast<uint32_t>(std::lround(cars[car].best_lap * 1000)); };
-    const bool timed = qualifying_stage(host_stage);
     std::vector<uint8_t> cars_at;
     Writes out;
     for (unsigned at = 0; at < count; at++) {
@@ -1299,7 +1379,7 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
             cars_at.push_back(byte);
         out.emplace_back(car_block(sim, car) + CAR_PLACE, bytes_of(static_cast<uint8_t>(at)));
     }
-    out.emplace_back(sim + ORDER, order);
+    out.emplace_back(sim + ORDER, std::vector<uint8_t>(order.begin(), order.begin() + ordered));
     out.emplace_back(sim + ORDER_CARS, std::move(cars_at));
     out.emplace_back(sim + CLASSIFIED_NUM, bytes_of(int32_t(0)));
     for (unsigned at = 0; timed && at < count; at++) {

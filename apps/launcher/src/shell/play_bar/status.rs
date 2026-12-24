@@ -125,10 +125,10 @@ impl Shell {
                 let text = match self.launching.cancelling {
                     true => tr("Cancelling the build…").to_owned(),
                     false => format!(
-                        "{} for {} · {}",
+                        "{} · {} · {}",
                         crate::ui::format::capitalised(&b.progress()),
-                        b.profile,
-                        duration((b.minutes() * 60).max(1))
+                        duration((b.minutes() * 60).max(1)),
+                        b.profile
                     ),
                 };
                 row.child(dot(p.warning))
@@ -329,13 +329,11 @@ impl Shell {
                         .child(div().min_w_0().truncate().child(trf!(
                             "Careers missing from the save the game read: {names}. Saved copy: {at}",
                             names = names,
-                            at = swofty_core::saves::vault::human(at)
+                            at = crate::features::career_saves::copy_time(at)
                         )))
                         .child(link("career-restore", tr("Restore"), p).on_click(cx.listener(
                             move |this, _, window, cx| {
-                                for mode in &modes {
-                                    this.restore_mode(&source, mode, generation, window, cx);
-                                }
+                                this.ask_restore_modes(&source, &modes, generation, window, cx);
                             },
                         )))
                         .child(
