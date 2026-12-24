@@ -6,6 +6,7 @@ define(["./native"], function (Native) {
     var DIALOGS = "project/modules/fanfareModule/FanfareDialogsModule";
     var DATA = "common/core/DataStore";
     var RATING = 9;
+    var OWN = "own";
     // How long the game may take to have the data of the career that just came.
     var AGAIN_MS = 1000;
     var TRIES = 10;
@@ -57,6 +58,9 @@ define(["./native"], function (Native) {
         var view = null;
         // The pop-up on the screen, with what the game's component is given for it.
         var shown = null;
+        // What the game's dialogs drew last: the id of ours, OWN for one of the game's, "" for none.
+        var last = "";
+        var empty = 0;
         // Those this page is through with, until the room has heard so.
         var through = {};
 
@@ -78,12 +82,33 @@ define(["./native"], function (Native) {
             tell(id);
         }
 
-        function close() {
-            if (!shown)
+        function close(id) {
+            if (gone || !shown || shown.id !== id)
                 return;
-            done(shown.id);
+            done(id);
             shown = null;
             next();
+        }
+
+        // The game keeps a component that is drawn again at the same place, with the data and the end of the one before
+        // it. Like the game we draw nothing between two, so that each is a new one.
+        function between() {
+            last = "";
+            clearTimeout(empty);
+            empty = setTimeout(redraw, 0);
+        }
+
+        function draw(self) {
+            var id = shown.id;
+            if (shown.owner !== self) {
+                var made = self.generateFanfareComponent(shown.type, [shown.about], shown.sub);
+                var ours = Native.rebuild(made, Object.assign({}, made.attributes, { key: id, onClose: function () { close(id); } }), made.children);
+                // One of the game's own can take the place in the same step: with a key it never goes on as ours.
+                ours.key = id;
+                shown = Object.assign({}, shown, { owner: self, drawn: ours });
+            }
+            last = id;
+            return shown.drawn;
         }
 
         // Whether the game has the data the pop-up is drawn from. With another rating it would show a wrong number.
@@ -158,14 +183,17 @@ define(["./native"], function (Native) {
             wrap = native.wrap(DIALOGS, "FanfareDialogsModule", {
                 // The game's own come first.
                 when: function (_props, self) {
-                    return !!shown && !self.state.fanfareCount && typeof self.generateFanfareComponent === "function";
+                    var ours = !!shown && !self.state.fanfareCount && typeof self.generateFanfareComponent === "function";
+                    if (!ours)
+                        last = self.state.fanfareCount && self.state.showFanfare ? OWN : "";
+                    return ours;
                 },
                 state: function (state, self) {
-                    if (shown.owner !== self) {
-                        var drawn = self.generateFanfareComponent(shown.type, [shown.about], shown.sub);
-                        shown = Object.assign({}, shown, { owner: self, drawn: Native.rebuild(drawn, Object.assign({}, drawn.attributes, { onClose: close }), drawn.children) });
+                    if (last && last !== shown.id) {
+                        between();
+                        return Object.assign(state, { fanfareVNode: undefined, showFanfare: false, fanfareCount: 1 });
                     }
-                    return Object.assign(state, { fanfareVNode: shown.drawn, showFanfare: true, fanfareCount: 1 });
+                    return Object.assign(state, { fanfareVNode: draw(self), showFanfare: true, fanfareCount: 1 });
                 }
             });
             return wrap.ready.then(function () { changed(select(store.get())); });
@@ -179,6 +207,7 @@ define(["./native"], function (Native) {
             gone = true;
             shown = null;
             clearTimeout(timer);
+            clearTimeout(empty);
             if (typeof unwatch === "function")
                 unwatch();
             if (data)
