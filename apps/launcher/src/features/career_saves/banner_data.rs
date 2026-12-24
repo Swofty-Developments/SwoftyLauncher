@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use swofty_core::profile::VANILLA;
-use swofty_core::saves::vault::{self, Vault};
+use swofty_core::saves::vault::Vault;
 use swofty_core::saves::{stall, stuck};
 use swofty_i18n::{fill, tr, trf, trn};
 
@@ -112,7 +112,7 @@ impl Banner {
                     &[
                         ("whose", whose(&m.profile)),
                         ("names", m.names.join("; ")),
-                        ("when", vault::human(m.kept_at)),
+                        ("when", copy_time(m.kept_at)),
                     ],
                 ),
                 source: m.source.clone(),
@@ -149,7 +149,7 @@ impl Banner {
                         &[
                             ("whose", whose_cap(&s.profile)),
                             ("count", s.sessions.to_string()),
-                            ("when", vault::human(at)),
+                            ("when", copy_time(at)),
                         ],
                     ),
                     None => fill(
@@ -179,7 +179,7 @@ impl Banner {
                         &[
                             ("whose", whose_cap(&s.profile)),
                             ("weekend", weekend_text(&s.weekend)),
-                            ("when", vault::human(at)),
+                            ("when", copy_time(at)),
                         ],
                     ),
                     None => fill(

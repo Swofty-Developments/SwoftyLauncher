@@ -211,8 +211,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let root = self.store.root.clone();
-        let plain = swofty_core::saves::plain::Plain::of_source(&root, source);
-        let note = match plain.restore_mode(generation, mode, vault::now()) {
+        let asked = swofty_core::saves::plain::ask_restore(&root, source, generation, mode, vault::now());
+        let note = match asked {
             Ok(asked) => {
                 crate::app::app_log::note(&format!(
                     "saves: asked the core to restore {} from generation {generation} at the next Play",

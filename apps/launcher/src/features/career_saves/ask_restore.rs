@@ -10,6 +10,7 @@ use swofty_core::saves::vault::careers::mode_label;
 use swofty_i18n::{tr, trf};
 
 use crate::shell::Shell;
+use crate::shell::notices::{Notification, Notify};
 use crate::ui::Answers;
 use crate::ui::scale::px;
 
@@ -62,6 +63,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.restore_has_to_wait(window, cx) {
+            return;
+        }
         let copy = Plain::of_source(&self.store.root, source).manifest(generation);
         let Some(copy) = copy else {
             for mode in modes {
@@ -76,6 +80,9 @@ impl Shell {
             move |window, cx| {
                 shell
                     .update(cx, |s, cx| {
+                        if s.restore_has_to_wait(window, cx) {
+                            return;
+                        }
                         for mode in &modes {
                             s.restore_mode(&source, mode, generation, window, cx);
                         }
@@ -85,6 +92,18 @@ impl Shell {
             window,
             cx,
         );
+    }
+
+    /// Says so and is true while F1 25 runs or starts: that session has made its copy of the save already.
+    fn restore_has_to_wait(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let wait = swofty_core::saves::plain::session_runs(&self.store.root);
+        if wait {
+            let note = Notification::warning(tr(
+                "F1 25 is running or starting. Close it, then choose Restore again.",
+            ));
+            window.notify(note, cx);
+        }
+        wait
     }
 }
 

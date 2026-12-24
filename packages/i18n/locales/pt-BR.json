@@ -2153,5 +2153,6 @@
   "Every career in {modes} goes back to the copy from {when}, not just the one you want back. This happens the next time you press Play. Right before it, the launcher keeps your whole save as a pinned version under Career saves.": "Todas as carreiras em {modes} voltam para a cópia de {when}, não só a que você quer de volta. Isso acontece na próxima vez que você pressionar Jogar. Logo antes, o launcher guarda seu save inteiro como uma versão fixada em Saves de carreira.",
   "Your careers were not restored": "Suas carreiras não foram restauradas",
   "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "A restauração de {modes} não foi feita porque o launcher não conseguiu guardar antes uma cópia do seu save. Suas carreiras não mudaram.",
-  "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Verifique se o disco tem espaço livre. Depois feche o jogo, escolha Restaurar de novo em Saves de carreira e pressione Jogar."
+  "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Verifique se o disco tem espaço livre. Depois feche o jogo, escolha Restaurar de novo em Saves de carreira e pressione Jogar.",
+  "F1 25 is running or starting. Close it, then choose Restore again.": "O F1 25 está aberto ou iniciando. Feche-o e escolha Restaurar de novo."
 }
