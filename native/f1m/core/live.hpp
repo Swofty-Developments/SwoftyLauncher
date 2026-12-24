@@ -628,8 +628,13 @@ private:
     std::optional<bool> user_paused(uintptr_t sim);
     // Whether that pause is the one `conn` ordered. Once the player ends it, a later one is the player's.
     bool pause_is_of(uint64_t conn, uintptr_t sim);
-    // SimPauseChange(on) for an order, on the game thread. False when it faulted.
-    bool order_pause(uintptr_t handlers, bool on);
+    // SimPauseChange(on, layer) for an order, on the game thread. False when it faulted.
+    bool order_pause(uintptr_t handlers, bool on, uint8_t layer = USER_PAUSE);
+    // Takes off the pause of a screen that was open before this game followed the host: no later one gets in, and the
+    // host's race would wait for that one. The screen stays open.
+    void drop_screen_pauses(uintptr_t handlers, uintptr_t sim);
+    unsigned screen_tries_ = 0;
+    int64_t screen_tried_ms_ = 0;
     // The session an order paused, until anything else in the game sets the same pause; 0 for none.
     std::atomic<uintptr_t> ordered_pause_{0};
     std::atomic<bool> ordering_pause_{false};

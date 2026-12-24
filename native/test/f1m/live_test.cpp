@@ -5880,12 +5880,14 @@ struct RoomClock {
     Fake hp;
     SimImage host, guest;
     std::vector<uint8_t> screen = std::vector<uint8_t>(0x60, 0);
-    struct {
-        uint8_t layer = f1m::USER_PAUSE;
-        float scale = 0;
-        uint32_t on = 1;
+    // The game's time-scale map: every pause layer in one bucket, a scale of -1 for none.
+    struct Layer {
+        uint8_t layer = 0;
+        float scale = -1;
+        uint32_t on = 0;
         int32_t next = -1, bucket = 0;
-    } layer;
+    };
+    std::array<Layer, f1m::PAUSE_LAYERS> layers;
     float rate, clock = 50, delay = 0.06f, time = 0, guest_rate = 1;
     // How far past the host's clock its seconds are out.
     float out = 1.5f;
@@ -5903,10 +5905,15 @@ struct RoomClock {
         using namespace f1m;
         using namespace f1m::recording;
         guest.commit(1, 0, 1);
-        r.p.allow(&layer, sizeof layer);
-        const uintptr_t layers = r.p.layout.rate - LAYERS_BEFORE_RATE;
-        guest.put(layers, reinterpret_cast<uintptr_t>(&layer));
-        guest.put(layers + 0x48, int32_t(1));
+        for (uint8_t i = 0; i < PAUSE_LAYERS; i++) {
+            layers[i].layer = i;
+            layers[i].next = i + 1 < PAUSE_LAYERS ? i + 1 : -1;
+        }
+        r.p.allow(layers.data(), sizeof layers);
+        const uintptr_t map = r.p.layout.rate - LAYERS_BEFORE_RATE;
+        guest.put(map, reinterpret_cast<uintptr_t>(layers.data()));
+        guest.put(map + 0x8, int32_t(PAUSE_LAYERS));
+        guest.put(map + 0x48, int32_t(1));
         const uintptr_t shown_in = guest.at();
         std::memcpy(screen.data() + sim::HANDLER_SIM, &shown_in, sizeof shown_in);
         r.p.allow(screen.data(), screen.size());
@@ -5917,14 +5924,22 @@ struct RoomClock {
         };
         r.p.fns[at(r.rows, "race.cmd.sim_pause")] = [this](uintptr_t, uintptr_t on, uintptr_t which) {
             if (!on || r.l.on_time_scale_push(static_cast<uint8_t>(which), true, 0))
-                guest.put(r.p.layout.rate - LAYERS_BEFORE_RATE + 0x8, int32_t(on));
+                set(static_cast<uint8_t>(which), on ? 0.0f : -1.0f, on != 0);
             return uintptr_t(0);
         };
         r.tick(guest.at());
         r.l.puppet(true);
         send_stand();
     }
-    bool paused() { return guest.get<int32_t>(r.p.layout.rate - f1m::LAYERS_BEFORE_RATE + 0x8) != 0; }
+    void set(uint8_t layer, float scale, bool on)
+    {
+        layers[layer].scale = scale;
+        layers[layer].on = on;
+    }
+    bool paused() const
+    {
+        return std::ranges::any_of(layers, [](const Layer &l) { return l.scale == 0; });
+    }
     float shown() { return guest.get<float>(f1m::recording::CLOCK); }
     void send(std::string frame, std::string stand)
     {
@@ -6160,6 +6175,67 @@ static void puppet_stand()
     expect(room.r.l.puppet_stand("{}", a.done()).code == Code::refused &&
                room.r.l.puppet_stand("{\"clock\": -1}", a.done()).code == Code::refused,
            "and a clock or null");
+}
+
+// A guest that has a screen open as its game starts to follow the host's race: that screen's pause goes, whether it was
+// there before the race was shown or came before the host was heard, and the race runs under the open screen.
+static void puppet_screen_open_before()
+{
+    using namespace f1m;
+    for (uint8_t layer : SCREEN_LAYERS) {
+        const std::string named = "layer " + std::to_string(layer) + ": ";
+        const auto runs = [&](RoomClock &room) { return !room.paused() && room.shown() > room.clock - 3.5f && room.every; };
+        const auto told = [&](RoomClock &room) {
+            return std::ranges::count_if(
+                room.r.lines, [&](const std::string &line) { return has(line, "(layer " + std::to_string(layer) + ") is off"); });
+        };
+        RoomClock before(1);
+        before.set(layer, 0, true);
+        before.run(8);
+        expect(runs(before) && told(before) == 1, (named + "a screen's pause from before the race does not hold it").c_str());
+        before.hold(true);
+        before.run(2);
+        expect(before.same_picture() && before.layers[USER_PAUSE].scale == 0, (named + "the host's pause still does").c_str());
+        before.set(layer, 0, true);
+        before.run(0.5f);
+        expect(before.layers[layer].scale == -1 && before.same_picture(), (named + "and stays as such a screen's goes").c_str());
+
+        RoomClock unheard(1);
+        unheard.link.clear();
+        unheard.run(4);
+        const float shown = unheard.shown();
+        unheard.set(layer, 0, true);
+        unheard.run(1);
+        expect(unheard.paused() && unheard.shown() == shown, (named + "without the host's word a screen pauses as ever").c_str());
+        unheard.send_stand();
+        unheard.run(8);
+        expect(runs(unheard) && told(unheard) == 1, (named + "with it that pause goes").c_str());
+    }
+    // The red flag's own pause on the pit options comes without `on`; a message and a replay end by themselves.
+    for (const auto &[layer, on] :
+         {std::pair(PAUSE_PIT_OPTIONS_UI, false), {events::MESSAGE_LAYER, true}, {PAUSE_REPLAY, true}}) {
+        RoomClock room(1);
+        room.run(4);
+        room.set(layer, 0, on);
+        room.run(1);
+        expect(room.paused() && room.layers[layer].scale == 0,
+               ("layer " + std::to_string(layer) + " is the game's own to end").c_str());
+    }
+    // A game that does not take it off is asked now and then.
+    RoomClock room(1);
+    room.set(PAUSE_PIT_OPTIONS_UI, 0, true);
+    unsigned asked = 0;
+    auto &press = room.r.p.fns[at(room.r.rows, "race.cmd.sim_pause")];
+    const auto takes = press;
+    press = [&](uintptr_t, uintptr_t, uintptr_t) {
+        asked++;
+        return uintptr_t(0);
+    };
+    room.run(5);
+    expect(asked >= 2 && asked <= 21 && room.paused(), "a screen's pause the game does not take off is tried now and then");
+    press = takes;
+    room.run(1);
+    expect(!room.paused(), "and goes once the game takes it");
 }
 
 // The game's replays as URaceSimReplayManager has them: a list of clips, a fade, the clock set back, the clip, a fade.
@@ -8327,6 +8403,10 @@ static void puppet_stand_ends()
     for (int i = 0; i < 3; i++)
         guest.r.l.on_engine_tick();
     expect(paused(), "and leaves one that the game makes after it");
+    layer.layer = PAUSE_PIT_OPTIONS_UI;
+    for (int i = 0; i < 3; i++)
+        guest.r.l.on_engine_tick();
+    expect(paused(), "a screen's too");
 }
 
 // The log has the battery of each player's car once a lap, on both PCs, and none outside a room.
@@ -9910,6 +9990,7 @@ int main()
         puppet_apply();
         puppet_pace();
         puppet_stand();
+        puppet_screen_open_before();
         puppet_pit_state();
         race_standing();
         race_standing_before_start(game);

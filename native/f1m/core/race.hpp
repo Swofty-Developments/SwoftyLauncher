@@ -234,9 +234,15 @@ inline constexpr uintptr_t LAYERS_BEFORE_RATE = 0x50;
 // How many layers the game's PauseLayer has, and the one a replay runs on.
 inline constexpr uint8_t PAUSE_LAYERS = 20, PAUSE_REPLAY = 5;
 // The scale a layer holds now, as the game looks it up; -1 when it holds none, nullopt when the map does not read as one.
-std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer);
+std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer, bool *on = nullptr);
 // Whether it pauses the sim.
 std::optional<bool> layer_pauses(Platform &p, uintptr_t map, uint8_t layer);
+// The layers of the screens a player opens during a session.
+inline constexpr std::array<uint8_t, 5> SCREEN_LAYERS{PAUSE_EDIT_STRATEGY_UI, PAUSE_PIT_OPTIONS_UI, PAUSE_CAR1_MODAL,
+                                                      PAUSE_CAR2_MODAL, PAUSE_SCENARIO_EDIT};
+// Whether a screen the player opened pauses the sim with it. The game's SimPauseChange sets `on` with its pause
+// (0x142233548 in Steam 1.11.0), the red flag's own pause comes without.
+bool screen_pauses(Platform &p, uintptr_t map, uint8_t layer);
 // The car argument of a session-wide command (JSON null).
 inline constexpr int32_t NO_CAR = -1;
 

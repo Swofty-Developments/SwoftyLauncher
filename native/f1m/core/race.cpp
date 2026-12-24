@@ -245,11 +245,17 @@ std::optional<bool> layer_pauses(Platform &p, uintptr_t map, uint8_t layer)
     return scale ? std::optional(*scale == 0.0f) : std::nullopt;
 }
 
-std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer)
+bool screen_pauses(Platform &p, uintptr_t map, uint8_t layer)
+{
+    bool on = false;
+    return layer_scale(p, map, layer, &on) == 0.0f && on;
+}
+
+std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer, bool *on)
 {
     constexpr float NONE = -1;
     constexpr uintptr_t NUM = 0x8, FREE = 0x34, INLINE_HASH = 0x38, HASH = 0x40, HASH_SIZE = 0x48;
-    constexpr uintptr_t ELEMENT = 0x14, SCALE = 0x4, NEXT_ID = 0xc;
+    constexpr uintptr_t ELEMENT = 0x14, SCALE = 0x4, ON = 0x8, NEXT_ID = 0xc;
     constexpr int32_t MAX_LAYERS = 256;
     uintptr_t elements = 0, hash = 0;
     int32_t num = 0, unused = 0, buckets = 0, id = -1;
@@ -270,8 +276,11 @@ std::optional<float> layer_scale(Platform &p, uintptr_t map, uint8_t layer)
             return std::nullopt;
         if (key == layer) {
             float scale = 0;
-            if (!p.get(at + SCALE, &scale))
+            uint8_t set = 0;
+            if (!p.get(at + SCALE, &scale) || (on && !p.get(at + ON, &set)))
                 return std::nullopt;
+            if (on)
+                *on = set != 0;
             return scale;
         }
         if (!p.get(at + NEXT_ID, &id))

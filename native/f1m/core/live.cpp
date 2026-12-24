@@ -2342,6 +2342,8 @@ void Live::follow_stand()
     const uintptr_t s = sim(), handlers = command_handlers();
     const bool on = puppet_.on(), stands = on && stands_paused_ && puppet_.stands(*p_) && !puppet_.shows_replay();
     const auto paused = handlers ? user_paused(s) : std::nullopt;
+    if (paused && on && !puppet_.finish_asked() && !puppet_.shows_replay())
+        drop_screen_pauses(handlers, s);
     // At the end of a session only the pause that came from here is taken off.
     if (!paused || *paused == stands || (puppet_.finish_asked() && !pressed_)) {
         // Only once the pause is off as well.
@@ -2363,6 +2365,30 @@ void Live::follow_stand()
             log_("race.puppet: the game's SimPauseChange faulted; the session no longer pauses with the host's");
     } else if (user_paused(s) == stands) {
         pause_tries_ = 0;
+    }
+}
+
+void Live::drop_screen_pauses(uintptr_t handlers, uintptr_t s)
+{
+    const uintptr_t layers = s + rate_at_ - LAYERS_BEFORE_RATE;
+    const auto holds = [&](uint8_t layer) { return screen_pauses(*p_, layers, layer); };
+    if (std::ranges::none_of(SCREEN_LAYERS, holds)) {
+        screen_tries_ = 0;
+        return;
+    }
+    const int64_t now = now_ms();
+    if (screen_tries_ && now - screen_tried_ms_ < PAUSE_AGAIN_MS)
+        return;
+    screen_tried_ms_ = now;
+    const bool last_word = ++screen_tries_ == PAUSE_TRIES;
+    for (uint8_t layer : SCREEN_LAYERS) {
+        if (!holds(layer))
+            continue;
+        const bool ran = order_pause(handlers, false, layer);
+        const bool off = ran && !holds(layer);
+        if (log_ && (off || last_word))
+            log_("race.puppet: the pause of a screen that was open before (layer " + std::to_string(layer) +
+                 (off ? ") is off" : ") does not come off"));
     }
 }
 
@@ -2398,11 +2424,11 @@ bool Live::pause_is_of(uint64_t conn, uintptr_t s)
     return s && ordered_pause_ == s && ordered_pause_conn_ == conn && user_paused(s).value_or(false);
 }
 
-bool Live::order_pause(uintptr_t handlers, bool on)
+bool Live::order_pause(uintptr_t handlers, bool on, uint8_t layer)
 {
     uintptr_t ret = 0;
     ordering_pause_ = true;
-    const bool ran = p_->call(row("race.cmd.sim_pause"), handlers, on ? 1 : 0, USER_PAUSE, &ret);
+    const bool ran = p_->call(row("race.cmd.sim_pause"), handlers, on ? 1 : 0, layer, &ret);
     ordering_pause_ = false;
     return ran;
 }
