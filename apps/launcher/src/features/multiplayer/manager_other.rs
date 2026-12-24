@@ -17,6 +17,8 @@ use crate::ui::scale::Hit;
 
 /// What modules that don't name the reason say once the server gave the room to a newer connection of the account.
 const REPLACED_SAYS: &str = "from somewhere else";
+/// What such modules say while the server refuses this launcher's connection, as the room's game runs in another one.
+const REFUSED_SAYS: &str = "This room is open on your other PC";
 
 /// Where the room is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,9 +121,9 @@ pub(super) fn other(
     if held.is_some() {
         return held;
     }
-    let replaced =
-        code == Some(REPLACED) || matches!(link, Some(Link::Closed(why)) if why.contains(REPLACED_SAYS));
-    let refused = matches!(link, Some(Link::Down(_)));
+    let named = code == Some(REPLACED);
+    let refused = matches!(link, Some(Link::Down(why)) if named || why.starts_with(REFUSED_SAYS));
+    let replaced = refused || named || matches!(link, Some(Link::Closed(why)) if why.contains(REPLACED_SAYS));
     replaced.then(|| match (look(), refused) {
         (Seen::Plays, _) => Other::Playing,
         (Seen::Open, false) => Other::Window,
@@ -336,14 +338,22 @@ mod tests {
 
     #[test]
     fn a_room_whose_game_runs_elsewhere_is_not_offered_here() {
-        let refused = Link::Down("This room is open on your other PC.".into());
-        let seen = |look| other(None, Some(&refused), Some(REPLACED), || look).unwrap();
-        assert_eq!(seen(Seen::None), Other::PcPlays);
-        assert_eq!(seen(Seen::Open), Other::WindowPlays);
-        assert_eq!(seen(Seen::Plays), Other::Playing);
+        let gone = "This room is open on your other PC. If that PC has stopped, try again in two minutes.";
+        for (why, code) in [
+            ("This room is open on your other PC.", None),
+            (gone, None),
+            ("taken", Some(REPLACED)),
+        ] {
+            let refused = Link::Down(why.into());
+            let seen = |look| other(None, Some(&refused), code, || look);
+            assert_eq!(seen(Seen::None), Some(Other::PcPlays), "{why}");
+            assert_eq!(seen(Seen::Open), Some(Other::WindowPlays), "{why}");
+            assert_eq!(seen(Seen::Plays), Some(Other::Playing), "{why}");
+        }
         let never = || -> Seen { panic!("nothing to look for") };
         let lost = Link::Down("timeout".into());
         assert_eq!(other(None, Some(&lost), Some("lost"), never), None);
+        assert_eq!(other(None, Some(&lost), None, never), None);
     }
 
     #[test]
