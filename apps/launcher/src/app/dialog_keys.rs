@@ -17,7 +17,7 @@ pub(crate) fn init(cx: &mut App) {
     cx.intercept_keystrokes(press_focused).detach();
 }
 
-/// Enter presses the control that has the focus. With the focus on none, as after a click beside the buttons, it
+/// Enter presses the control that has the focus. With the focus on none, as after a click on the title strip, it
 /// does nothing: the dialog's own Enter would run its `on_ok`, which deletes in some questions.
 fn press_focused(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     let stroke = &event.keystroke;
@@ -122,7 +122,7 @@ mod tests {
                 .update(|window, cx| window.focused(cx).is_some_and(|f| f.tab_stop))
         }
 
-        /// A click that took the focus off the buttons: Enter does nothing, Tab gets back to them, Escape cancels.
+        /// After a click that took the focus off the buttons, Enter does nothing, Tab gets back to them, Escape cancels.
         #[track_caller]
         fn enter_does_nothing(&mut self) {
             self.still_asks();
@@ -178,11 +178,23 @@ mod tests {
         question.enter_does_nothing();
     }
 
+    /// These clicks leave the focus on Cancel, so Enter cancels.
     #[gpui_kit::test]
-    fn enter_after_a_click_on_an_empty_spot_does_nothing(cx: &mut TestAppContext) {
+    fn enter_after_a_click_on_an_empty_spot_never_deletes(cx: &mut TestAppContext) {
         let mut question = ask(cx);
         question.click(60., 700.);
-        question.enter_does_nothing();
+        question.still_asks();
+        let surface = question
+            .cx
+            .debug_bounds("dialog-0")
+            .expect("the question is drawn");
+        let corner = surface.bottom_left();
+        question.click(f32::from(corner.x) + 8., f32::from(corner.y) - 8.);
+        question.still_asks();
+        assert!(question.on_a_button());
+        question.press("enter");
+        assert_eq!(question.deleted.get(), 0);
+        assert!(!question.is_open());
     }
 
     #[gpui_kit::test]
