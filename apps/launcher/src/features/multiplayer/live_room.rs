@@ -10,10 +10,13 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::names;
-use swofty_core::games::f1_manager_24::multiplayer::{self as mp, LivePage, Member, PageMember, Room, Seat};
+use swofty_core::games::f1_manager_24::multiplayer::{
+    self as mp, Link, LivePage, Member, PageMember, Room, Seat,
+};
 use swofty_i18n::{tr, trf};
 
 use super::manager::{SEATS, Work, ago, can_free_team};
+use super::manager_other::Other;
 use super::manager_page::hint;
 use super::manager_shown::team_colour;
 use super::manager_start::{Way, fault_text, log_notices, own_fault_text};
@@ -123,6 +126,30 @@ pub(super) fn loads_line(room: &Room) -> Option<String> {
             save = loads.slot
         ),
     })
+}
+
+/// What the room's card says of Play. While the room's game runs in another launcher, `other` says where: the career
+/// doesn't open here then.
+pub(super) fn career_line(room: &Room, link: Option<&Link>, other: Option<Other>) -> String {
+    if let Some(there) = other.and_then(Other::game_there) {
+        return there.to_owned();
+    }
+    let closed = matches!(link, Some(Link::Closed(_)));
+    match (loads_line(room).filter(|_| !closed), room.host) {
+        (Some(line), _) => line,
+        (None, true) => tr("You run the career: the host's game plays the room.").to_owned(),
+        (None, false) => tr("The host's game plays the room. Keep yours open.").to_owned(),
+    }
+}
+
+/// Whether the room's game runs neither here (`running`) nor in another launcher.
+pub(super) fn between_sessions(running: bool, other: Option<Other>) -> bool {
+    !running && other.and_then(Other::game_there).is_none()
+}
+
+/// Whether the host can open the career of the room, which is still open, in the DB Editor now.
+pub(super) fn can_edit(running: bool, link: Option<&Link>, other: Option<Other>) -> bool {
+    between_sessions(running, other) && !matches!(link, Some(Link::Closed(_)))
 }
 
 impl Shell {
@@ -340,13 +367,11 @@ impl Shell {
                     .ghost()
                     .icon(IconName::Database)
                     .label(tr("Edit in DB Editor"))
-                    .disabled(
-                        self.manager_running()
-                            || matches!(
-                                m.view.link,
-                                Some(swofty_core::games::f1_manager_24::multiplayer::Link::Closed(_))
-                            ),
-                    )
+                    .disabled(!can_edit(
+                        self.manager_running(),
+                        m.view.link.as_ref(),
+                        m.view.other,
+                    ))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_page(crate::shell::Page::SaveEditor, cx);
                         this.open_career(slot.clone(), window, cx);
@@ -361,10 +386,9 @@ impl Shell {
                     "Make the addons you have on now the room's, between sessions. The players get them before the next one.",
                 ))
                 .loading(m.working == Some(Work::UpdateAddons))
-                .disabled(m.working.is_some() || self.manager_running())
+                .disabled(m.working.is_some() || !between_sessions(self.manager_running(), m.view.other))
                 .on_click(cx.listener(|this, _, _, cx| this.manager_update_room_addons(cx)))
         });
-        let closed = matches!(m.view.link, Some(mp::Link::Closed(_)));
         if !room.live {
             card = card.child(
                 div()
@@ -389,15 +413,7 @@ impl Shell {
                         .min_w(px(200.))
                         .text_size(font_px(13.))
                         .text_color(p.text_muted)
-                        .child(match (loads_line(room).filter(|_| !closed), room.host) {
-                            (Some(line), _) => line,
-                            (None, true) => {
-                                tr("You run the career: the host's game plays the room.").to_owned()
-                            }
-                            (None, false) => {
-                                tr("The host's game plays the room. Keep yours open.").to_owned()
-                            }
-                        }),
+                        .child(career_line(room, m.view.link.as_ref(), m.view.other)),
                 )
                 .children(edit)
                 .children(update),

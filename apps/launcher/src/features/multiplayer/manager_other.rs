@@ -77,6 +77,17 @@ impl Other {
         }
     }
 
+    /// Where the room's game runs, while it runs in another launcher: the career can't be opened here then.
+    pub(super) fn game_there(self) -> Option<&'static str> {
+        match self {
+            Self::Playing | Self::WindowPlays => Some(tr(
+                "Your room's game is running in another Swofty Launcher window on this PC.",
+            )),
+            Self::PcPlays => Some(tr("Your room's game is running on another PC.")),
+            Self::Window | Self::Pc => None,
+        }
+    }
+
     /// Why Play doesn't start the game here while this launcher stays out of the room. It names the button only where
     /// the page has it.
     pub(super) fn no_play(self, running: bool) -> &'static str {
@@ -203,7 +214,11 @@ impl Shell {
                 .disabled(m.working.is_some())
                 .on_click(cx.listener(move |this, _, _, cx| this.manager_bring_here(code.clone(), cx)))
         });
-        Callout::warning(other.way(running, failed)).actions(h_flex().children(bring))
+        let callout = Callout::warning(other.way(running, failed));
+        match bring {
+            Some(bring) => callout.actions(h_flex().child(bring)),
+            None => callout,
+        }
     }
 
     /// Takes the room `code`, which this launcher is still in, back from the other launcher. Joining it again tells the
@@ -354,6 +369,17 @@ mod tests {
         let lost = Link::Down("timeout".into());
         assert_eq!(other(None, Some(&lost), Some("lost"), never), None);
         assert_eq!(other(None, Some(&lost), None, never), None);
+    }
+
+    #[test]
+    fn a_room_whose_game_runs_elsewhere_says_so_in_the_words_of_the_box() {
+        for other in ALL {
+            let there = other.game_there();
+            assert_eq!(there.is_none(), other.can_bring(false), "{other:?}");
+            if let (Some(there), Other::WindowPlays | Other::PcPlays) = (there, other) {
+                assert!(other.way(false, false).starts_with(there));
+            }
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{
 };
 use swofty_core::online::server::sign_in::Session;
 
-use super::live_room::{Shown, loads_line, seat_of};
+use super::live_room::{Shown, between_sessions, can_edit, career_line, loads_line, seat_of};
 use super::manager::{
     Access, FromInvite, Join, Leaving, Mood, View, access, can_free_team, can_get_addons, can_update_addons,
     from_invite, host_edit_news, leaving, link_line, refused, room_addons_news, room_code, sentence,
@@ -186,6 +186,41 @@ fn a_room_from_the_first_published_module_offers_no_room_addons() {
     let mut hosting = first(true);
     hosting.room_addons = true;
     assert!(can_update_addons(&hosting));
+}
+
+#[test]
+fn the_room_card_offers_the_career_only_while_no_other_launcher_plays_it() {
+    use super::manager_other::Other;
+    let room = Room {
+        host: true,
+        loads: Some(Loads {
+            slot: "save4".into(),
+            team: "McLaren".into(),
+            date: None,
+            line: String::new(),
+        }),
+        ..Room::default()
+    };
+    let refused = Link::Down("This room is open on your other PC.".into());
+    let plays = loads_line(&room).unwrap();
+    for other in [Other::Playing, Other::WindowPlays, Other::PcPlays] {
+        let line = career_line(&room, Some(&refused), Some(other));
+        assert_eq!(Some(line.as_str()), other.game_there());
+        assert!(!can_edit(false, Some(&refused), Some(other)), "{other:?}");
+        assert!(
+            !between_sessions(false, Some(other)),
+            "no new room addons: {other:?}"
+        );
+    }
+    let lost = Link::Down("timeout".into());
+    for link in [None, Some(&Link::Live), Some(&lost)] {
+        assert_eq!(career_line(&room, link, None), plays);
+        assert!(can_edit(false, link, None) && !can_edit(true, link, None));
+    }
+    assert!(between_sessions(false, None) && !between_sessions(true, None));
+    let closed = Link::Closed("the room closed".into());
+    assert_ne!(career_line(&room, Some(&closed), None), plays);
+    assert!(!can_edit(false, Some(&closed), None));
 }
 
 #[test]
