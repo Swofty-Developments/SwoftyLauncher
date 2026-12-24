@@ -883,6 +883,13 @@ void Live::show_taught(Taught *t, bool shares, uintptr_t sim, const std::functio
         t->why = why;
 }
 
+Status Live::keep_near(bool on, uint64_t conn)
+{
+    puppet_.keep_near(on);
+    far_conn_ = on ? 0 : conn;
+    return Status::good();
+}
+
 void Live::take_practice(const std::string &frame)
 {
     take_taught(&known_, shares_knowledge(), frame);
@@ -2147,7 +2154,7 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             return;
         }
         if (name == "pit_call_in" || name == "pit_request")
-            refusal = orders::pit_refusal(*p_, s, u_car);
+            refusal = orders::pit_call_refusal(*p_, s, u_car);
         else if ((name == "strategy" || name == "radio") && !orders::own_car(*p_, s, u_car))
             refusal = name == "radio" ? "only the player's own team can answer this game's team radio"
                                       : "the race plan of another player's car is kept in that player's game";
@@ -2635,6 +2642,8 @@ void Live::closed(uint64_t conn)
     if (!conn)
         return;
     frame_limit_.closed(conn);
+    if (uint64_t off = conn; far_conn_.compare_exchange_strong(off, 0))
+        puppet_.keep_near(true);
     known_.closed(conn);
     spoken_.closed(conn);
     if (uint64_t off = conn; messages_conn_.compare_exchange_strong(off, 0))
