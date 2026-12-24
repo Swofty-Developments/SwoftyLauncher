@@ -128,3 +128,16 @@ test("other slots are left alone", () => {
     h.remove();
     assert.strictEqual(page.props.get("--team32"), "#ABCDEF");
 });
+
+test("the colour a slot has now is its newest record's, and none without one", () => {
+    const colours = load();
+    colours.install(color, body());
+    assert.strictEqual(colours.primary(2), null);
+    const first = colours.set("team.2", { primary: "#b4bbc2" }, "a");
+    const second = colours.set("team.2", { primary: "#FF8000" }, "b");
+    assert.strictEqual(colours.primary(2), "#FF8000");
+    second.remove();
+    assert.strictEqual(colours.primary(2), "#B4BBC2");
+    first.remove();
+    assert.strictEqual(colours.primary(2), null);
+});
