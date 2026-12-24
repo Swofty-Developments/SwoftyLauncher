@@ -70,7 +70,14 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 fn state<T>(f: impl FnOnce(&mut State) -> T) -> T {
     let mut guard: MutexGuard<'_, Option<State>> = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    f(guard.get_or_insert_with(State::default))
+    f(guard.get_or_insert_with(|| {
+        let (rows, counter) = super::manager_preview::deals();
+        State {
+            rows,
+            counter,
+            ..State::default()
+        }
+    }))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

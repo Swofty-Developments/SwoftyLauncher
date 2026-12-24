@@ -50,6 +50,14 @@ pub(super) const NAMES: &[&str] = &[
     "player-addons",
     "player-addons-off",
     "live-host",
+    "live-deals",
+    "other-window",
+    "other-playing",
+    "window-plays",
+    "pc-plays",
+    "not-back-host",
+    "not-back-player",
+    "other-pc",
     "live-player",
     "live-away",
     "live-free",
@@ -245,7 +253,28 @@ fn show(shell: &mut Shell, name: &str) {
                 ..Create::default()
             }));
         }
-        "live-host" => {
+        "other-window" | "other-playing" | "other-pc" | "window-plays" | "pc-plays" | "not-back-host" | "not-back-player" => {
+            use super::manager_other::Other;
+            m.view.room = room(name != "not-back-player");
+            m.view.link = Some(match name {
+                "window-plays" | "pc-plays" => Link::Down(swofty_core::games::f1_manager_24::multiplayer::REPLACED.into()),
+                _ => Link::Closed(swofty_core::games::f1_manager_24::multiplayer::REPLACED.into()),
+            });
+            m.view.link_code = Some(swofty_core::games::f1_manager_24::multiplayer::REPLACED.into());
+            m.view.online = online();
+            m.view.other = Some(match name {
+                "other-window" | "not-back-player" => Other::Window,
+                "other-playing" => Other::Playing,
+                "window-plays" => Other::WindowPlays,
+                "pc-plays" => Other::PcPlays,
+                _ => Other::Pc,
+            });
+            m.not_back = m.view.room.as_ref().filter(|_| name.starts_with("not-back")).map(|r| r.code.clone());
+        }
+        "live-host" | "live-deals" => {
+            if name == "live-deals" {
+                m.toggle_tool("deals");
+            }
             m.view.room = room(true);
             m.view.link = Some(Link::Live);
             m.view.online = online();
@@ -348,6 +377,25 @@ fn show(shell: &mut Shell, name: &str) {
 /// A listed room's player: their id and name, whether they host it or are a friend, and their team once synced.
 fn player(id: &str, name: &str, host: bool, friend: bool, team: Option<i64>) -> Value {
     json!({"id": id, "name": name, "avatar": null, "host": host, "friend": friend, "team": team})
+}
+
+/// The deals the picture of the Deals tool shows, and the one with its counter form open.
+pub(super) fn deals() -> (Vec<Value>, Option<(u64, Value)>) {
+    if name() != Some("live-deals") {
+        return (Vec::new(), None);
+    }
+    let terms = json!({"staff": 101, "weeks": 6, "wage_share": 40, "fee": 1_500_000});
+    let deal = |id: u64, kind: &str, by: &str, status: &str, terms: &Value| {
+        json!({"id": id, "kind": kind, "from": "u-jordi", "to": ME, "by": by, "status": status, "note": "", "terms": terms})
+    };
+    let rows = vec![
+        deal(1, "loan", "u-jordi", "offered", &terms),
+        deal(2, "loan", "u-jordi", "offered", &terms),
+        deal(3, "engine_supply", ME, "offered", &terms),
+        deal(4, "reserve_loan", "u-jordi", "ready", &terms),
+        deal(5, "design", "u-jordi", "refused", &terms),
+    ];
+    (rows, Some((2, terms)))
 }
 
 /// The open rooms: three from a server that lists each player's team and the career's place (one of them with a
