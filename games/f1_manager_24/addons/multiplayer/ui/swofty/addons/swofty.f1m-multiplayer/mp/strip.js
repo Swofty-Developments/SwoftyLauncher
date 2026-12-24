@@ -96,6 +96,8 @@ define(["./native"], function (Native) {
             var m = names.filter(function (n) { return n.id === (e && e.who); })[0];
             return m && m.name ? { name: m.name, what: Object.prototype.hasOwnProperty.call(EVENTS, e.what) ? EVENTS[e.what] : null } : null;
         }).filter(Boolean);
+        if (events.length && stopped.what === "race_weekend")
+            return ["The race weekend starts", events.length > 1 ? "And news for " + events.length + " players" : "And news for " + events[0].name];
         if (events.length === 1)
             return ["Stopped for " + events[0].name, events[0].what || "Their team has news"];
         if (events.length)

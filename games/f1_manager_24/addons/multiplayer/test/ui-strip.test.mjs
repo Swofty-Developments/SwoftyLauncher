@@ -189,6 +189,7 @@ test("its button says why the days stopped and does nothing", async () => {
     assert.deepEqual(of({ by: "guest_event", for: [{ who: "b", what: "design" }] }), ["Stopped for Bea", "A design is finished"]);
     assert.deepEqual(of({ for: [{ who: "b", what: "constructor" }] }), ["Stopped for Bea", "Their team has news"]);
     assert.deepEqual(of({ for: [{ who: "a", what: "part" }, { who: "b", what: "part" }] }), ["The days stopped", "For Ari and Bea"]);
+    assert.deepEqual(of({ by: "blocker", what: "race_weekend", for: [{ who: "b", what: "part" }] }), ["The race weekend starts", "And news for Bea"]);
     assert.deepEqual(of({ by: "blocker", what: "race_weekend" }), ["The days stopped", "The race weekend starts"]);
     assert.deepEqual(of(null), ["The days stopped", "For everyone in the room"]);
 });
