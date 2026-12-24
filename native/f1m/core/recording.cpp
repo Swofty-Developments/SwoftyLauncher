@@ -778,12 +778,19 @@ void Puppet::set_on(bool on, End end)
     on_ = on;
 }
 
-bool Puppet::ready(std::optional<int64_t> stage)
+bool Puppet::ready(std::optional<int64_t> stage) const
 {
     if (buffer_.empty() || (host_stage_ && stage && *host_stage_ != *stage))
         return false;
     auto known = host_stage_ ? host_stage_ : stage;
     return under_way_ || (known && !race_stage(*known));
+}
+
+bool Puppet::can_start(Platform &p, uintptr_t sim, std::optional<int64_t> stage) const
+{
+    // The session's own first step comes before its first tick, while its cars are still being set up.
+    return on_ && !attached_ && !quiet() && sim && sim == ticked_ && ready(stage) && idle(p, sim) &&
+           session_problem(p, sim, rate_at_).empty();
 }
 
 bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
@@ -794,8 +801,7 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
         return !attached_;
     own_race_ = on_ && stage && race_stage(*stage) && host_at_ == stage ? sim : 0;
     if (!attached_) {
-        // The session's own first step comes before its first tick, while its cars are still being set up.
-        if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !session_problem(p, sim, rate_at_).empty())
+        if (!can_start(p, sim, stage))
             return true;
         write_buffered(p, sim);
         // Nothing of the host's went in, so the guest's own race goes on.
