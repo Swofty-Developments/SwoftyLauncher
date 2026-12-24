@@ -114,6 +114,7 @@ impl Shell {
             )
             .child(h_flex().child(join))
             .children(running)
+            .children(self.manager_replaced_callout())
             .children(self.manager_left_line(p, cx))
             .into_any_element()
     }

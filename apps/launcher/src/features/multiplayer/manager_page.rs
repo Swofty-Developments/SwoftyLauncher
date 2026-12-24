@@ -518,6 +518,29 @@ impl Shell {
         }))
     }
 
+    /// Where the player's own save went when the room's career replaced it.
+    pub(super) fn manager_replaced_callout(&self) -> Option<Callout> {
+        self.manager.view.replaced.then(|| {
+            let backups = self.store.root.join(BACKUPS);
+            Callout::info(tr(
+                "Your save of this career was replaced by the room's. The old one is in your backups.",
+            ))
+            .actions(
+                h_flex().child(
+                    Button::new("f1m-mp-backups")
+                        .ghost()
+                        .tap_sm()
+                        .icon(IconName::ArchiveRestore)
+                        .label(tr("Backups"))
+                        .on_click(move |_, _, cx| {
+                            std::fs::create_dir_all(&backups).ok();
+                            crate::services::reveal::show(&backups, cx);
+                        }),
+                ),
+            )
+        })
+    }
+
     fn manager_room(&self, room: &Room, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let closed = matches!(m.view.link, Some(Link::Closed(_)));
@@ -559,25 +582,6 @@ impl Shell {
                 s => trf!("The host edited the career: {summary}", summary = sentence(s)),
             })
         });
-        let replaced = m.view.replaced.then(|| {
-            let backups = self.store.root.join(BACKUPS);
-            Callout::info(tr(
-                "Your save of this career was replaced by the room's. The old one is in your backups.",
-            ))
-            .actions(
-                h_flex().child(
-                    Button::new("f1m-mp-backups")
-                        .ghost()
-                        .tap_sm()
-                        .icon(IconName::ArchiveRestore)
-                        .label(tr("Backups"))
-                        .on_click(move |_, _, cx| {
-                            std::fs::create_dir_all(&backups).ok();
-                            crate::services::reveal::show(&backups, cx);
-                        }),
-                ),
-            )
-        });
         let editing = room.editing.filter(|_| room.host).map(|_| {
             Callout::info(tr(
                 "The career is open in your DB Editor. Players' changes wait until you close it there.",
@@ -611,7 +615,7 @@ impl Shell {
             .children(self.manager_save_missing(cx))
             .children(self.manager_choice(p, cx))
             .children(missing)
-            .children(replaced)
+            .children(self.manager_replaced_callout())
             .children(editing)
             .children(edited)
             .children(warnings)
