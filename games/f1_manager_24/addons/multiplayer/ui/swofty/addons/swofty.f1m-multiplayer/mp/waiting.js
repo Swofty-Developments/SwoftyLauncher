@@ -13,6 +13,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
     var LIGHTS_REDUCED_MS = 900;
     var PRESS_MS = 5000;
     var START_MS = 60000;
+    var KEPT_MS = 500;
     var PARTS_MIN = 3;
     var ROWS = { overview: 4, setup: 3 };
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
@@ -441,7 +442,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         var lost = r.kept ? null : t.kept ? now : t.lost;
         var pressed = r.kept || (lost !== null && now - lost < PRESS_MS);
         var open = !!r.gate && (r.gate.stopped || r.waited.length > 0);
-        return { stage: t.stage, kept: r.kept, lost: lost, since: open ? null : t.since !== null ? t.since : pressed && (r.gate || (r.ahead === 0 && !r.kept)) ? now : null };
+        return { stage: t.stage, kept: r.kept, lost: lost, since: open ? null : t.since !== null ? t.since : r.gate && pressed ? now : null };
     }
 
     // A start that never comes gives the button back after a minute.
@@ -787,6 +788,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         var picked = null;
         var seen = null;
         var startTimer = null;
+        var keptTimer = null;
         var mark = null;
         var nav = null;
         var navScreen = null;
@@ -963,9 +965,26 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
             }
         }
 
+        // The gate tells nobody when the kept start goes, and a button that says "Ready" would stay locked on it. It gets a
+        // second look before that counts: a start that goes through is in the room's next word.
+        function watchKept(missed) {
+            clearTimeout(keptTimer);
+            keptTimer = null;
+            if (missed || (std.gate && std.gate.kept))
+                keptTimer = setTimeout(function () {
+                    keptTimer = null;
+                    var kept = !!(std.gate && std.gate.kept);
+                    if (!kept && missed)
+                        draw();
+                    else
+                        watchKept(!kept);
+                }, KEPT_MS);
+        }
+
         function draw() {
             if (gone)
                 return;
+            watchKept(false);
             seen = startSeen(seen, picked, context(), Date.now());
             var at = context();
             if (!at.starting) {
@@ -1155,6 +1174,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
             clearTimeout(clockTimer);
             clearTimeout(secondTimer);
             clearTimeout(startTimer);
+            clearTimeout(keptTimer);
             clearTimeout(saidTimer);
             presses.give();
             if (turn)

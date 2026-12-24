@@ -846,6 +846,31 @@ test("a guest whose race already loads or stands before its lights has no start 
     assert.equal(word("a", { members: [JO, ARI], race: { ...race, scene: null } }, { stage: 9 }).label, "I'm ready, 0 of 2");
 });
 
+test("a start the room throws away opens the button again, although nothing in the room changes", async () => {
+    const lives = { waits: NEW_OPEN, runs: { ...NEW_OPEN, session: { session_type: 9 }, in_session: true }, further: { ...NEW_OPEN, session: { session_type: 9 } } };
+    for (const [name, race] of Object.entries(lives)) {
+        const w = run(state("a", { members: [JO, ARI], race }), { stage: name === "further" ? 5 : 9 });
+        await w.settle();
+        let stock = 0;
+        const b = new w.Button({ label: "Start", subLabel: "Bahrain", onSelect: () => { stock += 1; w.std.gate.kept = true; w.pressed(); } });
+        const drawn = () => b.render(b.props, {});
+        drawn();
+        b.onSelect();
+        w.pass(5000);
+        assert.equal(drawn().disabled, true, name);
+        b.onSelect();
+        assert.equal(stock, 1, name + ": locked while the start is kept");
+        w.std.gate.kept = false;
+        w.pass(1100);
+        assert.ok(!drawn().disabled, name);
+        b.onSelect();
+        assert.equal(stock, 2, name + ": the press reaches the game");
+        assert.equal(drawn().disabled, true, name);
+        w.stop();
+        assert.equal(w.timers.length, 0, name);
+    }
+});
+
 test("a start that is called off or never comes gives the button back", async () => {
     const at = { ...AT, stage: 1 };
     const pick = (live) => model.pickState(state("a", { members: [JO, ARI], ...live }));
