@@ -3054,8 +3054,19 @@ Status Live::flow_advance(Done done, bool after_save)
     return start_advance(std::nullopt, std::move(done), after_save);
 }
 
+Saving Live::follow_asked(uintptr_t handler)
+{
+    Saving s = saving(*p_, handler);
+    if (s != Saving::asked)
+        save_asked_ms_.reset();
+    else if (!save_asked_ms_)
+        save_asked_ms_ = now_ms();
+    return s;
+}
+
 void Live::follow_save()
 {
+    follow_asked(saves_of_);
     uint8_t state = 0;
     if (!saves_of_ || !p_->get(saves_of_ + career::HANDLER_SAVE_STATE, &state) || state > career::SAVE_STATE_SLOT)
         state = 0;
@@ -3117,7 +3128,9 @@ Status Live::start_advance(std::optional<int64_t> target_day, Done done, bool af
                                  std::to_string(today) + ")"));
             return;
         }
-        if (after_save && saves(*p_, now.save_handler)) {
+        Saving save = after_save ? follow_asked(now.save_handler) : Saving::no;
+        int64_t asked_ms = save == Saving::asked ? now_ms() - *save_asked_ms_ : 0;
+        if (save == Saving::busy || (save == Saving::asked && asked_ms < SAVE_START_MS)) {
             if (!advance_waits_++) {
                 advance_waits_since_ms_ = now_ms();
                 if (log_)
@@ -3126,6 +3139,8 @@ Status Live::start_advance(std::optional<int64_t> target_day, Done done, bool af
             fail(Status::busy("the game is saving"));
             return;
         }
+        if (save == Saving::asked && log_)
+            log_("career.flow: days start without the autosave the game has not begun in " + std::to_string(asked_ms) + " ms");
         if (int waits = std::exchange(advance_waits_, 0); waits && log_)
             log_("career.flow: days start " + std::to_string(now_ms() - advance_waits_since_ms_) + " ms after the first of " +
                  std::to_string(waits) + " tries the game's save refused");

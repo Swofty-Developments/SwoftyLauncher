@@ -331,7 +331,9 @@ public:
     // Released by itself GONE_MS after the last connection that asked for it closed.
     Status flow_hold(std::string reason, uint64_t conn = 0);
     Status flow_release(uint64_t conn = 0);
-    // `after_save`: busy, and no day starts, while the game saves or has an autosave to start (saves).
+    // `after_save`: busy, and no day starts, while the game saves, or has an autosave to start for no longer than
+    // SAVE_START_MS. A launcher tries again for longer than that, so an autosave the game cannot start does not keep the days.
+    static constexpr int64_t SAVE_START_MS = 3000;
     Status flow_advance_to(int64_t day, Done done, bool after_save = false);
     // Days as the player's Continue runs them, until the game stops by itself.
     Status flow_advance(Done done, bool after_save = false);
@@ -633,6 +635,9 @@ private:
     uintptr_t saves_of_ = 0;
     uint8_t save_state_ = 0;
     int64_t save_since_ms_ = 0, advance_waits_since_ms_ = 0;
+    // Since when the game has an autosave to start, or nothing.
+    std::optional<int64_t> save_asked_ms_;
+    Saving follow_asked(uintptr_t handler);
     int advance_waits_ = 0;
     Status rate_command(const Command &c, int32_t car, std::string_view args, Done done);
     Status pause_command(const Command &c, int32_t car, std::string_view args, Done done, uint64_t conn);

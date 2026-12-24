@@ -66,9 +66,10 @@ struct SlotSites {
 // The game slot for a std slot name (a-z, 0-9, _ and -, up to MAX_SLOT_NAME), or empty when the name is not one.
 std::string slot_for(std::string_view name);
 
-// Whether the game writes or loads a save, or starts an autosave as soon as it can. With autosaves off it keeps the ones
-// asked for and never starts them.
-bool saves(Platform &p, uintptr_t handler);
+// busy: the game writes or loads a save. asked: it has an autosave to start, which it tries every tick and may fail to for as
+// long as it likes. With autosaves off it keeps the ones asked for and never starts them, so they are no.
+enum class Saving { no, asked, busy };
+Saving saving(Platform &p, uintptr_t handler);
 
 // The game's SaveSlot(handler, slot, career, no delegate): it starts the save and writes the file on its own. refused
 // unless the handler is idle; the caller watches HANDLER_SAVE_STATE go back to 0.
