@@ -123,6 +123,8 @@
         "project/modules/raceWeekend/pitOptions/PitOptionsCarSetup",
         "project/modules/raceWeekend/pitOptions/PitOptionsComponents",
         "project/modules/raceWeekend/pitOptions/PitOptionsTyres",
+        "project/modules/raceWeekend/postRaceSummary/PostRaceConstructorItem",
+        "project/modules/raceWeekend/postRaceSummary/PostRaceDriverItem",
         "project/modules/raceWeekend/postRaceSummary/PostRaceResultItem",
         "project/modules/raceWeekend/postRaceSummary/PostRaceTable",
         "project/modules/raceWeekend/raceStandings/RaceStandings",

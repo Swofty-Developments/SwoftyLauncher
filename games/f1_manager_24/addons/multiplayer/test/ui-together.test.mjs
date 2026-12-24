@@ -47,7 +47,9 @@ async function world(me, first, opts) {
         return made;
     };
     const Native = nativeModule();
-    const Lane = load("together.js", { model: { gameText: (t) => t } }, Native, { leaving: (p) => { w.said.push(plain(p)); } }, Words);
+    w.tables = { 1: [], 2: [] };
+    const Finish = { model: { championship: (_std, type) => w.tables[type] } };
+    const Lane = load("together.js", Finish, { model: { gameText: (t) => t } }, Native, { leaving: (p) => { w.said.push(plain(p)); } }, Words);
 
     // The game's results: Continue goes through the tabs first, as in its own _PostRaceSummaryView.
     class Results {
@@ -147,6 +149,24 @@ test("the host's page tells its tab at each change and nothing twice", async () 
     assert.equal(new Set(w.told.map((a) => JSON.stringify(a))).size, w.told.length);
     await w.go("Race");
     assert.deepEqual(w.last(), {});
+});
+
+test("the host's page sends the championship once the game has it", async () => {
+    const w = await world("h", together());
+    await w.go(TABLE);
+    const page = w.results();
+    await settle();
+    assert.equal("tables" in w.last(), false);
+    w.tables = { 1: [[7, 50, 25, 1]], 2: [[1, 93, 43, 0]] };
+    page.draw();
+    await settle();
+    assert.deepEqual(w.last().tables, { drivers: [[7, 50, 25, 1]], teams: [[1, 93, 43, 0]] });
+    const guest = await world("a", on(TABLE));
+    guest.tables = w.tables;
+    await guest.go(TABLE);
+    guest.results();
+    await settle();
+    assert.equal("tables" in guest.last(), false);
 });
 
 // Room F1-PF4ES2 on 24 December: the guest pressed Continue 3 s before the host and left the results alone.

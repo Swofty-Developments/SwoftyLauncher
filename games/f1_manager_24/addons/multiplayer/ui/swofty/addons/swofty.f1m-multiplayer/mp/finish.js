@@ -20,6 +20,7 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
     var QUEUE_MAX = 6;
     var COUNT_MS = 900;
     var CARS_MAX = 40;
+    var READ_MS = 250;
     var ROWS = 10;
     // The game's own numbers: PostRaceTableType (key) and EWeekendStage (stage).
     var TABLES = {
@@ -36,6 +37,11 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
         12: { stage: 16, kind: "sprint-qualifying", part: 3 }
     };
     var CHAMPIONSHIP = [1, 2];
+    // The championship tables after a race: where the game keeps them, whose id a row has, and the part that draws a row.
+    var STANDINGS = {
+        1: { of: "drivers", list: "DriverStandings", id: "driverID", module: "project/modules/raceWeekend/postRaceSummary/PostRaceDriverItem", name: "PostRaceDriverItem", mine: "highlightedRow" },
+        2: { of: "teams", list: "ConstructorStandings", id: "teamID", module: "project/modules/raceWeekend/postRaceSummary/PostRaceConstructorItem", name: "PostRaceConstructorItem", mine: "highlightedConstructor" }
+    };
     var FILMS = ["RaceOutroCinematics", "RaceReactionsCinematics", "RaceHighlightsCinematics"];
     var STAGES = {
         1: "Practice 1", 2: "Practice 2", 4: "Practice 3", 5: "Qualifying 1", 6: "Qualifying 2", 7: "Qualifying 3", 9: "the race",
@@ -387,6 +393,30 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
         return held.length ? "The next session waits for " + names(held) + "." : null;
     }
 
+    // One championship table of this game, best first: [id, points, points of this race, places won] a row.
+    function championship(std, type) {
+        var s = STANDINGS[type];
+        var at = ["RaceSim", "PostRace", s.list];
+        return list(std.game.data.children(at, { prop: s.id, limit: CARS_MAX })).map(function (key) {
+            return std.game.data.getMany(at.concat(String(key)), [s.id, "currentPosition", "currentPoints", "pointGain", "positionChange"]);
+        }).filter(function (v) { return num(v[s.id]) !== null && num(v.currentPosition) !== null; })
+            .sort(function (a, b) { return a.currentPosition - b.currentPosition; })
+            .map(function (v) { return [v[s.id], v.currentPoints, v.pointGain, v.positionChange].map(function (n) { return Math.round(num(n) || 0); }); });
+    }
+
+    function toldTable(state, type) {
+        var race = (live(state) || {}).race;
+        var tables = race && race.together && race.together.tables;
+        return tables ? list(tables[STANDINGS[type].of]) : [];
+    }
+
+    // The host's table, or null while it isn't known or isn't about the same drivers or teams as this game's.
+    function hostTable(state, type, own) {
+        var rows = toldTable(state, type);
+        var ids = function (all) { return all.map(function (r) { return r[0]; }).sort(function (a, b) { return a - b; }).join(); };
+        return rows.length && ids(rows) === ids(own) ? rows : null;
+    }
+
     function readResult(std, table) {
         var data = std.game.data;
         var post = ["RaceSim", "PostRace"];
@@ -507,6 +537,7 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
         var played = false;
         var layer = null;
         var momentEl = null;
+        var read = {};
         var native = Native.create(std);
         var wraps = [];
 
@@ -606,6 +637,8 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
             draw(props) {
                 var state = known();
                 var table = TABLES[props.type];
+                if (!table && ofHost(props.type))
+                    return null;
                 // The championship follows from the race: it is as right or wrong as that.
                 var from = table || TABLES[0];
                 var stage = from.stage;
@@ -703,6 +736,50 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
                     looked[stage] = looked[stage] || i === last;
                     change(i === last ? 0 : i);
                     redraw();
+                }
+            });
+        }
+
+        // The host's championship for a guest's page, with this game's own, or null where the game's rows stay.
+        function ofHost(type) {
+            var own = me(store.get());
+            if (!on || !own || own.host || !toldTable(store.get(), type).length)
+                return null;
+            // Every row of the table asks at each of its draws.
+            if (!read[type] || Date.now() - read[type].at > READ_MS)
+                read[type] = { at: Date.now(), mine: championship(std, type) };
+            var mine = read[type].mine;
+            var rows = hostTable(store.get(), type, mine);
+            return rows ? { rows: rows, mine: mine } : null;
+        }
+
+        // The row of the host's table that stands where this row of the game does.
+        function hostRow(type, self) {
+            var t = ofHost(type);
+            var id = t ? num(std.game.data.get(self.props.context, STANDINGS[type].id, null)) : null;
+            var at = id === null ? -1 : t.mine.map(function (r) { return r[0]; }).indexOf(id);
+            return at >= 0 && String(t.rows[at]) !== String(t.mine[at]) ? t.rows[at] : null;
+        }
+
+        function wrapRows(type) {
+            var s = STANDINGS[type];
+            return native.wrap(s.module, s.name, {
+                inner: true,
+                when: function (_props, self) { return !!hostRow(type, self); },
+                props: function (props, self) {
+                    var id = hostRow(type, self)[0];
+                    var driver = type === 1 ? std.race.driver(id) : null;
+                    var team = type === 1 ? driver && driver.teamId : id;
+                    var others = String(props.modifiers || "").split(" ").filter(function (m) { return m && m !== s.mine; });
+                    return Object.assign(props, { modifiers: others.concat(team === me(store.get()).team ? [s.mine] : []).join(" ") });
+                },
+                state: function (state, self) {
+                    var r = hostRow(type, self);
+                    var out = Object.assign(state, { currentPoints: r[1], pointGain: r[2], positionChange: r[3] });
+                    if (type === 2)
+                        return Object.assign(out, { teamID: r[0] });
+                    var driver = std.race.driver(r[0]);
+                    return Object.assign(out, { driverFullName: std.game.data.get(["DriverData", String(r[0])], "driverFullName", "[DASH]"), teamID: driver ? driver.teamId : 0 });
                 }
             });
         }
@@ -901,7 +978,7 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
 
         if (std.screen.view === "RaceWeekend") {
             var table = native.wrap(TABLE, "PostRaceTable", { when: takesTable, render: drawTable });
-            wraps = [table, native.wrap(TABS, "TabBarWithInputIcons", { inner: true, when: takesTabs, props: addTab })];
+            wraps = [table, native.wrap(TABS, "TabBarWithInputIcons", { inner: true, when: takesTabs, props: addTab })].concat(CHAMPIONSHIP.map(wrapRows));
             Promise.all(Object.keys(PARTS).map(function (name) {
                 return std.game.require(PARTS[name]).then(function (m) { return [name, m && m[name]]; });
             })).then(function (all) {
@@ -920,7 +997,7 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
             undo.push(function () { poll.remove(); });
             undo.push(store.watch(function (s) {
                 var l = live(s) || {};
-                return { members: l.members, gate: l.race && l.race.gate, looking: l.looking, final: l.final, left: l.host_left, says: l.not_live, kind: l.not_live_kind, blocked: l.blocked, paused: l.paused };
+                return { members: l.members, gate: l.race && l.race.gate, tables: l.race && l.race.together && l.race.together.tables, looking: l.looking, final: l.final, left: l.host_left, says: l.not_live, kind: l.not_live_kind, blocked: l.blocked, paused: l.paused };
             }, function () { career(); redraw(); }));
             if (std.native && std.native.on) {
                 var heard = std.native.on(FEED, feed);
@@ -952,7 +1029,7 @@ define(["./kit", "./motion", "./native", "./place"], function (Kit, Motion, Nati
         id: "finish",
         model: {
             lapText: lapText, placed: placed, result: result, verdict: verdict, follow: follow, withDrivers: withDrivers, check: check, heldText: heldText, trackLine: trackLine,
-            crossings: crossings, enqueue: enqueue, changeText: changeText, nextStage: nextStage, lookingLine: lookingLine, readResult: readResult
+            crossings: crossings, enqueue: enqueue, changeText: changeText, nextStage: nextStage, lookingLine: lookingLine, readResult: readResult, championship: championship, hostTable: hostTable
         },
         mount: mount
     };

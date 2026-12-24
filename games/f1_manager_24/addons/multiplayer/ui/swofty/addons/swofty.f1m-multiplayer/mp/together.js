@@ -2,7 +2,7 @@
 // between two of the host's steps its player looks around freely. The press that ends a page is kept from the game until
 // the room leaves that page together; a film ends with the host's skip alone. What ends a wait: the host left the page, the
 // host or the room is gone, or the time is over. The kept press then goes to the game, so no button is dead.
-define(["./kit", "./native", "./waiting", "./words"], function (Kit, Native, Waiting, Words) {
+define(["./finish", "./kit", "./native", "./waiting", "./words"], function (Finish, Kit, Native, Waiting, Words) {
     "use strict";
 
     // How long a guest's press waits for a host that isn't on that page, and for a launcher that says nothing.
@@ -115,6 +115,12 @@ define(["./kit", "./native", "./waiting", "./words"], function (Kit, Native, Wai
             return !!h && h.kept;
         }
 
+        // The championship this page of the host shows, or null before the game has it.
+        function tables() {
+            var t = { drivers: Finish.model.championship(std, 1), teams: Finish.model.championship(std, 2) };
+            return t.drivers.length && t.teams.length ? t : null;
+        }
+
         function tell(alone) {
             if (!room) {
                 told = "";
@@ -123,6 +129,9 @@ define(["./kit", "./native", "./waiting", "./words"], function (Kit, Native, Wai
             var on = shares(room, page) ? page : null;
             var row = on && rowOf(on.screen);
             var body = on ? { stage: on.stage, screen: on.screen, tab: room.host && tabbed() ? tabs.state.viewIndex : null, film: !!row.film, pressed: on.pressed } : {};
+            var championship = on && room.host && tabbed() ? tables() : null;
+            if (championship)
+                body.tables = championship;
             var key = JSON.stringify(body);
             if (alone)
                 body.alone = true;
