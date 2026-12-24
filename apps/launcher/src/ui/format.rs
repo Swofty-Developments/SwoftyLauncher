@@ -168,6 +168,7 @@ mod tests {
         assert_eq!(heading("TEAMS \u{00b7} 2 of 10"), "Teams \u{00b7} 2 of 10");
         assert_eq!(heading("ОТКРЫТЫЕ КОМНАТЫ"), "Открытые комнаты");
         assert_eq!(heading("Offene Räume \u{00b7} 3"), "Offene Räume \u{00b7} 3");
+        assert_eq!(heading("Zwei-Spieler-Karriere"), "Zwei-Spieler-Karriere");
         assert_eq!(heading("열린 방"), "열린 방");
     }
 

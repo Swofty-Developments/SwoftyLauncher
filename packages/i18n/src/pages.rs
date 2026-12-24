@@ -32,12 +32,31 @@ const PAGES: [&str; 20] = [
     "trade_dialog.rs",
 ];
 
+/// German headings on the pages: one in capitals would lose its nouns' capitals, as `format::heading` writes it as a
+/// sentence.
+const GERMAN_HEADINGS: [&str; 5] = [
+    "TWO PLAYER CAREER",
+    "OPEN ROOMS",
+    "YOUR CAREERS",
+    "YOUR OTHER CAREERS",
+    "CHOOSE A SAVE",
+];
+
 /// The person popover the pages open, which every page with people shares.
 const PEOPLE: &str = "features/social/people.rs";
 
+/// The pages' names in the menu and in the line above their titles, from `shell/tabs.rs`.
+const NAMES: [&str; 5] = [
+    "Multiplayer",
+    "Co-op",
+    "Rooms",
+    "Rooms \u{b7} in a room",
+    "Rooms \u{b7} {count} open",
+];
+
 fn page_keys() -> BTreeSet<String> {
     let folder = Path::new(LAUNCHER_SRC).join(FOLDER);
-    let mut keys = BTreeSet::new();
+    let mut keys: BTreeSet<String> = NAMES.map(str::to_owned).into();
     for path in rust_files(&folder) {
         let name = path.file_name().unwrap().to_string_lossy();
         if PAGES.contains(&&*name) || name.starts_with("manager") {
@@ -48,6 +67,17 @@ fn page_keys() -> BTreeSet<String> {
     let people = std::fs::read_to_string(Path::new(LAUNCHER_SRC).join(PEOPLE)).unwrap();
     keys.extend(used_keys(people.split("#[cfg(test)]").next().unwrap()));
     keys
+}
+
+#[test]
+fn a_german_heading_keeps_its_nouns_capitals() {
+    let (_, text) = crate::FILES.iter().find(|(code, _)| *code == "de").unwrap();
+    let table: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).unwrap();
+    for key in GERMAN_HEADINGS {
+        let shown = table[key].as_str().unwrap();
+        let first = shown.split(' ').next().unwrap();
+        assert!(first.contains(char::is_lowercase), "{key:?}: {shown:?}");
+    }
 }
 
 #[test]
