@@ -1,8 +1,9 @@
 //! Deleting a multiplayer career for every player, or leaving another player's, and the most careers a player can be in.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
-use gpui_kit::component::{Disableable, Sizable, WindowExt};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants};
+use gpui_kit::component::{Disableable, WindowExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::multiplayer::{Career, Dropped, Storage};
 use swofty_i18n::{tr, trf};
@@ -13,6 +14,7 @@ use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 use crate::ui::scale::px;
+use crate::ui::theme::Palette;
 
 /// How the player gets rid of a career.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,20 +103,36 @@ impl Shell {
         full(kept.list.len(), kept.limit, kept.storage)
     }
 
-    /// The quiet button that deletes or leaves the career; none when the server or the module can't.
-    pub(super) fn manager_drop_button(&self, c: &Career, cx: &mut Context<Self>) -> Option<Button> {
+    /// The outlined button that deletes or leaves the career, with its icon on the big card (`hero`); none when the
+    /// server or the module can't.
+    pub(super) fn manager_drop_button(
+        &self,
+        c: &Career,
+        hero: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Button> {
         let how = way_out(c)?;
-        let (icon, tip) = match how {
-            Exit::Delete => (IconName::Trash, tr("Delete this career")),
-            Exit::Leave => (IconName::LogOut, tr("Leave this career")),
+        let (icon, label, tip) = match how {
+            Exit::Delete => (IconName::Trash, tr("Delete"), tr("Delete this career")),
+            Exit::Leave => (IconName::LogOut, tr("Leave"), tr("Leave this career")),
         };
+        let look = ButtonCustomVariant::new(cx)
+            .color(p.hover)
+            .foreground(p.text)
+            .hover(p.border)
+            .active(p.elevated);
         let running = self.manager_running();
         let id = c.career_id.clone();
         Some(
             Button::new(SharedString::from(format!("f1m-mp-career-drop-{id}")))
-                .ghost()
-                .small()
-                .icon(icon)
+                .custom(look)
+                .border_1()
+                .border_color(p.border)
+                .h(px(34.))
+                .px(px(12.))
+                .when(hero, |b| b.w_full().icon(icon))
+                .label(label)
                 .tooltip(match running {
                     true => tr("Close F1 Manager 2024 first"),
                     false => tip,
@@ -148,6 +166,7 @@ impl Shell {
                 .description(text.clone())
                 .ok_text(button)
                 .ok_variant(ButtonVariant::Danger)
+                .cancel_text(tr("Cancel"))
                 .show_cancel(true)
                 .on_ok(move |_, _, cx| {
                     let id = id.clone();

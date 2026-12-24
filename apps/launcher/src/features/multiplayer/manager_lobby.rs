@@ -493,13 +493,15 @@ impl Shell {
                                     .text_color(dark.text_muted)
                                     .child(when.join(" \u{00b7} ")),
                             )
-                            .children(who)
-                            .children(
-                                self.manager_drop_button(c, cx)
-                                    .map(|b| h_flex().child(b.text_color(dark.text_muted))),
-                            ),
+                            .children(who),
                     )
-                    .child(action),
+                    .child(
+                        v_flex()
+                            .flex_shrink_0()
+                            .gap(px(12.))
+                            .child(action)
+                            .children(self.manager_drop_button(c, true, dark, cx)),
+                    ),
             )
             .child(
                 clip.absolute()
@@ -593,12 +595,13 @@ impl Shell {
                         h_flex()
                             .min_h(px(32.))
                             .min_w_0()
+                            .gap(px(8.))
                             .items_center()
                             .when(!people.is_empty(), |d| {
                                 d.child(self.people_faces(&key, &people, 28., p.surface, p, cx))
                             })
                             .child(div().flex_1())
-                            .children(self.manager_drop_button(c, cx)),
+                            .children(self.manager_drop_button(c, false, p, cx)),
                     )
                     .child(
                         h_flex()

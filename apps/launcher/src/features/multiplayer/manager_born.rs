@@ -477,6 +477,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Div {
         let working = self.manager.working;
+        let full = self.manager_careers_full();
         let logos = &self.manager.shown.logos;
         let create = Button::new("f1m-mp-create")
             .primary()
@@ -485,7 +486,7 @@ impl Shell {
             .icon(IconName::Plus)
             .label(tr("Create room"))
             .loading(working == Some(Work::Create))
-            .disabled(c.team.is_none() || working.is_some())
+            .disabled(c.team.is_none() || working.is_some() || full.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.manager_create(window, cx)));
         let shell = cx.entity().downgrade();
         let set = move |change: fn(&mut Create, u8), value: u8| {
@@ -659,8 +660,7 @@ impl Shell {
             .child(div().text_size(font_px(12.)).text_color(p.text_muted).child(tr(
                 "The room plays with the addons you have on now. Players get them before they play.",
             )))
-            .children(self.manager.view.older_line().map(Callout::info))
-            .children(self.manager.error.clone().map(Callout::error));
+            .children(self.manager.view.older_line().map(Callout::info));
         dialog_card(880., p)
             .gap(px(12.))
             .p(px(18.))
@@ -676,6 +676,11 @@ impl Shell {
                 cx,
             ).flex_shrink_0())
             .child(body)
+            // Under the scrolling part, so that it is in sight in a low window too.
+            .children(
+                full.or_else(|| self.manager.error.clone())
+                    .map(|why| div().flex_shrink_0().child(Callout::error(why))),
+            )
             .child(self.dialog_foot(create, cx).flex_shrink_0())
     }
 }
