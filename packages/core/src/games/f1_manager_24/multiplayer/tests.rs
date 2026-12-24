@@ -330,6 +330,28 @@ fn a_module_the_server_refuses_reads_as_no_access_and_none_on_the_server_as_unsu
 }
 
 #[test]
+fn the_rooms_record_names_the_room_a_save_belongs_to_until_the_room_is_left() {
+    let root = crate::games::f1_manager_24::saves::tests::temp("room-of-save");
+    let slot = root.join("save4.sav");
+    let of = |key: &str, path: &Path| super::room_of_save(&root, key, path);
+    assert_eq!(of("K1", &slot), None, "in no room");
+    let file = root.join(super::ROOM_RECORD);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        json!({ "code": "F1-ABC123", "slot": slot, "career_key": "K1", "host": true }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(of("K9", &slot).as_deref(), Some("F1-ABC123"));
+    assert_eq!(of("K1", &root.join("autosave.sav")).as_deref(), Some("F1-ABC123"));
+    assert_eq!(of("K2", &root.join("save5.sav")), None);
+    assert_eq!(of("", &root.join("save5.sav")), None);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(of("K1", &slot), None);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn the_db_editor_edits_a_room_career_only_as_its_host_on_the_rooms_save() {
     let slot = PathBuf::from("/saves/save1.sav");
     let room = |host| Room {

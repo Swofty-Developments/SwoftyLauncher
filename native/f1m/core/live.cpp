@@ -59,7 +59,7 @@ constexpr char REPLAY_EVENT[] = "race.replay";
 bool holds_back(std::optional<float> scale) { return scale && *scale >= 0 && *scale < 1; }
 
 constexpr uint32_t TRACK_GUARD_LOGGED = 4;
-constexpr int64_t MEMORY_LINE_MS = 60000;
+constexpr int64_t MEMORY_LINE_MS = 60000, WEATHER_LOOK_MS = 1000;
 
 struct Need {
     Hook hook;
@@ -76,13 +76,15 @@ const std::vector<Need> &needs()
         {Hook::race_tick,
          "race.manager_tick",
          {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes", "race.puppet.knowledge",
-          "race.puppet.events", "race.puppet.laps"}},
+          "race.puppet.events", "race.puppet.laps", "race.puppet.weather"}},
         {Hook::sim_step,
          "race.sim_step",
-         {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events", "race.puppet.laps"}},
+         {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events", "race.puppet.laps",
+          "race.puppet.weather"}},
         {Hook::car_update,
          "race.read.car_actor_update",
-         {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events", "race.puppet.laps"}},
+         {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events", "race.puppet.laps",
+          "race.puppet.weather"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::start_tyre, "race.control.start_tyre", {"race.control.start_tyres"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
@@ -444,6 +446,8 @@ void Live::on_engine_tick(float delta)
         puppet_.follow_finish(*p_, read_state(*p_, state_rows_, false).weekend, now_ms());
     hold_guest_save();
     hand_out_events();
+    tell_weather();
+    show_weather();
     follow_host_rate();
     report_replay();
     follow_stand();
@@ -531,6 +535,7 @@ bool Live::check_session(uintptr_t sim)
 void Live::on_race_tick(uintptr_t sim)
 {
     last_tick_ms_ = now_ms();
+    ticked_sim_ = sim;
     if (p_)
         puppet_.ticked(*p_, sim);
     old_laps_go();
@@ -775,6 +780,45 @@ void Live::show_message(const events::Event &e)
         messages_why_ = why;
 }
 
+Status Live::weather(bool on, uint64_t conn)
+{
+    weather_off_ = !on;
+    weather_conn_ = on ? 0 : conn;
+    return Status::good();
+}
+
+void Live::tell_weather()
+{
+    const int64_t now = now_ms();
+    if (!p_ || !log_ || now - weather_look_ms_ < WEATHER_LOOK_MS || !fields_missing().empty())
+        return;
+    weather_look_ms_ = now;
+    const uintptr_t at = sim();
+    const bool guest = puppet_.on() && puppet_.shows(at);
+    if (!guest && (!writes_ok_ || !controlled_ || puppeted()))
+        return;
+    const std::string plan = weather::plan(*p_, at);
+    if (plan.empty() || plan == weather_plan_)
+        return;
+    weather_plan_ = plan;
+    log_(std::string("race.puppet: the weather this game made as ") + (guest ? "a guest: " : "the host: ") + plan);
+}
+
+void Live::show_weather()
+{
+    const uintptr_t at = p_ && puppet_.on() && puppet_.attached() ? sim() : 0;
+    if (!at || !puppet_.shows(at) || puppet_.shows_replay() || puppet_.finish_asked() || weather_off_ || !table_ ||
+        !table_->status("race.puppet.weather").ok())
+        return;
+    if (at != weather_sim_ || puppet_.pairing() != weather_pairing_) {
+        weather_sim_ = at;
+        weather_pairing_ = puppet_.pairing();
+        weather_.reset();
+    }
+    if (const std::string why = weather_.follow(*p_, at, row("race.puppet.weather")); !why.empty() && log_)
+        log_("race.puppet: the weather on this game's page stays as the session began: " + why);
+}
+
 Status Live::messages(bool on, uint64_t conn)
 {
     messages_off_ = !on;
@@ -867,22 +911,26 @@ void Live::report_standing(uintptr_t sim)
     if (clock != std::exchange(standing_clock_, clock) || !moved_at_ms_ || stuttered)
         moved_at_ms_ = now;
     const uintptr_t layers_at = sim + rate_at_ - LAYERS_BEFORE_RATE;
-    const bool under_way = recording::published(*p_, sim) > 0 && state != recording::STATE_OVER,
-               replay = clock < top - REPLAY_BEHIND && layer_scale(*p_, layers_at, PAUSE_REPLAY).value_or(-1) >= 0,
-               on = under_way && (rate == 0 || replay || now - moved_at_ms_ >= STANDS_MS);
+    const bool finished = recording::published(*p_, sim) > 0, under_way = finished && state != recording::STATE_OVER,
+               replay = clock < top - REPLAY_BEHIND && layer_scale(*p_, layers_at, PAUSE_REPLAY).value_or(-1) >= 0;
+    bool on = under_way && (rate == 0 || replay || now - moved_at_ms_ >= STANDS_MS);
+    // Before its first second a session stands only when a layer holds it. One that loads is in neither state (1 runs, 2
+    // stands before a race's lights), or has not ticked yet.
+    const bool starts = !finished && sim == ticked_sim_ && (state == 1 || state == 2) && rate == 0;
     swofty::json::Array layers;
-    if (on)
+    if (on || starts)
         for (uint8_t layer = 0; layer < PAUSE_LAYERS; layer++) {
             const auto scale = layer_scale(*p_, layers_at, layer);
             if (scale && (*scale == 0 || (layer == PAUSE_REPLAY && *scale > 0)))
                 layers.emplace_back(static_cast<int64_t>(layer));
         }
+    on = on || (starts && !layers.empty());
     swofty::json::Object o;
     o["on"] = on;
     o["layers"] = std::move(layers);
-    o["replay"] = on && replay;
+    o["replay"] = under_way && replay;
     if (on)
-        o["clock"] = static_cast<double>(std::max(clock, top));
+        o["clock"] = static_cast<double>(std::max({clock, top, 0.0f}));
     std::string told = swofty::json::dump(swofty::json::Value(std::move(o)));
     if (told == standing_told_)
         return;
@@ -2512,6 +2560,8 @@ void Live::closed(uint64_t conn)
         puppet_.follow_state(true);
     if (uint64_t held = conn; start_conn_.compare_exchange_strong(held, 0))
         puppet_.hold_start(false);
+    if (uint64_t off = conn; weather_conn_.compare_exchange_strong(off, 0))
+        weather_off_ = false;
     if (uint64_t off = conn; replays_conn_.compare_exchange_strong(off, 0))
         replays_off_ = false;
     if (uint64_t off = conn; laps_conn_.compare_exchange_strong(off, 0))

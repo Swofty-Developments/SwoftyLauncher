@@ -54,6 +54,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         quali_replace_part: { group: "parts", kind: "none", title: "New parts", say: "", quiet: true }
     };
 
+    // What a car takes before its session. Everything else is an answer from a session, also when it was never settled.
+    var EARLY = ["pace", "fuel", "ers", "driver", "setup", "parts"];
+
     // The game's own names for its modes, by value.
     var LABELS = {
         pace: ["[PACE_ATTACK]", "[PACE_AGGRESSIVE]", "[PACE_STANDARD]", "[PACE_LIGHT]", "[PACE_CONSERVE]"],
@@ -471,13 +474,18 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return guestOf(live) && !live.race.session;
     }
 
+    // Whether an order is for the stage this game is at, as far as the room says for which one it was given.
+    function forStage(order, stage) {
+        return typeof order.stage !== "number" || typeof stage !== "number" || order.stage === stage;
+    }
+
     // What the room says of a car's orders for the coming session, those after `from`: what went wrong first, then what
     // the host still has to give its game, then what the game has; the newest of each.
-    function beforeStart(list, from, car, away) {
+    function beforeStart(list, from, car, away, stage) {
         var groups = {};
         (Array.isArray(list) ? list : []).forEach(function (a) {
-            var spec = a && a.car === car && a.id > from && a.state !== "replaced" ? specOf(a.command) : null;
-            if (spec)
+            var spec = a && a.car === car && a.id > from && a.state !== "replaced" && forStage(a, stage) ? specOf(a.command) : null;
+            if (spec && EARLY.indexOf(spec.group) >= 0)
                 groups[spec.group] = { id: a.id, title: spec.title, kind: "none", why: a.state === "refused" ? plainReason(a.reason) : null,
                     state: a.state === "refused" ? "refused" : a.state === "ok" ? "taken" : away ? "lost" : "sent" };
         });
@@ -487,8 +495,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         })[0] || null;
     }
 
+    function withClass(vnode, name) {
+        return Object.assign({}, vnode, { attributes: Object.assign({}, vnode.attributes, { className: vnode.attributes.className + " " + name }) });
+    }
+
     function newest(list, but) {
         return (Array.isArray(list) ? list : []).reduce(function (id, a) { return a && a.state !== but && a.id > id ? a.id : id; }, 0);
+    }
+
+    // The last order of the sessions before, from one list of the room to the next; null while the room has said nothing.
+    // A room that says nothing for a moment forgets nothing, and one joined again counts its orders from one.
+    function lastBefore(from, list) {
+        if (!Array.isArray(list))
+            return from;
+        // Those still on their way are for the session to come; of the others a page that just opened can't tell.
+        if (from === null)
+            return newest(list, "sent");
+        return newest(list) < from ? 0 : from;
     }
 
     function mapRows(vnode, attr, fn) {
@@ -537,7 +560,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var removed = false;
         var on = null;
         var early = null;
-        var from = 0;
+        var from = null;
+        var code = null;
+        var last = 0;
         var stage = null;
         var labels = null;
         var release = Kit.use(std);
@@ -793,7 +818,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }));
             me.tracker.hostGone(!!(live() || {}).host_left, Date.now());
             (ordersIn(store.get()) || []).forEach(function (a) {
-                if (a.id > from && (a.state === "sent" || (a.state === "refused" && Date.now() - a.at < SHOWN_MS.refused)))
+                if (a.id > from && forStage(a, stage) && (a.state === "sent" || (a.state === "refused" && Date.now() - a.at < SHOWN_MS.refused)))
                     me.tracker.adopt(a, Date.now());
             });
         }
@@ -839,9 +864,28 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return driver !== null && props.staffID === data.get(["DriverData", String(driver)], "staffID", null) ? slot : null;
         }
 
+        // Every order so far belongs to a session or a stage that is over.
+        function closeOrders() {
+            var list = ordersIn(store.get());
+            last = list ? newest(list) : last;
+            from = from === null && !list ? null : last;
+        }
+
+        function takeOrders(list) {
+            var room = (store.get() || {}).room;
+            var now = room ? room.code || "" : null;
+            if (now !== null && code !== null && now !== code) {
+                from = null;
+                last = 0;
+            }
+            code = now === null ? code : now;
+            from = lastBefore(from, list);
+            last = list ? newest(list) : last;
+        }
+
         function earlyLine(props) {
             var slot = early ? slotOfRow(props) : null;
-            var order = slot ? beforeStart(ordersIn(store.get()), from, indexOf(slot), !!(live() || {}).host_left) : null;
+            var order = slot ? beforeStart(ordersIn(store.get()), from, indexOf(slot), !!(live() || {}).host_left, stage) : null;
             return order ? lineOf(order, { host: hostName() }) : null;
         }
 
@@ -862,17 +906,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 early = { native: native, rows: null, stage: null };
                 early.rows = native.wrap("project/components/DriverRow", "DriverRowSkin", {
                     when: function (props) { return !!earlyLine(props); },
+                    // The state stands beside the car's number, the reason in the free room behind the driver's name.
                     render: function (vnode, it) {
                         var line = earlyLine(it.props);
-                        var why = line.reason ? Kit.model.gameText(line.reason) : "";
-                        return Native.inside(vnode, "DriverRow_carLabel", function (label) {
-                            return Object.assign({}, label, {
-                                attributes: Object.assign({}, label.attributes, { className: label.attributes.className + " f1m-orders-car" }),
-                                children: [h("div", { className: "f1m-orders-name" }, label.children),
-                                    h("div", { className: "f1m-orders-status early " + line.tone },
-                                        h("div", { className: "f1m-orders-title" }, line.title + ":"),
-                                        h("div", { className: "f1m-orders-word" }, line.word),
-                                        why ? h("div", { className: "f1m-orders-why" }, why) : null)]
+                        // The reason is plain text here. The call only loads the letters the game's font lacks.
+                        if (line.reason)
+                            Kit.model.gameText(line.reason);
+                        return Native.inside(vnode, "DriverRow_labelContainer", function (box) {
+                            var next = Native.inside(withClass(box, "f1m-orders-box"), "DriverRow_carLabel", function (label) {
+                                return Object.assign(withClass(label, "f1m-orders-car"), {
+                                    children: [h("div", { className: "f1m-orders-name" }, label.children),
+                                        h("div", { className: "f1m-orders-status early " + line.tone },
+                                            h("div", { className: "f1m-orders-title" }, line.title + ":"),
+                                            h("div", { className: "f1m-orders-word" }, line.word))]
+                                });
+                            });
+                            return !line.reason ? next : Native.inside(next, "DriverRow_positionContainer", function (row) {
+                                return Object.assign({}, row, { children: (row.children || []).concat([h("div", { key: "f1m-orders-why", className: "f1m-orders-why" }, line.reason)]) });
                             });
                         });
                     }
@@ -881,11 +931,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 early.stage = data.watch(["Weekend"], "currentStage", function (now) {
                     if (typeof now !== "number")
                         return;
-                    if (stage !== null && now !== stage) {
-                        from = newest(ordersIn(store.get()));
+                    var left = stage !== null && now !== stage;
+                    stage = now;
+                    if (left) {
+                        closeOrders();
                         redrawEarly();
                     }
-                    stage = now;
                 });
             }
         }
@@ -898,11 +949,15 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         var unwatch = [
             store.watch(function (s) { return guestIn((s && s.room && s.live) || null); }, function (guest) {
+                takeOrders(ordersIn(store.get()));
                 follow(guest);
                 if (!guest)
-                    from = newest(ordersIn(store.get()));
+                    closeOrders();
             }),
-            store.watch(function (s) { return guestBefore((s && s.room && s.live) || null); }, prepare),
+            store.watch(function (s) { return guestBefore((s && s.room && s.live) || null); }, function (guest) {
+                takeOrders(ordersIn(store.get()));
+                prepare(guest);
+            }),
             store.watch(noticesIn, function (list) {
                 (list || []).forEach(function (n) {
                     if (known[n.id])
@@ -913,9 +968,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 });
             }),
             store.watch(ordersIn, function (list) {
-                // A room joined again counts its orders from one.
-                if (newest(list) < from)
-                    from = 0;
+                takeOrders(list);
                 if (on)
                     on.tracker.answers(list, Date.now());
                 redrawEarly();
@@ -926,8 +979,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 redrawEarly();
             })
         ];
-        // Those still on their way are for the session to come; of the others this page can't tell.
-        from = newest(ordersIn(store.get()), "sent");
+        takeOrders(ordersIn(store.get()));
         follow(guestIn(live()));
         prepare(guestBefore(live()));
 
@@ -946,7 +998,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         id: "orders",
         model: {
             ORDERS: ORDERS, createTracker: createTracker, plainReason: plainReason, refusalOf: refusalOf, lineOf: lineOf,
-            chosen: chosen, locked: locked, lockRows: lockRows, guestIn: guestIn, guestBefore: guestBefore, beforeStart: beforeStart,
+            chosen: chosen, locked: locked, lockRows: lockRows, guestIn: guestIn, guestBefore: guestBefore, beforeStart: beforeStart, lastBefore: lastBefore,
             mapRows: mapRows, drawing: drawing, carIn: carIn
         },
         mount: mount
