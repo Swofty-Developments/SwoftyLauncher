@@ -63,9 +63,10 @@ impl Shell {
                 let e = &mut this.save_editor;
                 e.listing = false;
                 e.checked = true;
-                e.folder = folder;
+                // For pictures only: a made-up saves folder with nothing but rooms' careers in it.
+                e.folder = folder.or_else(|| Some(PathBuf::from("/home/player/SaveGames")));
                 e.listed = listed;
-                e.rooms = rooms;
+                e.rooms = rooms || e.listed.is_empty();
                 e.season_teams = season_teams;
                 cx.notify();
             })
