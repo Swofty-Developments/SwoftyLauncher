@@ -176,7 +176,10 @@ pub(super) fn fit_tracks(
             .map(|(_, name)| name.clone())
             .collect()
     };
-    let (racing, calendar) = (on(&p.calendar.racing), on(&p.calendar.weekends()));
+    let mut sure = p.calendar.racing.clone();
+    sure.retain(|w| !p.calendar.unsure.contains(w));
+    let (racing, waiting) = (on(&sure), on(&p.calendar.waiting));
+    let calendar = on(&p.calendar.weekends());
     fitted.limit = crate::tracks::TrackLimit::new(
         &listed,
         names,
@@ -187,6 +190,7 @@ pub(super) fn fit_tracks(
     .map(|limit| crate::tracks::TrackLimit {
         calendar,
         racing,
+        waiting,
         career: p.name == CAREER_PROFILE,
         ..limit
     });

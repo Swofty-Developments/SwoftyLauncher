@@ -72,6 +72,12 @@ pub struct CareerCalendar {
     /// Given up again, or in a change no save has taken in yet.
     #[serde(default)]
     pub others: Vec<String>,
+    /// The ones of `others` in a change that waits for the career's next load.
+    #[serde(default)]
+    pub waiting: Vec<String>,
+    /// The ones of `racing` that may have lost their round again.
+    #[serde(default)]
+    pub unsure: Vec<String>,
 }
 
 impl CareerCalendar {

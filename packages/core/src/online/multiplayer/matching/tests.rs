@@ -952,6 +952,8 @@ impl Rig {
         let calendar = CareerCalendar {
             racing: vec!["rw_mugello_26".to_owned()],
             others: vec!["rw_sochi_26".to_owned()],
+            waiting: vec!["rw_sochi_26".to_owned()],
+            unsure: vec!["rw_mugello_26".to_owned()],
         };
         let written = write_career_profile(&self.store, &set, &[], calendar.clone(), "mine", || {
             Some(self.listing.clone())

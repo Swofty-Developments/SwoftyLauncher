@@ -1428,6 +1428,31 @@ fn a_career_whose_calendar_races_more_tracks_than_fit_names_the_ones_it_cannot_l
     let full = check(&codes, &[]);
     assert_eq!(full.racing, codes[21..].to_vec());
     assert_eq!(full.calendar, full.racing);
+    store
+        .update_profile("default", |p| {
+            p.calendar.unsure = weekends(&codes[21..23]);
+            Ok(())
+        })
+        .unwrap();
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let limit = |game: &Game| track_limit(&store, "default", game, &all).unwrap().limit.unwrap();
+    let unsure = limit(&game);
+    assert_eq!(unsure.racing, codes[23..].to_vec());
+    assert_eq!(unsure.names, full.names);
+    store
+        .update_profile("default", |p| {
+            p.calendar = crate::profile::CareerCalendar {
+                racing: weekends(&codes[..21]),
+                others: weekends(&codes[21..]),
+                waiting: weekends(&codes[22..]),
+                ..Default::default()
+            };
+            Ok(())
+        })
+        .unwrap();
+    let waits = limit(&game);
+    assert_eq!(waits.waiting, codes[22..].to_vec());
+    assert!(waits.racing.is_empty());
     std::fs::remove_dir_all(&root).ok();
 }
 

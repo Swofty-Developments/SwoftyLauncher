@@ -202,6 +202,9 @@ pub struct TrackLimit {
     /// The names of the ones the saved career races, which the game can't load it without.
     #[serde(default)]
     pub racing: Vec<String>,
+    /// The names of the ones in a change to the calendar that the career's next load puts in.
+    #[serde(default)]
+    pub waiting: Vec<String>,
     /// Whether the build plays a career's own set of addons, which no player can turn addons off in.
     #[serde(default)]
     pub career: bool,
