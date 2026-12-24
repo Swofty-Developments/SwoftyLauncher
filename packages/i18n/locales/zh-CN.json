@@ -1498,6 +1498,8 @@
   "You": "你",
   "The host's game runs the career, so its difficulty and created team are the host's. A seat is fixed once the career moves past the day it was taken.": "生涯在房主的游戏中运行，因此难度和自建车队都以房主为准。生涯过了选定席位的那一天后，席位就会固定。",
   "No career saves yet": "还没有生涯存档",
+  "Careers from rooms are under Multiplayer.": "房间的生涯在“多人游戏”中。",
+  "This is the career of room {code}. Its host edits it from the room's page under Multiplayer.": "这是房间 {code} 的生涯。房主可在“多人游戏”的房间页面中编辑。",
   "Players join with the invite code.": "玩家通过邀请码加入。",
   "Listed for every F1 Manager 2024 player.": "对所有 F1 Manager 2024 玩家公开列出。",
   "Find room": "查找房间",

@@ -465,9 +465,37 @@ define([], function () {
         };
     }
 
+    // Takes the press of the game's own buttons, which answer a click and a key through their onSelect and read what to do
+    // from the screen above them. `instead` gives what a press does now, or null to leave it to the game.
+    function presses(instead) {
+        var taken = [];
+        return {
+            take: function (button) {
+                if (!button || typeof button.onSelect !== "function" || taken.some(function (t) { return t.button === button; }))
+                    return;
+                taken = taken.filter(function (t) { return !unmounted(t.button); });
+                var stock = button.onSelect;
+                var ours = function () {
+                    var act = instead ? instead(button) : null;
+                    return act ? act() : stock.apply(button, arguments);
+                };
+                button.onSelect = ours;
+                taken.push({ button: button, ours: ours });
+            },
+            give: function () {
+                instead = null;
+                taken.splice(0).forEach(function (t) {
+                    if (t.button.onSelect === t.ours)
+                        delete t.button.onSelect;
+                });
+            }
+        };
+    }
+
     return {
         id: "native",
         create: create,
+        presses: presses,
         rebuild: rebuild,
         append: append,
         addClass: addClass,

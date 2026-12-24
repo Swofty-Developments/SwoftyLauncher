@@ -159,6 +159,7 @@ struct Game {
         w.prop(sc, "ERSAccelerationMultiplier_Inactive", w.field_float, 0x3c, 4);
         w.prop(sc, "ERSAccelDeployBatteryRate", w.field_float, 0x44, 4);
         w.prop(sc, "ERSBrakingChargeBatteryRate", w.field_float, 0x40, 4);
+        w.prop(sc, "ERSWearRate", w.field_float, 0x48, 4);
         track = w.object(tc, "RaceSimTrackComponent_0");
         track_cdo = w.object(tc, "Default__RaceSimTrackComponent", ue::RF_CLASS_DEFAULT);
         control = w.object(rc, "RaceControl");
@@ -174,6 +175,7 @@ struct Game {
         w.set<float>(sim + 0x3c, 0.9f);
         w.set<float>(sim + 0x40, 7.0f);
         w.set<float>(sim + 0x44, 5.0f);
+        w.set<float>(sim + 0x48, 13.0f);
     }
     int32_t zones(uintptr_t o, uintptr_t off = 0x30) { return w.get<int32_t>(o + off + 8); }
 };
@@ -201,8 +203,10 @@ void ers_off_makes_deployment_neutral()
     expect(r.set("{\"ers\":false}", nullptr).ok(), "set ers false is ok");
     expect(g.w.get<float>(g.sim + 0x38) == 0.9f, "active multiplier equals inactive");
     expect(g.w.get<float>(g.sim + 0x40) == 0.0f && g.w.get<float>(g.sim + 0x44) == 0.0f, "no charge and no deploy drain");
+    expect(g.w.get<float>(g.sim + 0x48) == 0.0f, "the ERS unit doesn't wear");
     expect(g.zones(g.track) == 3, "DRS stays as it is");
-    expect(r.restore(nullptr).ok() && g.w.get<float>(g.sim + 0x38) == 1.2f && g.w.get<float>(g.sim + 0x44) == 5.0f,
+    expect(r.restore(nullptr).ok() && g.w.get<float>(g.sim + 0x38) == 1.2f && g.w.get<float>(g.sim + 0x44) == 5.0f &&
+               g.w.get<float>(g.sim + 0x48) == 13.0f,
            "restore puts the values back");
 }
 
