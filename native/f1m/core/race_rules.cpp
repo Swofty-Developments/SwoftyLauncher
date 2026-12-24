@@ -165,6 +165,7 @@ void RaceRules::scan()
                 write_float(owner_of(i, obj), "ERSAccelerationMultiplier_Active", neutral);
                 write_float(owner_of(i, obj), "ERSAccelDeployBatteryRate", 0.0f);
                 write_float(owner_of(i, obj), "ERSBrakingChargeBatteryRate", 0.0f);
+                write_float(owner_of(i, obj), "ERSWearRate", 0.0f);
                 ers++;
             }
         }
