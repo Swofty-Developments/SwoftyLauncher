@@ -67,14 +67,15 @@ fn bind_arrows(cx: &mut App) {
     cx.bind_keys(bindings);
 }
 
+/// Opens a question in a window of its own and presses keys in it, for the tests of the questions that delete.
 #[cfg(test)]
-mod tests {
+pub(crate) mod testing {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use gpui_kit::component::{TitleBar, WindowExt};
+    use gpui_kit::component::{Root, TitleBar, WindowExt};
     use gpui_kit::{
-        AppContext, Context, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext,
+        App, AppContext, Context, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext,
         VisualTestContext, Window, div, point, px, size,
     };
 
@@ -86,12 +87,46 @@ mod tests {
         }
     }
 
-    struct Question<'a> {
-        cx: &'a mut VisualTestContext,
-        deleted: Rc<Cell<usize>>,
+    /// Counts how often a question did what it asks about.
+    #[derive(Clone, Default)]
+    pub(crate) struct Deleted(Rc<Cell<usize>>);
+
+    impl Deleted {
+        pub(crate) fn add(&self) {
+            self.0.set(self.0.get() + 1);
+        }
     }
 
-    impl Question<'_> {
+    pub(crate) struct Question<'a> {
+        cx: &'a mut VisualTestContext,
+        deleted: Deleted,
+    }
+
+    impl<'a> Question<'a> {
+        pub(crate) fn ask(
+            cx: &'a mut TestAppContext,
+            open: impl FnOnce(Deleted, &mut Window, &mut App),
+        ) -> Self {
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                super::init(cx);
+                cx.set_reduce_motion(true);
+            });
+            let (_, cx) = cx.add_window_view(|window, cx| {
+                let page = cx.new(|_| Page);
+                Root::new(page, window, cx)
+            });
+            cx.simulate_resize(size(px(1000.), px(800.)));
+            let deleted = Deleted::default();
+            let count = deleted.clone();
+            cx.update(|window, cx| open(count, window, cx));
+            let mut question = Self { cx, deleted };
+            question.draw();
+            question.draw();
+            question.still_asks();
+            question
+        }
+
         fn click(&mut self, x: f32, y: f32) {
             self.cx.simulate_click(point(px(x), px(y)), Modifiers::default());
             self.draw();
@@ -111,20 +146,27 @@ mod tests {
             self.cx.update(|window, cx| window.has_active_dialog(cx))
         }
 
-        #[track_caller]
-        fn still_asks(&mut self) {
-            assert_eq!(self.deleted.get(), 0);
-            assert!(self.is_open());
-        }
-
         fn on_a_button(&mut self) -> bool {
             self.cx
                 .update(|window, cx| window.focused(cx).is_some_and(|f| f.tab_stop))
         }
 
-        /// After a click that took the focus off the buttons, Enter does nothing, Tab gets back to them, Escape cancels.
         #[track_caller]
-        fn enter_does_nothing(&mut self) {
+        fn still_asks(&mut self) {
+            assert_eq!(self.deleted.0.get(), 0);
+            assert!(self.is_open());
+        }
+
+        #[track_caller]
+        fn cancelled(&mut self) {
+            assert_eq!(self.deleted.0.get(), 0);
+            assert!(!self.is_open());
+        }
+
+        /// The click takes the focus off the buttons: Enter does nothing, Tab gets back to them and Escape cancels.
+        #[track_caller]
+        pub(crate) fn title_strip_then_enter_does_nothing(mut self) {
+            self.click(500., 10.);
             self.still_asks();
             assert!(!self.on_a_button());
             self.press("enter");
@@ -132,94 +174,90 @@ mod tests {
             self.press("tab");
             assert!(self.on_a_button());
             self.press("escape");
+            self.cancelled();
+        }
+
+        /// Clicks beside the question and on its own edge leave the focus on Cancel, so Enter cancels.
+        #[track_caller]
+        pub(crate) fn empty_spot_then_enter_cancels(mut self) {
+            self.click(60., 700.);
+            self.still_asks();
+            let surface = self.cx.debug_bounds("dialog-0").expect("the question is drawn");
+            let corner = surface.bottom_left();
+            self.click(f32::from(corner.x) + 8., f32::from(corner.y) - 8.);
+            self.still_asks();
+            assert!(self.on_a_button());
+            self.press("enter");
+            self.cancelled();
+        }
+
+        #[track_caller]
+        pub(crate) fn tab_then_enter_deletes(mut self) {
+            self.press("tab");
+            self.press("enter");
+            assert_eq!(self.deleted.0.get(), 1);
             assert!(!self.is_open());
-            assert_eq!(self.deleted.get(), 0);
+        }
+
+        #[track_caller]
+        pub(crate) fn enter_right_away_cancels(mut self) {
+            assert!(self.on_a_button());
+            self.press("enter");
+            self.cancelled();
+        }
+
+        #[track_caller]
+        pub(crate) fn escape_cancels(mut self) {
+            self.press("escape");
+            self.cancelled();
         }
     }
+}
 
-    fn ask(cx: &mut TestAppContext) -> Question<'_> {
-        cx.update(|cx| {
-            gpui_kit::init(cx);
-            super::init(cx);
-            cx.set_reduce_motion(true);
+#[cfg(test)]
+mod tests {
+    use gpui_kit::component::WindowExt;
+    use gpui_kit::{App, TestAppContext, Window};
+
+    use super::testing::{Deleted, Question};
+
+    fn uninstall(deleted: Deleted, window: &mut Window, cx: &mut App) {
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let deleted = deleted.clone();
+            alert
+                .title("Uninstall this addon?")
+                .description("Its files go too.")
+                .ok_text("Uninstall")
+                .show_cancel(true)
+                .on_ok(move |_, _, _| {
+                    deleted.add();
+                    true
+                })
         });
-        let (_, cx) = cx.add_window_view(|window, cx| {
-            let page = cx.new(|_| Page);
-            gpui_kit::component::Root::new(page, window, cx)
-        });
-        cx.simulate_resize(size(px(1000.), px(800.)));
-        let deleted = Rc::new(Cell::new(0));
-        let count = deleted.clone();
-        cx.update(|window, cx| {
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let count = count.clone();
-                alert
-                    .title("Delete this career?")
-                    .description("Its save goes too.")
-                    .ok_text("Delete career")
-                    .show_cancel(true)
-                    .on_ok(move |_, _, _| {
-                        count.set(count.get() + 1);
-                        true
-                    })
-            });
-        });
-        let mut question = Question { cx, deleted };
-        question.draw();
-        question.draw();
-        question.still_asks();
-        question
     }
 
     #[gpui_kit::test]
     fn enter_after_a_click_on_the_title_strip_does_nothing(cx: &mut TestAppContext) {
-        let mut question = ask(cx);
-        question.click(500., 10.);
-        question.enter_does_nothing();
+        Question::ask(cx, uninstall).title_strip_then_enter_does_nothing();
     }
 
-    /// These clicks leave the focus on Cancel, so Enter cancels.
     #[gpui_kit::test]
-    fn enter_after_a_click_on_an_empty_spot_never_deletes(cx: &mut TestAppContext) {
-        let mut question = ask(cx);
-        question.click(60., 700.);
-        question.still_asks();
-        let surface = question
-            .cx
-            .debug_bounds("dialog-0")
-            .expect("the question is drawn");
-        let corner = surface.bottom_left();
-        question.click(f32::from(corner.x) + 8., f32::from(corner.y) - 8.);
-        question.still_asks();
-        assert!(question.on_a_button());
-        question.press("enter");
-        assert_eq!(question.deleted.get(), 0);
-        assert!(!question.is_open());
+    fn enter_after_a_click_on_an_empty_spot_cancels(cx: &mut TestAppContext) {
+        Question::ask(cx, uninstall).empty_spot_then_enter_cancels();
     }
 
     #[gpui_kit::test]
     fn enter_presses_the_button_tab_went_to(cx: &mut TestAppContext) {
-        let mut question = ask(cx);
-        question.press("tab");
-        question.press("enter");
-        assert_eq!(question.deleted.get(), 1);
-        assert!(!question.is_open());
+        Question::ask(cx, uninstall).tab_then_enter_deletes();
     }
 
     #[gpui_kit::test]
     fn enter_on_a_question_just_opened_cancels(cx: &mut TestAppContext) {
-        let mut question = ask(cx);
-        assert!(question.on_a_button());
-        question.press("enter");
-        assert_eq!(question.deleted.get(), 0);
-        assert!(!question.is_open());
+        Question::ask(cx, uninstall).enter_right_away_cancels();
     }
 
     #[gpui_kit::test]
     fn escape_cancels(cx: &mut TestAppContext) {
-        let mut question = ask(cx);
-        question.press("escape");
-        assert_eq!(question.deleted.get(), 0);
-        assert!(!question.is_open());
+        Question::ask(cx, uninstall).escape_cancels();
     }
 }
