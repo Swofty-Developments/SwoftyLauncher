@@ -6181,7 +6181,8 @@ static void race_replays()
         const float early = room.shown();
         clips.run(0.5f);
         expect(early < stood && room.shown() > early && !room.paused(), "it plays from before the second everyone stands at");
-        expect(room.guest.get<float>(recording::CLOCK_MAX) == stood, "with the session's furthest second where it was");
+        // The game runs on for a moment as the clip fades in.
+        expect(room.guest.get<float>(recording::CLOCK_MAX) >= stood, "and the session's furthest second is not taken back to it");
         clips.run(8);
         expect(clips.state() == 0 && room.paused() && room.shown() == stood && room.same_picture(),
                "then the guest stands at the host's exact second again");
