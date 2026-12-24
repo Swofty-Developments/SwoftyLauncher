@@ -309,6 +309,11 @@
 [log engine/param_studio_slots_guard.cpp]
 [vfx] parameter studio: car id %u at table position %llu has no vehicle slot (the game keeps %u); its lights and flames are not queued%s
 
+[log engine/phys_freed_body_guard.cpp]
+[physics] freed body guard: body 0x%llx was freed but still in the moving list of world 0x%llx; taken out before the step moves it (list %u, next %u, first 0x%llx, last 0x%llx, %zu bodies before it and %zu after it kept, pool word 0x%llx, session kind %d; %llu since load, logged once per session)
+[physics] freed body guard: body 0x%llx in the moving list of world 0x%llx names another world; left as it is (logged once per session)
+[physics] freed body guard off: needs %s, which this build does not resolve
+
 [log engine/phys_list_guard.cpp]
 [physics] %s
 [physics] list guard: the hook failed: %s
