@@ -603,6 +603,8 @@ void Live::on_race_tick(uintptr_t sim)
             happened = events_out_.due(*p_, sim);
         if (shares_laps())
             laps = laps_.due(*p_, sim, who);
+        if (const std::string bad = laps_.problem(); !bad.empty() && log_)
+            log_("race.puppet: the laps of the other players' cars are not sent for the rest of this session: " + bad);
         if (shares_stints())
             stints = stints_out_.due();
     }
@@ -1059,7 +1061,7 @@ void Live::show_laps(uintptr_t sim)
     if (!shares_laps())
         return;
     pages_.follow(*p_, sim, command_handlers(),
-                  {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")});
+                  {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")}, saved_laps_);
     if (!log_)
         return;
     if (pages_.points() && !std::exchange(laps_told_, true))

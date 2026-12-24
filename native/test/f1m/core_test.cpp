@@ -664,8 +664,8 @@ static void core_start()
                "and that a guest's game shows what practice taught its cars");
         expect(hello["capabilities"]["race.puppet.feedback"].as_string() == "unavailable: ue.guobjectarray",
                "and what their drivers say of the set-ups");
-        expect(hello["capabilities"]["race.puppet.laps"].as_string() == "unavailable: it would stay in a career a guest saves",
-               "but not that it takes the pit stops its save would keep");
+        expect(hello["capabilities"]["race.puppet.laps"].as_string() == "unavailable: ue.guobjectarray",
+               "and the wear of their finished laps");
         expect(hello["capabilities"]["race.puppet.replays"].as_string() ==
                    (*replays ? "unavailable: SWOFTY_F1M_REPLAYS turns it off" : "unavailable: ue.guobjectarray"),
                "the environment turns the shared replays off");
