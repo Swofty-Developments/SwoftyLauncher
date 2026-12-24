@@ -413,7 +413,7 @@ impl Shell {
                     .child(numbered_step(
                         1,
                         tr("Create a multiplayer career"),
-                        tr("The game starts a new career for the room and loads you into it. The room gets an invite code to share."),
+                        tr("The game makes a new career for the room, then closes and starts again by itself, once. After that you are in the room, and it has an invite code to share."),
                         p,
                     ))
                     .child(numbered_step(
