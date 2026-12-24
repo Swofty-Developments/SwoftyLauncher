@@ -76,7 +76,8 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                         choice: function (a) { return tell("choice", a); },
                         together: function (a) { return tell("together", a); },
                         pause: function (a) { return tell("pause", a); },
-                        seasonSeen: function (a) { return tell("season_seen", a); }
+                        seasonSeen: function (a) { return tell("season_seen", a); },
+                        strip: function (a) { return tell("strip", a); }
                     }, LAUNCH ? { openCareer: function (a) { return LAUNCH.open(a && a.slot); } } : {}),
                     log: warn,
                     load: function (id, ok, failed) { load([id], ok, failed); },
