@@ -219,6 +219,8 @@ public:
     void set_rate_at(uintptr_t offset) { rate_at_ = offset; }
     // Whether each car also gets the compound the host's has on.
     void set_tyres(bool on) { tyres_ = on; }
+    // Off for as long as a connection wants it.
+    void leave_tyres(bool left) { tyres_left_ = left; }
     // The version of this game, which a host's must be.
     void set_build(std::string build) { build_ = std::move(build); }
 
@@ -345,7 +347,7 @@ private:
     std::map<unsigned, float> rates_;
     // The host's state from the second on it was first sent with.
     std::map<unsigned, uint8_t> states_;
-    std::atomic<bool> follow_state_{true}, hold_start_{false}, frees_{false};
+    std::atomic<bool> follow_state_{true}, hold_start_{false}, frees_{false}, tyres_left_{false};
     // The newest frame is of a race that runs.
     bool host_races_ = false;
     bool state_failed_ = false, start_over_ = false;

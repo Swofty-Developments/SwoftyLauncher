@@ -898,6 +898,18 @@
   "race.puppet.tyres": {
    "match": "0x1422d316b",
    "target": "0x1422d316b"
+  },
+  "race.puppet.stints": {
+   "match": "0x142358db0",
+   "target": "0x142358db0"
+  },
+  "race.puppet.stints_values": {
+   "match": "0x142358f7c",
+   "target": "0x142358f7c"
+  },
+  "race.puppet.stints_next": {
+   "match": "0x14235930c",
+   "target": "0x14235930c"
   }
  },
  "unresolvable": {},
@@ -936,6 +948,7 @@
   "race.puppet.laps": true,
   "race.puppet.start": true,
   "race.puppet.weather": true,
-  "race.puppet.tyres": true
+  "race.puppet.tyres": true,
+  "race.puppet.stints": true
  }
 }
