@@ -9,7 +9,7 @@ use crate::scan::{LAUNCHER_SRC, rust_files, used_keys};
 const FOLDER: &str = "features/multiplayer";
 
 /// The files of the pages; every `manager*.rs` is one too.
-const PAGES: [&str; 19] = [
+const PAGES: [&str; 20] = [
     "actions.rs",
     "career.rs",
     "career_dialog.rs",
@@ -27,6 +27,7 @@ const PAGES: [&str; 19] = [
     "room_dialog.rs",
     "room_steps.rs",
     "rooms.rs",
+    "state.rs",
     "tracker.rs",
     "trade_dialog.rs",
 ];
@@ -61,6 +62,7 @@ fn every_text_of_the_room_and_career_pages_is_translated() {
         "Two Player Career",
         "WHEN YOU JOIN",
         "Who's in",
+        "F1 25 closed, so you left the room.",
         "With {partner}",
         "Round {from} moves to round {to}",
         "{count} CHANGE TO SEND",
