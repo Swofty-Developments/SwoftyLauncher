@@ -182,6 +182,13 @@ public:
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
+    // race.puppet host_state {"on"}: off, a guest's session keeps its own state, until the connection that turned it off is
+    // gone.
+    Status host_state(bool on, uint64_t conn = 0);
+    // race.puppet hold_start {"on"}: this game's own race stands before its lights until the host's runs, it is told to go
+    // on, the connection is gone or HOLD_START_MS are over. Told again while it is at its lights, it stands again.
+    // The end of race.puppet and a begin from another connection turn it off.
+    Status hold_start(bool on, uint64_t conn = 0);
     // race.puppet weather {"on"}: off leaves the weather on a guest's page as its session began, until the connection that
     // turned it off is gone.
     Status weather(bool on, uint64_t conn = 0);
@@ -379,6 +386,8 @@ private:
     bool replay_looked_ = false, replay_on_ = false, replay_asked_ = false;
     std::string replays_why_;
     replay::Cut cut_;
+    std::atomic<uint64_t> state_conn_{0}, start_conn_{0};
+    void say_problem();
     std::atomic<bool> weather_off_{false};
     std::atomic<uint64_t> weather_conn_{0};
     weather::Page weather_;

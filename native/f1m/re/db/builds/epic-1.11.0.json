@@ -909,6 +909,7 @@
   "race.control.session_setup": true,
   "race.control.start_tyres": true,
   "race.puppet.laps": true,
+  "race.puppet.start": true,
   "race.puppet.weather": true
  }
 }

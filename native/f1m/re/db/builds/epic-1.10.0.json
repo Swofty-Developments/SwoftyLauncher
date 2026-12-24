@@ -568,6 +568,7 @@
   "race.control.session_setup": false,
   "race.control.start_tyres": false,
   "race.puppet.laps": false,
+  "race.puppet.start": false,
   "race.puppet.weather": false
  }
 }

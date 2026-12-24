@@ -393,11 +393,12 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 32,
-           "thirty-two capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 33,
+           "thirty-three capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
-           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.weather, "
+           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.start, "
+           "race.puppet.weather, "
            "career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
@@ -433,6 +434,9 @@ static void database()
     expect(t.status("race.puppet.replays").ok() && table(arm_of({"race.puppet"})).status("race.puppet.replays").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.replays").ok(),
            "race.puppet.replays is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.start").ok() && table(arm_of({"race.puppet"})).status("race.puppet.start").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.start").ok(),
+           "race.puppet.start is told with race.puppet, and only with it");
     expect(t.status("race.puppet.weather").ok() && table(arm_of({"race.puppet"})).status("race.puppet.weather").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.weather").ok(),
            "race.puppet.weather is told with race.puppet, and only with it");
@@ -7556,6 +7560,195 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
        "nothing comes of a run that was left behind");
 }
 
+// A guest's session stands before its lights, or runs, in the seconds the host's does.
+static void race_state(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame host(layout), guest(layout);
+    unsigned n = 1;
+    auto second = [&](uint8_t state) {
+        host.own.put(sim::SESSION_TYPE, state);
+        host.own.commit(n, 0, uint8_t(n));
+        n++;
+        return host.finished();
+    };
+    auto state_at = [&](float clock) {
+        guest.own.put(sim::CLOCK, clock);
+        guest.r.tick(guest.own.at());
+        return int(guest.own.get<uint8_t>(sim::SESSION_TYPE));
+    };
+    host.r.control(4);
+    guest.own.commit(1, 0, 1);
+    guest.r.tick(guest.own.at());
+    guest.r.l.puppet(true, 4);
+    bool all = true;
+    for (uint8_t state : {2, 2, 2, 1, 1, 2, 2, 1, 3, 3})
+        all = guest.r.apply(second(state)).ok() && all;
+    expect(all && state_at(0) == 2, "before the host's race is on screen the guest's session has its own state");
+    guest.r.l.on_sim_step(guest.own.at());
+    // Only the last two went in, and what the host's state was before them is known all the same.
+    guest.own.put(sim::SESSION_TYPE, uint8_t(2));
+    expect(state_at(3.2f) == 1, "the lights are out in the host's second");
+    expect(state_at(4.9f) == 1 && state_at(5.1f) == 2, "a restart waits for its lights again");
+    guest.r.l.host_state(false, 9);
+    expect(state_at(7.5f) == 2, "off, the state stays");
+    guest.r.l.closed(9);
+    expect(state_at(7.6f) == 1, "until the connection that turned it off is gone");
+    expect(state_at(9.5f) == 1, "the end of the host's race is not taken over");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    expect(state_at(9.6f) == int(STATE_OVER), "nor is a session that is over opened again");
+}
+
+// A guest's own race stands before its lights until the host's runs.
+static void race_start_hold(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    enum class Ends { host, runs, told, gone, left, late };
+    for (Ends ends : {Ends::host, Ends::runs, Ends::told, Ends::gone, Ends::left, Ends::late}) {
+        RoomGame host(layout), guest(layout);
+        const uintptr_t at = guest.own.at();
+        const auto lines = [&](std::string_view what) {
+            return std::count_if(guest.r.lines.begin(), guest.r.lines.end(),
+                                 [&](const std::string &l) { return l.find(what) != std::string::npos; });
+        };
+        const auto stands = [&] { return guest.r.l.race_delta(at, 0.02f) == 0; };
+        unsigned n = 1;
+        auto second = [&] {
+            host.own.commit(n, 0, uint8_t(n), 100);
+            n++;
+            return host.finished();
+        };
+        host.r.control(4);
+        guest.own.commit(1, 0, 1);
+        guest.r.tick(at);
+        guest.r.l.puppet(true, 4);
+        expect(!stands(), "a guest's own start runs as ever");
+        guest.r.l.hold_start(true, 9);
+        guest.own.put(sim::SESSION_TYPE, uint8_t(0));
+        expect(!stands(), "a race that is not at its lights yet is not held");
+        int64_t held_ms = 0;
+        const auto poll = [&] {
+            check::pass_time(500);
+            guest.r.l.on_engine_tick();
+        };
+        poll();
+        guest.r.ev.got.clear();
+        guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+        expect(stands(), "its first step at the lights is held");
+        for (int i = 0; i < 3; i++, held_ms += 500)
+            poll();
+        expect(std::count_if(guest.r.ev.got.begin(), guest.r.ev.got.end(),
+                             [](const auto &e) {
+                                 return e.first == SWOFTY_F1M_EVENT_STATE_CHANGED &&
+                                        e.second.find("\"session_state\":2") != std::string::npos;
+                             }) == 1,
+               "held, it still says once that it is at its lights: the host waits for that");
+        unsigned pauses = 0;
+        guest.r.p.fns[::at(guest.r.rows, "race.cmd.sim_pause")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+            pauses++;
+            return uintptr_t(0);
+        };
+        Answer stand;
+        expect(guest.r.l.puppet_stand("{\"clock\": 0, \"why\": \"loading\"}", stand.done()).ok(), "the host stands as well");
+        guest.r.l.on_engine_tick();
+        expect(stand.called && stand.status.ok() && pauses == 0 && stands(), "which leaves a held guest as it is");
+        expect(stands() && stands() && lines("waits at the lights") == 1, "it stands at its lights, and the log says so once");
+        expect(guest.r.apply(second()).ok() && guest.r.apply(second()).ok() && stands(), "a host that has only begun holds it");
+        if (ends == Ends::host)
+            expect(guest.r.apply(second()).ok(), "the host's race runs");
+        if (ends == Ends::runs) {
+            RoomGame qualifying(layout, 7);
+            qualifying.r.control(4);
+            qualifying.own.put(sim::SESSION_TYPE, STATE_RACES);
+            qualifying.own.commit(2, 0, 2, 100);
+            expect(guest.r.apply(qualifying.finished()).ok() && stands(), "a session that is no race lets nobody go");
+            RoomGame started(layout);
+            started.r.control(4);
+            started.own.put(sim::SESSION_TYPE, STATE_RACES);
+            started.own.commit(1, 0, 1, 100);
+            expect(guest.r.apply(started.finished()).ok(), "the first second of a race that runs");
+        }
+        if (ends == Ends::told)
+            guest.r.l.hold_start(false, 9);
+        // The launcher's one connection, which began the puppet as well.
+        if (ends == Ends::gone) {
+            guest.r.l.closed(9);
+            guest.r.l.closed(4);
+        }
+        if (ends == Ends::left)
+            guest.r.l.puppet(false, 4);
+        if (ends == Ends::late) {
+            check::pass_time(300000);
+            expect(stands(), "with the host gone it stands as long as whoever asked for it wants, as with the host's pause");
+            check::pass_time(Puppet::HOLD_START_MS - 1 - held_ms - 300000);
+            expect(stands(), "just under its limit");
+            check::pass_time(1);
+        }
+        expect(!stands() && !stands() && lines("this game's start goes on") == 1, "then it goes on, with one line");
+        const bool again = ends == Ends::told || ends == Ends::gone || ends == Ends::left;
+        if (ends == Ends::gone || ends == Ends::left) {
+            guest.r.l.hold_start(true, 9);
+            expect(!stands(), "a hold without the puppet does nothing");
+            guest.r.l.puppet(true, 4);
+            expect(!stands(), "nor does one from before a begin of another connection");
+        }
+        guest.r.l.hold_start(true, 9);
+        expect(stands() == again, "one that was let go is held again by a launcher that is back, one that started is not");
+        if (again) {
+            check::pass_time(Puppet::HOLD_START_MS - 1);
+            expect(stands(), "with its whole limit");
+            host.own.put(sim::SESSION_TYPE, STATE_RACES);
+            expect(guest.r.apply(second()).ok() && !stands(), "until the host's race runs");
+            guest.r.l.hold_start(false, 9);
+            guest.r.l.hold_start(true, 9);
+            expect(!stands(), "and that start is over");
+        }
+        guest.own.put(sim::SESSION_TYPE, STATE_RACES);
+        expect(!stands(), "nor while it races");
+    }
+}
+
+// Only the module that shows the session now can hold its start, whatever the one before it asked for.
+static void race_start_hold_swap(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    enum class Old { never, closes_first, closes_later };
+    for (Old old : {Old::never, Old::closes_first, Old::closes_later})
+        for (bool knows : {false, true}) {
+            RoomGame guest(layout);
+            const uintptr_t at = guest.own.at();
+            const auto stands = [&] { return guest.r.l.race_delta(at, 0.02f) == 0; };
+            guest.own.commit(1, 0, 1);
+            guest.r.tick(at);
+            guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+            guest.r.l.puppet(true, 4);
+            expect(!stands(), "a module that never asks holds nothing");
+            if (old != Old::never) {
+                guest.r.l.hold_start(true, 4);
+                expect(stands(), "one that asks holds it");
+            }
+            if (old == Old::closes_first) {
+                guest.r.l.closed(4);
+                expect(!stands(), "its end lets the start go");
+            }
+            guest.r.l.puppet(true, 5);
+            expect(!stands(), "the hold of the module before does not go on");
+            if (knows) {
+                guest.r.l.hold_start(true, 5);
+                expect(stands(), "the next one asks for itself");
+                guest.r.l.puppet(true, 5);
+                expect(stands(), "and keeps it when it begins again");
+            }
+            guest.r.l.closed(4);
+            expect(stands() == knows, "the late end of the one before changes nothing");
+            guest.r.l.closed(5);
+            expect(!stands(), "and with the last one it is over");
+        }
+}
+
 // The weather a game made for its session and the race page that shows it.
 struct SkyRig {
     static constexpr int32_t STEPS = 60;
@@ -9233,6 +9426,9 @@ int main()
         own_session_orders();
         room_gone();
         race_messages(layout);
+        race_state(layout);
+        race_start_hold(layout);
+        race_start_hold_swap(layout);
         race_weather(layout);
         session_start(layout);
         puppet_stand_ends();

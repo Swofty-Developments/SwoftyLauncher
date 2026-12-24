@@ -56,6 +56,8 @@ inline constexpr uintptr_t TRACK = 0x238, TRACK_SEGMENTS = 0x538, TRACK_SEGMENT_
 inline constexpr uintptr_t ROW_SEGMENT = 0x1, ROW_SEGMENT_DISTANCE = 0x30;
 // sim::SESSION_TYPE once the session is over.
 inline constexpr int64_t STATE_OVER = 5;
+// While it runs, and before its lights go out: at a race's start and at its restart after a red flag.
+inline constexpr uint8_t STATE_RACES = 1, STATE_LIGHTS = 2;
 // The classification the race's result is made from: kept once built, so a count of 0 has the game build it again.
 inline constexpr uintptr_t CLASSIFIED_NUM = 0x972f90;
 // Each car's lap times, by its sim index: a TArray of LAP_SIZE {float set at, uint32 ms, uint8 car}, best last. The
@@ -219,6 +221,14 @@ public:
     // The time the game's Tick of `sim` gets instead of `delta`. Each second plays at the rate the host played it at, a
     // guest that trails far plays faster, and a session that stands stops on the host's own clock.
     float advance(Platform &p, uintptr_t sim, float delta);
+    // A shown session takes the host's state, running or before its lights, in the host's second: the game's own step,
+    // which would change it, doesn't run.
+    void follow_state(bool on) { follow_state_ = on; }
+    // This game's own race stands before its lights until the host's runs or this is off again. Who asked for it lets go
+    // of a host that is gone after 5 minutes, as with stand(); HOLD_START_MS is for one that never does.
+    static constexpr int64_t HOLD_START_MS = 420000;
+    static constexpr unsigned HOLD_START_SECONDS = 3;
+    void hold_start(bool on) { hold_start_ = on; }
     // Where the host's clock stands; the guest plays up to it and stops there. nullopt while the host's session runs.
     void stand(std::optional<float> clock)
     {
@@ -286,6 +296,8 @@ private:
     // Why the second is not in; empty once it is.
     std::string write(Platform &p, uintptr_t sim, const Buffered &b, unsigned behind);
     void attach(uintptr_t sim, unsigned stands);
+    void show_state(Platform &p, uintptr_t sim);
+    bool waits_at_lights(Platform &p, uintptr_t sim);
     void drop(const char *why);
 
     enum class Finish { none, ending, ended, failed };
@@ -312,6 +324,13 @@ private:
     bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;
+    // The host's state from the second on it was first sent with.
+    std::map<unsigned, uint8_t> states_;
+    std::atomic<bool> follow_state_{true}, hold_start_{false};
+    // The newest frame is of a race that runs.
+    bool host_races_ = false;
+    bool state_failed_ = false, start_over_ = false;
+    int64_t start_since_ms_ = 0;
     uint8_t state_before_ = 0;
     unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;
