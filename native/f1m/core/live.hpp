@@ -38,6 +38,7 @@
 #include "state.hpp"
 #include "guard.hpp"
 #include "status.hpp"
+#include "weather.hpp"
 
 // The core's side of the running game: it puts in the hooks of every capability that is ok (a hook that does not go
 // in turns off the capabilities that need it, and only those), answers the hooks' callbacks, and runs the capability
@@ -184,6 +185,9 @@ public:
     // on, the connection is gone or HOLD_START_MS are over. Told again while it is at its lights, it stands again.
     // The end of race.puppet and a begin from another connection turn it off.
     Status hold_start(bool on, uint64_t conn = 0);
+    // race.puppet weather {"on"}: off leaves the weather on a guest's page as its session began, until the connection that
+    // turned it off is gone.
+    Status weather(bool on, uint64_t conn = 0);
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
@@ -381,6 +385,16 @@ private:
     replay::Cut cut_;
     std::atomic<uint64_t> state_conn_{0}, start_conn_{0};
     void say_problem();
+    std::atomic<bool> weather_off_{false};
+    std::atomic<uint64_t> weather_conn_{0};
+    weather::Page weather_;
+    uintptr_t weather_sim_ = 0;
+    unsigned weather_pairing_ = 0;
+    std::string weather_plan_;
+    int64_t weather_look_ms_ = 0;
+    // Says once a session which weather this game made for it, on the host's side and the guest's.
+    void tell_weather();
+    void show_weather();
     std::atomic<bool> messages_off_{false}, messages_allowed_{true};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;
@@ -447,6 +461,8 @@ private:
     std::atomic<int64_t> doubt_ms_{DOUBT_MS};
     bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};
+    // The last sim that ticked. Only the game's thread uses it.
+    uintptr_t ticked_sim_ = 0;
     float last_second_ = -1;
     int64_t last_pose_ms_ = 0;
     // Each incident row the core set to None and its three responses before, game thread only.

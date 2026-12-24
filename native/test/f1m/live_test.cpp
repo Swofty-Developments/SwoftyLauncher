@@ -42,6 +42,7 @@
 #include "sites.hpp"
 #include "state.hpp"
 #include "ue.hpp"
+#include "weather.hpp"
 #include "ws.hpp"
 
 #include "check.hpp"
@@ -392,11 +393,13 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 32,
-           "thirty-two capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 33,
+           "thirty-three capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
-           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.start, career.humans, "
+           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, race.puppet.start, "
+           "race.puppet.weather, "
+           "career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
            "career.advance_lock and string.guard");
@@ -434,6 +437,9 @@ static void database()
     expect(t.status("race.puppet.start").ok() && table(arm_of({"race.puppet"})).status("race.puppet.start").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.start").ok(),
            "race.puppet.start is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.weather").ok() && table(arm_of({"race.puppet"})).status("race.puppet.weather").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.weather").ok(),
+           "race.puppet.weather is told with race.puppet, and only with it");
     expect(t.status("race.control.session_setup").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.session_setup").ok(),
            "race.control.session_setup is told with race.control, and only with it");
@@ -6285,6 +6291,67 @@ static void race_standing()
     expect(has(tick(false), "\"on\":false"), "a session that is over does not");
 }
 
+// A host's race that is paused before its first second stands as well, but not one that still loads.
+static void race_standing_before_start(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    for (uint8_t state : {uint8_t(0), uint8_t(2), uint8_t(1)}) {
+        PuppetRig r(layout);
+        SimImage own(r.p, 20);
+        struct {
+            uint8_t layer = 2;
+            float scale = 0;
+            uint32_t on = 1;
+            int32_t next = -1, bucket = 0;
+        } layer;
+        r.p.allow(&layer, sizeof layer);
+        const uintptr_t layers = r.p.layout.rate - LAYERS_BEFORE_RATE;
+        own.put(layers, reinterpret_cast<uintptr_t>(&layer));
+        own.put(layers + 0x48, int32_t(1));
+        own.put(r.p.layout.rate, 1.0f);
+        own.put(sim::SESSION_TYPE, state);
+        const auto says = [&](bool ticks) {
+            r.ev.got.clear();
+            if (ticks)
+                r.tick(own.at());
+            else
+                r.l.on_engine_tick();
+            std::string said;
+            for (const auto &[event, json] : r.ev.got)
+                if (event == "race.standing")
+                    said = json;
+            return said;
+        };
+        const auto pause = [&](bool on) {
+            own.put(layers + 0x8, int32_t(on));
+            own.put(r.p.layout.rate, on ? 0.0f : 1.0f);
+        };
+        r.control();
+        r.world.show(own.at());
+        pause(true);
+        expect(!has(says(false), "\"on\":true"), "a race whose session has not ticked says nothing of a stand");
+        pause(false);
+        expect(!has(says(true), "\"on\":true"), "nor does one that goes to its lights");
+        own.put(r.p.layout.rate, 0.0f);
+        expect(!has(says(true), "\"on\":true"), "nor one without a speed that nothing holds");
+        pause(true);
+        const std::string said = says(true);
+        if (!state) {
+            expect(!has(said, "\"on\":true"), "one that still loads does not stand");
+            continue;
+        }
+        expect(has(said, "\"on\":true") && has(said, "\"clock\":0") && has(said, "\"layers\":[2]") &&
+                   has(said, "\"replay\":false"),
+               "a race paused before its first second stands at its start");
+        expect(says(true).empty() && says(false).empty(), "and says so once");
+        pause(false);
+        expect(has(says(true), "\"on\":false"), "and that it goes on");
+        check::pass_time(5000);
+        expect(says(true).empty(), "the wait for the lights alone is no stand");
+    }
+}
+
 static void puppet_guards()
 {
     using namespace f1m;
@@ -7683,6 +7750,159 @@ static void race_stand_before_shown(const Layout &layout)
     guest.r.l.on_engine_tick();
     guest.r.l.on_sim_step(guest.own.at());
     expect(a.status.ok() && guest.r.l.race_delta(guest.own.at(), 0.02f) == 0.02f, "and its own session goes on");
+}
+
+// The weather a game made for its session and the race page that shows it.
+struct SkyRig {
+    static constexpr int32_t STEPS = 60;
+    SimImage &sim;
+    std::vector<uint8_t> plan = std::vector<uint8_t>(STEPS * f1m::weather::PLAN_STRIDE, 0), page = std::vector<uint8_t>(0x200, 0),
+                         team = std::vector<uint8_t>(0x700, 0);
+    std::vector<uintptr_t> teams = std::vector<uintptr_t>(10, 0);
+
+    explicit SkyRig(SimImage &of) : sim(of)
+    {
+        using namespace f1m;
+        using namespace f1m::weather;
+        for (auto *v : {&plan, &page, &team})
+            sim.p.allow(v->data(), v->size());
+        sim.p.allow(teams.data(), teams.size() * sizeof teams[0]);
+        for (int32_t i = 0; i < STEPS; i++)
+            plan[size_t(i) * PLAN_STRIDE] = i < 2 ? 1 : 0x10;
+        sim.put(SKY + PLAN, SimImage::address(plan));
+        sim.put(SKY + PLAN_COUNT, STEPS);
+        sim.put(SKY + SEED, uint32_t(0x12345678));
+        sim.put(SKY + NUMBER, uint8_t(2));
+        sim.put(SKY + LENGTH, 3600.0f);
+        sim.put(PAGE, SimImage::address(page));
+        sim.session[f1m::sim::TEAM_COUNT] = 10;
+        teams[3] = SimImage::address(team);
+        const uintptr_t methods = 0x1000;
+        std::memcpy(team.data(), &methods, sizeof methods);
+        page_put(OF_SIM, sim.at());
+        page_put(OF_SESSION, SimImage::address(sim.session));
+        page_put(OF_SKY, sim.at() + SKY);
+        page_put(TEAMS, reinterpret_cast<uintptr_t>(teams.data()));
+        page[OWN] = 3;
+    }
+    void page_put(uintptr_t off, uintptr_t v) { std::memcpy(page.data() + off, &v, sizeof v); }
+};
+
+// A guest's page follows the weather of the host's race, and both games say which weather they made.
+static void race_weather(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame host(layout), guest(layout);
+    SkyRig hosts(host.own), own(guest.own);
+    const std::vector<std::string> &said = guest.r.lines, &host_said = host.r.lines;
+    auto lines = [](const std::vector<std::string> &all, std::string_view what) {
+        return std::count_if(all.begin(), all.end(), [&](const std::string &l) { return l.find(what) != std::string::npos; });
+    };
+    unsigned calls = 0;
+    uint8_t drawn = 0xff;
+    float rain = -1;
+    const uintptr_t show = at(guest.r.rows, "race.puppet.weather");
+    guest.r.p.fns[show] = [&](uintptr_t page, uintptr_t, uintptr_t) {
+        expect(page == SimImage::address(own.page), "the game's function gets the race page");
+        calls++;
+        drawn = guest.own.get<uint8_t>(weather::SKY + weather::NOW + WEATHER_STATE);
+        rain = guest.own.get<float>(weather::SKY + weather::NOW);
+        return uintptr_t(0);
+    };
+    unsigned n = 1;
+    auto second = [&] {
+        host.own.commit(n, 0, uint8_t(n));
+        n++;
+        return host.finished();
+    };
+    auto shows = [&](float clock) {
+        guest.own.put(sim::CLOCK, clock);
+        check::pass_time(1000);
+        guest.r.l.on_engine_tick();
+    };
+    host.r.control(4);
+    guest.own.commit(1, 0, 1);
+    guest.r.tick(guest.own.at());
+    guest.r.l.puppet(true, 4);
+    shows(0);
+    expect(calls == 0 && lines(said, "the weather") == 0, "before the host's race is on screen its page is left alone");
+    second();
+    expect(guest.r.apply(second()).ok() && guest.r.apply(second()).ok(), "the host's seconds come");
+    guest.r.l.on_sim_step(guest.own.at());
+    shows(1);
+    host.r.l.on_engine_tick();
+    expect(calls == 1 && drawn == 1 && rain == 0, "the page shows the host's weather once that is on screen");
+    const std::string sum = weather::plan(guest.r.p, guest.own.at());
+    expect(sum.starts_with("session 2, seed ") && sum.find("3600 s, 60 steps ") != std::string::npos &&
+               sum == weather::plan(host.r.p, host.own.at()) && sum.find("305419896") == std::string::npos &&
+               sum.find("12345678") == std::string::npos,
+           "two games with the same weather say the same, and the seed itself is not in it");
+    expect(lines(said, "as a guest: " + sum) == 1 && lines(host_said, "as the host: " + sum) == 1, "each game's log has it");
+    for (float clock : {1.2f, 1.5f, 1.9f, 2.0f})
+        shows(clock);
+    expect(calls == 1 && lines(said, "as a guest: ") == 1 && lines(host_said, "as the host: ") == 1,
+           "nothing is shown or said again while the weather stays");
+
+    host.own.rain = 0.5f;
+    expect(guest.r.apply(second()).ok() && guest.r.apply(second()).ok(), "rain in the host's race");
+    guest.r.l.on_sim_step(guest.own.at());
+    shows(2.5f);
+    expect(calls == 1, "is not shown before its second");
+    shows(4.2f);
+    expect(calls == 2 && drawn == 0x10 && rain == 0.5f, "and is in its second");
+    shows(4.4f);
+    expect(calls == 2, "once");
+    shows(64.3f);
+    expect(calls == 3, "the forecast is made again after a minute");
+    shows(95);
+    expect(calls == 4, "and when the plan comes to other weather");
+
+    guest.r.l.weather(false, 9);
+    shows(200);
+    expect(calls == 4, "off, the page is left alone");
+    guest.r.l.closed(9);
+    shows(201);
+    expect(calls == 5, "until the connection that turned it off is gone");
+
+    own.plan[size_t(40) * weather::PLAN_STRIDE] = 4;
+    expect(weather::plan(guest.r.p, guest.own.at()) != sum, "other weather has another sum");
+    guest.own.put(weather::SKY + weather::SEED, uint32_t(0x12345679));
+    expect(weather::plan(guest.r.p, guest.own.at()).substr(0, 20) != sum.substr(0, 20), "and another seed");
+
+    const auto works = std::exchange(guest.r.p.fns[show], nullptr);
+    guest.r.p.fns.erase(show);
+    shows(300);
+    guest.r.p.fns[show] = works;
+    shows(400);
+    expect(calls == 5 && lines(said, "stays as the session began: the game's function for it faulted") == 1,
+           "one fault ends it for the session, with one line");
+
+    weather::Page page;
+    const uintptr_t sim_at = guest.own.at();
+    auto refused = [&](const char *what, std::string_view why) {
+        page.reset();
+        calls = 0;
+        const auto before = guest.own.sim;
+        expect(page.follow(guest.r.p, sim_at, show) == why && page.follow(guest.r.p, sim_at, show).empty() && calls == 0 &&
+                   guest.own.sim == before,
+               what);
+    };
+    own.page_put(weather::OF_SIM, 0x1234);
+    refused("another sim's page is not touched", "the race's page is not laid out as expected");
+    own.page_put(weather::OF_SIM, sim_at);
+    own.page[weather::OWN] = 10;
+    refused("nor one without the player's team", "the page has no forecast for the player's team");
+    own.page[weather::OWN] = 3;
+    guest.own.put(weather::PAGE, uintptr_t(0));
+    refused("nor is anything done without a page", "the race has no page");
+    guest.own.put(weather::PAGE, SimImage::address(own.page));
+    guest.own.put(weather::SKY + weather::PLAN_COUNT, int32_t(0));
+    refused("a game that made no weather keeps what it has", "this session has no weather of its own");
+    expect(weather::plan(guest.r.p, sim_at).empty(), "and says none");
+    guest.own.put(weather::SKY + weather::PLAN_COUNT, SkyRig::STEPS);
+    page.reset();
+    expect(page.follow(guest.r.p, sim_at, show).empty() && calls == 1, "with all of it right it goes on");
 }
 
 // The guest's game tells what happens in the host's race, and no message of it holds the guest's race.
@@ -9126,6 +9346,7 @@ int main()
         puppet_pace();
         puppet_stand();
         race_standing();
+        race_standing_before_start(game);
         race_replays();
         real_practice();
         puppet_guards();
@@ -9137,6 +9358,7 @@ int main()
         race_start_hold(layout);
         race_start_hold_swap(layout);
         race_stand_before_shown(layout);
+        race_weather(layout);
         session_start(layout);
         puppet_stand_ends();
     }
