@@ -208,9 +208,49 @@ test("a guest that reaches the results after the host left them reads them and g
     assert.deepEqual(w.events(), ["PostRaceSummaryClosed"]);
 });
 
+test("a guest whose link is gone goes on by itself, also with the room's last word saying the host is on this page", async () => {
+    const pressed = async () => {
+        const w = await world("a", on(TABLE), { link: { state: "live" } });
+        await w.go(TABLE);
+        w.trigger("PostRaceSummaryClosed");
+        await settle();
+        assert.deepEqual(w.events(), []);
+        return w;
+    };
+    let w = await pressed();
+    await w.room(on(TABLE), { link: { state: "closed" } });
+    assert.deepEqual(w.events(), ["PostRaceSummaryClosed"], "closed");
+
+    w = await pressed();
+    await w.room(on(TABLE), { link: { state: "down" } });
+    await w.pass(3000);
+    await w.room(on(TABLE), { link: { state: "connecting" } });
+    await w.pass(2900);
+    assert.deepEqual(w.events(), []);
+    await w.pass(200);
+    assert.deepEqual(w.events(), ["PostRaceSummaryClosed"], "a link that tries again and again counts as down all the while");
+
+    w = await pressed();
+    await w.room(on(TABLE), { link: { state: "down" } });
+    await w.pass(5000);
+    await w.room(on(TABLE), { link: { state: "live" } });
+    await w.pass(60000);
+    assert.deepEqual(w.events(), [], "back in time, and the press still waits for the host");
+    await w.room(on(null, { screen: null, stage: null, left: left(TABLE) }), { link: { state: "live" } });
+    assert.deepEqual(w.events(), ["PostRaceSummaryClosed"]);
+
+    w = await pressed();
+    await w.room(on(TABLE), { link: { state: "down" } });
+    await w.pass(7000);
+    await w.go("PostRaceSummaryPitStops");
+    w.trigger("PostRacePitStopSummaryClosed");
+    await settle();
+    assert.deepEqual(w.events(), ["PostRaceSummaryClosed", "PostRacePitStopSummaryClosed"], "the next page is free too");
+});
+
 test("a kept press goes to the game at once when the room, its host or the switch is gone", async () => {
     const cases = {
-        "the link": (w) => w.room(null), "an older module": (w) => w.room(undefined), "the switch": (w) => w.room(on(TABLE, { results: false })),
+        "nothing shared": (w) => w.room(null), "an older module": (w) => w.room(undefined), "the switch": (w) => w.room(on(TABLE, { results: false })),
         "the room": (w) => w.room(null, { room: null, live: null }), "the page": async (w) => { w.stop(); },
         "the host": (w) => w.room(on(TABLE), { live: { me: "a", host_left: true, members: people, race: { stage: 10, together: on(TABLE) } } }),
     };

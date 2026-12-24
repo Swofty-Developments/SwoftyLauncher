@@ -233,11 +233,13 @@ define(["./finish", "./kit", "./native", "./waiting", "./words"], function (Fini
         }
 
         function take(state) {
-            var silent = !!state && /isn't answering/.test(String(state.error || ""));
+            // With the link down the room's last word stands, so the host seems to be on this page still.
+            var link = (state && state.link && state.link.state) || "live";
+            var silent = !!state && link !== "closed" && (link !== "live" || /isn't answering/.test(String(state.error || "")));
             if (!silent) {
                 clearTimeout(silentTimer);
                 silentTimer = null;
-                room = pick(state);
+                room = link === "closed" ? null : pick(state);
             } else if (silentTimer === null)
                 silentTimer = setTimeout(function () { room = null; look(); }, SILENT_MS);
             look();
@@ -282,7 +284,7 @@ define(["./finish", "./kit", "./native", "./waiting", "./words"], function (Fini
                 });
             }
         });
-        undo.push(store.watch(function (s) { return { room: !!(s && s.room), error: s && s.error, live: s && s.live && { me: s.live.me, host_left: s.live.host_left,
+        undo.push(store.watch(function (s) { return { room: !!(s && s.room), error: s && s.error, link: s && s.link && { state: s.link.state }, live: s && s.live && { me: s.live.me, host_left: s.live.host_left,
             members: list(s.live.members).map(function (m) { return { id: m.id, name: m.name, host: !!m.host }; }),
             race: s.live.race ? { stage: s.live.race.stage, together: s.live.race.together || null } : null } }; }, take));
         take(store.get());
