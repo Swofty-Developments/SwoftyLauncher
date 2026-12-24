@@ -5876,6 +5876,15 @@ static void puppet_near()
         expect(room.same_picture() && room.paused(),
                (at_rate + "a pause that waited in the link is there within a second").c_str());
     }
+    RoomClock room(4);
+    room.run(5);
+    room.r.l.keep_near(false, 9);
+    room.dead_until = room.time + 12;
+    room.run(13);
+    expect(room.clock - room.shown() > 2 * recording::Puppet::most_late(4), "switched off, a guest catches up without a jump");
+    room.r.l.closed(9);
+    room.run(1);
+    expect(room.clock - room.shown() < recording::Puppet::most_late(4), "until the connection that turned it off is gone");
 }
 
 static void puppet_stand()

@@ -30,6 +30,8 @@ constexpr float AHEAD = 0.5f, AHEAD_REAL = 0.25f;
 constexpr float TRAILS = 2, TRAILS_REAL = 1.5f;
 // How far it may trail before it jumps instead: this many seconds and as many of its player's own time, or LATE_LEAST.
 constexpr float LATE = 2, LATE_REAL = 2, LATE_LEAST = 6;
+// The same where it is not kept near: as many seconds waiting, at the normal rate.
+constexpr float FAR_SECONDS = 20;
 // Where the host's session stands or is over, a guest still this far off in its player's own time plays twice as fast,
 // and one HURRY_REAL off faster still until it is that near: it stands there too within about a second.
 constexpr float NEARLY_REAL = 0.3f, HURRY_REAL = 2, HURRY = 5;
@@ -845,7 +847,7 @@ float Puppet::advance(Platform &p, uintptr_t sim, float delta)
     const float trails = float(newest_) - clock, most = TRAILS + TRAILS_REAL * rate;
     if (trails > most)
         rate *= 1 + std::min(1.0f, (trails - most) / most);
-    if (stand_ || host_state_ == STATE_OVER) {
+    if (near_ && (stand_ || host_state_ == STATE_OVER)) {
         const float left = (stand_ ? *stand_ : float(newest_)) - clock, own = std::max(played_at(clock), 1.0f);
         hurries_ = left > (hurries_ ? NEARLY_REAL : HURRY_REAL) * own;
         if (hurries_)
@@ -890,22 +892,25 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
 {
     if (buffer_.empty())
         return;
-    const float fast = std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE), most = most_late(fast);
+    const bool keeps = near_;
+    const float fast = std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE),
+                most = keeps ? most_late(fast) : FAR_SECONDS * fast;
     float clock = 0;
-    bool jumps = attached_ && p.get(sim + CLOCK, &clock) && float(newest_) - clock > most;
+    bool jumps = attached_ && (keeps ? p.get(sim + CLOCK, &clock) && float(newest_) - clock > most
+                                     : buffer_.size() > static_cast<unsigned>(most));
     // With all of them in at once the next ones would pile up for as long as these play, so a guest that fell behind once
     // would get its race in lumps from then on, and the standing and the lap times, which are those of the last one
     // written, would run ahead of the cars. The first ones and a jump go in whole.
     bool paced = attached_ != 0;
     if (jumps || (!attached_ && buffer_.size() > MAX_BEHIND)) {
-        const unsigned kept = attached_ ? lands_behind(fast) : 2, last = std::prev(buffer_.end())->first;
+        const unsigned kept = attached_ && keeps ? lands_behind(fast) : 2, last = std::prev(buffer_.end())->first;
         buffer_.erase(buffer_.begin(), buffer_.lower_bound(last - std::min(last, kept - 1)));
         paced = false;
     }
     while (!buffer_.empty()) {
         auto b = std::move(buffer_.begin()->second);
         buffer_.erase(buffer_.begin());
-        std::string why = write(p, sim, b, jumps ? 0 : static_cast<unsigned>(most));
+        std::string why = write(p, sim, b, jumps && keeps ? 0 : static_cast<unsigned>(most));
         jumps = jumps && !why.empty();
         if (!why.empty() && why != last_reason_)
             problem_ = "second " + std::to_string(b.second.number) + " of the host's race was not written: " + why;

@@ -794,6 +794,12 @@ void Core::run(const Call &call, Reply reply)
         }
         const Status has = table_.status("race.puppet.laps");
         s = has.ok() ? live().share_laps(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "keep_near") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("keep_near takes {\"on\": true | false}"), {});
+            return;
+        }
+        s = live().keep_near(args["on"].as_bool(), call.conn);
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "feed") {
         s = live().puppet_feed(queued);
         if (s.ok())

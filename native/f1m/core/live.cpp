@@ -814,6 +814,13 @@ void Live::show_knowledge(uintptr_t sim)
         knowledge_why_ = why;
 }
 
+Status Live::keep_near(bool on, uint64_t conn)
+{
+    puppet_.keep_near(on);
+    far_conn_ = on ? 0 : conn;
+    return Status::good();
+}
+
 Status Live::knowledge(bool on, uint64_t conn)
 {
     knowledge_off_ = !on;
@@ -2478,6 +2485,8 @@ void Live::closed(uint64_t conn)
     if (!conn)
         return;
     frame_limit_.closed(conn);
+    if (uint64_t off = conn; far_conn_.compare_exchange_strong(off, 0))
+        puppet_.keep_near(true);
     if (uint64_t off = conn; knowledge_conn_.compare_exchange_strong(off, 0))
         knowledge_off_ = false;
     if (uint64_t off = conn; messages_conn_.compare_exchange_strong(off, 0))

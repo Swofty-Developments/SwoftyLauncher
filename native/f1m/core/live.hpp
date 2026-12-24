@@ -174,6 +174,9 @@ public:
     Status car_driver(int32_t car, std::string_view args, Done done);
     // The car_driver order the player's own pick for seat 1 or 2 is, as its page reports it: its car and args, or -1.
     Status driver_picked(std::string_view args, std::function<void(int32_t, std::string)> done);
+    // race.puppet keep_near {"on"}: off, a guest that falls behind jumps late and never hurries to where the host's session stands,
+    // until the connection that turned it off is gone.
+    Status keep_near(bool on, uint64_t conn = 0);
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
@@ -388,7 +391,7 @@ private:
     unsigned stints_told_ = 0, pages_drops_ = 0;
     bool laps_told_ = false;
     std::atomic<bool> laps_off_{false};
-    std::atomic<uint64_t> laps_conn_{0};
+    std::atomic<uint64_t> laps_conn_{0}, far_conn_{0};
     bool shares_laps() const;
     void show_laps(uintptr_t sim);
     // What was kept for a session the game has left goes with it.

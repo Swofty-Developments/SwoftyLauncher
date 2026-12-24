@@ -177,6 +177,8 @@ public:
     static float most_late(float rate);
     // How far behind the newest second a jump lands, so that the race runs on from there.
     static unsigned lands_behind(float rate);
+    // Off, a guest jumps only once it has more than FAR_SECONDS of the host's waiting at the normal rate, and never hurries.
+    void keep_near(bool on) { near_ = on; }
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
     // How long the game has to begin a session's end after finish.
@@ -311,6 +313,7 @@ private:
     float host_rate_ = 0, rate_ = 0, played_ = 0;
     std::optional<float> stand_;
     bool hurries_ = false;
+    std::atomic<bool> near_{true};
     bool replays_ = false;
     // The host's rate in each second it sent, from the one on screen on.
     std::map<unsigned, float> rates_;
