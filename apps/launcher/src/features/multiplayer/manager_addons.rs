@@ -666,9 +666,11 @@ impl Join {
 
 #[cfg(test)]
 mod tests {
-    use swofty_core::games::f1_manager_24::multiplayer::Choice;
+    use std::sync::Mutex;
 
-    use super::*;
+    use swofty_core::games::f1_manager_24::multiplayer::{Choice, Got, Look, MissingAddon, NotGot};
+
+    use super::{Getting, Join, Row, State, lock, other_problems, rows_in_view, total, work};
 
     fn addon(id: &str) -> MissingAddon {
         MissingAddon {
