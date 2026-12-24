@@ -19,6 +19,8 @@ define(["./native"], function (Native) {
     var SLOWEST_MS = 200;
     // A run that says nothing new for so long must not keep the game covered.
     var QUIET_MS = 20000;
+    // More days than a season has can't be one run.
+    var MOST_DAYS = 366;
     // The game's pages that open without anything chosen, and the ones each stands for.
     var PAGES = [
         ["Calendar", /^Calendar$/],
@@ -73,6 +75,12 @@ define(["./native"], function (Native) {
         return Math.max(FASTEST_MS, Math.min(SLOWEST_MS, Math.floor(left / Math.max(1, behind))));
     }
 
+    // A run of days we can show. Anything else a room may say of days shows nothing and holds nothing up.
+    function known(days) {
+        var ahead = days && typeof days === "object" ? days.day - days.from : NaN;
+        return !!days && typeof days.run === "number" && typeof days.from === "number" && typeof days.day === "number" && ahead >= 0 && ahead <= MOST_DAYS && Math.floor(ahead) === ahead;
+    }
+
     function select(state) {
         var live = state && state.room && state.live;
         if (!live)
@@ -81,7 +89,7 @@ define(["./native"], function (Native) {
         return {
             link: (state.link && state.link.state) || null,
             racing: !!live.race,
-            days: days && typeof days.from === "number" && typeof days.day === "number" ? days : null,
+            days: known(days) ? days : null,
             names: list(live.members).map(function (m) { return { id: m.id, name: m.name }; }),
             back: typeof live.back === "string" ? live.back : null
         };

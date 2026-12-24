@@ -222,6 +222,30 @@ test("after a load the player is back on their page, unless they went somewhere 
         ["Cars", "Cars", "Cars", "Headquarters", "Staff", "Scouting", "Board", "CircuitList", null, null]);
 });
 
+test("days in a form we don't know show nothing and hold nothing up", async () => {
+    for (const days of ["soon", 5, [1], {}, { from: FROM, day: FROM + 1, running: true }, { run: 1, from: "a", day: "b", running: true }, run(-5), run(1e6), run(1.5)]) {
+        const t = await mounted(room(days));
+        t.clock.pass(3000);
+        assert.deepEqual([t.panel.state.advancing, t.said, t.events, t.errors], [false, [], [], []], JSON.stringify(days));
+    }
+    for (const stopped of ["x", 3, { for: "u1" }, { for: [null, 3, { who: {} }] }]) {
+        const t = await mounted(room(run(1, { running: false, stopped, more: 1 })));
+        t.clock.pass(3000);
+        assert.deepEqual([t.panel.seen, t.said.length, t.panel.state.advancing, t.errors], [[FROM, FROM + 1], 2, false, []]);
+    }
+});
+
+test("the rooms of the released modules never open the strip", async () => {
+    const rooms = path.join(path.dirname(fileURLToPath(import.meta.url)), "rooms");
+    const docs = fs.readdirSync(rooms).map((f) => JSON.parse(fs.readFileSync(path.join(rooms, f), "utf8")).doc).filter(Boolean);
+    assert.ok(docs.length > 40);
+    for (const doc of docs) {
+        const t = await mounted({ link: { state: "live" }, ...doc });
+        t.clock.pass(60_000);
+        assert.deepEqual([t.panel.state.advancing, t.said, t.went, t.events, t.errors], [false, [], [], [], []]);
+    }
+});
+
 test("a room that says nothing of days, a race and another view change nothing", async () => {
     for (const [state, how] of [[room(undefined)], [room(run(1), { race: {} })], [room(run(1)), { view: "RaceWeekend" }]]) {
         const t = await mounted(state, how);
