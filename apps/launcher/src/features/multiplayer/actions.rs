@@ -1158,7 +1158,7 @@ impl Multiplayer {
 }
 
 /// Asks before `delete` takes `career` from everyone in it.
-fn ask_to_delete(career: &Career, delete: impl Fn(&mut App) + 'static, window: &mut Window, cx: &mut App) {
+pub(super) fn ask_to_delete(career: &Career, delete: impl Fn(&mut App) + 'static, window: &mut Window, cx: &mut App) {
     let (question, warning) = (delete_question(career), delete_warning(career));
     let delete = Rc::new(delete);
     window.open_alert_dialog(cx, move |alert, _, _| {

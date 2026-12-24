@@ -167,7 +167,7 @@ impl Shell {
         )
     }
 
-    fn manager_ask_drop(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn manager_ask_drop(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some((c, how)) = self
             .manager
             .kept

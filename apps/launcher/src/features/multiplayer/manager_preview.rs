@@ -31,6 +31,15 @@ pub(super) const NAMES: &[&str] = &[
     "lobby-failed",
     "lobby-refused",
     "lobby-empty",
+    "drop-many",
+    "drop-guest",
+    "drop-ask-delete",
+    "drop-ask-long",
+    "drop-ask-leave",
+    "drop-ask-f1",
+    "drop-ask-db",
+    "drop-limit",
+    "drop-space",
     "host",
     "player",
     "trade",
@@ -107,6 +116,7 @@ pub(super) fn hold(shell: &mut Shell, cx: &mut Context<Shell>) -> bool {
     };
     if !SHOWN.swap(true, Ordering::Relaxed) {
         show(shell, name);
+        show_drop(shell, name, cx);
         cx.notify();
     }
     shell.manager_read_logos(cx);
@@ -147,6 +157,85 @@ fn friend(id: &str, name: &str, status: &str, room: Option<(&str, &str, u32)>) -
     };
     json!({"id": id, "handle": name.to_lowercase(), "name": name,
            "presence": {"status": status, "activity": activity, "since": 0}})
+}
+
+/// The careers with a way out of each, the question about one, or a new room refused for the account's limit.
+fn show_drop(shell: &mut Shell, name: &str, cx: &mut Context<Shell>) {
+    if !name.starts_with("drop-") {
+        return;
+    }
+    let mut list = match name {
+        "drop-guest" => guest_careers(),
+        "drop-limit" => (0..30)
+            .filter_map(|i| {
+                let mut c = many_careers().into_iter().nth(i % 9)?;
+                c.career_id = format!("{}", i + 1);
+                Some(c)
+            })
+            .collect(),
+        _ => many_careers(),
+    };
+    if name == "drop-many" {
+        let everyone = list[0].members.clone();
+        list[1].members = everyone;
+    }
+    for c in &mut list {
+        c.can = Some(if c.owned { "delete" } else { "leave" }.to_owned());
+    }
+    let m = &mut shell.manager;
+    m.rooms = Vec::new();
+    let ids: Vec<&str> = list.iter().map(|c| c.career_id.as_str()).collect();
+    assert!(ids.iter().all(|id| id.len() < 3), "only made-up careers");
+    eprintln!("preview careers: {}", ids.join(","));
+    m.kept = Kept::preview(list);
+    m.kept.limit = Some(30);
+    let limit = 128 << 20;
+    m.kept.storage = Some(swofty_core::games::f1_manager_24::multiplayer::Storage {
+        used: if name == "drop-space" { limit } else { 9 << 20 },
+        limit,
+    });
+    if matches!(name, "drop-limit" | "drop-space") {
+        m.dialog = Some(Dialog::Create(Create {
+            team: Some(3),
+            ..Create::default()
+        }));
+    }
+    let id = match name {
+        "drop-ask-delete" => "1",
+        "drop-ask-long" => "4",
+        "drop-ask-leave" => "5",
+        "drop-ask-f1" => "f1",
+        "drop-ask-db" => "db",
+        _ => return,
+    };
+    cx.spawn(async move |this, cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_secs(2))
+            .await;
+        let _ = cx.update(|cx| {
+            let Some(window) = cx.windows().first().copied() else {
+                return;
+            };
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |shell, cx| match id {
+                    "f1" => super::actions::ask_to_delete(
+                        &serde_json::from_value(json!({
+                            "career_id": "4411", "created_at": 1_000, "updated_at": 5_000, "version": 12,
+                            "owner": "u1", "owned": true, "room": null,
+                            "members": [{"user_id": "u1", "name": "Alex"}, {"user_id": "u2", "name": "Maya"}],
+                        }))
+                        .expect("a career"),
+                        |_| eprintln!("preview: the F1 25 question deletes"),
+                        window,
+                        cx,
+                    ),
+                    "db" => shell.db_leave(crate::features::db::Then::New, window, cx),
+                    _ => shell.manager_ask_drop(id, window, cx),
+                });
+            });
+        });
+    })
+    .detach();
 }
 
 fn show(shell: &mut Shell, name: &str) {

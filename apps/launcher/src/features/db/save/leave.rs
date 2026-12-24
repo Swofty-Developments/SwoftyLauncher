@@ -50,7 +50,7 @@ impl Shell {
 
     /// Runs `then`, first asking Save / Discard / Cancel when the draft has unsaved changes.
     pub(crate) fn db_leave(&mut self, then: Then, window: &mut Window, cx: &mut Context<Self>) {
-        let n = self.db.book.draft.unsaved();
+        let n = 3 + self.db.book.draft.unsaved();
         if n == 0 {
             self.db_then(then, cx);
             return;
