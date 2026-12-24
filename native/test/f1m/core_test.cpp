@@ -299,11 +299,11 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 31,
-           "thirty-one capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(defs.size() == 32,
+           "thirty-two capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
-           "race.puppet.knowledge, race.puppet.events, "
+           "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, "
            "race.puppet.replays, race.puppet.laps, "
            "track.ai_base, "
            "career.looks, career.guard, track.guard, "
@@ -661,6 +661,8 @@ static void core_start()
                "a room is told that another player's car can be set up between runs wherever its addresses are found");
         expect(hello["capabilities"]["race.puppet.knowledge"].as_string() == "unavailable: ue.guobjectarray",
                "and that a guest's game shows what practice taught its cars");
+        expect(hello["capabilities"]["race.puppet.feedback"].as_string() == "unavailable: ue.guobjectarray",
+               "and what their drivers say of the set-ups");
         expect(hello["capabilities"]["race.puppet.laps"].as_string() == "unavailable: it would stay in a career a guest saves",
                "but not that it takes the pit stops its save would keep");
         expect(hello["capabilities"]["race.puppet.replays"].as_string() ==

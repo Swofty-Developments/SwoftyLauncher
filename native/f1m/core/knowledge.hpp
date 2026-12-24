@@ -1,11 +1,14 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include <swofty/json.hpp>
 
 #include "platform.hpp"
 #include "race.hpp"
@@ -44,13 +47,20 @@ struct Values {
     bool operator==(const Values &) const = default;
 };
 
-// The host's side. Game thread. The first value that is not a number from 0 to 1 ends the sending for the rest of the
-// session, for every car.
-class Sender {
+// The car's block in the weekend that runs `sim`; 0 when there is none.
+uintptr_t block_of(Platform &p, uintptr_t sim, uintptr_t handlers, unsigned car);
+// A float from 0 to 1; nothing when it is anything else.
+std::optional<float> share_at(Platform &p, uintptr_t at);
+
+// When a host sends: every INTERVAL_MS, with a session's last second, and no more in a session once stopped.
+class Pace {
 public:
-    // The frame's "knowledge", [{"car", "driver", "track", "confidence", "parts": [6]}], for another player's cars; empty when it is not due.
-    std::string due(Platform &p, uintptr_t sim, uintptr_t handlers, const std::map<uint8_t, Controller> &driving, int64_t now_ms);
-    // Why nothing more is sent in this session, once.
+    bool due(Platform &p, uintptr_t sim, int64_t now_ms);
+    void stop(std::string why)
+    {
+        stopped_ = true;
+        problem_ = std::move(why);
+    }
     std::string problem() { return std::exchange(problem_, {}); }
 
 private:
@@ -61,6 +71,19 @@ private:
     std::optional<int64_t> sent_ms_;
 };
 
+// The host's side. Game thread. The first value that is not a number from 0 to 1 ends the sending for the rest of the
+// session, for every car.
+class Sender {
+public:
+    // The frame's "knowledge", [{"car", "driver", "track", "confidence", "parts": [6]}], for another player's cars; empty when it is not due.
+    std::string due(Platform &p, uintptr_t sim, uintptr_t handlers, const std::map<uint8_t, Controller> &driving, int64_t now_ms);
+    // Why nothing more is sent in this session, once.
+    std::string problem() { return pace_.problem(); }
+
+private:
+    Pace pace_;
+};
+
 struct Shown {
     // How many cars changed.
     unsigned changed = 0;
@@ -69,6 +92,11 @@ struct Shown {
     // The value or place that is not as expected; no more of this session's may be shown.
     std::string bad;
 };
+
+// Goes through the cars of the list `key` of a host's frame, from a session's start on, up to the first bad one. `see` gets
+// each with its block in this game's weekend, 0 when it is not this game's own car or has none, and says what is bad about it.
+using See = std::function<std::string(const swofty::json::Value &car, uintptr_t block, unsigned index, Shown *shown)>;
+Shown own_cars(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view frame_json, const char *key, const See &see);
 
 // Writes a host frame's "knowledge" into this game's own cars from a session's start on, but not those of a driver who is
 // not in the car here. The whole frame is looked at first, and one with anything bad in it writes nothing. With

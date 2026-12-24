@@ -392,11 +392,12 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 31,
-           "thirty-one capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 32,
+           "thirty-two capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
-           "race.puppet.knowledge, race.puppet.events, race.puppet.replays, race.puppet.laps, career.humans, "
+           "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
+           "career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
            "career.advance_lock and string.guard");
@@ -425,6 +426,9 @@ static void database()
     expect(t.status("race.puppet.knowledge").ok() && table(arm_of({"race.puppet"})).status("race.puppet.knowledge").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.knowledge").ok(),
            "race.puppet.knowledge is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.feedback").ok() && table(arm_of({"race.puppet"})).status("race.puppet.feedback").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.feedback").ok(),
+           "and so is race.puppet.feedback");
     expect(t.status("race.puppet.events").ok() && table(arm_of({"race.puppet"})).status("race.puppet.events").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.events").ok(),
            "race.puppet.events is told with race.puppet, and only with it");
@@ -8015,6 +8019,270 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
     ok(has(second(2), "\"knowledge\""), "the next session is sent again");
 }
 
+// What the drivers say of their set-ups, from the host's game to the guest's. Cars 2 and 3 are the guest's.
+static void driver_feedback(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    using Five = std::array<float, feedback::EFFECTS>;
+    using Order = std::array<uint8_t, feedback::EFFECTS>;
+    const std::string who = std::string(host_build.build) + " hosts " + guest_build.build + ": ";
+    auto ok = [&](bool good, const char *what) { expect(good, (who + what).c_str()); };
+    std::array<uint8_t, 0x40> asset{};
+    const float weights[3] = {0.4f, 0.25f, 0.5f};
+    std::memcpy(asset.data() + feedback::WEIGHT, weights, sizeof weights);
+    std::vector<uint8_t> heap(feedback::RECORD_SIZE * 40);
+    RoomGame host(host_build), guest(guest_build);
+    auto block = [](const RoomGame &g, unsigned car) { return setup::block(g.weekend, car) - setup::IN_BLOCK; };
+    auto read = [&](const RoomGame &g, unsigned car, uintptr_t off, auto v) {
+        std::memcpy(&v, reinterpret_cast<const void *>(block(g, car) + off), sizeof v);
+        return v;
+    };
+    auto put = [&](RoomGame &g, unsigned car, uintptr_t off, auto v) { g.r.world.put(block(g, car) + off, v); };
+    auto record = [](int32_t i) { return feedback::RECORDS + uintptr_t(i) * feedback::RECORD_SIZE; };
+    // As the game does it for a set-up it has not had yet (rva 0x224fc90): a new record, and all five effects open again.
+    const Order orders[2] = {{3, 0, 4, 1, 2}, {0, 1, 2, 3, 4}};
+    auto confirm = [&](RoomGame &g, unsigned car, float setup) {
+        const int32_t i = read(g, car, feedback::COUNT, int32_t{});
+        put(g, car, feedback::COUNT, i + 1);
+        put(g, car, feedback::CURRENT, i);
+        put(g, car, record(i), Five{setup, 0.25f, 0.5f, 0.75f, 1.0f});
+        put(g, car, feedback::ORDER, orders[&g == &guest]);
+        put(g, car, feedback::NEXT, uint8_t(0));
+        put(g, car, feedback::LEFT, uint8_t(5));
+    };
+    // The host's game after the driver has spoken of `spoken` effects, with the scores its own set-up has.
+    const Five scores{0.10f, 0.20f, 0.304f, 0.40f, 0.50f}, least{0.1f, 0.2f, 0.3f, 0.4f, 0.5f},
+        most{0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
+    auto speaks = [&](unsigned car, uint8_t spoken, float total) {
+        const int32_t i = read(host, car, feedback::CURRENT, int32_t{});
+        put(host, car, feedback::LEFT, uint8_t(5 - spoken));
+        put(host, car, feedback::NEXT, std::min<uint8_t>(spoken, 4));
+        put(host, car, record(i) + feedback::SCORES, scores);
+        put(host, car, feedback::LEAST, least);
+        put(host, car, feedback::MOST, most);
+        put(host, car, record(i) + feedback::TOTAL, spoken == 5 ? total : 0.0f);
+        if (spoken == 5)
+            put(host, car, feedback::BEST, i);
+    };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.0001f; };
+    auto all_near = [&](const Five &a, const Five &b) { return std::equal(a.begin(), a.end(), b.begin(), near); };
+    auto scored = [&](unsigned car, int32_t i) { return read(guest, car, record(i) + feedback::SCORES, Five{}); };
+    auto left = [&](unsigned car) { return read(guest, car, feedback::LEFT, uint8_t{}); };
+    for (RoomGame *g : {&host, &guest}) {
+        g->r.p.allow(asset.data(), asset.size());
+        g->r.p.allow(heap.data(), heap.size());
+        std::memcpy(g->screen.data() + setup::WEEKEND, &g->weekend, sizeof g->weekend);
+        g->own.session[sim::TEAM_COUNT] = 10;
+        for (unsigned i = 0; i < 20; i++) {
+            g->own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+            put(*g, i, knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
+            put(*g, i, knowledge::TEAM, g->weekend + setup::BLOCK - 8 + (i >> 1) * setup::TEAM_STRIDE);
+            put(*g, i, knowledge::DRIVER, uint32_t(i));
+            put(*g, i, feedback::ORDER_COUNT, int32_t(5));
+            put(*g, i, feedback::BEST, int32_t(-1));
+            put(*g, i, feedback::MOST, Five{1, 1, 1, 1, 1});
+            confirm(*g, i, 0.5f);
+        }
+        for (unsigned team = 0; team < 10; team++) {
+            const int64_t id = team == 1 ? 4 : 20 + team;
+            std::memcpy(g->own.session.data() + sim::TEAMS + team * sim::TEAM_STRIDE, &id, sizeof id);
+        }
+    }
+    // What the driver looks for: the game keeps it beside the zones, and it stays in the host's game.
+    const uintptr_t perfect = 0xbd4;
+    put(host, 2, perfect, Five{0.1357f, 0.1357f, 0.1357f, 0.1357f, 0.1357f});
+    put(guest, 2, perfect, Five{0.2468f, 0.2468f, 0.2468f, 0.2468f, 0.2468f});
+    const int64_t host_team = 20, guest_team = 4;
+    std::memcpy(host.own.session.data() + sim::PLAYER_TEAM_ID, &host_team, sizeof host_team);
+    std::memcpy(guest.own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
+    guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+
+    unsigned n = 2;
+    auto second = [&] {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        n++;
+        return host.finished();
+    };
+    auto list = [](const std::string &json) {
+        swofty::json::Error err;
+        return swofty::json::parse(json, &err);
+    };
+    const std::map<uint8_t, Controller> driving = {
+        {0, Controller::player}, {2, Controller::remote}, {3, Controller::remote}, {4, Controller::ai}};
+    auto sent = [&] {
+        feedback::Sender sender;
+        return list(sender.due(host.r.p, host.own.at(), reinterpret_cast<uintptr_t>(host.screen.data()), driving, 0));
+    };
+    auto give = [&](const swofty::json::Value &feedback) {
+        const auto shown = feedback::show(guest.r.p, guest.own.at(), reinterpret_cast<uintptr_t>(guest.screen.data()),
+                                          "{\"feedback\":" + swofty::json::dump(feedback) + "}");
+        return shown;
+    };
+
+    speaks(2, 2, 0);
+    const std::string first = second();
+    auto cars = list(first)["feedback"];
+    ok(cars.if_array() && cars.if_array()->size() == 2 && cars[0]["car"].as_int() == 2 && cars[1]["car"].as_int() == 3,
+       "the host sends what the other players' drivers say, and no other car's");
+    ok(swofty::json::dump(cars[0]["scores"]) == "[10,0,0,40,0]" && cars[0]["left"].as_int() == 3 &&
+           cars[0]["total"].as_int() == 0 && cars[0]["best"].is_null(),
+       "with the scores of the two effects he has spoken of, and nothing of the other three");
+    ok(!has(swofty::json::dump(cars), "1357"), "and never the set-up he looks for");
+    ok(swofty::json::dump(cars[0]).size() < 260, "in under 260 bytes a car");
+
+    ok(guest.r.apply(first).ok() && left(2) == 5, "nothing is written before the host's race is on the guest's screen");
+    guest.r.l.on_sim_step(guest.own.at());
+    guest.r.tick(guest.own.at());
+    ok(left(2) == 3 && left(3) == 5 && read(guest, 2, feedback::NEXT, uint8_t{}) == 2 &&
+           read(guest, 2, feedback::ORDER, Order{}) == orders[0],
+       "the guest's game counts two of five, in the host's order");
+    ok(all_near(scored(2, 0), {0.1f, 0, 0, 0.4f, 0}) && all_near(read(guest, 2, feedback::LEAST, Five{}), least) &&
+           all_near(read(guest, 2, feedback::MOST, Five{}), most),
+       "with their scores and the zones");
+    ok(near(read(guest, 2, record(0) + feedback::MEAN, 0.0f), 0.1f) && near(read(guest, 2, feedback::SHARE, 0.0f), 0.04f) &&
+           read(guest, 2, record(0) + feedback::TOTAL, 0.0f) == 0 && read(guest, 2, knowledge::CHANGED, uint8_t{}) == 1,
+       "their share of the confidence, no total yet, and the screen filled again");
+    ok(all_near(read(guest, 2, perfect, Five{}), {0.2468f, 0.2468f, 0.2468f, 0.2468f, 0.2468f}) &&
+           all_near(read(guest, 2, record(0), Five{}), {0.5f, 0.25f, 0.5f, 0.75f, 1.0f}),
+       "the guest's own set-up and what its game keeps as perfect are not touched");
+    ok(left(0) == 5 && left(4) == 5, "no other car is written");
+    put(guest, 2, knowledge::CHANGED, uint8_t(0));
+    ok(give(cars).changed == 0 && read(guest, 2, knowledge::CHANGED, uint8_t{}) == 0, "the same again changes nothing");
+
+    speaks(2, 5, 0.3f);
+    cars = sent();
+    ok(swofty::json::dump(cars[0]["scores"]) == "[10,20,30,40,50]" && cars[0]["total"].as_int() == 30 &&
+           cars[0]["best"]["total"].as_int() == 30 && give(cars).changed == 1,
+       "with all five the total comes too, in the whole percent the screen has");
+    ok(left(2) == 0 && read(guest, 2, feedback::NEXT, uint8_t{}) == 4 && read(guest, 2, feedback::BEST, int32_t{}) == 0 &&
+           near(read(guest, 2, record(0) + feedback::TOTAL, 0.0f), 0.3f),
+       "and the set-up is the guest's best");
+
+    // The guest confirms another set-up, which the host's crew has not fitted yet.
+    confirm(guest, 2, 0.6f);
+    ok(give(cars).changed == 0 && left(2) == 5 && all_near(scored(2, 1), {}) && near(scored(2, 0)[4], 0.5f),
+       "what he said of the set-up before does not count for the one just confirmed");
+    confirm(host, 2, 0.6f + 0.00004f);
+    speaks(2, 1, 0);
+    cars = sent();
+    ok(give(cars).changed == 1 && left(2) == 4 && all_near(scored(2, 1), {0, 0, 0, 0.4f, 0}) &&
+           read(guest, 2, feedback::BEST, int32_t{}) == 0 && near(read(guest, 2, record(1), 0.0f), 0.6f),
+       "with the host's car on it too he starts anew, and the best one stays");
+    put(host, 2, feedback::CURRENT, int32_t(0));
+    put(host, 2, feedback::LEFT, uint8_t(0));
+    ok(give(sent()).changed == 0, "a set-up taken back at the host's alone waits for the guest's");
+    put(guest, 2, feedback::CURRENT, int32_t(0));
+    ok(give(sent()).changed == 1 && left(2) == 0 && near(scored(2, 0)[4], 0.5f), "and is complete at once with it");
+
+    // A guest who comes back has no record of the best one.
+    put(host, 2, feedback::CURRENT, int32_t(1));
+    speaks(2, 3, 0);
+    put(guest, 2, feedback::COUNT, int32_t(1));
+    put(guest, 2, feedback::BEST, int32_t(-1));
+    put(guest, 2, record(0), Five{0.6f, 0.25f, 0.5f, 0.75f, 1.0f});
+    ok(give(sent()).changed == 1 && left(2) == 2 && read(guest, 2, feedback::BEST, int32_t{}) == -1,
+       "without the host's best set-up here the rest still goes in");
+    // More set-ups than the block holds are on the heap.
+    std::memcpy(heap.data() + 35 * feedback::RECORD_SIZE, Five{0.6f, 0.25f, 0.5f, 0.75f, 1.0f}.data(), sizeof(Five));
+    put(guest, 2, feedback::HEAP, reinterpret_cast<uintptr_t>(heap.data()));
+    put(guest, 2, feedback::COUNT, int32_t(36));
+    put(guest, 2, feedback::CURRENT, int32_t(35));
+    speaks(2, 4, 0);
+    cars = sent();
+    float spoken = 0;
+    ok(give(cars).changed == 1, "a car with more set-ups than its block holds takes it as well");
+    std::memcpy(&spoken, heap.data() + 35 * feedback::RECORD_SIZE + feedback::SCORES, sizeof spoken);
+    ok(near(spoken, 0.1f) && near(scored(2, 0)[1], 0), "in the record on the heap");
+
+    put(guest, 2, knowledge::DRIVER, uint32_t(36));
+    speaks(2, 5, 0.3f);
+    const auto last = sent();
+    ok(give(last).changed == 0 && !give(last).why.empty() && left(2) == 1, "what another driver said is not his");
+    put(guest, 2, knowledge::DRIVER, uint32_t(2));
+
+    // One bad value and nothing of the frame goes in, not even the good car before it.
+    speaks(3, 5, 0.3f);
+    const auto good = sent();
+    auto refused = [&](const char *key, swofty::json::Value v) {
+        auto bad = good;
+        bad[1][key] = std::move(v);
+        const auto shown = give(bad);
+        return !shown.bad.empty() && shown.changed == 0 && left(2) == 1 && left(3) == 5;
+    };
+    auto five = [](int64_t a, int64_t b, int64_t c, int64_t d, int64_t e) { return swofty::json::Value::array({a, b, c, d, e}); };
+    ok(refused("left", 6) && refused("left", -1) && refused("left", "1") && refused("left", nullptr), "a count out of range");
+    ok(refused("order", five(0, 1, 2, 3, 3)) && refused("order", five(0, 1, 2, 3, 5)) &&
+           refused("order", swofty::json::Value::array({0})),
+       "an order that is none");
+    ok(refused("scores", five(0, 0, 0, 0, 101)) && refused("total", 101) && refused("least", five(0, 0, 0, 0, 10001)) &&
+           refused("most", five(0, 0, 0, 0, -1)) && refused("setup", five(0, 0, 0, 0, 10001)) && refused("best", 3) &&
+           refused("driver", 256) && refused("car", 2) && refused("car", 20),
+       "or a score, zone, set-up, driver or car that can't be is bad");
+    const std::pair<uintptr_t, int32_t> wrong[] = {
+        {feedback::COUNT, 33}, {feedback::CURRENT, 1}, {feedback::BEST, 7}, {feedback::ORDER_COUNT, 4}};
+    for (const auto &[off, value] : wrong) {
+        const auto was = read(guest, 3, off, int32_t{});
+        put(guest, 3, off, value);
+        const auto shown = give(good);
+        ok(!shown.bad.empty() && shown.changed == 0 && left(2) == 1,
+           "a list of this game's own that is not as expected is left alone");
+        put(guest, 3, off, was);
+    }
+    put(guest, 3, feedback::COUNT, int32_t(0));
+    ok(give(good).bad.empty() && left(3) == 5 && left(2) == 0,
+       "a car without a set-up yet takes none, and the other one its own");
+    put(guest, 3, feedback::COUNT, int32_t(1));
+    guest.own.put(sim::SESSION_TYPE, uint8_t(0));
+    ok(give(good).changed == 0, "nothing is written before a session");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(2));
+
+    // Through the frames: its own switch, the one of what practice taught, and its own end on a bad value.
+    auto told = [](const RoomGame &g, const char *what) {
+        return std::count_if(g.r.lines.begin(), g.r.lines.end(), [&](const std::string &l) { return has(l, what); });
+    };
+    auto applies = [&](const swofty::json::Value &feedback, const char *also = "") {
+        std::string f = second();
+        f.insert(f.size() - 1, ",\"feedback\":" + swofty::json::dump(feedback) + also);
+        const bool applied = guest.r.apply(f).ok();
+        guest.r.tick(guest.own.at());
+        return applied;
+    };
+    host.r.l.feedback(false, 9);
+    guest.r.l.feedback(false, 4);
+    ok(applies(good) && left(3) == 5, "turned off, a guest's game takes none");
+    guest.r.l.feedback(true, 4);
+    guest.r.l.knowledge(false, 4);
+    ok(applies(good) && left(3) == 5, "nor with what practice taught turned off");
+    guest.r.l.knowledge(true, 4);
+    ok(applies(good) && left(3) == 0, "and turned on again it does");
+    auto bad = good;
+    bad[0]["left"] = 9;
+    confirm(guest, 3, 0.5f);
+    const char *not_shown = "of the player's own cars is not shown for the rest of this session: car 2, a value of the host's";
+    ok(applies(bad) && applies(good) && left(3) == 5 && told(guest, not_shown) == 1,
+       "after a bad value nothing more is shown in this session, and the log says it once");
+    ok(applies(good, ",\"knowledge\":[{\"car\":2,\"driver\":2,\"track\":4200,\"confidence\":5000,\"parts\":[1,2,3,4,5,6]}]") &&
+           near(read(guest, 2, knowledge::TRACK, 0.0f), 0.42f) && left(3) == 5,
+       "while what practice taught goes on");
+
+    // A session's last seconds are due at once.
+    host.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    ok(!has(second(), "\"feedback\""), "turned off, a host sends none");
+    host.r.l.closed(9);
+    ok(has(second(), "\"feedback\""), "until the connection that turned it off is gone");
+    put(host, 3, feedback::LEFT, uint8_t(6));
+    const std::string without = second();
+    put(host, 3, feedback::LEFT, uint8_t(0));
+    ok(!has(without, "\"feedback\"") && !has(second(), "\"feedback\"") && has(without, "\"knowledge\"") &&
+           told(host, "is not sent for the rest of this session: car 3, feedback left") == 1,
+       "a value the host's game can't have ends the sending for the session, said once, and only of this");
+}
+
 // The orders a guest gives in a session of its own, while the room is there and the host's is not on screen.
 static void own_session_orders()
 {
@@ -8901,6 +9169,7 @@ int main()
         for (const Layout &guest : {STEAM, EPIC}) {
             whole_session(host, guest);
             practice_knowledge(host, guest);
+            driver_feedback(host, guest);
             race_events(host, guest);
             race_laps(host, guest);
         }
