@@ -4,13 +4,13 @@ use std::time::Instant;
 
 use gpui_kit::component::h_flex;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::career::names;
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Career, KeptSave, LastDays, Room};
 use swofty_i18n::{tr, trf};
 
 use super::manager::Work;
 use crate::shell::Shell;
 use crate::shell::play_bar::link;
+use crate::ui::format::game_day;
 use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 
@@ -85,10 +85,7 @@ impl Left {
     /// `career` is the server's answer since the room was left or closed.
     fn line(&self, career: Option<&Career>) -> String {
         let saved = match self.day(career) {
-            Some(day) => trf!(
-                "Your room's career is saved up to {day}.",
-                day = names::shown(day)
-            ),
+            Some(day) => trf!("Your room's career is saved up to {day}.", day = game_day(day)),
             None if self.behind => {
                 tr("Your room's career is on the server without its last days.").to_owned()
             }

@@ -130,7 +130,7 @@ test("a refusal without a car is not pinned on one of two cars", () => {
     g.press("pit_request", {}, 5);
     g.t.notice(text("car 5 is not in this session (4 cars)"), 20);
     assert.equal(g.state(4), "sent");
-    assert.equal(model.lineOf(g.t.view(5), {}).reason, "Car isn't in the session");
+    assert.equal(model.lineOf(g.t.view(5), {}).reason, "Car not in session");
 });
 
 test("a car sent out is confirmed when it leaves the garage, and else has no answer", () => {
@@ -212,7 +212,7 @@ test("the room's own answers, once it sends them, settle an order by its press",
     g.now = 2000;
     g.press("pace", { value: 0 });
     g.t.answers([{ car: 4, command: "pace", pressed_at: 2000, state: "refused", reason: "the session has not started" }], 2100);
-    assert.equal(g.t.view(4).why, "Session hasn't started");
+    assert.equal(g.t.view(4).why, "Session not started");
 });
 
 test("the confirm of a set-up is known by its press, whatever the core calls it", () => {
@@ -324,7 +324,7 @@ test("before the start a car's line says what the room says of its orders", () =
         return l && [l.title, l.word, l.tone, l.reason || ""];
     };
     assert.deepEqual(line(4), ["Set-up", "sent", "waiting", ""]);
-    assert.deepEqual(line(5), ["ERS", "refused", "lost", "Session hasn't started"]);
+    assert.deepEqual(line(5), ["ERS", "refused", "lost", "Session not started"]);
     assert.equal(line(6), null);
     assert.equal(line(5, 4), null, "one of the session before");
     assert.deepEqual(line(4, 0, true), ["Set-up", "not sent", "lost", "Ari is away"]);
@@ -612,7 +612,7 @@ test("the set-up screens name what became of an order beside its car, and hand o
     assert.equal(row.when({ carNumber: 2, staffID: 78 }), false, "the other car has no order");
 
     set(live([order(1, "ok"), order(2, "sent"), order(3, "refused", { command: "pace", reason: "car 4: the session has not started" })]));
-    assert.deepEqual(words(), ["Pace:", "refused", "Session hasn't started"]);
+    assert.deepEqual(words(), ["Pace:", "refused", "Session not started"]);
     assert.ok(w.redrawn > 0);
     w.stage(2);
     assert.equal(words(), null, "the stage it was for is over");
@@ -652,7 +652,7 @@ test("race preparation says nothing of a refused driver or send out from an earl
         w.set(w.live(OLD_ORDERS(w)));
         quiet(w, "a page that opens before the room says anything");
         w.set(w.live([...OLD_ORDERS(w), w.order(11, "refused", { command: "pace", reason: "the session has not started" })]));
-        assert.deepEqual(w.words(1), ["Pace:", "refused", "Session hasn't started"], "a new one still shows");
+        assert.deepEqual(w.words(1), ["Pace:", "refused", "Session not started"], "a new one still shows");
     }
     const w = open((x) => x.live(OLD_ORDERS(x)));
     w.set(w.live(null));
