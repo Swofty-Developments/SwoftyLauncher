@@ -10,6 +10,10 @@ define([], function () {
         { id: "menu" },
         { id: "hub" },
         { id: "days" },
+        // After days, whose words on the calendar strip it replaces.
+        { id: "strip", css: false },
+        { id: "targets", css: false },
+        { id: "popups", css: false },
         { id: "deals" },
         { id: "inbox" },
         // Only its words in the game's own start button: its band and lights are not drawn.
@@ -34,9 +38,11 @@ define([], function () {
         // The game still has the room's career after the room.
         { id: "ownsaves", css: false, when: STAYS },
         { id: "here", css: false },
+        { id: "together", css: false },
         { id: "pause", css: false },
         { id: "speed" },
         { id: "redflag", css: false },
+        { id: "pitscreen", css: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {

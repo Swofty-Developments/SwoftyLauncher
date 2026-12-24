@@ -279,17 +279,49 @@ fn table_view(id: &str, table: &Table, p: Palette, mono: &SharedString) -> AnyEl
 }
 
 pub(super) fn changelog_header(count: usize, p: Palette, refresh: impl IntoElement) -> Div {
+    changelog_head(
+        tr("Changelogs"),
+        trf!("{count} releases", count = count),
+        p,
+        refresh,
+    )
+}
+
+/// The heading with the count and the refresh button at its right, or below it where a language's heading is too long.
+pub(super) fn changelog_head(
+    title: &'static str,
+    releases: String,
+    p: Palette,
+    refresh: impl IntoElement,
+) -> Div {
     h_flex()
         .flex_shrink_0()
+        .flex_wrap()
         .px(px(24.))
         .pt(px(20.))
         .pb(px(10.))
         .gap(px(8.))
         .items_center()
-        .child(heading(tr("Changelogs"), 30.))
-        .child(div().flex_1())
-        .child(muted(trf!("{count} releases", count = count), p))
-        .child(refresh)
+        .child(
+            heading(title, 30.)
+                .debug_selector(|| "changelog-title".into())
+                .min_w_0()
+                .truncate(),
+        )
+        .child(
+            h_flex()
+                .flex_grow(1.)
+                .flex_shrink_0()
+                .gap(px(8.))
+                .items_center()
+                .justify_end()
+                .child(
+                    muted(releases, p)
+                        .debug_selector(|| "changelog-count".into())
+                        .whitespace_nowrap(),
+                )
+                .child(refresh),
+        )
 }
 
 pub(super) fn changelog_row(post: &Post, index: usize, p: Palette) -> AnyElement {

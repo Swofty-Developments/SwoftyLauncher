@@ -101,10 +101,13 @@ impl Shell {
             let shell = cx.entity().downgrade();
             let older = m.older.clone();
             let (source, mode) = (source.to_owned(), m.mode.clone());
+            let blocked = self.saves.game_running;
             Button::new(SharedString::from(format!("plain-restore-{mode}")))
                 .ghost()
                 .tap_sm()
                 .label(tr("Restore"))
+                .disabled(blocked)
+                .when(blocked, |b| b.tooltip(close_game_first()))
                 .dropdown_caret(true)
                 .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                     menu = menu.max_h(px(320.)).scrollable(true).min_w(px(300.));
@@ -116,7 +119,13 @@ impl Shell {
                                 move |_, window, cx| {
                                     shell
                                         .update(cx, |s, cx| {
-                                            s.restore_mode(&source, &mode, generation, window, cx)
+                                            s.ask_restore_modes(
+                                                &source,
+                                                std::slice::from_ref(&mode),
+                                                generation,
+                                                window,
+                                                cx,
+                                            )
                                         })
                                         .ok();
                                 },

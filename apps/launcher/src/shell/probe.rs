@@ -13,7 +13,9 @@ use swofty_core::platform::process::GameProcess;
 use swofty_core::session::SessionRecord;
 
 use super::host::Host;
-use super::launch_alerts::{launch_headline, show_integrity_missing, show_launch_failed, show_mods_blocked};
+use super::launch_alerts::{
+    launch_headline, show_integrity_missing, show_launch_failed, show_mods_blocked, show_restore_refused,
+};
 use super::{Page, Shell};
 use swofty_i18n::{tr, trf};
 
@@ -269,6 +271,14 @@ impl Shell {
         {
             self.seen.integrity_missing = n.at;
             show_integrity_missing(n, window, cx);
+        }
+        if let Some(r) = probe
+            .restore_refused
+            .as_ref()
+            .filter(|r| r.at != self.seen.restore_refused)
+        {
+            self.seen.restore_refused = r.at;
+            show_restore_refused(r, self.store.root.clone(), window, cx);
         }
     }
 

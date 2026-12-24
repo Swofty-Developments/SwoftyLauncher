@@ -187,6 +187,8 @@ define([], function () {
                 return;
             try {
                 shown = p.state(copy(shown), self) || shown;
+                if (changed.indexOf(p) < 0)
+                    changed.push(p);
             } catch (e) {
                 strike(p, e);
             }
@@ -205,19 +207,30 @@ define([], function () {
             next[k] = undefined;
         });
         var out;
-        if (next === given) {
-            out = stock.call(self, given, shown, context);
+        if (next === given && shown === state) {
+            out = stock.call(self, given, state, context);
         } else {
+            // The game reads this.state in some of its drawing too.
+            var kept = self.state;
+            var restore = function (used) {
+                self.props = given;
+                if (self.state === used)
+                    self.state = kept;
+            };
+            var drawn = shown;
             self.props = next;
+            if (shown !== state)
+                self.state = shown;
             try {
                 out = stock.call(self, next, shown, context);
             } catch (e) {
-                self.props = given;
+                restore(drawn);
                 next = given;
-                out = stock.call(self, given, shown, context);
+                shown = state;
+                out = stock.call(self, given, state, context);
                 changed.forEach(function (p) { strike(p, e); });
             } finally {
-                self.props = given;
+                restore(drawn);
             }
         }
         active.forEach(function (p) {
@@ -465,9 +478,37 @@ define([], function () {
         };
     }
 
+    // Takes the press of the game's own buttons, which answer a click and a key through their onSelect and read what to do
+    // from the screen above them. `instead` gives what a press does now, or null to leave it to the game.
+    function presses(instead) {
+        var taken = [];
+        return {
+            take: function (button) {
+                if (!button || typeof button.onSelect !== "function" || taken.some(function (t) { return t.button === button; }))
+                    return;
+                taken = taken.filter(function (t) { return !unmounted(t.button); });
+                var stock = button.onSelect;
+                var ours = function () {
+                    var act = instead ? instead(button) : null;
+                    return act ? act() : stock.apply(button, arguments);
+                };
+                button.onSelect = ours;
+                taken.push({ button: button, ours: ours });
+            },
+            give: function () {
+                instead = null;
+                taken.splice(0).forEach(function (t) {
+                    if (t.button.onSelect === t.ours)
+                        delete t.button.onSelect;
+                });
+            }
+        };
+    }
+
     return {
         id: "native",
         create: create,
+        presses: presses,
         rebuild: rebuild,
         append: append,
         addClass: addClass,
