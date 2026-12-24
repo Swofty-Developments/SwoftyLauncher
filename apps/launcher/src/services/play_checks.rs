@@ -199,11 +199,11 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     true => Default::default(),
                     false => timings.time("deps", || swofty_core::stdlib::deps::read_all(&store, &installed)),
                 };
-                let twice = timings.time("track limit", || {
-                    let (note, line, twice) = track_limit_note(&store, &game, build_id, &p, &all);
+                let stop = timings.time("track limit", || {
+                    let (note, line, stop) = track_limit_note(&store, &game, build_id, &p, &all);
                     notes.extend(note);
                     lines.extend(line);
-                    twice
+                    stop
                 });
                 if !p.is_vanilla() {
                     let last = timings.time("hud", || swofty_core::profile::conflicts::last(&store, &p.name));
@@ -213,7 +213,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     }
                 }
                 let checked = registry(&store, &game, &p, &installed, &all, &mut notes, &mut timings);
-                track_stop(checked, twice)
+                track_stop(checked, stop)
             }
         }
         _ => room_stop.map_or(Verdict::Go, Verdict::Stop),
@@ -380,9 +380,10 @@ pub(crate) fn damaged_stop(damaged: &[Damaged]) -> Option<String> {
     }
 }
 
-/// A track two addons add stops Play, as the build would fail on it.
-fn track_stop(checked: Verdict, twice: Option<String>) -> Verdict {
-    match (checked, twice) {
+/// A track two addons add stops Play, as the build would fail on it, and so does a career's track the game has no
+/// room for.
+fn track_stop(checked: Verdict, stop: Option<String>) -> Verdict {
+    match (checked, stop) {
         (Verdict::Go, Some(stop)) => Verdict::Stop(stop),
         (checked, _) => checked,
     }
@@ -444,7 +445,10 @@ fn track_limit_note(
         record: recorded.elapsed(),
     };
     let line = limit_line(&check, &parts);
-    (check.limit.as_ref().map(limit_note), Some(line), None)
+    match check.limit.as_ref().and_then(career_limit_stop) {
+        Some(stop) => (None, Some(line), Some(stop)),
+        None => (check.limit.as_ref().map(limit_note), Some(line), None),
+    }
 }
 
 pub(crate) struct LimitTimes {
@@ -542,6 +546,19 @@ pub(crate) fn career_limit_text(room: usize, names: &[String], calendar: &[Strin
         ));
     }
     text
+}
+
+/// What stops Play on a career that races more added tracks than the game holds: the game reads the missing track's
+/// record as it loads the career and closes.
+pub(crate) fn career_limit_stop(limit: &swofty_core::tracks::TrackLimit) -> Option<String> {
+    if !limit.career || limit.racing.is_empty() {
+        return None;
+    }
+    Some(trf!(
+        "The game holds {room} tracks, and these tracks on the career's calendar don't fit: {list}. The game would crash while loading the career, so it wasn't started. The saved career is unchanged. Please use Send logs so we can help.",
+        room = limit.room,
+        list = some_of(&limit.racing)
+    ))
 }
 
 pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
@@ -977,6 +994,40 @@ mod tests {
                 "{plain} Okayama was put on its calendar. If a later round still races there, the player who started the career should choose another track for it in Edit career."
             )
         );
+    }
+
+    #[test]
+    fn only_a_career_that_races_a_track_without_room_stops_play() {
+        let limit = swofty_core::tracks::TrackLimit {
+            room: 64,
+            stock: 43,
+            names: vec!["Okayama".into(), "Mugello".into()],
+            calendar: vec!["Mugello".into()],
+            career: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            career_limit_stop(&limit),
+            None,
+            "given up again or not in the save yet"
+        );
+        let limit = swofty_core::tracks::TrackLimit {
+            racing: vec!["Mugello".into()],
+            ..limit
+        };
+        let stop = career_limit_stop(&limit).unwrap();
+        assert!(
+            stop.starts_with(
+                "The game holds 64 tracks, and these tracks on the career's calendar don't fit: Mugello."
+            ),
+            "{stop}"
+        );
+        assert_eq!(track_stop(Verdict::Go, Some(stop.clone())), Verdict::Stop(stop));
+        let own = swofty_core::tracks::TrackLimit {
+            career: false,
+            ..limit
+        };
+        assert_eq!(career_limit_stop(&own), None);
     }
 
     #[test]

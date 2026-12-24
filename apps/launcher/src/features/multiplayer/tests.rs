@@ -3333,6 +3333,11 @@ mod career_sets {
     #[test]
     fn a_careers_calendar_is_read_again_after_a_short_break() {
         use super::super::fix::read_calendar;
+        use swofty_core::profile::CareerCalendar;
+        let mugello = || CareerCalendar {
+            racing: vec!["rw_mugello_26".to_owned()],
+            ..CareerCalendar::default()
+        };
         let tries = std::cell::Cell::new(0);
         let failing = |times: i32, why: &'static str| {
             tries.set(0);
@@ -3340,22 +3345,22 @@ mod career_sets {
             move || {
                 tries.set(tries.get() + 1);
                 match tries.get() > times {
-                    true => Ok(vec!["rw_mugello_26".to_owned()]),
+                    true => Ok(mugello()),
                     false => Err(why.to_owned()),
                 }
             }
         };
-        assert_eq!(
-            read_calendar(failing(2, "offline"), |_| {}).unwrap(),
-            ["rw_mugello_26"]
-        );
+        assert_eq!(read_calendar(failing(2, "offline"), |_| {}), Ok(mugello()));
         assert_eq!(
             read_calendar(failing(9, "offline"), |_| {}),
             Err("offline".to_owned())
         );
         assert_eq!(tries.get(), 3);
         let not_in = "you are in no career with that id";
-        assert_eq!(read_calendar(failing(9, not_in), |_| {}), Ok(Vec::new()));
+        assert_eq!(
+            read_calendar(failing(9, not_in), |_| {}),
+            Ok(CareerCalendar::default())
+        );
         assert_eq!(tries.get(), 1);
     }
 

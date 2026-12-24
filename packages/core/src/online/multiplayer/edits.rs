@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::addons::storage;
 use crate::launcher::ProfileTrack;
+use crate::profile::CareerCalendar;
 
 /// The addon that applies the edits, and where under the game folder it writes each career's report.
 pub const EDITOR_ADDON: &str = "swofty.coop-career-editor";
@@ -85,12 +86,16 @@ impl CareerEdits {
 
     /// The weekends these changes put on the career's calendar, by the names the game gives them: the rounds of the
     /// newest change first, each change in the order it races them, and a weekend another took the round of last.
-    /// Both players' launchers read the same list, so both builds keep the same tracks.
-    pub fn calendar_weekends(&self) -> Vec<String> {
+    /// Only a change a save took in is in the career, so only that one's rounds are its calendar's now. Both players'
+    /// launchers read the same list, so both builds keep the same tracks.
+    pub fn calendar(&self) -> CareerCalendar {
         let mut batches: Vec<&EditBatch> = self.batches.iter().filter(|b| b.changes_calendar()).collect();
         batches.sort_by_key(|b| b.seq);
         let mut out: Vec<String> = Vec::new();
         let mut rounds: BTreeMap<u64, String> = BTreeMap::new();
+        // The newest order of the rounds; the rounds set since then are in `rounds`.
+        let mut ordered: Vec<String> = Vec::new();
+        let mut racing: Vec<String> = Vec::new();
         for b in batches {
             let mut set: BTreeMap<u64, String> = BTreeMap::new();
             let mut order: Vec<String> = Vec::new();
@@ -120,6 +125,7 @@ impl CareerEdits {
             }
             if !order.is_empty() {
                 rounds.clear();
+                ordered.clone_from(&order);
             }
             let mut now: Vec<String> = Vec::new();
             for weekend in order.into_iter().chain(set.into_values()) {
@@ -127,11 +133,15 @@ impl CareerEdits {
                     now.push(weekend);
                 }
             }
+            if b.applied_version.is_some() || b.seq <= self.applied {
+                racing = ordered.iter().chain(rounds.values()).cloned().collect();
+            }
             out.retain(|w| !now.contains(w));
             now.append(&mut out);
             out = now;
         }
-        out
+        let (racing, others) = out.into_iter().partition(|w| racing.contains(w));
+        CareerCalendar { racing, others }
     }
 
     /// Why the calendar in the game's last `report` can't take another change. A round is named by its number, so a
@@ -978,7 +988,12 @@ mod tests {
     fn the_calendars_weekends_come_newest_change_first_and_the_same_from_any_order_of_batches() {
         let reorder = json!({ "op": "season.calendar.reorder",
                               "args": { "order": ["rw_kyalami_26", "rw_monza_26", "rw_sochi_26"] } });
+        let calendar = |racing: &[&str], others: &[&str]| CareerCalendar {
+            racing: racing.iter().map(|w| (*w).to_owned()).collect(),
+            others: others.iter().map(|w| (*w).to_owned()).collect(),
+        };
         let mut edits = CareerEdits {
+            applied: 3,
             batches: vec![
                 batch(
                     1,
@@ -989,20 +1004,64 @@ mod tests {
             ],
             ..CareerEdits::default()
         };
-        let want = ["rw_kyalami_26", "rw_sochi_26", "rw_mugello_26"];
+        let want = calendar(&["rw_kyalami_26", "rw_sochi_26"], &["rw_mugello_26"]);
         assert_eq!(
-            edits.calendar_weekends(),
+            edits.calendar(),
             want,
             "the one whose round went to another comes last"
         );
         edits.batches.reverse();
-        assert_eq!(edits.calendar_weekends(), want);
-        edits.batches.push(batch(4, json!([reorder])));
+        assert_eq!(edits.calendar(), want);
+        edits.applied = 1;
         assert_eq!(
-            edits.calendar_weekends(),
-            ["rw_kyalami_26", "rw_monza_26", "rw_sochi_26", "rw_mugello_26"]
+            edits.calendar(),
+            calendar(&["rw_sochi_26", "rw_mugello_26"], &["rw_kyalami_26"]),
+            "a change that waits hasn't taken the round yet"
         );
-        assert!(CareerEdits::default().calendar_weekends().is_empty());
+        edits.batches.push(batch(4, json!([reorder])));
+        edits.applied = 4;
+        assert_eq!(
+            edits.calendar(),
+            calendar(
+                &["rw_kyalami_26", "rw_monza_26", "rw_sochi_26"],
+                &["rw_mugello_26"]
+            )
+        );
+        assert!(CareerEdits::default().calendar().is_empty());
+    }
+
+    #[test]
+    fn a_calendar_changed_by_one_saved_batch_races_all_its_rounds() {
+        let weekends = [
+            (2, "rw_bahrain"),
+            (3, "rw_montreal"),
+            (4, "rw_austria"),
+            (5, "rw_silveac"),
+            (6, "rw_spa_francorchamps"),
+            (7, "rw_triohon"),
+            (8, "rw_mugello"),
+            (9, "rw_madrid"),
+            (10, "rw_baku"),
+            (11, "rw_singapore"),
+            (12, "rw_anderst"),
+            (13, "rw_brazil"),
+            (14, "rw_hockenheim_2001"),
+            (15, "rw_sochi"),
+            (16, "rw_abu_dhabi"),
+        ];
+        let mut ops: Vec<Value> = weekends.iter().map(|(r, w)| set_round(*r, w)).collect();
+        ops.push(json!({ "op": "drivers.swap", "args": { "a": 1, "b": 2 } }));
+        let mut one = batch(1, json!(ops));
+        one.applied_version = Some(16);
+        let edits = CareerEdits {
+            version: 32,
+            applied: 1,
+            batches: vec![one],
+            ..CareerEdits::default()
+        };
+        let calendar = edits.calendar();
+        assert_eq!(calendar.racing, weekends.map(|(_, w)| w));
+        assert!(calendar.others.is_empty());
     }
 
     #[test]

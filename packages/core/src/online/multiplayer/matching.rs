@@ -13,7 +13,7 @@ use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage};
 use crate::install::Game;
 use crate::manifest::{AddonManifest, Binds, Multiplayer};
-use crate::profile::Profile;
+use crate::profile::{CareerCalendar, Profile};
 use crate::store::Store;
 
 /// The profile a game started to play with a host builds; the profile picker leaves it out.
@@ -719,7 +719,7 @@ pub fn write_career_profile(
     store: &Store,
     set: &CareerProfile,
     left_out: &[String],
-    calendar: Vec<String>,
+    calendar: CareerCalendar,
     own_profile: &str,
     listing: impl FnOnce() -> Option<Vec<Addon>>,
 ) -> crate::Result<(Profile, Vec<LeftOff>)> {

@@ -233,6 +233,59 @@ fn the_tracks_of_the_careers_calendar_take_their_room_first_in_its_order() {
     );
 }
 
+/// A 2-player career with 45 track addons whose saved calendar races six of them, one of which the full lists left out.
+#[test]
+fn a_career_with_45_tracks_keeps_the_six_its_calendar_races_in_any_load_order() {
+    let listed = ListedTracks::of(&stock_lists());
+    let raced = [
+        "silveac",
+        "triohon",
+        "mugello",
+        "anderst",
+        "hockenheim_2001",
+        "sochi",
+    ];
+    let mut tracks: Vec<BuildTrack> = (0..39)
+        .map(|i| build_track(&format!("mod.r{i}"), &format!("r{i}"), "melbourne"))
+        .collect();
+    for code in raced {
+        tracks.push(build_track(&format!("mod.{code}"), code, "melbourne"));
+    }
+    assert_eq!(tracks.len(), 45);
+    let gone = |tracks: &[BuildTrack], career: &[String]| -> Vec<String> {
+        fit_track_lists(
+            &listed,
+            tracks.to_vec(),
+            &BTreeSet::new(),
+            career,
+            &BTreeSet::new(),
+        )
+        .1
+        .iter()
+        .map(|((_, p, _), _)| p.track_code.clone())
+        .collect()
+    };
+    let before = gone(&tracks, &[]);
+    assert_eq!(before.len(), 16);
+    assert!(raced.iter().all(|r| before.contains(&(*r).to_owned())));
+    let career: Vec<String> = ["rw_bahrain", "rw_montreal"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(raced.iter().map(|r| format!("rw_{r}")))
+        .collect();
+    let now = gone(&tracks, &career);
+    assert_eq!(now, (23..39).map(|i| format!("r{i}")).collect::<Vec<_>>());
+    assert_eq!(
+        gone(&tracks, &career),
+        now,
+        "the partner's PC leaves out the same"
+    );
+    tracks.reverse();
+    let now = gone(&tracks, &career);
+    assert_eq!(now.len(), 16);
+    assert!(raced.iter().all(|r| !now.contains(&(*r).to_owned())));
+}
+
 #[test]
 fn a_weekend_names_its_track_in_either_season_style() {
     let at = crate::tracks::weekend_is_at;

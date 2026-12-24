@@ -949,12 +949,17 @@ impl Rig {
             addons: Vec::new(),
             options: BTreeMap::new(),
         };
-        let calendar = vec!["rw_mugello_26".to_owned()];
-        let written = write_career_profile(&self.store, &set, &[], calendar, "mine", || {
+        let calendar = CareerCalendar {
+            racing: vec!["rw_mugello_26".to_owned()],
+            others: vec!["rw_sochi_26".to_owned()],
+        };
+        let written = write_career_profile(&self.store, &set, &[], calendar.clone(), "mine", || {
             Some(self.listing.clone())
         })
         .unwrap();
-        assert_eq!(written.0.calendar, ["rw_mugello_26"]);
+        assert_eq!(written.0.calendar, calendar);
+        let read = self.store.profile(CAREER_PROFILE).unwrap();
+        assert_eq!(read.calendar, calendar);
         written
     }
 }

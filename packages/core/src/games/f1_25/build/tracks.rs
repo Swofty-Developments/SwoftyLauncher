@@ -141,7 +141,7 @@ pub(super) fn fit_tracks(
     let season = crate::tracks::season_tracks(store, order, addons, &stock);
     let tracks = std::mem::take(&mut fitted.tracks);
     let (kept, full) =
-        crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded, &p.calendar, &season);
+        crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded, &p.calendar.weekends(), &season);
     fitted.tracks = kept;
     let names: Vec<String> = full
         .iter()
@@ -165,16 +165,18 @@ pub(super) fn fit_tracks(
         }
     }
     fitted.warning = crate::tracks::track_lists_full_warning(&listed, &names);
-    let calendar = full
-        .iter()
-        .zip(&names)
-        .filter(|(((_, pkg, _), _), _)| {
-            p.calendar
-                .iter()
-                .any(|w| crate::tracks::weekend_is_at(w, &pkg.track_code))
-        })
-        .map(|(_, name)| name.clone())
-        .collect();
+    let on = |weekends: &[String]| -> Vec<String> {
+        full.iter()
+            .zip(&names)
+            .filter(|(((_, pkg, _), _), _)| {
+                weekends
+                    .iter()
+                    .any(|w| crate::tracks::weekend_is_at(w, &pkg.track_code))
+            })
+            .map(|(_, name)| name.clone())
+            .collect()
+    };
+    let (racing, calendar) = (on(&p.calendar.racing), on(&p.calendar.weekends()));
     fitted.limit = crate::tracks::TrackLimit::new(
         &listed,
         names,
@@ -184,6 +186,7 @@ pub(super) fn fit_tracks(
     )
     .map(|limit| crate::tracks::TrackLimit {
         calendar,
+        racing,
         career: p.name == CAREER_PROFILE,
         ..limit
     });

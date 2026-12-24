@@ -11,6 +11,7 @@ use swofty_core::online::multiplayer::types::{
     CareerKind, CareerProfile, CareerTerms, FixStep, HostPrint, LaunchAsk, Phase, SessionState, StepProblem,
     StepState,
 };
+use swofty_core::profile::CareerCalendar;
 use swofty_core::store::Store;
 use swofty_i18n::{tr, trf, trn};
 
@@ -652,7 +653,7 @@ pub(crate) fn run_career(
     left_out: &[String],
     host: bool,
     room_addons: Vec<catalog::Addon>,
-    calendar: Result<Vec<String>, String>,
+    calendar: Result<CareerCalendar, String>,
     job: &MatchJob,
 ) -> Result<Built, FixFailure> {
     let fetched = matching::listing_now(&store.root);
@@ -684,7 +685,7 @@ pub(crate) fn run_career(
     job.current()?;
     let (calendar, unread) = match calendar {
         Ok(calendar) => (calendar, None),
-        Err(why) => (Vec::new(), Some(why)),
+        Err(why) => (CareerCalendar::default(), Some(why)),
     };
     let (played, left_off) =
         matching::write_career_profile(store, set, left_out, calendar, own_profile, || fetched)
@@ -719,16 +720,16 @@ const NOT_IN_CAREER: &str = "you are in no career with that id";
 /// The career's calendar from `read`, tried again twice, so a short break of the connection stops no build. A room
 /// server that tells a guest nothing of a career they aren't in yet leaves the calendar empty.
 pub(crate) fn read_calendar(
-    read: impl Fn() -> Result<Vec<String>, String>,
+    read: impl Fn() -> Result<CareerCalendar, String>,
     sleep: impl Fn(Duration),
-) -> Result<Vec<String>, String> {
+) -> Result<CareerCalendar, String> {
     let mut last = String::new();
     for wait in [0, 1, 3] {
         sleep(Duration::from_secs(wait));
         match read() {
             Err(why) if why.contains(NOT_IN_CAREER) => {
                 diag::line("launcher: the career's calendar isn't shown before this player is in the career");
-                return Ok(Vec::new());
+                return Ok(CareerCalendar::default());
             }
             Err(why) => last = why,
             calendar => return calendar,
