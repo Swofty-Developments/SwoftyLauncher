@@ -279,11 +279,12 @@ bool hook(safetyhook::InlineHook &slot, const wchar_t *module, const char *funct
     FARPROC at = m ? GetProcAddress(m, function) : nullptr;
     if (!at)
         return false;
-    auto made = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), detour);
+    // In only once it is in its slot: another thread can call the function at any moment, and the detour goes on through it.
+    auto made = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), detour, safetyhook::InlineHook::StartDisabled);
     if (!made)
         return false;
     slot = std::move(*made);
-    return true;
+    return slot.enable().has_value();
 }
 
 } // namespace

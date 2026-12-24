@@ -68,7 +68,8 @@ writes that the game was ended from outside.
 When the game starts to quit (the menu's Quit or its window closing: Unreal's `RequestExit` posts the quit message on the
 game's thread, then takes the engine down), one `exit begins: ` line comes first. With `exit record: on, its start too` in
 the log and a fault's exit code (3221225477), `exit begins: ` and no `exit: ` line is a game that died while it closed, and
-neither line a crash while it ran. A log that only says `exit record: on` can't tell.
+neither line most likely a crash while it ran (a quit before the engine's first tick or from another thread leaves none
+either). A log that only says `exit record: on` can't tell.
 
 `SWOFTY_F1M_EXIT_RECORD=0` (or `off`) leaves the hooks out.
 

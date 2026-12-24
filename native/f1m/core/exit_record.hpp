@@ -11,7 +11,7 @@
 // One "exit begins: " line comes before it when the game starts to quit: Unreal's RequestExit, which the menu's Quit and
 // the window's close lead to, posts the quit message (PostQuitMessage) on the game's thread and only then takes the
 // engine down. With "exit record: on, its start too" in the log, that line and no "exit: " line is a game that died while
-// it closed, and a fault's exit code with neither line is a crash while it ran.
+// it closed, and a fault's exit code with neither line is most likely a crash while it ran.
 namespace f1m::exit_record {
 
 // Hooks the exits and appends to `log` through a handle opened now. Returns the line that says what is on. With
