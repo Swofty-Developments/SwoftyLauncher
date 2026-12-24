@@ -445,6 +445,13 @@ F1M = [
                                Objects(['third_party/safetyhook/Zydis.c'], ['-O2', '-Ithird_party/safetyhook'], WINDOWS)], 'dll',
             ldflags=['-lws2_32']),
 ]
+# Memory errors and undefined behaviour that the plain builds above may run through without a sign. A test goes on after
+# one, so a run tells them all; run_f1m_san_test.sh fails it.
+F1M_SANITIZE = ['-fsanitize=address,undefined', '-fsanitize-recover=address,undefined']
+F1M_SAN_FLAGS = [f for f in F1M_FLAGS if f not in ('-O2', '-Werror', '-Wno-nullability-completeness')] + ['-O1', '-g1'] + F1M_SANITIZE
+F1M_SAN_CORE = Objects(F1M_PORTABLE, F1M_SAN_FLAGS, HOST)
+F1M_SAN = [Program(f'f1m_{t}_test_san', [Objects([f'test/f1m/{t}_test.cpp'], F1M_SAN_FLAGS, HOST), F1M_SAN_CORE],
+                   ldflags=F1M_SANITIZE + ['-pthread'], when='sanitizers') for t in ('core', 'live')]
 
 JSON = [
     Program('json_test.obj', [Objects(['test/json/json_test.cpp'], JSON_FLAGS, WINDOWS)], 'obj'),
@@ -526,6 +533,8 @@ SCRIPTS = [
     Script('json', 'swofty::json unit test', ['bash', 'native/test/run_json_test.sh', '{out}'], programs=JSON),
     Script('f1m', 'F1 Manager 2024 native (loader gate, core, capability table, bridge, sites.h)',
            ['bash', 'native/test/run_f1m_test.sh', '{out}'], programs=F1M),
+    Script('f1m_san', 'F1 Manager 2024 core and live tests with address and undefined behaviour sanitizers',
+           ['bash', 'native/test/run_f1m_san_test.sh', '{out}'], programs=F1M_SAN),
     Script('build_gate', 'Loader build gate unit test', ['bash', 'native/test/run_build_gate_test.sh']),
     Script('apply', 'Live apply paths (scheduler, put-back, context, budgets, sizing, stat ids, reports)',
            ['bash', 'native/test/run_apply_test.sh', '{out}'], programs=APPLY),
