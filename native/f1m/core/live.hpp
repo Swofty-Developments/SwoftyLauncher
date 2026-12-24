@@ -40,6 +40,7 @@
 #include "state.hpp"
 #include "guard.hpp"
 #include "status.hpp"
+#include "stints.hpp"
 #include "weather.hpp"
 
 // The core's side of the running game: it puts in the hooks of every capability that is ok (a hook that does not go
@@ -198,6 +199,9 @@ public:
     // race.puppet weather {"on"}: off leaves the weather on a guest's page as its session began, until the connection that
     // turned it off is gone.
     Status weather(bool on, uint64_t conn = 0);
+    // race.puppet stints {"on"}: off sends no car's stints and draws none on a guest's tyre history, until the connection
+    // that turned it off is gone.
+    Status stints(bool on, uint64_t conn = 0);
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
@@ -439,6 +443,14 @@ private:
     void show_laps(uintptr_t sim);
     // What was kept for a session the game has left goes with it.
     void old_laps_go();
+    stints::Sender stints_out_;
+    stints::Page stints_;
+    std::atomic<bool> stints_off_{false};
+    std::atomic<uint64_t> stints_conn_{0};
+    unsigned stints_pairing_ = 0;
+    bool stints_drawn_told_ = false;
+    bool shares_stints() const;
+    void show_stints(uintptr_t sim);
     recording::Recorder recorder_;
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
     uintptr_t rate_at_ = 0;

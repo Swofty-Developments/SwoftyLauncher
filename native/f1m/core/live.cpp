@@ -555,6 +555,10 @@ void Live::on_race_tick(uintptr_t sim)
     // With a room but nothing of the host's in it yet, this race is still the player's own.
     if (sound && puppet_.shows(sim))
         show_laps(sim);
+    if (sound && puppet_.shows(sim))
+        show_stints(sim);
+    else if (p_ && race_read_ && shares_stints() && !puppeted())
+        stints_out_.see(*p_, sim);
     report_standing(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
@@ -572,7 +576,7 @@ void Live::on_race_tick(uintptr_t sim)
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
-    std::string recorded, known, spoken, happened, laps;
+    std::string recorded, known, spoken, happened, laps, stints;
     const auto who = driving(sim);
     if (fresh) {
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
@@ -590,6 +594,8 @@ void Live::on_race_tick(uintptr_t sim)
             happened = events_out_.due(*p_, sim);
         if (shares_laps())
             laps = laps_.due(*p_, sim, who);
+        if (shares_stints())
+            stints = stints_out_.due();
     }
     std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded, command_handlers());
     if (!known.empty())
@@ -600,6 +606,8 @@ void Live::on_race_tick(uintptr_t sim)
         frame.insert(frame.size() - 1, ",\"events\":" + happened);
     if (!laps.empty())
         frame.insert(frame.size() - 1, ",\"laps\":" + laps);
+    if (!stints.empty())
+        frame.insert(frame.size() - 1, ",\"stints\":" + stints);
     emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame);
 }
 
@@ -1018,6 +1026,28 @@ void Live::show_laps(uintptr_t sim)
              std::to_string(stints_told_ = pages_.stints()));
     if (const std::string why = pages_.problem(); !why.empty())
         log_("race.puppet: laps or stops of the player's own cars are not shown: " + why);
+}
+
+bool Live::shares_stints() const { return !stints_off_ && table_ && table_->status("race.puppet.stints").ok(); }
+
+void Live::show_stints(uintptr_t sim)
+{
+    if (!shares_stints() || puppet_.shows_replay() || puppet_.finish_asked() || puppet_.host_ahead())
+        return;
+    stints_.follow(*p_, sim, row("race.puppet.stints"));
+    if (!log_)
+        return;
+    if (stints_.drawn() && !std::exchange(stints_drawn_told_, true))
+        log_("race.puppet: the tyre history follows the host's game");
+    if (const std::string why = stints_.problem(); !why.empty())
+        log_("race.puppet: stints of the tyre history are not shown: " + why);
+}
+
+Status Live::stints(bool on, uint64_t conn)
+{
+    stints_off_ = !on;
+    stints_conn_ = on ? 0 : conn;
+    return Status::good();
 }
 
 Status Live::share_laps(bool on, uint64_t conn)
@@ -2693,6 +2723,8 @@ void Live::closed(uint64_t conn)
         weather_off_ = false;
     if (uint64_t off = conn; replays_conn_.compare_exchange_strong(off, 0))
         replays_off_ = false;
+    if (uint64_t off = conn; stints_conn_.compare_exchange_strong(off, 0))
+        stints_off_ = false;
     if (uint64_t off = conn; laps_conn_.compare_exchange_strong(off, 0))
         laps_off_ = false;
     bool mapped;
@@ -4069,6 +4101,10 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
                 old_laps_go();
                 if (shares_laps())
                     pages_.take(*p_, sim(), frame);
+                if (std::exchange(stints_pairing_, puppet_.pairing()) != puppet_.pairing())
+                    stints_.forget();
+                if (shares_stints())
+                    stints_.take(frame);
             }
             take_events(frame, t->second);
         }

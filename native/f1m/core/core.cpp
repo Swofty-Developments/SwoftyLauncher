@@ -794,6 +794,13 @@ void Core::run(const Call &call, Reply reply)
         }
         const Status has = table_.status("race.puppet.weather");
         s = has.ok() ? live().weather(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "stints") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("stints takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.stints");
+        s = has.ok() ? live().stints(args["on"].as_bool(), call.conn) : has;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "replays") {
         if (!args["on"].is_bool()) {
             reply(Status::refused("replays takes {\"on\": true | false}"), {});

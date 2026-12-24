@@ -41,6 +41,7 @@
 #include "recording.hpp"
 #include "sites.hpp"
 #include "state.hpp"
+#include "stints.hpp"
 #include "ue.hpp"
 #include "weather.hpp"
 #include "ws.hpp"
@@ -393,13 +394,13 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 35,
-           "thirty-five capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 36,
+           "thirty-six capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
            "race.puppet.start, "
-           "race.puppet.weather, race.puppet.tyres, "
+           "race.puppet.weather, race.puppet.tyres, race.puppet.stints, "
            "career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
@@ -447,6 +448,9 @@ static void database()
     expect(t.status("race.puppet.tyres").ok() && table(arm_of({"race.puppet"})).status("race.puppet.tyres").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.tyres").ok(),
            "race.puppet.tyres is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.stints").ok() && table(arm_of({"race.puppet"})).status("race.puppet.stints").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.stints").ok(),
+           "race.puppet.stints is told with race.puppet, and only with it");
     expect(t.status("race.control.session_setup").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.session_setup").ok(),
            "race.control.session_setup is told with race.control, and only with it");
@@ -8384,6 +8388,271 @@ static void tyre_history(const Layout &layout)
     }
 }
 
+// The game's tyre history page as the core's rows find it: the function that draws a stint (rva 0x22ff740), the look at each
+// car in practice and qualifying (0x22f8dd0) and the finished lap of a race (0x22fa980).
+struct StintPage {
+    struct Bar {
+        int32_t lap = 0, end_lap = 0;
+        float from = 0, to = 0;
+        uint8_t type = 0;
+        bool operator==(const Bar &) const = default;
+    };
+    RoomGame g;
+    std::vector<uint8_t> view = std::vector<uint8_t>(0x1000, 0);
+    std::map<std::pair<unsigned, unsigned>, Bar> bars;
+    std::array<uint8_t, 20> sets{};
+    unsigned calls = 0;
+    bool works = true;
+
+    StintPage(const Layout &layout, bool race, const char *off = nullptr) : g(layout, race ? 9 : 1, off)
+    {
+        using namespace f1m;
+        g.r.p.allow(view.data(), view.size());
+        g.own.session[car_setup::STAGE] = race ? car_setup::RACE : uint8_t(1);
+        g.own.put(stints::VIEW, SimImage::address(view));
+        const uintptr_t self = g.own.at();
+        std::memcpy(view.data() + stints::VIEW_SIM, &self, sizeof self);
+        g.r.p.fns[at(g.r.rows, "race.puppet.stints")] = [this](uintptr_t screens, uintptr_t car, uintptr_t ends) {
+            expect(screens == SimImage::address(view) && car < 20 && ends < 2, "the game's function gets the page and a car");
+            calls++;
+            if (works)
+                draw(unsigned(car), ends);
+            return uintptr_t(0);
+        };
+    }
+    uint8_t *entry(unsigned car) { return view.data() + f1m::stints::ENTRIES + car * f1m::stints::ENTRY_SIZE; }
+    void draw(unsigned car, bool ends)
+    {
+        using namespace f1m::recording;
+        uint8_t *e = entry(car);
+        const auto lap = static_cast<int8_t>(g.own.car<int32_t>(car, CAR_LAP) + 1);
+        const auto clock = g.own.get<float>(CLOCK);
+        Bar b{lap, lap, clock, clock, g.own.car<uint8_t>(car, CAR_TYRE_TYPE)};
+        if (ends) {
+            b.lap = static_cast<int8_t>(e[0x27]);
+            std::memcpy(&b.from, e + 0x28, sizeof b.from);
+        }
+        bars[{car, e[0x24]}] = b;
+        const float none = 0;
+        if (ends)
+            e[0x24]++;
+        e[0x27] = ends ? 0xff : uint8_t(lap);
+        std::memcpy(e + 0x28, ends ? &none : &clock, sizeof clock);
+    }
+    void begins_race()
+    {
+        for (unsigned i = 0; i < 20; i++) {
+            bars[{i, 0}] = {1, 1, 0, 0, g.own.car<uint8_t>(i, f1m::recording::CAR_TYRE_TYPE)};
+            sets[i] = g.own.car<uint8_t>(i, f1m::laps::TYRE_SET);
+        }
+    }
+    // The page's own tick.
+    void look()
+    {
+        for (unsigned i = 0; i < 20; i++) {
+            uint8_t *e = entry(i);
+            e[0x20] = g.own.car<uint8_t>(i, f1m::recording::CAR_RUN) < 2;
+            if (e[0x20] != e[0x21])
+                draw(i, !e[0x20]);
+            e[0x21] = e[0x20];
+        }
+    }
+    void finish_lap(unsigned car)
+    {
+        using namespace f1m::recording;
+        const int32_t lap = g.own.car<int32_t>(car, CAR_LAP) + 1;
+        uint8_t &n = entry(car)[0x24];
+        bars[{car, n}].end_lap = lap;
+        if (const auto set = g.own.car<uint8_t>(car, f1m::laps::TYRE_SET); set != sets[car]) {
+            bars[{car, ++n}] = {lap, lap, 0, 0, g.own.car<uint8_t>(car, CAR_TYRE_TYPE)};
+            sets[car] = set;
+        }
+    }
+    // Laps and compounds, without the times a race's page does not have.
+    std::map<std::pair<unsigned, unsigned>, Bar> laps() const
+    {
+        auto out = bars;
+        for (auto &[key, b] : out)
+            b.from = b.to = 0;
+        return out;
+    }
+};
+
+// Every car's stints on a guest's tyre history page are the host's, also the ones from before it came and those of a race.
+static void stint_history(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    const auto block = [](unsigned car) { return sim::CARS + car * sim::CAR_STRIDE; };
+    const auto shows = [](StintPage &page, const std::string &frame, bool race) {
+        const bool taken = page.g.r.apply(frame).ok();
+        page.g.r.l.on_sim_step(page.g.own.at());
+        page.g.r.tick(page.g.own.at());
+        if (!race)
+            page.look();
+        return taken;
+    };
+    for (const bool race : {false, true}) {
+        StintPage host(host_build, race), guest(guest_build, race), late(guest_build, race),
+            without(guest_build, race, "race.puppet.stints");
+        SimImage &own = host.g.own;
+        host.g.r.control(4);
+        own.tyres.assign(20, 2);
+        std::array<int32_t, 20> laps{};
+        for (unsigned i = 0; i < 20 && !race; i++)
+            own.pits[i] = orders::IN_GARAGE;
+        for (StintPage *page : {&guest, &late, &without}) {
+            page->g.own.tyres.assign(20, 1);
+            page->g.own.commit(1, 0, 1);
+            for (unsigned i = 0; i < 20; i++) {
+                page->g.own.put(block(i) + CAR_RUN, uint8_t(race ? 1 : orders::IN_GARAGE));
+                page->g.own.put(block(i) + laps::TYRE_SET, uint8_t(9));
+            }
+            if (race)
+                page->begins_race();
+            page->g.r.tick(page->g.own.at());
+            page->g.r.l.puppet(true, 4);
+        }
+        unsigned n = 1;
+        bool taken = true, told = true;
+        const auto seconds = [&](unsigned count, bool with_late, const std::vector<unsigned> &finish = {}) {
+            for (unsigned k = 0; k < count; k++, n++) {
+                own.commit(n, 0, uint8_t(n));
+                for (const unsigned car : finish)
+                    laps[car] += k == 0;
+                for (unsigned i = 0; i < 20; i++)
+                    own.put(block(i) + CAR_LAP, laps[i]);
+                if (race && n == 1)
+                    host.begins_race();
+                for (const unsigned car : finish)
+                    if (race && k == 0)
+                        host.finish_lap(car);
+                if (!race)
+                    host.look();
+                const std::string frame = host.g.finished();
+                told = told && has(frame, "\"stints\":{\"stage\":");
+                if (n < 3)
+                    continue;
+                taken = shows(guest, frame, race) && shows(without, frame, race) && taken;
+                if (with_late)
+                    taken = shows(late, frame, race) && taken;
+            }
+        };
+        const auto fits = [&](unsigned car, uint8_t set, uint8_t type) {
+            own.put(block(car) + laps::TYRE_SET, set);
+            own.tyres[car] = type;
+        };
+        std::vector<unsigned> all(20);
+        for (unsigned i = 0; i < 20; i++)
+            all[i] = i;
+        seconds(4, false);
+        if (race) {
+            seconds(3, false, all);
+            // Tyres that go on in the box count from the next lap the car finishes.
+            fits(4, 3, 0);
+            fits(5, 4, 3);
+            seconds(2, false);
+            seconds(3, false, all);
+            fits(4, 5, 4);
+            seconds(3, false, {4, 7});
+        } else {
+            for (unsigned i = 0; i < 20; i++) {
+                fits(i, uint8_t(i), uint8_t(i % 5));
+                if (i != 9)
+                    own.pits.erase(i);
+            }
+            own.pits[0] = 1;
+            seconds(3, false);
+            seconds(3, false, all);
+            own.pits[4] = own.pits[6] = orders::IN_GARAGE;
+            seconds(3, false, {7});
+            fits(4, 3, 1);
+            own.pits.erase(4);
+            seconds(2, false);
+            own.pits[4] = orders::IN_GARAGE;
+            seconds(2, false, {4});
+        }
+        expect(told, "each of the host's frames has stints");
+        expect(late.calls == 0 && guest.g.r.l.puppeted(), "one guest sees the session from its start, one comes later");
+        seconds(25, true);
+        expect(taken, "the frames are taken");
+        const auto same = [&](const StintPage &page) { return race ? page.laps() == host.laps() : page.bars == host.bars; };
+        expect(host.bars.size() == (race ? 23u : 20u) && host.bars.at({4, 1}).type == (race ? 0 : 1),
+               "the host's own page has every stint");
+        expect(same(guest), "a guest's has the same ones, from the same laps on the same compounds");
+        expect(same(late), "and so has the one that came later, with the stints from before");
+        const unsigned drawn = late.calls;
+        seconds(21, true);
+        expect(late.calls == drawn && same(late), "nothing is drawn again while no stint changes");
+        if (race) {
+            seconds(2, true, {4});
+        } else {
+            own.pits.erase(4);
+            seconds(3, true);
+        }
+        expect(same(guest) && same(late) && late.calls > drawn, "and the page goes on with the session");
+        bool kept = true;
+        for (const StintPage *page : {&guest, &late})
+            for (unsigned i = 0; i < 20; i++)
+                kept = kept && page->g.own.car<int32_t>(i, CAR_LAP) == laps[i] &&
+                       page->g.own.car<uint8_t>(i, CAR_TYRE_TYPE) == own.tyres[i] &&
+                       page->g.own.car<uint8_t>(i, laps::TYRE_SET) == 9;
+        expect(kept && late.g.own.get<float>(CLOCK) <= late.g.own.get<float>(PUBLISHED),
+               "the lap, compound and clock are as they were, and the car's set is never written");
+        expect(without.calls == 0 && without.g.r.l.puppeted(), "a game without the function is followed as before");
+
+        guest.g.r.l.stints(false, 9);
+        host.g.r.l.stints(false, 9);
+        const unsigned before = guest.calls;
+        own.commit(n, 0, uint8_t(n));
+        for (unsigned i = 0; i < 20; i++)
+            own.put(block(i) + CAR_LAP, laps[i]);
+        n++;
+        std::string frame = host.g.finished();
+        expect(!has(frame, "\"stints\"") && shows(guest, frame, race) && guest.calls == before, "off, none are sent or drawn");
+        guest.g.r.l.closed(9);
+        host.g.r.l.closed(9);
+    }
+
+    // One that joins its own game's session late, or a host whose core did, knows only a part of it.
+    StintPage begun(host_build, false);
+    begun.g.r.control(4);
+    begun.g.own.commit(40, 0, 1);
+    expect(!has(begun.g.finished(), "\"stints\""), "a host that did not see the session's start sends no stints");
+
+    const auto fault = [&](const std::string &cars, bool works) {
+        StintPage page(guest_build, false);
+        page.g.own.commit(1, 0, 1);
+        page.g.own.put(block(1) + CAR_RUN, orders::IN_GARAGE);
+        page.g.r.tick(page.g.own.at());
+        page.g.r.l.puppet(true, 4);
+        page.works = works;
+        if (!works)
+            page.g.r.p.fns.erase(at(page.g.r.rows, "race.puppet.stints"));
+        StintPage from(host_build, false);
+        from.g.r.control(4);
+        std::string said;
+        for (unsigned second : {39u, 40u, 41u, 42u}) {
+            from.g.own.commit(second, 0, 1);
+            std::string frame = from.g.finished();
+            frame.insert(frame.size() - 1,
+                         ",\"stints\":{\"stage\":1,\"second\":" + std::to_string(second) + ",\"cars\":" + cars + "}");
+            shows(page, frame, false);
+        }
+        unsigned lines = 0;
+        for (const auto &line : page.g.r.lines)
+            lines += has(line, "stints of the tyre history are not shown");
+        return std::pair(page.calls, lines);
+    };
+    expect(fault("[[1,1,[2,3,10,4,11]]]", true) == std::pair(2u, 0u), "a list as a host sends it is drawn, once");
+    for (const char *bad : {"{}", "[[1]]", "[[32,0]]", "[[1,1]]", "[[1,2,[2,3,10,4,11]]]", "[[1,1,[5,3,10,4,11]]]",
+                            "[[1,1,[2,0,10,4,11]]]", "[[1,1,[2,3,10,2,11]]]", "[[1,1,[2,3,10,4,9]]]", "[[1,1,[2,3,10,4,99]]]",
+                            "[[1,1,[2,3,10,4]]]", "[[1,0,[2,3,10,4,11],[2,3,10,4,11]]]"})
+        expect(fault(bad, true) == std::pair(0u, 1u),
+               (std::string("one the game cannot have is not, with one line: ") + bad).c_str());
+    expect(fault("[[1,1,[2,3,10,4,11]]]", false).second == 1, "a function that fails ends it, with one line");
+}
+
 // The guest's game tells what happens in the host's race, and no message of it holds the guest's race.
 static void race_messages(const Layout &layout)
 {
@@ -10197,6 +10466,7 @@ int main()
             driver_feedback(host, guest);
             race_events(host, guest);
             race_laps(host, guest);
+            stint_history(host, guest);
         }
     battery_log();
     career();
