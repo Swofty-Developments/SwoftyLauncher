@@ -1924,5 +1924,18 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "방 세션에서는 방의 애드온만 켜지고, 끝나면 내 애드온이 다시 켜집니다.",
   "Off while you play in this room: {list}. They come back on after.": "이 방에서 플레이하는 동안 꺼짐: {list}. 끝나면 다시 켜집니다.",
   "Update room addons": "방 애드온 업데이트",
-  "Update room addons sets the room's addons from the ones you have on.": "‘방 애드온 업데이트’를 누르면 내가 켜 둔 애드온을 기준으로 방 애드온이 정해집니다."
+  "Update room addons sets the room's addons from the ones you have on.": "‘방 애드온 업데이트’를 누르면 내가 켜 둔 애드온을 기준으로 방 애드온이 정해집니다.",
+  "Delete this career? {career}": "이 커리어를 삭제할까요? {career}",
+  "This deletes the career for all players. Nobody can open it again.": "모든 플레이어의 커리어가 삭제됩니다. 아무도 다시 열 수 없습니다.",
+  "Delete for everyone": "모두에게서 삭제",
+  "Leave this career? {career}": "이 커리어에서 나갈까요? {career}",
+  "The other players keep the career, and the AI takes over your team. To play it again, you need a new invite from the host.": "다른 플레이어는 커리어를 그대로 유지하고, 내 팀은 AI가 맡습니다. 다시 플레이하려면 호스트의 새 초대가 필요합니다.",
+  "Leave career": "커리어 나가기",
+  "Your save of it on this PC goes to a \"deleted\" folder and stays there for 30 days. Your own careers aren't touched.": "이 PC에 있는 해당 커리어의 세이브는 \"deleted\" 폴더로 옮겨져 30일 동안 보관됩니다. 내 개인 커리어는 건드리지 않습니다.",
+  "The career is deleted for all players.": "모든 플레이어의 커리어가 삭제되었습니다.",
+  "You left the career.": "커리어에서 나갔습니다.",
+  "These saves of it are still in the game: {saves}. Delete them there if you don't need them.": "이 커리어의 세이브가 아직 게임에 있습니다: {saves}. 필요 없으면 게임에서 삭제하세요.",
+  "You are in {count} F1 Manager 2024 careers, the most an account can have. Leave or delete a career first.": "F1 Manager 2024 커리어 {count}개에 참여 중이며, 이는 계정당 최대 개수입니다. 먼저 커리어에서 나가거나 커리어를 삭제하세요.",
+  "Your F1 Manager 2024 careers have used up your space on the server. Leave or delete a career first.": "F1 Manager 2024 커리어가 서버의 내 저장 공간을 모두 사용했습니다. 먼저 커리어에서 나가거나 커리어를 삭제하세요.",
+  "Close F1 Manager 2024 first": "먼저 F1 Manager 2024를 종료하세요"
 }

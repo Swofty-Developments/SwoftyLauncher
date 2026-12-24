@@ -154,6 +154,7 @@ pub(crate) enum Work {
     UpdateAddons,
     Advance,
     OpenCareer,
+    DropCareer,
     Choose,
     PutBack,
     DaysInPlace,

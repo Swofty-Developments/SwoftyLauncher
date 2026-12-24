@@ -1853,5 +1853,18 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "Las sesiones de la sala activan exactamente sus addons, y los tuyos vuelven después.",
   "Off while you play in this room: {list}. They come back on after.": "Desactivados mientras juegas en esta sala: {list}. Después se vuelven a activar.",
   "Update room addons": "Actualizar los addons de la sala",
-  "Update room addons sets the room's addons from the ones you have on.": "«Actualizar los addons de la sala» define los addons de la sala a partir de los que tienes activados."
+  "Update room addons sets the room's addons from the ones you have on.": "«Actualizar los addons de la sala» define los addons de la sala a partir de los que tienes activados.",
+  "Delete this career? {career}": "¿Borrar esta trayectoria? {career}",
+  "This deletes the career for all players. Nobody can open it again.": "Esto borra la trayectoria para todos los jugadores. Nadie podrá volver a abrirla.",
+  "Delete for everyone": "Borrar para todos",
+  "Leave this career? {career}": "¿Salir de esta trayectoria? {career}",
+  "The other players keep the career, and the AI takes over your team. To play it again, you need a new invite from the host.": "Los demás jugadores conservan la trayectoria y la IA se hace cargo de tu equipo. Para volver a jugarla, necesitas una nueva invitación del anfitrión.",
+  "Leave career": "Salir de la trayectoria",
+  "Your save of it on this PC goes to a \"deleted\" folder and stays there for 30 days. Your own careers aren't touched.": "Tu partida guardada de ella en este PC va a una carpeta llamada «deleted» y se queda ahí 30 días. Tus propias trayectorias no se tocan.",
+  "The career is deleted for all players.": "La trayectoria se ha borrado para todos los jugadores.",
+  "You left the career.": "Has salido de la trayectoria.",
+  "These saves of it are still in the game: {saves}. Delete them there if you don't need them.": "Estas partidas guardadas de ella siguen en el juego: {saves}. Bórralas allí si no las necesitas.",
+  "You are in {count} F1 Manager 2024 careers, the most an account can have. Leave or delete a career first.": "Estás en {count} trayectorias de F1 Manager 2024, el máximo que puede tener una cuenta. Sal de una o bórrala primero.",
+  "Your F1 Manager 2024 careers have used up your space on the server. Leave or delete a career first.": "Tus trayectorias de F1 Manager 2024 han agotado tu espacio en el servidor. Sal de una o bórrala primero.",
+  "Close F1 Manager 2024 first": "Cierra F1 Manager 2024 primero"
 }

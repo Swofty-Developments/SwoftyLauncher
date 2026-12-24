@@ -1211,3 +1211,46 @@ fn the_hosts_kept_save_is_named_by_its_day_and_checksum() {
     assert_eq!(super::kept_save(&root), None);
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn the_careers_come_with_their_limit_and_an_older_modules_list_without_one() {
+    let career = json!({ "career_id": "1", "owned": true, "can": "delete" });
+    let new =
+        super::careers_of(json!({ "careers": [career], "limit": 30, "storage": { "used": 5, "limit": 9 } }))
+            .unwrap();
+    assert_eq!((new.careers.len(), new.limit), (1, Some(30)));
+    assert_eq!(new.storage.map(|s| (s.used, s.limit)), Some((5, 9)));
+    assert_eq!(new.careers[0].can.as_deref(), Some("delete"));
+    let old = super::careers_of(json!([{ "career_id": "1" }, { "career_id": "2" }])).unwrap();
+    assert_eq!((old.careers.len(), old.limit), (2, None));
+    assert_eq!(old.careers[0].can, None);
+    let unsaid = super::careers_of(json!({ "careers": [], "limit": null })).unwrap();
+    assert_eq!((unsaid.limit, unsaid.storage), (None, None));
+    assert!(super::careers_of(json!("no")).is_err());
+}
+
+#[test]
+fn a_limit_a_later_server_says_differently_never_costs_the_list() {
+    let said = |limit: serde_json::Value, storage: serde_json::Value, can: serde_json::Value| {
+        let career = json!({ "career_id": "1", "can": can });
+        super::careers_of(json!({ "careers": [career], "limit": limit, "storage": storage })).unwrap()
+    };
+    for (limit, storage) in [
+        (json!(30.5), json!({ "used": 5 })),
+        (json!("30"), json!({ "limit": 9 })),
+        (json!(-1), json!(7)),
+        (json!({ "own": 10 }), json!({ "used": "5", "limit": 9 })),
+        (json!(null), json!(null)),
+    ] {
+        let got = said(limit, storage, json!(["delete"]));
+        assert_eq!((got.careers.len(), got.limit, got.storage), (1, None, None));
+        assert_eq!(got.careers[0].can, None);
+    }
+    let more = said(
+        json!(30),
+        json!({ "used": 5, "limit": 9, "soft": 7 }),
+        json!("leave"),
+    );
+    assert_eq!((more.limit, more.storage.map(|s| s.used)), (Some(30), Some(5)));
+    assert_eq!(more.careers[0].can.as_deref(), Some("leave"));
+}

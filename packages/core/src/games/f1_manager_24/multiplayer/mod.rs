@@ -908,6 +908,47 @@ pub struct Career {
     pub room: Option<String>,
     /// Its save on the server.
     pub save: Option<StoredSave>,
+    /// How this player gets rid of it, `delete` or `leave`; none from a server or module that can't do either.
+    #[serde(deserialize_with = "or_none")]
+    pub can: Option<String>,
+}
+
+/// A value this launcher can't read counts as not said, so a later server's never costs the player the whole list.
+fn or_none<'de, D: serde::Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {
+    let value = Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).ok().flatten())
+}
+
+/// The careers of a player, and the most a player can be in and store, when the module and the server say so.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Careers {
+    pub careers: Vec<Career>,
+    #[serde(deserialize_with = "or_none")]
+    pub limit: Option<u64>,
+    #[serde(deserialize_with = "or_none")]
+    pub storage: Option<Storage>,
+}
+
+/// The bytes a player's careers take on the server, and how many they may take before a new one is refused.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct Storage {
+    pub used: u64,
+    pub limit: u64,
+}
+
+/// What became of this computer's save of a career that was deleted or left.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Dropped {
+    /// The save that went to the module's folder of deleted careers, such as `save4`.
+    pub moved: Option<String>,
+    /// Saves of the career that are still in the game.
+    pub stayed: Vec<String>,
+    /// Why a save is still there that should have gone.
+    pub trouble: Option<String>,
+    /// How long the save that went is kept.
+    pub days: u64,
 }
 
 /// The save the server keeps of a career.
@@ -1042,6 +1083,18 @@ struct Lines {
     lines: Vec<String>,
 }
 
+/// The answer to `careers`: the list alone from a module that doesn't know the limit.
+fn careers_of(answer: Value) -> Result<Careers, String> {
+    match answer {
+        Value::Array(_) => serde_json::from_value(answer).map(|careers| Careers {
+            careers,
+            ..Careers::default()
+        }),
+        _ => serde_json::from_value(answer),
+    }
+    .map_err(|e| format!("the answer to `careers` is not what the launcher reads: {e}"))
+}
+
 impl Client {
     /// Opens the verified `module` for the data folder `data` and the room server `server`.
     pub fn open(module: &modules::Module, data: &Path, server: &str) -> Result<Client, String> {
@@ -1116,6 +1169,20 @@ impl Client {
         let id = room.career.as_ref().filter(|_| room.room_addons)?;
         let careers = self.careers(token).ok()?;
         stated_addons(&careers.iter().find(|c| c.career_id == *id)?.meta)
+    }
+
+    /// The same with the most careers this player can be in and what they store.
+    pub fn careers_limited(&self, token: &str) -> Result<Careers, String> {
+        careers_of(self.call("careers", json!({ "token": token, "limited": true }))?)
+    }
+
+    /// Deletes this player's career `id` for every player (`everyone`), or leaves another player's. The game must be
+    /// closed and this launcher in no room.
+    pub fn drop_career(&self, token: &str, here: &Here, id: &str, everyone: bool) -> Result<Dropped, String> {
+        self.read(
+            "career.drop",
+            json!({ "token": token, "here": here, "career": id, "everyone": everyone }),
+        )
     }
 
     /// Opens a room that plays the career of `source`, with this player (`user`) as its host, listed when `public`.

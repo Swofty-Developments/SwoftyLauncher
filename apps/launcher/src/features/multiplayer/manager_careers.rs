@@ -20,6 +20,10 @@ const CAREERS_EVERY: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(crate) struct Kept {
     pub(super) list: Vec<Career>,
+    /// The most careers the player can be in, when the server says so.
+    pub(super) limit: Option<u64>,
+    /// What the player's careers take on the server and may take, when it says so.
+    pub(super) storage: Option<mp::Storage>,
     read: Option<Instant>,
     /// When the read that gave `list` started.
     listed: Option<Instant>,
@@ -27,6 +31,8 @@ pub(crate) struct Kept {
     failed: bool,
     /// The career a room is being opened for, by id.
     opening: Option<String>,
+    /// The career being deleted or left, by id.
+    dropping: Option<String>,
 }
 
 impl Kept {
@@ -68,6 +74,14 @@ impl Kept {
     /// The career a room is being opened for, by id.
     pub(super) fn opening(&self) -> Option<&str> {
         self.opening.as_deref()
+    }
+
+    pub(super) fn drops(&mut self, id: &str) {
+        self.dropping = Some(id.to_owned());
+    }
+
+    pub(super) fn dropping(&self, id: &str) -> bool {
+        self.dropping.as_deref() == Some(id)
     }
 
     pub(super) fn due(&self) -> bool {
@@ -172,7 +186,7 @@ impl Shell {
                 .spawn(async move {
                     mp::load_unasked(&root, &token)
                         .map_err(|e| e.why.clone())
-                        .and_then(|client| client.careers(&token))
+                        .and_then(|client| client.careers_limited(&token))
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -180,8 +194,10 @@ impl Shell {
                 kept.loading = false;
                 kept.failed = got.is_err();
                 match got {
-                    Ok(list) => {
-                        kept.list = list;
+                    Ok(got) => {
+                        kept.list = got.careers;
+                        kept.limit = got.limit;
+                        kept.storage = got.storage;
                         kept.listed = Some(asked);
                     }
                     Err(e) => note(&format!(
@@ -210,6 +226,9 @@ impl Shell {
             |this, got: Result<Room, String>, _| {
                 this.manager.kept.look_again();
                 if let Err(e) = got {
+                    note(&format!(
+                        "multiplayer: F1 Manager 2024: a kept career didn't open: {e}"
+                    ));
                     this.manager.error = Some(e);
                 }
             },

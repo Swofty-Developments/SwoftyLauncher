@@ -1853,5 +1853,18 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "房间会话只启用房间的插件，结束后会恢复你自己的插件。",
   "Off while you play in this room: {list}. They come back on after.": "在此房间游玩期间关闭：{list}。之后会重新启用。",
   "Update room addons": "更新房间插件",
-  "Update room addons sets the room's addons from the ones you have on.": "“更新房间插件”会根据你已启用的插件设置房间插件。"
+  "Update room addons sets the room's addons from the ones you have on.": "“更新房间插件”会根据你已启用的插件设置房间插件。",
+  "Delete this career? {career}": "删除此生涯？{career}",
+  "This deletes the career for all players. Nobody can open it again.": "这会为所有玩家删除该生涯。之后谁都无法再打开它。",
+  "Delete for everyone": "为所有人删除",
+  "Leave this career? {career}": "退出此生涯？{career}",
+  "The other players keep the career, and the AI takes over your team. To play it again, you need a new invite from the host.": "其他玩家会保留该生涯，你的车队由 AI 接管。若要再次游玩，需要房主重新邀请你。",
+  "Leave career": "退出生涯",
+  "Your save of it on this PC goes to a \"deleted\" folder and stays there for 30 days. Your own careers aren't touched.": "此电脑上该生涯的存档会移到名为“deleted”的文件夹，并在那里保留 30 天。你自己的生涯不受影响。",
+  "The career is deleted for all players.": "已为所有玩家删除该生涯。",
+  "You left the career.": "你已退出该生涯。",
+  "These saves of it are still in the game: {saves}. Delete them there if you don't need them.": "该生涯的以下存档仍在游戏中：{saves}。如果不需要，请在游戏中删除。",
+  "You are in {count} F1 Manager 2024 careers, the most an account can have. Leave or delete a career first.": "你已加入 {count} 个 F1 Manager 2024 生涯，这是一个账号的上限。请先退出或删除一个生涯。",
+  "Your F1 Manager 2024 careers have used up your space on the server. Leave or delete a career first.": "你的 F1 Manager 2024 生涯已用完你在服务器上的空间。请先退出或删除一个生涯。",
+  "Close F1 Manager 2024 first": "请先关闭 F1 Manager 2024"
 }

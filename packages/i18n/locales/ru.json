@@ -1853,5 +1853,18 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "В сессиях комнаты включаются только её аддоны, а ваши вернутся после.",
   "Off while you play in this room: {list}. They come back on after.": "Выключены, пока вы играете в этой комнате: {list}. Потом они включатся снова.",
   "Update room addons": "Обновить аддоны комнаты",
-  "Update room addons sets the room's addons from the ones you have on.": "«Обновить аддоны комнаты» задаёт аддоны комнаты на основе включённых у вас."
+  "Update room addons sets the room's addons from the ones you have on.": "«Обновить аддоны комнаты» задаёт аддоны комнаты на основе включённых у вас.",
+  "Delete this career? {career}": "Удалить эту карьеру? {career}",
+  "This deletes the career for all players. Nobody can open it again.": "Карьера будет удалена у всех игроков. Никто не сможет открыть её снова.",
+  "Delete for everyone": "Удалить для всех",
+  "Leave this career? {career}": "Покинуть эту карьеру? {career}",
+  "The other players keep the career, and the AI takes over your team. To play it again, you need a new invite from the host.": "Карьера останется у других игроков, а вашей командой займётся ИИ. Чтобы снова играть в ней, понадобится новое приглашение от хоста.",
+  "Leave career": "Покинуть карьеру",
+  "Your save of it on this PC goes to a \"deleted\" folder and stays there for 30 days. Your own careers aren't touched.": "Ваше сохранение этой карьеры на этом ПК переместится в папку «deleted» и останется там на 30 дней. Ваши собственные карьеры не затрагиваются.",
+  "The career is deleted for all players.": "Карьера удалена у всех игроков.",
+  "You left the career.": "Вы покинули карьеру.",
+  "These saves of it are still in the game: {saves}. Delete them there if you don't need them.": "Эти сохранения карьеры ещё есть в игре: {saves}. Удалите их там, если они не нужны.",
+  "You are in {count} F1 Manager 2024 careers, the most an account can have. Leave or delete a career first.": "Число ваших карьер в F1 Manager 2024: {count}. Это максимум для одного аккаунта. Сначала покиньте или удалите одну из карьер.",
+  "Your F1 Manager 2024 careers have used up your space on the server. Leave or delete a career first.": "Ваши карьеры F1 Manager 2024 заняли всё ваше место на сервере. Сначала покиньте или удалите одну из карьер.",
+  "Close F1 Manager 2024 first": "Сначала закройте F1 Manager 2024"
 }
