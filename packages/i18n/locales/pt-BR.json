@@ -2513,5 +2513,5 @@
   "Your careers were not restored": "Suas carreiras não foram restauradas",
   "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "A restauração de {modes} não foi feita porque o launcher não conseguiu guardar antes uma cópia do seu save. Suas carreiras não mudaram.",
   "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Verifique se o disco tem espaço livre. Depois feche o jogo, escolha Restaurar de novo em Saves de carreira e pressione Jogar.",
-  "F1 25 is running or starting. Close it, then choose Restore again.": "O F1 25 está aberto ou iniciando. Feche-o e escolha Restaurar de novo."
+  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "O F1 25 está aberto ou seus arquivos ainda estão sendo repostos. Feche o jogo, espere um momento e escolha Restaurar de novo."
 }
