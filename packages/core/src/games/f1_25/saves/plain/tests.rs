@@ -392,6 +392,91 @@ fn a_career_guid_missing_from_either_half_of_a_mode_is_lost() {
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// Generation 1 is a session's save with `saved` in the co-op mode and `careers` offline. Generation 2 is the load after it,
+/// which has the co-op mode without careers and `left` offline.
+fn coop_loss(
+    name: &str,
+    saved: Vec<(&str, &str)>,
+    careers: &[(&str, &str)],
+    left: &[(&str, &str)],
+) -> Option<Loss> {
+    let d = dir(name);
+    let p = Plain::at(d.join("plain"));
+    let mut save = claimed(career_gen(1, "save", Some("s1"), careers));
+    save.containers.extend(pair("career_26_online", "game", saved));
+    write(&p, &save);
+    let mut load = claimed(career_gen(2, "load", None, left));
+    load.containers
+        .extend(pair("career_26_online", "game", Vec::new()));
+    write(&p, &load);
+    current(&p, 2);
+    let loss = p.loss(&[]);
+    std::fs::remove_dir_all(&d).ok();
+    loss
+}
+
+#[test]
+fn a_coop_slot_the_load_lacks_is_not_lost() {
+    let kept = [("0x0a", "Jacob")];
+    let temporary = vec![("0x0b", "F1® 25 Save 1"), ("0x0c", "online_career_0")];
+    assert_eq!(coop_loss("coop-temporary", temporary, &kept, &kept), None);
+    let numbered = vec![("0x0d", "online_career_4711")];
+    assert_eq!(coop_loss("coop-numbered", numbered, &kept, &kept), None);
+}
+
+#[test]
+fn a_coop_mode_the_load_lacks_is_not_lost() {
+    let d = dir("coop-whole");
+    let p = Plain::at(d.join("plain"));
+    let mut save = career_gen(1, "save", Some("s1"), &[("0x0a", "Jacob")]);
+    save.containers.extend(pair(
+        "career_27_online",
+        "kept",
+        vec![("0x0c", "online_career_0")],
+    ));
+    write(&p, &save);
+    write(&p, &career_gen(2, "load", None, &[("0x0a", "Jacob")]));
+    current(&p, 2);
+    assert_eq!(p.loss(&[]), None);
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn an_offline_career_lost_together_with_a_coop_slot_is_reported_alone() {
+    let both = [("0x0a", "Jacob"), ("0x0b", "Ada")];
+    let coop = vec![("0x0c", "online_career_0")];
+    let loss = coop_loss("coop-and-offline", coop, &both, &both[..1]).unwrap();
+    assert_eq!(loss.names(), ["Ada, season 2, round 5"]);
+    assert_eq!(loss.modes(), ["driver_career_progressive"]);
+    assert_eq!(
+        loss.containers(),
+        [GM, SLOT],
+        "a restore leaves the co-op mode alone"
+    );
+}
+
+#[test]
+fn only_the_games_coop_career_modes_are_left_out() {
+    for mode in ["driver_career_26", "career_online", "career_classic_online"] {
+        let d = dir(mode);
+        let p = Plain::at(d.join("plain"));
+        for (n, event, slots) in [(1, "save", vec![("0x0c", "Mine")]), (2, "load", Vec::new())] {
+            write(
+                &p,
+                &Gen {
+                    n,
+                    event,
+                    session: Some("s1"),
+                    containers: pair(mode, "game", slots),
+                },
+            );
+        }
+        current(&p, 2);
+        assert_eq!(p.loss(&[]).unwrap().modes(), [mode]);
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
+
 fn records<'a>() -> Vec<FixtureContainer<'a>> {
     vec![
         ("options_options", "game", Vec::new()),
