@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::addons::storage;
 use crate::launcher::ProfileTrack;
 
 /// The addon that applies the edits, and where under the game folder it writes each career's report.
@@ -214,18 +215,22 @@ fn report_name(career_id: &str) -> String {
     }
 }
 
+fn report_file(career_id: &str) -> String {
+    format!("{REPORTS_DIR}/{}.json", report_name(career_id))
+}
+
 pub fn report_path(game_dir: &Path, career_id: &str) -> PathBuf {
     game_dir
         .join("swofty/addons")
         .join(EDITOR_ADDON)
-        .join(REPORTS_DIR)
-        .join(format!("{}.json", report_name(career_id)))
+        .join(report_file(career_id))
 }
 
-/// The career's report from this game folder; `None` when the game hasn't written one for it, or wrote one this
-/// launcher can't read.
-pub fn read_report(game_dir: &Path, career_id: &str) -> Option<CareerReport> {
-    let text = std::fs::read_to_string(report_path(game_dir, career_id)).ok()?;
+/// The career's report the game wrote last, in the game folder or in the data folder's addon storage, where a session's
+/// end moves it; `None` when the game hasn't written one for it, or wrote one this launcher can't read.
+pub fn read_report(data: &Path, game_dir: &Path, career_id: &str) -> Option<CareerReport> {
+    let path = storage::newest(data, game_dir, EDITOR_ADDON, &report_file(career_id))?;
+    let text = std::fs::read_to_string(path).ok()?;
     serde_json::from_str::<CareerReport>(&text)
         .ok()
         .filter(|r| r.career_id == career_id)
@@ -880,10 +885,83 @@ mod tests {
         let path = report_path(&dir, "c-1");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, r#"{"career_id":"c-2"}"#).unwrap();
-        assert!(read_report(&dir, "c-1").is_none());
+        assert!(read_report(&dir.join("data"), &dir, "c-1").is_none());
         std::fs::write(&path, r#"{"career_id":"c-1","calendar":null,"drivers":null}"#).unwrap();
-        assert!(read_report(&dir, "c-1").is_some());
+        assert!(read_report(&dir.join("data"), &dir, "c-1").is_some());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_report_still_reads_once_the_sessions_end_moved_it_out_of_the_game_folder() {
+        let root = std::env::temp_dir().join(format!("career-edits-kept-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (data, game) = (root.join("data"), root.join("game"));
+        let path = report_path(&game, "c-1");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"career_id":"c-1","version":3}"#).unwrap();
+        storage::keep(&data, &game, EDITOR_ADDON, &Default::default()).unwrap();
+        assert!(!path.exists());
+        assert_eq!(read_report(&data, &game, "c-1").map(|r| r.version), Some(3));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The file a session's game writes for `career` at save `version`, `age` seconds ago.
+    fn game_writes(game: &Path, career: &str, version: i64, age: u64) {
+        let path = report_path(game, career);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text = json!({ "career_id": career, "version": version }).to_string();
+        std::fs::write(&path, text).unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(at).unwrap();
+    }
+
+    #[test]
+    fn the_newest_report_of_this_career_wins_over_several_sessions() {
+        let root = std::env::temp_dir().join(format!("career-edits-newest-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (data, game) = (root.join("data"), root.join("game"));
+        let read = |career: &str| read_report(&data, &game, career).map(|r| r.version);
+        let end = || storage::keep(&data, &game, EDITOR_ADDON, &Default::default()).unwrap();
+        let play = || storage::put_back(&data, &game, EDITOR_ADDON, &Default::default()).unwrap();
+
+        game_writes(&game, "c-1", 1, 400);
+        end();
+        assert_eq!((read("c-1"), read("c-2")), (Some(1), None));
+        play();
+        assert_eq!(read("c-1"), Some(1), "while the next session runs");
+        game_writes(&game, "c-1", 2, 300);
+        game_writes(&game, "c-2", 9, 100);
+        end();
+        assert_eq!((read("c-1"), read("c-2")), (Some(2), Some(9)));
+
+        game_writes(&game, "c-1", 1, 350);
+        assert_eq!(read("c-1"), Some(2), "an older copy left in the game folder");
+        game_writes(&game, "c-1", 3, 50);
+        assert_eq!(read("c-1"), Some(3), "a newer copy in the game folder");
+        assert_eq!(read("c-3"), None);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The server's tests (tests/test_coop_edit_path.py) queue these ops, and the add-on's (native/test/path_test.cpp)
+    /// apply what the server then hands the games: change all three together.
+    #[test]
+    fn a_modded_track_goes_out_as_the_server_and_the_addon_take_it() {
+        let mut d = Draft::new(&report());
+        d.set_track(4, pick("rw_hockenheim_26", 43, "Hockenheim"))
+            .unwrap();
+        d.move_round(5, 3).unwrap();
+        assert_eq!(
+            serde_json::to_value(d.ops()).unwrap(),
+            json!([
+                { "op": "season.calendar.set_round",
+                  "args": { "round": 4, "weekend": "rw_hockenheim_26", "verified": true, "track_stat_id": 43 },
+                  "label": "Hockenheim instead of Monza" },
+                { "op": "season.calendar.reorder",
+                  "args": { "order": ["rw_abu_dhabi_26", "rw_monaco_26", "rw_hockenheim_26"] },
+                  "label": "New order for rounds 3 to 5" }
+            ])
+        );
     }
 
     #[test]
