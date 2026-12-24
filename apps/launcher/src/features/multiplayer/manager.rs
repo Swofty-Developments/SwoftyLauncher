@@ -375,7 +375,7 @@ impl ManagerRooms {
             missing: Vec::new(),
             off: Default::default(),
             getting: Default::default(),
-            code: cx.new(|cx| InputState::new(window, cx).placeholder(tr("F1-ABC123"))),
+            code: cx.new(|cx| InputState::new(window, cx).placeholder("F1-ABC123")),
             scroll: ScrollHandle::new(),
             kinds_scroll: ScrollHandle::new(),
             smooth: Default::default(),

@@ -1,0 +1,76 @@
+//! The F1 Manager 2024 room and career pages are translated in full: a text added there needs a translation in every
+//! language.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use crate::scan::{LAUNCHER_SRC, rust_files, used_keys};
+
+const FOLDER: &str = "features/multiplayer";
+
+/// The files of the pages; every `manager*.rs` is one too.
+const PAGES: [&str; 4] = [
+    "copy_check.rs",
+    "deal_cards.rs",
+    "live_room.rs",
+    "trade_dialog.rs",
+];
+
+/// What the pages show from `model.rs`, which they share with the F1 25 pages.
+const SHARED: [&str; 3] = ["downloading", "newer_line", "older_line"];
+
+fn body<'a>(source: &'a str, name: &str) -> &'a str {
+    let head = format!("fn {name}");
+    let at = source
+        .match_indices(&head)
+        .map(|(at, _)| at)
+        .find(|at| source[at + head.len()..].starts_with(['(', '<']))
+        .unwrap_or_else(|| panic!("model.rs has no {name}"));
+    let end = source[at..].find("\n}").map_or(source.len(), |e| at + e);
+    &source[at..end]
+}
+
+fn page_keys() -> BTreeSet<String> {
+    let folder = Path::new(LAUNCHER_SRC).join(FOLDER);
+    let mut keys = BTreeSet::new();
+    for path in rust_files(&folder) {
+        let name = path.file_name().unwrap().to_string_lossy();
+        if PAGES.contains(&&*name) || name.starts_with("manager") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            keys.extend(used_keys(source.split("#[cfg(test)]").next().unwrap()));
+        }
+    }
+    let model = std::fs::read_to_string(folder.join("model.rs"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for name in SHARED {
+        keys.extend(used_keys(body(&model, name)));
+    }
+    keys
+}
+
+#[test]
+fn every_text_of_the_f1_manager_room_and_career_pages_is_translated() {
+    let keys = page_keys();
+    for known in [
+        "Next stop: {stop}",
+        "Fee per race",
+        "Newer room software is out. Restart the launcher to get it.",
+    ] {
+        assert!(keys.contains(known), "{known:?} was not found on the pages");
+    }
+    let mut missing = Vec::new();
+    for (code, text) in crate::FILES.iter().filter(|(code, _)| *code != crate::ENGLISH) {
+        let table: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).unwrap();
+        missing.extend(
+            keys.iter()
+                .filter(|k| !table.contains_key(k.as_str()))
+                .map(|k| format!("{code}.json: {k:?}")),
+        );
+    }
+    assert!(
+        missing.is_empty(),
+        "add these texts to the locale files:\n{}",
+        missing.join("\n")
+    );
+}
