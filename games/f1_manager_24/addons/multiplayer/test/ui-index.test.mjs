@@ -324,6 +324,15 @@ test("every module of the table has its files, and every file in mp/ is known", 
         assert.ok(rust.includes(`"ui/swofty/addons/swofty.f1m-multiplayer/mp/${f}"`), f + " is not in host.rs FILES, so the game would never get it");
 });
 
+test("the launcher has every file of the pages, also those outside mp/", () => {
+    const addon = path.join(here, "..");
+    const rust = fs.readFileSync(path.join(addon, "../../../../packages/core/src/games/f1_manager_24/multiplayer/host.rs"), "utf8");
+    const files = (dir) => fs.readdirSync(path.join(addon, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
+    const pages = files("ui");
+    assert.ok(pages.includes("ui/swofty/addons/swofty.f1m-multiplayer/main.js"));
+    assert.deepEqual(pages.filter((f) => !rust.includes(`addon_file!("${f}")`)), []);
+});
+
 test("screens change the game's components only through mp/native.js, asked for under one name", () => {
     for (const f of fs.readdirSync(path.join(root, "mp")).filter((n) => n.endsWith(".js") && n !== "native.js")) {
         const text = fs.readFileSync(path.join(root, "mp", f), "utf8");
