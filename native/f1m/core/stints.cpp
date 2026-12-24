@@ -277,7 +277,7 @@ bool Page::put(Platform &p, uintptr_t sim, uintptr_t view, uintptr_t entry, unsi
         drawn_++;
     }
     // The page's own look compares with these: the car is where the host's list has it.
-    return p.put(entry + STINT, static_cast<uint8_t>(closed)) && p.put(entry + OUT, uint8_t(line.want.open)) &&
+    return p.put(entry + STINT, static_cast<uint8_t>(closed)) && p.put(entry + IS_OUT, uint8_t(line.want.open)) &&
            p.put(entry + WAS_OUT, uint8_t(line.want.open));
 }
 

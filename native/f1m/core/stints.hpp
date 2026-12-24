@@ -21,7 +21,7 @@ namespace f1m::stints {
 inline constexpr uintptr_t VIEW = 0xa0d438, VIEW_SIM = 0xd0, ENTRIES = 0x1f8, ENTRIES_HEAP = 0x618, ENTRY_SIZE = 0x30;
 // An entry: whether the car was out of its garage at the last look and the one before, then the stint the page is at: its
 // number, two bytes a race uses, the lap it began with and, as a float, its time in minutes.
-inline constexpr uintptr_t OUT = 0x20, WAS_OUT = 0x21, STINT = 0x24;
+inline constexpr uintptr_t IS_OUT = 0x20, WAS_OUT = 0x21, STINT = 0x24;
 inline constexpr unsigned STINT_SIZE = 8, MAX_STINTS = 24, MAX_LAP = 200, TYRE_TYPES = 5, MAX_STAGE = 10;
 // A tracker that comes later than this into a session has not seen all of it.
 inline constexpr unsigned FROM_THE_START = 5;
