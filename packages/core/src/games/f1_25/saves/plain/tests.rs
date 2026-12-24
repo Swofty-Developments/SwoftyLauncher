@@ -455,25 +455,58 @@ fn an_offline_career_lost_together_with_a_coop_slot_is_reported_alone() {
     );
 }
 
+/// Whether a career that `mode` held at the save and lacks at the load after it is reported.
+fn reports_loss_of(mode: &str) -> bool {
+    let d = dir(&format!("mode-{mode}"));
+    let p = Plain::at(d.join("plain"));
+    for (n, event, slots) in [(1, "save", vec![("0x0c", "Mine")]), (2, "load", Vec::new())] {
+        write(
+            &p,
+            &Gen {
+                n,
+                event,
+                session: Some("s1"),
+                containers: pair(mode, "game", slots),
+            },
+        );
+    }
+    current(&p, 2);
+    let modes = p.loss(&[]).map(|l| l.modes()).unwrap_or_default();
+    std::fs::remove_dir_all(&d).ok();
+    assert!(modes.is_empty() || modes == [mode], "{modes:?}");
+    !modes.is_empty()
+}
+
+/// The mode names are the ones players' game logs list.
 #[test]
-fn only_the_games_coop_career_modes_are_left_out() {
-    for mode in ["driver_career_26", "career_online", "career_classic_online"] {
-        let d = dir(mode);
-        let p = Plain::at(d.join("plain"));
-        for (n, event, slots) in [(1, "save", vec![("0x0c", "Mine")]), (2, "load", Vec::new())] {
-            write(
-                &p,
-                &Gen {
-                    n,
-                    event,
-                    session: Some("s1"),
-                    containers: pair(mode, "game", slots),
-                },
-            );
-        }
-        current(&p, 2);
-        assert_eq!(p.loss(&[]).unwrap().modes(), [mode]);
-        std::fs::remove_dir_all(&d).ok();
+fn only_coop_career_modes_are_left_out() {
+    // Standard 2025, the F1 2026 season and Progressive.
+    for mode in ["career_25_online", "career_26_online", "career_27_online"] {
+        assert!(!reports_loss_of(mode), "{mode}");
+    }
+    for mode in [
+        "driver_career_25",
+        "driver_career_26",
+        "my_team_career_25",
+        "my_team_career_26",
+        "challenge_career_25",
+        "career_invitationals",
+        "driver_career_progressive",
+        "driver_career_sw_progressive",
+        "my_team_career_sw_progressive",
+        "driver_career_1990",
+        "driver_career_16",
+        "driver_career_c24",
+        "driver_career_cs",
+        "driver_career_f06",
+        "driver_career_f2_26",
+        // No game or add-on has these; they only look like a co-op mode.
+        "career_online",
+        "career__online",
+        "career_classic_online",
+        "driver_career_26_online",
+    ] {
+        assert!(reports_loss_of(mode), "{mode}");
     }
 }
 
