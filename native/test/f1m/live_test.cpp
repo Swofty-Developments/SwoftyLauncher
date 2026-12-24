@@ -1371,6 +1371,7 @@ static void starting_grid()
     Answer a;
     l.puppet_finish(result, a.done());
     l.puppet(false, 5);
+    game_queue().drain();
     expect(start() == 2 && laid() == good,
            "a guest's gets the car without a place of its own to the free one: the host's result");
     lay(good);
@@ -1395,9 +1396,11 @@ static void starting_grid()
     expect(laid() == good, "the car further up in the host's result gets the free place further up");
 
     l.closed(5);
+    game_queue().drain();
     lay(broken);
     expect(start() == 1 && laid() == broken, "once the room is gone it only logs again");
     l.puppet(true, 6);
+    game_queue().drain();
     put(entries, 7 * grid::ENTRY_STRIDE + grid::ENTRY_CAR, int32_t{9});
     expect(start() == 1 && has(log[0], "does not read"), "a grid that is not as the game leaves it is said once");
     lay(broken);
