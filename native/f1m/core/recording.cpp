@@ -664,6 +664,9 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     const auto frame = swofty::json::parse(frame_json, &err);
     if (!err.ok() || !frame.is_object())
         return refuse("the frame is not a race.read frame");
+    // Known from a frame that comes before this game's race is loaded as well: a host that pauses sends no other.
+    if (const auto *of = frame.find("recording"); of && of->is_object() && (*of)["stage"].is_int())
+        host_at_ = (*of)["stage"].as_int();
     unsigned cars = car_count(p, sim);
     if (!cars)
         return refuse("no race session on this game");
@@ -788,6 +791,7 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
         drop("the game started another session");
     if (quiet())
         return !attached_;
+    own_race_ = on_ && stage && race_stage(*stage) && host_at_ == stage ? sim : 0;
     if (!attached_) {
         // The session's own first step comes before its first tick, while its cars are still being set up.
         if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !session_problem(p, sim, rate_at_).empty())
@@ -829,21 +833,32 @@ unsigned Puppet::lands_behind(float rate) { return 1 + static_cast<unsigned>(std
 
 float Puppet::advance(Platform &p, uintptr_t sim, float delta)
 {
-    if (ended_.exchange(false))
+    if (ended_.exchange(false)) {
         stand_.reset();
+        host_at_.reset();
+    }
     played_ = 0;
     float clock = 0, game = 0;
     if (replays_)
         return delta;
     if (waits_at_lights(p, sim))
         return 0;
+    // Before its lights the race goes on: the host may wait for this game to get there.
+    if (uint8_t state = 0; !attached_ && on_ && frees_ && !quiet() && stand_ && own_race_ == sim &&
+                           p.get(sim + sim::SESSION_TYPE, &state) && state == STATE_RACES && p.get(sim + CLOCK, &clock) &&
+                           std::isfinite(clock))
+        return std::min(delta, std::max(*stand_ - clock, 0.0f));
     if (!attached_ || attached_ != sim || quiet() || finish_ != Finish::none || next_ || !p.get(sim + CLOCK, &clock) ||
         !std::isfinite(clock))
         return delta;
     if (stand_ && clock >= *stand_) {
         const float past = clock - *stand_;
-        if (past > 0 && past <= MAX_BACK_REAL * std::max(1.0f, played_at(clock)))
-            p.put(sim + CLOCK, *stand_);
+        // Behind the furthest its clock has been the game takes the picture for a replay, and its panels show every car as
+        // out on the road (rva 0x21f2d70).
+        float top = 0;
+        if (past <= MAX_BACK_REAL * std::max(1.0f, played_at(clock)) && (past <= 0 || p.put(sim + CLOCK, *stand_)) &&
+            p.get(sim + CLOCK_MAX, &top) && top > *stand_)
+            p.put(sim + CLOCK_MAX, *stand_);
         return 0;
     }
     if (!rate_at_ || !p.get(sim + rate_at_, &game) || !std::isfinite(game) || !(game > 0) || !(delta > 0))

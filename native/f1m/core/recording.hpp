@@ -191,6 +191,8 @@ public:
 
     enum class End { ended, closed };
     void set_on(bool on, End end = End::ended);
+    // Whoever feeds it ends it when the host is gone for good. Without that this game's own race never stands for a pause.
+    void freed(bool frees) { frees_ = frees; }
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
     // Whether the session `sim` runs shows the host's: only then has one of the host's seconds gone in.
@@ -235,7 +237,8 @@ public:
     static constexpr int64_t HOLD_START_MS = 420000;
     static constexpr unsigned HOLD_START_SECONDS = 3;
     void hold_start(bool on) { hold_start_ = on; }
-    // Where the host's clock stands; the guest plays up to it and stops there. nullopt while the host's session runs.
+    // Where the host's clock stands; the guest plays up to it and stops there, in a race with its own start too. nullopt
+    // while the host's session runs.
     void stand(std::optional<float> clock)
     {
         ended_ = false;
@@ -334,11 +337,15 @@ private:
     std::map<unsigned, float> rates_;
     // The host's state from the second on it was first sent with.
     std::map<unsigned, uint8_t> states_;
-    std::atomic<bool> follow_state_{true}, hold_start_{false};
+    std::atomic<bool> follow_state_{true}, hold_start_{false}, frees_{false};
     // The newest frame is of a race that runs.
     bool host_races_ = false;
     bool state_failed_ = false, start_over_ = false;
     int64_t start_since_ms_ = 0;
+    // The stage of the newest frame, one this game could not take included.
+    std::optional<int64_t> host_at_;
+    // This game's session, when it is the race the host is in.
+    uintptr_t own_race_ = 0;
     uint8_t state_before_ = 0;
     unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;

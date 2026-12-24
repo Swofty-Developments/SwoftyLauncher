@@ -145,7 +145,7 @@ impl Shell {
         let code = self.room_code_in(game)?;
         Some(match game {
             GameId::F1Manager24 => {
-                let room = self.manager.view.room.as_ref()?;
+                let room = self.manager.view.open_room()?;
                 let members = manager_lobby(room, &self.manager.view.online);
                 Lobby {
                     code,
