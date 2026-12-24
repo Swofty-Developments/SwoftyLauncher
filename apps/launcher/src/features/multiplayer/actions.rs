@@ -922,9 +922,10 @@ impl Multiplayer {
                                 .unwrap_or_default();
                             // A career the game hasn't made yet has no changes to its calendar.
                             let calendar = match (&token, &career_id) {
-                                (Some(token), Some(id)) => {
-                                    diag::career_edits(token, id).map(|e| e.calendar_weekends())
-                                }
+                                (Some(token), Some(id)) => fix::read_calendar(
+                                    || diag::career_edits(token, id).map(|e| e.calendar_weekends()),
+                                    std::thread::sleep,
+                                ),
                                 _ => Ok(Vec::new()),
                             };
                             fix::run_career(

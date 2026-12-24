@@ -713,6 +713,30 @@ pub(crate) fn run_career(
     })
 }
 
+/// How the room server answers a player who isn't in the career yet.
+const NOT_IN_CAREER: &str = "you are in no career with that id";
+
+/// The career's calendar from `read`, tried again twice, so a short break of the connection stops no build. A room
+/// server that tells a guest nothing of a career they aren't in yet leaves the calendar empty.
+pub(crate) fn read_calendar(
+    read: impl Fn() -> Result<Vec<String>, String>,
+    sleep: impl Fn(Duration),
+) -> Result<Vec<String>, String> {
+    let mut last = String::new();
+    for wait in [0, 1, 3] {
+        sleep(Duration::from_secs(wait));
+        match read() {
+            Err(why) if why.contains(NOT_IN_CAREER) => {
+                diag::line("launcher: the career's calendar isn't shown before this player is in the career");
+                return Ok(Vec::new());
+            }
+            Err(why) => last = why,
+            calendar => return calendar,
+        }
+    }
+    Err(last)
+}
+
 /// Whether the tracks of `profile`'s addons can be more than the game's track lists hold.
 fn tracks_may_not_fit(store: &Store, profile: &swofty_core::profile::Profile) -> swofty_core::Result<bool> {
     let on: Vec<String> = profile.enabled().map(str::to_owned).collect();
