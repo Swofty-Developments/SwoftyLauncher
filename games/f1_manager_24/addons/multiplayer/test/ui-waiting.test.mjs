@@ -180,6 +180,13 @@ test("a guest takes its ready back before the host has pressed, where the room c
     assert.equal(see(state("a", { race: { session: null, gate: null, session_ready: false } }), { kept: true }), null);
 });
 
+test("a guest who presses the start before the host, when the room says nothing of a session yet", () => {
+    const first = state("a", { race: null });
+    assert.deepEqual(plain(model.button(first, { ...AT, kept: true })), { label: "Ready", subLabel: "Waiting for Jo to start", disabled: true });
+    for (const at of [{ kept: true }, { kept: true, waitedMs: 3600000 }, { kept: false }])
+        assert.doesNotThrow(() => see(first, at));
+});
+
 test("a guest who comes in the middle of a session can go in; one behind is told how to catch up", () => {
     const running = state("a", { race: { session: { session_type: 1 }, gate: null } });
     assert.equal(see(running).silent, true);
