@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { placeIn } from "./place-module.mjs";
+import { tableModule } from "./table-module.mjs";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,6 +50,7 @@ function setup(globals = {}) {
             wrap: (id, name, spec) => {
                 std.game.require(id).then((m) => {
                     if (gone) return;
+                    if (name !== "PostRaceTable" && name !== "TabBarWithInputIcons") return;
                     if (spec.props) { std.tabs = (props) => spec.when(props) ? spec.props(props) : props; return; }
                     const proto = m[name].prototype, stock = proto.render;
                     proto.render = function (props, state) {
@@ -64,7 +66,7 @@ function setup(globals = {}) {
     } };
     let factory;
     vm.runInNewContext(source, { define: (_d, f) => { factory = f; }, Promise, setTimeout, clearTimeout, ...globals });
-    return { mod: factory(kit, Motion, Native, placeIn(globals)), kit, motion };
+    return { mod: factory(kit, Motion, Native, placeIn(globals), tableModule(Native)), kit, motion };
 }
 
 const { model } = setup().mod;
