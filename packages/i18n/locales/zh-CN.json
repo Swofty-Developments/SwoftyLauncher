@@ -1557,7 +1557,7 @@
   "Calendar changes you sent are still waiting, so the calendar can't change again yet. It opens again once the game has gone through them at Team HQ and the career is saved.": "你发送的赛历更改仍在等待，因此暂时不能再次更改赛历。等游戏在 Team HQ 处理完这些更改并保存生涯后，即可再次更改。",
   "Drop the waiting changes": "放弃等待中的更改",
   "Drops everything you sent together with them, driver changes too.": "会放弃与它们一起发送的所有内容，包括车手更改。",
-  "Your game last showed calendar changes that were never saved. Play the career until Team HQ once, then the calendar can change again.": "你的游戏上次显示的赛历更改从未保存。请将生涯进行到 Team HQ 一次，之后即可再次更改赛历。",
+  "The calendar here may not be the one the career has now, so it can't change yet. Load the career once until Team HQ on this PC, and it opens again. If it still says so afterwards, press Send logs.": "这里的赛历可能不是生涯当前的赛历，因此暂时不能更改。请在这台电脑上加载一次生涯并进入 Team HQ，之后即可再次更改。如果之后仍显示此提示，请按“发送日志”。",
   "Drivers": "车手",
   "Technical chiefs": "技术总监",
   "Race engineers": "比赛工程师",
