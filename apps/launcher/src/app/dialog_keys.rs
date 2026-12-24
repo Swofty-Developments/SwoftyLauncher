@@ -17,6 +17,8 @@ pub(crate) fn init(cx: &mut App) {
     cx.intercept_keystrokes(press_focused).detach();
 }
 
+/// Enter presses the control that has the focus. With the focus on none, as after a click beside the buttons, it
+/// does nothing: the dialog's own Enter would run its `on_ok`, which deletes in some questions.
 fn press_focused(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     let stroke = &event.keystroke;
     if stroke.key != "enter" || stroke.modifiers.modified() {
@@ -25,10 +27,13 @@ fn press_focused(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     if !event.context_stack.last().is_some_and(|c| c.contains(DIALOG)) {
         return;
     }
-    if !window.focused(cx).is_some_and(|f| f.tab_stop) || !window.has_active_dialog(cx) {
+    if !window.has_active_dialog(cx) {
         return;
     }
     cx.stop_propagation();
+    if !window.focused(cx).is_some_and(|f| f.tab_stop) {
+        return;
+    }
     window.defer(cx, |window, cx| {
         let keystroke = Keystroke::parse("space").expect("space is a keystroke");
         window.dispatch_event(
@@ -60,4 +65,149 @@ fn bind_arrows(cx: &mut App) {
         }
     }
     cx.bind_keys(bindings);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui_kit::component::{TitleBar, WindowExt};
+    use gpui_kit::{
+        AppContext, Context, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext,
+        VisualTestContext, Window, div, point, px, size,
+    };
+
+    struct Page;
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(TitleBar::new())
+        }
+    }
+
+    struct Question<'a> {
+        cx: &'a mut VisualTestContext,
+        deleted: Rc<Cell<usize>>,
+    }
+
+    impl Question<'_> {
+        fn click(&mut self, x: f32, y: f32) {
+            self.cx.simulate_click(point(px(x), px(y)), Modifiers::default());
+            self.draw();
+        }
+
+        fn press(&mut self, keys: &str) {
+            self.cx.simulate_keystrokes(keys);
+            self.draw();
+        }
+
+        fn draw(&mut self) {
+            self.cx.run_until_parked();
+            self.cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+
+        fn is_open(&mut self) -> bool {
+            self.cx.update(|window, cx| window.has_active_dialog(cx))
+        }
+
+        #[track_caller]
+        fn still_asks(&mut self) {
+            assert_eq!(self.deleted.get(), 0);
+            assert!(self.is_open());
+        }
+
+        fn on_a_button(&mut self) -> bool {
+            self.cx
+                .update(|window, cx| window.focused(cx).is_some_and(|f| f.tab_stop))
+        }
+
+        /// A click that took the focus off the buttons: Enter does nothing, Tab gets back to them, Escape cancels.
+        #[track_caller]
+        fn enter_does_nothing(&mut self) {
+            self.still_asks();
+            assert!(!self.on_a_button());
+            self.press("enter");
+            self.still_asks();
+            self.press("tab");
+            assert!(self.on_a_button());
+            self.press("escape");
+            assert!(!self.is_open());
+            assert_eq!(self.deleted.get(), 0);
+        }
+    }
+
+    fn ask(cx: &mut TestAppContext) -> Question<'_> {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            super::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let page = cx.new(|_| Page);
+            gpui_kit::component::Root::new(page, window, cx)
+        });
+        cx.simulate_resize(size(px(1000.), px(800.)));
+        let deleted = Rc::new(Cell::new(0));
+        let count = deleted.clone();
+        cx.update(|window, cx| {
+            window.open_alert_dialog(cx, move |alert, _, _| {
+                let count = count.clone();
+                alert
+                    .title("Delete this career?")
+                    .description("Its save goes too.")
+                    .ok_text("Delete career")
+                    .show_cancel(true)
+                    .on_ok(move |_, _, _| {
+                        count.set(count.get() + 1);
+                        true
+                    })
+            });
+        });
+        let mut question = Question { cx, deleted };
+        question.draw();
+        question.draw();
+        question.still_asks();
+        question
+    }
+
+    #[gpui_kit::test]
+    fn enter_after_a_click_on_the_title_strip_does_nothing(cx: &mut TestAppContext) {
+        let mut question = ask(cx);
+        question.click(500., 10.);
+        question.enter_does_nothing();
+    }
+
+    #[gpui_kit::test]
+    fn enter_after_a_click_on_an_empty_spot_does_nothing(cx: &mut TestAppContext) {
+        let mut question = ask(cx);
+        question.click(60., 700.);
+        question.enter_does_nothing();
+    }
+
+    #[gpui_kit::test]
+    fn enter_presses_the_button_tab_went_to(cx: &mut TestAppContext) {
+        let mut question = ask(cx);
+        question.press("tab");
+        question.press("enter");
+        assert_eq!(question.deleted.get(), 1);
+        assert!(!question.is_open());
+    }
+
+    #[gpui_kit::test]
+    fn enter_on_a_question_just_opened_cancels(cx: &mut TestAppContext) {
+        let mut question = ask(cx);
+        assert!(question.on_a_button());
+        question.press("enter");
+        assert_eq!(question.deleted.get(), 0);
+        assert!(!question.is_open());
+    }
+
+    #[gpui_kit::test]
+    fn escape_cancels(cx: &mut TestAppContext) {
+        let mut question = ask(cx);
+        question.press("escape");
+        assert_eq!(question.deleted.get(), 0);
+        assert!(!question.is_open());
+    }
 }
