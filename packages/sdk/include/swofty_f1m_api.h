@@ -117,7 +117,7 @@ typedef struct SwoftyF1mGame {
    flow_advance_to: runs days until `day` or until the game stops by itself (SWOFTY_F1M_EVENT_ADVANCED).
    flow_close_blockers: clears the known stall causes through the game's own paths.
    Version 2 (career.humans, session grant):
-   set_human_teams: [team_id, ...] the game's AI stops managing, from the next day or career load on.
+   set_human_teams: [team_id, ...] the game's AI stops managing, from the next career load.
    human_teams: the team ids in effect now, as JSON into json (cap bytes); *len gets the length it needs.
    Version 3 (career.flow):
    flow_advance: runs days as the player's Continue does, until the game stops by itself; done gets

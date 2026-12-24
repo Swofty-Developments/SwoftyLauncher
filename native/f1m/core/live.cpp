@@ -5,7 +5,6 @@
 #include <climits>
 #include <cstdio>
 #include <cstring>
-#include <iterator>
 #include <utility>
 
 #include <swofty/json.hpp>
@@ -39,6 +38,7 @@ constexpr int64_t PAUSE_AGAIN_MS = 250;
 constexpr unsigned PAUSE_TRIES = 4;
 // The clock of a replay is further behind the session's than this.
 constexpr float REPLAY_BEHIND = 0.05f;
+constexpr int64_t PRUNE_RETRY_MS = 1000;
 // How long a save or a load may take before its call answers failed.
 // race.pose at most 30 times a second.
 constexpr int64_t POSE_INTERVAL_MS = 33;
@@ -91,7 +91,7 @@ const std::vector<Need> &needs()
          {"race.control", "race.control.no_pause", "race.puppet.knowledge", "race.puppet.laps"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
-        {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow", "career.humans"}},
+        {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow"}},
         {Hook::can_advance_day, "career.flow.can_advance_day", {"career.flow", "career.advance_lock"}},
         {Hook::ai_team_filter, "career.humans.ai_team_filter_site", {"career.humans"}},
         {Hook::ai_setup, "race.ai_setup", {"track.ai_base"}},
@@ -114,14 +114,6 @@ const std::vector<Need> &needs()
         {Hook::heap_free_slow, "heap.guard.free_slow", {"heap.guard"}},
     };
     return list;
-}
-
-std::string team_names(const std::vector<int64_t> &teams)
-{
-    std::string out = teams.size() == 1 ? "team " : "teams ";
-    for (size_t i = 0; i < teams.size(); i++)
-        out += (i ? ", " : "") + std::to_string(teams[i]);
-    return out;
 }
 
 } // namespace
@@ -352,8 +344,6 @@ void Live::poll_state()
     GameState s = read_state(*p_, state_rows_, false);
     if (s.career_loaded)
         watch_career(s.save_handler);
-    if (s.career_loaded)
-        watch_humans(s.save_handler);
     GameState was;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -450,6 +440,8 @@ void Live::on_engine_tick(float delta)
         report_standing(shown);
     report_feed();
     report_battery();
+    if (prune_pending_)
+        prune_ai_list();
     poll_settled();
     poll_in_place();
     poll_slot();
@@ -1233,10 +1225,12 @@ std::vector<std::string> Live::day_blockers(uintptr_t dbm)
     return ok ? out : std::vector<std::string>{};
 }
 
-void Live::on_day_end(int32_t day)
+void Live::on_day_end(int32_t day, uintptr_t manager)
 {
     crash::note_day(day);
     last_day_ = day;
+    if (manager)
+        ai_manager_ = manager;
     {
         std::lock_guard<std::mutex> lock(m_);
         day_ = day;
@@ -1563,75 +1557,45 @@ uint8_t Live::on_ai_setup_track(uint8_t id)
     return base;
 }
 
-// The game evaluates, queues and runs the day's AI decisions by this list, all inside the day end that follows: a team
-// that is off it by now gets none.
-void Live::on_day_begin(int32_t day, uintptr_t manager)
+void Live::prune_ai_list()
 {
-    if (!p_ || !manager)
+    int64_t now = now_ms();
+    if (now - last_prune_ms_ < PRUNE_RETRY_MS || !p_)
         return;
-    std::set<int64_t> off, back;
-    bool daily;
+    std::set<int64_t> humans;
     {
         std::lock_guard<std::mutex> lock(m_);
-        // Another list than the last one, and none the filter saw: what was off that one says nothing about it.
-        if (manager != ai_manager_ && list_seen_.empty())
-            humans_applied_.clear();
-        list_seen_.clear();
-        off = humans_;
-        daily = humans_daily_;
-        std::set_difference(humans_applied_.begin(), humans_applied_.end(), off.begin(), off.end(),
-                            std::inserter(back, back.end()));
+        if (!state_.career_loaded)
+            return;
+        humans = humans_;
     }
-    ai_manager_ = manager;
-    if (!daily || (off.empty() && back.empty()))
+    last_prune_ms_ = now;
+    uintptr_t manager = Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")).find_by_class("AITeamsManager");
+    if (!manager || humans::actions(*p_, manager).empty())
         return;
-    std::string why;
-    if (!back.empty()) {
-        // The team this game's own player has is never the AI's to run, whatever the room says.
-        if (auto own = read_state(*p_, state_rows_, false).team_id) {
-            back.erase(*own);
-            std::set<int64_t> fit = humans::scored(*p_, manager, back);
-            if (fit.size() < back.size())
-                why = "the game's AI has no scores for " + std::to_string(back.size() - fit.size()) +
-                      " team(s) no player runs any more, so they stay off its list";
-            back = std::move(fit);
-        } else {
-            back.clear();
-            why = "the player's own team does not read, so no team goes back to the AI";
-        }
+    humans::Pruned r = humans::prune_teams(*p_, manager, humans);
+    if (!r.read) {
+        if (log_)
+            log_("career.humans: the AI team list does not read as team ids; the human teams stay on it");
+        return;
     }
-    humans::Listed r = humans::set_teams(*p_, manager, off, back);
-    if (!r.why.empty())
-        why = r.why;
-    bool tell;
+    prune_pending_ = false;
     {
         std::lock_guard<std::mutex> lock(m_);
         humans_applied_.insert(r.removed.begin(), r.removed.end());
-        for (int64_t t : r.added)
-            humans_applied_.erase(t);
-        tell = why.empty() ? (list_failures_.clear(), false) : list_failures_.insert(why).second;
     }
-    if (!log_)
-        return;
-    std::string at = "career.humans: before the AI's pass of day " + std::to_string(day) + ": ";
-    if (!r.removed.empty())
-        log_(at + "took " + team_names(r.removed) + " off the AI team list");
-    if (!r.added.empty())
-        log_(at + "gave " + team_names(r.added) + " back to the AI");
-    if (tell)
-        log_(at + why);
+    if (log_ && !r.removed.empty())
+        log_("career.humans: took " + std::to_string(r.removed.size()) +
+             " human team(s) off the AI team list built before they were known");
 }
 
 bool Live::on_ai_team_filter(int64_t team)
 {
     std::lock_guard<std::mutex> lock(m_);
-    // Each build asks for every team once, so a team asked for again is the next build's.
-    if (list_seen_.empty() || list_seen_.count(team)) {
-        list_seen_.clear();
+    if (!list_built_) {
+        list_built_ = true;
         humans_applied_.clear();
     }
-    list_seen_.insert(team);
-    list_built_ = true;
     if (!humans_.count(team))
         return true;
     humans_applied_.insert(team);
@@ -1830,28 +1794,6 @@ void Live::watch_career(uintptr_t handler)
             return;
     }
     drop_controllers("another career is loaded");
-}
-
-// Days can pass in the room's career while nothing is connected (the hold is let go after GONE_MS), so its players keep
-// their teams there. In any other career they have none.
-void Live::watch_humans(uintptr_t handler)
-{
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        if (humans_.empty())
-            return;
-        humans_played_ = true;
-    }
-    std::string id = running_career_id(*p_, handler);
-    std::lock_guard<std::mutex> lock(m_);
-    if (id.empty())
-        return;
-    if (!humans_left_ || humans_career_.empty())
-        humans_career_ = id;
-    else if (humans_career_ != id) {
-        humans_.clear();
-        humans_daily_ = true;
-    }
 }
 
 Status Live::set_controllers(std::string_view json, std::string *result, uint64_t conn)
@@ -2460,14 +2402,6 @@ void Live::closed(uint64_t conn)
         mapped = controllers_conn_ == conn;
         if (hold_conns_.erase(conn) && hold_conns_.empty())
             hold_lost_ms_ = now_ms();
-        if (humans_conn_ == conn) {
-            humans_left_ = true;
-            humans_conn_ = 0;
-            if (!humans_played_) {
-                humans_.clear();
-                humans_daily_ = true;
-            }
-        }
         if (pause_conn_ == conn) {
             pause_.set({});
             pause_conn_ = 0;
@@ -2537,7 +2471,7 @@ Status Live::incidents(bool on, Done done)
     });
 }
 
-Status Live::set_human_teams(std::string_view json, std::string *result, uint64_t conn)
+Status Live::set_human_teams(std::string_view json, std::string *result)
 {
     swofty::json::Error err;
     auto v = swofty::json::parse(json, &err);
@@ -2546,9 +2480,6 @@ Status Live::set_human_teams(std::string_view json, std::string *result, uint64_
         arr = v["teams"].if_array();
     if (!arr)
         return Status::refused("set_human_teams takes [team_id, ...] or {\"teams\": [team_id, ...]}");
-    bool daily = true;
-    if (v.if_object() && v["daily"].is_bool())
-        daily = v["daily"].as_bool();
     std::set<int64_t> teams;
     for (const auto &t : *arr) {
         if (!t.is_int())
@@ -2559,13 +2490,10 @@ Status Live::set_human_teams(std::string_view json, std::string *result, uint64_
     {
         std::lock_guard<std::mutex> lock(m_);
         humans_ = std::move(teams);
-        humans_daily_ = daily;
-        humans_conn_ = conn;
-        humans_left_ = false;
-        humans_played_ = state_.career_loaded;
-        humans_career_.clear();
         loaded = list_built_;
+        list_built_ = false;
     }
+    prune_pending_ = true;
     *result = std::string("{\"applies\":\"") + (loaded ? "now" : "career_load") + "\"}";
     return Status::good();
 }
@@ -2584,12 +2512,11 @@ Status Live::human_teams(std::string *json)
 
 uintptr_t Live::ai_teams_manager()
 {
-    // Never by its class alone: the game mode's default object has an AITeamsManager of its own, which comes first among
-    // the game's objects and has no teams and no actions.
-    uintptr_t mode = career_game_mode(), m = 0;
-    if (mode && p_->get(mode + state::MANAGEMENT_AI_TEAMS, &m) && is_a(*p_, state_rows_, m, "AITeamsManager"))
+    if (uintptr_t m = ai_manager_; m)
         return m;
-    return ai_manager_;
+    if (!p_ || !resolved("ue.guobjectarray") || !resolved("ue.name_pool"))
+        return 0;
+    return Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")).find_by_class("AITeamsManager");
 }
 
 uintptr_t Live::career_game_mode()
