@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,7 @@ use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
 use swofty_core::online::multiplayer::matching::{self, RoomCheck};
+use swofty_core::online::multiplayer::types::Career;
 use swofty_i18n::{tr, trf};
 
 use super::career::{Pick, coop_room_name, delete_question, delete_warning};
@@ -278,25 +280,14 @@ impl Shell {
         let Some(career) = careers.find(&id) else {
             return;
         };
-        let (question, warning) = (delete_question(career), delete_warning(career));
         let shell = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (shell, id) = (shell.clone(), id.clone());
-            alert
-                .width(px(460.))
-                .title(question.clone())
-                .description(warning.clone())
-                .ok_text(tr("Delete career"))
-                .ok_variant(ButtonVariant::Danger)
-                .show_cancel(true)
-                .on_ok(move |_, _, cx| {
-                    let id = id.clone();
-                    shell
-                        .update(cx, |s, cx| Multiplayer::delete_career(s, id, cx))
-                        .ok();
-                    true
-                })
-        });
+        let delete = move |cx: &mut App| {
+            let id = id.clone();
+            shell
+                .update(cx, |s, cx| Multiplayer::delete_career(s, id, cx))
+                .ok();
+        };
+        ask_to_delete(career, delete, window, cx);
     }
 
     /// Reads which addons on in this profile a room can't use, off the UI thread, for the create popup.
@@ -1164,5 +1155,64 @@ impl Multiplayer {
             <H as Host<Self>>::split(host).0.launch_result(false);
         }
         cx.notify();
+    }
+}
+
+/// Asks before `delete` takes `career` from everyone in it.
+fn ask_to_delete(career: &Career, delete: impl Fn(&mut App) + 'static, window: &mut Window, cx: &mut App) {
+    let (question, warning) = (delete_question(career), delete_warning(career));
+    let delete = Rc::new(delete);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let delete = delete.clone();
+        alert
+            .width(px(460.))
+            .title(question.clone())
+            .description(warning.clone())
+            .ok_text(tr("Delete career"))
+            .ok_variant(ButtonVariant::Danger)
+            .show_cancel(true)
+            .on_ok(move |_, _, cx| {
+                delete(cx);
+                true
+            })
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{App, TestAppContext, Window};
+    use swofty_core::online::multiplayer::types::Career;
+
+    use super::ask_to_delete;
+    use crate::app::dialog_keys::testing::{Deleted, Question};
+
+    fn delete_career(deleted: Deleted, window: &mut Window, cx: &mut App) {
+        let career: Career = serde_json::from_value(serde_json::json!({
+            "career_id": "4411", "created_at": 1_000, "updated_at": 5_000, "version": 12,
+            "owner": "u1", "owned": true, "room": null,
+            "members": [{"user_id": "u1", "name": "Ana"}, {"user_id": "u2", "name": "Ben"}],
+        }))
+        .unwrap();
+        ask_to_delete(&career, move |_| deleted.add(), window, cx);
+    }
+
+    #[gpui_kit::test]
+    fn a_career_stays_on_enter_after_a_click_on_the_title_strip(cx: &mut TestAppContext) {
+        Question::ask(cx, delete_career).title_strip_then_enter_does_nothing();
+    }
+
+    #[gpui_kit::test]
+    fn a_career_stays_on_enter_after_a_click_on_an_empty_spot(cx: &mut TestAppContext) {
+        Question::ask(cx, delete_career).empty_spot_then_enter_cancels();
+    }
+
+    #[gpui_kit::test]
+    fn a_career_goes_on_enter_on_its_own_button(cx: &mut TestAppContext) {
+        Question::ask(cx, delete_career).tab_then_enter_deletes();
+    }
+
+    #[gpui_kit::test]
+    fn a_career_stays_on_escape(cx: &mut TestAppContext) {
+        Question::ask(cx, delete_career).escape_cancels();
     }
 }
