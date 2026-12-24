@@ -225,6 +225,9 @@ pub(crate) fn from_invite(room: Option<&Room>, link: Option<&Link>, running: boo
 pub(crate) use super::manager_born::{Create, Pending};
 use super::manager_other::{self, Other, Seen};
 
+/// The room moved to with the addons it still needs, and the save that was kept from the room left.
+type Switched = (Moved, Vec<MissingAddon>, Option<mp::KeptSave>);
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Join {
     pub(crate) look: Option<Look>,
@@ -1301,7 +1304,7 @@ impl Shell {
                 }
                 // Leaving takes the kept save away.
                 let held = mp::kept_save(&ask.root);
-                let moved = ask.with(|here| {
+                let (moved, addons) = ask.with(|here| {
                     let rooms = Signed {
                         client,
                         token: &ask.token,
@@ -1315,15 +1318,14 @@ impl Shell {
                     };
                     Ok((moved, addons))
                 })?;
-                Ok((moved, held))
+                Ok((moved, addons, held))
             },
-            move |this, got: Result<((Moved, Vec<MissingAddon>), Option<mp::KeptSave>), String>, cx| match got
-            {
-                Ok(((Moved::Back(room), _), _)) => {
+            move |this, got: Result<Switched, String>, cx| match got {
+                Ok((Moved::Back(room), _, _)) => {
                     this.manager.dialog = None;
                     post(Notification::success(sentence(&room.status)), cx);
                 }
-                Ok(((Moved::Left { look, last }, addons), held)) => {
+                Ok((Moved::Left { look, last }, addons, held)) => {
                     this.manager_left(Some(old), last, held, stays, cx);
                     match look {
                         Ok(look) => match this.manager.dialog.as_mut() {
