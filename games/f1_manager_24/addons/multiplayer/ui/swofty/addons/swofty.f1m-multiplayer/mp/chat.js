@@ -1030,7 +1030,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         function HubLine() {
             var row = hubLine;
             return !row || placed || ui.hidden ? null : h("div", { className: "mp-chat mp-chat-heard", onClick: toggle },
-                name(row, "s"), h("div", { key: "text", className: "mp-chat-heard-text" }, row.text));
+                h(Kit.PlayerName, { name: row.name, team: row.team, tinted: true, size: "s" }), h("div", { key: "text", className: "mp-chat-heard-text" }, row.text));
         }
 
         function dropHubLine() {
