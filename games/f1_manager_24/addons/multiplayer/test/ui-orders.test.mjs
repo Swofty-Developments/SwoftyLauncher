@@ -172,14 +172,14 @@ test("the close of the set-up screen does not replace the set-up just confirmed"
     g.press("setup_cancel", {});
     assert.equal(g.t.view(4).command, "setup_submit");
     g.t.notice({ kind: "order_refused", text: "The host's game refused your car_setup order: the car's last set-up is still being fitted" }, 5);
-    assert.equal(g.t.view(4).why, "Last set-up still being fitted");
+    assert.equal(g.t.view(4).why, "Set-up being fitted");
 });
 
 test("a set-up that can't change in this session is refused at once", () => {
     const g = game({ fixed: true });
     g.press("setup_submit", {});
     assert.equal(g.state(), "refused");
-    assert.equal(g.t.view(4).why, "Both need launcher 1.13.25");
+    assert.equal(g.t.view(4).why, "Both need 1.13.25");
     g.press("pit_release", { value: true });
     assert.equal(g.t.order(4, "out").state, "sent", "a car can still be sent out");
 });
@@ -232,7 +232,7 @@ test("what failed after the car had its set-up stands behind done", () => {
     const note = "the set-up is on the car, but the game's check for a pit lane start failed; the set-up is on the car, but the game did not take its run plan";
     g.t.answers([{ car: 4, command: "car_setup", pressed_at: 7, state: "ok", note }], 100);
     const line = model.lineOf(g.t.view(4), {});
-    assert.deepEqual([line.word, line.reason], ["done", "Pit lane start not checked, Run plan not taken"]);
+    assert.deepEqual([line.word, line.reason], ["done", "Pit start not checked, Run plan not taken"]);
 });
 
 test("the room's answer corrects a refusal that named no car", () => {
@@ -244,7 +244,7 @@ test("the room's answer corrects a refusal that named no car", () => {
     const row = (car, state, reason) => ({ car, command: "car_setup", pressed_at: 100 + car, state, reason });
     g.t.answers([row(4, "ok"), row(5, "refused", "the car is not in its garage")], 20);
     assert.equal(model.lineOf(g.t.view(4), {}).word, "done");
-    assert.deepEqual([model.lineOf(g.t.view(5), {}).word, model.lineOf(g.t.view(5), {}).reason], ["refused", "Car must be in its garage"]);
+    assert.deepEqual([model.lineOf(g.t.view(5), {}).word, model.lineOf(g.t.view(5), {}).reason], ["refused", "Must be in its garage"]);
     g.t.answers([row(5, "ok")], 30);
     assert.equal(model.lineOf(g.t.view(5), {}).word, "refused", "a sure one stays");
 });
@@ -281,9 +281,9 @@ test("an unknown reason and orders that stay in the player's own game", () => {
     for (const why of ["another player's car can't be set up during a session yet", "this game version can't set up another player's car during a session",
         "You can't change the set-up during a session yet. Set the car up before the session starts.",
         "Changing the set-up during a session is switched off right now. Set the car up before the session starts."])
-        assert.equal(model.plainReason(why), "Set-up only before a session");
-    assert.equal(model.plainReason("the car is not in its garage"), "Car must be in its garage");
-    assert.equal(model.plainReason("car 2: These tyres are already on the car. Pick another set."), "Already on these tyres");
+        assert.equal(model.plainReason(why), "Set-up is locked now");
+    assert.equal(model.plainReason("the car is not in its garage"), "Must be in its garage");
+    assert.equal(model.plainReason("car 2: These tyres are already on the car. Pick another set."), "Already on this set");
     const g = game();
     for (const c of ["strategy", "pause", "playback_rate", "radio", "constructor"])
         assert.equal(g.press(c, { value: 1 }), null);
@@ -332,7 +332,7 @@ test("before the start a car's line says what the room says of its orders", () =
     assert.deepEqual(line(4), ["Set-up", "done", "ready", ""]);
     list.push({ id: 6, car: 4, command: "car_setup", state: "refused", reason: "the session had already started" });
     list.push({ id: 7, car: 4, command: "pace", state: "sent", reason: "" });
-    assert.deepEqual(line(4), ["Set-up", "refused", "lost", "Session had already started"], "a failure stays in view");
+    assert.deepEqual(line(4), ["Set-up", "refused", "lost", "Session has started"], "a failure stays in view");
     list.push({ id: 8, car: 4, command: "car_setup", state: "sent", reason: "" });
     assert.deepEqual(line(4), ["Set-up", "sent", "waiting", ""], "until a later one of its kind");
     assert.equal(model.beforeStart(undefined, 0, 4, false), null);
@@ -363,7 +363,7 @@ test("a set-up from before the start waits for the host's answer, whatever this 
         g.t.adopt({ car: 5, command, pressed_at: 8, state: "sent", reason: "" }, g.now);
         g.t.answers([{ car: 5, command, pressed_at: 8, state: "refused", reason: "the session had already started" }], g.now);
         assert.equal(g.state(5), "refused", command);
-        assert.equal(g.t.view(5).why, "Session had already started", command);
+        assert.equal(g.t.view(5).why, "Session has started", command);
     }
     const g = game({ fixed: true });
     g.press("setup_submit", {});
@@ -510,12 +510,12 @@ test("mount follows the room, and leaves nothing behind", async () => {
     garage.children.forEach((b) => b.attributes.onSelect());
     assert.deepEqual(pressed, ["SendOut"], "the set-up screen stays shut");
     assert.deepEqual(toasts, ["Both players need launcher 1.13.25 or newer to change the set-up during a session."]);
-    assert.equal(bar().children[0].children[0], "VER: Both need launcher 1.13.25");
+    assert.equal(bar().children[0].children[0], "VER: Both need 1.13.25");
     const older = state;
     set({ ...state, live: { ...state.live, race: { ...state.live.race, session_setup: false, session_setup_off: true } } });
     garage.children[1].attributes.onSelect();
     assert.deepEqual(toasts.splice(1), ["Changing the set-up during a session is switched off right now. Set the car up before the session starts."]);
-    assert.equal(bar().children[0].children[0], "VER: Set-up only before a session");
+    assert.equal(bar().children[0].children[0], "VER: Set-up is locked now");
     assert.deepEqual(pressed, ["SendOut"]);
     set(older);
     const setUp = wraps.PitOptionsCarSetup;
@@ -622,7 +622,7 @@ test("the set-up screens name what became of an order beside its car, and hand o
     assert.equal(w.removed, 1, "the set-up screens get their row back");
     const bar = rows.find((r) => r.name === "DriverPanelTopBar");
     const top = node("div", {}, node("div", { className: "DriverPanelTopBar_label" }, "VERSTAPPEN"));
-    assert.equal(bar.render(top, { props: { playerCar: 1, driverIndex: 11 } }).children[0].children[0], "This car: Session had already started", "the driver panel goes on with it");
+    assert.equal(bar.render(top, { props: { playerCar: 1, driverIndex: 11 } }).children[0].children[0], "This car: Session has started", "the driver panel goes on with it");
     set(live(w.state.live.race.orders));
     const again = rows.filter((r) => r.name === "DriverRowSkin").at(-1);
     assert.notEqual(again, row);
@@ -689,9 +689,9 @@ test("the reason beside a car is plain text, and stays inside the row", () => {
     w.state = w.live([]);
     w.mod.mount(w.std, w.store);
     w.set(w.live([w.order(1, "refused", { reason: "the session had already started" })]));
-    assert.deepEqual(w.words(1), ["Set-up:", "refused", "Session had already started"]);
+    assert.deepEqual(w.words(1), ["Set-up:", "refused", "Session has started"]);
     assert.doesNotMatch(JSON.stringify(w.words(1)), /STRING_LITERAL/);
-    assert.deepEqual(w.read.slice(-1), ["Session had already started"], "kit still loads its letters");
+    assert.deepEqual(w.read.slice(-1), ["Session has started"], "kit still loads its letters");
     const row = w.rows.find((x) => x.name === "DriverRowSkin").render(STOCK_ROW, { props: { carNumber: 1, staffID: 77 } });
     assert.equal(row.children[0].attributes.className, "DriverRow_labelContainer f1m-orders-box");
     assert.equal(row.children[0].children[1].children[0].children[0], "VERSTAPPEN", "the driver's name stays");

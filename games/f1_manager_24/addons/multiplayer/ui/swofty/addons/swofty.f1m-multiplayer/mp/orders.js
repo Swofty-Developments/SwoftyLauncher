@@ -68,35 +68,35 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/retiring/, "Car is retiring"],
         [/already in the pits/, "Already in the pits"],
         [/no pit call to cancel/, "No stop to cancel"],
-        [/pit release block|release hold/, "Can't leave the garage yet"],
+        [/pit release block|release hold/, "Can't leave garage yet"],
         [/race this weekend live/, "Not raced together"],
         [/session is over/, "Session is over"],
-        [/given in another session/, "Meant for another session"],
+        [/given in another session/, "For another session"],
         [/has not started/, "Session hasn't started"],
-        [/had already started/, "Session had already started"],
-        [/went on to another session/, "Host already moved on"],
+        [/had already started/, "Session has started"],
+        [/went on to another session/, "Host has moved on"],
         [/^car \d+ is not .+'s$/, "Not your car"],
         [/does not say whose/, "Host isn't ready yet"],
-        [/no race session/, "Host has no session running"],
+        [/no race session/, "Host has no session"],
         [/is not in this session|not a car index/, "Car isn't in the session"],
-        [/already on the car/, "Already on these tyres"],
-        [/does not have that tyre set/, "Car doesn't have that set"],
-        [/another compound/, "Set is another compound"],
+        [/already on the car/, "Already on this set"],
+        [/does not have that tyre set/, "Car lacks that set"],
+        [/another compound/, "Another compound"],
         [/do not change during a race/, "Fixed during a race"],
-        [/replace parts on your car/, "Host can't replace parts yet"],
-        [/enough fuel left/, "Not enough fuel for a run"],
-        [/launcher 1\.13\.25 or newer/, "Both need launcher 1.13.25"],
-        [/session is switched off/, "Set-up only before a session"],
-        [/set[- ]up (another player's car )?during a session/, "Set-up only before a session"],
-        [/not in its garage/, "Car must be in its garage"],
-        [/still being fitted/, "Last set-up still being fitted"],
+        [/replace parts on your car/, "Host can't fit parts"],
+        [/enough fuel left/, "Not enough fuel"],
+        [/launcher 1\.13\.25 or newer/, "Both need 1.13.25"],
+        [/session is switched off/, "Set-up is locked now"],
+        [/set[- ]up (another player's car )?during a session/, "Set-up is locked now"],
+        [/not in its garage/, "Must be in its garage"],
+        [/still being fitted/, "Set-up being fitted"],
         [/not captured yet|not there yet|unavailable/, "Host isn't ready yet"],
-        [/did not take/, "Host's game didn't take it"]
+        [/did not take/, "Host's game refused"]
     ];
     var REFUSED = "Host's game said no";
     // What the host's core says went wrong after the car had its set-up.
     var NOTES = [
-        [/pit lane start/, "Pit lane start not checked"],
+        [/pit lane start/, "Pit start not checked"],
         [/run plan/, "Run plan not taken"]
     ];
     // The core keeps the confirm of a set-up in a guest's game unless the room says that the host's game can take one.
