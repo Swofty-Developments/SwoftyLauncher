@@ -21,8 +21,10 @@ namespace f1m::orders {
 inline constexpr uintptr_t RETIRE = 0x11, PIT = 0x48, PIT_ON = 0x49, PIT_PARTS = 0x4a, PIT_TYRES = 0x4b, PIT_PENALTY = 0x4c,
                            TYRE = 0x34, FUEL = 0x38, FUEL_KG = 0x3c;
 // RaceSimCar's EPitStopState: 0 none, 1 called in, from 2 (entering) on in the pits, 6 in the garage.
-inline constexpr uintptr_t CAR_PIT_RUN = 0x8a8;
-inline constexpr uint8_t IN_PITS = 2, IN_GARAGE = 6;
+inline constexpr uintptr_t CAR_PIT_RUN = 0x8a8, CAR_PIT_REASON = 0x8a9;
+inline constexpr uint8_t IN_PITS = 2, IN_BOX = 4, IN_GARAGE = 6, SET_UP = 9;
+// The reason (PitLaneReason) of a car a red flag brought in (rva 0x2298184), which takes its orders where it stands.
+inline constexpr uint8_t HELD_IN = 9;
 // The release from the garage in the block: its changed flag and value.
 inline constexpr uintptr_t RELEASE = 0x46, RELEASED = 0x47;
 // Delegation in the block, which no screen of the game asks for, and the end of a run plan.

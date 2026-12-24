@@ -3301,6 +3301,35 @@ static void guest_orders()
            "a car in the pits has nothing left to cancel");
     run(2) = orders::IN_GARAGE;
     expect(give(2, "pit_cancel", "{}").code == Code::refused, "nor has one in its garage");
+    // The game keeps such an order until the car is back on the road, and calls it in again there.
+    order(2, orders::PIT) = order(2, orders::PIT_ON) = 0;
+    p.fns[at(rows, "race.cmd.pit_request")] = [&](uintptr_t, uintptr_t car, uintptr_t) {
+        order(static_cast<unsigned>(car), orders::PIT) = order(static_cast<unsigned>(car), orders::PIT_ON) = 1;
+        return uintptr_t(0);
+    };
+    auto &reason = sim[sim::CARS + 2 * sim::CAR_STRIDE + orders::CAR_PIT_REASON];
+    const std::pair<const char *, const char *> calls[] = {{"pit_call_in", "{}"}, {"pit_request", "{\"tyre\": 3}"}};
+    for (const auto &[name, args] : calls) {
+        for (uint8_t in : {uint8_t(2), uint8_t(3), orders::IN_BOX, orders::IN_GARAGE, orders::SET_UP}) {
+            order(2, orders::PIT) = order(2, orders::PIT_ON) = 0;
+            run(2) = in;
+            const char *why = in > orders::IN_BOX ? "already in its garage" : "already in the pits";
+            expect(give(2, name, args).code == Code::refused && has(a.status.reason, why) && !order(2, orders::PIT) &&
+                       !order(2, orders::PIT_ON),
+                   "a car that is in is not called in, now or later");
+            // As after a red flag, when the game takes the order where the car stands.
+            reason = orders::HELD_IN;
+            expect(give(2, name, args).ok() && order(2, orders::PIT) == 1, "but one the session holds there may choose");
+            reason = 0;
+        }
+        for (uint8_t out : {uint8_t(0), uint8_t(1)}) {
+            order(2, orders::PIT) = order(2, orders::PIT_ON) = 0;
+            run(2) = out;
+            expect(give(2, name, args).ok() && order(2, orders::PIT_ON) == 1, "and one on the road is called in");
+        }
+    }
+    order(2, orders::PIT_ON) = 0;
+    reasons.resize(1);
     run(2) = 0;
     order(2, orders::PIT) = 0;
     expect(give(2, "pit_cancel", "{}").code == Code::refused, "no call, no cancel");
@@ -4119,6 +4148,17 @@ struct SimImage {
     }
     int32_t record_count(unsigned car) const { return get<int32_t>(f1m::recording::RECORDS + car * 0x10 + 8); }
 
+    // The pit state (EPitStopState) of a car from the next second on, where it is not on the road.
+    static constexpr uintptr_t RECORD_PIT = 0x31;
+    std::map<unsigned, uint8_t> pits;
+    // What the race screen's panel shows of a car (rva 0x21f2d70): nothing while the clock is behind the furthest it was.
+    uint8_t panel_pit(unsigned car)
+    {
+        using namespace f1m::recording;
+        const float clock = get<float>(CLOCK);
+        return clock < get<float>(CLOCK_MAX) ? 0 : record_of(static_cast<unsigned>(clock * float(FPS)), car)[RECORD_PIT] & 0xf;
+    }
+
     // The game's commit of second n: car i at `base` + 1000 * i cm, 10 cm a frame; the last car leads.
     void commit(unsigned n, float base, uint8_t mark, float distance = 1000)
     {
@@ -4135,6 +4175,8 @@ struct SimImage {
             r[RECORD_COMPOUND] = 0xff;
             r[RECORD_TYRE_ROW] = static_cast<uint8_t>(i);
             r[0x30] = mark;
+            const auto pit = pits.find(i);
+            r[RECORD_PIT] = pit == pits.end() ? 0 : pit->second;
             put(RECORDS + i * 0x10 + 8, num + 1);
             for (unsigned f = 0; f < FPS; f++) {
                 uint8_t *q = pose((n - 1) * FPS + f, i);
@@ -4158,6 +4200,8 @@ struct SimImage {
             put(c + CAR_LAP_DISTANCE, distance);
             put(c + CAR_RUN, uint8_t(i == 0 ? 2 : 1));
             put(c + CAR_RUN + 1, uint8_t(i == 0 ? 6 : 0));
+            if (pit != pits.end())
+                put(c + CAR_RUN, pit->second);
         }
         for (unsigned f = (n - 1) * FPS; f < n * FPS; f++) {
             int32_t footer[2] = {int32_t(cars), int32_t(SLOTS)};
@@ -5798,6 +5842,7 @@ struct RoomClock {
         const float delta = r.l.race_delta(guest.at(), FRAME * rated), from = shown();
         if (delta > 0)
             guest.put(CLOCK, std::max(0.0f, std::min(from + delta, published - 1.0f / 30)));
+        guest.put(CLOCK_MAX, std::max(guest.get<float>(CLOCK_MAX), shown()));
         const bool shows = r.l.puppeted() && published >= 50;
         if (guest.get<float>(NEXT) - shown() < 0.5f)
             r.l.on_sim_step(guest.at());
@@ -5821,7 +5866,7 @@ struct RoomClock {
     {
         using namespace f1m::recording;
         const auto at = static_cast<unsigned>(clock * float(FPS)), second = static_cast<unsigned>(clock);
-        bool same = shown() == clock && guest.get<float>(PUBLISHED) >= clock;
+        bool same = shown() == clock && guest.get<float>(PUBLISHED) >= clock && guest.get<float>(CLOCK_MAX) == clock;
         for (unsigned i = 0; i < 20; i++)
             same = same && std::fabs(guest.x(at, i) - host.x(at, i)) < 0.1f;
         for (unsigned n : {second, second + 1})
@@ -5833,6 +5878,61 @@ struct RoomClock {
         return same;
     }
 };
+
+// A guest's panel shows a car in its garage as in, and one on the road as out, also when the host stands at a second the
+// guest has already passed.
+static void puppet_pit_state()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    constexpr unsigned CAR = 12;
+    for (float rate : {1.0f, 8.0f, 16.0f}) {
+        const std::string at_rate = "at " + std::to_string(int(rate)) + "x ";
+        // Until the host's own picture has the car in that state.
+        const auto reaches = [&](RoomClock &room, uint8_t pit) {
+            room.host.pits[CAR] = pit;
+            for (int i = 0; i < 600 && room.host.record_of(static_cast<unsigned>(room.clock * float(FPS)), CAR)[0x31] != pit; i++)
+                room.frame();
+        };
+        const auto stops_past = [&](RoomClock &room, float past) {
+            room.guest.put(CLOCK, room.clock + past);
+            room.guest.put(CLOCK_MAX, room.clock + past);
+            room.hold(true);
+            room.run(1.5f);
+        };
+        RoomClock room(rate);
+        room.run(4);
+        reaches(room, orders::IN_GARAGE);
+        stops_past(room, 0.3f);
+        expect(room.shown() == room.clock && room.guest.panel_pit(CAR) == orders::IN_GARAGE,
+               (at_rate + "a car that reached its garage as the host stopped is shown in it").c_str());
+        room.hold(false);
+        room.run(2);
+        expect(room.shown() > room.clock - 2 - 1.5f * rate && room.guest.panel_pit(CAR) == orders::IN_GARAGE,
+               (at_rate + "and still is as both go on").c_str());
+        reaches(room, 0);
+        stops_past(room, 0.3f);
+        expect(room.guest.panel_pit(CAR) == 0 && room.guest.car<uint8_t>(CAR, CAR_RUN) == 0,
+               (at_rate + "one that left it is shown out").c_str());
+        room.hold(false);
+        room.run(2);
+
+        // The seconds in which it went in never come.
+        room.host.pits[CAR] = orders::IN_GARAGE;
+        for (float to = room.time + 1; room.time < to; room.frame())
+            std::erase_if(room.link, [](const RoomClock::Sent &s) { return s.stand.empty(); });
+        room.run(3);
+        stops_past(room, 0.2f);
+        expect(room.guest.panel_pit(CAR) == orders::IN_GARAGE, (at_rate + "also when those seconds were lost").c_str());
+
+        // As after a rejoin: the car was in its garage before the first second this guest got.
+        RoomClock late(rate);
+        late.host.pits[CAR] = orders::IN_GARAGE;
+        late.run(3);
+        stops_past(late, 0.3f);
+        expect(late.guest.panel_pit(CAR) == orders::IN_GARAGE, (at_rate + "and for a guest that came later").c_str());
+    }
+}
 
 static void puppet_stand()
 {
@@ -6081,6 +6181,7 @@ static void race_replays()
         const float early = room.shown();
         clips.run(0.5f);
         expect(early < stood && room.shown() > early && !room.paused(), "it plays from before the second everyone stands at");
+        expect(room.guest.get<float>(recording::CLOCK_MAX) == stood, "with the session's furthest second where it was");
         clips.run(8);
         expect(clips.state() == 0 && room.paused() && room.shown() == stood && room.same_picture(),
                "then the guest stands at the host's exact second again");
@@ -9029,6 +9130,7 @@ int main()
         puppet_apply();
         puppet_pace();
         puppet_stand();
+        puppet_pit_state();
         race_standing();
         race_standing_before_start(game);
         race_replays();
