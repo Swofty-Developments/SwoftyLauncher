@@ -11,6 +11,8 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
     var SAID_MS = 6000;
     var LIGHTS_MS = 1500;
     var LIGHTS_REDUCED_MS = 900;
+    var PRESS_MS = 5000;
+    var START_MS = 60000;
     var PARTS_MIN = 3;
     var ROWS = { overview: 4, setup: 3 };
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
@@ -429,6 +431,24 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
             subLabel: next ? "Next is " + stageName(next) : loads ? "Your cars wait until it is in" : Words.says(r.host) || "The career comes by itself" };
     }
 
+    // What this page saw of the start this player pressed: { stage, kept, lost, since }. `since`: the room let it go, and the
+    // race isn't there yet. The game forgets the press as the start goes through, and the room's word on it goes soon after.
+    function startSeen(was, state, ctx, now) {
+        var r = read(state, ctx);
+        if (!r || r.me.spectator || r.live.host_left || !r.others.length || r.ahead > 0)
+            return null;
+        var t = was && (r.stage === null || was.stage === r.stage) ? was : { stage: r.stage, kept: false, lost: null, since: null };
+        var lost = r.kept ? null : t.kept ? now : t.lost;
+        var pressed = r.kept || (lost !== null && now - lost < PRESS_MS);
+        var open = !!r.gate && (r.gate.stopped || r.waited.length > 0);
+        return { stage: t.stage, kept: r.kept, lost: lost, since: open ? null : t.since !== null ? t.since : pressed && (r.gate || (r.ahead === 0 && !r.kept)) ? now : null };
+    }
+
+    // A start that never comes gives the button back after a minute.
+    function starting(seen, now) {
+        return !!seen && seen.since !== null && now - seen.since < START_MS;
+    }
+
     // The words of the game's own start button, or null to leave them alone. `ready`: what a press tells the room, for a
     // player whose start the room already has. `disabled`: a press does nothing now, and the button looks like it.
     function button(state, ctx) {
@@ -445,6 +465,8 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
             return state.alone || r.kind === "overview" ? null : { label: r.kept ? "Ready" : "I'm ready", subLabel: r.hostName + " is away", disabled: r.kept || undefined };
         if (comes(r) && !r.gate)
             return coming(r);
+        if (ctx.starting && r.kind === "setup")
+            return { label: Words.fit(Words.TITLE_ROW, ["Starting " + stageName(r.stage), "Starting the session"]), subLabel: "Everyone is ready", disabled: true };
         if (r.live.not_live && !r.gate)
             return offLive(r);
         if (!r.gate && !r.others.length)
@@ -453,7 +475,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         if (r.gate && r.gate.stopped && r.isHost)
             return r.kind === "overview" ? { subLabel: waitLine(r, others) } : { label: "Go on", subLabel: waitLine(r, others), ready: true };
         if (r.gate && !r.waited.length)
-            return r.kind === "setup" && r.kept ? { label: "Everyone is ready", subLabel: cap(stageName(r.stage)) + " is next", disabled: true } : null;
+            return null;
         if (r.kind === "overview")
             return r.gate ? { subLabel: iAmReady(r) ? waitLine(r, others) : r.hostName + " waits for you" }
                 : !r.isHost && r.ahead === 0 ? { subLabel: cap(stageName(r.hostStage)) + " is running, join it now" } : null;
@@ -535,7 +557,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         if (r.kept && race.session_ready === false)
             return { label: counted(r, "I'm ready"), subLabel: cant || doing || "Tell " + r.hostName + " when your cars are set", ready: true };
         if (r.kept)
-            return { label: counted(r, "Ready"), subLabel: cant || doing || "Waiting for " + r.hostName, ready: race.session_ready === true ? false : undefined,
+            return { label: counted(r, "Ready"), subLabel: cant || doing || Words.fit(Words.ROW, ["Waiting for " + r.hostName + " to start", "Waiting for " + r.hostName]), ready: race.session_ready === true ? false : undefined,
                 disabled: race.session_ready === true ? undefined : true };
         // The room says when a press counts. One that doesn't know has no such field.
         if (race.follow !== undefined && race.session_ready === null)
@@ -763,6 +785,8 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         var places = {};
         var words = null;
         var picked = null;
+        var seen = null;
+        var startTimer = null;
         var mark = null;
         var nav = null;
         var navScreen = null;
@@ -787,7 +811,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
 
         function context() {
             return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent,
-                led: !!(std.shows && std.shows("options")),
+                starting: starting(seen, Date.now()), led: !!(std.shows && std.shows("options")),
                 left: typeof store.gateLeft === "function" ? store.gateLeft() : gateLeft(store.get()) };
         }
 
@@ -942,7 +966,14 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         function draw() {
             if (gone)
                 return;
+            seen = startSeen(seen, picked, context(), Date.now());
             var at = context();
+            if (!at.starting) {
+                clearTimeout(startTimer);
+                startTimer = null;
+            }
+            else if (startTimer === null)
+                startTimer = setTimeout(function () { startTimer = null; draw(); }, START_MS - (Date.now() - seen.since));
             watchTurn(at);
             var v = lights ? null : view(picked, at);
             var key = v ? v.key : null;
@@ -1123,6 +1154,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
             clearTimeout(silentTimer);
             clearTimeout(clockTimer);
             clearTimeout(secondTimer);
+            clearTimeout(startTimer);
             clearTimeout(saidTimer);
             presses.give();
             if (turn)
@@ -1152,7 +1184,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         id: "waiting",
         model: {
             view: view, button: button, choice: choice, reminder: reminder, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
-            cannotRace: cannotRace, names: names, vote: vote, guestVote: guestVote, sessions: sessions, startMark: startMark, lightsFor: lightsFor, read: read, linkOnly: linkOnly,
+            cannotRace: cannotRace, names: names, vote: vote, guestVote: guestVote, sessions: sessions, startMark: startMark, lightsFor: lightsFor, read: read, linkOnly: linkOnly, startSeen: startSeen, starting: starting,
             isSession: function (stage) { return !!STAGES[stage]; }
         },
         band: bandFlag,
