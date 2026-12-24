@@ -82,7 +82,10 @@ impl Shell {
                 });
             alert
                 .width(px(480.))
-                .title(trf!("Save changes to {name}?", name = name))
+                .title(match bound {
+                    true => trf!("Save changes to {name}?", name = name),
+                    false => tr("Save changes to the new addon?").to_owned(),
+                })
                 .description(trf!(
                     "You have {changes}.",
                     changes = trn(n, "{count} unsaved change", "{count} unsaved changes")

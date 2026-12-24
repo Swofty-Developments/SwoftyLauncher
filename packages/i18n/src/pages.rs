@@ -16,6 +16,9 @@ const PAGES: [&str; 4] = [
     "trade_dialog.rs",
 ];
 
+/// The person popover the pages open, which every page with people shares.
+const PEOPLE: &str = "features/social/people.rs";
+
 /// What the pages show from `model.rs`, which they share with the F1 25 pages.
 const SHARED: [&str; 3] = ["downloading", "newer_line", "older_line"];
 
@@ -43,6 +46,8 @@ fn page_keys() -> BTreeSet<String> {
     let model = std::fs::read_to_string(folder.join("model.rs"))
         .unwrap()
         .replace("\r\n", "\n");
+    let people = std::fs::read_to_string(Path::new(LAUNCHER_SRC).join(PEOPLE)).unwrap();
+    keys.extend(used_keys(people.split("#[cfg(test)]").next().unwrap()));
     for name in SHARED {
         keys.extend(used_keys(body(&model, name)));
     }
@@ -55,6 +60,7 @@ fn every_text_of_the_f1_manager_room_and_career_pages_is_translated() {
     for known in [
         "Next stop: {stop}",
         "Fee per race",
+        "Add friend",
         "Newer room software is out. Restart the launcher to get it.",
     ] {
         assert!(keys.contains(known), "{known:?} was not found on the pages");
