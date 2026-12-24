@@ -622,13 +622,11 @@ fn seed_room_saves(store: &Store, own_profile: &str, game: &swofty_core::install
     let copy = swofty_core::install::Source::detect(&game.dir);
     let now = swofty_core::catalog::now_secs();
     match seed_from_stores(&store.root, ROOM_PROFILE, &[own_profile], copy, now) {
-        Ok((Some(from), Seeded::Copied { files, .. })) => Some(trf!(
-            "The room's saves start from {profile}'s ({files} files)",
-            profile = from,
-            files = files
-        )),
+        Ok((Some(from), Seeded::Copied { files, .. })) => {
+            Some(format!("The room's saves start from {from}'s ({files} files)"))
+        }
         Ok(_) => None,
-        Err(e) => Some(trf!("The room's saves couldn't be filled: {error}", error = e)),
+        Err(e) => Some(format!("The room's saves couldn't be filled: {e}")),
     }
 }
 
@@ -714,13 +712,11 @@ fn seed_saves(
         .collect();
     let now = swofty_core::catalog::now_secs();
     match seed_from_stores(&store.root, CAREER_PROFILE, &sources, copy, now) {
-        Ok((Some(from), Seeded::Copied { files, .. })) => Some(trf!(
-            "The career's saves start from {profile}'s ({files} files)",
-            profile = from,
-            files = files
-        )),
+        Ok((Some(from), Seeded::Copied { files, .. })) => {
+            Some(format!("The career's saves start from {from}'s ({files} files)"))
+        }
         Ok((_, Seeded::NotEmpty)) => None,
-        Ok(_) => Some(tr("The career's saves start from the game's own save").to_owned()),
-        Err(e) => Some(trf!("The career's saves couldn't be filled: {error}", error = e)),
+        Ok(_) => Some("The career's saves start from the game's own save".to_owned()),
+        Err(e) => Some(format!("The career's saves couldn't be filled: {e}")),
     }
 }
