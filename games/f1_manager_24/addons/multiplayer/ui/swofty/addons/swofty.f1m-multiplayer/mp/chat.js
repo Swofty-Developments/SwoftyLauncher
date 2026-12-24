@@ -712,7 +712,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         function note() {
             if (ui.error || sendError())
                 return ui.error || sendError();
-            if (ui.sending)
+            if (ui.sending || (state().chat && state().chat.sending))
                 return "Sending";
             if (!gameInput)
                 return "Pick a phrase, or write from the launcher.";
@@ -782,7 +782,9 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             var shown = rows(s, muted, now(), Clock.offset(std));
             var count = ui.away ? unread(s, seen, muted) : 0;
             return h("div", { key: "messages", className: "mp-chat-main" },
-                chat && chat.error ? h("div", { key: "error", className: "mp-chat-note mp-tone-lost" }, clean(chat.error, 160)) : null,
+                chat && chat.error ? h("div", { key: "error", className: "mp-chat-error" },
+                    h("div", { key: "why", className: "mp-chat-note mp-tone-lost" }, clean(chat.error, 160)),
+                    act.readChat ? h("div", { key: "again", className: "mp-chat-again", onClick: act.readChat }, "Try again") : null) : null,
                 h("div", { key: "box", className: "mp-chat-box", onScroll: onScroll, onWheel: onWheel },
                     shown.length ? shown.map(function (row) {
                         if (row.system)
