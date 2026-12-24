@@ -47,7 +47,7 @@ A name this launcher doesn't know is left out: `yourname.tracks asks for the nat
 
 A car of another player starts a session on the tyre set its last `car_setup` before it gave. The `hello` of a game that can do this has `race.control.start_tyres`; without it, the game picks the set such a car starts on. With `"start_tyre": false` in its args, a `car_setup` leaves that choice to the game.
 
-A car of another player keeps its set-up as a practice starts. The `hello` of a game that can do this has `race.control.practice_setups`; without it, the game's AI picks a set-up for such a car, which that player's game doesn't know of. `race.control` `practice_setups` takes `{ "on": true | false }`: off leaves the choice to the game's AI, until it is on again or the connection that set it is gone.
+A car of another player keeps its set-up as a practice starts. The `hello` of a game that can do this has `race.control.practice_setups`; without it, the game's AI picks a set-up for such a car, which that player's game doesn't know of. `race.control` `practice_setups` takes `{ "on": true | false }`: off leaves the choice to the game's AI, until it is on again or the connection that set it is gone. This holds for a practice that is played: one that is simulated can still change the set-up of any car, the player's own included.
 
 The answer to a `car_setup` order for another player's car has `setup` with what the car has now: `fuel`, `tyre`, `tyre_type`, `toe`, `camber`, `anti_roll`, `front_wing` and `rear_wing`.
 
