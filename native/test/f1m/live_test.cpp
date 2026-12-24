@@ -5869,12 +5869,19 @@ static void puppet_near()
         expect(room.clock - room.shown() < recording::Puppet::most_late(rate), (at_rate + "and jumps once it goes on").c_str());
         room.run(10);
         expect(room.clock - room.shown() < 3 + 1.5f * rate && room.every, (at_rate + "where it stays near").c_str());
-        room.dead_until = room.time + 12;
-        room.run(6);
-        room.hold(true);
-        room.run(7);
-        expect(room.same_picture() && room.paused(),
-               (at_rate + "a pause that waited in the link is there within a second").c_str());
+        // The host stops at different places in one of its seconds.
+        for (float runs : {6.0f, 5.7f, 6.2f}) {
+            room.dead_until = room.time + 12;
+            room.run(runs);
+            room.hold(true);
+            room.run(13 - runs);
+            const std::string after = at_rate + "a pause that waited in the link, after " + std::to_string(runs) + " s, ";
+            expect(room.shown() == room.clock, (after + "is there within a second").c_str());
+            expect(room.paused(), (after + "shows in the guest's game").c_str());
+            expect(room.same_picture(), (after + "has the host's own cars, rows, weather and track").c_str());
+            room.hold(false);
+            room.run(6);
+        }
     }
     RoomClock room(4);
     room.run(5);

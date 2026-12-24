@@ -896,22 +896,30 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
     const float fast = std::clamp(std::max(rate(p, sim), host_rate_), 1.0f, MAX_RATE),
                 most = keeps ? most_late(fast) : FAR_SECONDS * fast;
     float clock = 0;
-    bool jumps = attached_ && (keeps ? p.get(sim + CLOCK, &clock) && float(newest_) - clock > most
-                                     : buffer_.size() > static_cast<unsigned>(most));
+    const bool jumps = attached_ && (keeps ? p.get(sim + CLOCK, &clock) && float(newest_) - clock > most
+                                           : buffer_.size() > static_cast<unsigned>(most));
     // With all of them in at once the next ones would pile up for as long as these play, so a guest that fell behind once
     // would get its race in lumps from then on, and the standing and the lap times, which are those of the last one
     // written, would run ahead of the cars. The first ones and a jump go in whole.
     bool paced = attached_ != 0;
-    if (jumps || (!attached_ && buffer_.size() > MAX_BEHIND)) {
-        const unsigned kept = attached_ && keeps ? lands_behind(fast) : 2, last = std::prev(buffer_.end())->first;
-        buffer_.erase(buffer_.begin(), buffer_.lower_bound(last - std::min(last, kept - 1)));
+    // The second a jump lands on. The one before it goes in as well: what the game shows at the start of a second besides
+    // the cars' places is that one's, and a host can stand right there.
+    std::optional<unsigned> lands;
+    if (jumps && keeps) {
+        const unsigned last = std::prev(buffer_.end())->first, back = lands_behind(fast);
+        lands = buffer_.lower_bound(last - std::min(last, back - 1))->first;
+        buffer_.erase(buffer_.begin(), buffer_.lower_bound(*lands - std::min(*lands, 1u)));
+        paced = false;
+    } else if (jumps || (!attached_ && buffer_.size() > MAX_BEHIND)) {
+        buffer_.erase(buffer_.begin(), std::prev(buffer_.end(), 2));
         paced = false;
     }
     while (!buffer_.empty()) {
         auto b = std::move(buffer_.begin()->second);
         buffer_.erase(buffer_.begin());
-        std::string why = write(p, sim, b, jumps && keeps ? 0 : static_cast<unsigned>(most));
-        jumps = jumps && !why.empty();
+        std::string why = write(p, sim, b, lands ? 0 : static_cast<unsigned>(most));
+        if (lands && why.empty() && b.second.number >= *lands)
+            lands.reset();
         if (!why.empty() && why != last_reason_)
             problem_ = "second " + std::to_string(b.second.number) + " of the host's race was not written: " + why;
         last_reason_ = std::move(why);
