@@ -55,6 +55,28 @@ test("the fanfare colours default to the primary and the secondary to the first"
     assert.strictEqual(page.props.get("--team8-fanfare2"), "#2B4562");
 });
 
+test("the tiles the game paints in a fixed colour follow the season for as long as its record applies", () => {
+    const colours = load();
+    const sheets = [];
+    colours.install(color, body(), (css) => {
+        const sheet = { css, set(next) { sheet.css = next; } };
+        sheets.push(sheet);
+        return sheet;
+    });
+    colours.set("team.1", { primary: "#111111" }, "a");
+    assert.strictEqual(sheets.length, 0);
+    const red = colours.set("team.3", { primary: "#677EBC", fanfare1: "#17265C" }, "a");
+    const sauber = colours.set("team.9", { primary: "#6CC4EE", fanfare1: "#1C2A5E" }, "a");
+    assert.strictEqual(sheets.length, 1);
+    assert.ok(sheets[0].css.includes("body .TeamLabel_teamIconContainer.team9,"));
+    assert.ok(sheets[0].css.includes("background-color: var(--team9-fanfare1);"));
+    assert.ok(sheets[0].css.includes("body .RaceStandingsRow_teamColor.isInCamera.team3 { background-color: var(--team3); }"));
+    sauber.remove();
+    assert.ok(!sheets[0].css.includes("team9") && sheets[0].css.includes("team3"));
+    red.remove();
+    assert.strictEqual(sheets[0].css, "");
+});
+
 test("two records on one slot stack and the earlier one returns when the later one goes", () => {
     const colours = load();
     const page = body();
