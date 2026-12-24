@@ -5524,6 +5524,60 @@ static void game_state()
     Status after = l.flow_advance_to(45341, adv.done());
     expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");
     game_queue().drain();
+    {
+        const uintptr_t is_advancing = at(all, "career.flow.is_advancing"), advance_days = at(all, "career.flow.advance_days");
+        int left = 0, runs = 0;
+        p.fns[is_advancing] = [&](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(left > 0); };
+        p.fns[advance_days] = [&](uintptr_t, uintptr_t, uintptr_t) {
+            runs++;
+            left = 1;
+            return uintptr_t(0);
+        };
+        std::vector<uint8_t> view(0x40, 0);
+        std::memcpy(view.data() + 0x38, &events, 8);
+        p.allow(view.data(), view.size());
+        l.on_advance_pressed(reinterpret_cast<uintptr_t>(view.data()));
+        auto advance = [&](bool after_save) {
+            adv = {};
+            l.flow_advance(adv.done(), after_save);
+            game_queue().drain();
+            return adv.called && adv.status.code == Code::busy && has(adv.status.reason, "saving");
+        };
+        auto stop = [&] {
+            left = 0;
+            l.on_engine_tick();
+        };
+        auto said = [&](const char *what) {
+            return std::count_if(lines.begin(), lines.end(), [&](const std::string &x) { return has(x, what); });
+        };
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+        w.put(handler + career::HANDLER_AUTOSAVE_REQUESTS, int32_t{0});
+        w.put(handler + career::HANDLER_SAVE_STATE, career::SAVE_STATE_AUTOSAVE);
+        check::pass_time(600);
+        l.on_engine_tick();
+        expect(advance(true) && runs == 0, "no day starts while the game writes its autosave");
+        check::pass_time(500);
+        expect(advance(true) && runs == 0 && said("no day starts after day") == 1, "nor at the next try, said once in the log");
+        check::pass_time(700);
+        w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+        l.on_engine_tick();
+        expect(said("the game saved its autosave in 1200 ms") == 1, "the log says how long the save took");
+        expect(!advance(true) && runs == 1 && said("days start 1200 ms after the first of 2 tries") == 1,
+               "the days start once it is written, and the log says how long they waited");
+        stop();
+        w.put(handler + career::HANDLER_AUTOSAVE_REQUESTS, int32_t{1});
+        expect(advance(true) && runs == 1, "nor do they while an autosave is asked for and not begun");
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+        expect(!advance(true) && runs == 2, "one that is never written, with autosaves off, holds nothing");
+        stop();
+        w.put(handler + career::HANDLER_SAVE_STATE, career::SAVE_STATE_SLOT);
+        expect(!advance(false) && runs == 3, "a caller that does not ask gets its days as before");
+        stop();
+        w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+        w.put(handler + career::HANDLER_AUTOSAVE_REQUESTS, int32_t{0});
+        p.fns.erase(is_advancing);
+        p.fns.erase(advance_days);
+    }
     game_queue().set_available(false, "engine.tick");
     // A guest whose session shows the host's race, with the whole core and the game's own order of events.
     Live guest;

@@ -59,6 +59,7 @@ static const SwoftyF1mRowOverride SWOFTY_F1M_B0_OVERRIDES[] = {
     {{"track.guard.circuit_info", "mid", ".udata", "0F B6 9F 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C3", 0, 0, 0, 0, "0F B6 9F 10 01 00 00", 0}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
+    {"career.slots.autosave_request", "not looked for on this Epic build yet: the row came after its port"},
     {"race.practice.assign", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
     {"race.practice.seat", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
     {"game.db.get_day", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
@@ -197,7 +198,7 @@ static const SwoftyF1mRowOverride SWOFTY_F1M_B1_OVERRIDES[] = {
     {{"race.puppet.rate", "mid", ".udata", "41 0F 2E B7 ?? ?? ?? ?? 74 1E 49 8D 8F 18 02 00 00 F3 41 0F 11 B7", 0, 0, 0, 4, "F0 29 A1 00", 0}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B1_MISSES[] = {
-    {NULL, NULL},
+    {"career.slots.autosave_request", "not looked for on this Epic build yet: the row came after its port"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B2_SECTIONS[] = {
@@ -211,8 +212,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 105, 0u, 1732564587u},
-    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 24, SWOFTY_F1M_B1_MISSES, 0, 0u, 1739472822u},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 106, 0u, 1732564587u},
+    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 24, SWOFTY_F1M_B1_MISSES, 1, 0u, 1739472822u},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0, 561684480u, 1739474423u},
 };
 
@@ -338,6 +339,7 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"race.read.car_actor_tick", "func_start", ".udata", "40 55 53 48 8D AC 24 18 FE FF FF 48 81 EC E8 02 00 00", 0, 0, 0, 0, NULL, 0},
     {"career.slots.save_event", "func_start", ".udata", "48 89 5C 24 18 48 89 74 24 20 57 48 81 EC 80 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 78 48 8B 01", 0, 0, 0, 0, NULL, 0},
     {"career.slots.get_game_instance", "func_start", ".udata", "48 83 EC 28 48 8B D1 41 B8 01 00 00 00 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 0C 48 8B 80 B8 01 00 00", 0, 0, 0, 0, NULL, 0},
+    {"career.slots.autosave_request", "func_start", ".udata", "F0 FF 81 44 02 00 00 C3", 0, 0, 0, 0, NULL, 0},
     {"career.slots.handler_class", "func_start", ".udata", "48 89 44 24 78 48 8B 01 48 8B FA FF 90 88 01 00 00 48 8B C8 E8 ?? ?? ?? ?? 48 8D B0 00 01 00 00 E8", 2, 32, 5, 33, NULL, 0},
     {"career.slots.get_subsystem", "func_start", ".udata", "48 83 EC 28 8B 41 10 4C 8B DA 4C 8B D1", 0, 0, 0, 0, NULL, 0},
     {"career.slots.save", "func_start", ".udata", "40 53 55 56 57 48 83 EC 68 48 8B EA", 0, 0, 0, 0, NULL, 0},
@@ -446,6 +448,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"career.looks", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick"},
     {"race.rules", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick"},
     {"career.flow", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.flow.advance_handler,career.flow.is_advancing,career.flow.request_stop,career.flow.advance_days,career.flow.can_advance_day,career.humans.ai_teams_dayend"},
+    {"career.flow.after_save", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.flow.advance_handler,career.flow.is_advancing,career.flow.request_stop,career.flow.advance_days,career.flow.can_advance_day,career.humans.ai_teams_dayend,career.slots.autosave_request"},
     {"race.read", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.read.sim_car_setup,race.read.car_init,race.read.driver_commands"},
     {"race.control", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop"},
     {"race.control.no_pause", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop"},

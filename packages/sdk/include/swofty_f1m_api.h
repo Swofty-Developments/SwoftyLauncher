@@ -45,6 +45,9 @@ typedef struct SwoftyF1mStatus {
 #define SWOFTY_F1M_CAP_CAREER_IMPORT_IN_PLACE "career.import_in_place"
 #define SWOFTY_F1M_CAP_CAREER_HUMANS "career.humans"
 #define SWOFTY_F1M_CAP_CAREER_FLOW "career.flow"
+// Reported beside career.flow, for the pipe's advance and advance_to with {"after_save": true}: busy while the game saves or
+// has an autosave to start. The hello then lists after_save in advance_args.
+#define SWOFTY_F1M_CAP_CAREER_FLOW_AFTER_SAVE "career.flow.after_save"
 #define SWOFTY_F1M_CAP_CAREER_LOOKS "career.looks"
 #define SWOFTY_F1M_CAP_RACE_RULES "race.rules"
 #define SWOFTY_F1M_CAP_RACE_READ "race.read"

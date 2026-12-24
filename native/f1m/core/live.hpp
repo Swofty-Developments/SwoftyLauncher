@@ -331,9 +331,10 @@ public:
     // Released by itself GONE_MS after the last connection that asked for it closed.
     Status flow_hold(std::string reason, uint64_t conn = 0);
     Status flow_release(uint64_t conn = 0);
-    Status flow_advance_to(int64_t day, Done done);
+    // `after_save`: busy, and no day starts, while the game saves or has an autosave to start (saves).
+    Status flow_advance_to(int64_t day, Done done, bool after_save = false);
     // Days as the player's Continue runs them, until the game stops by itself.
-    Status flow_advance(Done done);
+    Status flow_advance(Done done, bool after_save = false);
 
     // race.control frame_limit (frame_limit.hpp): `on` for FrameLimit::LEASE_MS from now or until `conn` closes, or off.
     Status frame_limit(bool on, uint64_t conn = 0);
@@ -580,7 +581,7 @@ private:
     std::atomic<int64_t> last_day_{-1};
     struct Advance {
         // open: no target day, the game alone stops the run.
-        bool on = false, started = false, open = false;
+        bool on = false, started = false, open = false, after_save = false;
         int64_t target = 0;
         std::string stopped_by;
         std::vector<std::string> blockers;
@@ -626,7 +627,13 @@ private:
     GameState state_;
     std::optional<int64_t> day_;
     void poll_state();
-    Status start_advance(std::optional<int64_t> target, Done done);
+    Status start_advance(std::optional<int64_t> target, Done done, bool after_save);
+    // The log's lines on the game's saves: how long each took, and how long days waited for one.
+    void follow_save();
+    uintptr_t saves_of_ = 0;
+    uint8_t save_state_ = 0;
+    int64_t save_since_ms_ = 0, advance_waits_since_ms_ = 0;
+    int advance_waits_ = 0;
     Status rate_command(const Command &c, int32_t car, std::string_view args, Done done);
     Status pause_command(const Command &c, int32_t car, std::string_view args, Done done, uint64_t conn);
     // Follows the host's session with the player's own pause.

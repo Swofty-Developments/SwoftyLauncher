@@ -472,6 +472,12 @@ std::string Core::hello_json() const
     import_args.emplace_back(std::string("career"));
     import_args.emplace_back(std::string("own"));
     o["import_args"] = std::move(import_args);
+    // What career.flow advance and advance_to take on this build.
+    if (table_.status(SWOFTY_F1M_CAP_CAREER_FLOW_AFTER_SAVE).ok()) {
+        swofty::json::Array advance_args;
+        advance_args.emplace_back(std::string("after_save"));
+        o["advance_args"] = std::move(advance_args);
+    }
     // This core sends race.standing and takes race.puppet stand.
     o["stands"] = true;
     return swofty::json::dump(swofty::json::Value(std::move(o)));
@@ -889,11 +895,11 @@ void Core::run(const Call &call, Reply reply)
             reply(Status::refused("advance_to takes {\"day\": n}"), {});
             return;
         }
-        s = live().flow_advance_to(args["day"].as_int(), queued);
+        s = live().flow_advance_to(args["day"].as_int(), queued, args["after_save"].as_bool(false));
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_FLOW && m == "advance") {
-        s = live().flow_advance(queued);
+        s = live().flow_advance(queued, args["after_save"].as_bool(false));
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LOOKS && (m == "set" || m == "restore" || m == "status" || m == "probe")) {

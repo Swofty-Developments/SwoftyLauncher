@@ -912,7 +912,9 @@
    "target": "0x14235930c"
   }
  },
- "unresolvable": {},
+ "unresolvable": {
+  "career.slots.autosave_request": "not looked for on this Epic build yet: the row came after its port"
+ },
  "capabilities": {
   "game": true,
   "career.live": true,
@@ -922,6 +924,7 @@
   "career.looks": true,
   "race.rules": true,
   "career.flow": true,
+  "career.flow.after_save": false,
   "race.read": true,
   "race.control": true,
   "race.puppet": true,
