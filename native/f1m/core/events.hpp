@@ -111,8 +111,8 @@ public:
     void take(Platform &p, uintptr_t sim, std::string_view frame_json, int64_t shown, std::string *why);
     // The events whose second is reached and which were not handed out before, oldest first. Those more than KEPT_SECONDS
     // old are left out, but after a jump the ones that still hold are not: the red flag or the safety car that is out, the
-    // chequered flag, and what became of a car of the player's own. When `room` is less than there are messages, those go
-    // first, then by rank, then the newest.
+    // end of one that was out before the jump, the chequered flag, and what became of a car of the player's own. When
+    // `room` is less than there are messages, those go first, then by rank, then the newest.
     std::vector<Reached> reached(int64_t shown, std::optional<Jump> jump = {}, unsigned room = MAX_MESSAGES);
     size_t waiting() const { return waiting_.size(); }
 
