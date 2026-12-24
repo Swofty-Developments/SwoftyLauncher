@@ -106,6 +106,34 @@ define([], function () {
         return { label: "Everyone is ready", sub: "Putting the careers together" };
     }
 
+    // The words of the Continue that ends the results, or null where the room doesn't share this page. `page.kept`: this
+    // player has pressed it, and the game doesn't know yet. `next` names the next session.
+    function leaving(r, page, next) {
+        var t = r.race && r.race.together;
+        if (!t || !t.results)
+            return null;
+        var there = t.screen === page.screen && t.stage === page.stage;
+        var asked = there ? r.members.filter(function (m) { return list(t.asked).indexOf(m.id) >= 0; }) : [];
+        var ready = function (m) { return list(t.ready).indexOf(m.id) >= 0 || (m.id === r.me.id && page.kept); };
+        var missing = asked.filter(function (m) { return !ready(m) && m.id !== r.me.id; });
+        var n = asked.length > 1 ? ", " + asked.filter(ready).length + " of " + asked.length : "";
+        var others = missing.length || !r.host ? missing : [r.host];
+        if (page.kept) {
+            var waits = row("Waiting for ", others.filter(function (m) { return m.id !== r.me.id; }), "");
+            return r.isHost && t.may_go && missing.length ? { label: fit(TITLE_ROW, ["Go on without " + names(missing), "Go on"]), subLabel: waits }
+                : { label: "Ready" + n, subLabel: missing.length || !r.isHost ? waits : "Everyone is ready", disabled: true };
+        }
+        if (!n)
+            return null;
+        var hostWaits = !r.isHost && r.host && ready(r.host);
+        var out = { label: "Continue" + n };
+        if (hostWaits)
+            out.subLabel = fit(ROW, [(r.host.name || "The host") + " waits for you", "The host waits for you"]);
+        else if (next)
+            out.subLabel = "Next is " + next;
+        return out;
+    }
+
     return { TITLE_ROW: TITLE_ROW, ROW: ROW, names: names, width: width, fit: fit, row: row, doing: doing, says: says, waiting: waiting,
-        forHost: forHost, loading: loading, entering: entering };
+        forHost: forHost, loading: loading, entering: entering, leaving: leaving };
 });

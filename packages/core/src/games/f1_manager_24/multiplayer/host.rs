@@ -91,6 +91,7 @@ pub(super) const FILES: &[(&str, &str)] = &[
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/targets.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/teams.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/tell.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/together.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/waiting.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/waiting.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/without.css"),
