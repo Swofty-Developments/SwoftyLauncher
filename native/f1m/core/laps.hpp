@@ -36,7 +36,7 @@ inline constexpr uintptr_t FUEL_TABLES = 0xa0d448, FUEL_BASE = 0x5c, FUEL_BASE_S
                            FUEL_MORE = 0x4854, FUEL_PARTS_STRIDE = 0x14, FUEL_FIELD = 0x4, CAR_DATA_ASSET = 0x1038,
                            ASSET_FUEL = 0x778, FUEL_WEIGHT = 0x40, CAR_FUEL = 0x74c;
 
-inline constexpr unsigned MAX_LAPS = 120, OLDER = 7, DRAWN_AT_ONCE = 4;
+inline constexpr unsigned MAX_LAPS = 120, OLDER = 7, DRAWN_AT_ONCE = 4, UNREAD_SECONDS = 10;
 inline constexpr int64_t MAX_FUEL = 20000, MAX_BURN = 10000;
 
 struct Lap {
@@ -52,11 +52,12 @@ struct Stop {
     bool operator==(const Stop &) const = default;
 };
 
-// The car's rows as the game keeps them; none when they do not read as expected.
-std::optional<std::vector<Lap>> finished(Platform &p, uintptr_t sim, unsigned car);
+// The car's rows as the game keeps them; none when they do not read as expected, with `bad` set when one is there and has a
+// value no lap has.
+std::optional<std::vector<Lap>> finished(Platform &p, uintptr_t sim, unsigned car, bool *bad);
 
-// The host's side. Game thread. The first lap or fuel use that does not read as expected ends the sending for the rest of the
-// session, for every car.
+// The host's side. Game thread. The first bad value in a lap ends the sending for the rest of the session, for every car. A
+// car whose laps or fuel use do not read is left out of that second, and ends it after UNREAD_SECONDS in a row.
 class Sender {
 public:
     // With each finished second of a race, the frame's "laps": {"stage", "second", "stops": [one number for each car of the
@@ -71,7 +72,7 @@ private:
     struct Car {
         std::optional<uint8_t> stops;
         std::vector<Stop> pits;
-        unsigned turn = 0;
+        unsigned turn = 0, unread = 0;
     };
     uintptr_t sim_ = 0;
     unsigned second_ = 0;

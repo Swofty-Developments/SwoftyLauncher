@@ -10090,6 +10090,12 @@ struct RaceScreens {
             lap(car, n + 2);
         }
     }
+    size_t finished_laps(unsigned car) const
+    {
+        int32_t n = 0;
+        std::memcpy(&n, &view[f1m::laps::ROWS + car * 16 + 8], sizeof n);
+        return size_t(n);
+    }
     void leaves_box(unsigned car, uint8_t set)
     {
         const uintptr_t block = f1m::sim::CARS + car * f1m::sim::CAR_STRIDE;
@@ -10382,6 +10388,21 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
     for (unsigned i = 0; i < 6; i++)
         ok(shows(old, without(second())), "a host with an older core shows as before");
     ok(!old.points && old.stints.empty() && old.stops(2) == 0 && old.stops(4) == 0, "and draws and counts nothing");
+    const auto ended = [](const RaceScreens &s) {
+        return std::ranges::any_of(s.g.r.lines, [](const std::string &l) { return has(l, "no more in this session"); });
+    };
+    RaceScreens late(guest_build, 1, 4);
+    joins(late);
+    late.lap(2, 31);
+    late.lap(3, 31);
+    for (unsigned i = 0; i < 3; i++)
+        shows(late, without(second()));
+    for (unsigned i = 0; i < 40 && !(late.line(2, 31) && late.line(3, 31)); i++) {
+        shows(late, second());
+        shows(late, without(second()));
+    }
+    ok(late.line(2, 31) && late.line(3, 31) && !ended(late) && !ended(old),
+       "frames without laps, first or in between, end nothing: the ones that come are drawn");
     old.g.r.l.share_laps(false, 4);
     for (unsigned i = 0; i < 6; i++)
         shows(old, second());
@@ -10423,6 +10444,45 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
         counted = counted || kept.stops(car);
     ok(kept.plans == plans && kept.view == view && kept.rows == rows && !counted && kept.stints.empty() && kept.followed.empty(),
        "and nothing the save would take has changed, with stops in the host's race");
+
+    // The rows of car 2 in the next frame, and whether the frame has laps at all.
+    const auto sent_rows = [&](bool *any) -> swofty::json::Array {
+        swofty::json::Error bad;
+        const auto now = swofty::json::parse(second(), &bad)["laps"];
+        const auto *cars = now["cars"].if_array();
+        *any = cars != nullptr;
+        for (size_t i = 0; cars && i < cars->size(); i++)
+            if ((*cars)[i]["car"].as_int() == 2 && (*cars)[i]["rows"].if_array())
+                return *(*cars)[i]["rows"].if_array();
+        return {};
+    };
+    bool any = false;
+    const size_t newest = (host.finished_laps(2) - 1) * laps::ROW_SIZE;
+    float tank_was = 0;
+    std::memcpy(&tank_was, &host.rows[2][newest + laps::ROW_FUEL], sizeof tank_was);
+    const float dry = -0.02f;
+    std::memcpy(&host.rows[2][newest + laps::ROW_FUEL], &dry, sizeof dry);
+    const auto ran_dry = sent_rows(&any);
+    ok(any && !ran_dry.empty() && (*ran_dry.back().if_array())[5].as_int() == 0, "a car that ran dry is sent with an empty tank");
+    std::memcpy(&host.rows[2][newest + laps::ROW_FUEL], &tank_was, sizeof tank_was);
+
+    uint8_t &numbered = host.rows[2][laps::ROW_LAP];
+    const uint8_t right = std::exchange(numbered, uint8_t(7));
+    for (unsigned i = 0; i + 1 < laps::UNREAD_SECONDS; i++)
+        ok(sent_rows(&any).empty() && any, "a car whose laps do not read is left out for the moment");
+    numbered = right;
+    ok(!sent_rows(&any).empty() && any, "and is there again once they do");
+    numbered = 7;
+    for (unsigned i = 0; i + 1 < laps::UNREAD_SECONDS; i++)
+        ok(sent_rows(&any).empty() && any, "counted from the start");
+    sent_rows(&any);
+    ok(!any, "until that lasts");
+    numbered = right;
+    host.g.own.commit(1, 0, 1, 40000);
+    host.g.finished();
+    host.g.own.commit(n, 0, uint8_t(n), 40000);
+    ok(!sent_rows(&any).empty() && any, "which the next race forgets");
+    host.g.r.lines.clear();
 
     uint8_t &broken = host.rows[2][laps::ROW_TYRE];
     const uint8_t whole_tyre = std::exchange(broken, uint8_t(101));

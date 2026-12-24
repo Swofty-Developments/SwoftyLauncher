@@ -120,7 +120,7 @@ swofty::json::Value list_of(std::initializer_list<int64_t> values)
 
 } // namespace
 
-std::optional<std::vector<Lap>> finished(Platform &p, uintptr_t sim, unsigned car)
+std::optional<std::vector<Lap>> finished(Platform &p, uintptr_t sim, unsigned car, bool *bad)
 {
     const uintptr_t view = view_of(p, sim);
     Rows rows;
@@ -134,10 +134,14 @@ std::optional<std::vector<Lap>> finished(Platform &p, uintptr_t sim, unsigned ca
             return std::nullopt;
         float fuel = 0;
         std::memcpy(&fuel, &row[ROW_FUEL], sizeof fuel);
+        // A car that ran dry may be a little under zero, as the game's own points take it.
+        const bool some = fuel >= -float(MAX_FUEL) / 100 && fuel <= float(MAX_FUEL) / 100;
         const Lap lap{row[ROW_ENGINE], row[ROW_GEARBOX], row[ROW_ERS], row[ROW_TYRE],
-                      fuel >= 0 && fuel <= float(MAX_FUEL) / 100 ? std::llround(double(fuel) * 100) : -1};
-        if (lap.fuel < 0 || std::max({lap.engine, lap.gearbox, lap.ers, lap.tyre}) > 100)
+                      some ? std::llround(std::max(double(fuel), 0.0) * 100) : 0};
+        if (!some || std::max({lap.engine, lap.gearbox, lap.ers, lap.tyre}) > 100) {
+            *bad = true;
             return std::nullopt;
+        }
         laps.push_back(lap);
     }
     return laps;
@@ -177,13 +181,18 @@ std::string Sender::due(Platform &p, uintptr_t sim, const std::map<uint8_t, Cont
         else if (stops == *car.stops + 1 && car.pits.size() == *car.stops)
             car.pits.push_back({second, *lap, set});
         car.stops = stops;
-        const auto laps = finished(p, sim, index);
+        bool bad = false;
+        const auto laps = finished(p, sim, index, &bad);
         const auto burn = burn_of(p, sim, index);
         if (laps ? !laps->empty() && !burn : view_of(p, sim) != 0) {
-            stopped_ = true;
-            problem_ = "car " + std::to_string(index) + (laps ? ", its fuel use" : ", its laps");
-            return {};
+            if (bad || ++car.unread >= UNREAD_SECONDS) {
+                stopped_ = true;
+                problem_ = "car " + std::to_string(index) + (laps ? ", its fuel use" : ", its laps");
+                return {};
+            }
+            continue;
         }
+        car.unread = 0;
         swofty::json::Object o;
         o["car"] = static_cast<int64_t>(index);
         o["stops"] = static_cast<int64_t>(stops);
@@ -255,6 +264,9 @@ void Pages::take(Platform &p, uintptr_t sim, std::string_view frame_json)
         start_over(sim);
     int64_t host_stage = 0, second = 0;
     const auto &laps = frame["laps"];
+    // Most frames have none: a host with an older core or one that stopped sending, or a session without laps.
+    if (!laps.if_object())
+        return;
     const auto *cars = laps["cars"].if_array(), *stops = laps["stops"].if_array();
     if (!take_number(laps["stage"], 0xff, &host_stage) || !take_number(laps["second"], recording::MAX_SECOND, &second))
         return bar("the host's stage or second is not one");
