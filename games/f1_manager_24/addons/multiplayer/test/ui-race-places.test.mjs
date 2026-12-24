@@ -66,8 +66,8 @@ function layout(W, H) {
         return mid(524 * px, low - height * rem, height * rem);
     };
     // A column in the whole view's area, which grows up from its lower edge.
-    const chat = (cls, height) => {
-        const r = rule(cls);
+    const chat = (cls, height, more) => {
+        const r = more ? rule(cls, more) : rule(cls);
         const low = H - need(r, "bottom");
         return [need(r, "left"), low - (height === undefined ? need(r, "max-height") : height * rem), need(r, "left") + need(r, "width"), low];
     };
@@ -96,6 +96,7 @@ function layout(W, H) {
         // Its list, and 8rem for the heading, the way back and the buttons.
         "race control panel": [need(rc, "left"), need(rc, "top"), need(rc, "left") + 38 * rem, need(rc, "top") + need(rule(".mp-rc-list"), "max-height") + 8 * rem],
         "chat panel": chat(".mp-chat-panel-race"),
+        "chat players": chat(".mp-chat-panel-race", undefined, ".mp-chat-panel-players"),
         // Three messages of two lines each.
         "chat message": chat(".mp-chat-live", 3 * 5.3),
         "chat typing row": chat(".mp-chat-quick"),
@@ -133,10 +134,10 @@ const SCENES = {
     "the race without suggestions, paused": [FRAME, [TOPS], [LINES], ["live line, paused", "game: hide UI"], [["chat message", "chat typing row"]]],
     "a red flag at a guest": [FRAME, [TOPS], ["our line", "no stop buttons"], [["chat message", "chat typing row"]], LOW],
     "the race control panel": [FRAME, [TOPS], [LINES], ["race control panel"], LOW],
-    "the chat panel": [FRAME, [TOPS], [LINES], [["finish message"]], ["chat panel", "race control button"], LOW],
-    "the chat panel, a red flag at a guest": [FRAME, [TOPS], ["our line", "no stop buttons"], ["chat panel", "race control button"], LOW],
-    "the chat panel without suggestions, running": [FRAME, [TOPS], [LINES], ["chat panel", "race control button", "live line"]],
-    "the chat panel without suggestions, paused": [FRAME, [TOPS], [LINES], ["chat panel", "race control button", "live line, paused", "game: hide UI"]],
+    "the chat panel": [FRAME, [TOPS], [LINES], [["finish message"]], [["chat panel", "chat players"], "race control button"], LOW],
+    "the chat panel, a red flag at a guest": [FRAME, [TOPS], ["our line", "no stop buttons"], [["chat panel", "chat players"], "race control button"], LOW],
+    "the chat panel without suggestions, running": [FRAME, [TOPS], [LINES], [["chat panel", "chat players"], "race control button", "live line"]],
+    "the chat panel without suggestions, paused": [FRAME, [TOPS], [LINES], [["chat panel", "chat players"], "race control button", "live line, paused", "game: hide UI"]],
     "a page of the game, trouble": [["game: controls", "chat button"], [PAGES], [["our line over a page", "link line over a page"]], ["speed row over a page"]],
     "a page of the game, a message": [["game: controls", "chat button"], [PAGES], [["race control message", "game: banner"]], ["speed row over a page"]],
 };

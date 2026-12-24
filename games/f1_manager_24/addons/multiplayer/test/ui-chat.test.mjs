@@ -579,6 +579,28 @@ test("in a session T, arrow down and Enter answer with a phrase and give the key
     assert.equal(p.find("feed", "mp-chat-input").length, 0);
 });
 
+test("the typing row of a session ends with the newest message, and cuts long ones short", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    p.lines(line("Alex", "oldest"), line("Sam", "rain ".repeat(50)), line("Alex", "box now"), line("Sam", "newest"));
+    await pressT(p);
+    const recent = text(p.find("feed", "mp-chat-recent")[0]);
+    assert.doesNotMatch(recent, /oldest/);
+    assert.match(recent, /rain \S*\u2026.*box now.*newest$/);
+    assert.ok(recent.length < 200);
+});
+
+test("the field shows that it has the keys when the page is not told of its focus", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    p.lines(line("Alex", "one"));
+    p.chat.open();
+    const input = p.document.querySelector(".mp-chat-input");
+    input.focus = () => { p.document.activeElement = input; };
+    await pressT(p);
+    assert.equal(p.document.activeElement, input);
+    assert.equal(p.find("screen", "mp-chat-field-on").length, 1);
+    assert.match(p.text("screen"), /Enter sends, Esc leaves/);
+});
+
 test("the switches are kept in this PC's options and hide what they should", async () => {
     const p = await started({ screen: "weekend", view: "RaceWeekend" });
     const first = line("Alex", "one");

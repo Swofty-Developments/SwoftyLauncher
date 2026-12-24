@@ -20,7 +20,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
     var NOTHING = "0";
     var RACE_BUTTON = "UtilityBar_button options darkBorder tabStyle fullOpacity border";
     var FEED_MAX = 3;
-    var RECENT = 4;
+    var RECENT = 3;
     var FEED_TEXT = 90;
     var FEED_CUT_TEXT = 36;
     var COG = ".MainNavigationBar_footerBar .MainNavigationBar_settingsButton";
@@ -76,6 +76,11 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 out.push({ text: chars.slice(i, i + PIECE).join(""), last: i + PIECE >= chars.length });
         });
         return out;
+    }
+
+    // As much of a message as two lines hold.
+    function short(text) {
+        return clean(text, pieces(text) ? FEED_CUT_TEXT : FEED_TEXT);
     }
 
     function clock(at, now, offset) {
@@ -427,6 +432,9 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 ui.want = false;
                 fill(el);
                 el.focus();
+                // The page may not be told of the focus it has.
+                if (typing() && !ui.focus)
+                    onFocus();
             });
         }
 
@@ -878,7 +886,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             var inside = ui.settings ? mutes() : messages();
             if (!inSession())
                 return h(Kit.Panel, { className: "mp-chat mp-chat-panel-side mp-chat-panel", title: "Room chat", end: settingsButton(), onClose: closePanel }, inside);
-            return h("div", { className: "mp-chat mp-chat-panel-race mp-chat-panel" },
+            return h("div", { className: Kit.cls("mp-chat mp-chat-panel-race mp-chat-panel", ui.settings && "mp-chat-panel-players") },
                 h("div", { key: "top", className: "mp-chat-top" },
                     h("div", { key: "title", className: "mp-chat-title" }, "Room chat"),
                     settingsButton(),
@@ -986,7 +994,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         function show(line, error) {
             var row = rowOf(state(), line, now(), Clock.offset(std));
             row.error = !!error;
-            row.text = clean(row.text, pieces(row.text) ? FEED_CUT_TEXT : FEED_TEXT);
+            row.text = short(row.text);
             var item = { line: line, row: row, until: now() + stay(row.text), el: null, out: false, ref: null };
             item.ref = function (el) {
                 if (el && !item.el)
@@ -1005,6 +1013,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 return h("div", { className: "mp-chat mp-chat-quick" },
                     last.length ? h("div", { key: "recent", className: "mp-chat-recent" }, last.map(function (row, i) {
                         row.first = row.first || !i;
+                        row.text = short(row.text);
                         return lineOf(row);
                     })) : null, composer());
             }
