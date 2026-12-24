@@ -99,7 +99,7 @@ impl Shell {
         let wait = swofty_core::saves::plain::session_runs(&self.store.root);
         if wait {
             let note = Notification::warning(tr(
-                "F1 25 is running or starting. Close it, then choose Restore again.",
+                "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.",
             ));
             window.notify(note, cx);
         }

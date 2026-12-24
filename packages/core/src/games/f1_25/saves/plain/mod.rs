@@ -133,7 +133,7 @@ pub fn ask_restore(
     let lock = crate::game_folder::recovery::SessionLock::try_acquire(data)?;
     if lock.is_none() || crate::saves::vault::restore::Running::now().game {
         return Err(crate::Error::Other(
-            "F1 25 is running or starting; close it, then ask for the restore again".to_owned(),
+            "F1 25 is running, or its files are still being put back; close the game, wait a moment, then ask for the restore again".to_owned(),
         ));
     }
     Plain::of_source(data, source).restore_mode(generation, mode, now)

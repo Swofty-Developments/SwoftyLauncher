@@ -2470,5 +2470,5 @@
   "Your careers were not restored": "Ваши карьеры не восстановлены",
   "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "Восстановление {modes} не выполнено, потому что лаунчер не смог сначала сделать копию вашего сохранения. Ваши карьеры не изменились.",
   "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Проверьте, есть ли на диске свободное место. Затем закройте игру, снова выберите «Восстановить» в сохранениях карьеры и нажмите «Играть».",
-  "F1 25 is running or starting. Close it, then choose Restore again.": "F1 25 запущена или запускается. Закройте её и снова выберите «Восстановить»."
+  "F1 25 is running, or its files are still being put back. Close the game, wait a moment, then choose Restore again.": "F1 25 запущена, или её файлы ещё возвращаются в исходное состояние. Закройте игру, немного подождите и снова выберите «Восстановить»."
 }
