@@ -816,9 +816,9 @@ pub(crate) fn default_room_name(player: Option<&str>) -> String {
 
 pub(crate) fn exit_notice(host: bool) -> &'static str {
     if host {
-        "F1 25 closed, so your room closed."
+        tr("F1 25 closed, so your room closed.")
     } else {
-        "F1 25 closed, so you left the room."
+        tr("F1 25 closed, so you left the room.")
     }
 }
 
