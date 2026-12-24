@@ -25,7 +25,7 @@ function room(ids, change) {
     return doc;
 }
 
-async function world(ids, { change, answer = { ok: true } } = {}) {
+async function world(ids, { change, answer = { ok: true }, lets = true } = {}) {
     const stage = createStage({ room: room(ids, change) });
     const made = {};
     const load = (n) => {
@@ -45,12 +45,14 @@ async function world(ids, { change, answer = { ok: true } } = {}) {
     const sent = [];
     const act = Object.assign({}, stage.act, { advance: (a) => { sent.push(JSON.parse(JSON.stringify(a))); return Promise.resolve(answer); } });
     const before = stage.left();
+    const presses = [];
+    load("pause").endPause = () => { presses.push(1); return lets; };
     const undo = load("startwait").mount(Object.create(stage.std, { game: { value: game } }), stage.store, act);
     await stage.run(300);
     const find = (cls) => stage.document.querySelector("." + cls);
     const words = (cls) => { const el = find(cls); return el ? el.textContent : ""; };
     return {
-        stage, sent, undo, before, module: load("startwait"),
+        stage, sent, presses, undo, before, module: load("startwait"),
         says: () => [words("test-title"), words("test-text"), words("test-button")],
         click: async () => { find("test-button").click(); await stage.run(50); },
         key: async (e) => { stage.context.dispatchEvent(Object.assign({ type: "keydown" }, G, e)); await stage.run(50); },
@@ -145,5 +147,39 @@ test("a refused start is said for a while, and can be tried again", async () => 
     assert.equal(w.sent.length, 2);
     await w.stage.run(9000);
     assert.match(w.says()[1], /at the latest/);
+    w.undo();
+});
+
+test("a race that stands on with nobody left to wait for can still be started, by a click or the key", async () => {
+    const stands = (l) => { l.race.still_paused = true; };
+    for (const lets of [true, false]) {
+        const w = await world(null, { change: stands, lets });
+        await w.key();
+        assert.deepEqual([w.says(), w.presses.length], [["", "", ""], 0], "the page does it by itself first");
+        await w.stage.run(2500);
+        assert.deepEqual(w.says(), ["The race is still paused", "Press G to start it now.", "Start the race"]);
+        await w.click();
+        await w.key();
+        assert.deepEqual([w.presses.length, w.sent], [2, []]);
+        assert.equal(w.says()[1], lets ? "Press G to start it now." : "The game didn't take it. Try again.");
+        await w.set(null);
+        assert.deepEqual(w.says(), ["", "", ""], "it runs");
+        w.undo();
+        await w.stage.run(1000);
+        assert.deepEqual(w.stage.left(), w.before);
+    }
+    const paused = await world(null, { change: (l) => { stands(l); l.race.pause.on = true; } });
+    await paused.stage.run(2500);
+    assert.deepEqual(paused.says(), ["", "", ""]);
+    paused.undo();
+});
+
+test("a refused start is no longer said once the race stands on for nobody", async () => {
+    const w = await world(["u-ash"], { answer: { ok: false, reason: "Not now." } });
+    await w.click();
+    assert.equal(w.says()[1], "Not now.");
+    await w.set(null, (l) => { l.race.still_paused = true; });
+    await w.stage.run(2500);
+    assert.deepEqual(w.says(), ["The race is still paused", "Press G to start it now.", "Start the race"]);
     w.undo();
 });

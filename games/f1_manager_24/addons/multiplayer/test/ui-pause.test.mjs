@@ -470,6 +470,47 @@ test("the end of the wait at the lights ends no pause of the room", async () => 
     assert.deepEqual(r.game, [true, false]);
 });
 
+test("a page that starts anew at the lights ends the pause of the one before it, once it is told to", async () => {
+    const still = (r, on) => r.change((s) => { s.live.race.still_paused = on; });
+    const r = await host();
+    lights(r, true);
+    r.room(true, "b");
+    r.room(false, "b");
+    r.stop();
+    assert.deepEqual(r.game, [true], "the race still waits");
+    const next = await host();
+    lights(next, true);
+    lights(next, false);
+    assert.deepEqual(next.game, [], "it knows of no pause");
+    still(next, true);
+    assert.deepEqual([next.game, next.sent], [[false], []], "that is no press of the player's");
+    assert.equal(next.Pause.endPause(), true, "the panel's button does it again");
+    still(next, false);
+    assert.equal(next.Pause.endPause(), false);
+    assert.deepEqual(next.game, [false, false]);
+    next.room(true, "b");
+    still(next, true);
+    assert.deepEqual([next.Pause.endPause(), next.game], [false, [false, false, true]], "a paused room starts no race");
+});
+
+test("a room that knows who the host went on without leaves the way to end a forgotten pause as it is", async () => {
+    const let_go = { a: 5, b: 5 };
+    const still = (r) => r.change((s) => { s.live.race.still_paused = true; });
+    const guest = rig({ stands: true, holds: { ...free, let_go } });
+    await settle();
+    guest.goTo("PitOptions");
+    guest.goTo("Race");
+    assert.equal(guest.Pause.endPause(), false);
+    const r = await host({ stands: true, holds: { ...free, let_go } });
+    r.goTo("PitOptions");
+    r.goTo("Race");
+    r.change((s) => holding(s, []));
+    still(r);
+    assert.deepEqual(r.game, [false]);
+    assert.equal(r.Pause.endPause(), true);
+    assert.deepEqual(r.game, [false, false]);
+});
+
 test("the host's own press of play still lets the race at its lights go", async () => {
     const r = await host();
     lights(r, true);
@@ -585,7 +626,7 @@ test("a page that starts anew puts right what the room has of its screens", asyn
     assert.deepEqual(closed.sent, [{ on: false, why: "setup", screen: true }]);
     const open = rig({ me: "a", stands: true, holds: free, at: "PitOptions" });
     await settle();
-    assert.deepEqual(open.sent, [{ holds: true }, { on: true, why: "setup", screen: true }]);
+    assert.deepEqual(open.sent, [{ holds: true, lights: true }, { on: true, why: "setup", screen: true }]);
     open.stop();
     assert.deepEqual(open.sent.at(-1), { on: false, why: "setup", screen: true });
 });
@@ -698,7 +739,7 @@ test("a spectator's button stops only their own picture", async () => {
 test("the host's page says that it follows, again after the connection came back", async () => {
     const r = rig({ me: "a", room: null });
     await settle();
-    assert.deepEqual(r.sent, [{ holds: true }]);
+    assert.deepEqual(r.sent, [{ holds: true, lights: true }]);
     r.change((s) => { s.live.race.pause = pause(false); });
     r.change((s) => { s.link.state = "down"; });
     r.change((s) => { s.link.state = "live"; });

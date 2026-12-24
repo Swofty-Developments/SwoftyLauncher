@@ -87,6 +87,13 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
         return !!(roomPause(state) && state.live.race.lights);
     }
 
+    // The race stands on although nobody is waited for: a page before this one pressed the button for a pause of the room's,
+    // and only the button ends that.
+    function stillPaused(state) {
+        var pause = roomPause(state);
+        return !!pause && !pause.on && state.live.race.still_paused === true;
+    }
+
     function keyOf(pause) {
         return pause ? [!!pause.on, pause.at, pause.by].join("|") : null;
     }
@@ -143,6 +150,14 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
                 std.log.warn("room pause: the game's own pause failed", e);
             }
             ours = false;
+        }
+
+        function endPause() {
+            if (gone || !game || !stillPaused(store.get()))
+                return false;
+            on = true;
+            set(false);
+            return !on;
         }
 
         function isHost(live) {
@@ -420,7 +435,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             // The host's launcher forgets this player's screens with it, and hears of an open one anew.
             greeted += 1;
             told = null;
-            act.pause({ holds: true }).then(function () {
+            act.pause({ holds: true, lights: true }).then(function () {
                 greeted -= 1;
                 met = true;
                 look();
@@ -468,6 +483,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
                 follow();
         }));
         off(store.watch(atLights, follow));
+        off(store.watch(stillPaused, endPause));
         off(store.watch(greeting, greet));
         std.game.require(EVENTS).then(function (m) {
             if (gone || !m || typeof m.SimPauseChange !== "function")
@@ -483,6 +499,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             undo.push(function () { if (m.SimPauseChange === press) m.SimPauseChange = stock; });
             greet();
             follow();
+            endPause();
         }, function () { return null; });
 
         Promise.all([NAV, IDS, ENGINE, STAGE].map(function (id) { return std.game.require(id); })).then(function (m) {
@@ -512,6 +529,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
         var part = {
             late: function (now) { return late(store.get(), now); },
             goOn: function () { return act.pause({ go_on: true }); },
+            endPause: endPause,
             note: function (now) {
                 if (note && note.text)
                     return now < note.until ? note.text : null;
@@ -551,6 +569,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
         note: function (now) { return current ? current.note(now) : null; },
         late: function (now) { return !!current && current.late(now); },
         goOn: function () { return current ? current.goOn() : Promise.resolve(null); },
-        model: { roomPause: roomPause, greeting: greeting, waitText: waitText, late: late }
+        endPause: function () { return !!current && current.endPause(); },
+        model: { roomPause: roomPause, stillPaused: stillPaused, greeting: greeting, waitText: waitText, late: late }
     };
 });
