@@ -1308,6 +1308,126 @@ static void line_up()
     expect(a.called && a.status.code == Code::refused, "and refused there without a session");
 }
 
+// The starting grid of a race (grid.hpp): logged in every game, mended only in one that a host's sessions were shown in.
+static void starting_grid()
+{
+    using namespace f1m;
+    constexpr size_t N = 20;
+    using Places = std::vector<int32_t>;
+    Fake p;
+    auto t = table();
+    auto rows = all_rows();
+    std::vector<uint8_t> sim(sim::OBJECT_SIZE), state(0x5e000), entries(N * grid::ENTRY_STRIDE);
+    for (auto *v : {&sim, &state, &entries})
+        p.allow(v->data(), v->size());
+    const auto at = [](auto &v) { return reinterpret_cast<uintptr_t>(v.data()); };
+    const auto put = [](std::vector<uint8_t> &v, size_t where, auto value) {
+        std::memcpy(v.data() + where, &value, sizeof value);
+    };
+    put(sim, sim::SESSION, at(state));
+    put(sim, grid::ENTRIES, at(entries));
+    put(state, sim::COUNT, static_cast<uint8_t>(N));
+    const auto lay = [&](const Places &places, uint8_t stage = car_setup::RACE) {
+        put(state, car_setup::STAGE, stage);
+        for (size_t i = 0; i < N; i++) {
+            put(entries, i * grid::ENTRY_STRIDE + grid::ENTRY_CAR, static_cast<int32_t>(i));
+            put(entries, i * grid::ENTRY_STRIDE + grid::ENTRY_PLACE, places[i]);
+            put(sim, grid::PLACES + i * grid::PLACES_STRIDE, static_cast<uint8_t>(places[i]));
+            put(sim, grid::PLACES + i * grid::PLACES_STRIDE + 1, uint8_t{0xff});
+        }
+    };
+    const auto laid = [&] {
+        Places out(N);
+        for (size_t i = 0; i < N; i++) {
+            std::memcpy(&out[i], entries.data() + i * grid::ENTRY_STRIDE + grid::ENTRY_PLACE, sizeof out[i]);
+            expect(sim[grid::PLACES + i * grid::PLACES_STRIDE] == out[i] &&
+                       sim[grid::PLACES + i * grid::PLACES_STRIDE + 1] == 0xff,
+                   "the sim's own places are the entries', and the pit lane is left alone");
+        }
+        return out;
+    };
+    // The host's third qualifying of case 10773, by car, from 1. Car 3 was 8th; in the guest's game place 8 was free.
+    const Places q3{1, 3, 7, 8, 19, 2, 9, 4, 12, 16, 14, 20, 15, 17, 10, 11, 13, 18, 6, 5};
+    Places good(N), broken;
+    std::string result = "{\"stage\":7,\"cars\":[";
+    for (size_t i = 0; i < N; i++) {
+        good[i] = q3[i] - 1;
+        result += (i ? "," : "") + ("{\"car\":" + std::to_string(i)) + ",\"place\":" + std::to_string(q3[i]) + ",\"best_lap\":0}";
+    }
+    result += "]}";
+    broken = good;
+    broken[3] = 3;
+
+    Live l;
+    std::vector<std::string> log;
+    l.start(&p, rows, t, nullptr, [&](const std::string &line) { log.push_back(line); });
+    expect(p.hooked(Hook::grid_place), "the grid's hook goes in with race.puppet.writes");
+    const auto start = [&] {
+        log.clear();
+        for (size_t i = 0; i < N; i++)
+            l.on_grid_place(at(sim), at(entries) + i * grid::ENTRY_STRIDE);
+        size_t lines = 0;
+        for (const auto &line : log)
+            lines += has(line, "race.grid");
+        return lines;
+    };
+
+    lay(broken);
+    expect(start() == 1 && laid() == broken && has(log[0], "1 3 7 4 19 2 9 4 12") && has(log[0], "not one for each car"),
+           "a game no host was shown in only logs a broken grid, once");
+    l.puppet(true, 5);
+    Answer a;
+    l.puppet_finish(result, a.done());
+    l.puppet(false, 5);
+    game_queue().drain();
+    expect(start() == 2 && laid() == good,
+           "a guest's gets the car without a place of its own to the free one: the host's result");
+    lay(good);
+    expect(start() == 1 && laid() == good, "a whole grid is logged and left as it is");
+    Places penalty = good;
+    std::swap(penalty[0], penalty[4]);
+    lay(penalty);
+    expect(start() == 1 && laid() == penalty, "also one that is not the host's result, as after a grid penalty");
+    lay(broken, 5);
+    expect(start() == 1 && laid() == broken, "only a race's is mended");
+
+    // Cars 0 and 18 (1st and 6th) have no place of their own; the others keep theirs.
+    Places two = good;
+    two[0] = 200;
+    two[18] = 6;
+    lay(two);
+    expect(start() == 2 && laid() == good, "a place outside the grid and one taken twice: two free places in the host's order");
+    two = good;
+    two[18] = two[5] = 200;
+    lay(two);
+    start();
+    expect(laid() == good, "the car further up in the host's result gets the free place further up");
+
+    l.closed(5);
+    game_queue().drain();
+    lay(broken);
+    expect(start() == 1 && laid() == broken, "once the room is gone it only logs again");
+    l.puppet(true, 6);
+    game_queue().drain();
+    put(entries, 7 * grid::ENTRY_STRIDE + grid::ENTRY_CAR, int32_t{9});
+    expect(start() == 1 && has(log[0], "does not read"), "a grid that is not as the game leaves it is said once");
+    lay(broken);
+    expect(start() == 0 && laid() == broken, "and it is off from then on");
+
+    expect(grid::mended({0, 0, 0}, {}) == Places{0, 1, 2} && grid::mended({1, 1, 5}, {2, 1, 0}) == Places{2, 1, 0} &&
+               grid::mended({-1, 0, 2}, {}) == Places{1, 0, 2},
+           "with no result the first car keeps the place and the free ones go by car");
+    Live other;
+    p.hooks.clear();
+    p.fail = {Hook::grid_place};
+    log.clear();
+    other.start(&p, rows, t, nullptr, [&](const std::string &line) { log.push_back(line); });
+    expect(
+        t.status("race.puppet.writes").ok() &&
+            std::any_of(log.begin(), log.end(), [](const std::string &line) { return has(line, "place on the grid: not in"); }),
+        "without the hook the rest of race.puppet works on, and the log says so");
+}
+
 static void practice_drivers()
 {
     using namespace f1m;
@@ -9094,6 +9214,7 @@ int main()
     time_scale_clears();
     race();
     practice_drivers();
+    starting_grid();
     line_up();
     race_fields();
     recording_wire();

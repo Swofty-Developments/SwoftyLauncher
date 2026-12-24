@@ -641,9 +641,10 @@ std::optional<std::vector<Times>> frame_times(const swofty::json::Value &frame, 
 
 // EWeekendStage: the race and the sprint.
 bool race_stage(int64_t stage) { return stage == 9 || stage == 12; }
-bool qualifying_stage(int64_t stage) { return (stage >= 5 && stage <= 7) || (stage >= 14 && stage <= 16); }
 
 } // namespace
+
+bool qualifying_stage(int64_t stage) { return (stage >= 5 && stage <= 7) || (stage >= 14 && stage <= 16); }
 
 std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::string_view frame_json, std::string *why)
 {
