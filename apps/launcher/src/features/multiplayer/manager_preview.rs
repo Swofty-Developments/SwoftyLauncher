@@ -49,6 +49,7 @@ pub(super) const NAMES: &[&str] = &[
     "join-addons-start",
     "player-addons",
     "player-addons-off",
+    "host-addons",
     "live-host",
     "live-player",
     "live-away",
@@ -334,6 +335,16 @@ fn show(shell: &mut Shell, name: &str) {
             m.missing = rows.iter().map(|r| r.addon.clone()).collect();
             m.getting = Getting::preview(rows);
             m.off = Off::preview(&["Cleaner HUD", "My liveries"]);
+        }
+        "host-addons" => {
+            m.view.room = room(true);
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            m.missing = vec![MissingAddon {
+                id: "f1m-realistic-ai".into(),
+                version: "1.4.0".into(),
+                have: None,
+            }];
         }
         "player-addons-off" => {
             m.view.room = room(false);
