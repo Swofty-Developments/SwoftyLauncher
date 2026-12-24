@@ -20,6 +20,10 @@ const REPLACED_SAYS: &str = "from somewhere else";
 /// What such modules say while the server refuses this launcher's connection, as the room's game runs in another one.
 const REFUSED_SAYS: &str = "This room is open on your other PC";
 
+/// How old the server's word that the room's game runs elsewhere may be for Play to go by it. The module asks again
+/// after 5 seconds at most and gives each try 10, and its word changes once the server doesn't answer.
+const CURRENT_SECS: u64 = 20;
+
 /// Where the room is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Other {
@@ -142,6 +146,21 @@ pub(super) fn other(
         (Seen::None, false) => Other::Pc,
         (Seen::None, true) => Other::PcPlays,
     })
+}
+
+/// Why Play is refused at once: the server just said again that the room's game runs in another launcher. While it can't
+/// be reached or its word is old, Play goes on and the server decides. A module that doesn't say how old its word is
+/// (`age`) is taken at it.
+pub(super) fn refuses_play(
+    other: Option<Other>,
+    link: Option<&Link>,
+    age: Option<u64>,
+) -> Option<&'static str> {
+    let refused = matches!(link, Some(Link::Down(_))) && age.is_none_or(|secs| secs <= CURRENT_SECS);
+    match other {
+        Some(plays @ (Other::WindowPlays | Other::PcPlays)) if refused => Some(plays.way(false, false)),
+        _ => None,
+    }
 }
 
 /// Whether another launcher on this PC runs the game of `room` in the copy `copy`.
@@ -380,6 +399,80 @@ mod tests {
                 assert!(other.way(false, false).starts_with(there));
             }
         }
+    }
+
+    /// What the module tells the launcher, as its own test reads it from a room server that refuses, stops answering and
+    /// gives the room away: a copy of `modules/f1m-mp/launcher/tests/fixtures/live-state.json` in the server's repository.
+    const LIVE_STATE: &str = include_str!("fixtures/f1m-live-state.json");
+
+    /// The module's message `name` as the launcher reads it. A module from before it named the reason sends the same
+    /// without `link_code` and `link_age`.
+    fn told(name: &str, names_reason: bool, age: u64) -> mp::Live {
+        let all: serde_json::Value = serde_json::from_str(LIVE_STATE).unwrap();
+        let mut said = all[name].clone();
+        match names_reason {
+            true => said["link_age"] = age.into(),
+            false => drop(said.as_object_mut().unwrap().remove("link_code").unwrap()),
+        }
+        serde_json::from_value(said).unwrap()
+    }
+
+    fn seen(live: &mp::Live) -> Option<Other> {
+        other(None, live.link.as_ref(), live.link_code.as_deref(), || Seen::None)
+    }
+
+    #[test]
+    fn what_the_module_says_gives_the_box_and_stops_play() {
+        for names_reason in [true, false] {
+            for (name, wants) in [
+                ("taken_over", Some(Other::Pc)),
+                ("plays_there", Some(Other::PcPlays)),
+                ("lets_go", Some(Other::PcPlays)),
+                ("offline", None),
+            ] {
+                let live = told(name, names_reason, 3);
+                assert_eq!(seen(&live), wants, "{name}, names the reason: {names_reason}");
+                let stops = refuses_play(seen(&live), live.link.as_ref(), live.link_age);
+                assert_eq!(stops.is_some(), wants == Some(Other::PcPlays), "{name}");
+                let edits = super::super::live_room::can_edit(false, live.link.as_ref(), wants);
+                assert_eq!(edits, name == "offline", "{name}");
+            }
+        }
+        let old = told("plays_there", true, CURRENT_SECS + 1);
+        assert_eq!(refuses_play(seen(&old), old.link.as_ref(), old.link_age), None);
+    }
+
+    /// Play with the link and the age of the server's word, as the launcher asks when it is pressed.
+    fn play(link: &Link, age: Option<u64>) -> Option<&'static str> {
+        refuses_play(other(None, Some(link), None, || Seen::None), Some(link), age)
+    }
+
+    #[test]
+    fn play_is_refused_at_once_while_the_server_says_the_game_runs_elsewhere() {
+        let refused = Link::Down("This room is open on your other PC.".into());
+        for age in [0, CURRENT_SECS] {
+            assert_eq!(play(&refused, Some(age)), Some(Other::PcPlays.way(false, false)));
+        }
+        let window = refuses_play(Some(Other::WindowPlays), Some(&refused), Some(0));
+        assert_eq!(window, Some(Other::WindowPlays.way(false, false)));
+    }
+
+    #[test]
+    fn play_leaves_it_to_the_server_when_the_launcher_is_offline_or_its_news_is_old() {
+        assert_eq!(play(&Link::Down("timeout".into()), Some(0)), None, "offline");
+        let refused = Link::Down("This room is open on your other PC.".into());
+        assert_eq!(play(&refused, Some(CURRENT_SECS + 1)), None, "old");
+    }
+
+    #[test]
+    fn play_is_allowed_again_once_the_other_game_has_closed() {
+        assert_eq!(play(&Link::Live, Some(0)), None);
+        let before = Some(Other::PcPlays);
+        assert_eq!(
+            refuses_play(before, Some(&Link::Live), Some(0)),
+            None,
+            "the page hasn't looked again yet"
+        );
     }
 
     #[test]
