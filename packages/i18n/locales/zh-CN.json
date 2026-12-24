@@ -1212,6 +1212,7 @@
   "{count} download": ["{count} 次下载"],
   "{count} driver": ["{count} 名车手"],
   "{count} entry": ["{count} 个条目"],
+  "{count} failed": "{count} 个失败",
   "{count} field": ["{count} 个字段"],
   "{count} imported": "已导入 {count} 个",
   "{count} item": ["{count} 项"],

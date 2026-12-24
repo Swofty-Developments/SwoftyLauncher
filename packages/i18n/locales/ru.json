@@ -1212,6 +1212,7 @@
   "{count} download": ["{count} загрузка", "{count} загрузки", "{count} загрузок"],
   "{count} driver": ["{count} пилот", "{count} пилота", "{count} пилотов"],
   "{count} entry": ["{count} запись", "{count} записи", "{count} записей"],
+  "{count} failed": "Не удалось: {count}",
   "{count} field": ["{count} поле", "{count} поля", "{count} полей"],
   "{count} imported": "Импортировано: {count}",
   "{count} item": ["{count} элемент", "{count} элемента", "{count} элементов"],

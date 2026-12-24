@@ -107,6 +107,8 @@ pub(crate) struct Getting {
     running: bool,
     /// The row the list last went to by itself.
     followed: Option<usize>,
+    /// Where it put the list then. Anywhere else, the player scrolled, and the list stays there.
+    put: Pixels,
     scroll: ScrollHandle,
     smooth: crate::ui::scroll::SmoothScroll,
 }
@@ -166,14 +168,25 @@ impl Getting {
         lock(&self.rows).iter().any(|r| r.state == State::Waiting)
     }
 
-    /// Scrolls the list of `wanted` to the row that is got now, once for each.
+    /// The row of `wanted` to look at: the one that is got now, or the first that failed once none is left to get.
+    fn at(&self, wanted: &[MissingAddon]) -> Option<usize> {
+        let rows = self.shown(wanted);
+        let failed = |r: &Row| matches!(r.state, State::Failed(_));
+        rows.iter().position(Row::busy).or_else(|| {
+            let left = rows.iter().any(|r| r.state == State::Waiting);
+            rows.iter().position(failed).filter(|_| !left)
+        })
+    }
+
+    /// Scrolls the list of `wanted` to the row to look at, once for each, unless the player scrolled it.
     fn follow(&mut self, wanted: &[MissingAddon]) {
-        let active = self.shown(wanted).iter().position(Row::busy);
-        if let Some(i) = active.filter(|_| active != self.followed) {
+        let active = self.at(wanted);
+        let here = self.scroll.offset();
+        let scrolled = (here.y - self.put).abs() > px(1.);
+        if let Some(i) = active.filter(|_| active != self.followed && !scrolled) {
             let to = px(ROW * (i as f32 - 1.).max(0.));
-            let max = self.scroll.max_offset().y;
-            self.scroll
-                .set_offset(point(self.scroll.offset().x, -to.min(max)));
+            self.put = -to.min(self.scroll.max_offset().y);
+            self.scroll.set_offset(point(here.x, self.put));
         }
         self.followed = active.or(self.followed);
     }
@@ -336,6 +349,7 @@ impl Shell {
             return;
         }
         self.manager.getting.running = true;
+        self.manager.getting.put = self.manager.getting.scroll.offset().y;
         let rows = self.manager.getting.rows.clone();
         let root = self.store.root.clone();
         let token = self.manager_token();
@@ -467,11 +481,13 @@ impl Shell {
             && matches!(&self.manager.dialog, Some(Dialog::Join(j)) if j.asked_again)
         {
             Some(main(tr("Try again")).on_click(cx.listener(|this, _, _, cx| this.manager_look_again(cx))))
-        } else if failed > 1 && !getting.running {
-            Some(
-                main(tr("Try all again"))
-                    .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
-            )
+        } else if failed > 0 {
+            let again = if failed > 1 {
+                tr("Try all again")
+            } else {
+                tr("Try again")
+            };
+            Some(main(again).on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))))
         } else {
             None
         };
@@ -522,6 +538,15 @@ impl Shell {
                         .h(px(34.))
                         .gap(px(12.))
                         .items_center()
+                        .when(failed > 0, |d| {
+                            d.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(font_px(12.))
+                                    .text_color(p.error)
+                                    .child(trf!("{count} failed", count = failed)),
+                            )
+                        })
                         .child(
                             div()
                                 .flex_1()
@@ -644,7 +669,7 @@ impl Shell {
             .h(px(ROW))
             .flex_shrink_0()
             .w_full()
-            .pr(px(12.))
+            .pr(px(20.))
             .gap(px(10.))
             .items_center()
             .overflow_hidden()
@@ -809,6 +834,24 @@ mod tests {
         lock(&getting.rows)[0].state = State::Ready;
         getting.settle();
         assert_eq!(states(&getting, &wanted), [State::Idle, State::Waiting]);
+    }
+
+    #[test]
+    fn the_list_goes_to_the_row_that_is_got_and_then_to_one_that_failed() {
+        let wanted = [addon("a"), addon("b"), addon("c")];
+        let at = |states: [State; 3]| {
+            let rows = wanted.iter().zip(states).map(|(a, s)| Row::new(a, s)).collect();
+            Getting::preview(rows).at(&wanted)
+        };
+        let failed = || State::Failed(NotGot::Offline("no way out".into()));
+        assert_eq!(at([State::Ready, failed(), State::Downloading(1)]), Some(2));
+        assert_eq!(
+            at([failed(), State::Ready, State::Waiting]),
+            None,
+            "one is still to get"
+        );
+        assert_eq!(at([State::Ready, State::Ready, failed()]), Some(2));
+        assert_eq!(at([State::Ready, State::Ready, State::Ready]), None);
     }
 
     #[test]

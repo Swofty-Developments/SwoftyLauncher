@@ -1212,6 +1212,7 @@
   "{count} download": ["{count} descarga", "{count} descargas"],
   "{count} driver": ["{count} piloto", "{count} pilotos"],
   "{count} entry": ["{count} entrada", "{count} entradas"],
+  "{count} failed": "{count} con error",
   "{count} field": ["{count} campo", "{count} campos"],
   "{count} imported": "{count} importados",
   "{count} item": ["{count} elemento", "{count} elementos"],
