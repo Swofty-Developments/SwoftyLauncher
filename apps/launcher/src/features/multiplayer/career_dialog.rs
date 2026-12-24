@@ -340,7 +340,7 @@ impl Shell {
             .line_height(line_px(17.))
             .text_color(p.text_muted)
             .child(tr(
-                "The career always has what it needs. Pick any of these to add them too. A track isn't on the calendar by itself: load the career once, then choose it in Edit career.",
+                "The career always has what it needs. Pick any of these to add them too. A track isn't on the calendar by itself: play the career until Team HQ once, then choose it in Edit career.",
             ));
         Field::new(
             tr("Extra addons"),
@@ -384,7 +384,7 @@ impl Shell {
             .line_height(line_px(17.))
             .text_color(p.text_muted)
             .child(tr(
-                "A track can't be removed from the career later. Adding one also moves the career's other addons to their newest versions. The track isn't on the calendar by itself: load the career once, then choose it for a later round in Edit career.",
+                "A track can't be removed from the career later. Adding one also moves the career's other addons to their newest versions. The track isn't on the calendar by itself: play the career until Team HQ once, then choose it for a later round in Edit career.",
             ));
         Field::new(
             tr("Add tracks"),
