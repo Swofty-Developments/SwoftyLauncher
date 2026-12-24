@@ -93,17 +93,23 @@ impl Shell {
             .child(div().flex_1())
             .when(width >= 1100., |d| d.child(self.game_status(p)))
             .child(
-                Btn::new("mp-code-open", tr("Join with code"), p)
-                    .icon(IconName::KeyRound)
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.room_open_code(window, cx))),
-            )
-            .child(
-                Btn::new("mp-create-open", tr("Create room"), p)
-                    .go()
-                    .icon(IconName::Plus)
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.room_open_create(window, cx))),
+                h_flex()
+                    .ml_auto()
+                    .flex_shrink_0()
+                    .gap(px(12.))
+                    .child(
+                        Btn::new("mp-code-open", tr("Join with code"), p)
+                            .icon(IconName::KeyRound)
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.room_open_code(window, cx))),
+                    )
+                    .child(
+                        Btn::new("mp-create-open", tr("Create room"), p)
+                            .go()
+                            .icon(IconName::Plus)
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.room_open_create(window, cx))),
+                    ),
             )
     }
 
@@ -296,7 +302,7 @@ impl Shell {
             .items_center()
             .text_size(font_px(12.))
             .text_color(p.text_placeholder)
-            .child(div().w(px(COVER_W)).child(tr("Season")))
+            .child(div().w(px(COVER_W)).whitespace_nowrap().child(tr("Season")))
             .child(div().flex_1().min_w_0().child(tr("Track")))
             .when(!narrow, |d| d.child(div().w(px(HOST_W)).child(tr("Host"))))
             .child(div().w(px(SEATS_W)).child(tr("Drivers")))
