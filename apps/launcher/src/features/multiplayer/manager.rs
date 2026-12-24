@@ -103,6 +103,18 @@ impl View {
         self.running || race.is_some_and(|r| r.session.is_some())
     }
 
+    /// Whether the room closed or let this player go. A connection that is tried again or that another launcher has
+    /// now isn't that.
+    pub(super) fn closed(&self) -> bool {
+        matches!(self.link, Some(Link::Closed(_))) && self.other.is_none()
+    }
+
+    /// The room this launcher is in, while it can be played, invited to and talked in. A closed one stays in `room`
+    /// for its career.
+    pub(crate) fn open_room(&self) -> Option<&Room> {
+        self.room.as_ref().filter(|_| !self.closed())
+    }
+
     /// The line about this launcher's connection to the room.
     pub(super) fn connection(&self) -> Option<(String, Mood)> {
         match self.other {
@@ -610,7 +622,7 @@ impl Shell {
 
     /// The F1 Manager 2024 room this launcher is in, as presence names it.
     pub(crate) fn manager_room_now(&self) -> Option<RoomNow> {
-        let room = self.manager.view.room.as_ref()?;
+        let room = self.manager.view.open_room()?;
         Some(RoomNow {
             code: room.code.clone(),
             coop: false,
@@ -764,7 +776,11 @@ impl Shell {
                     "multiplayer: F1 Manager 2024: the room's connection dropped: {why}"
                 ));
             }
+            let was_open = self.manager.view.open_room().is_some();
             self.manager.view = view;
+            if was_open {
+                self.manager_closed_check();
+            }
             self.manager_choice_check();
             self.career_room_check(cx);
             cx.notify();

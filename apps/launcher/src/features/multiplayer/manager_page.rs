@@ -36,7 +36,7 @@ use crate::ui::{
 /// The space between the page and its rail.
 const RAIL_GAP: f32 = 24.;
 
-fn room_name(name: &str) -> String {
+pub(super) fn room_name(name: &str) -> String {
     match name.trim().is_empty() {
         true => tr("Room").to_owned(),
         false => name.to_owned(),
@@ -79,6 +79,7 @@ impl Shell {
         };
         let room = self.manager.view.room.clone().filter(|_| access == Access::Open);
         let header = match &room {
+            Some(room) if self.manager_over(room) => self.manager_closed_header(room, cx),
             Some(room) => self.manager_room_header(room, p, cx),
             None => self.manager_lobby_header(access == Access::Open, cx),
         };
@@ -95,7 +96,10 @@ impl Shell {
                 )
                 .into_any_element(),
             Access::Denied => return self.multiplayer_access_page(p, cx),
-            Access::Open => self.manager_body(room.as_ref(), p, cx),
+            Access::Open => match room.as_ref().filter(|r| self.manager_over(r)) {
+                Some(room) => self.manager_closed_body(room, p, cx),
+                None => self.manager_body(room.as_ref(), p, cx),
+            },
         };
         let body = h_flex()
             .relative()
@@ -514,6 +518,29 @@ impl Shell {
         }))
     }
 
+    /// Where the player's own save went when the room's career replaced it.
+    pub(super) fn manager_replaced_callout(&self) -> Option<Callout> {
+        self.manager.view.replaced.then(|| {
+            let backups = self.store.root.join(BACKUPS);
+            Callout::info(tr(
+                "Your save of this career was replaced by the room's. The old one is in your backups.",
+            ))
+            .actions(
+                h_flex().child(
+                    Button::new("f1m-mp-backups")
+                        .ghost()
+                        .tap_sm()
+                        .icon(IconName::ArchiveRestore)
+                        .label(tr("Backups"))
+                        .on_click(move |_, _, cx| {
+                            std::fs::create_dir_all(&backups).ok();
+                            crate::services::reveal::show(&backups, cx);
+                        }),
+                ),
+            )
+        })
+    }
+
     fn manager_room(&self, room: &Room, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let closed = matches!(m.view.link, Some(Link::Closed(_)));
@@ -555,25 +582,6 @@ impl Shell {
                 s => trf!("The host edited the career: {summary}", summary = sentence(s)),
             })
         });
-        let replaced = m.view.replaced.then(|| {
-            let backups = self.store.root.join(BACKUPS);
-            Callout::info(tr(
-                "Your save of this career was replaced by the room's. The old one is in your backups.",
-            ))
-            .actions(
-                h_flex().child(
-                    Button::new("f1m-mp-backups")
-                        .ghost()
-                        .tap_sm()
-                        .icon(IconName::ArchiveRestore)
-                        .label(tr("Backups"))
-                        .on_click(move |_, _, cx| {
-                            std::fs::create_dir_all(&backups).ok();
-                            crate::services::reveal::show(&backups, cx);
-                        }),
-                ),
-            )
-        });
         let editing = room.editing.filter(|_| room.host).map(|_| {
             Callout::info(tr(
                 "The career is open in your DB Editor. Players' changes wait until you close it there.",
@@ -607,7 +615,7 @@ impl Shell {
             .children(self.manager_save_missing(cx))
             .children(self.manager_choice(p, cx))
             .children(missing)
-            .children(replaced)
+            .children(self.manager_replaced_callout())
             .children(editing)
             .children(edited)
             .children(warnings)

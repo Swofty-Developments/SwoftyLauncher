@@ -198,7 +198,14 @@ fn show(shell: &mut Shell, name: &str) {
         }
         "closed" => {
             m.view.room = room(false);
-            m.view.link = Some(Link::Closed("the host closed the room".into()));
+            m.view.link = Some(Link::Closed("the room closed".into()));
+            m.view.link_code = Some("closed".into());
+            m.left = m
+                .view
+                .room
+                .as_ref()
+                .and_then(|r| Left::of(r, Instant::now()))
+                .map(Left::when_closed);
             m.view.online = online();
         }
         "choose" | "choose-pc" | "choose-room" => {
