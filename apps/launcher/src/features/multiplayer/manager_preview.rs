@@ -50,6 +50,12 @@ pub(super) const NAMES: &[&str] = &[
     "player-addons",
     "player-addons-off",
     "live-host",
+    "card-host",
+    "card-host-long",
+    "card-player",
+    "card-player-long",
+    "card-free",
+    "card-free-long",
     "live-player",
     "live-away",
     "live-free",
@@ -250,6 +256,53 @@ fn show(shell: &mut Shell, name: &str) {
             m.view.link = Some(Link::Live);
             m.view.online = online();
             m.view.live = live_page(true);
+        }
+        n if n.starts_with("card-") => {
+            let free = n.starts_with("card-free");
+            let host = free || n.starts_with("card-host");
+            m.view.room = room(host);
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            m.view.live = live_page(host);
+            let long = |id: &str| match id {
+                ME => Some("Bartholomew Featherstonehaugh-Cavendish"),
+                "u-jordi" => Some("Maximiliana von Hohenzollern-Sigmaringen"),
+                "u-maya" if free => Some("Wilhelmina Montgomery-Cholmondeley"),
+                _ => None,
+            };
+            if let Some(page) = &mut m.view.live {
+                for member in &mut page.members {
+                    member.connected &= !(free && matches!(member.id.as_str(), "u-jordi" | "u-maya"));
+                    member.ping_ms = match member.id.as_str() {
+                        ME => Some(42),
+                        "u-jordi" => Some(187),
+                        "u-kai" if !free => Some(1234),
+                        _ => None,
+                    };
+                    if let Some(name) = long(&member.id).filter(|_| n.ends_with("-long")) {
+                        member.name = name.to_owned();
+                    }
+                }
+            }
+            if free {
+                m.view.online = [(ME, true), ("u-jordi", false), ("u-maya", false), ("u-kai", true)]
+                    .into_iter()
+                    .map(|(u, on)| (u.to_owned(), on))
+                    .collect();
+            }
+            if let Some(room) = &mut m.view.room {
+                room.keeps_teams |= free;
+                let until = crate::services::game::now_secs() as u64 + 285;
+                for member in &mut room.members {
+                    if free {
+                        member.away = matches!(member.user.as_str(), "u-jordi" | "u-maya");
+                        member.lost_until = (member.user == "u-maya").then_some(until);
+                    }
+                    if let Some(name) = long(&member.user).filter(|_| n.ends_with("-long")) {
+                        member.name = name.to_owned();
+                    }
+                }
+            }
         }
         "live-away" | "live-free" => {
             m.freeing = (name == "live-free").then(|| "u-jordi".to_owned());
