@@ -693,7 +693,9 @@ fn room_and_own(name: &str, room: Option<bool>, own: Option<bool>) -> (PathBuf, 
         path
     };
     let slot = room.map(|season| write("save4", season, 7200));
-    own.map(|season| write("autosave", season, 60));
+    if let Some(season) = own {
+        write("autosave", season, 60);
+    }
     (root, dir, slot)
 }
 

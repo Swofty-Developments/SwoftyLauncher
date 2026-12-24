@@ -180,7 +180,7 @@ pub fn start_as(root: &Path, look: Option<Look>) {
     match look {
         Some(look) => *starts = Some((root.to_owned(), look)),
         None => {
-            starts.take_if(|(of, _)| of == root);
+            starts.take_if(|(of, _)| of.as_path() == root);
         }
     }
 }
@@ -189,7 +189,7 @@ fn started_as(root: &Path) -> Option<Look> {
     let starts = STARTS.lock().unwrap_or_else(PoisonError::into_inner);
     starts
         .as_ref()
-        .filter(|(of, _)| of == root)
+        .filter(|(of, _)| of.as_path() == root)
         .map(|(_, look)| look.clone())
 }
 

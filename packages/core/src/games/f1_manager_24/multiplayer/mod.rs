@@ -30,7 +30,7 @@ pub use host::ADDON_ID;
 pub use page::{Day, Fault, Gate, LivePage, Notice, PageMember, Race, Seat, refused_players};
 pub use session::{START_GRACE, play_own, play_room_set};
 
-use super::saves::look::{self, Look};
+use super::saves::look;
 use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Kind, Unavailable};
@@ -1226,7 +1226,7 @@ impl Client {
     pub fn set_launch_intent(&self, intent: &launch::LaunchIntent) -> Result<(), String> {
         self.call("launch.set", json!({ "intent": intent }))?;
         if let launch::LaunchIntent::Create { career, .. } = intent {
-            look::start_as(&self.data, Some(Look::of_new(career.as_deref())));
+            look::start_as(&self.data, Some(look::Look::of_new(career.as_deref())));
         }
         Ok(())
     }
@@ -1340,7 +1340,7 @@ impl Client {
     /// career keeps the look of the one its game makes. Gives a line with the reason.
     fn play_rooms_look(&self) -> Option<String> {
         let room = self.room().filter(|r| r.career.is_some())?;
-        let look = Look::of_room(&self.data, room.slot.as_deref(), room.career_type.as_ref());
+        let look = look::Look::of_room(&self.data, room.slot.as_deref(), room.career_type.as_ref());
         let line = format!("cars and pictures of career {}: {}", look.id_or_stock(), look.why);
         look::start_as(&self.data, Some(look));
         Some(line)
