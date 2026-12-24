@@ -75,9 +75,12 @@ pub(crate) mod testing {
 
     use gpui_kit::component::{Root, TitleBar, WindowExt};
     use gpui_kit::{
-        App, AppContext, Context, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext,
-        VisualTestContext, Window, div, point, px, size,
+        App, AppContext, Context, IntoElement, KeyUpEvent, Keystroke, Modifiers, ParentElement, Render,
+        Styled, TestAppContext, VisualTestContext, Window, div, point, px, size,
     };
+
+    const CANCEL: &str = "frame-cancel";
+    const OK: &str = "frame-ok";
 
     struct Page;
 
@@ -109,6 +112,7 @@ pub(crate) mod testing {
         ) -> Self {
             cx.update(|cx| {
                 gpui_kit::init(cx);
+                crate::ui::theme::init(cx);
                 super::init(cx);
                 cx.set_reduce_motion(true);
             });
@@ -124,6 +128,7 @@ pub(crate) mod testing {
             question.draw();
             question.draw();
             question.still_asks();
+            question.cancel_is_marked();
             question
         }
 
@@ -151,6 +156,17 @@ pub(crate) mod testing {
                 .update(|window, cx| window.focused(cx).is_some_and(|f| f.tab_stop))
         }
 
+        fn framed(&mut self, button: &'static str) -> bool {
+            self.cx.debug_bounds(button).is_some()
+        }
+
+        /// The focus is on Cancel and shows there, whatever the mouse did.
+        #[track_caller]
+        fn cancel_is_marked(&mut self) {
+            assert!(self.on_a_button());
+            assert!(self.framed(CANCEL) && !self.framed(OK));
+        }
+
         #[track_caller]
         fn still_asks(&mut self) {
             assert_eq!(self.deleted.0.get(), 0);
@@ -169,10 +185,11 @@ pub(crate) mod testing {
             self.click(500., 10.);
             self.still_asks();
             assert!(!self.on_a_button());
+            assert!(!self.framed(CANCEL) && !self.framed(OK));
             self.press("enter");
             self.still_asks();
             self.press("tab");
-            assert!(self.on_a_button());
+            self.cancel_is_marked();
             self.press("escape");
             self.cancelled();
         }
@@ -186,7 +203,7 @@ pub(crate) mod testing {
             let corner = surface.bottom_left();
             self.click(f32::from(corner.x) + 8., f32::from(corner.y) - 8.);
             self.still_asks();
-            assert!(self.on_a_button());
+            self.cancel_is_marked();
             self.press("enter");
             self.cancelled();
         }
@@ -194,14 +211,26 @@ pub(crate) mod testing {
         #[track_caller]
         pub(crate) fn tab_then_enter_deletes(mut self) {
             self.press("tab");
+            assert!(self.framed(OK) && !self.framed(CANCEL));
             self.press("enter");
             assert_eq!(self.deleted.0.get(), 1);
             assert!(!self.is_open());
         }
 
         #[track_caller]
+        pub(crate) fn tab_then_space_deletes(mut self) {
+            self.press("tab");
+            assert!(self.framed(OK) && !self.framed(CANCEL));
+            self.press("space");
+            let keystroke = Keystroke::parse("space").unwrap();
+            self.cx.simulate_event(KeyUpEvent { keystroke });
+            self.draw();
+            assert_eq!(self.deleted.0.get(), 1);
+            assert!(!self.is_open());
+        }
+
+        #[track_caller]
         pub(crate) fn enter_right_away_cancels(mut self) {
-            assert!(self.on_a_button());
             self.press("enter");
             self.cancelled();
         }
@@ -220,6 +249,7 @@ mod tests {
     use gpui_kit::{App, TestAppContext, Window};
 
     use super::testing::{Deleted, Question};
+    use crate::ui::Answers;
 
     fn uninstall(deleted: Deleted, window: &mut Window, cx: &mut App) {
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -227,8 +257,7 @@ mod tests {
             alert
                 .title("Uninstall this addon?")
                 .description("Its files go too.")
-                .ok_text("Uninstall")
-                .show_cancel(true)
+                .footer(Answers::new("Uninstall"))
                 .on_ok(move |_, _, _| {
                     deleted.add();
                     true
@@ -249,6 +278,11 @@ mod tests {
     #[gpui_kit::test]
     fn enter_presses_the_button_tab_went_to(cx: &mut TestAppContext) {
         Question::ask(cx, uninstall).tab_then_enter_deletes();
+    }
+
+    #[gpui_kit::test]
+    fn space_presses_the_button_tab_went_to(cx: &mut TestAppContext) {
+        Question::ask(cx, uninstall).tab_then_space_deletes();
     }
 
     #[gpui_kit::test]

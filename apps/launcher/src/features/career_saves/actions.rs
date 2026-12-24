@@ -1,4 +1,5 @@
 use crate::shell::notices::{Notification, Notify};
+use crate::ui::Answers;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::profile::VANILLA;
@@ -22,9 +23,7 @@ impl Shell {
                 .width(px(480.))
                 .title(notice_title())
                 .description(notice_body())
-                .ok_text(tr("Show me"))
-                .cancel_text(tr("OK"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Show me")).keep(tr("OK")))
                 .on_ok(move |_, _, cx| {
                     shell.update(cx, |s, cx| s.open_saves(None, cx)).ok();
                     true
@@ -60,8 +59,7 @@ impl Shell {
                 .width(px(480.))
                 .title(title.clone())
                 .description(text.clone())
-                .ok_text(if steam { tr("Import") } else { tr("Copy") })
-                .show_cancel(true)
+                .footer(Answers::new(if steam { tr("Import") } else { tr("Copy") }))
                 .on_ok(move |_, window, cx| {
                     shell
                         .update(cx, |s, cx| s.copy_save(&from, &from_name, &to, window, cx))
@@ -115,8 +113,7 @@ impl Shell {
                 .width(px(480.))
                 .title(title.clone())
                 .description(text.clone())
-                .ok_text(tr("Export"))
-                .show_cancel(true)
+                .footer(Answers::new(tr("Export")))
                 .on_ok(move |_, window, cx| {
                     shell.update(cx, |s, cx| s.export_save(&profile, window, cx)).ok();
                     true

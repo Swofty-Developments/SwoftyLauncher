@@ -4,7 +4,6 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -16,6 +15,7 @@ use super::manager_careers::{day, title};
 use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
+use crate::ui::Answers;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
@@ -63,8 +63,7 @@ fn question(c: &Career, how: Exit) -> (String, String, &'static str) {
     (title, format!("{text}\n\n{save}"), button)
 }
 
-/// Asks the [`question`] and runs `go` only from its red button. The focus starts just before "Cancel", so the first Tab
-/// goes there.
+/// Asks the [`question`] and runs `go` only from its red button.
 fn ask(
     (title, text, button): (String, String, &'static str),
     go: impl Fn(&mut App) + 'static,
@@ -72,33 +71,18 @@ fn ask(
     cx: &mut App,
 ) {
     let go = Rc::new(go);
-    let start = cx.focus_handle();
-    let first = start.clone();
     window.open_alert_dialog(cx, move |alert, _, _| {
         let go = go.clone();
-        // No `on_ok`: Enter with no button focused, such as after a click on the title bar, would run it.
-        let footer =
-            DialogFooter::new()
-                .child(div().absolute().track_focus(&first))
-                .child(
-                    Button::new("f1m-mp-drop-cancel")
-                        .outline()
-                        .label(tr("Cancel"))
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                )
-                .child(Button::new("f1m-mp-drop-go").danger().label(button).on_click(
-                    move |_, window, cx| {
-                        window.close_dialog(cx);
-                        go(cx);
-                    },
-                ));
         alert
             .width(px(480.))
             .title(title.clone())
             .description(text.clone())
-            .footer(footer)
+            .footer(Answers::danger(button))
+            .on_ok(move |_, _, cx| {
+                go(cx);
+                true
+            })
     });
-    start.focus(window, cx);
 }
 
 /// What is said once the career is gone.
@@ -248,17 +232,11 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    use gpui_kit::component::{Root, TitleBar, WindowExt};
-    use gpui_kit::{
-        AppContext, Context, IntoElement, Modifiers, ParentElement, Render, Styled, TestAppContext, Window,
-        div, point, px, size,
-    };
+    use gpui_kit::{App, TestAppContext, Window};
     use serde_json::json;
 
     use super::{Career, Dropped, Exit, Storage, ask, full, gone, question, way_out};
+    use crate::app::dialog_keys::testing::{Deleted, Question};
 
     fn career(owned: bool, can: Option<&str>) -> Career {
         serde_json::from_value(json!({
@@ -303,91 +281,19 @@ mod tests {
         assert_eq!(button, "Leave career");
     }
 
-    /// The dialog runs its `on_ok` on Enter when no button has the focus, so the question may not have one.
-    #[test]
-    fn enter_without_a_focused_button_has_nothing_to_run() {
-        let code = include_str!("manager_drop.rs");
-        let code = code.split("#[cfg(test)]").next().unwrap();
-        assert!(code.contains("open_alert_dialog("));
-        for run in [".on_ok(", ".ok_text("] {
-            assert!(!code.contains(run), "{run}");
-        }
-    }
-
-    struct Page;
-
-    impl Render for Page {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(TitleBar::new())
-        }
-    }
-
-    /// Opens the delete question, clicks the title strip when `strip`, and presses `keys`: whether the question is
-    /// still open, and how often the career was deleted.
-    fn pressed(cx: &mut TestAppContext, strip: bool, keys: &[&str]) -> (bool, usize) {
-        cx.update(|cx| {
-            gpui_kit::init(cx);
-            crate::app::dialog_keys::init(cx);
-            cx.set_reduce_motion(true);
-        });
-        let (_, cx) = cx.add_window_view(|window, cx| {
-            let page = cx.new(|_| Page);
-            Root::new(page, window, cx)
-        });
-        cx.simulate_resize(size(px(1000.), px(800.)));
-        let deleted = Rc::new(Cell::new(0));
-        let count = deleted.clone();
-        cx.update(|window, cx| {
-            let asked = question(&career(true, Some("delete")), Exit::Delete);
-            ask(asked, move |_| count.set(count.get() + 1), window, cx);
-        });
-        for _ in 0..2 {
-            cx.run_until_parked();
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-        }
-        assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
-        if strip {
-            cx.simulate_click(point(px(500.), px(10.)), Modifiers::default());
-            cx.run_until_parked();
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-        }
-        for key in keys {
-            cx.simulate_keystrokes(key);
-            cx.run_until_parked();
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-        }
-        let open = cx.update(|window, cx| window.has_active_dialog(cx));
-        (open, deleted.get())
+    fn delete_career(deleted: Deleted, window: &mut Window, cx: &mut App) {
+        let asked = question(&career(true, Some("delete")), Exit::Delete);
+        ask(asked, move |_| deleted.add(), window, cx);
     }
 
     #[gpui_kit::test]
-    fn the_first_tab_goes_to_cancel(cx: &mut TestAppContext) {
-        assert_eq!(pressed(cx, false, &["tab", "enter"]), (false, 0));
+    fn a_career_stays_on_enter_after_a_click_on_the_title_strip(cx: &mut TestAppContext) {
+        Question::ask(cx, delete_career).title_strip_then_enter_does_nothing();
     }
 
     #[gpui_kit::test]
-    fn the_second_tab_goes_to_the_red_button(cx: &mut TestAppContext) {
-        assert_eq!(pressed(cx, false, &["tab", "tab", "enter"]), (false, 1));
-    }
-
-    #[gpui_kit::test]
-    fn enter_on_the_question_just_opened_deletes_nothing(cx: &mut TestAppContext) {
-        assert_eq!(pressed(cx, false, &["enter"]).1, 0);
-    }
-
-    #[gpui_kit::test]
-    fn after_a_click_on_the_title_strip_enter_deletes_nothing(cx: &mut TestAppContext) {
-        assert_eq!(pressed(cx, true, &["enter"]).1, 0);
-    }
-
-    #[gpui_kit::test]
-    fn after_a_click_on_the_title_strip_the_first_tab_goes_to_cancel(cx: &mut TestAppContext) {
-        assert_eq!(pressed(cx, true, &["tab", "enter"]), (false, 0));
-    }
-
-    #[gpui_kit::test]
-    fn escape_closes_the_question(cx: &mut TestAppContext) {
-        assert_eq!(pressed(cx, false, &["escape"]), (false, 0));
+    fn a_career_goes_on_enter_on_its_own_button(cx: &mut TestAppContext) {
+        Question::ask(cx, delete_career).tab_then_enter_deletes();
     }
 
     #[test]
