@@ -943,6 +943,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             });
         }
         race.setTeamImage((id) => teamLogos(id));
+        race.setTeamColour(colours.primary);
         race.setText(strings.display);
         for (const rec of r.font) {
             const d = rec.data;

@@ -115,6 +115,12 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         refreshTiles();
     }
 
+    // The colour the slot's record gives it now, as #RRGGBB, or null for the stock one.
+    function primary(slot) {
+        const stack = stacks.get(slot);
+        return stack && stack.length ? String(stack[stack.length - 1].data.primary).toUpperCase() : null;
+    }
+
     function set(key, data, owner) {
         const slot = slotOf(key);
         if (slot === null || !data || !HEX.test(String(data.primary))) {
@@ -150,6 +156,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
 
     exports.install = install;
     exports.set = set;
+    exports.primary = primary;
     exports.slotOf = slotOf;
     exports.SUFFIXES = SUFFIXES;
     exports.active = () => Array.from(stacks.keys());
