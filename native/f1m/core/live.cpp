@@ -431,6 +431,7 @@ void Live::on_engine_tick(float delta)
 {
     if (ticks_++ == 0 && p_) {
         game_thread_ = p_->thread_id();
+        crash::context().game_thread.store(game_thread_.load(), std::memory_order_relaxed);
         if (log_)
             log_("engine tick: first call, on thread " + std::to_string(game_thread_.load()));
     }
