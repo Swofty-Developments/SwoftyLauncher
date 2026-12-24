@@ -478,6 +478,7 @@ impl Shell {
                     })
                     .child(
                         h_flex()
+                            .mt_auto()
                             .gap(px(BUTTON_GAP))
                             .items_center()
                             .children(delete)
