@@ -725,7 +725,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
 
     function pausedBy(live) {
         var race = live && live.race;
-        if (!race || !race.session || !(race.paused || race.stand))
+        if (!race || !(race.session || race.at_lights === true) || !(race.paused || race.stand))
             return null;
         var pressed = !!(race.pause && race.pause.on);
         var by = race.stand ? race.stand.by : race.paused.by;
