@@ -677,6 +677,105 @@ fn a_save_that_lost_its_marker_stays_stock_and_an_unreadable_one_is_noted_and_no
     std::fs::remove_dir_all(&t).ok();
 }
 
+/// A player's saves folder with a save of the room, `room`, and a newer career of the player's own, `own`: each a
+/// season's when true, a stock career's when false. Gives the data folder, the saves folder and the room's save.
+fn room_and_own(name: &str, room: Option<bool>, own: Option<bool>) -> (PathBuf, PathBuf, Option<PathBuf>) {
+    let t = temp(name);
+    let (root, dir) = (t.join("data"), t.join("SaveGames"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |file: &str, season: bool, age: u64| {
+        let db = sqlite(&t, &format!("{file}.db"), season);
+        let path = dir.join(format!("{file}.sav"));
+        std::fs::write(&path, career_file_of([&db, &db, &db], file)).unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+        let opened = std::fs::File::options().write(true).open(&path).unwrap();
+        opened.set_modified(at).unwrap();
+        path
+    };
+    let slot = room.map(|season| write("save4", season, 7200));
+    if let Some(season) = own {
+        write("autosave", season, 60);
+    }
+    (root, dir, slot)
+}
+
+fn rooms_look(root: &Path, dir: &Path, slot: Option<&Path>, said: Option<&look::Kind>) -> look::Look {
+    look::start_as(root, Some(look::Look::of_room(root, slot, said)));
+    let got = look::current(root, dir);
+    look::start_as(root, None);
+    got
+}
+
+#[test]
+fn a_guest_with_a_newer_season_save_plays_a_stock_room_with_the_stock_look() {
+    let (root, dir, slot) = room_and_own("look-stock-room", Some(false), Some(true));
+    assert_eq!(look::current(&root, &dir).id_or_stock(), "s.season/2021");
+    let look = rooms_look(&root, &dir, slot.as_deref(), None);
+    assert_eq!(look.id_or_stock(), career_type::STOCK);
+    assert_eq!(look.why, "the room's save save4 is career stock");
+    assert_eq!(
+        look::current(&root, &dir).id_or_stock(),
+        "s.season/2021",
+        "their own career after the room"
+    );
+}
+
+#[test]
+fn a_guest_with_a_newer_stock_save_plays_a_season_room_with_that_seasons_look() {
+    let (root, dir, slot) = room_and_own("look-season-room", Some(true), Some(false));
+    assert_eq!(look::current(&root, &dir).id_or_stock(), career_type::STOCK);
+    let look = rooms_look(&root, &dir, slot.as_deref(), None);
+    assert_eq!(look.id_or_stock(), "s.season/2021");
+    assert!(!look.custom_team);
+}
+
+#[test]
+fn a_guest_without_saves_plays_with_the_look_the_room_names_or_none() {
+    let (root, dir, _) = room_and_own("look-no-saves", None, None);
+    let said = look::Kind {
+        id: "s.season/2021".to_owned(),
+        custom_team: true,
+    };
+    let look = rooms_look(&root, &dir, None, Some(&said));
+    assert_eq!((look.id_or_stock(), look.custom_team), ("s.season/2021", true));
+    let look = rooms_look(&root, &dir, None, None);
+    assert_eq!(look.id_or_stock(), career_type::STOCK);
+    assert!(look.why.contains("isn't known"), "{}", look.why);
+
+    let (root, dir, _) = room_and_own("look-no-room-save", None, Some(true));
+    let look = rooms_look(&root, &dir, None, None);
+    assert_eq!(
+        look.id_or_stock(),
+        career_type::STOCK,
+        "an own career says nothing about the room's"
+    );
+}
+
+#[test]
+fn a_rooms_save_that_cant_be_read_is_not_taken_for_a_stock_career_when_the_room_names_one() {
+    let (root, dir, slot) = room_and_own("look-unreadable", Some(true), Some(false));
+    let slot = slot.unwrap();
+    std::fs::write(&slot, b"not a save").unwrap();
+    let said = look::Kind {
+        id: "s.season/2021".to_owned(),
+        custom_team: false,
+    };
+    assert_eq!(
+        rooms_look(&root, &dir, Some(&slot), Some(&said)).id_or_stock(),
+        "s.season/2021"
+    );
+}
+
+#[test]
+fn a_rooms_new_career_is_built_with_its_own_look() {
+    let (root, dir, _) = room_and_own("look-new", None, Some(true));
+    look::start_as(&root, Some(look::Look::of_new(None)));
+    assert_eq!(look::current(&root, &dir).id_or_stock(), career_type::STOCK);
+    look::start_as(&root, Some(look::Look::of_new(Some("a.b/2026"))));
+    assert_eq!(look::current(&root, &dir).id_or_stock(), "a.b/2026");
+    look::start_as(&root, None);
+}
+
 #[test]
 fn a_save_never_seen_with_a_marker_and_unreadable_is_stock() {
     let t = temp("career-type-unseen");

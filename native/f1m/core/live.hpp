@@ -226,6 +226,8 @@ public:
     // race.read debug_read {what: "sim" | "car", car, offset, len}: bytes of the sim object or one car block, inside
     // that object only (the box-only mapping read; gated by race.read.debug in shipped builds).
     Status debug_read(std::string_view json, std::string *result);
+    // race.read session_start: where the race weekend stands on its way into a session (state.hpp session_start_json).
+    Status session_start(std::string *json);
     // race.puppet apply: the host's frame, whose recorded seconds the sim's step writes in place of its own; answers
     // {cars, seconds (new ones taken), buffered, second (the last written), attached (whether this game shows them)}.
     Status apply(std::string frame, Done done, uint64_t conn = 0);
@@ -488,6 +490,10 @@ private:
     std::atomic<uintptr_t> gate_weekend_{0};
     std::atomic<int64_t> gate_since_ms_{0};
     std::atomic<uint64_t> gate_passed_{0};
+    // The last press on Continue the log still follows (game thread).
+    int64_t pressed_at_ms_ = 0;
+    void note_press();
+    void follow_press();
     std::function<void(uintptr_t)> stage_replay_;
     bool gate_hooked_ = false;
     // career.looks' car setup hooks (car.setup.da_call, car.setup.func) and the game's TryLoad; the engine tick's thread.

@@ -315,6 +315,20 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
     out
 }
 
+/// The career type of the one save at `path`, or why it can't be told.
+pub fn read_type(root: &Path, path: &Path) -> std::result::Result<CareerType, String> {
+    let marker = match read_marker(path) {
+        Read::Marker(rows) => CareerType::of_marker(&rows),
+        Read::Unmarked => None,
+        Read::Unreadable(why) => return Err(why),
+    };
+    let indexed = || {
+        let id = super::peek_meta(path).ok()??.career_id;
+        read_index(root).careers.get(&id).map(Indexed::career_type)
+    };
+    Ok(marker.or_else(indexed).unwrap_or_else(CareerType::stock))
+}
+
 /// The career type of the one save at `path`.
 pub fn of(root: &Path, path: &Path) -> Option<CareerType> {
     let gvas = super::peek(path).ok()?;

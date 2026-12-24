@@ -37,6 +37,8 @@ constexpr int64_t STANDS_MS = 500;
 // A pause the game does not take is tried again after this long, and logged after so many tries.
 constexpr int64_t PAUSE_AGAIN_MS = 250;
 constexpr unsigned PAUSE_TRIES = 4;
+// A healthy start has its session 4 to 9 s after the press.
+constexpr int64_t START_LOOK_MS = 10000;
 // The clock of a replay is further behind the session's than this.
 constexpr float REPLAY_BEHIND = 0.05f;
 // How long a save or a load may take before its call answers failed.
@@ -450,6 +452,8 @@ void Live::on_engine_tick(float delta)
         report_standing(shown);
     report_feed();
     report_battery();
+    if (p_ && log_)
+        follow_press();
     poll_settled();
     poll_in_place();
     poll_slot();
@@ -1314,8 +1318,36 @@ bool Live::on_can_advance_refused(uintptr_t dbm, uintptr_t caller, const std::fu
     return now;
 }
 
+Status Live::session_start(std::string *json)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    *json = session_start_json(*p_, read_state(*p_, state_rows_, false));
+    return json->empty() ? Status::refused("no race weekend on this game") : Status::good();
+}
+
+void Live::note_press()
+{
+    std::string at;
+    if (!log_ || !session_start(&at).ok())
+        return;
+    log_("race.start: a press to go on in the weekend, before the game takes it: " + at);
+    pressed_at_ms_ = now_ms();
+}
+
+void Live::follow_press()
+{
+    if (!pressed_at_ms_ || now_ms() - pressed_at_ms_ < START_LOOK_MS)
+        return;
+    pressed_at_ms_ = 0;
+    const GameState s = read_state(*p_, state_rows_, false);
+    if (s.weekend && !s.in_session())
+        log_("race.start: no session yet 10 s after the last press: " + session_start_json(*p_, s));
+}
+
 bool Live::on_stage_proceed(uintptr_t weekend)
 {
+    note_press();
     uint8_t step = 0;
     if (!p_ || !weekend || !p_->get(weekend + stage::INNER_STEP, &step) || step != stage::PRE_STAGE_UI || !gate_armed_) {
         if (gate_armed_ && p_ && weekend)
