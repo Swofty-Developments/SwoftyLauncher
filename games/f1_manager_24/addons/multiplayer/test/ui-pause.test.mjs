@@ -6,9 +6,10 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer");
-const load = (file) => {
+let itself = false;
+const load = (file, native) => {
     let made = null;
-    vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), { define: (_d, f) => { made = f({ cameByItself: () => false }); }, Promise, setTimeout, clearTimeout });
+    vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), { define: (_d, f) => { made = f({ cameByItself: () => itself }, native); }, Promise, setTimeout, clearTimeout });
     return made;
 };
 const settle = () => new Promise(setImmediate);
@@ -16,25 +17,48 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const pause = (on, by = "", at = 1) => ({ on, by, who: by && { a: "Hana", b: "Ari" }[by], at });
 
-function rig({ me = "b", room = pause(false), refuses = false, spectator = false, stands = false } = {}) {
-    const Pause = load("mp/pause.js");
+function rig({ me = "b", room = pause(false), refuses = false, spectator = false, stands = false, holds, at = "Race" } = {}) {
+    itself = false;
+    const screens = [];
+    const panel = { base: {}, shown: [], setState(s) { this.shown.push(s.paused); } };
+    const engine = { heard() {} };
+    const stage = { race: true, isRaceStage() { return this.race; } };
+    const pits = { _pitHelper: { carID: 5, hasChanges: false } };
+    const Pause = load("mp/pause.js", {
+        create: () => ({
+            wrap: (_id, name, spec) => assert.equal(spec.when({}, name === "ControlPanel" ? panel : pits), false),
+            watchScreen: (f) => { screens.push(f); f({ name: at }); }, remove: () => screens.splice(0),
+        }),
+    });
     const state = {
         link: { state: "live" },
-        live: { me, members: [{ id: "a", host: true, name: "Hana" }, { id: "b", name: "Ari", spectator }], race: { session: "race", pause: room, stands } },
+        live: { me, members: [{ id: "a", host: true, name: "Hana" }, { id: "b", name: "Ari", spectator }], race: { session: "race", pause: room, stands, holds } },
     };
     const watches = [];
     const heard = [];
     const timers = [];
     const game = [];
     const sent = [];
+    const went = [];
+    const goTo = (name) => screens.slice().forEach((f) => f({ name }));
     const command = (value, layer) => heard.slice().forEach((f) => f({ car: null, command: "pause", args: { value, layer } }));
+    const events = { SimPauseChange: (on, layer) => { game.push(layer === 2 ? on : [on, layer]); command(on, layer); } };
+    const stock = events.SimPauseChange;
     const std = {
         screen: { view: "RaceWeekend" },
         log: { warn() {} },
         native: { on: (_n, f) => { heard.push(f); return () => heard.splice(heard.indexOf(f), 1); } },
         race: { session: { redFlag: false } },
         after: (_ms, f) => { const t = { f, remove() { timers.splice(timers.indexOf(t) >>> 0, 1); } }; timers.push(t); return t; },
-        game: { require: async () => ({ SimPauseChange: (on, layer) => { game.push(on); command(on, layer); } }) },
+        game: {
+            require: async (id) => ({
+                "project/modules/raceWeekend/RaceWeekendEvents": events,
+                "project/utils/RaceWeekendNavigation": { set: (id) => { went.push(id); goTo("Race"); } },
+                "project/data/RaceWeekendScreens": { ScreenID: { Race: 2 } },
+                "project/modules/raceWeekend/utils/StageManager": { StageManager: stage },
+                "common/core/Engine": { sendEvent: (...a) => { went.push(...a); engine.heard(...a); } },
+            })[id],
+        },
     };
     const store = {
         get: () => state,
@@ -47,7 +71,7 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
     const act = { pause: async (a) => { sent.push(plain(a)); return { ok: !refuses }; } };
     const stop = Pause.mount(std, store, act);
     return {
-        Pause, state, std, game, sent, stop, command,
+        Pause, state, std, game, sent, stop, command, events, stock, went, goTo, panel, stage, engine, helper: pits._pitHelper,
         change: (f) => {
             f(state);
             watches.slice().forEach((w) => { const now = w.select(state); if (now !== w.last) { w.last = now; w.fn(now); } });
@@ -342,6 +366,221 @@ test("the end of the host's page ends no pause of another", async () => {
     assert.deepEqual(r.sent, [{ on: true }]);
 });
 
+const T = 1_000_000;
+const hold = (by, why = "setup", at = T) => ({ by, who: { a: "Hana", b: "Ari", c: "Bea" }[by], why, at });
+// The room with these screens open, as the host's launcher tells it.
+const holding = (s, open, let_go = {}) => {
+    s.live.race.holds = { open, go_on_after_ms: 45000, let_go };
+    s.live.race.pause = open.length ? { ...pause(true, open[0].by, open[0].at), why: open[0].why } : pause(false, "", (s.live.race.pause.at || 1) + 1);
+};
+const free = { open: [], go_on_after_ms: 45000, let_go: {} };
+
+test("play while another's set-up is open is answered before the game goes on, on the host's page and a guest's", async () => {
+    for (const [me, by, name] of [["a", "b", "Ari"], ["b", "a", "Hana"]]) {
+        const r = rig({ me, stands: true, holds: free });
+        await settle();
+        r.change((s) => holding(s, [hold(by)]));
+        r.game.length = r.sent.length = 0;
+        r.events.SimPauseChange(false, 2);
+        assert.deepEqual(r.game, [], "the game never runs on, at no speed");
+        assert.deepEqual(r.sent, [{ on: false }], "the button's own pause ends");
+        assert.deepEqual(r.panel.shown, [true]);
+        assert.equal(r.Pause.note(Date.now()), "Waiting for " + name + ": in the set-up");
+        assert.equal(r.Pause.note(Date.now() + 60000), null);
+        r.change((s) => holding(s, []));
+        assert.deepEqual(r.game, me === "a" ? [false] : [], "the host's game goes on with the room");
+        r.events.SimPauseChange(true, 2);
+        assert.equal(r.game.at(-1), true, "the button is the game's again");
+        r.stop();
+        assert.equal(r.events.SimPauseChange, r.stock);
+    }
+});
+
+test("a press the page couldn't take is put right at once", async () => {
+    const r = rig({ me: "a", stands: true, holds: free });
+    await settle();
+    r.change((s) => holding(s, [hold("b", "strategy"), hold("c")]));
+    r.game.length = 0;
+    r.command(false, 2);
+    assert.deepEqual(r.game, [true]);
+    assert.equal(r.Pause.note(Date.now()), "Waiting for Ari: in the strategy, and 1 more");
+});
+
+test("each player's screens are told as they open and close, the host's too", async () => {
+    for (const me of ["a", "b"]) {
+        const r = rig({ me, stands: true, holds: free });
+        await settle();
+        r.sent.length = 0;
+        r.goTo("PitOptions");
+        r.command(true, 8);
+        assert.deepEqual(r.sent, [{ on: true, why: "setup", screen: true }]);
+        r.change((s) => holding(s, [hold(me)]));
+        assert.deepEqual(r.game, [], "the screen itself holds the game");
+        r.command(false, 8);
+        r.goTo("Race");
+        assert.deepEqual(r.sent.slice(1), [{ on: false, why: "setup", screen: true }]);
+        r.goTo("StrategyViewSelection");
+        r.goTo("StrategyViewEditor");
+        r.goTo("StrategyViewSelection");
+        r.goTo("Race");
+        assert.deepEqual(r.sent.slice(2), [{ on: true, why: "strategy", screen: true }, { on: false, why: "strategy", screen: true }]);
+        r.goTo("DataView");
+        assert.equal(r.sent.length, 4);
+    }
+});
+
+test("the host's game stays paused when its own screen closes before another's", async () => {
+    const r = rig({ me: "a", stands: true, holds: free });
+    await settle();
+    r.goTo("PitOptions");
+    r.change((s) => holding(s, [hold("a")]));
+    r.change((s) => holding(s, [hold("a"), hold("b")]));
+    assert.deepEqual(r.game, [true]);
+    r.goTo("Race");
+    r.change((s) => holding(s, [hold("b")]));
+    assert.deepEqual(r.game, [true]);
+    r.change((s) => holding(s, []));
+    assert.deepEqual(r.game, [true, false]);
+});
+
+test("a red flag's screen, a spectator's and an older room's hold nothing", async () => {
+    const r = rig({ stands: true, holds: free });
+    await settle();
+    itself = true;
+    r.goTo("PitOptions");
+    r.goTo("Race");
+    itself = false;
+    r.std.race.session.redFlag = true;
+    r.goTo("PitOptions");
+    r.goTo("Race");
+    assert.deepEqual(r.sent, []);
+    const s = rig({ stands: true, holds: free, spectator: true });
+    await settle();
+    s.goTo("PitOptions");
+    assert.deepEqual(s.sent, []);
+    const old = rig({ stands: true });
+    await settle();
+    old.goTo("PitOptions");
+    old.command(true, 8);
+    assert.deepEqual(old.sent, [{ on: true, why: "setup" }]);
+    old.change((s) => { s.live.race.pause = pause(false, "a", 3); });
+    old.events.SimPauseChange(false, 2);
+    assert.deepEqual(old.game, [false], "nobody's screen stops a press there");
+});
+
+test("the host's going on closes the screen by the game's own way and says so", async () => {
+    for (const [name, went, game] of [["PitOptions", ["ClosePitOptions", 2], []], ["StrategyViewEditor", [2], [[false, 19]]]]) {
+        const r = rig({ stands: true, holds: free });
+        await settle();
+        r.goTo(name);
+        r.change((s) => holding(s, [hold("b")]));
+        r.sent.length = 0;
+        r.change((s) => holding(s, [], { b: 7 }));
+        assert.deepEqual([r.went, r.game, r.sent], [went, game, []]);
+        assert.equal(r.Pause.note(Date.now()), "Hana went on without waiting. Only what you had confirmed counts.");
+        r.goTo(name);
+        r.change((s) => { s.live.race.rate = 2; s.live.race.holds = { ...s.live.race.holds }; });
+        assert.equal(r.went.length, went.length, "it can be opened again");
+        assert.equal(r.sent.length, 1);
+        r.change((s) => holding(s, [hold("b")]));
+        r.change((s) => holding(s, [], { b: 9 }));
+        assert.equal(r.went.length, 2 * went.length);
+    }
+});
+
+test("what isn't confirmed is thrown away as the game does it, in every session", async () => {
+    const cancel = ["ClosePitOptions", "CancelActiveSessionSetup", 5, 2], plainly = ["ClosePitOptions", 2];
+    for (const [race, hasChanges, went] of [[true, true, cancel], [true, false, plainly], [false, true, cancel], [false, false, cancel]]) {
+        const r = rig({ stands: true, holds: free });
+        await settle();
+        r.stage.race = race;
+        r.helper.hasChanges = hasChanges;
+        r.goTo("PitOptions");
+        r.change((s) => holding(s, [hold("b")]));
+        r.change((s) => holding(s, [], { b: 7 }));
+        assert.deepEqual(r.went, went);
+    }
+    const r = rig({ stands: true, holds: free });
+    await settle();
+    r.helper.carID = -1;
+    r.goTo("PitOptions");
+    r.change((s) => holding(s, [hold("b")]));
+    r.change((s) => holding(s, [], { b: 7 }));
+    assert.deepEqual(r.went, [], "a car it doesn't know keeps its screen");
+});
+
+test("a badly damaged wing the game marked as the screen opened isn't left marked when the host goes on", async () => {
+    for (const race of [true, false]) {
+        const r = rig({ stands: true, holds: free });
+        await settle();
+        r.stage.race = race;
+        // PitOptionsView.componentWillMount marks it in the game, and its helper counts that as a change.
+        const marked = new Set([r.helper.carID]);
+        r.helper.hasChanges = true;
+        r.engine.heard = (name, car) => { if (name === "CancelActiveSessionSetup") marked.delete(car); };
+        r.goTo("PitOptions");
+        r.command(true, 8);
+        r.change((s) => holding(s, [hold("b")]));
+        assert.equal(marked.size, 1);
+        r.change((s) => holding(s, [], { b: 7 }));
+        assert.equal(marked.size, 0);
+        assert.equal(r.went.at(-1), 2, "and only then the screen goes");
+        assert.ok(!r.went.some((x) => /^(PitStopRequested|SubmitActiveSessionSetup)$/.test(x)), "no stop and no wing is ordered");
+    }
+});
+
+test("an order that was lost on the way to the host is told again", async () => {
+    const r = rig({ stands: true, holds: free });
+    await settle();
+    r.goTo("PitOptions");
+    r.change((s) => holding(s, [hold("b")]));
+    r.goTo("Race");
+    await settle();
+    r.late();
+    assert.deepEqual(r.sent.map((s) => s.on), [true, false, false]);
+    await settle();
+    r.change((s) => holding(s, []));
+    r.late();
+    assert.equal(r.sent.length, 3);
+});
+
+test("a page that starts anew puts right what the room has of its screens", async () => {
+    const closed = rig({ stands: true, holds: { ...free, open: [hold("b")] }, room: pause(true, "b") });
+    await settle();
+    closed.change((s) => holding(s, [hold("b"), hold("a")]));
+    assert.deepEqual(closed.sent, [{ on: false, why: "setup", screen: true }]);
+    const open = rig({ me: "a", stands: true, holds: free, at: "PitOptions" });
+    await settle();
+    assert.deepEqual(open.sent, [{ holds: true }, { on: true, why: "setup", screen: true }]);
+    open.stop();
+    assert.deepEqual(open.sent.at(-1), { on: false, why: "setup", screen: true });
+});
+
+test("what the room didn't take is told again", async () => {
+    const r = rig({ stands: true, holds: free, refuses: true });
+    await settle();
+    r.goTo("PitOptions");
+    await settle();
+    assert.equal(r.sent.length, 1);
+    r.late();
+    assert.deepEqual(r.sent[1], r.sent[0]);
+});
+
+test("only the host can go on, and only after the time the room names", async () => {
+    const r = rig({ me: "a", stands: true, holds: free });
+    await settle();
+    r.change((s) => holding(s, [hold("a", "setup", T - 90000), hold("b")]));
+    assert.deepEqual([44000, 46000].map((ms) => r.Pause.late(T + ms)), [false, true]);
+    r.Pause.goOn();
+    assert.deepEqual(r.sent.at(-1), { go_on: true });
+    r.change((s) => holding(s, [hold("a", "setup", T - 90000)]));
+    assert.equal(r.Pause.late(T + 46000), false, "its own screen is the host's to close");
+    const g = rig({ stands: true, holds: free });
+    await settle();
+    g.change((s) => holding(s, [hold("a")]));
+    assert.equal(g.Pause.late(T + 90000), false);
+});
+
 const WAY_OUT = "Leave the room in the launcher to go on alone.";
 
 test("the line says what the session stands for", () => {
@@ -425,7 +664,7 @@ test("a spectator's button stops only their own picture", async () => {
 test("the host's page says that it follows, again after the connection came back", async () => {
     const r = rig({ me: "a", room: null });
     await settle();
-    assert.deepEqual(r.sent, [{}]);
+    assert.deepEqual(r.sent, [{ holds: true }]);
     r.change((s) => { s.live.race.pause = pause(false); });
     r.change((s) => { s.link.state = "down"; });
     r.change((s) => { s.link.state = "live"; });

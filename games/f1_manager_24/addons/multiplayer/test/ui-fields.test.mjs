@@ -19,6 +19,7 @@ const RACE = of("chooses in_session at_lights session_ready stage frames_stale s
     showing: of("shows"), rate_by: of("member asked_by at"), paused: of("by"), pause: of("on by who at why"), stand: of("clock why by who"),
     follow: of("from to by step"), choice: of("id stage to by asked decided go"), scene: of("stage step"), result: of("stage rows"), together: of("results scene stage screen tab asked ready may_go tables", { left: [of("stage screen how")] }),
     asks: [of("member rate at")], orders: [of("id car stage command pressed_at state reason note at")], tyres: [of("car set left sets")],
+    holds: of("go_on_after_ms let_go", { open: [of("by who why at")] }),
     gate: of("why session waiting_for not_here ready can_start_without can_stop stopped working wait_s wait_until_ms", { parts: [of("member car part why")] }),
 });
 const DOC = of("ui_off running link_code addons live_ready error", {

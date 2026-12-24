@@ -424,7 +424,7 @@ test("a pit screen that opened by itself pauses nobody, though the guest's own g
     const a = r.pages.a;
     let pauses = null, heard = null, room_ = { on: false, by: "", at: 1 };
     const asked = [];
-    vm.runInNewContext(fs.readFileSync(path.join(root, "mp/pause.js"), "utf8"), { define: (_d, f) => { pauses = f(a.redflag); } });
+    vm.runInNewContext(fs.readFileSync(path.join(root, "mp/pause.js"), "utf8"), { define: (_d, f) => { pauses = f(a.redflag, { create: () => ({ wrap() {}, watchScreen() {}, remove() {} }) }); } });
     const layer = (value) => heard({ command: "pause", args: { value, layer: 8 } });
     // As the game does it: the screen holds the session as it comes, and lets go as it closes.
     const set = a.nav.set;
