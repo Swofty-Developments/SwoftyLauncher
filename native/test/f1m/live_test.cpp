@@ -394,8 +394,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 36,
-           "thirty-six capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 37,
+           "thirty-seven capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
@@ -403,8 +403,8 @@ static void database()
            "race.puppet.weather, race.puppet.tyres, race.puppet.stints, "
            "career.humans, "
            "career.looks, career.guard, track.slots, "
-           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-           "career.advance_lock and string.guard");
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback, "
+           "career.advance_lock, career.flow.after_save and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -5524,6 +5524,78 @@ static void game_state()
     Status after = l.flow_advance_to(45341, adv.done());
     expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");
     game_queue().drain();
+    {
+        const uintptr_t is_advancing = at(all, "career.flow.is_advancing"), advance_days = at(all, "career.flow.advance_days");
+        int left = 0, runs = 0;
+        p.fns[is_advancing] = [&](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(left > 0); };
+        p.fns[advance_days] = [&](uintptr_t, uintptr_t, uintptr_t) {
+            runs++;
+            left = 1;
+            return uintptr_t(0);
+        };
+        std::vector<uint8_t> view(0x40, 0);
+        std::memcpy(view.data() + 0x38, &events, 8);
+        p.allow(view.data(), view.size());
+        l.on_advance_pressed(reinterpret_cast<uintptr_t>(view.data()));
+        auto advance = [&](bool after_save) {
+            adv = {};
+            l.flow_advance(adv.done(), after_save);
+            game_queue().drain();
+            return adv.called && adv.status.code == Code::busy && has(adv.status.reason, "saving");
+        };
+        auto stop = [&] {
+            left = 0;
+            l.on_engine_tick();
+        };
+        auto said = [&](const char *what) {
+            return std::count_if(lines.begin(), lines.end(), [&](const std::string &x) { return has(x, what); });
+        };
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+        w.put(handler + career::HANDLER_AUTOSAVE_REQUESTS, int32_t{0});
+        w.put(handler + career::HANDLER_SAVE_STATE, career::SAVE_STATE_AUTOSAVE);
+        check::pass_time(600);
+        l.on_engine_tick();
+        expect(advance(true) && runs == 0, "no day starts while the game writes its autosave");
+        check::pass_time(500);
+        expect(advance(true) && runs == 0 && said("no day starts after day") == 1, "nor at the next try, said once in the log");
+        check::pass_time(700);
+        w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+        l.on_engine_tick();
+        expect(said("the game saved its autosave in 1200 ms") == 1, "the log says how long the save took");
+        expect(!advance(true) && runs == 1 && said("days start 1200 ms after the first of 2 tries") == 1,
+               "the days start once it is written, and the log says how long they waited");
+        stop();
+        w.put(handler + career::HANDLER_AUTOSAVE_REQUESTS, int32_t{1});
+        l.on_engine_tick();
+        expect(advance(true) && runs == 1, "nor do they while an autosave is asked for and not begun");
+        check::pass_time(Live::SAVE_START_MS - 1);
+        l.on_engine_tick();
+        expect(advance(true) && runs == 1, "up to the limit for one the game does not begin");
+        check::pass_time(1);
+        l.on_engine_tick();
+        expect(!advance(true) && runs == 2 && said("without the autosave the game has not begun in 3000 ms") == 1,
+               "at the limit the days start, and the log says so");
+        stop();
+        expect(!advance(true) && runs == 3, "the same one does not hold the next days again");
+        stop();
+        w.put(handler + career::HANDLER_SAVE_STATE, career::SAVE_STATE_AUTOSAVE);
+        l.on_engine_tick();
+        check::pass_time(2 * Live::SAVE_START_MS);
+        l.on_engine_tick();
+        expect(advance(true) && runs == 3, "one the game writes holds them past that limit");
+        w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+        expect(advance(true) && runs == 3, "and the next one asked for has the whole limit again");
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+        expect(!advance(true) && runs == 4, "one that is never written, with autosaves off, holds nothing");
+        stop();
+        w.put(handler + career::HANDLER_SAVE_STATE, career::SAVE_STATE_SLOT);
+        expect(!advance(false) && runs == 5, "a caller that does not ask gets its days as before");
+        stop();
+        w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+        w.put(handler + career::HANDLER_AUTOSAVE_REQUESTS, int32_t{0});
+        p.fns.erase(is_advancing);
+        p.fns.erase(advance_days);
+    }
     game_queue().set_available(false, "engine.tick");
     // A guest whose session shows the host's race, with the whole core and the game's own order of events.
     Live guest;

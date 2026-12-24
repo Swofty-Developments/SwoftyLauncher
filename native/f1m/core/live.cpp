@@ -362,6 +362,7 @@ void Live::poll_state()
         return;
     last_poll_ms_ = now;
     GameState s = read_state(*p_, state_rows_, false);
+    saves_of_ = s.save_handler;
     if (s.career_loaded)
         watch_career(s.save_handler);
     if (s.career_loaded)
@@ -448,8 +449,10 @@ void Live::on_engine_tick(float delta)
     if (gate_held_ && now_ms() - gate_since_ms_ > GATE_MAX_HOLD_MS)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     check_hold();
-    if (state_on_)
+    if (state_on_) {
         poll_state();
+        follow_save();
+    }
     if (puppet_.finishing())
         puppet_.follow_finish(*p_, read_state(*p_, state_rows_, false).weekend, now_ms());
     hold_guest_save();
@@ -3037,21 +3040,48 @@ Status Live::run_kept_step()
     });
 }
 
-Status Live::flow_advance_to(int64_t day, Done done)
+Status Live::flow_advance_to(int64_t day, Done done, bool after_save)
 {
     if (!p_)
         return Status::unavailable("hooks");
-    return start_advance(day, std::move(done));
+    return start_advance(day, std::move(done), after_save);
 }
 
-Status Live::flow_advance(Done done)
+Status Live::flow_advance(Done done, bool after_save)
 {
     if (!p_)
         return Status::unavailable("hooks");
-    return start_advance(std::nullopt, std::move(done));
+    return start_advance(std::nullopt, std::move(done), after_save);
 }
 
-Status Live::start_advance(std::optional<int64_t> target_day, Done done)
+Saving Live::follow_asked(uintptr_t handler)
+{
+    Saving s = saving(*p_, handler);
+    if (s != Saving::asked)
+        save_asked_ms_.reset();
+    else if (!save_asked_ms_)
+        save_asked_ms_ = now_ms();
+    return s;
+}
+
+void Live::follow_save()
+{
+    follow_asked(saves_of_);
+    uint8_t state = 0;
+    if (!saves_of_ || !p_->get(saves_of_ + career::HANDLER_SAVE_STATE, &state) || state > career::SAVE_STATE_SLOT)
+        state = 0;
+    if (state == save_state_)
+        return;
+    int64_t now = now_ms();
+    if (save_state_ && log_)
+        log_("career.flow: the game saved " +
+             std::string(save_state_ == career::SAVE_STATE_AUTOSAVE ? "its autosave" : "a slot") + " in " +
+             std::to_string(now - save_since_ms_) + " ms");
+    save_state_ = state;
+    save_since_ms_ = now;
+}
+
+Status Live::start_advance(std::optional<int64_t> target_day, Done done, bool after_save)
 {
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -3060,6 +3090,7 @@ Status Live::start_advance(std::optional<int64_t> target_day, Done done)
         advance_.on = true;
         advance_.open = !target_day;
         advance_.target = target_day.value_or(0);
+        advance_.after_save = after_save;
         advance_.done = std::move(done);
     }
     Status s = game_queue().post([this] {
@@ -3085,17 +3116,34 @@ Status Live::start_advance(std::optional<int64_t> target_day, Done done)
         if (now.day)
             last_day_ = int64_t{*now.day} - 1;
         int64_t today = last_day_, target;
-        bool open;
+        bool open, after_save;
         {
             std::lock_guard<std::mutex> lock(m_);
             target = advance_.target;
             open = advance_.open;
+            after_save = advance_.after_save;
         }
         if (!open && today >= 0 && target <= today) {
             fail(Status::refused("day " + std::to_string(target) + " is not ahead (the last day that ended is " +
                                  std::to_string(today) + ")"));
             return;
         }
+        Saving save = after_save ? follow_asked(now.save_handler) : Saving::no;
+        int64_t asked_ms = save == Saving::asked ? now_ms() - *save_asked_ms_ : 0;
+        if (save == Saving::busy || (save == Saving::asked && asked_ms < SAVE_START_MS)) {
+            if (!advance_waits_++) {
+                advance_waits_since_ms_ = now_ms();
+                if (log_)
+                    log_("career.flow: no day starts after day " + std::to_string(today) + ": the game saves");
+            }
+            fail(Status::busy("the game is saving"));
+            return;
+        }
+        if (save == Saving::asked && log_)
+            log_("career.flow: days start without the autosave the game has not begun in " + std::to_string(asked_ms) + " ms");
+        if (int waits = std::exchange(advance_waits_, 0); waits && log_)
+            log_("career.flow: days start " + std::to_string(now_ms() - advance_waits_since_ms_) + " ms after the first of " +
+                 std::to_string(waits) + " tries the game's save refused");
         auto step = take_season_step();
         {
             std::lock_guard<std::mutex> lock(m_);

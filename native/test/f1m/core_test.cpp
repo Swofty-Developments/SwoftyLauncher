@@ -300,15 +300,15 @@ static void table()
     using namespace f1m;
     const auto &defs = capability_defs();
     expect(
-        defs.size() == 36,
-        "thirty-six capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
+        defs.size() == 37,
+        "thirty-seven capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
         "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
         "race.control.start_tyres, race.puppet.writes, "
         "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, "
         "race.puppet.replays, race.puppet.laps, race.puppet.start, race.puppet.weather, race.puppet.tyres, race.puppet.stints, "
         "track.ai_base, "
         "career.looks, career.guard, track.guard, "
-        "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
+        "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock, career.flow.after_save and string.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");
@@ -715,6 +715,8 @@ static void core_start()
         expect(hello["import_args"].size() == 2 && hello["import_args"][0].as_string() == "career" &&
                    hello["import_args"][1].as_string() == "own",
                "the hello lists what the imports take besides the image");
+        expect(!hello["advance_args"].is_array() && hello["capabilities"]["career.flow.after_save"].is_string(),
+               "and no after_save where the game's autosaves cannot be told");
         expect(hello["stands"].as_bool(), "the hello tells that a guest can stop with the host's session");
         expect(hello["track_slots"].is_array() && hello["track_slots"].size() == 0,
                "the hello lists no track names while track.slots is not ok");

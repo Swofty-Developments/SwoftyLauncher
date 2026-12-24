@@ -3215,6 +3215,32 @@
    "match_count": 1
   },
   {
+   "id": "career.slots.autosave_request",
+   "section": ".udata",
+   "pattern": "F0 FF 81 44 02 00 00 C3",
+   "match": "0x14215ffb0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14215ffb0",
+   "kind": "func_start",
+   "names": [
+    "SaveGameHandler_RequestAutosave"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "re",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.flow.after_save",
+   "match_count": 1
+  },
+  {
    "id": "career.slots.handler_class",
    "section": ".udata",
    "pattern": "48 89 44 24 78 48 8B 01 48 8B FA FF 90 88 01 00 00 48 8B C8 E8 ?? ?? ?? ?? 48 8D B0 00 01 00 00 E8",

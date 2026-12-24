@@ -555,6 +555,10 @@
    "match": "0x14426e310",
    "target": "0x14426e310"
   },
+  "career.slots.autosave_request": {
+   "match": "0x1421b9090",
+   "target": "0x1421b9090"
+  },
   "career.slots.handler_class": {
    "match": "0x14228b8dc",
    "target": "0x142073de0"
@@ -922,6 +926,7 @@
   "career.looks": true,
   "race.rules": true,
   "career.flow": true,
+  "career.flow.after_save": true,
   "race.read": true,
   "race.control": true,
   "race.puppet": true,
