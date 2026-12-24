@@ -244,16 +244,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.saves.game_running {
-            return;
-        }
         let root = self.store.root.clone();
         let plain = swofty_core::saves::plain::Plain::of_source(&root, source);
-        let note = match plain
-            .newest()
-            .ok_or_else(|| swofty_core::Error::Other("the plain store has no generation".to_owned()))
-            .and_then(|m| plain.remove_mode(m.generation, mode, vault::now()))
-        {
+        let note = match swofty_core::saves::plain::ask_remove(&root, source, mode, vault::now()) {
             Ok(asked) => {
                 crate::app::app_log::note(&format!(
                     "saves: asked the core to remove {} at the next Play, after a backup in {}",

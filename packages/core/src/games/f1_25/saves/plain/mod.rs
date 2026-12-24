@@ -21,6 +21,7 @@ mod loss;
 mod manifest;
 mod prune;
 pub mod rewrite;
+mod slots;
 mod split;
 
 use std::collections::BTreeMap;
@@ -29,6 +30,7 @@ use std::path::{Path, PathBuf};
 pub use loss::{Loss, Lost, PutBack, put_backs};
 pub use manifest::{Container, Event, Manifest, SCHEMA, SLOT_SUFFIX, Slot, Source, is_mode_half, mode_of};
 pub use prune::{Keep, Pruned, prune_all_held};
+pub(crate) use slots::{HIDDEN, bag_at, slots_of, text_of};
 pub use split::{Moved, Outcome, SPLIT, SPLIT_ASIDE, Split, split_all_held, split_profile};
 
 use crate::{Result, io_err};
@@ -139,6 +141,21 @@ pub fn ask_restore(
     Plain::of_source(data, source).restore_mode(generation, mode, now)
 }
 
+/// [`Plain::remove_mode`] on the newest generation of `source`, under the same session lock as [`ask_restore`].
+pub fn ask_remove(data: &Path, source: &str, mode: &str, now: i64) -> Result<Vec<inject::Request>> {
+    let lock = crate::game_folder::recovery::SessionLock::try_acquire(data)?;
+    if lock.is_none() || crate::saves::vault::restore::Running::now().game {
+        return Err(crate::Error::Other(
+            "F1 25 is running, or its files are still being put back; close the game, wait a moment, then ask for the removal again".to_owned(),
+        ));
+    }
+    let plain = Plain::of_source(data, source);
+    let newest = plain
+        .newest()
+        .ok_or_else(|| crate::Error::Other("the plain store has no generation".to_owned()))?;
+    plain.remove_mode(newest.generation, mode, now)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plain {
     pub root: PathBuf,
@@ -236,20 +253,32 @@ impl Plain {
             .find(Manifest::is_session_save)
     }
 
+    /// The played slots of the newest generation, the ones of a mode the game did not register included.
     pub fn careers(&self) -> Vec<CareerRow> {
         let Some(m) = self.newest() else {
             return Vec::new();
+        };
+        let unlisted = |c: &Container| {
+            !c.registered && c.name.ends_with(SLOT_SUFFIX) && m.halves(&c.mode()).all(|h| h.slots.is_empty())
         };
         let mut out: Vec<CareerRow> = m
             .containers
             .iter()
             .flat_map(|c| {
-                c.slots.iter().map(|s| CareerRow {
+                let slots = match unlisted(c) {
+                    true => self
+                        .kept_slots(m.generation, c)
+                        .into_iter()
+                        .filter(|s| s.last_played != 0 && s.flags & HIDDEN == 0)
+                        .collect(),
+                    false => c.slots.clone(),
+                };
+                slots.into_iter().map(|slot| CareerRow {
                     mode: c.mode(),
                     container: c.name.clone(),
                     registered: c.registered,
                     source: c.source,
-                    slot: s.clone(),
+                    slot,
                     generation: m.generation,
                     event: m.event,
                 })
