@@ -116,7 +116,13 @@ impl Shell {
                                 move |_, window, cx| {
                                     shell
                                         .update(cx, |s, cx| {
-                                            s.restore_mode(&source, &mode, generation, window, cx)
+                                            s.ask_restore_modes(
+                                                &source,
+                                                std::slice::from_ref(&mode),
+                                                generation,
+                                                window,
+                                                cx,
+                                            )
                                         })
                                         .ok();
                                 },

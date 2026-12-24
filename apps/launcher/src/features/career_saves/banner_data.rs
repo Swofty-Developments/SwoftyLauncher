@@ -5,6 +5,7 @@ use swofty_core::saves::vault::{self, Vault};
 use swofty_core::saves::{stall, stuck};
 use swofty_i18n::{fill, tr, trf, trn};
 
+use super::ask_restore::copy_time;
 use super::labels::row_name;
 
 pub(crate) struct Missing {
@@ -129,7 +130,7 @@ impl Banner {
                         "{count} career is in the last save a launcher session wrote but not in the save the game read since: {names}. The launcher's saved copy from {when} still has it. Restore puts it back the next time you press Play.",
                         "{count} careers are in the last save a launcher session wrote but not in the save the game read since: {names}. The launcher's saved copy from {when} still has them. Restore puts them back the next time you press Play.",
                     ),
-                    &[("names", m.names.join("; ")), ("when", vault::human(m.kept_at))],
+                    &[("names", m.names.join("; ")), ("when", copy_time(m.kept_at))],
                 ),
                 source: m.source.clone(),
                 snapshot: m.snapshot.clone(),

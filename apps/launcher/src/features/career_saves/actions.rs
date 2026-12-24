@@ -202,7 +202,7 @@ impl Shell {
         cx.notify();
     }
 
-    pub(crate) fn restore_mode(
+    pub(super) fn restore_mode(
         &mut self,
         source: &str,
         mode: &str,

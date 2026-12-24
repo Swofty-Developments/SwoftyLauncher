@@ -2085,5 +2085,7 @@
   "Your room software is older than another player's. Restarting the launcher after this session may help.": "Ваше ПО комнат старее, чем у другого игрока. Может помочь перезапуск лаунчера после этой сессии.",
   "Your room software is older than another player's. Restarting the launcher may help.": "Ваше ПО комнат старее, чем у другого игрока. Может помочь перезапуск лаунчера.",
   "Older room software: {names}. Restarting or updating their launcher after this session may help.": "Старое ПО комнат: {names}. Этим игрокам может помочь перезапуск или обновление лаунчера после этой сессии.",
-  "Older room software: {names}. Restarting or updating their launcher may help.": "Старое ПО комнат: {names}. Этим игрокам может помочь перезапуск или обновление лаунчера."
+  "Older room software: {names}. Restarting or updating their launcher may help.": "Старое ПО комнат: {names}. Этим игрокам может помочь перезапуск или обновление лаунчера.",
+  "Restore from the saved copy?": "Восстановить из сохранённой копии?",
+  "Every career in {modes} goes back to the copy from {when}, not just the one you want back. This happens the next time you press Play. Right before it, the launcher keeps your whole save as a pinned version under Career saves.": "Все карьеры в режиме {modes} вернутся к копии от {when}, а не только та, которую вы хотите вернуть. Это произойдёт при следующем нажатии «Играть». Прямо перед этим лаунчер сохранит всё ваше сохранение как закреплённую версию в сохранениях карьеры."
 }
