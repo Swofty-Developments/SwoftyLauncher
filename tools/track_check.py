@@ -108,6 +108,35 @@ def vec(s):
     return np.array([float(v) for v in s.replace(',', ' ').split()], float)
 
 
+LARGEST_GATE_NUMBER = 1_000_000.0
+
+
+def unusable(s):
+    text = s.strip().lower()
+    if any(mark in text for mark in ('nan', 'inf', '#')):
+        return True
+    try:
+        return not abs(float(text)) <= LARGEST_GATE_NUMBER
+    except ValueError:
+        return False
+
+
+def bad_gate_numbers(root):
+    """one line per gate of an AISplineData document with a position, normal or waypoint length the game can't use"""
+    gates = root.child('gates')
+    out = []
+    for g in gates.children if gates else []:
+        values = [(f'{part} {axis}', g.child(part).attrs.get(axis)) for part in ('position', 'normal') if g.child(part)
+                  for axis in 'xyz']
+        waypoints = g.child('waypoints')
+        values += [(f'waypoint {w.attrs.get("id")} length', w.attrs.get('length'))
+                   for w in (waypoints.children if waypoints else [])]
+        bad = next(((what, v) for what, v in values if v is not None and unusable(v)), None)
+        if bad:
+            out.append(f'gate {g.attrs.get("id")} {bad[0]} "{bad[1]}"')
+    return out
+
+
 # ------------------------------------------------------------------ collision: JPAK of VCQTC tiles
 def jpak(data):
     if data[:4] != b'JPAK':
@@ -716,6 +745,20 @@ def check_tsd(t):
            det if lo < -0.35 else f'{len(mg)} main + {len(mgp)} pit samples inside (worst {lo:.2f} m)')
 
 
+def check_ai_numbers(t):
+    lines = t.a.of_type('AISplineData')
+    if not lines:
+        skip('K83', 'in game', 'AI gate numbers', 'no AISplineData')
+        return True
+    bad = []
+    for r in lines:
+        name = r[0].rsplit('/', 1)[-1]
+        bad += [f'{name}: {b}' for b in bad_gate_numbers(bxml(t.a.fragments(r)[0]))]
+    report('K83', 'FAIL' if bad else 'PASS', 'in game', 'AI gate positions, normals and waypoint lengths are usable numbers',
+           f'{len(bad)} gates: {bad[:4]}' if bad else f'all gates of {len(lines)} AI line(s)')
+    return not bad
+
+
 def check_ai(t):
     ai = t.ai()
     if ai is None:
@@ -849,8 +892,9 @@ def run(path, ref_path=None):
             report('KR', 'FAIL', 'stock', 'track resources present', f'no {rt} resource')
     check_collision(t, ref)
     check_trackspace(t)
-    check_ai(t)
-    check_tsd(t)
+    if check_ai_numbers(t):
+        check_ai(t)
+        check_tsd(t)
     check_spawns(t)
     check_pit_release(t)
     report('KM', 'FAIL' if t.md5_bad else 'PASS', 'stock', 'resource MD5 matches its data',

@@ -457,7 +457,7 @@ impl Shell {
             let state = match m.start.way() {
                 // What this launcher last heard of the room is from before the other one took it.
                 _ if own && m.view.other.is_some() => Shown::Elsewhere,
-                Some(Way::Starting | Way::Slow) if own && state == Shown::InRoom => {
+                Some(Way::Starting | Way::Again | Way::Slow) if own && state == Shown::InRoom => {
                     Shown::Live(Seat::Starting)
                 }
                 _ if own && state == Shown::Live(Seat::Blocked) && m.start.unsettled() => {

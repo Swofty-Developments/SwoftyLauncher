@@ -79,6 +79,7 @@ UNITS = [
     Unit('absent_team', 'Absent team guard unit test'),
     Unit('compound_notice', 'Tyre and compound notice guard unit test'),
     Unit('audio_cue_route', 'Track limits cue guard unit test'),
+    Unit('pit_route', 'Pit stop route guard unit test'),
     Unit('tyre_compounds', 'Tyre compounds guard unit test'),
     Unit('results_points', 'Session results points guard unit test'),
     Unit('ui_walk', 'UI walk guard unit test'),
@@ -135,6 +136,7 @@ UNITS = [
     Unit('log_csv', 'CSV recorder unit test'),
     Unit('main_menu', 'Main menu logic unit test'),
     Unit('mem_scan', 'Memory scan helpers unit test'),
+    Unit('net_trace_buffer', 'Socket trace line buffer unit test'),
     Unit('my_team_adopt', 'My Team adoption line-up plan unit test'),
     Unit('my_team_season_move', 'My Team season-end driver move guard unit test'),
     Unit('my_team_switch', 'My Team Team Principal move unit test'),
@@ -171,6 +173,7 @@ UNITS = [
     Unit('mfd_rows', 'Race MFD addon rows unit test'),
     Unit('player_name', 'Player name sanitising unit test'),
     Unit('postfx', 'Post-process pass logic unit test'),
+    Unit('file_checks', 'Post-process file checks off the render thread unit test'),
     Unit('scene_lighting_logic', 'Scene lighting ownership and filtering unit test'),
     Unit('race_control', 'Race control events unit test', 'zig'),
     Unit('live_udp', 'Live state UDP source, race HUD visibility and broadcast race control events unit test', 'zig'),
@@ -198,6 +201,7 @@ UNITS = [
     Unit('session_job_probe', 'Session job list scan probe unit test'),
     Unit('cutscene_wait', 'Cutscene asset wait log unit test'),
     Unit('part_pool', 'Model part pool log unit test'),
+    Unit('graphics_heap', 'Graphics heap log unit test'),
     Unit('small_pool', 'Small allocation pool log unit test'),
     Unit('pit_probe', 'Pit probe unit test'),
     Unit('field_census', 'Field census unit test'),
@@ -236,6 +240,7 @@ UNITS = [
     Unit('career_rnd', 'Career R&D walks, requests and transitions plan unit test'),
     Unit('stall_locks', 'Load-stall report critical section owner unit test'),
     Unit('stall_order', 'Load-stall report running-threads order unit test'),
+    Unit('stall_limit', 'Load-stall report time limits and window log unit test'),
     Unit('standings_drop', 'Standings dropped scores unit test'),
     Unit('standings_read', 'Season standings read unit test'),
     Unit('standings_snapshot', 'Championship standings snapshot and SDK fake unit test'),
@@ -442,6 +447,13 @@ F1M = [
                                Objects(['third_party/safetyhook/Zydis.c'], ['-O2', '-Ithird_party/safetyhook'], WINDOWS)], 'dll',
             ldflags=['-lws2_32']),
 ]
+# Memory errors and undefined behaviour that the plain builds above may run through without a sign. A test goes on after
+# one, so a run tells them all; run_f1m_san_test.sh fails it.
+F1M_SANITIZE = ['-fsanitize=address,undefined', '-fsanitize-recover=address,undefined']
+F1M_SAN_FLAGS = [f for f in F1M_FLAGS if f not in ('-O2', '-Werror', '-Wno-nullability-completeness')] + ['-O1', '-g1'] + F1M_SANITIZE
+F1M_SAN_CORE = Objects(F1M_PORTABLE, F1M_SAN_FLAGS, HOST)
+F1M_SAN = [Program(f'f1m_{t}_test_san', [Objects([f'test/f1m/{t}_test.cpp'], F1M_SAN_FLAGS, HOST), F1M_SAN_CORE],
+                   ldflags=F1M_SANITIZE + ['-pthread'], when='sanitizers') for t in ('core', 'live')]
 
 JSON = [
     Program('json_test.obj', [Objects(['test/json/json_test.cpp'], JSON_FLAGS, WINDOWS)], 'obj'),
@@ -523,6 +535,8 @@ SCRIPTS = [
     Script('json', 'swofty::json unit test', ['bash', 'native/test/run_json_test.sh', '{out}'], programs=JSON),
     Script('f1m', 'F1 Manager 2024 native (loader gate, core, capability table, bridge, sites.h)',
            ['bash', 'native/test/run_f1m_test.sh', '{out}'], programs=F1M),
+    Script('f1m_san', 'F1 Manager 2024 core and live tests with address and undefined behaviour sanitizers',
+           ['bash', 'native/test/run_f1m_san_test.sh', '{out}'], programs=F1M_SAN),
     Script('build_gate', 'Loader build gate unit test', ['bash', 'native/test/run_build_gate_test.sh']),
     Script('apply', 'Live apply paths (scheduler, put-back, context, budgets, sizing, stat ids, reports)',
            ['bash', 'native/test/run_apply_test.sh', '{out}'], programs=APPLY),
@@ -558,6 +572,7 @@ SCRIPTS = [
            ['bash', 'native/test/run_f1m_carrier_wine_test.sh'], wine=True),
     Script('guard', 'Handler guard Wine test', ['bash', 'native/test/run_guard_test.sh'], wine=True),
     Script('pdh', 'GPU Engine counter calls Wine test (pinned pdh.dll, faults kept)', ['bash', 'native/test/run_pdh_test.sh'], wine=True),
+    Script('alog', 'Loader log writer Wine test (bursts, a drive that hangs once the writer runs, crash lines)', ['bash', 'native/test/run_alog_test.sh'], wine=True),
     Script('mem_pages', 'Memory page checks Wine test', ['bash', 'native/test/run_mem_pages_test.sh'], wine=True),
     Script('vq_answer', 'Short VirtualQuery answers Wine test', ['bash', 'native/test/run_vq_answer_test.sh'], wine=True),
     Script('phys_nonfinite_wine', "Physics non-finite log on the game's own code (each game image on disk; perf)",

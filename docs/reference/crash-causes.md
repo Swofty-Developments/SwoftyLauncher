@@ -36,6 +36,7 @@ Four more season crashes the launcher names, which come later than the boot:
 | `+0xa7c41eb`, `+0xa7c4225`, `+0xab01ec5` | Team HQ's standings tab | A `session_standing_preset` row whose `stat_id` isn't its row number | Give every row you add a `stat_id` equal to its index | Read |
 | `+0xc1577b`, `+0xc14cbb` | `Game_CarSetupVm_BuildSetupGroupList` | A setup layout with a tab that has no rows | Give every tab a row | Read |
 | `Ne heap error 0xc in heap 'RACE'` | As the session loads | Drivers' own heads, helmets and name textures fill the race heap | Use fewer, or raise `SWOFTY_RACE_HEAP_MB` | Read |
+| `Ne heap error 0xc in heap 'ACTOR_MISC_POOL'` | In a multiplayer lobby, as the drivers of the front end scene are made | The actors of scenes, garages and pit stops fill 24 MiB; what filled it is not known | swofty.core gives it 64 MiB; raise `SWOFTY_ACTOR_MISC_MB` for more | Suspected |
 
 To find a reference without a row, compare the built database with the stock one: every id value your addon adds needs a row with that `_metadata_` label.
 
