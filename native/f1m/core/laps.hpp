@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "platform.hpp"
@@ -54,7 +55,8 @@ struct Stop {
 // The car's rows as the game keeps them; none when they do not read as expected.
 std::optional<std::vector<Lap>> finished(Platform &p, uintptr_t sim, unsigned car);
 
-// The host's side. Game thread.
+// The host's side. Game thread. The first lap or fuel use that does not read as expected ends the sending for the rest of the
+// session, for every car.
 class Sender {
 public:
     // With each finished second of a race, the frame's "laps": {"stage", "second", "stops": [one number for each car of the
@@ -62,6 +64,8 @@ public:
     // tyre, fuel]]}]}, the cars being the other players'. The rows are the newest and OLDER of the ones before, in turn.
     // "pits" is shorter than "stops" when some were not seen.
     std::string due(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &driving);
+    // Why nothing more is sent in this session, once.
+    std::string problem() { return std::exchange(problem_, {}); }
 
 private:
     struct Car {
@@ -71,6 +75,8 @@ private:
     };
     uintptr_t sim_ = 0;
     unsigned second_ = 0;
+    bool stopped_ = false;
+    std::string problem_;
     std::map<uint8_t, Car> cars_;
 };
 
@@ -85,11 +91,15 @@ struct Functions {
 // host's race. Game thread.
 class Pages {
 public:
-    // Keeps what a host's frame has; nothing of one with a bad value.
+    // Keeps what a host's frame has. The first one with a bad value ends it for the rest of the session: nothing of it is
+    // kept, and nothing more is drawn.
     void take(Platform &p, uintptr_t sim, std::string_view frame_json);
     // Draws what the second on screen has reached and is not drawn yet. A lap waits for all before it, as each point also
     // draws the laps after it.
-    void follow(Platform &p, uintptr_t sim, uintptr_t handlers, const Functions &fn);
+    // `saved` adds what the game's save of a running race takes: the stop counts, and the stints, whose plans it writes
+    // from the same memory (rva 0x2235950, Save_PlayerStrategyStints). A lap's point only goes to the page: the save has
+    // the laps from the ROWS (rva 0x22f0960) and the car's own graph (rva 0x2261b27), which this leaves alone.
+    void follow(Platform &p, uintptr_t sim, uintptr_t handlers, const Functions &fn, bool saved);
     // Nothing of what came so far is shown any more: it was another race's.
     void forget() { start_over(0); }
     // Why something is not drawn, once for each reason.

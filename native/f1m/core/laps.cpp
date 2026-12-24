@@ -147,11 +147,13 @@ std::string Sender::due(Platform &p, uintptr_t sim, const std::map<uint8_t, Cont
 {
     const auto stage = race_stage(p, sim);
     const unsigned second = recording::published(p, sim);
+    if (sim != sim_ || second < second_)
+        stopped_ = false;
     if (sim != sim_ || second < second_ || !stage)
         cars_.clear();
     sim_ = sim;
     second_ = second;
-    if (!stage)
+    if (!stage || stopped_)
         return {};
     swofty::json::Array out, counts;
     const unsigned cars = car_count(p, sim);
@@ -177,6 +179,11 @@ std::string Sender::due(Platform &p, uintptr_t sim, const std::map<uint8_t, Cont
         car.stops = stops;
         const auto laps = finished(p, sim, index);
         const auto burn = burn_of(p, sim, index);
+        if (laps ? !laps->empty() && !burn : view_of(p, sim) != 0) {
+            stopped_ = true;
+            problem_ = "car " + std::to_string(index) + (laps ? ", its fuel use" : ", its laps");
+            return {};
+        }
         swofty::json::Object o;
         o["car"] = static_cast<int64_t>(index);
         o["stops"] = static_cast<int64_t>(stops);
@@ -218,12 +225,13 @@ void Pages::start_over(uintptr_t sim)
     view_ = 0;
     shown_ = host_second_ = 0;
     barred_ = false;
+    told_.clear();
 }
 
 void Pages::bar(std::string why)
 {
-    barred_ = true;
-    problem_ = std::move(why);
+    if (!std::exchange(barred_, true))
+        problem_ = std::move(why) + "; no more in this session";
 }
 
 std::string Pages::problem()
@@ -241,14 +249,17 @@ void Pages::take(Platform &p, uintptr_t sim, std::string_view frame_json)
     swofty::json::Error err;
     const auto frame = swofty::json::parse(frame_json, &err);
     const auto stage = race_stage(p, sim);
-    int64_t host_stage = 0, second = 0;
-    const auto &laps = frame["laps"];
-    const auto *cars = err.ok() ? laps["cars"].if_array() : nullptr;
-    if (!cars || !stage || !take_number(laps["stage"], car_setup::SPRINT, &host_stage) || host_stage != *stage ||
-        !take_number(laps["second"], recording::MAX_SECOND, &second))
+    if (!err.ok() || !stage)
         return;
     if (const unsigned shown = recording::published(p, sim); sim != sim_ || shown < shown_)
         start_over(sim);
+    int64_t host_stage = 0, second = 0;
+    const auto &laps = frame["laps"];
+    const auto *cars = laps["cars"].if_array(), *stops = laps["stops"].if_array();
+    if (!take_number(laps["stage"], 0xff, &host_stage) || !take_number(laps["second"], recording::MAX_SECOND, &second))
+        return bar("the host's stage or second is not one");
+    if (host_stage != *stage)
+        return;
     // A frame of the seconds before may come late; a race that began again starts from the first.
     if (second < host_second_) {
         if (second + recording::FRAME_SECONDS >= host_second_)
@@ -257,64 +268,72 @@ void Pages::take(Platform &p, uintptr_t sim, std::string_view frame_json)
     }
     host_second_ = static_cast<unsigned>(second);
     const unsigned count = car_count(p, sim);
-    if (const auto *stops = laps["stops"].if_array(); stops && count && stops->size() == count) {
-        std::vector<int64_t> got(count);
-        bool good = true;
-        for (unsigned i = 0; i < count; i++)
-            good = good && take_number((*stops)[i], MAX_LAPS, &got[i]);
-        counts_.resize(good ? count : counts_.size());
-        for (unsigned i = 0; good && i < count; i++)
-            if (counts_[i].stops != unsigned(got[i]))
-                counts_[i] = {unsigned(got[i]), host_second_};
-        if (!good)
-            problem_ = "a value of the host's is out of range";
-    }
+    if (barred_ || !count)
+        return;
+    if (!cars || !stops || (!stops->empty() && stops->size() != count))
+        return bar("the host's cars or stops are not a list of this race's");
+    // The whole frame is looked at before any of it is kept.
+    std::vector<int64_t> counts(stops->size());
+    for (size_t i = 0; i < counts.size(); i++)
+        if (!take_number((*stops)[i], MAX_LAPS, &counts[i]))
+            return bar("the host's stops of car " + std::to_string(i));
+    std::map<unsigned, Car> got;
     for (const auto &c : *cars) {
-        int64_t index = 0, stops = 0, burn = 1000;
-        const auto *pits = c["pits"].if_array(), *rows = c["rows"].if_array();
-        if (!take_number(c["car"], int64_t(count) - 1, &index) || !orders::own_car(p, sim, unsigned(index)) ||
-            !take_number(c["stops"], MAX_STINTS, &stops) || !pits || !rows || int64_t(pits->size()) > stops ||
-            rows->size() > OLDER + 1 || (!rows->empty() && !take_number(c["burn"], MAX_BURN, &burn))) {
+        int64_t index = 0, stopped = 0, burn = 1000;
+        if (!take_number(c["car"], int64_t(count) - 1, &index))
+            return bar("a car of the host's is not in this race");
+        if (!orders::own_car(p, sim, unsigned(index)))
             continue;
-        }
-        Car got;
-        bool good = true;
+        const auto *pits = c["pits"].if_array(), *rows = c["rows"].if_array();
+        const std::string named = "car " + std::to_string(index) + ", ";
+        if (got.contains(unsigned(index)) || !take_number(c["stops"], MAX_STINTS, &stopped) || !pits || !rows ||
+            int64_t(pits->size()) > stopped || rows->size() > OLDER + 1 ||
+            (!rows->empty() && !take_number(c["burn"], MAX_BURN, &burn)))
+            return bar(named + "the host's stops, fuel use or lists");
+        Car &car = got[unsigned(index)];
         for (const auto &s : *pits) {
             int64_t at = 0, lap = 0, set = 0;
-            good = good && take_list<3>(s, {{{second, &at}, {MAX_LAPS, &lap}, {0xff, &set}}}) &&
-                   (got.pits.empty() || at > got.pits.back().second);
-            got.pits.push_back({unsigned(at), unsigned(lap), uint8_t(set)});
+            if (!take_list<3>(s, {{{second, &at}, {MAX_LAPS, &lap}, {0xff, &set}}}) ||
+                (!car.pits.empty() && at <= car.pits.back().second))
+                return bar(named + "a stop of the host's");
+            car.pits.push_back({unsigned(at), unsigned(lap), uint8_t(set)});
         }
         for (const auto &r : *rows) {
             int64_t i = 0;
             Lap l;
-            good = good && take_list<6>(r, {{{MAX_LAPS - 1, &i},
-                                             {100, &l.engine},
-                                             {100, &l.gearbox},
-                                             {100, &l.ers},
-                                             {100, &l.tyre},
-                                             {MAX_FUEL, &l.fuel}}});
-            got.laps[unsigned(i)] = l;
+            if (!take_list<6>(r, {{{MAX_LAPS - 1, &i},
+                                   {100, &l.engine},
+                                   {100, &l.gearbox},
+                                   {100, &l.ers},
+                                   {100, &l.tyre},
+                                   {MAX_FUEL, &l.fuel}}}))
+                return bar(named + "a lap of the host's");
+            car.laps[unsigned(i)] = l;
         }
-        if (!good) {
-            problem_ = "a value of the host's is out of range";
-            continue;
-        }
-        Car &car = cars_[unsigned(index)];
-        for (const auto &[i, l] : got.laps) {
-            auto [at, fresh] = car.laps.try_emplace(i, l);
-            if (!fresh && at->second != l) {
+        car.stops = unsigned(stopped);
+        car.burn = float(burn) / 1000;
+    }
+    if (!counts.empty())
+        counts_.resize(count);
+    for (size_t i = 0; i < counts.size(); i++)
+        if (counts_[i].stops != unsigned(counts[i]))
+            counts_[i] = {unsigned(counts[i]), host_second_};
+    for (auto &[index, fresh] : got) {
+        Car &car = cars_[index];
+        for (const auto &[i, l] : fresh.laps) {
+            auto [at, added] = car.laps.try_emplace(i, l);
+            if (!added && at->second != l) {
                 at->second = l;
                 car.drawn = std::min(car.drawn, i);
             }
         }
-        car.pits = std::move(got.pits);
-        car.stops = unsigned(stops);
-        car.burn = float(burn) / 1000;
+        car.pits = std::move(fresh.pits);
+        car.stops = fresh.stops;
+        car.burn = fresh.burn;
     }
 }
 
-void Pages::follow(Platform &p, uintptr_t sim, uintptr_t handlers, const Functions &fn)
+void Pages::follow(Platform &p, uintptr_t sim, uintptr_t handlers, const Functions &fn, bool saved)
 {
     if ((cars_.empty() && counts_.empty()) || !fn.all())
         return;
@@ -326,9 +345,10 @@ void Pages::follow(Platform &p, uintptr_t sim, uintptr_t handlers, const Functio
     shown_ = shown;
     if (!race_stage(p, sim))
         return;
-    count(p, sim);
     if (barred_)
         return;
+    if (saved)
+        count(p, sim);
     const uintptr_t view = view_of(p, sim);
     if (!view)
         return;
@@ -339,7 +359,7 @@ void Pages::follow(Platform &p, uintptr_t sim, uintptr_t handlers, const Functio
     for (auto &[index, car] : cars_) {
         if (!barred_)
             draw(p, sim, view, index, car, fn);
-        if (!barred_)
+        if (saved && !barred_)
             stop(p, sim, view, handlers, index, car, fn);
     }
 }

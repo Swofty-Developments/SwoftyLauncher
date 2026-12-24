@@ -10005,6 +10005,7 @@ struct RaceScreens {
         g.r.p.allow(g.screen.data(), g.screen.size());
         std::memcpy(g.screen.data() + setup::WEEKEND, &g.weekend, sizeof g.weekend);
         g.own.session[sim::TEAM_COUNT] = 10;
+        g.r.l.allow_saved_laps(true);
         g.own.session[car_setup::STAGE] = car_setup::RACE;
         for (unsigned i = 0; i < 20; i++) {
             const uintptr_t block = sim::CARS + i * sim::CAR_STRIDE;
@@ -10242,6 +10243,37 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
     ok(only("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[1,95,96,97,97,9700]]}") && gap.points == 3 &&
            gap.tyre[2][4] == 96,
        "until it is there");
+    ok(only("{\"car\":2,\"stops\":2,\"pits\":[[2,1,3]],\"rows\":[]}") && gap.stints.empty(),
+       "with a stop the host did not see the plan stays where it is");
+    const auto twenty = [](const std::string &first, int rest = 0) {
+        std::string s = "[" + first;
+        for (int i = 1; i < 20; i++)
+            s += "," + std::to_string(rest);
+        return s + "]";
+    };
+    ok(only("{\"car\":4,\"stops\":1,\"pits\":[[2,1,3]],\"rows\":[]}") && gap.stops(4) == 0, "another player's car is left alone");
+    ok(only("", twenty("2", 1)) && gap.stops(0) == 2 && gap.stops(2) == 1 && gap.stops(19) == 1, "a good one counts them all");
+    ok(only("", twenty("1", 0)) && gap.stops(0) == 2 && gap.stops(2) == 1, "and a count never goes back");
+
+    // The first bad value ends it for the session: nothing of that frame, nor of the good ones after it.
+    const std::string good = "{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[0,95,96,97,98,9850]]}";
+    const auto ends_it = [&](const std::string &cars, const std::string &stops) {
+        const auto given = [&](RaceScreens &s, const std::string &c, const std::string &list) {
+            std::string f = without(second());
+            f.insert(f.size() - 1,
+                     ",\"laps\":{\"stage\":6,\"second\":" + std::to_string(n) + ",\"stops\":" + list + ",\"cars\":[" + c + "]}");
+            return shows(s, f);
+        };
+        RaceScreens s(guest_build, 1, 4);
+        joins(s);
+        s.lap(2, 31);
+        bool shown = given(s, cars, stops);
+        for (unsigned i = 0; i < 3; i++)
+            shown = given(s, good, twenty("1", 1)) && shown;
+        const auto lines =
+            std::ranges::count_if(s.g.r.lines, [](const std::string &l) { return has(l, "no more in this session"); });
+        return shown && !s.points && s.stints.empty() && s.stops(0) == 0 && s.stops(2) == 0 && lines == 1;
+    };
     for (const std::string &bad :
          {std::string("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[3,95,96,97,101,9400]]}"),
           std::string("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[3,95,96,97,95,-1]]}"),
@@ -10251,23 +10283,12 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
           std::string("{\"car\":2,\"stops\":0,\"pits\":[[2,1,3]],\"rows\":[]}"),
           std::string("{\"car\":2,\"stops\":2,\"pits\":[[3,1,3],[3,1,3]],\"rows\":[]}"),
           std::string("{\"car\":2,\"stops\":99,\"pits\":[],\"rows\":[]}"),
-          std::string("{\"car\":4,\"stops\":1,\"pits\":[[2,1,3]],\"rows\":[]}"),
           std::string("{\"car\":20,\"stops\":1,\"pits\":[[2,1,3]],\"rows\":[]}"), std::string("{\"car\":2}"), std::string("7")})
-        ok(only(bad) && gap.points == 3 && gap.stints.empty() && gap.stops(2) == 0 && gap.stops(4) == 0,
-           "a bad value draws and counts nothing, and the second still goes in");
-    ok(only("{\"car\":2,\"stops\":2,\"pits\":[[2,1,3]],\"rows\":[]}") && gap.stints.empty(),
-       "with a stop the host did not see the plan stays where it is");
-    const auto twenty = [](const std::string &first, int rest = 0) {
-        std::string s = "[" + first;
-        for (int i = 1; i < 20; i++)
-            s += "," + std::to_string(rest);
-        return s + "]";
-    };
+        ok(ends_it(good + "," + bad, "[]"),
+           "a bad value ends the laps for the session, with one line, and the seconds still go in");
     for (const std::string &bad : {std::string("[1,1]"), twenty("121", 1), twenty("-1", 1), twenty("\"1\"", 1), twenty("1.5", 1),
                                    std::string("7"), std::string("null")})
-        ok(only("", bad) && gap.stops(0) == 0 && gap.stops(4) == 0, "a list of stops with a bad value counts none of them");
-    ok(only("", twenty("2", 1)) && gap.stops(0) == 2 && gap.stops(2) == 1 && gap.stops(19) == 1, "a good one counts them all");
-    ok(only("", twenty("1", 0)) && gap.stops(0) == 2 && gap.stops(2) == 1, "and a count never goes back");
+        ok(ends_it(good, bad), "and so does a bad list of stops");
 
     // Nobody's own race: the same core and the same frames, without the host's race on screen.
     const auto untouched = [](RaceScreens &s) {
@@ -10385,6 +10406,37 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
     ok(!old.points && old.stints.size() == begun_then && old.followed.size() == followed_then,
        "after the game's own function failed nothing more is tried");
     ok(said() == 1, "and it is said once");
+
+    // As the core starts it. The game's save of a running race takes the plans, the laps' rows and the stop counts.
+    RaceScreens kept(guest_build, 1, 4);
+    kept.g.r.l.allow_saved_laps(false);
+    joins(kept);
+    kept.lap(2, 32);
+    kept.lap(3, 32);
+    const auto plans = kept.plans, view = kept.view;
+    const auto rows = kept.rows;
+    for (unsigned i = 0; i < 40; i++)
+        shows(kept, second());
+    ok(kept.line(2, 32) && kept.line(3, 32), "the wear and fuel of every lap are drawn");
+    bool counted = false;
+    for (unsigned car = 0; car < 20; car++)
+        counted = counted || kept.stops(car);
+    ok(kept.plans == plans && kept.view == view && kept.rows == rows && !counted && kept.stints.empty() && kept.followed.empty(),
+       "and nothing the save would take has changed, with stops in the host's race");
+
+    uint8_t &broken = host.rows[2][laps::ROW_TYRE];
+    const uint8_t whole_tyre = std::exchange(broken, uint8_t(101));
+    ok(!has(second(), "\"laps\":"), "a lap of the host's own that does not read as expected ends the sending");
+    broken = whole_tyre;
+    ok(!has(second(), "\"laps\":") &&
+           std::ranges::count_if(
+               host.g.r.lines,
+               [](const std::string &l) { return has(l, "are not sent for the rest of this session: car 2, its laps"); }) == 1,
+       "for the session, with one line");
+    host.g.own.commit(1, 0, 1, 40000);
+    host.g.finished();
+    host.g.own.commit(n, 0, uint8_t(n), 40000);
+    ok(has(second(), "\"laps\":"), "and the next race's are sent");
 
     host.g.r.l.share_laps(false, 9);
     ok(!has(second(), "\"laps\":"), "turned off, a host sends none");

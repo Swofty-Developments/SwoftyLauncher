@@ -222,6 +222,8 @@ public:
     Status setup_answer(int32_t car, bool taken, std::string_view args, Done done);
     // race.puppet laps: the same for a race's finished laps and stops (laps.hpp).
     Status share_laps(bool on, uint64_t conn = 0);
+    // The part of them a guest's save would keep: the stints and the stop counts (laps.hpp). Off, as nothing asks for it.
+    void allow_saved_laps(bool on) { saved_laps_ = on; }
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -457,7 +459,7 @@ private:
     laps::Pages pages_;
     unsigned stints_told_ = 0, pages_drops_ = 0;
     bool laps_told_ = false;
-    std::atomic<bool> laps_off_{false};
+    std::atomic<bool> laps_off_{false}, saved_laps_{false};
     std::atomic<uint64_t> laps_conn_{0}, far_conn_{0};
     bool shares_laps() const;
     void show_laps(uintptr_t sim);
