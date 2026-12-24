@@ -256,7 +256,16 @@ EOF
         rm -rf "$STATE_DIR" "$OUT/game/swofty/registry/ids.json" "$OUT/game/swofty/registry/room.json"
         mkdir -p "$OUT/game/swofty/registry"
         printf '{"version":1,"ids":{"track":{"wine.state/old":{"id":4242}}}}' >"$OUT/game/swofty/registry/ids.json"
-        python3 - "$OUT/game/swofty/state.json" "$(winepath -w "$STATE_DIR" | tr -d '\r')" <<'EOF'
+        win_state=$(winepath -w "$STATE_DIR" | tr -d '\r') || win_state=
+        if [[ -z $win_state ]]; then
+            echo "state: winepath gave no path (Wine start failure); trying once more"
+            game_settle
+            win_state=$(winepath -w "$STATE_DIR" | tr -d '\r') || win_state=
+        fi
+        if [[ -z $win_state ]]; then
+            echo "FAIL: state: winepath gave no path for the state folder, so state.json names none"; status=1
+        fi
+        python3 - "$OUT/game/swofty/state.json" "$win_state" <<'EOF'
 import json, sys
 json.dump({'version': 1, 'state_dir': sys.argv[2]}, open(sys.argv[1], 'w'))
 EOF
