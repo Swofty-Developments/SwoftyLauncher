@@ -2630,7 +2630,7 @@ Status Live::humans_audit(Done done)
 Status Live::humans_handback(std::string_view json, Done done)
 {
     swofty::json::Error err;
-    auto v = swofty::json::parse(json, &err);
+    const auto v = swofty::json::parse(json, &err);
     if (!err.ok() || !v["team"].is_int() || !v["decision"].is_string())
         return Status::refused("handback takes {\"team\": n, \"decision\": \"contract\" | \"parts\" | \"vote\" | \"sponsors\" | "
                                "\"budget\" | \"spending\"}");
