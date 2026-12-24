@@ -531,6 +531,7 @@ bool Live::check_session(uintptr_t sim)
 void Live::on_race_tick(uintptr_t sim)
 {
     last_tick_ms_ = now_ms();
+    ticked_sim_ = sim;
     if (p_)
         puppet_.ticked(*p_, sim);
     old_laps_go();
@@ -843,22 +844,26 @@ void Live::report_standing(uintptr_t sim)
     if (clock != std::exchange(standing_clock_, clock) || !moved_at_ms_ || stuttered)
         moved_at_ms_ = now;
     const uintptr_t layers_at = sim + rate_at_ - LAYERS_BEFORE_RATE;
-    const bool under_way = recording::published(*p_, sim) > 0 && state != recording::STATE_OVER,
-               replay = clock < top - REPLAY_BEHIND && layer_scale(*p_, layers_at, PAUSE_REPLAY).value_or(-1) >= 0,
-               on = under_way && (rate == 0 || replay || now - moved_at_ms_ >= STANDS_MS);
+    const bool finished = recording::published(*p_, sim) > 0, under_way = finished && state != recording::STATE_OVER,
+               replay = clock < top - REPLAY_BEHIND && layer_scale(*p_, layers_at, PAUSE_REPLAY).value_or(-1) >= 0;
+    bool on = under_way && (rate == 0 || replay || now - moved_at_ms_ >= STANDS_MS);
+    // Before its first second a session stands only when a layer holds it. One that loads is in neither state (1 runs, 2
+    // stands before a race's lights), or has not ticked yet.
+    const bool starts = !finished && sim == ticked_sim_ && (state == 1 || state == 2) && rate == 0;
     swofty::json::Array layers;
-    if (on)
+    if (on || starts)
         for (uint8_t layer = 0; layer < PAUSE_LAYERS; layer++) {
             const auto scale = layer_scale(*p_, layers_at, layer);
             if (scale && (*scale == 0 || (layer == PAUSE_REPLAY && *scale > 0)))
                 layers.emplace_back(static_cast<int64_t>(layer));
         }
+    on = on || (starts && !layers.empty());
     swofty::json::Object o;
     o["on"] = on;
     o["layers"] = std::move(layers);
-    o["replay"] = on && replay;
+    o["replay"] = under_way && replay;
     if (on)
-        o["clock"] = static_cast<double>(std::max(clock, top));
+        o["clock"] = static_cast<double>(std::max({clock, top, 0.0f}));
     std::string told = swofty::json::dump(swofty::json::Value(std::move(o)));
     if (told == standing_told_)
         return;
