@@ -295,7 +295,7 @@ test("a press is answered with one of the game's own messages, not with one per 
     w.key();
     w.key();
     w.mouse();
-    assert.deepEqual(w.toasts.map((t) => t[0]), [LOADS]);
+    assert.deepEqual(w.toasts.map((t) => t[0]), [LOADS + "Ash's career"]);
     await w.keepsSaying(8000, importing);
     w.key();
     assert.equal(w.toasts.length, 2);

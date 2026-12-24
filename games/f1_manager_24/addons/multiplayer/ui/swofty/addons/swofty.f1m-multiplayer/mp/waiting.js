@@ -465,7 +465,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
             return state.alone || r.kind === "overview" ? null : { label: r.kept ? "Ready" : "I'm ready", subLabel: r.hostName + " is away", disabled: r.kept || undefined };
         if (comes(r) && !r.gate)
             return coming(r);
-        if (ctx.starting && r.kind === "setup")
+        if ((ctx.starting || (r.race && r.race.scene)) && r.kind === "setup")
             return { label: Words.fit(Words.TITLE_ROW, ["Starting " + stageName(r.stage), "Starting the session"]), subLabel: "Everyone is ready", disabled: true };
         if (r.live.not_live && !r.gate)
             return offLive(r);
@@ -604,7 +604,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
                 }),
                 race: race ? {
                     session: stageOf(race.session), in_session: race.in_session, setup: race.setup || null, session_ready: race.session_ready, follow: race.follow, choice: race.choice,
-                    chooses: race.chooses,
+                    chooses: race.chooses, scene: race.scene || null,
                     gate: gate ? { session: stageOf(gate.session), waiting_for: gate.waiting_for, parts: gate.parts, ready: gate.ready, can_start_without: gate.can_start_without,
                         working: gate.working, stopped: gate.stopped === true, can_stop: gate.can_stop === true } : null
                 } : null

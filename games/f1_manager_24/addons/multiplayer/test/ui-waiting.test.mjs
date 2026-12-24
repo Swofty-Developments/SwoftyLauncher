@@ -188,7 +188,7 @@ test("a guest who comes in the middle of a session can go in; one behind is told
     const later = state("a", { race: { session: { session_type: 5 }, gate: null } });
     const v = see(later);
     assert.equal(v.title, "Jo is in Qualifying 1");
-    assert.equal(v.said, false);
+    assert.equal(v.said, true, "the button names the host's session");
     assert.match(v.text, /Simulate Practice 1, Practice 2, Practice 3 to catch up/);
     assert.equal(see(running, { stage: 2 }), null, "the host's last session says nothing about the next one");
     assert.equal(see(state("a", { race: { session: { session_type: 1 }, gate: null, in_session: false } })), null);
@@ -832,15 +832,22 @@ test("from the guest's Start Race to the race itself the button always says what
     w.stop();
 });
 
+test("a guest whose race already loads or stands before its lights has no start to press", () => {
+    const race = { ...NEW_OPEN, scene: { stage: 9, step: "starting" } };
+    for (const step of ["starting", "waiting"])
+        assert.deepEqual(word("a", { members: [JO, ARI], race: { ...race, scene: { stage: 9, step } } }, { stage: 9 }), { label: "Starting the race", subLabel: "Everyone is ready", disabled: true });
+    assert.equal(word("a", { members: [JO, ARI], race: { ...race, scene: null } }, { stage: 9 }).label, "I'm ready, 0 of 2");
+});
+
 test("a start that is called off or never comes gives the button back", async () => {
-    const at = { ...AT, stage: 9 };
+    const at = { ...AT, stage: 1 };
     const pick = (live) => model.pickState(state("a", { members: [JO, ARI], ...live }));
     const clear = pick(gate([]));
     const begun = model.startSeen(null, clear, { ...at, kept: true }, 1000);
     assert.equal(model.starting(begun, 2000), true);
     assert.equal(model.starting(model.startSeen(begun, pick(gate(["a"])), { ...at, kept: true }, 2000), 2000), false, "somebody isn't ready any more");
     assert.equal(model.startSeen(begun, pick({ host_left: true }), at, 2000), null);
-    assert.equal(model.starting(model.startSeen(begun, pick({ race: RACE }), { ...at, stage: 10 }, 2000), 2000), false, "the next stage");
+    assert.equal(model.starting(model.startSeen(begun, pick({ race: RACE }), { ...at, stage: 2 }, 2000), 2000), false, "the next stage");
     assert.equal(model.starting(model.startSeen(null, clear, at, 1000), 1000), false, "nothing was pressed here");
     const first = model.startSeen(null, pick({ race: RACE }), { ...at, kept: true }, 1000);
     const lost = model.startSeen(first, pick({ race: RACE }), at, 30000);

@@ -426,7 +426,7 @@ test("host and guest read the same count, without a spectator, and a player alon
     const members = seats({}, { ready: true }).concat([{ id: "s", name: "Sam", team: -1, connected: true, ready: false }]);
     assert.equal(decide(room({ members }, { waiting_for: ["a"] })).sub, "Everyone else is ready");
     assert.equal(decide(room({ me: "b", members }, { waiting_for: ["a"] })).label, "Ready, 1 of 2");
-    assert.equal(decide(room({ members }, { waiting_for: ["a"] }), { advance: 42 }).sub, "1 of 2 ready");
+    assert.equal(decide(room({ members }, { waiting_for: ["a"] }), { advance: 42 }).sub, "Everyone else is ready");
     const all = seats({ ready: true }, { ready: true });
     for (const me of ["a", "b"])
         assert.deepEqual([decide(room({ me, members: all }, { waiting_for: [] })).label, decide(room({ me, members: all }, { waiting_for: [] })).sub], ["Ready, 2 of 2", "Everyone is ready"]);
@@ -434,13 +434,13 @@ test("host and guest read the same count, without a spectator, and a player alon
     assert.deepEqual([alone.label, alone.sub], [null, null]);
 });
 
-test("a guest whose game takes the host's career waits for the host by name and can't press", () => {
+test("a guest whose game takes the host's career reads whose it is and can't press", () => {
     for (const kind of ["importing", "joining"])
         for (const advance of [3, 42]) {
             const members = seats({ ready: true });
-            assert.deepEqual(decide(room({ me: "b", members, not_live: "why", not_live_kind: kind }), { advance }), { mode: "hold", label: "Waiting for Ari", sub: "1 of 2 ready", press: "none" });
+            assert.deepEqual(decide(room({ me: "b", members, not_live: "why", not_live_kind: kind }), { advance }), { mode: "hold", label: kind === "importing" ? "Loading Ari's career" : "Waiting for Ari", sub: "1 of 2 ready", press: "none" });
         }
-    assert.equal(decide(room({ me: "b", not_live: "why", not_live_kind: "importing", members: seats({ name: "W".repeat(30) }) })).label, "Waiting for the host");
+    assert.equal(decide(room({ me: "b", not_live: "why", not_live_kind: "importing", members: seats({ name: "W".repeat(30) }) })).label, "Loading the host's career");
 });
 
 test("no state of a live room leaves the game's own Continue or Stop to a player", () => {
