@@ -26,6 +26,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
     var COG = ".MainNavigationBar_footerBar .MainNavigationBar_settingsButton";
     var COG_GAP = 0.35;
     var FOLLOW_MS = 400;
+    var HOME_COLUMN = ".Dashboard_content .DashboardEventPanel_root";
     var HUB_ENTRY = "mp-chat-entry-hub";
     var HUB_LINE = "mp-chat-heard";
     var RACE_ENTRY = "mp-chat-entry-race";
@@ -908,11 +909,28 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 leaving.slice().forEach(function (m) { m.remove(); });
                 panel = std.ui.mount("screen", Panel, {}, { live: false });
                 fill(field());
+                onHomeColumn();
                 Motion.enter(onScreen(PANEL), "rise");
             }
             if (write && !settings)
                 takeKeys();
             changed();
+        }
+
+        // A screen wider than 16:9 has the game's home in its middle, so the panel goes in to the home's right column. Where
+        // that column is no further in than the panel's own place, the panel keeps its place.
+        function onHomeColumn() {
+            var el = onScreen(PANEL);
+            if (!el)
+                return;
+            el.style.marginRight = "";
+            var column = document.querySelector(HOME_COLUMN);
+            var at = column ? column.getBoundingClientRect() : null;
+            if (!at || !(at.width > 0))
+                return;
+            var off = Math.round(el.getBoundingClientRect().right - at.right);
+            if (off > 1)
+                el.style.marginRight = off + "px";
         }
 
         function closePanel() {
@@ -1215,6 +1233,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         listen("keydown", onKeyDown);
         listen("keyup", onKeyUp);
         listen("mousedown", onMouseDown);
+        listen("resize", onHomeColumn);
         listen("compositionstart", function () { composing = typing(); });
         listen("compositionend", function () { composing = false; });
         loadInput();

@@ -779,6 +779,55 @@ test("the hub entry stands beside the cog as soon as it is drawn", async () => {
     near(b);
 });
 
+// The game's home is 102.2222rem wide in the middle of the screen, its right column ends there. The panel's own place is
+// 2.2222rem from the screen's edge.
+function home(p, width, rem) {
+    const size = { width, rem, there: true };
+    const usual = p.document.querySelector;
+    p.document.querySelector = (q) => {
+        if (q.includes("DashboardEventPanel_root")) {
+            const right = size.width / 2 + 51.1111 * size.rem;
+            return size.there ? { getBoundingClientRect: () => ({ right, width: 33.3333 * size.rem }) } : null;
+        }
+        const el = usual(q);
+        if (el && q === ".mp-chat-panel")
+            el.getBoundingClientRect = () => ({ right: size.width - 2.2222 * size.rem - (parseFloat(el.style.marginRight) || 0) });
+        return el;
+    };
+    return size;
+}
+const panelRight = (p) => p.document.querySelector(".mp-chat-panel").getBoundingClientRect().right;
+
+for (const [name, width, rem, moved] of [["1280x720", 1280, 12, 0], ["1280x800", 1280, 13.3333, 0], ["1920x1080", 1920, 18, 0], ["2560x1440", 2560, 24, 0], ["2560x1080", 2560, 18, 320], ["3440x1440", 3440, 24, 440]])
+    test(`the open chat at home ${moved ? "stands on the game's right column" : "keeps its place"}, ${name}`, async () => {
+        const p = await started();
+        home(p, width, rem);
+        for (let n = 1; n <= 3; n++) {
+            p.chat.open();
+            await p.wait(100);
+            assert.equal(p.document.querySelector(".mp-chat-panel").style.marginRight, moved ? moved + "px" : "", `opening ${n}`);
+            p.chat.close();
+            await p.wait(1000);
+        }
+    });
+
+test("the open chat follows the home's right column when the window changes, and keeps its own place on other pages", async () => {
+    const p = await started();
+    const size = home(p, 3440, 24);
+    p.chat.open();
+    await p.wait(100);
+    assert.ok(Math.abs(panelRight(p) - (1720 + 51.1111 * 24)) <= 1);
+    Object.assign(size, { width: 1920, rem: 18 });
+    p.windowListeners.resize.forEach((f) => f({}));
+    assert.equal(p.document.querySelector(".mp-chat-panel").style.marginRight, "");
+    p.chat.close();
+    await p.wait(1000);
+    Object.assign(size, { width: 3440, rem: 24, there: false });
+    p.chat.open();
+    await p.wait(100);
+    assert.equal(p.document.querySelector(".mp-chat-panel").style.marginRight, "");
+});
+
 for (const session of [false, true])
     test(`the panel is as good the third time as the first, ${session ? "in a session" : "in the career"}`, async () => {
         const p = await started(session ? { screen: "weekend", view: "RaceWeekend" } : {});
