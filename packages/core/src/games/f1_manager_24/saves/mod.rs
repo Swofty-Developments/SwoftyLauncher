@@ -248,7 +248,25 @@ impl Save {
             .get_mut(META, 0)
             .is_some_and(|p| p.put_field(field, value, META_FIELDS))
     }
+
+    /// Takes the race weekend out of the career's description, the way the game leaves it out of a save made outside
+    /// one. The game opens a save in its race screens on this description alone, whatever the database holds.
+    pub fn clear_race_meta(&mut self) {
+        if let Some(Value::Struct(fields)) = self.gvas.get_mut(META, 0).map(|p| &mut p.value) {
+            fields.retain(|p| !RACE_FIELDS.contains(&p.name.as_str()));
+        }
+    }
 }
+
+/// What the description says of a race weekend that is on.
+const RACE_FIELDS: [&str; 6] = [
+    "RaceWeekendInProgress",
+    "SessionInProgress",
+    "WeekendStage",
+    "TimeRemaining",
+    "CurrentLap",
+    "LapCount",
+];
 
 fn digest(bytes: &[u8]) -> [u8; 16] {
     Md5::digest(bytes).into()
