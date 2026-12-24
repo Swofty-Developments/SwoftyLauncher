@@ -307,6 +307,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) dialog: Option<Dialog>,
     /// Whether the section was on the screen a second ago.
     shown_before: bool,
+    /// Whether the game that makes a room's career goes on in the room, as the module said when the page was opened.
+    pub(super) one_start: Option<bool>,
     pub(crate) pending: Option<Pending>,
     /// The window that starts the game again for the room once the game that made its career has closed.
     pub(crate) relaunch: Option<AnyWindowHandle>,
@@ -367,6 +369,7 @@ impl ManagerRooms {
             error: None,
             dialog: None,
             shown_before: false,
+            one_start: None,
             pending: None,
             relaunch: None,
             first: cx.new(|cx| InputState::new(window, cx).placeholder(tr("First name"))),
@@ -705,6 +708,12 @@ impl Shell {
         let opened = !std::mem::replace(&mut self.manager.shown_before, shown) && shown;
         if opened {
             self.ask_room_software();
+        }
+        if let Some(c) = client
+            .as_ref()
+            .filter(|_| opened || (shown && self.manager.one_start.is_none()))
+        {
+            self.manager.one_start = Some(c.one_start());
         }
         if let Some(t) = token.as_ref().filter(|_| shown || room.is_some()) {
             mp::NEWER.ask(t);
@@ -1719,10 +1728,25 @@ pub(crate) fn before_start(
             .map_err(|e| format!("{}: {}", tr("Couldn't read the room's addons"), sentence(&e)))?
             .addons;
     }
+    let first = client
+        .as_ref()
+        .filter(|c| goes_on_in_room(intent, || c.one_start()));
     let host = room.as_ref().is_some_and(|r| r.host);
-    let set = mp::session_set(&kept, host, || {
-        client.as_ref()?.room_states(token?, room.as_ref()?)
-    });
+    let set = match first {
+        // The room's starts play its addons in this order.
+        Some(_) => {
+            let mut own: Vec<AddonAt> = Here::read(root, &saves_folder()?, Some(copy))
+                .addons
+                .into_iter()
+                .map(|(id, version)| AddonAt { id, version })
+                .collect();
+            own.sort_by(|a, b| a.id.cmp(&b.id));
+            Some(own)
+        }
+        None => mp::session_set(&kept, host, || {
+            client.as_ref()?.room_states(token?, room.as_ref()?)
+        }),
+    };
     if set.is_none() && room.is_some() {
         note("play: F1 Manager 2024: multiplayer: the room's addons aren't known; the player's own stay on");
     }
@@ -1749,7 +1773,7 @@ pub(crate) fn before_start(
             i,
         )?;
     }
-    if let Some(c) = client {
+    if let Some(c) = &client {
         let me = room
             .as_ref()
             .and_then(|r| r.members.iter().find(|m| m.user == r.user))
@@ -1780,7 +1804,26 @@ pub(crate) fn before_start(
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
     }
+    if let Some(c) = first {
+        match c.arm_first_start(copy) {
+            Ok(()) => note(
+                "play: F1 Manager 2024: multiplayer: one start: the game goes on in the room once it made the career",
+            ),
+            Err(e) => note(&format!(
+                "play: F1 Manager 2024: multiplayer: one start: not for this start, it starts again: {e}"
+            )),
+        }
+    }
     Ok(())
+}
+
+/// Whether the start for `intent` makes a room's career in a game that goes on in the room: `one_start` says whether the
+/// module does that, and is asked only for a new career. Any other start is what it always was.
+pub(super) fn goes_on_in_room(
+    intent: Option<&mp::launch::LaunchIntent>,
+    one_start: impl FnOnce() -> bool,
+) -> bool {
+    matches!(intent, Some(mp::launch::LaunchIntent::Create { .. })) && one_start()
 }
 
 /// What the launcher asks of the module to hand the game its launch intent.

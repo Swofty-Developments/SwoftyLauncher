@@ -15,6 +15,7 @@ use swofty_i18n::{tr, trf};
 
 use super::manager::{Access, Dialog, Join, Leaving, SEATS, Work, can_get_addons, leaving, sentence};
 use super::manager_addons::other_problems;
+use super::manager_born::first_step_text;
 use super::manager_careers::stays_line;
 use super::manager_lobby::Beside;
 use super::manager_preview;
@@ -252,7 +253,7 @@ impl Shell {
             .gap(px(20.))
             .when((running || making) && room.is_none(), |d| {
                 d.child(match making {
-                    true => making_career(p),
+                    true => making_career(self.manager.one_start == Some(true), p),
                     false => Callout::info(tr(
                         "F1 Manager 2024 is running. Close it to create or join a room.",
                     ))
@@ -416,7 +417,7 @@ impl Shell {
                     .child(numbered_step(
                         1,
                         tr("Create a multiplayer career"),
-                        tr("The game makes a new career for the room, then closes and starts again by itself, once. After that you are in the room, and it has an invite code to share."),
+                        first_step_text(self.manager.one_start == Some(true)),
                         p,
                     ))
                     .child(numbered_step(
