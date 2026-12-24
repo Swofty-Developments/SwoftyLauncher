@@ -75,6 +75,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                         here: function (a) { return tell("here", a); },
                         choice: function (a) { return tell("choice", a); },
                         together: function (a) { return tell("together", a); },
+                        result: function (a) { return tell("result", a); },
                         pause: function (a) { return tell("pause", a); },
                         seasonSeen: function (a) { return tell("season_seen", a); },
                         strip: function (a) { return tell("strip", a); }
@@ -726,7 +727,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
 
     function pausedBy(live) {
         var race = live && live.race;
-        if (!race || !race.session || !(race.paused || race.stand))
+        if (!race || !(race.session || race.at_lights === true) || !(race.paused || race.stand))
             return null;
         var pressed = !!(race.pause && race.pause.on);
         var by = race.stand ? race.stand.by : race.paused.by;
@@ -759,6 +760,22 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         return "Nothing has come from the host's race for 5 seconds. The connection may have dropped.";
     }
 
+    // A guest's race stands for as long as the host's does, so the way out stands beside the reason all that time.
+    var WAY_OUT = "Leave the room in the launcher to go on alone.";
+
+    function withWayOut(live, text) {
+        var me = (live.members || []).filter(function (m) { return m.id === live.me; })[0];
+        var by = live.race.stand ? live.race.stand.by : live.race.paused ? live.race.paused.by : null;
+        return !me || me.host || (by === live.me && live.race.frames_stale !== true) ? text : text.replace(/\.$/, "") + ". " + WAY_OUT;
+    }
+
+    // This guest's own race stands at its lights: nothing of the host's has come yet.
+    var AT_LIGHTS = "Waiting for the host's race to start. " + WAY_OUT;
+
+    function saysWayOut(text) {
+        return !!text && text.slice(-WAY_OUT.length) === WAY_OUT;
+    }
+
     var RACE_NOTICE_S = 8;
     var RACE_NOTICES = ["order_refused", "stuck", "race"];
     // The line itself says it while it is so.
@@ -778,9 +795,9 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
     // What a player must hear during a session and no screen says.
     function raceText(live, notices, now, note, red) {
         // A guest's race stands before its lights until the host's is there, and the room names no session before that.
-        if (live && live.race && !live.race.session && live.race.scene && live.race.scene.step === "waiting" && !live.host_left)
+        if (live && live.race && !live.race.session && live.race.at_lights !== true && live.race.scene && live.race.scene.step === "waiting" && !live.host_left)
             return "Waiting for " + shortName(nameOf(live, (live.members.filter(function (m) { return m.host; })[0] || {}).id) || "the host");
-        if (!live || !live.race || !live.race.session)
+        if (!live || !live.race || (!live.race.session && live.race.at_lights !== true))
             return null;
         var stale = live.race.frames_stale === true;
         var fresh = freshNotices(notices, now);
@@ -793,9 +810,11 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
             return note;
         var paused = pausedBy(live);
         if (paused)
-            return paused;
+            return withWayOut(live, paused);
         if (stale)
-            return staleText(live);
+            return withWayOut(live, staleText(live));
+        if (live.race.at_lights === true)
+            return AT_LIGHTS;
         var said = fresh.filter(function (n) { return n.kind === "race" && !PAUSE_NOTICE.test(n.text); })[0];
         return said ? shortNames(live, said.text) : null;
     }
@@ -852,26 +871,26 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         var flag = red && red.text(false);
         var line = aloneText(client, now) || lineText(live, heard, now, pause && pause.note(now), flag, between);
         var kind = !line ? null : aloneText(client, now) || (inTrouble(live) && !troubleTold()) ? "trouble"
-            : line === raceProblem(live, heard, now) ? "problem" : flag && line === shortNames(live, flag) ? "flag" : "line";
+            : line === raceProblem(live, heard, now) ? "problem" : flag && line === shortNames(live, flag) ? "flag" : saysWayOut(line) ? "stands" : "line";
         var where = Place ? Place.view(props.std) : null;
         if (Place)
-            Place.claim("strip", at.view !== "RaceWeekend" ? null : kind === "trouble" ? "trouble" : kind === "flag" || kind === "problem" ? "must" : kind);
+            Place.claim("strip", at.view !== "RaceWeekend" ? null : kind === "trouble" ? "trouble" : kind === "flag" || kind === "problem" ? "must" : kind === "stands" ? "line" : kind);
         if (!stripMay(kind, where, !!(client && client.me() && client.me().host)))
             return null;
         var place = at.weekend === "SessionOptions" ? " f1m-mp-line-under" : where === "page" ? " f1m-mp-line-page" : where ? " f1m-mp-line-low" : "";
         return props.std.h("div", { className: "f1m-mp-line" + place }, line);
     }
 
-    // One line at a time. With the game's screens hidden only a lost connection and a guest's red flag are worth one, and
-    // over a page of the game only the first, in the banner's place while that is free.
+    // One line at a time. With the game's screens hidden only a lost connection, a guest's red flag and a guest's race that
+    // stands are worth one, and over a page of the game not the flag either, in the banner's place while that is free.
     function stripMay(kind, where, host) {
         if (!kind || !Place)
             return !!kind;
-        if (Place.claimed("trouble", "strip") || (kind === "line" && Place.claimed("note", "strip")))
+        if (Place.claimed("trouble", "strip") || ((kind === "line" || kind === "stands") && Place.claimed("note", "strip")))
             return false;
         if (where === "page")
-            return kind === "trouble" && !Place.taken();
-        return where !== "hidden" || kind === "trouble" || (kind === "flag" && !host);
+            return (kind === "trouble" || kind === "stands") && !Place.taken();
+        return where !== "hidden" || kind === "trouble" || kind === "stands" || (kind === "flag" && !host);
     }
 
     // What the host must know beside the red flag's dialog, which has the middle of the screen.

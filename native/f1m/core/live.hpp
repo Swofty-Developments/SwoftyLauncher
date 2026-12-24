@@ -28,6 +28,7 @@
 #include "orders.hpp"
 #include "platform.hpp"
 #include "events.hpp"
+#include "feedback.hpp"
 #include "knowledge.hpp"
 #include "laps.hpp"
 #include "practice.hpp"
@@ -182,6 +183,8 @@ public:
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
+    // race.puppet feedback: the same for what the drivers say of the cars' set-ups (feedback.hpp), which goes with it too.
+    Status feedback(bool on, uint64_t conn = 0);
     // race.puppet host_state {"on"}: off, a guest's session keeps its own state, until the connection that turned it off is
     // gone.
     Status host_state(bool on, uint64_t conn = 0);
@@ -206,8 +209,9 @@ public:
     // race.control gate_state: {armed, held, passed (proceeds that ran untouched while armed), hooked}.
     Status gate_state(Done done);
     // race.puppet begin and end, from the bridge connection `conn` (0: none). A game that shows the host's race already
-    // does not go back to its own: after an end it stands still until its session is left.
-    Status puppet(bool on, uint64_t conn = 0);
+    // does not go back to its own: after an end it stands still until its session is left. begin {"frees": true}: whoever
+    // begins it ends it when nothing comes from the host any more. Only then does a guest's own race stand with the host's.
+    Status puppet(bool on, uint64_t conn = 0, bool frees = false);
     // A bridge connection closed: a puppet it began is ended, its controller map is dropped, and what it held of Continue
     // goes on for GONE_MS, for a launcher that starts again.
     void closed(uint64_t conn);
@@ -363,10 +367,7 @@ private:
     recording::Puppet puppet_;
     orders::Echo echo_;
     knowledge::Sender knowledge_;
-    std::string knowledge_why_;
-    bool knowledge_told_ = false;
-    std::atomic<bool> knowledge_off_{false};
-    std::atomic<uint64_t> knowledge_conn_{0};
+    feedback::Sender feedback_;
     events::Sender events_out_;
     events::Receiver events_in_;
     std::vector<std::function<void(const events::Event &)>> event_uses_;
@@ -404,14 +405,27 @@ private:
     bool messages_told_ = false;
     int64_t messages_since_ms_ = 0;
     unsigned messages_shown_ = 0;
+    // One list of the host's frames that goes into this game's own cars, and whether a connection turned it off.
+    struct Taught {
+        const char *key, *what;
+        std::atomic<bool> off{false};
+        std::atomic<uint64_t> conn{0};
+        // The frame whose values wait for the host's race to be on screen, and which two sessions it came for. Of two whose
+        // values were bad once, no more are taken.
+        std::string frame{}, why{};
+        std::optional<unsigned> stopped{};
+        unsigned pairing = 0;
+        bool told = false;
+        Status turn(bool on, uint64_t by);
+        void closed(uint64_t by);
+    };
+    Taught known_{"knowledge", "what practice taught"}, spoken_{"feedback", "what the drivers say of the set-ups of"};
     bool shares_knowledge() const;
-    // The frame whose values wait for the host's race to be on screen, and which two sessions it came for. Of two whose
-    // values were bad once, no more are taken.
-    std::string knowledge_frame_;
-    std::optional<unsigned> knowledge_stopped_;
-    unsigned knowledge_pairing_ = 0;
-    void take_knowledge(const std::string &frame);
-    void show_knowledge(uintptr_t sim);
+    bool shares_feedback() const;
+    void take_taught(Taught *t, bool shares, const std::string &frame);
+    void show_taught(Taught *t, bool shares, uintptr_t sim, const std::function<knowledge::Shown(const std::string &)> &show);
+    void take_practice(const std::string &frame);
+    void show_practice(uintptr_t sim);
     laps::Sender laps_;
     laps::Pages pages_;
     unsigned stints_told_ = 0, pages_drops_ = 0;

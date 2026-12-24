@@ -290,7 +290,7 @@ impl Shell {
                 .shown_room()
                 .filter(|_| self.rooms.in_room())
                 .map(|r| r.code.clone()),
-            GameId::F1Manager24 => self.manager.view.room.as_ref().map(|r| r.code.clone()),
+            GameId::F1Manager24 => self.manager.view.open_room().map(|r| r.code.clone()),
             _ => None,
         }
     }

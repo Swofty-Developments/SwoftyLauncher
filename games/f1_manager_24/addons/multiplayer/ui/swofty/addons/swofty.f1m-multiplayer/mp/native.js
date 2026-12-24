@@ -205,8 +205,17 @@ define([], function () {
             next[k] = undefined;
         });
         var out;
+        // The game reads this.state in some of its drawing too.
+        var kept = self.state;
+        if (shown !== state)
+            self.state = shown;
         if (next === given) {
-            out = stock.call(self, given, shown, context);
+            try {
+                out = stock.call(self, given, shown, context);
+            } finally {
+                if (self.state === shown)
+                    self.state = kept;
+            }
         } else {
             self.props = next;
             try {
@@ -218,6 +227,8 @@ define([], function () {
                 changed.forEach(function (p) { strike(p, e); });
             } finally {
                 self.props = given;
+                if (self.state === shown)
+                    self.state = kept;
             }
         }
         active.forEach(function (p) {

@@ -795,6 +795,26 @@
    "match": "0x1422bf445",
    "target": "0x1422bf445"
   },
+  "race.puppet.feedback": {
+   "match": "0x1422ab475",
+   "target": "0x1422ab475"
+  },
+  "race.puppet.feedback_best": {
+   "match": "0x1422ab534",
+   "target": "0x1422ab534"
+  },
+  "race.puppet.feedback_count": {
+   "match": "0x1422bdc40",
+   "target": "0x1422bdc40"
+  },
+  "race.puppet.feedback_zones": {
+   "match": "0x1422c0470",
+   "target": "0x1422c0470"
+  },
+  "race.puppet.feedback_share": {
+   "match": "0x1422bfa88",
+   "target": "0x1422bfa88"
+  },
   "race.puppet.events": {
    "match": "0x1423110c0",
    "target": "0x1423110c0"
@@ -904,6 +924,7 @@
   "race.control.practice_drivers": true,
   "race.control.line_up": true,
   "race.puppet.knowledge": true,
+  "race.puppet.feedback": true,
   "race.puppet.events": true,
   "race.puppet.replays": true,
   "race.control.session_setup": true,

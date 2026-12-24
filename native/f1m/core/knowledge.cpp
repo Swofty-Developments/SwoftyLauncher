@@ -12,9 +12,6 @@
 
 namespace f1m::knowledge {
 
-namespace {
-
-// The car's block in the weekend that runs `sim`; 0 when there is none.
 uintptr_t block_of(Platform &p, uintptr_t sim, uintptr_t handlers, unsigned car)
 {
     uintptr_t weekend = 0, runs = 0;
@@ -24,12 +21,18 @@ uintptr_t block_of(Platform &p, uintptr_t sim, uintptr_t handlers, unsigned car)
     return setup::block(weekend, car) - setup::IN_BLOCK;
 }
 
-std::optional<int64_t> whole(Platform &p, uintptr_t at)
+std::optional<float> share_at(Platform &p, uintptr_t at)
 {
     float v = 0;
-    if (!p.get(at, &v) || !(v >= 0 && v <= 1))
-        return std::nullopt;
-    return std::llround(double(v) * double(WHOLE));
+    return p.get(at, &v) && v >= 0 && v <= 1 ? std::optional(v) : std::nullopt;
+}
+
+namespace {
+
+std::optional<int64_t> whole(Platform &p, uintptr_t at)
+{
+    const auto v = share_at(p, at);
+    return v ? std::optional<int64_t>(std::llround(double(*v) * double(WHOLE))) : std::nullopt;
 }
 
 // None when one is not a number from 0 to 1; `bad` names it.
@@ -141,24 +144,31 @@ bool write(Platform &p, const Write &w)
 
 } // namespace
 
-std::string Sender::due(Platform &p, uintptr_t sim, uintptr_t handlers, const std::map<uint8_t, Controller> &driving,
-                        int64_t now_ms)
+bool Pace::due(Platform &p, uintptr_t sim, int64_t now_ms)
 {
     float second = 0;
     if (!p.get(sim + sim::SECOND, &second))
-        return {};
+        return false;
     if (sim != sim_ || second < seen_)
         stopped_ = false;
     sim_ = sim;
     seen_ = second;
     if (stopped_)
-        return {};
+        return false;
     // The session's last second goes out whenever it comes, as no other follows it.
     const bool over = orders::before_session(p, sim);
     if (sent_ms_ && second >= second_ && !over && now_ms - *sent_ms_ < INTERVAL_MS)
-        return {};
+        return false;
     second_ = second;
     sent_ms_ = now_ms;
+    return true;
+}
+
+std::string Sender::due(Platform &p, uintptr_t sim, uintptr_t handlers, const std::map<uint8_t, Controller> &driving,
+                        int64_t now_ms)
+{
+    if (!pace_.due(p, sim, now_ms))
+        return {};
     swofty::json::Array cars;
     for (const auto &[car, who] : driving) {
         if (who == Controller::ai || orders::own_car(p, sim, car))
@@ -169,8 +179,7 @@ std::string Sender::due(Platform &p, uintptr_t sim, uintptr_t handlers, const st
         std::string bad;
         const auto v = values_at(p, block, &bad);
         if (!v) {
-            stopped_ = true;
-            problem_ = "car " + std::to_string(car) + ", " + bad;
+            pace_.stop("car " + std::to_string(car) + ", " + bad);
             return {};
         }
         swofty::json::Object o;
@@ -187,10 +196,10 @@ std::string Sender::due(Platform &p, uintptr_t sim, uintptr_t handlers, const st
     return cars.empty() ? std::string() : swofty::json::dump(swofty::json::Value(std::move(cars)));
 }
 
-Shown show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view frame_json, bool host_sets_up)
+Shown own_cars(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view frame_json, const char *key, const See &see)
 {
     Shown shown;
-    if (frame_json.find("\"knowledge\"") == std::string_view::npos)
+    if (frame_json.find('"' + std::string(key) + '"') == std::string_view::npos)
         return shown;
     swofty::json::Error err;
     const auto frame = swofty::json::parse(frame_json, &err);
@@ -201,11 +210,10 @@ Shown show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view fram
         shown.bad = std::move(what);
         return shown;
     };
-    const auto *cars = frame["knowledge"].if_array();
+    const auto *cars = frame[key].if_array();
     if (!cars)
         return bad("the host's are not a list");
     std::set<unsigned> seen;
-    std::vector<Write> writes;
     for (const auto &c : *cars) {
         const auto &index = c["car"];
         if (!index.is_int() || index.as_int() < 0 || index.as_int() >= static_cast<int64_t>(car_count(p, sim)))
@@ -214,40 +222,55 @@ Shown show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view fram
         const std::string named = "car " + std::to_string(car) + ", ";
         if (!seen.insert(car).second)
             return bad(named + "twice in the host's");
+        const bool own = orders::own_car(p, sim, car);
+        const uintptr_t block = own ? block_of(p, sim, handlers, car) : 0;
+        if (own && !block)
+            shown.why = "this game's weekend is not there";
+        if (const std::string what = see(c, block, car, &shown); !what.empty())
+            return bad(named + what);
+    }
+    return shown;
+}
+
+Shown show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view frame_json, bool host_sets_up)
+{
+    std::vector<Write> writes;
+    const See see = [&](const swofty::json::Value &c, uintptr_t block, unsigned car, Shown *out) -> std::string {
         auto host = parse(c);
         if (!host)
-            return bad(named + "a value of the host's");
-        if (!orders::own_car(p, sim, car))
-            continue;
-        const uintptr_t block = block_of(p, sim, handlers, car);
-        if (!block) {
-            shown.why = "this game's weekend is not there";
-            continue;
-        }
+            return "a value of the host's";
+        if (!block)
+            return {};
         std::string field;
         const auto now = values_at(p, block, &field);
         if (!now)
-            return bad(named + "this game's own " + field);
+            return "this game's own " + field;
         if (now->driver != host->driver) {
-            shown.why = "another driver is in the car here than in the host's game";
-            continue;
+            out->why = "another driver is in the car here than in the host's game";
+            return {};
         }
         const uintptr_t kept = driver_track(p, block - setup::block(0, car) + setup::IN_BLOCK, car, block);
         const auto known = kept ? whole(p, kept) : std::nullopt;
         if (!known)
-            return bad(named + "the driver's own value of the track is not where it is expected");
+            return "the driver's own value of the track is not where it is expected";
         uint8_t waits = 0;
         if (host_sets_up && p.get(orders::block(sim, car) + car_setup::SUBMITTED, &waits) && waits)
             host->confidence = now->confidence;
         Write w{.block = block, .kept = kept, .now = *now, .host = *host};
         if (!weights(p, &w))
-            return bad(named + "the weights of the set-up confidence");
+            return "the weights of the set-up confidence";
         if (*now != *host || *known != host->track)
             writes.push_back(w);
-    }
+        return {};
+    };
+    Shown shown = own_cars(p, sim, handlers, frame_json, "knowledge", see);
+    if (!shown.bad.empty())
+        return shown;
     for (const auto &w : writes) {
-        if (!write(p, w))
-            return bad("this game's values do not take a write");
+        if (!write(p, w)) {
+            shown.bad = "this game's values do not take a write";
+            return shown;
+        }
         shown.changed++;
     }
     return shown;

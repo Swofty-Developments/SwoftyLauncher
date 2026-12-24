@@ -342,12 +342,14 @@ test("the end of the host's page ends no pause of another", async () => {
     assert.deepEqual(r.sent, [{ on: true }]);
 });
 
+const WAY_OUT = "Leave the room in the launcher to go on alone.";
+
 test("the line says what the session stands for", () => {
     const { lineText } = load("main.js");
     const says = (me, why, who = "a", more = {}) => lineText({
         me, members: [{ id: "a", name: "Hana", host: true }, { id: "b", name: "Ari" }],
         race: { session: "race", paused: { by: "a" }, stands: true, stand: { clock: 3.5, why, by: who, who: { a: "Hana", b: "Ari" }[who] }, ...more },
-    }, [], 1e12);
+    }, [], 1e12)?.replace(me === "b" && who !== "b" ? ". " + WAY_OUT : "", "") ?? null;
     assert.equal(says("b", "setup"), "Hana is changing the set-up");
     assert.equal(says("a", "setup", "b", { pause: pause(true, "b") }), "Ari is changing the set-up");
     assert.equal(says("b", "setup", "b", { pause: pause(true, "b") }), "The session stands while you change the set-up");
@@ -439,7 +441,7 @@ test("the line in the race says who paused, what was refused, and that nothing c
     assert.equal(lineText(both, [], now), "You paused the session");
     assert.equal(lineText({ ...both, me: "a" }, [], now), "Ari paused the session");
     const old = live({ pause: null, paused: { by: "a" } });
-    assert.equal(lineText(old, [], now), "Hana's game is paused");
+    assert.equal(lineText(old, [], now), "Hana's game is paused. " + WAY_OUT);
     assert.equal(pausedBy({ ...old, me: "a" }), null, "the host's own menu");
     const refused = { id: 1, kind: "order_refused", text: "The host's game refused your pit order.", at };
     assert.equal(lineText(both, [refused], now), refused.text);
@@ -452,11 +454,42 @@ test("the line in the race says who paused, what was refused, and that nothing c
     assert.match(lineText(live({ frames_stale: true }), [{ ...refused, kind: "stuck" }], now), /connection may have dropped/);
     const answers = live({ frames_stale: true });
     answers.members[0].ping_ms = 30;
-    assert.equal(lineText(answers, [], now), "Hana's game is standing still");
+    assert.equal(lineText(answers, [], now), "Hana's game is standing still. " + WAY_OUT);
     answers.members[0].connected = false;
     assert.match(lineText(answers, [], now), /connection may have dropped/);
     assert.equal(lineText(live({}), [], now, "The session is still running."), "The session is still running.");
     assert.equal(lineText({ ...both, race: { ...both.race, session: null } }, [refused], now), null, "only during a session");
+});
+
+test("a guest reads the way out for as long as its race stands", () => {
+    const { lineText } = load("main.js");
+    const now = 1e12;
+    const live = (race, me = "b") => ({ me, members: [{ id: "a", name: "Hana", host: true, ping_ms: 30 }, { id: "b", name: "Ari" }, { id: "c", name: "Bo" }],
+        race: { session: "race", ...race } });
+    const stands = [
+        { paused: { by: "a" }, pause: pause(true, "a") },
+        { paused: { by: "a" }, stand: { clock: 7, why: "pause", by: "a", who: "Hana" } },
+        { paused: { by: "c" }, pause: pause(true, "c") },
+        { frames_stale: true },
+        { frames_stale: true, paused: { by: "b" }, pause: pause(true, "b") },
+    ];
+    for (const race of stands) {
+        const said = lineText(live(race), [], now);
+        assert.ok(said.endsWith(". " + WAY_OUT) && !said.includes(".."), said);
+        assert.equal(lineText(live(race), [], now + 3_600_000), said, "an hour later, after a restart of the launcher too");
+        const other = { id: 1, kind: "race", text: "Bo is back", at: now / 1000 };
+        assert.equal(lineText(live(race), [other], now), said, "beside another notice");
+        const refused = { ...other, kind: "order_refused", text: "No." };
+        assert.equal(lineText(live(race), [refused], now), "No.");
+        assert.equal(lineText(live(race), [refused], now + 9000), said, "again after it");
+        assert.ok(!(lineText(live(race, "a"), [], now) || "").includes(WAY_OUT), "the host goes on itself");
+    }
+    assert.equal(lineText(live({}), [], now), null, "nothing stands");
+    for (const session of ["race", null]) {
+        assert.equal(lineText(live({ session, at_lights: true }), [], now), "Waiting for the host's race to start. " + WAY_OUT);
+        assert.equal(lineText(live({ session, at_lights: false }), [], now), null);
+    }
+    assert.equal(lineText(live({ at_lights: true, ...stands[1] }), [], now), "Hana paused the session. " + WAY_OUT, "a real pause goes first");
 });
 
 test("a guest whose race stands before its lights reads who it waits for", () => {
@@ -469,6 +502,8 @@ test("a guest whose race stands before its lights reads who it waits for", () =>
     assert.equal(lineText(live({ scene: null }), [], 0), null);
     assert.equal(lineText(live({ ...waits, session: "race" }), [], 0), null, "the host's race is there");
     assert.equal(lineText(live(waits), [], 0, null, null, true), null);
+    assert.equal(lineText(live({ ...waits, at_lights: true }), [], 0), "Waiting for the host's race to start. " + WAY_OUT, "at its lights it reads the way out too");
+    assert.equal(lineText(live({ ...waits, at_lights: true, stand: { clock: 7, why: "pause", by: "a", who: "Hana" }, paused: { by: "a" } }), [], 0), "Hana paused the session. " + WAY_OUT);
 });
 
 test("a long name is cut, so the line keeps to one row", () => {
