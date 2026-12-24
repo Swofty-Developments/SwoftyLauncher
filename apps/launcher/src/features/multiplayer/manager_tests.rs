@@ -412,9 +412,10 @@ fn a_seat_says_who_is_in_the_room_while_no_game_runs() {
 #[test]
 fn a_player_who_comes_back_finds_their_team_picked_and_only_an_away_ones_can_be_freed() {
     let mut join = Join::default();
-    join.took(serde_json::from_value(serde_json::json!({ "code": "F1-ABC123", "mine": 3 })).unwrap());
+    let mine = serde_json::from_value(serde_json::json!({ "code": "F1-ABC123", "mine": 3 })).unwrap();
+    join.took(mine, Vec::new());
     assert_eq!(join.team, Some(3));
-    join.took(Look::default());
+    join.took(Look::default(), Vec::new());
     assert_eq!(join.team, None, "another room's team");
 
     let read = |keeps: bool, host: bool| -> Room {

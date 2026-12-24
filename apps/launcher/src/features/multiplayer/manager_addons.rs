@@ -20,7 +20,7 @@ use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
 use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::{ProgressBar, addon_icon, badge, format};
+use crate::ui::{ProgressBar, badge, format};
 
 /// A row's height, the same in every state.
 const ROW: f32 = 46.;
@@ -554,7 +554,18 @@ impl Shell {
             .or_else(|| {
                 let side = self.games.side()?;
                 let here = side.listing.addons.iter().find(|a| a.manifest.id == addon.id)?;
-                Some(addon_icon(here.icon.as_ref()?, ICON, p))
+                let file = here
+                    .icon
+                    .clone()
+                    .filter(|f| f.extension().is_none_or(|e| e != "svg"))?;
+                Some(
+                    div()
+                        .size(px(ICON))
+                        .flex_shrink_0()
+                        .rounded(px(ICON * 0.22))
+                        .overflow_hidden()
+                        .child(img(file).size_full().rounded(px(ICON * 0.22))),
+                )
             })
             .unwrap_or_else(|| badge(IconName::Package, ICON, p));
         let version = match &addon.have {
