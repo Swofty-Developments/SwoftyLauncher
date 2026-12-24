@@ -430,7 +430,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const SAVE_SETTLE_MS = 2000;
     const SLOT_WAIT_MS = 6000;
     const MENU_WAIT_MS = 20000;
-    const LOAD_WAIT_MS = 5000;
+    const LOAD_WAIT_MS = 16000;
     const LOAD_QUIET_MS = 15000;
     const LOOK_TITLE = "Season cars";
 
@@ -492,6 +492,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     let waiting = null;
     let loadSent = 0;
     let opening = false;
+    let loading = false;
 
     // Something else opens a career from this page. A season start the launcher tells of only after that stays with the
     // launcher: the save it writes may be the one being read, and the career's hub goes back for it once.
@@ -1365,13 +1366,19 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     function load(slot, opts) {
         const show = !opts || opts.show !== false;
         const named = slot === undefined || slot === null ? null : String(slot);
+        if (loading) {
+            log.core.info("career: " + (named === null ? "ContinueGame" : "LoadGame " + named) + " came while a career is being opened, it is not passed on");
+            return Promise.resolve();
+        }
+        loading = true;
+        const opened = () => { loading = false; };
         return startClear(named === null ? "ContinueGame" : "LoadGame " + named).then((clear) => {
             if (!clear)
                 throw new Error("the season is still being put into the new career");
             opensCareer();
             return modules();
         }).then((M) => {
-            quiet.hold("career load", LOAD_QUIET_MS);
+            quiet.hold("career load", LOAD_WAIT_MS + LOAD_QUIET_MS);
             const wait = new Promise((resolve) => setTimeout(() => resolve(true), LOAD_WAIT_MS));
             return Promise.race([forgetCreated().then(() => prepareLoad(named)), wait]).then((ok) => {
                 if (ok === false) {
@@ -1380,6 +1387,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                         ui.blocked(STUCK_TITLE, STUCK_MESSAGE);
                     throw new Error(STUCK_MESSAGE);
                 }
+                quiet.hold("career load", LOAD_QUIET_MS);
                 const go = () => sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
                 const wrong = lookMismatch(current.type);
                 if (wrong)
@@ -1398,6 +1406,9 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 quiet.release("career load");
                 throw e;
             });
+        }).then(opened, (e) => {
+            opened();
+            throw e;
         });
     }
 

@@ -139,3 +139,35 @@ test("a saved career of a closed type loads as that type, with its looks", async
     assert.strictEqual(career.current().id, "s/2022");
     assert.ok(calls.includes("s2022"));
 });
+
+function slowNative(answer) {
+    const sent = [];
+    const order = [];
+    const log = { core: { info() {}, warn() {}, error() {}, debug() {} }, flush: () => Promise.resolve() };
+    const quiet = define(QUIET, { "./log": log });
+    const http = { stats: () => ({}), failure: (r) => new Error("HTTP " + r.status), request: () => Promise.resolve({ status: 200, json: { career: "s/2022", year: 2022 } }) };
+    const engine = { sendEvent: (...a) => { sent.push(a); order.push("load"); } };
+    const game = { loadAll: () => Promise.resolve({ "common/core/Engine": engine, "project/utils/FrontendNavigation": {}, "project/data/FrontendScreens": {} }) };
+    const career = define(CAREER, { "../lib/log": log, "../lib/quiet": quiet, "../lib/http": http, "../lib/game": game, "../lib/data": { get: () => undefined, getMany: () => ({}), children: () => [] } });
+    const looks = [{ addon: "s", key: "2022", when: { career: "s/2022" }, data: { set: "s2022", writes: [{ class: "CarActor", property: "CarDataAsset", asset: "/Game/A.A" }] } }];
+    career.setup({ bridge: { career: "http://127.0.0.1:1/career" }, careers: TYPES, records: { "car.look": looks } }, { emit() {} });
+    career.setNative({ ready: Promise.resolve(true), call: () => new Promise((resolve) => setTimeout(() => { order.push("cars"); resolve({ status: "ok", reason: null, result: null }); }, answer)) });
+    return { career, sent, order };
+}
+
+test("a load waits for season cars that take longer than five seconds", async () => {
+    const t = slowNative(5500);
+    await t.career.load("save2");
+    assert.deepStrictEqual(t.order, ["cars", "load"]);
+});
+
+test("a second press while a career is being opened sends nothing, and the next load works", async () => {
+    const t = slowNative(50);
+    const first = t.career.load("save2");
+    await t.career.load("save2");
+    assert.strictEqual(t.sent.length, 0);
+    await first;
+    assert.deepStrictEqual(t.sent, [["LoadGame", "save2"]]);
+    await t.career.load("save3");
+    assert.deepStrictEqual(t.sent[1], ["LoadGame", "save3"]);
+});
