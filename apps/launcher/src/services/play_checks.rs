@@ -501,19 +501,51 @@ pub(crate) fn limit_line(check: &swofty_core::build::TrackLimitCheck, t: &LimitT
         t.total.as_millis(),
         check.fitting.as_millis(),
     );
+    if let Some(l) = check.limit.as_ref().filter(|l| !l.calendar.is_empty()) {
+        let _ = write!(line, ", put on the career's calendar: {}", l.calendar.join(", "));
+    }
     line
 }
 
-pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
+fn some_of(names: &[String]) -> String {
     const SHOWN: usize = 4;
-    let list = match names.len().saturating_sub(SHOWN) {
+    match names.len().saturating_sub(SHOWN) {
         0 => names.join(", "),
         more => trf!(
             "{shown} and {more} more",
             shown = names[..SHOWN].join(", "),
             more = more
         ),
-    };
+    }
+}
+
+/// [`limit_text`] for a career, whose addons no player can turn off: what is left out, and which of it is on its
+/// calendar.
+pub(crate) fn career_limit_text(room: usize, names: &[String], calendar: &[String]) -> String {
+    let mut text = fill(
+        &trn(
+            names.len(),
+            "The game holds {room} tracks, so {count} track of this career is left out: {list}.",
+            "The game holds {room} tracks, so {count} tracks of this career are left out: {list}.",
+        ),
+        &[("room", room.to_string()), ("list", some_of(names))],
+    );
+    if !calendar.is_empty() {
+        text.push(' ');
+        text.push_str(&fill(
+            &trn(
+                calendar.len(),
+                "{list} was put on its calendar. If a later round still races there, the player who started the career should choose another track for it in Edit career.",
+                "{list} were put on its calendar. If later rounds still race there, the player who started the career should choose other tracks for them in Edit career.",
+            ),
+            &[("list", calendar.join(", "))],
+        ));
+    }
+    text
+}
+
+pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
+    let list = some_of(names);
     fill(
         &trn(
             names.len(),
@@ -525,7 +557,11 @@ pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
 }
 
 pub(crate) fn limit_note(limit: &swofty_core::tracks::TrackLimit) -> Note {
-    Note::warning(tr("Too many tracks"), limit_text(limit.room, &limit.names))
+    let text = match limit.career {
+        true => career_limit_text(limit.room, &limit.names, &limit.calendar),
+        false => limit_text(limit.room, &limit.names),
+    };
+    Note::warning(tr("Too many tracks"), text)
 }
 
 fn lonely(
@@ -921,12 +957,36 @@ mod tests {
     }
 
     #[test]
+    fn a_careers_limit_names_its_calendars_tracks_and_never_tells_to_turn_addons_off() {
+        let limit = swofty_core::tracks::TrackLimit {
+            room: 64,
+            stock: 43,
+            names: ["Mugello", "Okayama"].map(String::from).into(),
+            career: true,
+            ..Default::default()
+        };
+        let plain = "The game holds 64 tracks, so 2 tracks of this career are left out: Mugello, Okayama.";
+        assert_eq!(limit_note(&limit).body, plain);
+        let limit = swofty_core::tracks::TrackLimit {
+            calendar: vec!["Okayama".into()],
+            ..limit
+        };
+        assert_eq!(
+            limit_note(&limit).body,
+            format!(
+                "{plain} Okayama was put on its calendar. If a later round still races there, the player who started the career should choose another track for it in Edit career."
+            )
+        );
+    }
+
+    #[test]
     fn limit_note_is_a_sticky_warning() {
         let limit = swofty_core::tracks::TrackLimit {
             room: 64,
             stock: 35,
             names: vec!["Mugello".into()],
             addons: vec!["mod.mugello".into()],
+            ..Default::default()
         };
         let n = limit_note(&limit);
         assert_eq!(n.title, "Too many tracks");
@@ -984,6 +1044,7 @@ mod tests {
                 stock: 43,
                 names: vec!["Mugello".into(), "Kyalami".into()],
                 addons: vec!["mod.mugello".into(), "mod.kyalami".into()],
+                ..Default::default()
             }),
         };
         let t = LimitTimes {
@@ -995,6 +1056,10 @@ mod tests {
             "[play] track limit: the on addons add 31 tracks, at least the 22 that can fill the game's track lists \
              (64 tracks), so the check fitted their tracks to the lists: 424 ms (identity 3 ms, counting 8 ms, \
              fitting 412 ms, record 1 ms); 2 tracks left out"
+        );
+        check.limit.as_mut().unwrap().calendar = vec!["Kyalami".into()];
+        assert!(
+            limit_line(&check, &t).ends_with("; 2 tracks left out, put on the career's calendar: Kyalami")
         );
         check.limit = None;
         assert!(limit_line(&check, &t).ends_with("record 1 ms); none left out"));

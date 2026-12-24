@@ -713,11 +713,13 @@ pub fn write_room_profile(
 }
 
 /// Writes the career profile for a career's set ([`career_profile`]) with this player's cosmetic addons and
-/// cosmetic option values from `own_profile`, and returns it as [`write_room_profile`] does.
+/// cosmetic option values from `own_profile`, and returns it as [`write_room_profile`] does. `calendar` is the race
+/// weekends the career's calendar was given, whose tracks the build keeps first.
 pub fn write_career_profile(
     store: &Store,
     set: &CareerProfile,
     left_out: &[String],
+    calendar: Vec<String>,
     own_profile: &str,
     listing: impl FnOnce() -> Option<Vec<Addon>>,
 ) -> crate::Result<(Profile, Vec<LeftOff>)> {
@@ -729,6 +731,7 @@ pub fn write_career_profile(
     cosmetic.retain(|id| left_off.iter().all(|l| l.id != *id));
     let kept = store.profile(CAREER_PROFILE).ok();
     let mut p = career_profile(set, left_out, &cosmetic, &installed, kept.as_ref());
+    p.calendar = calendar;
     if let Some(own) = &own {
         keep_own_options(&mut p, own, &installed);
     }

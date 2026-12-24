@@ -54,6 +54,10 @@ pub struct Profile {
     /// The active shader config (`personal:<slug>` or `addon:<id>/<file stem>`); `None` is shaders off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader: Option<String>,
+    /// The race weekends a career's calendar was given, the ones to keep first at the front: their tracks fill the
+    /// game's track lists before any other added track.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calendar: Vec<String>,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unknown: BTreeMap<String, serde_json::Value>,
 }
@@ -87,6 +91,7 @@ impl Profile {
             state: BTreeMap::new(),
             launcher_saves: true,
             shader: None,
+            calendar: Vec::new(),
             unknown: BTreeMap::new(),
         };
         p.normalise();
@@ -104,6 +109,7 @@ impl Profile {
             state: BTreeMap::new(),
             launcher_saves: true,
             shader: None,
+            calendar: Vec::new(),
             unknown: BTreeMap::new(),
         }
     }

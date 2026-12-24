@@ -18,6 +18,8 @@ const REPORTS_DIR: &str = "careers";
 pub const MAX_OPS: usize = 200;
 const MAX_LABEL: usize = 200;
 const CALENDAR_OPS: &str = "season.calendar.";
+const SET_ROUND: &str = "season.calendar.set_round";
+const REORDER: &str = "season.calendar.reorder";
 const MAX_NUMBER: u8 = 99;
 
 /// One op in a batch, as the server keeps it.
@@ -78,6 +80,57 @@ impl CareerEdits {
             .filter(|b| b.applied_version.is_none() && b.seq > self.applied)
             .collect();
         out.sort_by_key(|b| b.seq);
+        out
+    }
+
+    /// The weekends these changes put on the career's calendar, by the names the game gives them: the rounds of the
+    /// newest change first, each change in the order it races them, and a weekend another took the round of last.
+    /// Both players' launchers read the same list, so both builds keep the same tracks.
+    pub fn calendar_weekends(&self) -> Vec<String> {
+        let mut batches: Vec<&EditBatch> = self.batches.iter().filter(|b| b.changes_calendar()).collect();
+        batches.sort_by_key(|b| b.seq);
+        let mut out: Vec<String> = Vec::new();
+        let mut rounds: BTreeMap<u64, String> = BTreeMap::new();
+        for b in batches {
+            let mut set: BTreeMap<u64, String> = BTreeMap::new();
+            let mut order: Vec<String> = Vec::new();
+            for op in &b.ops {
+                match op.op.as_str() {
+                    SET_ROUND => {
+                        if let (Some(round), Some(weekend)) =
+                            (op.args["round"].as_u64(), op.args["weekend"].as_str())
+                        {
+                            set.insert(round, weekend.to_owned());
+                        }
+                    }
+                    REORDER => {
+                        let names = op.args["order"].as_array().into_iter().flatten();
+                        order = names.filter_map(Value::as_str).map(str::to_owned).collect();
+                    }
+                    _ => {}
+                }
+            }
+            for (round, weekend) in &set {
+                if let Some(was) = rounds.insert(*round, weekend.clone())
+                    && let Some(i) = out.iter().position(|w| *w == was)
+                {
+                    let was = out.remove(i);
+                    out.push(was);
+                }
+            }
+            if !order.is_empty() {
+                rounds.clear();
+            }
+            let mut now: Vec<String> = Vec::new();
+            for weekend in order.into_iter().chain(set.into_values()) {
+                if !now.contains(&weekend) {
+                    now.push(weekend);
+                }
+            }
+            out.retain(|w| !now.contains(w));
+            now.append(&mut out);
+            out = now;
+        }
         out
     }
 
@@ -797,7 +850,7 @@ impl Draft {
         tracks.sort_by_key(|(r, _, _)| *r);
         for (round, pick, label) in tracks {
             out.push(EditOp {
-                op: "season.calendar.set_round".into(),
+                op: SET_ROUND.into(),
                 args: json!({
                     "round": round,
                     "weekend": pick.weekend,
@@ -911,6 +964,45 @@ mod tests {
             label: label.into(),
             modded: false,
         }
+    }
+
+    fn batch(seq: u64, ops: Value) -> EditBatch {
+        serde_json::from_value(json!({ "seq": seq, "ops": ops })).unwrap()
+    }
+
+    fn set_round(round: u32, weekend: &str) -> Value {
+        json!({ "op": "season.calendar.set_round", "args": { "round": round, "weekend": weekend } })
+    }
+
+    #[test]
+    fn the_calendars_weekends_come_newest_change_first_and_the_same_from_any_order_of_batches() {
+        let reorder = json!({ "op": "season.calendar.reorder",
+                              "args": { "order": ["rw_kyalami_26", "rw_monza_26", "rw_sochi_26"] } });
+        let mut edits = CareerEdits {
+            batches: vec![
+                batch(
+                    1,
+                    json!([set_round(3, "rw_mugello_26"), set_round(5, "rw_sochi_26")]),
+                ),
+                batch(2, json!([{ "op": "drivers.swap", "args": { "a": 1, "b": 2 } }])),
+                batch(3, json!([set_round(3, "rw_kyalami_26")])),
+            ],
+            ..CareerEdits::default()
+        };
+        let want = ["rw_kyalami_26", "rw_sochi_26", "rw_mugello_26"];
+        assert_eq!(
+            edits.calendar_weekends(),
+            want,
+            "the one whose round went to another comes last"
+        );
+        edits.batches.reverse();
+        assert_eq!(edits.calendar_weekends(), want);
+        edits.batches.push(batch(4, json!([reorder])));
+        assert_eq!(
+            edits.calendar_weekends(),
+            ["rw_kyalami_26", "rw_monza_26", "rw_sochi_26", "rw_mugello_26"]
+        );
+        assert!(CareerEdits::default().calendar_weekends().is_empty());
     }
 
     #[test]

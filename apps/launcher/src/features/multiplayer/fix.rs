@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use swofty_core::catalog;
-use swofty_core::online::multiplayer::client::Local;
+use swofty_core::online::multiplayer::client::{self as diag, Local};
 use swofty_core::online::multiplayer::matching::{
     self, Blocker, CAREER_PROFILE, LeftOff, Own, Progress, ROOM_PROFILE, Unlisted,
 };
@@ -652,6 +652,7 @@ pub(crate) fn run_career(
     left_out: &[String],
     host: bool,
     room_addons: Vec<catalog::Addon>,
+    calendar: Result<Vec<String>, String>,
     job: &MatchJob,
 ) -> Result<Built, FixFailure> {
     let fetched = matching::listing_now(&store.root);
@@ -681,9 +682,26 @@ pub(crate) fn run_career(
         &|p| job.report(p),
     )?;
     job.current()?;
-    let (_, left_off) = matching::write_career_profile(store, set, left_out, own_profile, || fetched)
-        .map_err(|e| e.to_string())?;
+    let (calendar, unread) = match calendar {
+        Ok(calendar) => (calendar, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
+    let (played, left_off) =
+        matching::write_career_profile(store, set, left_out, calendar, own_profile, || fetched)
+            .map_err(|e| e.to_string())?;
     let mut lines = replace_lines(&plan);
+    if let Some(why) = unread {
+        // Without the calendar this PC could leave other tracks out than the partner's.
+        if tracks_may_not_fit(store, &played).map_err(|e| e.to_string())? {
+            diag::line(format!("launcher: the career's calendar couldn't be read: {why}"));
+            return Err(tr("the career's calendar couldn't be read from the room server")
+                .to_owned()
+                .into());
+        }
+        lines.push(format!(
+            "the career's calendar couldn't be read, which changes nothing: its tracks all fit ({why})"
+        ));
+    }
     lines.extend(barred_lines(&left_off));
     job.current()?;
     lines.extend(seed_saves(store, own_profile, host, &game));
@@ -693,6 +711,13 @@ pub(crate) fn run_career(
         lines,
         left_off,
     })
+}
+
+/// Whether the tracks of `profile`'s addons can be more than the game's track lists hold.
+fn tracks_may_not_fit(store: &Store, profile: &swofty_core::profile::Profile) -> swofty_core::Result<bool> {
+    let on: Vec<String> = profile.enabled().map(str::to_owned).collect();
+    let added = swofty_core::tracks::added_count(store, &on, &store.addons()?);
+    Ok(swofty_core::tracks::may_fill_track_lists(added))
 }
 
 /// Fills the career profile's saves store once, from the first of [`seed_sources`] that holds a save, so a

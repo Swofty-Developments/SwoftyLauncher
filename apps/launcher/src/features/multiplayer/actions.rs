@@ -899,6 +899,7 @@ impl Multiplayer {
         }
         let (store, profile) = (needs.store.clone(), needs.profile.to_owned());
         let token = needs.token.map(str::to_owned);
+        let career_id = session.state().room.and_then(|r| r.career_id);
         cx.spawn(async move |this, cx| {
             let worker = job.clone();
             let result = cx
@@ -919,6 +920,13 @@ impl Multiplayer {
                                         .unwrap_or_default()
                                 })
                                 .unwrap_or_default();
+                            // A career the game hasn't made yet has no changes to its calendar.
+                            let calendar = match (&token, &career_id) {
+                                (Some(token), Some(id)) => {
+                                    diag::career_edits(token, id).map(|e| e.calendar_weekends())
+                                }
+                                _ => Ok(Vec::new()),
+                            };
                             fix::run_career(
                                 &store,
                                 &profile,
@@ -927,6 +935,7 @@ impl Multiplayer {
                                 left_out,
                                 *host,
                                 room_addons,
+                                calendar,
                                 &worker,
                             )
                         }
