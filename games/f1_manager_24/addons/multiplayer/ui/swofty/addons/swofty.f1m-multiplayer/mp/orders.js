@@ -76,6 +76,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/does not say whose/, "Host isn't ready yet"],
         [/no race session/, "Host has no session running"],
         [/is not in this session|not a car index/, "Car isn't in the session"],
+        [/already on the car/, "Already on these tyres"],
         [/does not have that tyre set/, "Car doesn't have that set"],
         [/another compound/, "Set is another compound"],
         [/do not change during a race/, "Fixed during a race"],

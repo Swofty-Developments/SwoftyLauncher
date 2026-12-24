@@ -282,6 +282,7 @@ test("an unknown reason and orders that stay in the player's own game", () => {
         "Changing the set-up during a session is switched off right now. Set the car up before the session starts."])
         assert.equal(model.plainReason(why), "Set-up only before a session");
     assert.equal(model.plainReason("the car is not in its garage"), "Car must be in its garage");
+    assert.equal(model.plainReason("car 2: These tyres are already on the car. Pick another set."), "Already on these tyres");
     const g = game();
     for (const c of ["strategy", "pause", "playback_rate", "radio", "constructor"])
         assert.equal(g.press(c, { value: 1 }), null);
