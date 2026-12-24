@@ -83,6 +83,7 @@ impl Shell {
                 pick(RoomFilter::Ready),
             );
         top_line(tr("Open rooms"))
+            .flex_wrap()
             .child(tabs)
             .child(div().w(px(if width >= 1000. { 300. } else { 200. })).child(find(
                 Input::new(&self.rooms.list_search).appearance(false),

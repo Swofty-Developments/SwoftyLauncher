@@ -1810,7 +1810,7 @@
   "Try another search, or show all rooms.": "Попробуйте другой запрос или покажите все комнаты.",
   "Who's in": "Кто внутри",
   "{count} to turn on": "Включить: {count}",
-  "Can't join": "Войти нельзя",
+  "Can't join": "Недоступна",
   "In progress": "Выполняется",
   "Done, with a warning": "Готово, с предупреждением",
   "Stopped": "Остановлено",
