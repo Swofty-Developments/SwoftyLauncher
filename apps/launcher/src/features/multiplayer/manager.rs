@@ -770,6 +770,7 @@ impl Shell {
                 post(Notification::info(text), cx);
             }
             if was.map(Room::played_set) != view.room.as_ref().map(Room::played_set) {
+                self.manager.getting.settle();
                 self.manager.missing = view
                     .room
                     .as_ref()

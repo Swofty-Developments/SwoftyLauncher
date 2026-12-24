@@ -680,7 +680,13 @@ impl NotGot {
         match e {
             crate::Error::NoSpace { .. } => Self::DiskFull(text),
             crate::Error::Io { source, .. } if crate::platform::disk::is_full(source) => Self::DiskFull(text),
-            _ if text.starts_with(crate::updates::transfer::ADVICE) => Self::Offline(text),
+            _ if text.contains(": HTTP 404") => Self::Unlisted(text),
+            _ if text.starts_with(crate::updates::transfer::ADVICE)
+                || text.starts_with("the download from ")
+                || text.contains(": HTTP ") =>
+            {
+                Self::Offline(text)
+            }
             _ => Self::Failed(text),
         }
     }
@@ -708,8 +714,8 @@ pub fn get_room_addon(
     }
     let was_on = store.on().iter().any(|a| a.manifest.id == m.id);
     let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
-        Trouble::Offline(e) => NotGot::Offline(e),
-        Trouble::Failed(e) => NotGot::Failed(e),
+        Trouble::Failed(e) if e.contains("HTTP 404") => NotGot::Unlisted(e),
+        Trouble::Offline(e) | Trouble::Failed(e) => NotGot::Offline(e),
     })?;
     let v = addon
         .listed()

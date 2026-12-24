@@ -166,8 +166,9 @@ impl Getting {
         lock(&self.rows).iter().any(|r| r.state == State::Waiting)
     }
 
-    fn follow(&mut self) {
-        let active = lock(&self.rows).iter().position(Row::busy);
+    /// Scrolls the list of `wanted` to the row that is got now, once for each.
+    fn follow(&mut self, wanted: &[MissingAddon]) {
+        let active = self.shown(wanted).iter().position(Row::busy);
         if let Some(i) = active.filter(|_| active != self.followed) {
             let to = px(ROW * (i as f32 - 1.).max(0.));
             let max = self.scroll.max_offset().y;
@@ -355,7 +356,11 @@ impl Shell {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let running = this.update(cx, |this, cx| {
-                    this.manager.getting.follow();
+                    let m = &mut this.manager;
+                    match &m.dialog {
+                        Some(Dialog::Join(j)) => m.getting.follow(&j.addons),
+                        _ => m.getting.follow(&m.missing),
+                    }
                     cx.notify();
                     this.manager.getting.running
                 });
