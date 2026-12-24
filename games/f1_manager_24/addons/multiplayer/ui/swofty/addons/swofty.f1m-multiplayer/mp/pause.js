@@ -246,8 +246,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
                 letGo = went;
                 told = null;
                 if (why) {
-                    say(host(state.live) + " went on without waiting. " + (why === "setup" && practice() ?
-                        "Your set-up changes aren't confirmed yet." : "Only what you had confirmed counts."), LET_GO_MS);
+                    say(host(state.live) + " went on without waiting. Only what you had confirmed counts.", LET_GO_MS);
                     close();
                 }
                 return;
@@ -259,12 +258,8 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
                 tellScreen(why);
         }
 
-        function practice() {
-            return !!(way && way.stage && way.stage.isPracticeStage());
-        }
-
-        // As the game's own way back does it. Only in practice what isn't confirmed is kept: in every other session the
-        // game picks a new front wing by itself for a damaged one, and that must not stay behind.
+        // As the game's own way back does it, so nothing stays half chosen: not what the player hasn't confirmed, nor the new
+        // front wing the game picks by itself for a badly damaged one as the screen opens.
         function close() {
             var from = at;
             counts = false;
@@ -273,10 +268,10 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             try {
                 if (from === "PitOptions") {
                     var helper = pits && pits._pitHelper;
-                    if (!way.engine || !way.stage || (!practice() && !(helper && helper.carID >= 0)))
+                    if (!way.engine || !helper || !(helper.carID >= 0))
                         return std.log.warn("room pause: the set-up screen stays open, its car isn't known");
                     way.engine.sendEvent("ClosePitOptions");
-                    if (!practice() && (helper.hasChanges || !way.stage.isRaceStage()))
+                    if (helper.hasChanges || !way.stage || !way.stage.isRaceStage())
                         way.engine.sendEvent("CancelActiveSessionSetup", helper.carID);
                 }
                 way.nav.set(way.ids.Race);

@@ -21,7 +21,8 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
     itself = false;
     const screens = [];
     const panel = { base: {}, shown: [], setState(s) { this.shown.push(s.paused); } };
-    const stage = { practice: false, race: true, isPracticeStage() { return this.practice; }, isRaceStage() { return this.race; } };
+    const engine = { heard() {} };
+    const stage = { race: true, isRaceStage() { return this.race; } };
     const pits = { _pitHelper: { carID: 5, hasChanges: false } };
     const Pause = load("mp/pause.js", {
         create: () => ({
@@ -55,7 +56,7 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
                 "project/utils/RaceWeekendNavigation": { set: (id) => { went.push(id); goTo("Race"); } },
                 "project/data/RaceWeekendScreens": { ScreenID: { Race: 2 } },
                 "project/modules/raceWeekend/utils/StageManager": { StageManager: stage },
-                "common/core/Engine": { sendEvent: (...a) => went.push(...a) },
+                "common/core/Engine": { sendEvent: (...a) => { went.push(...a); engine.heard(...a); } },
             })[id],
         },
     };
@@ -70,7 +71,7 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
     const act = { pause: async (a) => { sent.push(plain(a)); return { ok: !refuses }; } };
     const stop = Pause.mount(std, store, act);
     return {
-        Pause, state, std, game, sent, stop, command, events, stock, went, goTo, panel, stage, helper: pits._pitHelper,
+        Pause, state, std, game, sent, stop, command, events, stock, went, goTo, panel, stage, engine, helper: pits._pitHelper,
         change: (f) => {
             f(state);
             watches.slice().forEach((w) => { const now = w.select(state); if (now !== w.last) { w.last = now; w.fn(now); } });
@@ -487,18 +488,17 @@ test("the host's going on closes the screen by the game's own way and says so", 
     }
 });
 
-test("what isn't confirmed is thrown away as the game does it, except in practice", async () => {
+test("what isn't confirmed is thrown away as the game does it, in every session", async () => {
     const cancel = ["ClosePitOptions", "CancelActiveSessionSetup", 5, 2], plainly = ["ClosePitOptions", 2];
-    for (const [practice, race, hasChanges, went] of [[false, true, true, cancel], [false, true, false, plainly], [false, false, false, cancel], [true, false, true, plainly]]) {
+    for (const [race, hasChanges, went] of [[true, true, cancel], [true, false, plainly], [false, true, cancel], [false, false, cancel]]) {
         const r = rig({ stands: true, holds: free });
         await settle();
-        Object.assign(r.stage, { practice, race });
+        r.stage.race = race;
         r.helper.hasChanges = hasChanges;
         r.goTo("PitOptions");
         r.change((s) => holding(s, [hold("b")]));
         r.change((s) => holding(s, [], { b: 7 }));
         assert.deepEqual(r.went, went);
-        assert.match(r.Pause.note(Date.now()), practice ? /Your set-up changes aren't confirmed yet\.$/ : /Only what you had confirmed counts\.$/);
     }
     const r = rig({ stands: true, holds: free });
     await settle();
@@ -507,6 +507,26 @@ test("what isn't confirmed is thrown away as the game does it, except in practic
     r.change((s) => holding(s, [hold("b")]));
     r.change((s) => holding(s, [], { b: 7 }));
     assert.deepEqual(r.went, [], "a car it doesn't know keeps its screen");
+});
+
+test("a badly damaged wing the game marked as the screen opened isn't left marked when the host goes on", async () => {
+    for (const race of [true, false]) {
+        const r = rig({ stands: true, holds: free });
+        await settle();
+        r.stage.race = race;
+        // PitOptionsView.componentWillMount marks it in the game, and its helper counts that as a change.
+        const marked = new Set([r.helper.carID]);
+        r.helper.hasChanges = true;
+        r.engine.heard = (name, car) => { if (name === "CancelActiveSessionSetup") marked.delete(car); };
+        r.goTo("PitOptions");
+        r.command(true, 8);
+        r.change((s) => holding(s, [hold("b")]));
+        assert.equal(marked.size, 1);
+        r.change((s) => holding(s, [], { b: 7 }));
+        assert.equal(marked.size, 0);
+        assert.equal(r.went.at(-1), 2, "and only then the screen goes");
+        assert.ok(!r.went.some((x) => /^(PitStopRequested|SubmitActiveSessionSetup)$/.test(x)), "no stop and no wing is ordered");
+    }
 });
 
 test("an order that was lost on the way to the host is told again", async () => {
