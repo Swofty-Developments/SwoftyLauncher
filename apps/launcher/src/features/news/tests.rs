@@ -196,7 +196,7 @@ fn the_changelog_heading_stays_in_its_card_in_every_language(cx: &mut TestAppCon
             for part in ["changelog-title", "changelog-count", "changelog-refresh"] {
                 let at = cx.debug_bounds(part).unwrap();
                 assert!(
-                    at.left() >= card.left() && at.right() <= card.right() - px(8.),
+                    at.left() >= card.left() && at.right() <= card.right() - px(24.),
                     "{part} of {title:?} leaves a card {width} wide"
                 );
             }
