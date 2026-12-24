@@ -1557,7 +1557,7 @@
   "Calendar changes you sent are still waiting, so the calendar can't change again yet. It opens again once the game has gone through them at Team HQ and the career is saved.": "Отправленные вами изменения календаря ещё ждут, поэтому снова менять календарь пока нельзя. Это станет возможно, когда игра обработает их в Team HQ и карьера будет сохранена.",
   "Drop the waiting changes": "Отменить ожидающие изменения",
   "Drops everything you sent together with them, driver changes too.": "Отменяет всё, что вы отправили вместе с ними, включая изменения пилотов.",
-  "Your game last showed calendar changes that were never saved. Play the career until Team HQ once, then the calendar can change again.": "В последний раз игра показала изменения календаря, которые не были сохранены. Один раз доиграйте карьеру до Team HQ, и календарь снова можно будет менять.",
+  "The calendar here may not be the one the career has now, so it can't change yet. Load the career once until Team HQ on this PC, and it opens again. If it still says so afterwards, press Send logs.": "Возможно, это не тот календарь, который сейчас в карьере, поэтому менять его пока нельзя. Один раз загрузите карьеру на этом ПК и дойдите до Team HQ, и его снова можно будет менять. Если это сообщение останется и после этого, нажмите «Отправить журналы».",
   "Drivers": "Пилоты",
   "Technical chiefs": "Технические директора",
   "Race engineers": "Гоночные инженеры",

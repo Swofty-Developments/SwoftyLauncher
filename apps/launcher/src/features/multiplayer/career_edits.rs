@@ -667,8 +667,8 @@ impl Shell {
                     .disabled(e.dropping.is_some())
                     .on_click(cx.listener(move |this, _, _, cx| this.career_edit_drop(seq, cx))),
             ),
-            CalendarHold::Unsaved => Callout::warning(tr(
-                "Your game last showed calendar changes that were never saved. Play the career until Team HQ once, then the calendar can change again.",
+            CalendarHold::Outdated => Callout::warning(tr(
+                "The calendar here may not be the one the career has now, so it can't change yet. Load the career once until Team HQ on this PC, and it opens again. If it still says so afterwards, press Send logs.",
             )),
         })
     }
@@ -1531,6 +1531,19 @@ mod tests {
         e.edits = None;
         assert_eq!(e.held(), Some(None), "nobody knows what waits");
         assert!(!e.sendable());
+    }
+
+    #[test]
+    fn an_older_report_holds_the_calendar_and_leaves_the_seats_open() {
+        let mut e = preview_editor("edits").unwrap();
+        let edits = e.edits.as_mut().unwrap();
+        (edits.applied, edits.version) = (3, 13);
+        edits.batches.clear();
+        assert_eq!(e.held(), Some(Some(CalendarHold::Outdated)));
+        e.move_round(10, 12);
+        assert!(e.draft.is_empty());
+        e.draft.swap(102, 115).unwrap();
+        assert!(e.sendable());
     }
 
     #[test]

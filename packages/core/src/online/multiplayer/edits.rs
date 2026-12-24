@@ -93,9 +93,17 @@ impl CareerEdits {
                 .iter()
                 .any(|o| o.applied() && o.op.starts_with(CALENDAR_OPS))
         };
-        let unsaved = u64::try_from(report.version) == Ok(self.version)
-            && report.results.iter().any(|b| b.seq > self.applied && made(b));
-        unsaved.then_some(CalendarHold::Unsaved)
+        let shown = u64::try_from(report.version).unwrap_or(0);
+        let unsaved = shown == self.version && report.results.iter().any(|b| b.seq > self.applied && made(b));
+        let behind = report.applied < self.applied && shown < self.taken_in();
+        (unsaved || behind).then_some(CalendarHold::Outdated)
+    }
+
+    /// The save version that took in the last applied batch. The server keeps only the newest batches, so without that
+    /// one it is the career's own.
+    fn taken_in(&self) -> u64 {
+        let last = self.batches.iter().find(|b| b.seq == self.applied);
+        last.and_then(|b| b.applied_version).unwrap_or(self.version)
     }
 }
 
@@ -104,8 +112,9 @@ impl CareerEdits {
 pub enum CalendarHold {
     /// The newest batch with calendar changes that no save has taken in.
     Waiting(u64),
-    /// The report shows calendar changes of a batch that no save took in and that isn't queued any more.
-    Unsaved,
+    /// The report isn't of the career's calendar: it shows changes that no save took in and that aren't queued any
+    /// more, or it is from before a save took in the last batch.
+    Outdated,
 }
 
 /// How one op of a batch went in a game.
@@ -1211,8 +1220,46 @@ mod tests {
         assert_eq!(hold(&r, edits(4, 2, json!([]))), None, "only seats changed");
         r.results = went(order, "ok");
         let dropped = edits(4, 2, json!([]));
-        assert_eq!(hold(&r, dropped), Some(CalendarHold::Unsaved));
+        assert_eq!(hold(&r, dropped), Some(CalendarHold::Outdated));
         assert_eq!(hold(&r, edits(6, 2, json!([]))), None, "a later save ends it");
+    }
+
+    #[test]
+    fn a_report_from_before_the_last_saved_batch_holds_the_calendar() {
+        let edits = |version: u64, batches: Value| -> CareerEdits {
+            serde_json::from_value(json!({
+                "career_id": "c-1", "version": version, "applied": 3, "batches": batches,
+            }))
+            .unwrap()
+        };
+        let kept = json!([{
+            "seq": 3, "base_version": 4, "applied_version": 5,
+            "ops": [{ "op": "season.calendar.reorder", "args": {} }],
+        }]);
+        let mut r = report();
+        assert_eq!((r.version, r.applied), (4, 2));
+        let held = Some(CalendarHold::Outdated);
+        assert_eq!(edits(5, kept.clone()).calendar_hold(&r), held);
+        assert_eq!(
+            edits(5, json!([])).calendar_hold(&r),
+            held,
+            "the server let go of it"
+        );
+
+        r.version = 5;
+        assert_eq!(
+            edits(7, kept).calendar_hold(&r),
+            None,
+            "it loaded the save with it"
+        );
+        assert_eq!(edits(5, json!([])).calendar_hold(&r), None);
+        r.version = 4;
+        r.applied = 3;
+        assert_eq!(
+            edits(5, json!([])).calendar_hold(&r),
+            None,
+            "it made the change itself"
+        );
     }
 
     #[test]
