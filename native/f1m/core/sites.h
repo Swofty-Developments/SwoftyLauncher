@@ -464,6 +464,7 @@ static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {
     {"race.puppet", "incidents", "race.incidents"},
     {"career.flow", "close_blockers", "career.flow.blocker_args"},
     {"race.read", "fields", "race.read.car_actor_array"},
+    {"race.read", "session_start", "race.read.car_actor_array,game.weekend.stages,career.flow.is_advancing"},
     {"career.humans", "handback", "career.humans.ai_set_team_actions,career.humans.ai_team_process,ue.fmemory_malloc,ue.fmemory_free"},
     {"career.flow", "views", "career.gui.fanfares_class,career.gui.mail_class"},
     {"race.read", "debug_read", "race.read.debug"},

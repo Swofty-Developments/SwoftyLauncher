@@ -47,7 +47,8 @@ public:
     // Options the passes read live, their on/off options and the addons' toggle keys, from the settings
     // ADDON SETTINGS changes in game.
     void refresh_live();
-    void poll_toggles();
+    // held: a menu screen holds the passes off, so a key press could not be seen and changes nothing.
+    void poll_toggles(bool held);
     std::vector<int> live_passes(const frontend::view::State &v, unsigned *idle = nullptr);
     bool addon_off(const std::string &id);
     std::string describe(const RenderPass &p);

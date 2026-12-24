@@ -202,6 +202,20 @@ template <class T> std::vector<uint8_t> bytes_of(const T &v)
     return {at, at + sizeof v};
 }
 
+// Whether the host's places suit the list this game keeps of the cars that take part: every one of them is placed ahead
+// of the cars that are out. In the second and third qualifying the list has fewer cars than the session.
+bool takes_part(Platform &p, uintptr_t sim, const std::vector<uint8_t> &order, int32_t listed)
+{
+    if (listed < 1 || size_t(listed) > order.size())
+        return false;
+    std::vector<uint8_t> own(static_cast<size_t>(listed)), host(order.begin(), order.begin() + listed);
+    if (!p.read(sim + ORDER, own.data(), own.size()))
+        return false;
+    std::sort(own.begin(), own.end());
+    std::sort(host.begin(), host.end());
+    return own == host;
+}
+
 } // namespace
 
 bool idle(Platform &p, uintptr_t sim)
@@ -1107,13 +1121,13 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
     }
     out.emplace_back(sim + TYRE_ROW_NUM, bytes_of(tyre_rows));
 
-    // The race order, when the host's places are one for each car and this game's list is one it can be put into.
+    // The race order, when the host's places are one for each car and this game's list has the same cars in front.
     std::vector<uint8_t> order(cars, 0xff);
     std::vector<uint8_t> cars_at;
     int32_t ordered = 0;
     int32_t running = 0;
     bool runs_known = true;
-    bool whole = p.get(sim + ORDER_NUM, &ordered) && ordered == int32_t(cars);
+    bool whole = p.get(sim + ORDER_NUM, &ordered);
     for (unsigned i = 0; i < cars; i++) {
         unsigned place = place_of(s.cars[i]);
         whole = whole && place < cars && order[place] == 0xff;
@@ -1129,11 +1143,11 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
         if (run[0] != UNKNOWN_RUN)
             out.emplace_back(block + CAR_RUN, bytes_of(run));
     }
-    if (whole) {
+    if (whole && takes_part(p, sim, order, ordered)) {
         for (uint8_t car : order)
             for (uint8_t byte : bytes_of(car_block(sim, car)))
                 cars_at.push_back(byte);
-        out.emplace_back(sim + ORDER, order);
+        out.emplace_back(sim + ORDER, std::vector<uint8_t>(order.begin(), order.begin() + ordered));
         out.emplace_back(sim + ORDER_CARS, std::move(cars_at));
     }
 
@@ -1213,9 +1227,11 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
 
     const unsigned count = car_count(p, sim);
     int32_t ordered = 0;
+    const bool timed = qualifying_stage(host_stage);
     if (!count || cars.size() != count || !session_problem(p, sim, rate_at_).empty() || !p.get(sim + ORDER_NUM, &ordered) ||
-        ordered != int32_t(count))
-        return Status::refused("the result is not of this session's cars (" + std::to_string(count) + ")");
+        (ordered != int32_t(count) && !timed))
+        return Status::refused("the result is not of this session's cars (" + std::to_string(count) + ", " +
+                               std::to_string(ordered) + " take part)");
     std::vector<uint8_t> order(count, 0xff);
     for (unsigned i = 0; i < count; i++) {
         unsigned place = cars[i].place;
@@ -1225,8 +1241,9 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
             return Status::refused("a best lap of the result is out of range");
         order[place - 1] = static_cast<uint8_t>(i);
     }
+    if (!takes_part(p, sim, order, ordered))
+        return Status::refused("the first " + std::to_string(ordered) + " of the result are not the cars that take part");
     auto ms_of = [&](unsigned car) { return static_cast<uint32_t>(std::lround(cars[car].best_lap * 1000)); };
-    const bool timed = qualifying_stage(host_stage);
     std::vector<uint8_t> cars_at;
     Writes out;
     for (unsigned at = 0; at < count; at++) {
@@ -1238,7 +1255,7 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
             cars_at.push_back(byte);
         out.emplace_back(car_block(sim, car) + CAR_PLACE, bytes_of(static_cast<uint8_t>(at)));
     }
-    out.emplace_back(sim + ORDER, order);
+    out.emplace_back(sim + ORDER, std::vector<uint8_t>(order.begin(), order.begin() + ordered));
     out.emplace_back(sim + ORDER_CARS, std::move(cars_at));
     out.emplace_back(sim + CLASSIFIED_NUM, bytes_of(int32_t(0)));
     for (unsigned at = 0; timed && at < count; at++) {

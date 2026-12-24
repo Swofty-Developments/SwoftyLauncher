@@ -3,6 +3,7 @@
 #include "core/diagnostics/crash/exit_logic.hpp"
 #include "core/diagnostics/crash/stall_report.hpp"
 #include "core/diagnostics/frozen_notice.hpp"
+#include "core/diagnostics/graphics_heap.hpp"
 #include "core/diagnostics/session_freeze.hpp"
 #include "core/diagnostics/session_freeze_logic.hpp"
 #include "core/diagnostics/window_watch_logic.hpp"
@@ -186,6 +187,7 @@ DWORD WINAPI loop(void *)
         else
             Sleep(1000);
         look_at_window();
+        runtime::graphics_heap_poll();
         ls::Due d;
         bool front = false;
         {
