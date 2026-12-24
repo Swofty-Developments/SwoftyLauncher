@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const mp = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
 const SCREENS = { PreSession: 0, SessionOverview: 8, Race: 1, CarSetup: 22 };
 const OPTIONS = "UI_ToggleOptions";
-const LOADS = "The host's career is loading";
+const LOADS = "Loading ";
 
 const importing = (doc) => { doc.doc.live.not_live_kind = "importing"; };
 const roomWith = (...changes) => {

@@ -87,12 +87,14 @@ pub(super) const FILES: &[(&str, &str)] = &[
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/speed.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/speed.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/store.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/targets.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/teams.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/tell.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/waiting.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/waiting.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/without.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/without.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/words.js"),
 ];
 
 /// The block the game keeps for each of a career save's two older copies.

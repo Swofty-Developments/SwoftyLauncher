@@ -73,6 +73,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                     store: store,
                     act: Object.assign({}, store.act, {
                         here: function (a) { return tell("here", a); },
+                        choice: function (a) { return tell("choice", a); },
                         pause: function (a) { return tell("pause", a); },
                         seasonSeen: function (a) { return tell("season_seen", a); }
                     }, LAUNCH ? { openCareer: function (a) { return LAUNCH.open(a && a.slot); } } : {}),

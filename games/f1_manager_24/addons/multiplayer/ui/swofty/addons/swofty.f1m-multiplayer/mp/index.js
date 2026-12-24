@@ -10,6 +10,7 @@ define([], function () {
         { id: "menu" },
         { id: "hub" },
         { id: "days" },
+        { id: "targets", css: false },
         { id: "deals" },
         { id: "inbox" },
         // Only its words in the game's own start button: its band and lights are not drawn.

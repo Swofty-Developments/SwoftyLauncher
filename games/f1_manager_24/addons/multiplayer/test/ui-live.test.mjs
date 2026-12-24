@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { Words } from "./words-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/main.js"), "utf8");
@@ -143,7 +144,7 @@ test("the session of a real room reaches every page as a name, and the guest's s
         return made;
     };
     const kit = { names: (all) => all.join(" and ") };
-    const Waiting = load("waiting.js", kit, {}, {}, {});
+    const Waiting = load("waiting.js", kit, {}, {}, {}, Words);
     const { model } = load("options.js", kit, {}, Waiting);
     const members = [{ id: "h", name: "Jo", host: true, connected: true }, { id: "a", name: "Ari", connected: true }];
     const NAMES = { 1: "Practice 1", 2: "Practice 2", 4: "Practice 3", 5: "Qualifying 1", 6: "Qualifying 2", 7: "Qualifying 3", 9: "Race",
