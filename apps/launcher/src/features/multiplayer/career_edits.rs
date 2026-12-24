@@ -15,8 +15,8 @@ use serde_json::json;
 use swofty_core::install::Game;
 use swofty_core::online::multiplayer::client as diag;
 use swofty_core::online::multiplayer::edits::{
-    BatchOutcome, CareerEdits, CareerReport, Draft, DraftDriver, DraftRound, EditBatch, EditOp, Refusal,
-    TrackPick, read_report, track_picks, wrong_tracks,
+    BatchOutcome, CalendarHold, CareerEdits, CareerReport, Draft, DraftDriver, DraftRound, EditBatch, EditOp,
+    Refusal, TrackPick, read_report, track_picks, wrong_tracks,
 };
 use swofty_core::online::multiplayer::matching::CAREER_PROFILE;
 use swofty_core::online::multiplayer::types::SetCandidate;
@@ -108,6 +108,37 @@ impl CareerEditor {
             Ok(edits) => self.edits = Some(edits),
             Err(e) => self.error = Some(e),
         }
+    }
+
+    /// Why the calendar takes no change now, `Some(None)` while the waiting changes aren't known.
+    fn held(&self) -> Option<Option<CalendarHold>> {
+        let report = self.report.as_ref()?.as_ref()?;
+        match &self.edits {
+            Some(edits) => edits.calendar_hold(report).map(Some),
+            None => Some(None),
+        }
+    }
+
+    fn move_round(&mut self, from: u32, to: u32) {
+        if self.held().is_none() {
+            let r = self.draft.move_round(from, to);
+            self.refused(r);
+        }
+    }
+
+    fn set_track(&mut self, was: u32, pick: TrackPick) {
+        if self.held().is_none() {
+            let r = self.draft.set_track(was, pick);
+            self.refused(r);
+        }
+    }
+
+    /// Whether the draft can go out: its calendar changes can't while others wait or may wait.
+    fn sendable(&self) -> bool {
+        !self.sending
+            && !self.listing
+            && !self.draft.is_empty()
+            && !(self.draft.changes_calendar() && self.held().is_some())
     }
 
     fn refused(&mut self, result: Result<(), Refusal>) {
@@ -344,7 +375,12 @@ impl Shell {
     }
 
     fn career_edit_list(&mut self, cx: &mut Context<Self>) {
-        let Some(e) = self.rooms.editor.as_mut().filter(|e| !e.listing && !e.demo) else {
+        let Some(e) = self
+            .rooms
+            .editor
+            .as_mut()
+            .filter(|e| !e.listing && !e.sending && !e.demo)
+        else {
             return;
         };
         e.listing = true;
@@ -377,10 +413,10 @@ impl Shell {
         let Some(version) = self.rooms.careers.find(&e.career_id).map(|c| c.version) else {
             return;
         };
-        let ops = e.draft.ops();
-        if ops.is_empty() || e.sending {
+        if !e.sendable() {
             return;
         }
+        let ops = e.draft.ops();
         let Some(e) = self.rooms.editor.as_mut() else {
             return;
         };
@@ -408,6 +444,7 @@ impl Shell {
                     e.sending = false;
                     match result {
                         Ok(_) => {
+                            e.edits = None;
                             e.draft.clear();
                             e.swap_from = None;
                             e.notice = Some(
@@ -590,6 +627,7 @@ impl Shell {
         v_flex()
             .gap(px(8.))
             .child(label(tr("CALENDAR"), p))
+            .children(self.calendar_hold(e, cx))
             .child(note(tr(
                 "The first round keeps the game's own track, and a track you choose here is raced this season only.",
             )))
@@ -612,6 +650,27 @@ impl Shell {
             })
             .child(list_box(p).children(rows))
             .into_any_element()
+    }
+
+    fn calendar_hold(&self, e: &CareerEditor, cx: &mut Context<Self>) -> Option<Callout> {
+        Some(match e.held()?? {
+            CalendarHold::Waiting(seq) => Callout::warning(tr(
+                "Calendar changes you sent are still waiting, so the calendar can't change again yet. It opens again once the game has gone through them at Team HQ and the career is saved.",
+            ))
+            .actions(
+                Button::new("career-edit-hold-drop")
+                    .ghost()
+                    .tap_sm()
+                    .label(tr("Drop the waiting changes"))
+                    .tooltip(tr("Drops everything you sent together with them, driver changes too."))
+                    .loading(e.dropping == Some(seq))
+                    .disabled(e.dropping.is_some())
+                    .on_click(cx.listener(move |this, _, _, cx| this.career_edit_drop(seq, cx))),
+            ),
+            CalendarHold::Unsaved => Callout::warning(tr(
+                "Your game last showed calendar changes that were never saved. Play the career until Team HQ once, then the calendar can change again.",
+            )),
+        })
     }
 
     fn round_row(
@@ -643,10 +702,7 @@ impl Shell {
             .tooltip(tr("Earlier"))
             .disabled(!movable || first.is_none_or(|f| place <= f))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.career_edit_with(cx, |e| {
-                    let r = e.draft.move_round(place, place - 1);
-                    e.refused(r);
-                });
+                this.career_edit_with(cx, |e| e.move_round(place, place - 1));
             }));
         let down = Button::new(SharedString::from(format!("career-edit-down-{place}")))
             .ghost()
@@ -655,10 +711,7 @@ impl Shell {
             .tooltip(tr("Later"))
             .disabled(!movable || place >= last)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.career_edit_with(cx, |e| {
-                    let r = e.draft.move_round(place, place + 1);
-                    e.refused(r);
-                });
+                this.career_edit_with(cx, |e| e.move_round(place, place + 1));
             }));
         let taken: Vec<String> = rounds.iter().map(|x| x.weekend.clone()).collect();
         let choices: Vec<TrackPick> = e
@@ -687,10 +740,7 @@ impl Shell {
                         let pick = pick.clone();
                         shell
                             .update(cx, |s, cx| {
-                                s.career_edit_with(cx, |e| {
-                                    let r = e.draft.set_track(was, pick);
-                                    e.refused(r);
-                                })
+                                s.career_edit_with(cx, |e| e.set_track(was, pick));
                             })
                             .ok();
                     }));
@@ -719,7 +769,9 @@ impl Shell {
                     .child(r.label.clone()),
             )
             .children(state)
-            .when(r.editable, |d| d.child(up).child(down).child(track))
+            .when(r.editable && e.held().is_none(), |d| {
+                d.child(up).child(down).child(track)
+            })
             .into_any_element()
     }
 
@@ -897,7 +949,7 @@ impl Shell {
             .icon(IconName::Send)
             .label(tr("Send changes"))
             .loading(e.sending)
-            .disabled(!ready || changes.is_empty() || e.sending)
+            .disabled(!ready || !e.sendable())
             .on_click(cx.listener(|this, _, _, cx| this.career_edit_send(cx)));
         let discard = Button::new("career-edit-discard")
             .ghost()
@@ -1064,7 +1116,7 @@ pub(super) const PREVIEW_CAREER: &str = "4411";
 /// The previewed editor called `name`, one of [`super::preview::EDITS`].
 pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
     let (has_report, changes, swap, missed) = match name {
-        "edits" => (true, false, false, false),
+        "edits" | "edits-waiting" => (true, false, false, false),
         "edits-changes" => (true, true, false, false),
         "edits-swap" => (true, true, true, false),
         "edits-missed" => (true, false, false, true),
@@ -1103,10 +1155,13 @@ pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
         batches: vec![EditBatch {
             seq: 3,
             base_version: 12,
-            ops: vec![
-                op("drivers.swap", "Pierre Gasly and Esteban Ocon swap seats"),
-                op("season.calendar.set_round", "Portimao instead of Qatar"),
-            ],
+            ops: match name {
+                "edits-waiting" => vec![
+                    op("drivers.swap", "Pierre Gasly and Esteban Ocon swap seats"),
+                    op("season.calendar.set_round", "Portimao instead of Qatar"),
+                ],
+                _ => vec![op("drivers.swap", "Pierre Gasly and Esteban Ocon swap seats")],
+            },
             by: Some("u-ana".into()),
             at: Some(1_796_889_600),
             applied_version: None,
@@ -1231,8 +1286,8 @@ mod tests {
 
     use super::super::preview::{EDITS, career_edits};
     use super::{
-        CAREER_PROFILE, Game, PREVIEW_CAREER, SetCandidate, Store, preview_editor, read_report, refusal_text,
-        shown_since, tracks_for,
+        CAREER_PROFILE, CalendarHold, Game, PREVIEW_CAREER, SetCandidate, Store, preview_editor, read_report,
+        refusal_text, shown_since, tracks_for,
     };
 
     #[test]
@@ -1448,6 +1503,34 @@ mod tests {
         assert_eq!(pending.iter().map(|b| b.seq).collect::<Vec<_>>(), [3, 4]);
         assert_eq!(pending[1].ops.len(), 4);
         assert!(e.notice.is_some());
+    }
+
+    #[test]
+    fn a_sent_calendar_change_holds_the_calendar_until_it_is_dropped() {
+        let mut e = preview_editor("edits").unwrap();
+        let track = e.picks[0].clone();
+        assert_eq!(e.held(), None, "a waiting swap leaves the calendar open");
+        e.move_round(10, 12);
+        assert!(e.sendable());
+        e.demo_send(12);
+
+        assert_eq!(e.held(), Some(Some(CalendarHold::Waiting(4))));
+        e.set_track(10, track.clone());
+        e.move_round(10, 12);
+        assert!(e.draft.is_empty(), "round 10 will be another race by then");
+        e.draft.swap(102, 115).unwrap();
+        assert!(e.sendable(), "seats go by driver and team, so they stay open");
+        e.draft.set_track(10, track.clone()).unwrap();
+        assert!(!e.sendable(), "a calendar change drafted before the list came");
+
+        e.draft.clear();
+        e.edits.as_mut().unwrap().batches.retain(|b| b.seq != 4);
+        e.set_track(10, track);
+        assert_eq!(e.draft.changes().len(), 1);
+        assert!(e.sendable());
+        e.edits = None;
+        assert_eq!(e.held(), Some(None), "nobody knows what waits");
+        assert!(!e.sendable());
     }
 
     #[test]
