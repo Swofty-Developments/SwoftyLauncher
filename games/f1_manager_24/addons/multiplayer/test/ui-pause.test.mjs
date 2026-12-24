@@ -492,6 +492,20 @@ test("a guest reads the way out for as long as its race stands", () => {
     assert.equal(lineText(live({ at_lights: true, ...stands[1] }), [], now), "Hana paused the session. " + WAY_OUT, "a real pause goes first");
 });
 
+test("a guest whose race stands before its lights reads who it waits for", () => {
+    const { lineText } = load("main.js");
+    const live = (race, more) => ({ me: "b", members: [{ id: "a", name: "Hana", host: true }, { id: "b", name: "Ari" }], race: { session: null, ...race }, ...more });
+    const waits = { scene: { stage: 9, step: "waiting" } };
+    assert.equal(lineText(live(waits), [], 0), "Waiting for Hana");
+    assert.equal(lineText({ ...live(waits), members: [{ id: "b", name: "Ari" }] }, [], 0), "Waiting for the host");
+    assert.equal(lineText(live({ scene: { stage: 9, step: "starting" } }), [], 0), null, "the scene has the screen to itself");
+    assert.equal(lineText(live({ scene: null }), [], 0), null);
+    assert.equal(lineText(live({ ...waits, session: "race" }), [], 0), null, "the host's race is there");
+    assert.equal(lineText(live(waits), [], 0, null, null, true), null);
+    assert.equal(lineText(live({ ...waits, at_lights: true }), [], 0), "Waiting for the host's race to start. " + WAY_OUT, "at its lights it reads the way out too");
+    assert.equal(lineText(live({ ...waits, at_lights: true, stand: { clock: 7, why: "pause", by: "a", who: "Hana" }, paused: { by: "a" } }), [], 0), "Hana paused the session. " + WAY_OUT);
+});
+
 test("a long name is cut, so the line keeps to one row", () => {
     const { lineText } = load("main.js");
     const long = "W".repeat(60);
