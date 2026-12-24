@@ -437,13 +437,13 @@ test("the parts stand inside the game's own column: rows under the session's det
     assert.equal(w.screenOf("overview").kids.length, 1);
 });
 
-test("while nothing changes there is no timer but the one for help, and nothing is drawn again", async () => {
+test("while nothing changes there is no timer but the one for help and the look at the kept start, and nothing is drawn again", async () => {
     const w = run(state("a", {}));
     await w.settle();
     w.std.gate.kept = true;
     w.pressed();
     assert.equal(w.screenOf("setup").kids.length, 1, "the button says it");
-    assert.equal(w.timers.length, 1);
+    assert.equal(w.timers.length, 2);
     const before = w.draws;
     for (let i = 0; i < 50; i++)
         w.set(state("a", {}));
@@ -452,7 +452,10 @@ test("while nothing changes there is no timer but the one for help, and nothing 
     w.pass(2000);
     assert.equal(w.screenOf("setup").kids.length, 2);
     assert.match(text(w.column()), /only they can start/);
-    assert.equal(w.timers.length, 0, "after the help came nothing runs any more");
+    assert.equal(w.timers.length, 1, "after the help came only the kept start is looked at");
+    w.std.gate.kept = false;
+    w.pass(1100);
+    assert.equal(w.timers.length, 0, "without it nothing runs any more");
     w.stop();
 });
 
@@ -947,5 +950,24 @@ test("every text fits the game's button, also with the longest name a player can
             for (const me of ["h", "a"]) {
                 const b = word(me, { ...host({ step }), race });
                 assert.ok(!b.label || Words.width(b.label) <= Words.TITLE_ROW, b.label);
+                assert.ok(!b.subLabel || Words.width(b.subLabel) <= Words.ROW, b.subLabel);
             }
+});
+
+test("a long name is cut in the button's second row, so what the player does stays readable", () => {
+    const LONG = "Maximilian Habsburg-Lothringen";
+    const sub = (me, live, ctx) => { const b = word(me, live, ctx); return b && b.subLabel; };
+    const room = (name) => ({ members: [{ ...JO, name }, { ...ARI, name }, { ...BO, name }] });
+    assert.equal(sub("a", { ...room("Maximilian Habsburg"), ...gate(["a"]) }), "Maximilian Habsburg waits for you", "a name that fits stays whole");
+    assert.equal(sub("a", { ...room(LONG), ...gate(["h"], { stopped: true }) }, { kept: true }), "Maximilian Habs\u2026 stopped the countdown");
+    assert.equal(sub("h", { ...room(LONG), ...gate(["a"]) }, { kept: true, left: 30 }), "Waiting for Maximilian Habs\u2026, starts in 30 s");
+    for (const name of ["W".repeat(32), LONG, "\u6f22".repeat(32)])
+        for (const screen of ["PreSession", "SessionOverview"])
+            for (const me of ["h", "a"])
+                for (const live of [gate(["a"]), gate(["h"]), gate(["b"]), gate(["a", "b"]), gate(["a", "b"], { working: ["a", "b"] }), gate(["h"], { stopped: true }),
+                    { host_left: true }, { race: { session: { session_type: 16 }, gate: null } }, { not_live: "x" }])
+                    for (const kept of [false, true]) {
+                        const said = sub(me, { ...room(name), ...live }, { screen, kept, left: 30, stage: 5 });
+                        assert.ok(!said || Words.width(said) <= Words.ROW, said);
+                    }
 });
