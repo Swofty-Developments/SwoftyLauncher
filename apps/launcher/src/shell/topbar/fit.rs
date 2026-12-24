@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn wider_scripts_count_for_more_than_their_characters() {
         assert_eq!(letters("Co-op"), 5.);
-        assert_eq!(letters("Contrarrel\u{f3}gio"), 13.);
+        assert_eq!(letters("Contrarrel\u{f3}gio"), 14.);
         assert_eq!(letters("\u{5408}\u{4f5c}\u{6a21}\u{5f0f}"), 8.);
         assert_eq!(letters("\u{d611}\u{b3d9}"), 4.);
         assert!((letters("\u{41a}\u{43e}\u{43e}\u{43f}") - 4.4).abs() < 0.01);
