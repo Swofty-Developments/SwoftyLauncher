@@ -2208,6 +2208,7 @@
   "Pick the team you will manage.": "운영할 팀을 고르세요.",
   "Race simulation AI difficulty": "레이스 시뮬레이션 AI 난이도",
   "Room {code} is open. F1 Manager 2024 restarts to play the room live.": "방 {code}이(가) 열렸습니다. 방을 라이브로 플레이하기 위해 F1 Manager 2024가 다시 시작됩니다.",
+  "Room {code} is open. Your game joins it once the new career's first screens are closed.": "방 {code}이(가) 열렸습니다. 새 커리어의 첫 화면들이 닫히면 게임이 방에 참가합니다.",
   "Stock 2024": "기본 2024",
   "The game closed before the career was made, so no room was opened.": "커리어가 만들어지기 전에 게임이 닫혀 방이 열리지 않았습니다.",
   "The game starts and makes the new career. Then it closes and starts again by itself, once, and you are in the room. Your own saves are never used.": "게임이 시작되어 새 커리어를 만듭니다. 그런 다음 한 번 스스로 닫혔다가 다시 시작되고 방에 들어가게 됩니다. 내 저장 파일은 절대 사용되지 않습니다.",

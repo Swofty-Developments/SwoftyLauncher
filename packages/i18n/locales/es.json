@@ -2156,6 +2156,7 @@
   "Race simulation AI difficulty": "Dificultad de la IA en la simulación de carrera",
   "Room name": "Nombre de la sala",
   "Room {code} is open. F1 Manager 2024 restarts to play the room live.": "La sala {code} está abierta. F1 Manager 2024 se reinicia para jugar la sala en directo.",
+  "Room {code} is open. Your game joins it once the new career's first screens are closed.": "La sala {code} está abierta. Tu juego se une en cuanto se cierren las primeras pantallas de la nueva carrera.",
   "Stock 2024": "2024 original",
   "The game closed before the career was made, so no room was opened.": "El juego se cerró antes de crear la trayectoria, así que no se ha abierto ninguna sala.",
   "The game starts and makes the new career. Then it closes and starts again by itself, once, and you are in the room. Your own saves are never used.": "El juego se inicia y crea la nueva trayectoria. Luego se cierra y se reinicia solo, una vez, y ya estás en la sala. Tus propias partidas nunca se usan.",

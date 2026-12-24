@@ -9,6 +9,7 @@ pub mod block;
 mod grant;
 mod host;
 pub mod launch;
+pub mod one_start;
 mod own_saves;
 mod page;
 pub mod report;
@@ -56,6 +57,8 @@ pub struct Client {
     library: Library,
     window: grant::Window,
     data: PathBuf,
+    /// The copy of a start that makes a room's career with the room's parts armed ([`one_start`]).
+    first: Mutex<Option<PathBuf>>,
 }
 
 enum State {
@@ -1123,6 +1126,7 @@ impl Client {
             library,
             window,
             data: data.to_path_buf(),
+            first: Mutex::default(),
         })
     }
 
@@ -1526,6 +1530,7 @@ impl Client {
             .map_or_else(|e| vec![e], |a| a.lines);
         look::start_as(&self.data, None);
         own_saves::told(&self.data);
+        lines.extend(self.end_first_start());
         lines.extend(self.window.end());
         lines
     }

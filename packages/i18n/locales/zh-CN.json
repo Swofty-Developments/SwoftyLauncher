@@ -2156,6 +2156,7 @@
   "Race simulation AI difficulty": "比赛模拟 AI 难度",
   "Room name": "房间名称",
   "Room {code} is open. F1 Manager 2024 restarts to play the room live.": "房间 {code} 已开放。F1 Manager 2024 将重新启动，以实时游玩该房间。",
+  "Room {code} is open. Your game joins it once the new career's first screens are closed.": "房间 {code} 已开放。新生涯的初始画面关闭后，你的游戏就会加入房间。",
   "Stock 2024": "原版 2024",
   "The game closed before the career was made, so no room was opened.": "游戏在生涯创建完成前已关闭，因此没有开放房间。",
   "The game starts and makes the new career. Then it closes and starts again by itself, once, and you are in the room. Your own saves are never used.": "游戏会启动并创建新生涯，然后自动关闭并重新启动一次，之后你就在房间里了。绝不会使用你自己的存档。",

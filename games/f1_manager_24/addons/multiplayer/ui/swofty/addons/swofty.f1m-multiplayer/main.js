@@ -103,6 +103,51 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         return n > 1e11 ? Math.round(n / 1000) : n;
     }
 
+    var CALM_EVERY_MS = 1000;
+    var CALM_FOR_MS = 300000;
+    var SAVING_LAYER = 2;
+    var TUTORIAL_LAYER = 9;
+    var LAST_DIALOG_LAYER = 11;
+
+    // Whether anything of the game lies over its page: a menu, a dialog or a tutorial's page. A page whose layers can't
+    // be read counts as covered. The line the game shows while it saves counts too.
+    function underDialog(doc) {
+        var box = doc && doc.getElementsByClassName("LayerCollection")[0];
+        if (!box)
+            return true;
+        return Array.prototype.some.call(box.children || [], function (layer) {
+            var said = layer.getAttribute("layerPriority");
+            var p = Number(said);
+            if (said === null || said === "" || !isFinite(p))
+                return layer.children.length > 0;
+            if (p === TUTORIAL_LAYER)
+                return ["TutorialComms_root", "HelpScreen_root"].some(function (name) { return layer.getElementsByClassName(name).length > 0; });
+            return p <= LAST_DIALOG_LAYER;
+        });
+    }
+
+    // After the game made the room's career: tells the launcher each second whether the career's home is open with
+    // nothing over it, for as long as the launcher wants to know.
+    function sayCalm(deps) {
+        var since = deps.now();
+        var over = false;
+        var every = deps.every(CALM_EVERY_MS, look);
+        function end() {
+            if (over)
+                return;
+            over = true;
+            every.remove();
+        }
+        function look() {
+            if (over)
+                return;
+            if (deps.now() - since > CALM_FOR_MS)
+                return end();
+            deps.post("/room/calm", { calm: !!deps.calm() }).then(function (r) { if (!r || r.more !== true) end(); }, end);
+        }
+        look();
+    }
+
     function atMenu(std) {
         return !!(std.screen && std.screen.is && std.screen.is("mainmenu"));
     }
@@ -411,10 +456,26 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                 });
             },
         });
-        var again = function () { launch.run().then(null, function (e) { std.log.error("room launch: " + e); }); };
+        var again = function () { launch.run().then(made).then(null, function (e) { std.log.error("room launch: " + e); }); };
         var atHub = function () {
-            launch.resume().then(function (r) { if (r !== "skipped") say("hub: " + r); },
+            launch.resume().then(made).then(function (r) { if (r !== "skipped") say("hub: " + r); },
                 function (e) { std.log.error("room launch at the hub: " + e); });
+        };
+        var calmSaid = false;
+        var made = function (r) {
+            if (r !== "created" || calmSaid)
+                return r;
+            calmSaid = true;
+            sayCalm({
+                now: function () { return Date.now(); },
+                every: function (ms, f) { return std.every(ms, f); },
+                post: function (path, body) { return bridgeCall(bridge, "POST", path, body); },
+                calm: function () {
+                    return !!(std.screen && std.screen.is && std.screen.is("hub")) && atCareer(std, "hub") &&
+                        !(std.menu && std.menu.isOpen) && !underDialog(document);
+                },
+            });
+            return r;
         };
         var career = std.career || {};
         say("addon loaded, view " + (std.screen && std.screen.view) + ", screen " + (std.screen && std.screen.current) +
@@ -950,6 +1011,8 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
                 (std.native ? "; std.native " + std.native.state : ""));
         },
         createLaunch: createLaunch,
+        sayCalm: sayCalm,
+        underDialog: underDialog,
         wire: wire,
         screensOff: screensOff,
         shareSwitch: shareSwitch,

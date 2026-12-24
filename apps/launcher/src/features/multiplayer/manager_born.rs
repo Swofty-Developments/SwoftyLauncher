@@ -4,6 +4,7 @@
 //! player's own saves.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
@@ -16,7 +17,8 @@ use swofty_core::games::Careers;
 use swofty_core::games::f1_manager_24::multiplayer::launch::{
     LaunchIntent, LaunchOutcome, Manager, NewCareerSettings,
 };
-use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Here, Listed, Room};
+use swofty_core::games::f1_manager_24::multiplayer::one_start::{Verdict, Waiting};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Client, Here, Listed, Room};
 use swofty_core::games::f1_manager_24::seasons::start;
 use swofty_i18n::{tr, trf};
 
@@ -144,6 +146,8 @@ impl Create {
 
 /// How long the game that made a room's career has to close before the launcher ends it to start it for the room.
 const CLOSE_WITHIN: Duration = Duration::from_secs(20);
+/// How often the module is asked how far the game that made the career is with the room's save.
+const TAKEN_EVERY: Duration = Duration::from_secs(1);
 
 /// A create that waits for the game to report the career it made.
 #[derive(Debug, Clone)]
@@ -375,25 +379,10 @@ impl Shell {
                     }
                     Ok(Some(Ok(room))) => {
                         this.manager.pending = None;
-                        this.manager.relaunch = Some(window);
-                        this.stop_side(GameId::F1Manager24, cx);
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor().timer(CLOSE_WITHIN).await;
-                            this.update(cx, |this, _| {
-                                if this.manager.relaunch.is_some() {
-                                    this.kill_side(GameId::F1Manager24);
-                                }
-                            })
-                            .ok();
-                        })
-                        .detach();
-                        post(
-                            Notification::success(trf!(
-                                "Room {code} is open. F1 Manager 2024 restarts to play the room live.",
-                                code = room.code
-                            )),
-                            cx,
-                        );
+                        match mp::loaded().and_then(|c| c.first_start().map(|copy| (c, copy))) {
+                            Some((client, copy)) => this.manager_take_over(client, copy, room, window, cx),
+                            None => this.manager_start_again(&room, window, cx),
+                        }
                     }
                     Ok(Some(Err(e))) | Err(e) => {
                         note(&format!(
@@ -403,6 +392,97 @@ impl Shell {
                         this.manager.error = Some(e.clone());
                         post(Notification::error(e), cx);
                     }
+                }
+                this.manager_tick(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Closes the game that made the career of `room` and starts it again for the room.
+    fn manager_start_again(&mut self, room: &Room, window: AnyWindowHandle, cx: &mut Context<Self>) {
+        self.manager.relaunch = Some(window);
+        self.stop_side(GameId::F1Manager24, cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CLOSE_WITHIN).await;
+            this.update(cx, |this, _| {
+                if this.manager.relaunch.is_some() {
+                    this.kill_side(GameId::F1Manager24);
+                }
+            })
+            .ok();
+        })
+        .detach();
+        post(
+            Notification::success(trf!(
+                "Room {code} is open. F1 Manager 2024 restarts to play the room live.",
+                code = room.code
+            )),
+            cx,
+        );
+    }
+
+    /// Goes on in `room` with the open game that made its career in `copy`, and starts the game again, with the reason in
+    /// the log, when that doesn't work. Nothing once the player closed the game.
+    fn manager_take_over(
+        &mut self,
+        client: Arc<Client>,
+        copy: PathBuf,
+        room: Room,
+        window: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        post(
+            Notification::success(trf!(
+                "Room {code} is open. Your game joins it once the new career's first screens are closed.",
+                code = room.code
+            )),
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let taken = {
+                let (client, room) = (client.clone(), room.clone());
+                cx.background_executor()
+                    .spawn(async move {
+                        let lines = client.take_over(&copy, &room)?;
+                        for line in lines {
+                            note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
+                        }
+                        Ok::<(), String>(())
+                    })
+                    .await
+            };
+            let mut waiting = Waiting::since(Instant::now());
+            let mut verdict = match taken {
+                Ok(()) => Verdict::Wait,
+                Err(why) => Verdict::Again(why),
+            };
+            while verdict == Verdict::Wait {
+                cx.background_executor().timer(TAKEN_EVERY).await;
+                if !this.update(cx, |this, _| this.manager.playing).unwrap_or(false) {
+                    return;
+                }
+                let asked = client.clone();
+                let said = cx
+                    .background_executor()
+                    .spawn(async move { asked.taken_over() })
+                    .await;
+                verdict = waiting.look(Instant::now(), said);
+            }
+            this.update(cx, |this, cx| {
+                match verdict {
+                    Verdict::Again(why) if this.manager.playing => {
+                        note(&format!(
+                            "play: F1 Manager 2024: multiplayer: one start: the game starts again: {why}"
+                        ));
+                        this.manager_start_again(&room, window, cx);
+                    }
+                    Verdict::InRoom => note(
+                        "play: F1 Manager 2024: multiplayer: one start: the game has the room's save and is in the room",
+                    ),
+                    _ => {}
                 }
                 this.manager_tick(cx);
                 cx.notify();
@@ -850,6 +930,26 @@ mod tests {
             ] {
                 assert!(!code.contains(banned), "{banned}");
             }
+        }
+    }
+
+    #[test]
+    fn a_start_is_what_it_was_unless_it_makes_a_career_and_the_module_has_one_start_on() {
+        use super::super::manager::goes_on_in_room;
+        let create = Create {
+            team: Some(3),
+            ..Create::default()
+        }
+        .intent("Ada", "Lovelace")
+        .unwrap();
+        assert!(goes_on_in_room(Some(&create), || true));
+        assert!(
+            !goes_on_in_room(Some(&create), || false),
+            "the switch is off, or the module is older"
+        );
+        let load = LaunchIntent::Load { slot: "save7".into() };
+        for other in [None, Some(&load)] {
+            assert!(!goes_on_in_room(other, || panic!("the module was asked")));
         }
     }
 }
