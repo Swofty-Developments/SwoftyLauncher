@@ -1,7 +1,8 @@
 //! Deleting a multiplayer career for every player, or leaving another player's, and the most careers a player can be in.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -160,19 +161,26 @@ impl Shell {
         let (shell, id) = (cx.entity().downgrade(), id.to_owned());
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, id) = (shell.clone(), id.clone());
+            // No `on_ok`: Enter with no button focused, such as after a click on the title bar, would run it.
+            let footer = DialogFooter::new()
+                .child(
+                    Button::new("f1m-mp-drop-cancel")
+                        .outline()
+                        .label(tr("Cancel"))
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                )
+                .child(Button::new("f1m-mp-drop-go").danger().label(button).on_click(
+                    move |_, window, cx| {
+                        window.close_dialog(cx);
+                        let id = id.clone();
+                        shell.update(cx, |s, cx| s.manager_drop_career(id, how, cx)).ok();
+                    },
+                ));
             alert
                 .width(px(480.))
                 .title(title.clone())
                 .description(text.clone())
-                .ok_text(button)
-                .ok_variant(ButtonVariant::Danger)
-                .cancel_text(tr("Cancel"))
-                .show_cancel(true)
-                .on_ok(move |_, _, cx| {
-                    let id = id.clone();
-                    shell.update(cx, |s, cx| s.manager_drop_career(id, how, cx)).ok();
-                    true
-                })
+                .footer(footer)
         });
     }
 
