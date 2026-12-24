@@ -13,6 +13,10 @@ pub const APPLYING: &str = "inject.applying.json";
 pub const WITHDRAWN: &str = "F1 25 stopped while this restore was applied, so the launcher withdrew it; the next \
                              Play loads the save without it";
 
+/// The answer to a restore the launcher withdrew because the save had no copy to go back to.
+pub const NO_COPY: &str = "the launcher could not keep a copy of the save as it was, so it restored nothing; your \
+                           careers are as you left them";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
     pub id: String,
@@ -27,6 +31,13 @@ pub struct Request {
     /// loaded container that hashes the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_sha256: Option<String>,
+}
+
+impl Request {
+    /// A restore somebody asked for, not a removal and not the launcher's own rewrite of a container.
+    pub fn is_restore(&self) -> bool {
+        self.replace && !self.remove && self.base_sha256.is_none()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +100,26 @@ pub fn withdraw_unanswered(root: &Path) -> Result<Vec<Request>> {
     write_json(&root.join(INJECTED), &Answers { schema: 1, results })?;
     std::fs::remove_file(&path).map_err(crate::io_err(&path))?;
     Ok(requests)
+}
+
+/// Take the restores that wait for the next profile load back and answer them with `why`; how many there were. When the
+/// disk takes no new file the whole request file goes, since a restore left in it would still run.
+pub fn refuse_restores(root: &Path, why: &str) -> Result<usize> {
+    let (restores, rest): (Vec<Request>, Vec<Request>) =
+        pending(root).into_iter().partition(Request::is_restore);
+    if restores.is_empty() {
+        return Ok(0);
+    }
+    if hold(root, INJECT, rest).is_err() {
+        hold(root, INJECT, Vec::new())?;
+    }
+    let refused = restores.iter().map(|r| Answer {
+        id: r.id.clone(),
+        ok: false,
+        detail: why.to_owned(),
+    });
+    answer(root, refused.collect()).ok();
+    Ok(restores.len())
 }
 
 /// The requests `file` of `root` holds: [`INJECT`] or [`APPLYING`].
