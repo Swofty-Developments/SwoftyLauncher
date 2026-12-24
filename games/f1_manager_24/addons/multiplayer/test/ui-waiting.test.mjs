@@ -961,10 +961,12 @@ test("who is still in comes from the game's own table, and only once that part h
     assert.equal(model.knockout(strange, "PostQualifyingSummary", 5), null);
 });
 
-test("the line comes with the table, in the game's language, and the page stops looking for it when it closes", async () => {
+test("the line comes with the table, and the page stops looking for it when it closes", async () => {
     const w = run(state("a", {}), { screen: "PostQualifyingSummary", stage: 5 });
     await w.settle();
     let cars = [];
+    let translate = (key) => "!" + key.slice(1, -1) + "!";
+    w.std.game.peek = () => ({ translate: (key) => translate(key) });
     w.std.race = { driver: (id) => ({ teamId: Math.floor((id - 10) / 2) + 1 }) };
     Object.assign(w.std.game.data, { children: () => cars.map((_, i) => i), getMany: (at) => cars[at.at(-1)] });
     w.go("PostQualifyingSummary");
@@ -972,7 +974,10 @@ test("the line comes with the table, in the game's language, and the page stops 
     assert.doesNotMatch(said(), /SIMULATES/);
     cars = [1, 1, 0, 0].map((eliminationStatus, i) => ({ driverID: i + 10, position: i, eliminationStatus }));
     w.pass(300);
-    assert.equal(said(), "[F1M_SIMULATES_ALL_5]", "a key of the add-on's, which the game reads in its language");
+    assert.doesNotMatch(said(), /SIMULATES/, "a game that has no words for it never shows the key");
+    translate = () => "Q2 and Q3 will be simulated";
+    w.set(state("a", { paused: { by: "h" } }));
+    assert.match(said(), /\[F1M_SIMULATES_ALL_5\]/);
     w.stop();
     assert.equal(w.timers.length, 0);
 
@@ -982,6 +987,11 @@ test("the line comes with the table, in the game's language, and the page stops 
     Object.assign(never.std.game.data, { children: () => [], getMany: () => ({}) });
     never.go("PostQualifyingSummary");
     never.pass(60000);
+    let pressed = 0;
+    const b = new never.Button({ label: "Continue", onSelect() { pressed += 1; } });
+    b.render(b.props, {});
+    b.onSelect();
+    assert.equal(pressed, 1, "without a table Continue is the game's as ever");
     assert.equal(never.timers.length, 0, "it gives up");
     never.stop();
 });
@@ -989,11 +999,15 @@ test("the line comes with the table, in the game's language, and the page stops 
 test("each of those lines is there in every language of the game, and fits the button", () => {
     const { records } = JSON.parse(fs.readFileSync(path.join(here, "../registry/multiplayer.json"), "utf8"));
     const schema = JSON.parse(fs.readFileSync(path.join(here, "../../../std/schemas/string.json"), "utf8"));
+    const kit = fs.readFileSync(path.join(dir, "kit.js"), "utf8");
+    const gameText = vm.runInNewContext("(read) => " + kit.match(/function gameText\(label\) \{[^]*?\n    \}/)[0])(() => {});
     const languages = Object.keys(schema.properties).filter((l) => l !== "when" && l !== "es-MX").sort();
     for (const whose of ["ALL", "OWN"])
         for (const stage of [5, 6, 14, 15]) {
             const key = `F1M_SIMULATES_${whose}_${stage}`;
             const { data } = records.find((r) => r.registry === "string" && r.key === key);
+            assert.ok(data.en, key);
+            assert.equal(gameText(`[${key}]`), `[${key}]`, "the game looks the key up itself");
             assert.deepEqual(Object.keys(data).sort(), languages, key);
             for (const [language, text] of Object.entries(data)) {
                 assert.ok(Words.width(text) <= Words.ROW, `${key} ${language}: ${Words.width(text)}`);

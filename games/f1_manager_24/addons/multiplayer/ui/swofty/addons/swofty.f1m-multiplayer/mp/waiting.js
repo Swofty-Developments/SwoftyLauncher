@@ -21,6 +21,7 @@ define(["./kit", "./motion", "./native", "./note", "./words", "./table"], functi
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
     var SCREENS = "project/data/RaceWeekendScreens";
     var CONTINUE = "project/components/ContinueButton";
+    var LOCALISATION = "common/core/Localisation";
     var TOASTS = "project/utils/NotificationsService";
     var TOAST_BOX = "project/modules/teamManagement/NotificationsContainer";
     var SETUP_VIEW = "project/modules/raceWeekend/PreSessionView";
@@ -45,6 +46,8 @@ define(["./kit", "./motion", "./native", "./note", "./words", "./table"], functi
     var CODES = { P1: 1, P2: 2, P3: 4, Q1: 5, Q2: 6, Q3: 7, RACE: 9, SPRINT: 12, SQ1: 14, SQ2: 15, SQ3: 16 };
     var NEVER = /can't|are off in your game/;
     var TIGHT = [5, 6, 7, 14, 15, 16];
+    // The parts of a qualifying that another one comes after.
+    var PARTS = [5, 6, 14, 15];
     var ORDER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
     function list(v) {
@@ -494,10 +497,11 @@ define(["./kit", "./motion", "./native", "./note", "./words", "./table"], functi
         return gone(r.host) ? "all" : gone(r.me) ? "own" : null;
     }
 
-    // That line, as a text of the add-on's in the game's language.
+    // That line, as a text of the add-on's in the game's language. Null where this game has no words for it.
     function simulated(r, ctx) {
-        var whose = has(TIGHT, ctx.stage) ? simulates(r, ctx.out) : null;
-        return whose && "[F1M_SIMULATES_" + whose.toUpperCase() + "_" + ctx.stage + "]";
+        var whose = has(PARTS, ctx.stage) ? simulates(r, ctx.out) : null;
+        var key = whose && "[F1M_SIMULATES_" + whose.toUpperCase() + "_" + ctx.stage + "]";
+        return key && (!ctx.reads || ctx.reads(key)) ? key : null;
     }
 
     // The words of the game's own start button, or null to leave them alone. `ready`: what a press tells the room, for a
@@ -886,9 +890,15 @@ define(["./kit", "./motion", "./native", "./note", "./words", "./table"], functi
             return outs.out;
         }
 
+        function reads(key) {
+            var words = std.game.peek && std.game.peek(LOCALISATION);
+            var text = words && typeof words.translate === "function" ? words.translate(key) : null;
+            return typeof text === "string" && !!text && text.indexOf(key.slice(1, -1)) < 0;
+        }
+
         function context() {
             var screen = navScreen || std.screen.weekend;
-            return { view: std.screen.view, screen: screen, out: outOf(screen), raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent,
+            return { view: std.screen.view, screen: screen, out: outOf(screen), reads: reads, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent,
                 starting: starting(seen, Date.now()), led: !!(std.shows && std.shows("options")),
                 left: typeof store.gateLeft === "function" ? store.gateLeft() : gateLeft(store.get()) };
         }
