@@ -44,6 +44,9 @@ bool before_session(Platform &p, uintptr_t sim);
 
 // Why the game would ignore a pit call for the car, when it would.
 std::optional<std::string> pit_refusal(Platform &p, uintptr_t sim, unsigned car);
+// Why a stop or a call in would not be for now. The sim takes one only of a car on the road (rva 0x22727cc) and keeps any
+// other, so a car that is in already would be called in again as soon as it is out.
+std::optional<std::string> pit_call_refusal(Platform &p, uintptr_t sim, unsigned car);
 // Takes back the car's pit call or stop as the game's own cancel does (rva 0x2275100), without its write to the player's
 // panel, which is kept by seat and so would change the player's own car. Why not, when it did not.
 std::optional<std::string> pit_cancel(Platform &p, uintptr_t sim, unsigned car);
