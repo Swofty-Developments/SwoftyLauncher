@@ -20,6 +20,7 @@ function load() {
     const clock = {
         now: () => at,
         open: () => timers.size,
+        later: (fn, ms) => timers.set(++seq, { fn, at: at + ms }),
         pass(ms) {
             const end = at + ms;
             for (;;) {
@@ -46,7 +47,7 @@ const FROM = 45740;
 const DATES = { currentDay: FROM, currentDate: [0, 0, 0, 0, 27, 2, 2025] };
 
 // The parts of the game's own panel that the strip drives, with their names and their order of calls.
-function gamePanel(events) {
+function gamePanel(events, later) {
     const ContinueButton = function ContinueButton() {};
     class TimeProgressionPanel {
         constructor() {
@@ -62,6 +63,9 @@ function gamePanel(events) {
                     this.setState({ advancing: true });
                     this.updateCurrentDay();
                     this.getAllDays();
+                } else if (later) {
+                    later(() => this.setState({ advancing: false, animateHide: true }), 500);
+                    later(() => this.setState({ animateHide: false }), 1000);
                 } else {
                     this.setState({ advancing: false });
                 }
@@ -76,7 +80,7 @@ function gamePanel(events) {
                 this.seen.push(this.state.currentDay);
         }
         forceUpdate() { this.tree = this.render({}, this.state); }
-        render() { return this.state.advancing ? h("div", {}, h(ContinueButton, { advanceType: 4, manualFocusKey: "k", label: "Stop", disabled: false })) : null; }
+        render() { return this.state.advancing || this.state.animateHide ? h("div", {}, h(ContinueButton, { advanceType: 4, manualFocusKey: "k", label: "Stop", disabled: false })) : null; }
         button() { this.forceUpdate(); return this.tree.children[0].attributes; }
     }
     return TimeProgressionPanel;
@@ -88,13 +92,13 @@ const room = (days, live = {}) => ({
     live: { me: "b", race: null, members: [{ id: "a", name: "Ari", host: true }, { id: "b", name: "Bea" }], days, back: null, ...live },
 });
 
-async function mounted(first = room(null), { screen = "Drivers", view = "TeamManagement" } = {}) {
+async function mounted(first = room(null), { screen = "Drivers", view = "TeamManagement", fades = false } = {}) {
     const env = load();
     const events = [];
     const said = [];
     const errors = [];
     const went = [];
-    const Panel = gamePanel(events);
+    const Panel = gamePanel(events, fades ? env.clock.later : null);
     const panel = new Panel();
     const ids = { 0: "None", 1: "Dashboard", 19: "Drivers", None: 0, Dashboard: 1, Drivers: 19, Staff: 21 };
     const heard = [];
@@ -192,6 +196,27 @@ test("its button says why the days stopped and does nothing", async () => {
     assert.deepEqual(of({ by: "blocker", what: "race_weekend", for: [{ who: "b", what: "part" }] }), ["The race weekend starts", "And news for Bea"]);
     assert.deepEqual(of({ by: "blocker", what: "race_weekend" }), ["The days stopped", "The race weekend starts"]);
     assert.deepEqual(of(null), ["The days stopped", "For everyone in the room"]);
+});
+
+test("until the strip is gone its button says why the days stopped, and never the game's own Stop", async () => {
+    for (const gone of [false, true]) {
+        const t = await mounted(room(run(1)), { fades: true });
+        t.panel.onDayChangeAnimateComplete();
+        t.set(room(run(1, { running: false, stopped: { by: "guest_event", for: [{ who: "b", what: "design" }] } })));
+        if (gone)
+            t.set({ room: null });
+        for (const ms of [0, 400, 200, 300]) {
+            t.clock.pass(ms);
+            assert.deepEqual([t.panel.button().label, t.panel.button().disabled], ["Stopped for Bea", true]);
+        }
+        assert.equal(t.panel._stopPressed, true);
+        t.clock.pass(200);
+        t.panel.forceUpdate();
+        assert.equal(t.panel.tree, null);
+        t.panel.state = { ...t.panel.state, advancing: true };
+        assert.equal(t.panel.button().label, "Stop", "a run of the game's own after it");
+        assert.deepEqual(t.errors, []);
+    }
 });
 
 test("the panel is the game's again after the run, after the room and with the page", async () => {

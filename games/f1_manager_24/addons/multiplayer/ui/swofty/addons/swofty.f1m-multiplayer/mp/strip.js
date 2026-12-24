@@ -124,10 +124,13 @@ define(["./native"], function (Native) {
         var panel = null;
         var screen = "";
         var view = null;
+        var names = [];
         var timer = 0;
         var quiet = 0;
         // The run on the strip, with how many of its days were shown and when it should have caught up.
         var play = null;
+        // The days a strip that is closing ran for. Until it is gone its button keeps our words and does nothing.
+        var closing = null;
         // A load brings a new page, so there is one way back at most.
         var returned = false;
         // The run this page is through with, and how many of its days it showed.
@@ -252,6 +255,7 @@ define(["./native"], function (Native) {
             timer = quiet = 0;
             through = { run: play.run, shown: play.shown };
             var kept = play.kept;
+            closing = play.days;
             play = null;
             safely("the strip's end", function () {
                 Object.keys(kept).forEach(function (k) {
@@ -260,6 +264,8 @@ define(["./native"], function (Native) {
                     else
                         delete panel[k];
                 });
+                // The game's own mark for a Stop that was pressed: it asks its game for nothing until its next run.
+                panel._stopPressed = true;
                 panel.setState({ animateDayChange: false });
                 panel.onAdvancingChange(false);
             });
@@ -284,6 +290,8 @@ define(["./native"], function (Native) {
         }
 
         function follow() {
+            if (view)
+                names = view.names;
             if (gone || !panel || !game.data)
                 return;
             if (play && (!view || view.racing || view.link === "closed"))
@@ -350,10 +358,12 @@ define(["./native"], function (Native) {
                     when: function (_props, self) {
                         if (!play)
                             panel = self;
-                        return !!play && self === panel;
+                        if (!play && !self.state.advancing && !self.state.animateHide)
+                            closing = null;
+                        return !!(play || closing) && self === panel;
                     },
                     render: function (tree) {
-                        var said = words(play.days, view ? view.names : []);
+                        var said = words(play ? play.days : closing, names);
                         return button(tree, { label: said[0], subLabel: said[1], disabled: true });
                     }
                 }).ready.then(function () { changed(select(store.get())); });
