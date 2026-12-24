@@ -3331,6 +3331,28 @@ mod career_sets {
     }
 
     #[test]
+    fn an_update_keeps_a_careers_old_extras_in_their_order() {
+        let set: Vec<SetCandidate> = ["x.zandvoort", "x.mugello", "x.anderstorp"]
+            .map(|id| SetCandidate {
+                id: id.into(),
+                name: id.into(),
+                version: "1.0.0".into(),
+                registry: None,
+                builtin: false,
+                cosmetic: false,
+                order: None,
+                options: None,
+            })
+            .into();
+        let ids = |ids: &[&str]| -> Vec<String> { ids.iter().map(|id| (*id).to_owned()).collect() };
+        let dropped = ids(&["x.anderstorp", "x.mugello", "x.unknown", "x.zandvoort"]);
+        assert_eq!(
+            super::super::career_set::in_set_order(dropped, &set),
+            ids(&["x.zandvoort", "x.mugello", "x.anderstorp", "x.unknown"])
+        );
+    }
+
+    #[test]
     fn a_career_with_a_set_builds_both_games_from_it_and_one_without_plays_as_before() {
         let print = HostPrint {
             digest: "sha256:h1".into(),
