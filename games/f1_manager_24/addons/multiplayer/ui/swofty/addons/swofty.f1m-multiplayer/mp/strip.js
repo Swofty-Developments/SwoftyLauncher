@@ -49,7 +49,9 @@ define(["./native"], function (Native) {
         contract_rejected: "A contract offer was rejected",
         contract_expired: "A contract has expired",
         staff_joined: "Someone joined the team",
-        staff_left: "Someone left the team"
+        staff_left: "Someone left the team",
+        driver_rating: "Driver rating changed",
+        staff_rating: "Staff rating changed"
     };
 
     function list(v) {

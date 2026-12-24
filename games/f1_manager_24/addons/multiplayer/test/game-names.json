@@ -77,6 +77,7 @@
         "project/modules/cars/CarsPerformanceCircuitSelector",
         "project/modules/dialogsModule/components/HorizontalDialogBox",
         "project/modules/dialogsModule/data/DialogTypes",
+        "project/modules/fanfareModule/FanfareDialogsModule",
         "project/modules/fanfareModule/components/fanfares/FanfareNewSeasonTarget",
         "project/modules/frontend/components/FadeToBlack",
         "project/modules/frontend/components/FrontendContinueButton",
