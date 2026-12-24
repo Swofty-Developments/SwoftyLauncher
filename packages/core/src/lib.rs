@@ -180,6 +180,26 @@ pub(crate) fn now_doing(step: impl Into<String>) {
         }
     });
     *DOING.lock().unwrap_or_else(|e| e.into_inner()) = step;
+    counted_all();
+}
+
+static COUNTED: std::sync::Mutex<Option<game_folder::busy::Count>> = std::sync::Mutex::new(None);
+
+/// How far the long part a build is on got, until it ends or the next step starts.
+pub fn counted() -> Option<game_folder::busy::Count> {
+    COUNTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub(crate) fn counted_all() {
+    *COUNTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub(crate) fn now_counting(what: &str, done: usize, total: usize) {
+    *COUNTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(game_folder::busy::Count {
+        what: what.to_owned(),
+        done: done as u64,
+        total: total as u64,
+    });
 }
 
 type StepStarts = Vec<(String, std::time::Instant)>;
