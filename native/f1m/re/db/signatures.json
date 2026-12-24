@@ -5391,6 +5391,33 @@
    "capability": "race.puppet.laps",
    "match_count": 1,
    "expect": "0F B6 86 10"
+  },
+  {
+   "id": "race.puppet.weather",
+   "section": ".udata",
+   "pattern": "F3 0F 10 96 2C AF 99 00 0F 28 CF 48 8B 8E 38 D4 A0 00 E8 ?? ?? ?? ?? 48 8B 8E 78 01 00 00",
+   "match": "0x1422986f8",
+   "anchor": "0x12",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 18
+   },
+   "target": "0x1422fd3c0",
+   "kind": "func_start",
+   "names": [
+    "RaceWeatherPage_Refresh"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-weather",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.weather",
+   "match_count": 1
   }
  ]
 }

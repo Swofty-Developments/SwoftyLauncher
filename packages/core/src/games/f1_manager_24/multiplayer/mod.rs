@@ -44,6 +44,8 @@ pub const MODULE_ABI: u32 = 1;
 pub const GAME: &str = "f1_manager_24";
 /// Where the module keeps the server's save of the career this computer hosts, in the data folder.
 const KEPT_SAVE: &str = "games/f1_manager_24/mp/base.sav";
+/// The module's record of the room this launcher is in; gone once the room is left.
+const ROOM_RECORD: &str = "games/f1_manager_24/mp/room.json";
 /// How long a failed load stands for the same sign-in before the server is asked again: [`RETRY_SOON`] for a load
 /// asked for directly, [`RETRY_LATER`] for one started in the background.
 const RETRY_SOON: Duration = Duration::from_secs(30);
@@ -525,6 +527,22 @@ impl RoomCareer {
     pub fn read_only(self) -> bool {
         matches!(self, Self::Member | Self::Copy)
     }
+}
+
+/// The code of the room this data folder's launcher is in, when the save at `path` of the career `key` is that room's.
+/// Read from the room's record on this computer, so it also answers before the module is loaded.
+pub fn room_of_save(root: &Path, key: &str, path: &Path) -> Option<String> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Record {
+        code: String,
+        slot: Option<PathBuf>,
+        career_key: Option<String>,
+    }
+    let room: Record = crate::read_json(&root.join(ROOM_RECORD)).ok()?;
+    let its =
+        room.slot.as_deref() == Some(path) || (!key.is_empty() && room.career_key.as_deref() == Some(key));
+    its.then_some(room.code)
 }
 
 /// A trade of drivers one player proposed to another: `give` are the proposer's drivers, `get` the other's, by
