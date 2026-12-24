@@ -915,7 +915,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
                 .catch((e) => log.core.warn("the inbox team badges could not be installed", e));
         }
         let anyBase = false;
-        colours.install(modules.Color && modules.Color.Color, document.body);
+        colours.install(modules.Color && modules.Color.Color, document.body, style.text);
         for (const rec of r.colour)
             own(rec.addon + "#records", bind(rec, () => colours.set(rec.key, rec.data, rec.addon)));
         for (const rec of r.track) {
