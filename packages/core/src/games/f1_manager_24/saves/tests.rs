@@ -511,6 +511,115 @@ fn a_saves_career_type_comes_from_its_marker_then_the_index_then_stock_and_is_ca
     std::fs::remove_dir_all(&t).ok();
 }
 
+/// The database `name` of a career, as the room module leaves it: with its table, and with a row in it when `row`.
+fn rooms_db(dir: &Path, name: &str, marker: bool, row: bool) -> Vec<u8> {
+    sqlite(dir, name, marker);
+    let path = dir.join(name);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Swofty_Lineage (CareerID TEXT NOT NULL, BaseMD5 TEXT NOT NULL, Version INTEGER NOT NULL, \
+         TeamID INTEGER NOT NULL, Day INTEGER NOT NULL);",
+    )
+    .unwrap();
+    if row {
+        conn.execute_batch("INSERT INTO Swofty_Lineage VALUES ('AA', 'md5', 1, 2, 45354);")
+            .unwrap();
+    }
+    drop(conn);
+    std::fs::read(&path).unwrap()
+}
+
+/// Which of the saves in `dir` are a room's, by name.
+fn rooms_in(root: &Path, dir: &Path) -> BTreeMap<String, bool> {
+    career_type::typed(root, list(dir))
+        .into_iter()
+        .map(|l| (l.name, l.room))
+        .collect()
+}
+
+#[test]
+fn a_rooms_career_is_told_by_the_modules_table_in_any_slot_and_season() {
+    let t = temp("room-careers");
+    let (dir, root) = (t.join("SaveGames"), t.join("data"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = sqlite(&t, "plain.db", false);
+    let season = sqlite(&t, "season.db", true);
+    let hosted = rooms_db(&t, "hosted.db", false, true);
+    let hosted_season = rooms_db(&t, "hosted-season.db", true, true);
+    for (name, db) in [
+        ("save1", &plain),
+        ("save2", &season),
+        ("save3", &hosted),
+        ("save4", &hosted_season),
+        ("autosave", &hosted),
+    ] {
+        std::fs::write(dir.join(format!("{name}.sav")), career_file([db, &plain, &plain])).unwrap();
+    }
+    let rooms = |save1| {
+        BTreeMap::from(
+            [
+                ("save1", save1),
+                ("save2", false),
+                ("save3", true),
+                ("save4", true),
+                ("autosave", true),
+            ]
+            .map(|(n, r)| (n.to_owned(), r)),
+        )
+    };
+    assert_eq!(rooms_in(&root, &dir), rooms(false));
+    assert_eq!(rooms_in(&root, &dir), rooms(false), "from the cache");
+
+    // A launcher that didn't look for rooms wrote the cache: its entries are read again.
+    let cache = root.join(career_type::DIR).join("marker-cache.json");
+    let mut held: serde_json::Value = crate::read_json(&cache).unwrap();
+    for entry in held.as_object_mut().unwrap().values_mut() {
+        assert!(entry.as_object_mut().unwrap().remove("room").is_some());
+    }
+    crate::write_json(&cache, &held).unwrap();
+    assert_eq!(rooms_in(&root, &dir), rooms(false));
+
+    std::fs::write(dir.join("save1.sav"), career_file([&hosted, &hosted, &plain])).unwrap();
+    assert_eq!(rooms_in(&root, &dir), rooms(true), "a room took the slot");
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn a_players_own_save_used_for_a_room_stays_the_players() {
+    let t = temp("room-own-save");
+    let (dir, root) = (t.join("SaveGames"), t.join("data"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let own = sqlite(&t, "own.db", false);
+    let room = rooms_db(&t, "room.db", false, true);
+    // The room's copy goes into a slot of its own and keeps the CareerID.
+    std::fs::write(dir.join("save1.sav"), career_file_of([&own, &own, &own], "AA")).unwrap();
+    std::fs::write(dir.join("save2.sav"), career_file_of([&room, &own, &own], "AA")).unwrap();
+    assert_eq!(
+        rooms_in(&root, &dir),
+        BTreeMap::from([("save1".to_owned(), false), ("save2".to_owned(), true)])
+    );
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn a_save_that_cannot_be_told_stays_the_players() {
+    let t = temp("room-unknown");
+    let (dir, root) = (t.join("SaveGames"), t.join("data"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let empty = rooms_db(&t, "empty.db", false, false);
+    let plain = sqlite(&t, "plain.db", false);
+    std::fs::write(dir.join("save1.sav"), career_file([&empty, &plain, &plain])).unwrap();
+    let junk = b"no database".to_vec();
+    std::fs::write(dir.join("save2.sav"), career_file([&junk, &plain, &plain])).unwrap();
+    let mut cut = career_file([&plain, &plain, &plain]);
+    cut.truncate(cut.len() - 40);
+    std::fs::write(dir.join("save3.sav"), cut).unwrap();
+    let got = rooms_in(&root, &dir);
+    assert_eq!(got.len(), 3);
+    assert!(got.values().all(|room| !room), "{got:?}");
+    std::fs::remove_dir_all(&t).ok();
+}
+
 #[test]
 fn stamping_a_save_writes_the_marker_with_a_new_checksum_a_backup_and_an_index_entry() {
     let t = temp("stamp");

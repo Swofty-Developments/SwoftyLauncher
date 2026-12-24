@@ -101,6 +101,10 @@ pub struct Listed {
     /// The save's career type; none until [`career_type::typed`] reads it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub career: Option<career_type::CareerType>,
+    /// The career is a multiplayer room's, by the table the room module writes into it; false until
+    /// [`career_type::typed`] reads it, and when that can't be told.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub room: bool,
 }
 
 impl Meta {
@@ -321,6 +325,7 @@ pub fn list(dir: &Path) -> Vec<Listed> {
                 size: stat.len(),
                 meta: gvas.get(META, 0).and_then(Meta::of),
                 career: None,
+                room: false,
                 path,
             })
         })

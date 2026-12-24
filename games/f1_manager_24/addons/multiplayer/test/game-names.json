@@ -135,6 +135,7 @@
         "project/modules/raceWeekend/viewPanel/LiveView",
         "project/modules/raceWeekend/viewPanel/TrackData",
         "project/modules/raceWeekend/viewPanel/WeatherData",
+        "project/modules/sponsorTargets/SponsorTargetsPreRaceDriver",
         "project/modules/staff/StaffTile",
         "project/modules/standings/TeamManagementStandings",
         "project/modules/standings/TeamManagementStandingsTeam",
