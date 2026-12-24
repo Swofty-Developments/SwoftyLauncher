@@ -101,7 +101,13 @@ pub(super) fn before_session_at(
         swofty_core::saves::plain::remember_copy_source(&store.root, &l.source);
     }
     let p = store.profile(profile);
-    let launcher = game_loc.as_ref().and_then(|l| {
+    let copy = swofty_core::install::Source::detect(&g.dir);
+    let redirected = p
+        .as_ref()
+        .is_ok_and(|p| launcher_saves::redirected(&store.root, profile, p.launcher_saves));
+    let unfound =
+        (game_loc.is_none() && redirected).then(|| launcher_saves::store_of_copy(&store.root, profile, copy));
+    let launcher = game_loc.as_ref().or(unfound.as_ref()).and_then(|l| {
         let area = launcher_saves::area(launcher_saves::Choice {
             build_blocked,
             vanilla: p.as_ref().map_or(true, |p| p.is_vanilla()),
@@ -139,6 +145,15 @@ pub(super) fn before_session_at(
             "info",
             "saves: no profile save folder found for this copy of F1 25; nothing to snapshot",
         );
+        let core_runs = build_blocked.is_none() && p.as_ref().is_ok_and(|p| !p.is_vanilla());
+        let root = (core_runs && !(redirected && steam_saves_once))
+            .then(|| swofty_core::saves::plain::root_of_session(&store.root, profile, redirected, copy))
+            .flatten();
+        if let Some(plain) = root.map(Plain::at)
+            && plain.pending().iter().any(Request::is_restore)
+        {
+            refuse_restores(store, &plain);
+        }
         return None;
     };
     if loc.layout.is_launcher() {

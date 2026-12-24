@@ -154,7 +154,10 @@ pub fn refuse_restores(data: &Path, root: &Path) -> Result<usize> {
         let requests = restores.clone();
         write_json(&refused, &Requests { schema: 1, requests }).ok();
     }
-    hold(root, INJECT, rest).ok();
+    let rewrites = rest.iter().any(|r| r.base_sha256.is_some());
+    if hold(root, INJECT, rest).is_err() && rewrites {
+        super::rewrite::check_again(root);
+    }
     let answers = restores.iter().map(|r| Answer {
         id: r.id.clone(),
         ok: false,

@@ -298,3 +298,36 @@ fn a_vanilla_session_leaves_a_waiting_restore_waiting_and_pins_nothing_for_it() 
     );
     std::fs::remove_dir_all(&f.root).ok();
 }
+
+#[test]
+fn a_restore_gets_its_copy_when_no_steam_save_folder_is_found() {
+    let f = fixture("restore-no-steam");
+    let store = launcher_saves::remote_dir(&f.store.root, "default");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::write(store.join(DATA), b"launcher career").unwrap();
+    let root = ask_restore(&f, "launcher-default");
+    let b = before_session_at(&f.store, "default", &f.game, "s1", None, false, None).unwrap();
+    assert_eq!(b.loc.dir, store);
+    assert_eq!(inject::pending(&root).len(), 1, "the restore runs");
+    let copy = newest(&f, "launcher-default");
+    assert!(copy.pinned.iter().any(|p| p == vault::BEFORE_RESTORE));
+    assert_eq!(copy.files.len(), 1);
+    std::fs::remove_dir_all(&f.root).ok();
+}
+
+#[test]
+fn a_restore_into_a_save_that_is_not_found_does_not_run() {
+    let f = fixture("restore-no-save");
+    f.store
+        .update_profile("default", |p| {
+            p.launcher_saves = false;
+            Ok(())
+        })
+        .unwrap();
+    swofty_core::saves::plain::remember_copy_source(&f.store.root, &f.steam.source);
+    let root = ask_restore(&f, &f.steam.source);
+    assert!(before_session_at(&f.store, "default", &f.game, "s1", None, false, None).is_none());
+    assert!(inject::pending(&root).is_empty());
+    assert_eq!(inject::Refused::read(&f.store.root).unwrap().modes, ["my_team"]);
+    std::fs::remove_dir_all(&f.root).ok();
+}

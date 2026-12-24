@@ -753,3 +753,23 @@ fn refused_restores_are_answered_and_removals_and_rewrites_still_wait() {
     assert_eq!(inject::Refused::read(&d), None);
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn no_restore_is_asked_for_while_a_session_runs() {
+    let d = dir("restore-session");
+    let p = Plain::of_source(&d, "launcher-default");
+    write(&p, &career_gen(1, "save", Some("s1"), &[("0x0a", "Jacob")]));
+    current(&p, 1);
+    let mode = "driver_career_progressive";
+    let session = crate::game_folder::recovery::SessionLock::try_acquire(&d)
+        .unwrap()
+        .unwrap();
+    assert!(session_runs(&d));
+    assert!(ask_restore(&d, "launcher-default", 1, mode, 50).is_err());
+    assert!(p.pending().is_empty());
+    drop(session);
+    let asked = ask_restore(&d, "launcher-default", 1, mode, 51).unwrap();
+    assert_eq!(p.pending(), asked);
+    assert!(!crate::game_folder::recovery::SessionLock::held_elsewhere(&d));
+    std::fs::remove_dir_all(&d).ok();
+}

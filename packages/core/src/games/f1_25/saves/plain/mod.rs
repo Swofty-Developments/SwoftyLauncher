@@ -114,6 +114,31 @@ pub fn root_of_session(
     }
 }
 
+/// Whether a session of `data` or F1 25 runs. The copy a restore needs is made as a session starts, and "Apply &
+/// restart" loads the save again without a new one, so a restore asked for now could run without it.
+pub fn session_runs(data: &Path) -> bool {
+    crate::game_folder::recovery::SessionLock::held_elsewhere(data)
+        || crate::saves::vault::restore::Running::now().game
+}
+
+/// [`Plain::restore_mode`] on the store of `source`, only while no session runs. It holds the session lock, so a
+/// Play pressed meanwhile starts after the request is written and copies the save for it.
+pub fn ask_restore(
+    data: &Path,
+    source: &str,
+    generation: u64,
+    mode: &str,
+    now: i64,
+) -> Result<Vec<inject::Request>> {
+    let lock = crate::game_folder::recovery::SessionLock::try_acquire(data)?;
+    if lock.is_none() || crate::saves::vault::restore::Running::now().game {
+        return Err(crate::Error::Other(
+            "F1 25 is running or starting; close it, then ask for the restore again".to_owned(),
+        ));
+    }
+    Plain::of_source(data, source).restore_mode(generation, mode, now)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plain {
     pub root: PathBuf,
