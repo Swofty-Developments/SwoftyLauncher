@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -471,7 +472,9 @@ static void database()
 static void resolver()
 {
     using namespace f1m;
-    std::vector<uint8_t> text(4096, 0xcc), data(256, 0);
+    // One block, as in an image: a rip operand reaches 2 GB at most, and a sanitizer's heap is wider than that.
+    std::vector<uint8_t> image(4096 + 256, 0xcc);
+    const std::span<uint8_t> text(image.data(), 4096), data(image.data() + 4096, 256);
     auto base = reinterpret_cast<uintptr_t>(text.data());
     const uint8_t fn[] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x81};
     std::memcpy(text.data() + 100, fn, sizeof fn);
@@ -3838,6 +3841,8 @@ static void car_setups()
     put(sim::SESSION_TYPE, uint8_t(2));
     l.on_sim_step(s);
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "an order counts for the one session it was given for");
+    // The end of the puppet is still in the queue, and the next test would run it without this Live.
+    l.on_engine_tick();
 }
 
 static void drivers()
@@ -5777,11 +5782,10 @@ struct RoomClock {
         }
         host.put(CLOCK, clock);
         for (; !link.empty() && link.front().at <= time; link.pop_front()) {
-            Answer a;
             if (link.front().stand.empty())
                 every = r.apply(link.front().frame).ok() && every;
             else
-                every = r.l.puppet_stand(link.front().stand, a.done()).ok() && every;
+                every = r.l.puppet_stand(link.front().stand, [](const f1m::Status &, std::string) {}).ok() && every;
         }
         // The game's own Tick; its world stands while a layer pauses it.
         const float rated = paused() ? 0 : guest_rate, before = shown(), published = guest.get<float>(PUBLISHED);

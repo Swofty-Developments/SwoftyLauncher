@@ -437,13 +437,13 @@ test("the parts stand inside the game's own column: rows under the session's det
     assert.equal(w.screenOf("overview").kids.length, 1);
 });
 
-test("while nothing changes there is no timer but the one for help, and nothing is drawn again", async () => {
+test("while nothing changes there is no timer but the one for help and the look at the kept start, and nothing is drawn again", async () => {
     const w = run(state("a", {}));
     await w.settle();
     w.std.gate.kept = true;
     w.pressed();
     assert.equal(w.screenOf("setup").kids.length, 1, "the button says it");
-    assert.equal(w.timers.length, 1);
+    assert.equal(w.timers.length, 2);
     const before = w.draws;
     for (let i = 0; i < 50; i++)
         w.set(state("a", {}));
@@ -452,7 +452,10 @@ test("while nothing changes there is no timer but the one for help, and nothing 
     w.pass(2000);
     assert.equal(w.screenOf("setup").kids.length, 2);
     assert.match(text(w.column()), /only they can start/);
-    assert.equal(w.timers.length, 0, "after the help came nothing runs any more");
+    assert.equal(w.timers.length, 1, "after the help came only the kept start is looked at");
+    w.std.gate.kept = false;
+    w.pass(1100);
+    assert.equal(w.timers.length, 0, "without it nothing runs any more");
     w.stop();
 });
 
