@@ -89,8 +89,10 @@ public:
     void on_registrar(uintptr_t handlers);
     // Whether the game's AdvanceToNextEvent handler runs (not while held: the press is reported instead).
     bool on_advance_pressed(uintptr_t view);
-    // `manager` is the UAITeamsManager the game ran the day end on (0 when a caller has none).
-    void on_day_end(int32_t day, uintptr_t manager = 0);
+    // Right before the game's AI runs its day: takes the teams players run off `manager`'s (the UAITeamsManager the game
+    // passes in) AI team list, and puts back the ones taken off before that no player runs any more.
+    void on_day_begin(int32_t day, uintptr_t manager);
+    void on_day_end(int32_t day);
     void on_can_advance_day(bool can, uintptr_t dbm = 0);
     // Whether the game's AdvanceDays runs. While held, a season step (the new-season screen's day, the team change's
     // skip to pre-season) is kept, reported as a Continue press, and run by the next advance or the release.
@@ -231,6 +233,8 @@ public:
     // race.read debug_read {what: "sim" | "car", car, offset, len}: bytes of the sim object or one car block, inside
     // that object only (the box-only mapping read; gated by race.read.debug in shipped builds).
     Status debug_read(std::string_view json, std::string *result);
+    // race.read session_start: where the race weekend stands on its way into a session (state.hpp session_start_json).
+    Status session_start(std::string *json);
     // race.puppet apply: the host's frame, whose recorded seconds the sim's step writes in place of its own; answers
     // {cars, seconds (new ones taken), buffered, second (the last written), attached (whether this game shows them)}.
     Status apply(std::string frame, Done done, uint64_t conn = 0);
@@ -290,7 +294,9 @@ public:
     Status looks_status(Done done);
     Status looks_probe(std::string json, Done done);
     // career.humans
-    Status set_human_teams(std::string_view json, std::string *result);
+    // They are the players' until other teams are named, also after `conn` closed for as long as the career it had runs.
+    // {"teams": [...], "daily": false} leaves a list the game has built alone, as a room's way to turn on_day_begin off.
+    Status set_human_teams(std::string_view json, std::string *result, uint64_t conn = 0);
     Status human_teams(std::string *json);
     // What the game's AI evaluated for the human teams (score entries per team); answers on the game thread.
     Status humans_audit(Done done);
@@ -470,6 +476,7 @@ private:
     orders::Drivers drivers_;
     // The tyre sets the cars were given before the session, until it runs; on the game thread.
     std::map<uint8_t, uint8_t> start_tyres_;
+    std::atomic<bool> start_off_thread_{false};
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.
@@ -490,6 +497,10 @@ private:
     std::atomic<uintptr_t> gate_weekend_{0};
     std::atomic<int64_t> gate_since_ms_{0};
     std::atomic<uint64_t> gate_passed_{0};
+    // The last press on Continue the log still follows (game thread).
+    int64_t pressed_at_ms_ = 0;
+    void note_press();
+    void follow_press();
     std::function<void(uintptr_t)> stage_replay_;
     bool gate_hooked_ = false;
     // career.looks' car setup hooks (car.setup.da_call, car.setup.func) and the game's TryLoad; the engine tick's thread.
@@ -534,12 +545,18 @@ private:
     std::unique_ptr<LooksGuard> looks_guard_;
     FrameLimit frame_limit_;
     Load load_;
-    std::set<int64_t> humans_, humans_applied_;
+    // The teams players run, the ones kept or taken off the game's AI team list, and the ones the list's build asked for
+    // since the last day; why the list could not be set, as logged.
+    std::set<int64_t> humans_, humans_applied_, list_seen_;
+    std::set<std::string> list_failures_;
+    uint64_t humans_conn_ = 0;
+    // Whether that connection is gone, whether a career ran under it, and the last one's CareerID.
+    bool humans_left_ = false, humans_played_ = false;
+    bool humans_daily_ = true;
+    std::string humans_career_;
+    void watch_humans(uintptr_t handler);
     TeamGuard team_guard_;
     bool list_built_ = false;
-    std::atomic<bool> prune_pending_{false};
-    int64_t last_prune_ms_ = 0;
-    void prune_ai_list();
 
     std::atomic<bool> state_on_{false};
     StateRows state_rows_;

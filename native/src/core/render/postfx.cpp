@@ -207,7 +207,7 @@ void Pipeline::poll_broken_stock_lens(ULONGLONG now)
     if (!stock_lens_ready)
         return;
     killed_now();
-    config.poll_toggles();
+    config.poll_toggles(menu_hold.holds(on_menu_screen(), now));
     if (now - live_at >= 250) {
         live_at = now;
         config.refresh_live();
@@ -219,7 +219,7 @@ void Pipeline::poll_broken_stock_lens(ULONGLONG now)
 void Pipeline::tick(ULONGLONG now)
 {
     check_requests();
-    config.poll_toggles();
+    config.poll_toggles(menu_hold.holds(on_menu_screen(), now));
     config.check_active(files);
     rules.live_frame(now, files);
     rules.frame(frontend::view::current(), now, config.active, config.plan, config.passes);

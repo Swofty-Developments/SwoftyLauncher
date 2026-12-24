@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -474,7 +475,9 @@ static void database()
 static void resolver()
 {
     using namespace f1m;
-    std::vector<uint8_t> text(4096, 0xcc), data(256, 0);
+    // One block, as in an image: a rip operand reaches 2 GB at most, and a sanitizer's heap is wider than that.
+    std::vector<uint8_t> image(4096 + 256, 0xcc);
+    const std::span<uint8_t> text(image.data(), 4096), data(image.data() + 4096, 256);
     auto base = reinterpret_cast<uintptr_t>(text.data());
     const uint8_t fn[] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x8b, 0x81};
     std::memcpy(text.data() + 100, fn, sizeof fn);
@@ -1373,6 +1376,8 @@ static void practice_drivers()
     expect(l.practice_drivers("{\"teams\":[],\"seed\":\"x\"}", 5).ok() && l.practice_drivers("null", 5).ok() &&
                l.practice_begin(m, 1).team == -1,
            "null gives the pick back to the game");
+    // What the closed connections left in the queue would run in the next test, without this Live.
+    l.on_engine_tick();
 }
 
 static void race_fields()
@@ -2788,14 +2793,14 @@ static void humans()
            "the filter keeps human teams off the AI list");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "human_teams answers what the last list build applied");
     expect(l.set_human_teams("[3]", &result).ok() && has(result, "now"),
-           "after a list build a change is taken off the live list at the next tick, not at the next load");
+           "after a list build a change is in effect from the next day on, not from the next load");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "until then the last build's teams stay in effect");
     expect(l.set_human_teams("{\"teams\": [4]}", &result).ok(), "the room engine's {teams: [...]} shape is taken as the list");
     expect(l.set_human_teams("{}", &result).code == Code::refused && l.set_human_teams("[\"x\"]", &result).code == Code::refused,
            "team ids are a list of numbers");
 }
 
-static void humans_prune()
+static void humans_list()
 {
     using namespace f1m;
     Fake p;
@@ -2814,29 +2819,238 @@ static void humans_prune()
     p.allow(teams.data(), teams.size() * sizeof(int64_t));
     uintptr_t mgr = reinterpret_cast<uintptr_t>(manager.data());
 
-    auto r = humans::prune_teams(p, mgr, {});
-    expect(r.read && r.removed.empty() && count() == 10, "no human teams leave the list alone");
-    r = humans::prune_teams(p, mgr, {3, 7, 99});
-    expect(r.read && r.removed == std::vector<int64_t>({3, 7}) && count() == 8,
+    auto r = humans::set_teams(p, mgr, {}, {});
+    expect(r.why.empty() && r.removed.empty() && count() == 10, "no human teams leave the list alone");
+    r = humans::set_teams(p, mgr, {3, 7, 99}, {});
+    expect(r.why.empty() && r.removed == std::vector<int64_t>({3, 7}) && count() == 8,
            "a list built before the humans were known loses exactly their teams");
     expect(std::vector<int64_t>(teams.begin(), teams.begin() + 8) == std::vector<int64_t>({1, 2, 4, 5, 6, 8, 9, 10}),
            "the other AI teams keep their order");
-    r = humans::prune_teams(p, mgr, {3, 7});
-    expect(r.read && r.removed.empty() && count() == 8, "pruning twice changes nothing more");
-    r = humans::prune_teams(p, mgr, {1, 2, 4, 5, 6, 8, 9, 10});
-    expect(r.read && r.removed.size() == 8 && count() == 0, "a list of only human teams empties");
+    r = humans::set_teams(p, mgr, {3, 7}, {});
+    expect(r.why.empty() && r.removed.empty() && count() == 8, "pruning twice changes nothing more");
+    r = humans::set_teams(p, mgr, {1, 2, 4, 5, 6, 8, 9, 10}, {});
+    expect(r.why.empty() && r.removed.size() == 8 && count() == 0, "a list of only human teams empties");
+    r = humans::set_teams(p, mgr, {1}, {1, 4, 7});
+    expect(r.why.empty() && r.added == std::vector<int64_t>({4, 7}) && count() == 2 && teams[0] == 4 && teams[1] == 7,
+           "teams go back on, but none a player runs");
+    r = humans::set_teams(p, mgr, {}, {4, 7});
+    expect(r.why.empty() && r.added.empty() && count() == 2, "a team that is on the list is not put on twice");
+    put(0x16c, int32_t{2});
+    r = humans::set_teams(p, mgr, {}, {5});
+    expect(has(r.why, "no room") && r.added.empty() && count() == 2, "the list does not grow past its memory");
+    put(0x16c, int32_t{12});
 
     put(0x168, int32_t{3});
     teams = {1, 2, 99999};
-    r = humans::prune_teams(p, mgr, {1});
-    expect(!r.read && r.removed.empty() && count() == 3 && teams[0] == 1, "a key that is no team id writes nothing");
+    r = humans::set_teams(p, mgr, {1}, {});
+    expect(!r.why.empty() && r.removed.empty() && count() == 3 && teams[0] == 1, "a key that is no team id writes nothing");
     put(0x168, int32_t{20});
-    r = humans::prune_teams(p, mgr, {1});
-    expect(!r.read && count() == 20, "a count past the capacity writes nothing");
+    r = humans::set_teams(p, mgr, {1}, {});
+    expect(!r.why.empty() && count() == 20, "a count past the capacity writes nothing");
     put(0x168, int32_t{3});
     put(0x160, uintptr_t{0});
-    expect(!humans::prune_teams(p, mgr, {1}).read && !humans::prune_teams(p, 0, {1}).read,
+    expect(!humans::set_teams(p, mgr, {1}, {}).why.empty() && !humans::set_teams(p, 0, {1}, {}).why.empty(),
            "no list and no manager read as not read");
+}
+
+// A career that was open before the room named its teams: the list is set right before the AI's day, on the manager the
+// game passes in.
+static void humans_day()
+{
+    using namespace f1m;
+    Fake p;
+    World w;
+    w.objs.reserve(32);
+    uintptr_t c_mode = w.cls("RaceManagementGameMode"), c_ai = w.cls("AITeamsManager"), c_cust = w.cls("CustomisationManager"),
+              c_handler = w.cls("SaveGameHandler"), c_db = w.cls("DatabaseManager");
+    uintptr_t engine = w.obj(0xa00, 0, "GameEngine_0"), viewport = w.obj(0x100, 0, "GameViewportClient_0"),
+              world = w.obj(0x200, 0, "World_0"), mode = w.obj(0x400, c_mode, "RaceManagementGameMode_0"),
+              cust = w.obj(0x200, c_cust, "CustomisationManager_0"), handler = w.obj(0x250, c_handler, "SaveGameHandler_0"),
+              db = w.obj(0x450, c_db, "DatabaseManager_0"), cache = w.obj(0x500, 0, "cache"),
+              ai = w.obj(0x170, c_ai, "AITeamsManager"), later = w.obj(0x170, c_ai, "AITeamsManager");
+    w.gengine = engine;
+    w.put(engine + state::ENGINE_VIEWPORT, viewport);
+    w.put(viewport + state::VIEWPORT_WORLD, world);
+    w.put(world + state::WORLD_GAME_MODE, mode);
+    w.put(mode + state::MODE_CUSTOMISATION, cust);
+    w.put(mode + state::MANAGEMENT_AI_TEAMS, ai);
+    w.put(cust + state::CUSTOMISATION_SAVE_HANDLER, handler);
+    w.put(handler + state::SAVE_HANDLER_DB, db);
+    w.put(db + state::DB_CACHE, cache);
+    auto own = [&](int64_t team) { w.put(cache + state::CACHE_PLAYER + state::PLAYER_TEAM, team); };
+    own(3);
+    uintptr_t named = w.obj(0x80, 0, "CareerSave_0");
+    std::u16string id(32, u'A');
+    auto save_id = [&](char16_t digit) {
+        id.assign(32, digit);
+        w.put(named + career::NAME_STRING, reinterpret_cast<uintptr_t>(id.data()));
+        w.put(named + career::NAME_STRING + 8, int32_t{32});
+        w.put(named + career::NAME_STRING + 12, int32_t{32});
+    };
+    save_id(u'A');
+    w.put(handler + career::HANDLER_NAME, named);
+    p.allow(id.data(), id.size() * sizeof(char16_t));
+    w.allow_all(p);
+    std::vector<int64_t> teams(12, 0), others(12, 0);
+    p.allow(teams.data(), teams.size() * sizeof(int64_t));
+    p.allow(others.data(), others.size() * sizeof(int64_t));
+    auto list = [&](uintptr_t manager, std::vector<int64_t> &at, const std::vector<int64_t> &with) {
+        std::copy(with.begin(), with.end(), at.begin());
+        w.put(manager + humans::MANAGER_TEAMS, reinterpret_cast<uintptr_t>(at.data()));
+        w.put(manager + humans::MANAGER_TEAMS + 8, static_cast<int32_t>(with.size()));
+        w.put(manager + humans::MANAGER_TEAMS + 12, int32_t{12});
+    };
+    auto now = [&](uintptr_t manager) {
+        uintptr_t data = 0;
+        int32_t n = 0;
+        p.get(manager + humans::MANAGER_TEAMS, &data);
+        p.get(manager + humans::MANAGER_TEAMS + 8, &n);
+        auto *t = reinterpret_cast<int64_t *>(data);
+        return std::vector<int64_t>(t, t + n);
+    };
+    using Teams = std::vector<int64_t>;
+    // One action with a score entry for each of the teams 1 to 5.
+    auto put = [](std::vector<uint8_t> &v, size_t off, auto x) { std::memcpy(v.data() + off, &x, sizeof x); };
+    std::vector<uint8_t> action(0x100, 0), decision(0x100, 0), scores(0x770 * 5, 0);
+    for (int64_t i = 0; i < 5; i++)
+        put(scores, static_cast<size_t>(i) * 0x770, i + 1);
+    decision[0xd0] = 1;
+    put(action, 0x10, reinterpret_cast<uintptr_t>(decision.data()));
+    put(action, 0x30, reinterpret_cast<uintptr_t>(scores.data()));
+    put(action, 0x38, int32_t{5});
+    put(action, 0x40, uint32_t{0x1f});
+    put(action, 0x58, int32_t{5});
+    std::vector<uintptr_t> actions = {reinterpret_cast<uintptr_t>(action.data()), 0};
+    for (auto *v : {&action, &decision, &scores})
+        p.allow(v->data(), v->size());
+    p.allow(actions.data(), actions.size() * sizeof(uintptr_t));
+    for (uintptr_t m : {ai, later}) {
+        w.put(m + humans::MANAGER_ACTIONS, reinterpret_cast<uintptr_t>(actions.data()));
+        w.put(m + humans::MANAGER_ACTIONS + 8, int32_t{1});
+    }
+
+    auto rows = all_rows();
+    rows["ue.guobjectarray"].address = reinterpret_cast<uintptr_t>(w.arr.data());
+    rows["ue.name_pool"].address = reinterpret_cast<uintptr_t>(w.pool.data());
+    rows["ue.gengine"].address = reinterpret_cast<uintptr_t>(&w.gengine);
+    rows["career.humans.ai_team_filter_site"].address = at(rows, "career.humans.ai_team_filter");
+    std::vector<std::string> lines;
+    Live l;
+    auto t = table(arm_of({"game", "career.humans"}));
+    l.start(&p, rows, t, nullptr, [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
+    expect(p.hooked(Hook::day_end) && p.hooked(Hook::ai_team_filter), "career.humans puts in the day end too");
+    lines.clear();
+    std::string result, json;
+    l.on_engine_tick();
+    std::string audit;
+    expect(l.humans_audit([&](Status, std::string x) { audit = std::move(x); }).ok(), "the audit goes through the game queue");
+    game_queue().drain();
+    expect(has(audit, "\"manager\":" + std::to_string(ai)), "and reads the manager of the career's own game mode");
+    lines.clear();
+    auto poll = [&] {
+        size_t n = lines.size();
+        check::pass_time(1000);
+        l.on_engine_tick();
+        lines.resize(n);
+    };
+    auto build = [&](const Teams &all) {
+        Teams on;
+        for (int64_t x : all)
+            if (l.on_ai_team_filter(x) && x != 3)
+                on.push_back(x);
+        return on;
+    };
+
+    list(ai, teams, build({1, 2, 3, 4, 5}));
+    l.on_day_begin(100, ai);
+    expect(now(ai) == Teams({1, 2, 4, 5}) && lines.empty(), "with no room the game's list stays as it is, and nothing is logged");
+
+    expect(l.set_human_teams("{\"teams\": [1, 3]}", &result, 9).ok() && has(result, "now"),
+           "a guest joins while the career is open");
+    expect(now(ai) == Teams({1, 2, 4, 5}), "the list is the game's until its next day");
+    l.on_day_begin(101, ai);
+    expect(now(ai) == Teams({2, 4, 5}), "the guest's team is off the list before the AI's day");
+    expect(lines.size() == 1 && has(lines[0], "day 101") && has(lines[0], "took team 1 off"), "and the log says so");
+    expect(l.human_teams(&json).ok() && json == "[1]", "human_teams names it");
+    l.on_day_begin(102, ai);
+    expect(now(ai) == Teams({2, 4, 5}) && lines.size() == 1, "the next day has nothing to do and logs nothing");
+
+    expect(l.set_human_teams("[3, 5]", &result, 9).ok(), "the guest takes another team");
+    l.on_day_begin(103, ai);
+    expect(now(ai) == Teams({2, 4, 1}) && lines.size() == 3 && has(lines[1], "took team 5 off") &&
+               has(lines[2], "gave team 1 back"),
+           "its old team goes back to the AI and the new one comes off");
+
+    // A career loaded again: the build leaves the guest's team out, and what was off the list before is forgotten.
+    list(later, others, build({1, 2, 3, 4, 5}));
+    expect(now(later) == Teams({1, 2, 4}), "a list built while the room runs leaves the players' teams out");
+    lines.clear();
+    l.on_day_begin(104, later);
+    expect(now(later) == Teams({1, 2, 4}) && lines.empty(), "and its first day has nothing to do");
+    expect(l.human_teams(&json).ok() && json == "[3,5]", "human_teams names the ones the build left out");
+    poll();
+    l.closed(9);
+    check::pass_time(10 * Live::GONE_MS);
+    poll();
+    l.on_day_begin(105, later);
+    expect(now(later) == Teams({1, 2, 4}), "with the room's connection gone for long, its career keeps the players' teams");
+    expect(l.set_human_teams("[3, 5]", &result, 10).ok(), "the room is there again");
+    l.closed(9);
+    save_id(u'B');
+    poll();
+    l.on_day_begin(106, later);
+    expect(now(later) == Teams({1, 2, 4}) && lines.empty(), "a career the connected room loads is its career too");
+    l.closed(10);
+    save_id(u'C');
+    poll();
+    own(0);
+    l.on_day_begin(107, later);
+    l.on_day_begin(108, later);
+    expect(now(later) == Teams({1, 2, 4}) && lines.size() == 1 && has(lines[0], "the player's own team does not read"),
+           "while the player's own team does not read no team goes back, and that is logged once");
+    own(3);
+    l.on_day_begin(109, later);
+    expect(now(later) == Teams({1, 2, 4, 5}) && lines.size() == 2 && has(lines[1], "gave team 5 back"),
+           "in another career after the room the guest's team is the AI's again, the player's own is not");
+
+    lines.clear();
+    expect(l.set_human_teams("[2, 3]", &result, 11).ok(), "a room on a list that does not read");
+    others[1] = 99999;
+    l.on_day_begin(110, later);
+    l.on_day_begin(111, later);
+    expect(lines.size() == 1 && has(lines[0], "no team id") && others[1] == 99999, "a failure is logged once, with its reason");
+    others[1] = 2;
+    l.on_day_begin(112, later);
+    expect(now(later) == Teams({1, 4, 5}) && lines.size() == 2 && has(lines[1], "took team 2 off"), "the next day tries again");
+    l.on_day_begin(113, 0);
+    expect(lines.size() == 2, "a day end with no manager writes nothing");
+
+    lines.clear();
+    expect(l.set_human_teams("{\"teams\": [1, 3], \"daily\": false}", &result, 11).ok(), "a room that turns the daily list off");
+    l.on_day_begin(113, later);
+    expect(now(later) == Teams({1, 4, 5}) && lines.empty(), "leaves the list as it is");
+    expect(l.set_human_teams("[3]", &result, 11).ok(), "that guest leaves");
+    put(scores, 0x770, int64_t{77});
+    l.on_day_begin(114, later);
+    l.on_day_begin(115, later);
+    expect(now(later) == Teams({1, 4, 5}) && lines.size() == 1 && has(lines[0], "no scores for 1 team"),
+           "a team the game has no score entry for stays off, since the game would read it unchecked");
+    put(scores, 0x770, int64_t{2});
+    l.on_day_begin(116, later);
+    expect(now(later) == Teams({1, 4, 5, 2}) && lines.size() == 2 && has(lines[1], "gave team 2 back"), "with one it goes back");
+
+    // The player's own career after the room: the game builds its list before the core has seen which career it is.
+    expect(l.set_human_teams("{\"teams\": [1, 3], \"daily\": false}", &result, 12).ok(), "a last room, with the daily list off");
+    poll();
+    l.closed(12);
+    save_id(u'D');
+    list(later, others, build({1, 2, 3, 4, 5}));
+    expect(now(later) == Teams({2, 4, 5}), "the career's list is built without the last room's team");
+    poll();
+    lines.clear();
+    l.on_day_begin(117, later);
+    expect(now(later) == Teams({2, 4, 5, 1}) && lines.size() == 1 && has(lines[0], "gave team 1 back"),
+           "and its first day gives the team back, although the room had turned the daily list off");
 }
 
 static void humans_handback()
@@ -3550,6 +3764,35 @@ static void car_setups()
     session[car_setup::STAGE] = car_setup::RACE;
     expect(has(give(car_setup::dump(*v)).reason, "during a race"), "no fuel or set-up change in a race");
 
+    // What a frame says of the tyre sets of another player's car.
+    {
+        const auto before = sets;
+        auto set_left = [&](unsigned set, std::array<float, 4> of) {
+            std::memcpy(&sets[set * car_setup::TYRE_SET_SIZE + car_setup::TYRE_SET_LEFT], of.data(), sizeof of);
+        };
+        for (uint8_t i = 0; i < 4; i++) {
+            sets[i * car_setup::TYRE_SET_SIZE] = i;
+            set_left(i, {1, 1, 1, 1});
+        }
+        set_left(1, {0.9f, 0.62f, 0.8f, 0.7f});
+        sets[2 * car_setup::TYRE_SET_SIZE + car_setup::TYRE_SET_AWAY] = 1;
+        const std::map<uint8_t, Controller> who = {{0, Controller::player}, {2, Controller::remote}};
+        auto sets_told = [&](uintptr_t handlers_at) { return frame_json(p, s, who, "no fields here", {}, handlers_at); };
+        const std::string rows_told = "\"tyre_sets\":[[0,0,100,0],[1,0,62,0],[2,0,100,1],[3,2,100,0]]";
+        const std::string frame = sets_told(h);
+        expect(has(frame, rows_told), "every set with its compound, what is left of it and whether the car still has it");
+        expect(frame.find("tyre_sets") == frame.rfind("tyre_sets"), "only for another player's car");
+        expect(!has(sets_told(0), "tyre_sets"), "and not without the race handlers");
+        set_left(1, {1, 0.997f, 1, 1});
+        expect(has(sets_told(h), "[1,0,99,0]"), "a set that was driven is never told as new");
+        set_left(1, {0.9f, 1.5f, 0.8f, 0.7f});
+        expect(!has(sets_told(h), "tyre_sets"), "a value that is no wear takes them all out");
+        set_left(1, {0.9f, 0.62f, 0.8f, 0.7f});
+        sets[car_setup::TYRE_SET_SIZE] = 9;
+        expect(!has(sets_told(h), "tyre_sets"), "and so does a set with another number than its place");
+        sets = before;
+    }
+
     // The game builds the session and asks for the set each car starts on.
     using orders::GAME_DECIDES, orders::PLAYER_DECIDES;
     std::vector<uint8_t> strategy(0x200, 0), list_of(4 * 8, 0), ai(4 * 0x200, 0);
@@ -3581,6 +3824,17 @@ static void car_setups()
     expect(built(3) == 8 && decides(3) == GAME_DECIDES, "one without an order starts on the game's");
     expect(built(0) == 8 && decides(0) == GAME_DECIDES, "and so does every other car");
     expect(built(2) == 3, "a session that is built again gives it again");
+    p.thread++;
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "off the game thread the game picks every set");
+    p.thread--;
+    expect(built(2) == 3, "and on it the order still counts");
+    v->start_tyre = false;
+    expect(has(car_setup::dump(*v), "\"start_tyre\":false") && give(car_setup::dump(*v)).ok(),
+           "a set-up can leave the start set out");
+    expect(built(2) == 8 && decides(2) == GAME_DECIDES, "then the game picks it, also over an earlier order");
+    v->start_tyre = true;
+    expect(!has(car_setup::dump(*v), "start_tyre") && give(car_setup::dump(*v)).ok() && built(2) == 3,
+           "the next one gives it back");
     stored[setup::TYRE_ID] = 1;
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "a set the car no longer has in its set-up is not used");
     stored[setup::TYRE_ID] = 3;
@@ -3590,6 +3844,8 @@ static void car_setups()
     put(sim::SESSION_TYPE, uint8_t(2));
     l.on_sim_step(s);
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "an order counts for the one session it was given for");
+    // The end of the puppet is still in the queue, and the next test would run it without this Live.
+    l.on_engine_tick();
 }
 
 static void drivers()
@@ -5529,11 +5785,10 @@ struct RoomClock {
         }
         host.put(CLOCK, clock);
         for (; !link.empty() && link.front().at <= time; link.pop_front()) {
-            Answer a;
             if (link.front().stand.empty())
                 every = r.apply(link.front().frame).ok() && every;
             else
-                every = r.l.puppet_stand(link.front().stand, a.done()).ok() && every;
+                every = r.l.puppet_stand(link.front().stand, [](const f1m::Status &, std::string) {}).ok() && every;
         }
         // The game's own Tick; its world stands while a layer pauses it.
         const float rated = paused() ? 0 : guest_rate, before = shown(), published = guest.get<float>(PUBLISHED);
@@ -6624,6 +6879,45 @@ static void puppet_finish()
                    r.guest.get<int32_t>(LAP_STORE + LAP_STORE_STRIDE + LAPS + 8) == 1,
                "and one without a time has none");
     }
+    // The second and third qualifying: the game's list has the cars that got through, not in the order they finish in.
+    struct Knockout : Rig {
+        Knockout(int32_t through)
+        {
+            // Cars 19 down to 20 - through take part; the rest keep the places they went out in.
+            guest.put(ORDER_NUM, through);
+            for (int32_t i = 0; i < through; i++)
+                guest.put(ORDER + static_cast<size_t>(i), uint8_t(20 - through + i));
+            for (auto &c : cars)
+                c.best_lap = 0;
+        }
+    };
+    for (int32_t through : {15, 10}) {
+        Knockout r(through);
+        expect(r.finish(6, 6).ok() && r.over() == STATE_OVER, "a knockout result ends the session of the cars that take part");
+        bool order = r.guest.get<int32_t>(ORDER_NUM) == through;
+        for (int32_t i = 0; i < 20; i++) {
+            const auto at = static_cast<size_t>(i);
+            order = order && r.guest.get<uintptr_t>(ORDER_CARS + at * 8) == car_block(r.guest.at(), unsigned(19 - i)) &&
+                    r.guest.get<uint8_t>(ORDER + at) == (i < through ? 19 - i : i);
+        }
+        expect(order, "in the host's order, with every car placed and the list as long as it was");
+    }
+    {
+        Knockout r(15);
+        std::swap(r.cars[4].place, r.cars[5].place);
+        const auto before = r.guest.sim;
+        const auto status = r.finish(6, 6);
+        expect(status.code == Code::refused && r.guest.sim == before, "one with an eliminated car among them is refused");
+        r.guest.put(ORDER + 1, uint8_t(5));
+        std::swap(r.cars[4].place, r.cars[5].place);
+        expect(r.finish(6, 6).code == Code::refused, "and so is a list that has a car twice");
+    }
+    {
+        Knockout r(15);
+        expect(r.finish(9, 9).code == Code::refused, "outside qualifying every car takes part");
+        r.guest.put(ORDER_NUM, int32_t(0));
+        expect(r.finish(6, 6).code == Code::refused, "and a list of none has no result");
+    }
 }
 
 // A second of a real session, from the host's core over what the room makes of its order to the guest's game.
@@ -6744,6 +7038,86 @@ struct RoomGame {
     }
     float rate() const { return own.get<float>(r.p.layout.rate); }
 };
+
+// What the log says of a press on Continue in the weekend: where the game stands then, and again when no session came of it.
+static void session_start(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame g(layout, 1);
+    World &w = g.r.world;
+    const uintptr_t events = w.obj(0x2c0, w.cls("GameEventManager"), "GameEventManager_0"),
+                    cinematics = w.obj(0x340, 0, "cinematics");
+    w.allow_all(g.r.p);
+    std::vector<std::vector<uint8_t>> actors(20, std::vector<uint8_t>(0x980, 0));
+    for (unsigned i = 0; i < 20; i++) {
+        actors[i][state::ACTOR_LOADED] = state::ACTOR_ALL_LOADED;
+        g.r.p.allow(actors[i].data(), actors[i].size());
+        g.own.put(cardata::CAR_ACTORS + i * 8, SimImage::address(actors[i]));
+    }
+    w.put(g.weekend + state::WEEKEND_EVENT_MANAGER, events);
+    w.put(g.weekend + state::WEEKEND_CINEMATICS, cinematics);
+    w.put(g.weekend + state::WEEKEND_ENTERED, uint8_t{1});
+    w.put(g.weekend + state::WEEKEND_VIEW, cinematics);
+    w.put(g.weekend + state::WEEKEND_SCREEN, uint8_t{24});
+    w.put(g.weekend + state::WEEKEND_STEP, uint8_t{0});
+    g.own.put(state::SIM_SESSION_STATE, uint8_t{0});
+    auto ask = [&] {
+        std::string json;
+        swofty::json::Error err;
+        return g.r.l.session_start(&json).ok() ? swofty::json::parse(json, &err) : swofty::json::Value();
+    };
+    auto v = ask();
+    expect(v["screen"].as_int() == 24 && !v["pressed"].as_bool() && v["weekend_stage"].as_int() == 1 &&
+               v["session_state"].as_int() == 0 && v["waits_for"].is_null() && v["cars_loading"].if_array()->empty(),
+           "a game on Session options says so, with nothing that holds it");
+    actors[3][state::ACTOR_LOADED] = 0x1f;
+    v = ask();
+    expect(v["waits_for"].as_string() == "cars" && v["cars_loading"].if_array()->size() == 1 &&
+               (*v["cars_loading"].if_array())[0].as_int() == 3,
+           "a car that still loads is named");
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{2});
+    expect(ask()["waits_for"].as_string() == "days", "days that still pass come before the cars, as in the game's tick");
+    w.put(g.weekend + state::WEEKEND_ENTERED, uint8_t{0});
+    expect(ask()["waits_for"].as_string() == "not_entered", "a weekend that has not begun comes first");
+    w.put(g.weekend + state::WEEKEND_ENTERED, uint8_t{1});
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
+    for (auto [playing, is] : {std::pair<uint8_t, bool>{0, false}, {3, true}, {state::CINEMATIC_OVER, false}}) {
+        w.put(cinematics + state::CINEMATICS_STATE, playing);
+        expect(ask()["cinematic"].as_bool() == is, "a cinematic counts while it plays, not once it is over");
+    }
+    actors[3][state::ACTOR_LOADED] = state::ACTOR_ALL_LOADED;
+    w.put(g.weekend + state::WEEKEND_STEP, state::STEP_AFTER_CINEMATIC);
+    expect(ask()["waits_for"].is_null(), "a cinematic that is over holds nothing");
+    w.put(cinematics + state::CINEMATICS_STATE, uint8_t{3});
+    expect(ask()["waits_for"].as_string() == "cinematic", "a step that waits for the cinematic says so");
+    w.put(g.weekend + state::WEEKEND_VIEW, uintptr_t{0});
+    expect(ask()["waits_for"].as_string() == "no_view", "a weekend without its view waits for that");
+    w.put(g.weekend + state::WEEKEND_CINEMATICS, uintptr_t{0});
+    w.put(g.weekend + state::WEEKEND_EVENT_MANAGER, uintptr_t{0});
+    v = ask();
+    expect(v["cinematic"].is_null() && v["days_left"].is_null(), "what does not read is null, not 0");
+
+    auto lines = [&](const char *what) {
+        return std::count_if(g.r.lines.begin(), g.r.lines.end(), [&](const std::string &l) { return has(l, what); });
+    };
+    const char *PRESS = "race.start: a press to go on", *NOTHING = "race.start: no session yet";
+    expect(g.r.l.on_stage_proceed(g.weekend) && lines(PRESS) == 1 && has(g.r.lines.back(), "\"screen\":24"),
+           "a press goes through and the log names the page it came from");
+    check::pass_time(9'000);
+    g.r.l.on_engine_tick();
+    expect(lines(NOTHING) == 0, "a start gets its ten seconds");
+    check::pass_time(1'500);
+    g.r.l.on_engine_tick();
+    check::pass_time(20'000);
+    g.r.l.on_engine_tick();
+    expect(lines(NOTHING) == 1, "then the log says once that no session came of it");
+    g.r.l.on_stage_proceed(g.weekend);
+    g.own.put(state::SIM_SESSION_STATE, uint8_t{1});
+    check::pass_time(11'000);
+    g.r.l.on_engine_tick();
+    expect(lines(PRESS) == 2 && lines(NOTHING) == 1, "a session that runs by then is worth no line");
+}
 
 // What happens in the host's race comes to a guest once, in its second, whatever becomes of a frame.
 static void race_events(const Layout &host_build, const Layout &guest_build)
@@ -8639,6 +9013,7 @@ int main()
         race_state(layout);
         race_start_hold(layout);
         race_start_hold_swap(layout);
+        session_start(layout);
         puppet_stand_ends();
     }
     game = STEAM;
@@ -8673,7 +9048,8 @@ int main()
     advance_lock();
     track_fallback();
     humans();
-    humans_prune();
+    humans_list();
+    humans_day();
     humans_handback();
     base64_round_trip();
     return check::done("f1m live");

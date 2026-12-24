@@ -4,7 +4,7 @@
 // game also stands while one of its own screens is open, so the room is paused for as long.
 // When both cores can (`race.stands`), a guest's session stands and goes on with the host's by itself, whatever holds it.
 // Nothing of a guest's own stops its picture then, so its set-up and strategy screens pause the room.
-define([], function () {
+define(["./redflag"], function (RedFlag) {
     "use strict";
 
     var EVENTS = "project/modules/raceWeekend/RaceWeekendEvents";
@@ -14,6 +14,7 @@ define([], function () {
     // options menu, the part warehouse, the questions about either car, and the strategy choice.
     var SCREENS = [7, 8, 9, 16, 17, 18, 19];
     // The guest's screens that pause the room, and what the room calls them.
+    var PIT_OPTIONS = 8;
     var WHY = { 7: "strategy", 8: "setup", 19: "strategy" };
     // The host keeps a press that comes within 2 s of the last one until those are over.
     var ANSWER_MS = 4000;
@@ -149,7 +150,11 @@ define([], function () {
             var guest = stands(live) && !isHost(live);
             if (guest && (!WHY[layer] || meIn(live).spectator))
                 return;
+            // A guest's pit options the page opened at a red flag: nobody may be there to close them.
+            var itself = layer === PIT_OPTIONS && RedFlag.cameByItself();
             if (value) {
+                if (guest && itself)
+                    return;
                 // The red flag opens the pit options by itself, and the game holds the session for them.
                 if (session && session.redFlag)
                     return;
