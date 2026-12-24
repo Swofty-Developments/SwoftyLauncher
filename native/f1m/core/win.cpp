@@ -251,8 +251,9 @@ uintptr_t day_end(void *manager, int32_t day)
     f1m::Reentry in(f1m::ReentryDepth<DayEndTag>::value);
     if (cut(in, "day end"))
         return 0;
+    f1m::live().on_day_begin(day, reinterpret_cast<uintptr_t>(manager));
     auto r = g_day_end.call<uintptr_t>(manager, day);
-    f1m::live().on_day_end(day, reinterpret_cast<uintptr_t>(manager));
+    f1m::live().on_day_end(day);
     return r;
 }
 
