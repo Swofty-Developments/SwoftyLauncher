@@ -1,5 +1,7 @@
+#include "core/assets/game_assets.hpp"
 #include "core/career/career_ui.hpp"
 #include "core/career/my_team/my_team.hpp"
+#include "core/career/picker_check.hpp"
 #include "core/career/wizard_state.hpp"
 #include "core/hooks/core_events.hpp"
 #include "core/runtime/runtime.hpp"
@@ -9,7 +11,6 @@
 #include <cstdio>
 #include <map>
 #include <set>
-#include <thread>
 
 // Wizard choices: tiles the core adds to a stock wizard step for an addon (SwoftyCoreCareerWizardChoices). Version 1
 // adds them to the team icons step (16), whose view model CareerWizardTeamIconsSelectViewModel keeps the wizard state
@@ -28,8 +29,6 @@
 // - Career_MyTeamEntryPoint_ChosenText(wizard, option, &label, &value) gives each option's breadcrumb row on the
 //   confirm step; for a choice's option the label is the choice's chosen key, or the key chosen_text overrode.
 
-extern "C" __declspec(dllexport) const SwoftyGameAssets *SwoftyCoreGameAssets(void);
-
 namespace career::wizard {
 
 namespace {
@@ -37,7 +36,7 @@ namespace {
 namespace cl = choice_logic;
 namespace g = swofty::game;
 
-constexpr uintptr_t VM_ROUTER = 0x28;
+constexpr uintptr_t VM_ROUTER = 0x28, VM_TILES = 0x300;
 constexpr size_t STEP_ROUTES = 17;
 
 struct TileItem {
@@ -52,8 +51,9 @@ using FireRoute = void(void *router, void *vm, g::NeStr **name, uint64_t flag);
 std::atomic<uintptr_t> running{0}, icons_vm{0};
 std::atomic<bool> pressing{false}, press_routed{false}, press_refused{false};
 constexpr const char *PICKER_ROUTES_URI = "eaid://ui_package/routes/routes_career_customisation.uir";
-std::once_flag picker_once;
-std::atomic<int> picker_state{-1};
+constexpr const char *PICKER_ROUTES_ERP = "2025_asset_groups/ui_package/persistent.erp";
+constinit picker_check::Check picker;
+constinit picker_check::Late late;
 std::mutex hidden_lock;
 std::set<std::string> hidden_logged;
 std::mutex text_lock;
@@ -70,35 +70,32 @@ template <class T> T *resolved(const char *name)
     return reinterpret_cast<T *>(it->second);
 }
 
-bool picker_ok()
+bool read_picker_routes()
 {
-    std::call_once(picker_once, [] {
-        const SwoftyGameAssets *ga = SwoftyCoreGameAssets();
-        size_t len = 0;
-        std::string data;
-        int r = ga && ga->available() ? ga->read(PICKER_ROUTES_URI, ~0u, nullptr, 0, &len) : SWOFTY_ASSET_UNAVAILABLE;
-        if (r == SWOFTY_TOO_SMALL || r == SWOFTY_ASSET_OK) {
-            data.resize(len);
-            r = ga->read(PICKER_ROUTES_URI, ~0u, data.data(), data.size(), &len);
-        }
-        if (r != SWOFTY_ASSET_OK) {
-            picker_state = 1;
-            swofty::log("[wizard] team picker routes: %s did not read (%d); the team icons step's choices show",
-                        PICKER_ROUTES_URI, r);
-            return;
-        }
-        picker_state = cl::picker_routes_in(data) ? 1 : 0;
-        swofty::log("[wizard] team picker routes: %s", picker_state.load() ? "in the game's UI files"
-                                                                           : "not in the game's UI files (a launcher older "
-                                                                             "than the team picker built them)");
-    });
-    return picker_state.load() != 0;
+    std::string data;
+    int r = swofty_core::assets::read_known(PICKER_ROUTES_ERP, PICKER_ROUTES_URI, data);
+    if (r != SWOFTY_ASSET_OK) {
+        swofty::log("[wizard] team picker routes: %s did not read (%d); the team icons step's choices show", PICKER_ROUTES_URI,
+                    r);
+        return true;
+    }
+    bool in = cl::picker_routes_in(data);
+    swofty::log("[wizard] team picker routes: %s", in ? "in the game's UI files"
+                                                      : "not in the game's UI files (a launcher older than the team picker "
+                                                        "built them)");
+    return in;
 }
 
-bool hidden_for_picker(const cl::Choice &c)
+// Whether a choice stays out for now: the picker's routes are missing, or it is not known yet. Never waits for the answer.
+bool hidden_for_picker(const cl::Choice &c, cl::Routes routes)
 {
-    if (!cl::needs_picker(c) || picker_ok())
+    if (cl::ready(c, routes))
         return false;
+    if (routes == cl::Routes::unknown) {
+        prefetch_picker_routes();
+        note(10, "[wizard] choice %s waits for the check of the team picker's routes", c.id.c_str());
+        return true;
+    }
     std::lock_guard<std::mutex> lk(hidden_lock);
     if (hidden_logged.insert(c.group + "/" + c.id).second)
         swofty::log("[career-wizard] choice %s hidden: the team picker route is not in this build; update the launcher",
@@ -111,10 +108,11 @@ std::vector<cl::Choice> choices_of(const std::string &group)
     std::vector<cl::Choice> out;
     if (!any.load() || group.empty())
         return out;
+    const cl::Routes routes = picker.routes();
     std::lock_guard<std::mutex> lk(lock);
     rebuild_effective();
     for (auto &e : effective_choices)
-        if (e.c.group == group && !hidden_for_picker(e.c))
+        if (e.c.group == group && !hidden_for_picker(e.c, routes))
             out.push_back(e.c);
     return out;
 }
@@ -184,6 +182,44 @@ std::string step_route_of(uint8_t step)
     return read_cstr(reinterpret_cast<uintptr_t>(p));
 }
 
+picker_check::Step step_at(uintptr_t vm)
+{
+    picker_check::Step s{vm};
+    if (!mem::read(vm, s.table) || !mem::read(vm + VM_WIZARD, s.wizard) || !mem::read(vm + VM_TILES, s.list))
+        return {};
+    return s;
+}
+
+// The tiles of the group's choices that show on the team icons step. A tile the step already has is set again.
+void add_tiles(void *vm, const std::string &group, const std::vector<uint8_t> &options, cl::Routes routes)
+{
+    std::vector<ChoiceEntry> shown;
+    {
+        std::lock_guard<std::mutex> lk(lock);
+        rebuild_effective();
+        for (auto &e : effective_choices)
+            if (e.c.group == group && e.c.step == cl::STEP_TEAM_ICONS && cl::shows(e.c, options) &&
+                !hidden_for_picker(e.c, routes))
+                shown.push_back(e);
+    }
+    if (shown.empty())
+        return;
+    auto *add = resolved<AddTile>("Vm_Unk_141a22240");
+    if (!add) {
+        note(8, "[wizard] %s: Vm_Unk_141a22240 does not resolve; the team icons step has no added tiles", group.c_str());
+        return;
+    }
+    for (auto &e : shown) {
+        TileItem item{e.c.id.c_str(),  "fe_tile_button_default",
+                      e.title.c_str(), e.description.empty() ? "" : e.description.c_str(),
+                      nullptr,         nullptr,
+                      nullptr};
+        add(vm, &item);
+        swofty::log("[wizard] %s: team icons step shows choice %s (option %s, from %s)", group.c_str(), e.c.id.c_str(),
+                    hex(e.c.option).c_str(), e.addon.c_str());
+    }
+}
+
 }
 
 std::vector<uint8_t> bytes(const void *wizard, uintptr_t vec)
@@ -225,30 +261,9 @@ void team_icons_build(void *vm)
         options.pop_back();
     }
     choice_sweep(wizard);
-    std::vector<ChoiceEntry> shown;
-    {
-        std::lock_guard<std::mutex> lk(lock);
-        rebuild_effective();
-        for (auto &e : effective_choices)
-            if (e.c.group == group && e.c.step == cl::STEP_TEAM_ICONS && cl::shows(e.c, options) && !hidden_for_picker(e.c))
-                shown.push_back(e);
-    }
-    if (shown.empty())
-        return;
-    auto *add = resolved<AddTile>("Vm_Unk_141a22240");
-    if (!add) {
-        note(8, "[wizard] %s: Vm_Unk_141a22240 does not resolve; the team icons step has no added tiles", group.c_str());
-        return;
-    }
-    for (auto &e : shown) {
-        TileItem item{e.c.id.c_str(),  "fe_tile_button_default",
-                      e.title.c_str(), e.description.empty() ? "" : e.description.c_str(),
-                      nullptr,         nullptr,
-                      nullptr};
-        add(vm, &item);
-        swofty::log("[wizard] %s: team icons step shows choice %s (option %s, from %s)", group.c_str(), e.c.id.c_str(),
-                    hex(e.c.option).c_str(), e.addon.c_str());
-    }
+    const cl::Routes routes = picker.routes();
+    add_tiles(vm, group, options, routes);
+    late.built(step_at(reinterpret_cast<uintptr_t>(vm)), routes == cl::Routes::unknown);
 }
 
 void team_icons_command(SwoftyContext *c)
@@ -440,12 +455,7 @@ void refuse_press()
     press_refused = true;
 }
 
-void prefetch_picker_routes()
-{
-    static std::atomic<bool> started{false};
-    if (!started.exchange(true))
-        std::thread([] { picker_ok(); }).detach();
-}
+void prefetch_picker_routes() { picker.start(read_picker_routes); }
 
 bool fire_route(void *vm, const char *route)
 {
@@ -460,6 +470,23 @@ std::string last_step_route(void *wizard)
 {
     auto steps = bytes(wizard, STEPS);
     return steps.empty() ? std::string() : step_route_of(steps.back());
+}
+
+}
+
+namespace runtime {
+
+void wizard_tick()
+{
+    using namespace career::wizard;
+    auto step = late.due(picker.routes());
+    if (!step || step_at(step->vm) != *step || !step->list)
+        return;
+    void *wizard = reinterpret_cast<void *>(step->wizard);
+    auto steps = bytes(wizard, STEPS);
+    if (steps.empty() || steps.back() != cl::STEP_TEAM_ICONS)
+        return;
+    add_tiles(reinterpret_cast<void *>(step->vm), wizard_group(wizard), bytes(wizard, OPTIONS), cl::Routes::present);
 }
 
 }

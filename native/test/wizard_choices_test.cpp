@@ -2,16 +2,20 @@
 // hash the team icons step raises, the step a choice leads to, which wizard shows a choice and when a My Team wizard
 // goes through the team icons step the game would skip (only when it leaves the settings steps), and that what an
 // addon sets for a pick holds only while the same wizard holds the choice's option (reset, Back past step 16, Create a
-// Team or an icon drop it).
+// Team or an icon drop it). Also the check for the team picker's routes: no game thread waits for it.
 // Built and run by native/test/run_tests.sh wizard_choices.
 
+#include "core/career/picker_check.hpp"
 #include "core/career/wizard_choice_logic.hpp"
 
+#include <chrono>
 #include <cstdio>
+#include <future>
 #include <string>
 #include <vector>
 
 namespace cl = career::wizard::choice_logic;
+namespace pc = career::wizard::picker_check;
 
 static int g_fail;
 
@@ -23,8 +27,68 @@ static int g_fail;
         }                                                                                                                        \
     } while (0)
 
+static cl::Routes answer(const pc::Check &check)
+{
+    for (int i = 0; i < 2000 && check.routes() == cl::Routes::unknown; i++)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return check.routes();
+}
+
+// The team icons step is built while the check still reads: the step does not wait for it, and gets the choice afterwards.
+static void opened_before_the_answer(bool there)
+{
+    cl::Choice icons{"f1_career_2026", "existing_team", cl::STEP_TEAM_ICONS, 0x20, 0, 0};
+    cl::Choice other{"f1_career_2026", "x", cl::STEP_CONFIRM, 0x21, 0, 0};
+    std::promise<void> disk;
+    std::shared_future<void> slow = disk.get_future().share();
+    std::atomic<int> reads{0};
+    pc::Check check;
+    pc::Late late;
+    auto read = [&reads, slow, there] {
+        reads++;
+        slow.wait();
+        return there;
+    };
+    for (int i = 0; i < 3; i++)
+        check.start(read);
+
+    // The read ends only below, so everything up to there would hang if a game thread waited for it.
+    const pc::Step step{0x1000, 0x2000, 0x3000, 0x4000};
+    CHECK(check.routes() == cl::Routes::unknown);
+    CHECK(!cl::ready(icons, check.routes()));
+    CHECK(cl::ready(other, check.routes()));
+    late.built(step, check.routes() == cl::Routes::unknown);
+    CHECK(!late.due(check.routes()));
+    CHECK(!late.due(check.routes()));
+
+    disk.set_value();
+    CHECK(answer(check) == (there ? cl::Routes::present : cl::Routes::missing));
+    CHECK(reads == 1);
+    CHECK(cl::ready(icons, check.routes()) == there);
+    auto due = late.due(check.routes());
+    CHECK(due.has_value() == there);
+    CHECK(!there || *due == step);
+    CHECK(!late.due(check.routes()));
+
+    late.built(step, false);
+    CHECK(!late.due(check.routes()));
+}
+
 int main()
 {
+    opened_before_the_answer(true);
+    opened_before_the_answer(false);
+    {
+        pc::Late late;
+        late.built({1, 2, 3, 4}, true);
+        late.built({5, 6, 7, 8}, true);
+        auto due = late.due(cl::Routes::present);
+        CHECK(due && due->vm == 5);
+        late.built({1, 2, 3, 4}, true);
+        late.built({5, 6, 7, 8}, false);
+        CHECK(!late.due(cl::Routes::present));
+    }
+
     CHECK(cl::djb2("team_icon_none") == 0x972709e3u);
     CHECK(cl::djb2("team_icon_konnersport") == 0x23636c38u);
     CHECK(cl::djb2("team_icon_zenith") == 0x185a2185u);
