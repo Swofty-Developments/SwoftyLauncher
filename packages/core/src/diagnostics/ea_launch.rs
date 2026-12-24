@@ -20,11 +20,13 @@ pub const EVENTS_KEPT: usize = 40;
 pub const EVENTS_READ: usize = 400;
 pub const LOG_FILES: usize = 4;
 pub const LOG_TAIL: u64 = 256 << 10;
-const EVENT_MARKERS: [&str; 8] = [
+const EVENT_MARKERS: [&str; 10] = [
     "swofty-launcher.exe",
     "f1_25.exe",
     "f1manager24.exe",
     "overcooked2.exe",
+    "steam.exe",
+    "steamwebhelper.exe",
     "eaanticheat",
     "eadesktop",
     "ealauncher",
@@ -374,13 +376,13 @@ fn scrub_events_for(text: &str, user: &str, computer: &str) -> String {
 pub fn events_report(text: &str) -> String {
     let kept = relevant_events(text, EVENTS_KEPT);
     if kept.is_empty() {
-        return "no Application log entries naming the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, EAAntiCheat or the EA app \
-                in the last 24 hours\n"
+        return "no Application log entries naming the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, Steam, EAAntiCheat or the EA \
+                app in the last 24 hours\n"
             .to_owned();
     }
     let mut out = format!(
         "{} Application log entries from the last 24 hours that name the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, \
-         EAAntiCheat or the EA app, newest first\n\n",
+         Steam, EAAntiCheat or the EA app, newest first\n\n",
         kept.len()
     );
     for e in kept {
@@ -791,6 +793,18 @@ Description:\nFaulting application name: F1Manager24.exe, version: 0.0.0.0\nExce
         assert!(is_relevant(OVERCOOKED_2_CRASH));
         assert_eq!(relevant_events(OVERCOOKED_2_CRASH, 10).len(), 1);
         assert!(events_report(OVERCOOKED_2_CRASH).starts_with("1 Application log entries"));
+    }
+
+    #[test]
+    fn keeps_crashes_of_steam_but_not_of_other_programs_in_its_folder() {
+        let crash =
+            |exe: &str| format!("Source: Application Error\nFaulting application name: {exe}, version: 1.0");
+        assert!(is_relevant(&crash("steam.exe")));
+        assert!(is_relevant(&crash("steamwebhelper.exe")));
+        assert!(!is_relevant(&crash(r"C:\Steam\steamapps\common\Other\other.exe")));
+        assert!(!is_relevant(
+            "Source: Steam Client Service\nsteam.exe was updated"
+        ));
     }
 
     #[test]
