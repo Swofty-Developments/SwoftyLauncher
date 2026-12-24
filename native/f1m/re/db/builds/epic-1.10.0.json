@@ -29,6 +29,18 @@
   }
  },
  "hints": {
+  "track.guard.shot_last": {
+   "match": "0x142220609",
+   "target": "0x14222060e"
+  },
+  "track.guard.shot_last_again": {
+   "match": "0x142220625",
+   "target": "0x14222062d"
+  },
+  "track.guard.shot_tail": {
+   "match": "0x142221901",
+   "target": "0x142221901"
+  },
   "ue.find_function_checked": {
    "match": "0x142686780",
    "target": "0x142686780"
@@ -463,6 +475,7 @@
   "race.cmd.tyre_select": "no match in .srdata",
   "race.time_scale_pop": "no match in .srdata",
   "race.control.controller_for": "no match in .srdata",
+  "race.control.start_tyre": "no match in .srdata",
   "race.read.car_count_guard": "no match in .srdata",
   "career.humans.ai_teams_dayend": "no match in .srdata",
   "career.flow.advance_or_stop": "no match in .srdata",
@@ -551,6 +564,7 @@
   "race.puppet.events": false,
   "race.puppet.replays": false,
   "race.control.session_setup": false,
+  "race.control.start_tyres": false,
   "race.puppet.laps": false
  }
 }

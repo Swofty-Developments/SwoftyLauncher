@@ -184,6 +184,7 @@ pub struct Day {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Race {
+    #[serde(deserialize_with = "session_name")]
     pub session: Option<String>,
     pub gate: Option<Gate>,
 }
@@ -192,6 +193,7 @@ pub struct Race {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Gate {
+    #[serde(deserialize_with = "session_name")]
     pub session: Option<String>,
     pub waiting_for: Vec<String>,
     pub can_start_without: Vec<String>,
@@ -208,6 +210,41 @@ pub struct Notice {
     pub kind: String,
     pub text: String,
     pub at: i64,
+}
+
+/// A session's name. The module sends a running one as the state of the host's game (`weekend_stage`) and an open start
+/// as the page's press (`session_type`).
+fn session_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let said = serde_json::Value::deserialize(d)?;
+    let name = |stage: i64| {
+        Some(match stage {
+            1 => "Practice 1",
+            2 => "Practice 2",
+            4 => "Practice 3",
+            5 => "Qualifying 1",
+            6 => "Qualifying 2",
+            7 => "Qualifying 3",
+            9 => "Race",
+            12 => "Sprint",
+            14 => "Sprint Qualifying 1",
+            15 => "Sprint Qualifying 2",
+            16 => "Sprint Qualifying 3",
+            _ => return None,
+        })
+    };
+    Ok(match said {
+        serde_json::Value::String(s) => Some(s),
+        serde_json::Value::Object(o) => {
+            let stage = |key: &str| o.get(key).and_then(serde_json::Value::as_i64).and_then(name);
+            Some(
+                stage("weekend_stage")
+                    .or_else(|| stage("session_type"))
+                    .unwrap_or("Session")
+                    .to_owned(),
+            )
+        }
+        _ => None,
+    })
 }
 
 /// A notice's id as text: the live engine numbers its notices, and an older one named them.
@@ -336,6 +373,38 @@ mod tests {
             page.not_live.as_deref(),
             Some("the host's game hasn't started the room's live session yet")
         );
+    }
+
+    #[test]
+    fn a_running_session_and_an_open_start_read_as_the_module_sends_them() {
+        let read = |race: serde_json::Value| -> Race {
+            let page: LivePage =
+                serde_json::from_value(serde_json::json!({ "phase": 2, "race": race })).unwrap();
+            page.race.unwrap()
+        };
+        for (stage, name) in [
+            (1, "Practice 1"),
+            (6, "Qualifying 2"),
+            (12, "Sprint"),
+            (9, "Race"),
+        ] {
+            let race = read(serde_json::json!({
+                "in_session": true,
+                "session": { "advancing": false, "build": "Steam 1.11.0", "career_loaded": true, "day": 45350,
+                             "in_session": true, "mode": "BP_RaceSimGameMode_C", "saving": false,
+                             "screen": "race_weekend", "session_state": 1, "team_id": 3, "weekend_stage": stage },
+                "gate": null,
+            }));
+            assert_eq!(race.session.as_deref(), Some(name));
+            let race = read(serde_json::json!({
+                "session": null,
+                "gate": { "session": { "session_type": stage, "stage": "P1" }, "waiting_for": ["a"] },
+            }));
+            assert_eq!(race.session, None);
+            assert_eq!(race.gate.unwrap().session.as_deref(), Some(name));
+        }
+        let unknown = read(serde_json::json!({ "session": { "weekend_stage": 0 } }));
+        assert_eq!(unknown.session.as_deref(), Some("Session"));
     }
 
     /// The document of today's module while the game starts, word for word.

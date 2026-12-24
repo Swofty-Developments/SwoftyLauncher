@@ -283,6 +283,10 @@
    "match": "0x14228c5a0",
    "target": "0x14228c5a0"
   },
+  "race.control.start_tyre": {
+   "match": "0x1422ed92f",
+   "target": "0x142324940"
+  },
   "race.practice.pick": {
    "match": "0x142336770",
    "target": "0x142336770"
@@ -607,6 +611,18 @@
    "match": "0x1421128ac",
    "target": "0x1421128ac"
   },
+  "track.guard.shot_last": {
+   "match": "0x142246d49",
+   "target": "0x142246d4e"
+  },
+  "track.guard.shot_last_again": {
+   "match": "0x142246d65",
+   "target": "0x142246d6d"
+  },
+  "track.guard.shot_tail": {
+   "match": "0x142248041",
+   "target": "0x142248041"
+  },
   "career.advance.player_team": {
    "match": "0x141f6f9f0",
    "target": "0x141ffb810"
@@ -883,6 +899,7 @@
   "race.puppet.events": true,
   "race.puppet.replays": true,
   "race.control.session_setup": true,
+  "race.control.start_tyres": true,
   "race.puppet.laps": true
  }
 }

@@ -249,9 +249,6 @@ int Core::start(const Env &env)
     in.twin = twin != nullptr;
     in.conflict = conflict_.name;
     in.arm = arm_;
-    // A room turns this on by itself in every game that reports it. In a real game only practice 1 on the host's side was
-    // seen: not qualifying, a guest's side or the career afterwards.
-    in.held["race.control.session_setup"] = "not proven in a race weekend yet";
     // A guest that saves by hand keeps what these wrote: the game's save takes the driver's confidence and track knowledge
     // (rva 0x2261710, Save_CarConfig), the stop count and with it the race's pit stop results (rva 0x2227540).
     in.held["race.puppet.knowledge"] = in.held["race.puppet.laps"] = "it would stay in a career a guest saves";
@@ -832,7 +829,7 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_HUMANS && m == "set_human_teams") {
-        s = live().set_human_teams(call.args, &result);
+        s = live().set_human_teams(call.args, &result, call.conn);
     } else if (cap == SWOFTY_F1M_CAP_CAREER_HUMANS && m == "human_teams") {
         s = live().human_teams(&result);
     } else if (cap == SWOFTY_F1M_CAP_CAREER_HUMANS && m == "audit") {

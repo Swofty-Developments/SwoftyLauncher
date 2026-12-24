@@ -71,6 +71,9 @@ public:
     void on_car_updated(uintptr_t actor);
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
+    // The tyre set a car starts the session on that the game builds: the one another player's car_setup gave it, else
+    // the game's.
+    uint8_t on_start_tyre(uint8_t car, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
     // The game hands the event at `event` on to its messages.
     void on_race_event(uintptr_t event);
@@ -86,8 +89,10 @@ public:
     void on_registrar(uintptr_t handlers);
     // Whether the game's AdvanceToNextEvent handler runs (not while held: the press is reported instead).
     bool on_advance_pressed(uintptr_t view);
-    // `manager` is the UAITeamsManager the game ran the day end on (0 when a caller has none).
-    void on_day_end(int32_t day, uintptr_t manager = 0);
+    // Right before the game's AI runs its day: takes the teams players run off `manager`'s (the UAITeamsManager the game
+    // passes in) AI team list, and puts back the ones taken off before that no player runs any more.
+    void on_day_begin(int32_t day, uintptr_t manager);
+    void on_day_end(int32_t day);
     void on_can_advance_day(bool can, uintptr_t dbm = 0);
     // Whether the game's AdvanceDays runs. While held, a season step (the new-season screen's day, the team change's
     // skip to pre-season) is kept, reported as a Continue press, and run by the next advance or the release.
@@ -115,6 +120,7 @@ public:
     // track.guard: the circuit-info builder's load found no TrackDataMap entry and the guard gave it a stand-in. May run
     // on any thread, inside the exception handler.
     void on_track_guard(uintptr_t site);
+    void on_shot_guard(uintptr_t site);
     void on_track_learn(uintptr_t rva);
     void on_track_loop(uintptr_t rva, const uint8_t *code, const SwoftyF1mGuardRegs &regs, uint64_t fault);
     uint32_t track_learned() const { return learned_.load(); }
@@ -133,6 +139,7 @@ public:
     void on_heap_guard(uintptr_t site, int kind);
     uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }
     uint32_t track_guard_repairs() const { return guard_repairs_.load(); }
+    uint32_t shot_guard_repairs() const { return shot_repairs_.load(); }
     // career.looks: CarActor_Setup's load of the car data asset, `path` the actor's own CarDataAssetObject. The path to
     // load first (0 for the actor's own), then whether what it gave back may be used (false: the stock path is loaded).
     uintptr_t on_car_da_path(uintptr_t path);
@@ -280,7 +287,9 @@ public:
     Status looks_status(Done done);
     Status looks_probe(std::string json, Done done);
     // career.humans
-    Status set_human_teams(std::string_view json, std::string *result);
+    // They are the players' until other teams are named, also after `conn` closed for as long as the career it had runs.
+    // {"teams": [...], "daily": false} leaves a list the game has built alone, as a room's way to turn on_day_begin off.
+    Status set_human_teams(std::string_view json, std::string *result, uint64_t conn = 0);
     Status human_teams(std::string *json);
     // What the game's AI evaluated for the human teams (score entries per team); answers on the game thread.
     Status humans_audit(Done done);
@@ -437,6 +446,7 @@ private:
     std::vector<std::pair<int64_t, int64_t>> track_bases_;
     std::set<uint8_t> track_base_logged_;
     std::atomic<uint32_t> guard_repairs_{0};
+    std::atomic<uint32_t> shot_repairs_{0};
     std::atomic<uint32_t> heap_repairs_{0};
     std::atomic<uint32_t> sql_repairs_{0};
     std::atomic<uint32_t> string_repairs_{0};
@@ -455,6 +465,9 @@ private:
     // Who drives each car of the session, for the frame.
     std::map<uint8_t, Controller> driving(uintptr_t sim);
     orders::Drivers drivers_;
+    // The tyre sets the cars were given before the session, until it runs; on the game thread.
+    std::map<uint8_t, uint8_t> start_tyres_;
+    std::atomic<bool> start_off_thread_{false};
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.
@@ -523,12 +536,18 @@ private:
     std::unique_ptr<LooksGuard> looks_guard_;
     FrameLimit frame_limit_;
     Load load_;
-    std::set<int64_t> humans_, humans_applied_;
+    // The teams players run, the ones kept or taken off the game's AI team list, and the ones the list's build asked for
+    // since the last day; why the list could not be set, as logged.
+    std::set<int64_t> humans_, humans_applied_, list_seen_;
+    std::set<std::string> list_failures_;
+    uint64_t humans_conn_ = 0;
+    // Whether that connection is gone, whether a career ran under it, and the last one's CareerID.
+    bool humans_left_ = false, humans_played_ = false;
+    bool humans_daily_ = true;
+    std::string humans_career_;
+    void watch_humans(uintptr_t handler);
     TeamGuard team_guard_;
     bool list_built_ = false;
-    std::atomic<bool> prune_pending_{false};
-    int64_t last_prune_ms_ = 0;
-    void prune_ai_list();
 
     std::atomic<bool> state_on_{false};
     StateRows state_rows_;

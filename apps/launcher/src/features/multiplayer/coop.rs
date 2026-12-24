@@ -92,6 +92,7 @@ impl Shell {
             .pb(px(GUTTER))
             .gap(px(GAP))
             .children(self.room_strip(Page::Coop, p, cx))
+            .children(self.room_software_line().map(Callout::info))
             .when_some(self.rooms.notice.clone(), |d, n| {
                 d.child(div().text_size(font_px(13.)).text_color(p.text_muted).child(n))
             })

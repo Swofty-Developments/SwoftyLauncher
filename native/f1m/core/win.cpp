@@ -101,7 +101,7 @@ safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_p
     g_advance, g_day_end, g_can_advance, g_advance_days, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data,
     g_track_fallback_autogen, g_car_setup, g_string_guard;
 std::vector<safetyhook::Allocation> g_relays;
-uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0;
+uintptr_t g_controller_leaf = 0, g_first_tyre = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0;
 
 struct EngineTickTag;
 struct RaceTickTag;
@@ -251,8 +251,9 @@ uintptr_t day_end(void *manager, int32_t day)
     f1m::Reentry in(f1m::ReentryDepth<DayEndTag>::value);
     if (cut(in, "day end"))
         return 0;
+    f1m::live().on_day_begin(day, reinterpret_cast<uintptr_t>(manager));
     auto r = g_day_end.call<uintptr_t>(manager, day);
-    f1m::live().on_day_end(day, reinterpret_cast<uintptr_t>(manager));
+    f1m::live().on_day_end(day);
     return r;
 }
 
@@ -332,6 +333,12 @@ uint8_t controller_for(uint8_t car, bool is_player_team)
 {
     auto leaf = reinterpret_cast<uint8_t (*)(uint8_t, bool)>(g_controller_leaf);
     return f1m::live().on_controller_for(car, is_player_team, leaf(car, is_player_team));
+}
+
+uint8_t start_tyre(void *strategy, uint8_t car)
+{
+    auto first = reinterpret_cast<uint8_t (*)(void *, uint8_t)>(g_first_tyre);
+    return f1m::live().on_start_tyre(car, first(strategy, car));
 }
 
 constexpr uintptr_t SIM_STATE_TRACK_ID = 0x5d5df;
@@ -560,6 +567,9 @@ public:
         case f1m::Hook::controller_for:
             g_controller_leaf = target;
             return redirect(at, 1, 5, reinterpret_cast<void *>(&controller_for));
+        case f1m::Hook::start_tyre:
+            g_first_tyre = target;
+            return redirect(at, 1, 5, reinterpret_cast<void *>(&start_tyre));
         case f1m::Hook::ai_team_filter:
             g_team_filter = target;
             return redirect(at, 3, 7, reinterpret_cast<void *>(&ai_team_filter));
@@ -575,6 +585,10 @@ public:
             learn_image();
             learn_image();
             return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_track_guard(site); });
+        case f1m::Hook::shot_last:
+        case f1m::Hook::shot_last_again:
+        case f1m::Hook::shot_tail:
+            return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_shot_guard(site); });
         case f1m::Hook::track_entry: {
             static const uint8_t PROLOGUE[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
                                                0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};

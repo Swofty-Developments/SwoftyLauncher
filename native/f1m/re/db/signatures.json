@@ -1096,6 +1096,33 @@
    "match_count": 1
   },
   {
+   "id": "race.control.start_tyre",
+   "section": ".udata",
+   "pattern": "40 0F B6 D6 49 8B CC E8 ?? ?? ?? ?? 48 8B 8D 38 D4 A0 00 44 0F B6 F0 44 0F B6 FE 48 8B 91 30 01 00 00",
+   "match": "0x142294a9f",
+   "anchor": "0x8",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 7
+   },
+   "target": "0x1422cb5b0",
+   "kind": "func_start",
+   "names": [
+    "RaceTeamStrategy_FirstTyreSet"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-orders",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
    "id": "race.practice.pick",
    "section": ".udata",
    "pattern": "40 55 53 56 57 41 55 48 8D 6C 24 C9 48 81 EC E0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 EF 0F B6 DA 4C 89 4D AF 48 8B 91 C8 00 00 00 48 8B F1 48 8D 4D B7 4C 89 44 24 28 49 8B F9 E8 ?? ?? ?? ?? 48 8B 86 D0 00 00 00 45 33 ED 48 8B 88 B0 01 00 00 48 8B 81 10 D6 05 00 48 8B 8E 90 01 00 00 48 8B 80 80 07 00 00 48 89 45 C7 44 38 A9 DE D5 05 00 0F 85 ?? ?? ?? ?? 3A 9E C0 01 00 00 0F 84",
@@ -3478,6 +3505,87 @@
    "capability": "track.guard",
    "match_count": 1,
    "expect": "41 0F B6 BD 10 01 00 00"
+  },
+  {
+   "id": "track.guard.shot_last",
+   "section": ".udata",
+   "pattern": "41 3B F7 7C 28 45 38 64 1E BB 75 09 B2 0D E8",
+   "match": "0x1421edcc9",
+   "anchor": "0x5",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1421edcce",
+   "kind": "mid",
+   "names": [
+    "site_Cinematics_LastShotCheck"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-empty-shot",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "45 38 64 1E BB"
+  },
+  {
+   "id": "track.guard.shot_last_again",
+   "section": ".udata",
+   "pattern": "48 8B CF E8 ?? ?? ?? ?? 45 38 64 1E BB 75 1E",
+   "match": "0x1421edce5",
+   "anchor": "0x8",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1421edced",
+   "kind": "mid",
+   "names": [
+    "site_Cinematics_LastShotCheckAgain"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-empty-shot",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "45 38 64 1E BB"
+  },
+  {
+   "id": "track.guard.shot_tail",
+   "section": ".udata",
+   "pattern": "F2 0F 10 74 01 B8 8B 5C 01 C0 0F B7 74 01 C4",
+   "match": "0x1421eefc1",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1421eefc1",
+   "kind": "mid",
+   "names": [
+    "site_Cinematics_LastShotTeardown"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-24",
+     "by": "f1m-empty-shot",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "F2 0F 10 74 01 B8"
   },
   {
    "id": "heap.guard.pop_rax",

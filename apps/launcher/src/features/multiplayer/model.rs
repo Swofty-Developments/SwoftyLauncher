@@ -886,8 +886,18 @@ impl OwnFix {
     }
 }
 
-/// Says which players, `(name, me)`, run an older version of the room's software than someone else in it. `ends_room`:
-/// a launcher that restarts loses its place in the session, so the advice is for afterwards.
+/// Says that the server has newer room software than this launcher loaded, when a restart gets it. `later`: a game or a
+/// room would be lost by a restart now.
+pub(crate) fn newer_line(own: OwnFix, later: bool) -> Option<&'static str> {
+    (own == OwnFix::Restart).then(|| match later {
+        true => tr("Newer room software is out. Restart the launcher after this session to get it."),
+        false => tr("Newer room software is out. Restart the launcher to get it."),
+    })
+}
+
+/// Says which players, `(name, me)`, run an older version of the room's software than someone else in it, or, when nobody
+/// does, that the server has a newer one ([`newer_line`]). `ends_room`: a launcher that restarts loses its place in the
+/// session, so the advice is for afterwards.
 pub(crate) fn older_line<'a>(
     older: impl IntoIterator<Item = (&'a str, bool)>,
     own: OwnFix,
@@ -925,8 +935,11 @@ pub(crate) fn older_line<'a>(
         .filter(|(_, me)| !me)
         .map(|(name, _)| *name)
         .collect();
+    if names.is_empty() {
+        return newer_line(own, ends_room).map(str::to_owned);
+    }
     let names = names.join(", ");
-    (!names.is_empty()).then(|| match ends_room {
+    Some(match ends_room {
         true => trf!(
             "Older room software: {names}. Restarting or updating their launcher after this session may help.",
             names = names
