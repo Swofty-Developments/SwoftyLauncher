@@ -1,5 +1,5 @@
-//! The F1 Manager 2024 room and career pages are translated in full: a text added there needs a translation in every
-//! language.
+//! The F1 Manager 2024 room and career pages and the F1 25 co-op career dialogs are translated in full: a text added
+//! there needs a translation in every language.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -9,7 +9,10 @@ use crate::scan::{LAUNCHER_SRC, rust_files, used_keys};
 const FOLDER: &str = "features/multiplayer";
 
 /// The files of the pages; every `manager*.rs` is one too.
-const PAGES: [&str; 4] = [
+const PAGES: [&str; 7] = [
+    "career_dialog.rs",
+    "career_edits.rs",
+    "career_set.rs",
     "copy_check.rs",
     "deal_cards.rs",
     "live_room.rs",
@@ -55,12 +58,15 @@ fn page_keys() -> BTreeSet<String> {
 }
 
 #[test]
-fn every_text_of_the_f1_manager_room_and_career_pages_is_translated() {
+fn every_text_of_the_room_and_career_pages_is_translated() {
     let keys = page_keys();
     for known in [
         "Next stop: {stop}",
         "Fee per race",
         "Add friend",
+        "Extra addons",
+        "Left out",
+        "{count} CHANGE TO SEND",
         "Newer room software is out. Restart the launcher to get it.",
     ] {
         assert!(keys.contains(known), "{known:?} was not found on the pages");
