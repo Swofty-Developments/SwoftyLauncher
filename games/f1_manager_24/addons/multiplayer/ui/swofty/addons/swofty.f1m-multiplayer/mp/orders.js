@@ -79,6 +79,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/does not have that tyre set/, "Car doesn't have that set"],
         [/another compound/, "Set is another compound"],
         [/do not change during a race/, "Fixed during a race"],
+        [/replace parts on your car/, "Host can't replace parts yet"],
         [/enough fuel left/, "Not enough fuel for a run"],
         [/launcher 1\.13\.25 or newer/, "Both need launcher 1.13.25"],
         [/session is switched off/, "Set-up only before a session"],

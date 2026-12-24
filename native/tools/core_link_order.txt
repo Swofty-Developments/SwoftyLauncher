@@ -259,6 +259,7 @@ src/core/diagnostics/session_job_probe.cpp
 src/core/diagnostics/cutscene_wait.cpp
 src/core/diagnostics/session_loader.cpp
 src/core/diagnostics/part_pool.cpp
+src/core/diagnostics/graphics_heap.cpp
 src/core/guards/ai/ai_line_set_guard.cpp
 src/core/weather/setup.cpp
 src/core/hud/room_cover.cpp
@@ -320,4 +321,5 @@ src/core/guards/session/grid_portrait_guard.cpp
 src/core/guards/engine/slow_load_guard.cpp
 src/core/guards/overlay/pad_focus_guard.cpp
 src/core/guards/cars/tyre_compounds_guard.cpp
+src/core/guards/session/pit_route_guard.cpp
 src/core/guards/cars/audio_cue_route_guard.cpp
