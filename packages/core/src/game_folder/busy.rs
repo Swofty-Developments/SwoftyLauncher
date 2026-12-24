@@ -20,6 +20,26 @@ pub enum Step {
     Copying,
 }
 
+/// How far a long part of a build got, as "reading the addons (12 of 115)".
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Count {
+    pub what: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+impl std::fmt::Display for Count {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} ({} of {})",
+            self.what,
+            thousands(self.done),
+            thousands(self.total)
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Busy {
     pub pid: u32,
@@ -32,6 +52,8 @@ pub struct Busy {
     pub done: u64,
     #[serde(default)]
     pub total: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<Count>,
     pub since: f64,
 }
 
@@ -44,6 +66,7 @@ impl Busy {
             step: Step::Building,
             done: 0,
             total: 0,
+            count: None,
             since: now_secs(),
         }
     }
@@ -94,6 +117,7 @@ impl Busy {
     /// How far it got, as "building the mods (3,155 files so far)".
     pub fn progress(&self) -> String {
         match self.step {
+            Step::Building if let Some(count) = &self.count => count.to_string(),
             Step::Building if self.done > 0 => {
                 format!(
                     "building the mods ({} {} so far)",
@@ -213,6 +237,12 @@ mod tests {
         assert_eq!(b.progress(), "building the mods");
         b.done = 3155;
         assert_eq!(b.progress(), "building the mods (3,155 files so far)");
+        b.count = Some(Count {
+            what: "reading the addons".into(),
+            done: 12,
+            total: 1115,
+        });
+        assert_eq!(b.progress(), "reading the addons (12 of 1,115)");
         b.step = Step::Copying;
         b.done = 443;
         b.total = 2544;

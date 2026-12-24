@@ -61,7 +61,8 @@ struct AddonOps {
 impl Gather<'_, '_, '_> {
     pub fn gather(mut self) -> Result<Gathered> {
         let mut gathered = Gathered::default();
-        for id in self.run.order {
+        for (at, id) in self.run.order.iter().enumerate() {
+            crate::now_counting("reading the addons", at + 1, self.run.order.len());
             self.addon(id, &mut gathered)?;
         }
         for input in &gathered.hud_inputs {
