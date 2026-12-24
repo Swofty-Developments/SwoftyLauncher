@@ -11,6 +11,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -4328,6 +4329,10 @@ struct SimImage {
         using namespace f1m::recording;
         for (unsigned i = 0; i < cars; i++) {
             int32_t num = record_count(i);
+            if ((static_cast<size_t>(num) + 1) * RECORD_SIZE > records[i].size()) {
+                expect(false, "the test's race has room for its seconds");
+                std::exit(1);
+            }
             uint8_t *r = records[i].data() + static_cast<size_t>(num) * RECORD_SIZE;
             std::memset(r, 0, RECORD_SIZE);
             float time = 81.5f;
@@ -7624,8 +7629,8 @@ struct RoomGame {
     uintptr_t weekend = 0;
     std::vector<uint8_t> screen = std::vector<uint8_t>(0x100, 0);
 
-    explicit RoomGame(const Layout &layout, uint8_t weekend_stage = 9, const char *off = nullptr)
-        : r(layout, {}, off), own(r.p, 20, 200)
+    explicit RoomGame(const Layout &layout, uint8_t weekend_stage = 9, const char *off = nullptr, int32_t seconds = 200)
+        : r(layout, {}, off), own(r.p, 20, seconds)
     {
         using namespace f1m;
         using namespace f1m::recording;
@@ -9996,7 +10001,7 @@ struct RaceScreens {
     }
     static uintptr_t address(std::vector<uint8_t> &v) { return reinterpret_cast<uintptr_t>(v.data()); }
 
-    RaceScreens(const Layout &build, unsigned team, int64_t id) : g(build)
+    RaceScreens(const Layout &build, unsigned team, int64_t id) : g(build, 9, nullptr, 800)
     {
         using namespace f1m;
         using namespace f1m::laps;
