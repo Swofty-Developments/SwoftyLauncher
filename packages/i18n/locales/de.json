@@ -2151,5 +2151,11 @@
   "Your room software is older than another player's. Restarting the launcher after this session may help.": "Deine Raum-Software ist älter als die eines anderen Spielers. Ein Neustart des Launchers nach dieser Session könnte helfen.",
   "Your room software is older than another player's. Restarting the launcher may help.": "Deine Raum-Software ist älter als die eines anderen Spielers. Ein Neustart des Launchers könnte helfen.",
   "Older room software: {names}. Restarting or updating their launcher after this session may help.": "Ältere Raum-Software: {names}. Es könnte helfen, dort nach dieser Session den Launcher neu zu starten oder zu aktualisieren.",
-  "Older room software: {names}. Restarting or updating their launcher may help.": "Ältere Raum-Software: {names}. Es könnte helfen, dort den Launcher neu zu starten oder zu aktualisieren."
+  "Older room software: {names}. Restarting or updating their launcher may help.": "Ältere Raum-Software: {names}. Es könnte helfen, dort den Launcher neu zu starten oder zu aktualisieren.",
+  "Restore from the saved copy?": "Aus der gespeicherten Kopie wiederherstellen?",
+  "Every career in {modes} goes back to the copy from {when}, not just the one you want back. This happens the next time you press Play. Right before it, the launcher keeps your whole save as a pinned version under Career saves.": "Jede Karriere in {modes} wird auf die Kopie vom {when} zurückgesetzt, nicht nur die, die du zurückhaben möchtest. Das passiert, wenn du das nächste Mal auf Spielen drückst. Direkt davor sichert der Launcher deinen ganzen Spielstand als angeheftete Version unter den Karriere-Spielständen.",
+  "Your careers were not restored": "Deine Karrieren wurden nicht wiederhergestellt",
+  "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "Die Wiederherstellung von {modes} wurde nicht ausgeführt, weil der Launcher deinen Spielstand vorher nicht sichern konnte. Deine Karrieren sind unverändert.",
+  "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Prüfe, ob auf dem Laufwerk Speicherplatz frei ist. Schließe dann das Spiel, wähle unter den Karriere-Spielständen erneut Wiederherstellen und drücke auf Spielen.",
+  "F1 25 is running or starting. Close it, then choose Restore again.": "F1 25 läuft oder startet gerade. Schließe es und wähle dann erneut Wiederherstellen."
 }

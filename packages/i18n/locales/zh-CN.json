@@ -2085,5 +2085,11 @@
   "Your room software is older than another player's. Restarting the launcher after this session may help.": "你的房间软件比其他玩家的旧。在本次会话结束后重启启动器可能会有帮助。",
   "Your room software is older than another player's. Restarting the launcher may help.": "你的房间软件比其他玩家的旧。重启启动器可能会有帮助。",
   "Older room software: {names}. Restarting or updating their launcher after this session may help.": "房间软件较旧：{names}。在本次会话结束后重启或更新他们的启动器可能会有帮助。",
-  "Older room software: {names}. Restarting or updating their launcher may help.": "房间软件较旧：{names}。重启或更新他们的启动器可能会有帮助。"
+  "Older room software: {names}. Restarting or updating their launcher may help.": "房间软件较旧：{names}。重启或更新他们的启动器可能会有帮助。",
+  "Restore from the saved copy?": "要从保存的副本恢复吗？",
+  "Every career in {modes} goes back to the copy from {when}, not just the one you want back. This happens the next time you press Play. Right before it, the launcher keeps your whole save as a pinned version under Career saves.": "{modes} 中的所有生涯都会回到 {when} 的副本，而不只是你想找回的那一个。这会在你下次按“开始游戏”时进行。在此之前，启动器会将你的整个存档作为固定版本保留在生涯存档中。",
+  "Your careers were not restored": "你的生涯未恢复",
+  "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "启动器未能先保留你的存档副本，因此没有执行 {modes} 的恢复。你的生涯没有变化。",
+  "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "请检查磁盘是否有可用空间。然后关闭游戏，在生涯存档中再次选择“恢复”，再按“开始游戏”。",
+  "F1 25 is running or starting. Close it, then choose Restore again.": "F1 25 正在运行或启动。请先关闭它，然后再次选择“恢复”。"
 }

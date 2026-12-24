@@ -2085,5 +2085,11 @@
   "Your room software is older than another player's. Restarting the launcher after this session may help.": "Tu software de sala es más antiguo que el de otro jugador. Reiniciar el launcher después de esta sesión puede ayudar.",
   "Your room software is older than another player's. Restarting the launcher may help.": "Tu software de sala es más antiguo que el de otro jugador. Reiniciar el launcher puede ayudar.",
   "Older room software: {names}. Restarting or updating their launcher after this session may help.": "Software de sala más antiguo: {names}. Reiniciar o actualizar su launcher después de esta sesión puede ayudar.",
-  "Older room software: {names}. Restarting or updating their launcher may help.": "Software de sala más antiguo: {names}. Reiniciar o actualizar su launcher puede ayudar."
+  "Older room software: {names}. Restarting or updating their launcher may help.": "Software de sala más antiguo: {names}. Reiniciar o actualizar su launcher puede ayudar.",
+  "Restore from the saved copy?": "¿Restaurar desde la copia guardada?",
+  "Every career in {modes} goes back to the copy from {when}, not just the one you want back. This happens the next time you press Play. Right before it, the launcher keeps your whole save as a pinned version under Career saves.": "Todas las trayectorias de {modes} vuelven a la copia del {when}, no solo la que quieres recuperar. Esto ocurre la próxima vez que pulses Jugar. Justo antes, el launcher conserva toda tu partida guardada como versión fijada en las partidas guardadas de Trayectoria.",
+  "Your careers were not restored": "Tus trayectorias no se restauraron",
+  "The restore of {modes} did not run, because the launcher could not keep a copy of your save first. Your careers are unchanged.": "La restauración de {modes} no se realizó porque el launcher no pudo guardar antes una copia de tu partida. Tus trayectorias no han cambiado.",
+  "Check that the disk has free space. Then close the game, choose Restore again under Career saves and press Play.": "Comprueba que el disco tenga espacio libre. Después cierra el juego, elige Restaurar de nuevo en las partidas guardadas de Trayectoria y pulsa Jugar.",
+  "F1 25 is running or starting. Close it, then choose Restore again.": "F1 25 está abierto o iniciándose. Ciérralo y elige Restaurar de nuevo."
 }

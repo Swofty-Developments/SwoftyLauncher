@@ -727,3 +727,49 @@ fn a_mode_the_game_claims_cannot_be_removed() {
     assert!(!p.root.join(REMOVED).exists());
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn refused_restores_are_answered_and_removals_and_rewrites_still_wait() {
+    let d = dir("refuse");
+    let root = d.join("plain");
+    let restores = [
+        inject::ask(&root, 3, GM, true, 50).unwrap(),
+        inject::ask(&root, 3, SLOT, true, 50).unwrap(),
+    ];
+    let removal = inject::ask_remove(&root, 3, "gm_f1_world", 50).unwrap();
+    let rewrite = inject::ask_based(&root, 3, "gm_my_team", true, Some("ab".to_owned()), 50).unwrap();
+    assert_eq!(inject::refuse_restores(&d, &root).unwrap(), 2);
+    assert_eq!(inject::pending(&root), [removal, rewrite]);
+    let answers = inject::answers(&root);
+    assert_eq!(
+        answers.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        restores.iter().map(|r| r.id.as_str()).collect::<Vec<_>>()
+    );
+    assert!(answers.iter().all(|a| !a.ok && a.detail == inject::NO_COPY));
+    assert_eq!(inject::refuse_restores(&d, &root).unwrap(), 0);
+    let shown = inject::Refused::read(&d).unwrap();
+    assert_eq!(shown.modes, ["driver_career_progressive"], "one line per mode");
+    inject::Refused::clear(&d);
+    assert_eq!(inject::Refused::read(&d), None);
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn no_restore_is_asked_for_while_a_session_runs() {
+    let d = dir("restore-session");
+    let p = Plain::of_source(&d, "launcher-default");
+    write(&p, &career_gen(1, "save", Some("s1"), &[("0x0a", "Jacob")]));
+    current(&p, 1);
+    let mode = "driver_career_progressive";
+    let session = crate::game_folder::recovery::SessionLock::try_acquire(&d)
+        .unwrap()
+        .unwrap();
+    assert!(session_runs(&d));
+    assert!(ask_restore(&d, "launcher-default", 1, mode, 50).is_err());
+    assert!(p.pending().is_empty());
+    drop(session);
+    let asked = ask_restore(&d, "launcher-default", 1, mode, 51).unwrap();
+    assert_eq!(p.pending(), asked);
+    assert!(!crate::game_folder::recovery::SessionLock::held_elsewhere(&d));
+    std::fs::remove_dir_all(&d).ok();
+}
