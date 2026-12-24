@@ -233,7 +233,8 @@ fn the_tracks_of_the_careers_calendar_take_their_room_first_in_its_order() {
     );
 }
 
-/// A 2-player career with 45 track addons whose saved calendar races six of them, one of which the full lists left out.
+/// A 2-player career with 45 track addons whose saved calendar races six of them. The game lists Sochi itself, so its
+/// addon takes no place.
 #[test]
 fn a_career_with_45_tracks_keeps_the_six_its_calendar_races_in_any_load_order() {
     let listed = ListedTracks::of(&stock_lists());
@@ -266,15 +267,15 @@ fn a_career_with_45_tracks_keeps_the_six_its_calendar_races_in_any_load_order() 
         .collect()
     };
     let before = gone(&tracks, &[]);
-    assert_eq!(before.len(), 16);
-    assert!(raced.iter().all(|r| before.contains(&(*r).to_owned())));
+    assert_eq!(before.len(), 15);
+    assert_eq!(before[10..], raced[..5]);
     let career: Vec<String> = ["rw_bahrain", "rw_montreal"]
         .into_iter()
         .map(str::to_owned)
         .chain(raced.iter().map(|r| format!("rw_{r}")))
         .collect();
     let now = gone(&tracks, &career);
-    assert_eq!(now, (23..39).map(|i| format!("r{i}")).collect::<Vec<_>>());
+    assert_eq!(now, (24..39).map(|i| format!("r{i}")).collect::<Vec<_>>());
     assert_eq!(
         gone(&tracks, &career),
         now,
@@ -282,7 +283,7 @@ fn a_career_with_45_tracks_keeps_the_six_its_calendar_races_in_any_load_order() 
     );
     tracks.reverse();
     let now = gone(&tracks, &career);
-    assert_eq!(now.len(), 16);
+    assert_eq!(now.len(), 15);
     assert!(raced.iter().all(|r| !now.contains(&(*r).to_owned())));
 }
 
