@@ -1594,12 +1594,22 @@ impl Shell {
 
     /// The host's "Update room addons" between sessions: the addons on now become the room's set.
     pub(crate) fn manager_update_room_addons(&mut self, cx: &mut Context<Self>) {
-        if !self.manager.view.room.as_ref().is_some_and(can_update_addons) {
+        let Some(room) = self.manager.view.room.as_ref().filter(|r| can_update_addons(r)) else {
             return;
-        }
+        };
+        let set = room.played_set().to_vec();
         self.manager_run(
             Work::UpdateAddons,
-            |ask, client| ask.with(|here| client.room_addons_update(&ask.token, here)),
+            move |ask, client| {
+                ask.with(|here| {
+                    let on = |id: &str| here.addons.iter().any(|(on, _)| on == id);
+                    if let Some(id) = super::manager_addons::season_dropped(&set, on) {
+                        let name = listed_name(&ask.root, id).unwrap_or_else(|| id.to_owned());
+                        return Err(super::manager_addons::update_refused(&name));
+                    }
+                    client.room_addons_update(&ask.token, here)
+                })
+            },
             |this, got: Result<Room, String>, cx| match got {
                 Ok(room) => post(Notification::success(sentence(&room.status)), cx),
                 Err(e) => this.manager.error = Some(e),
@@ -1765,7 +1775,10 @@ pub(crate) fn before_start(
         if room.as_ref().is_some_and(can_update_addons) {
             let missing = mp::missing_room_addons(root, &set);
             let name = |id: &str| listed_name(root, id);
-            if let Some(why) = super::manager_addons::host_lacks(&missing, name) {
+            let own = Here::read(root, &saves_folder()?, Some(copy)).addons;
+            let on = |id: &str| own.iter().any(|(own, _)| own == id);
+            let season = super::manager_addons::season_dropped(&set, on);
+            if let Some(why) = super::manager_addons::host_lacks(&missing, season, name) {
                 note(&format!(
                     "play: F1 Manager 2024: multiplayer: refused: {missing:?}"
                 ));

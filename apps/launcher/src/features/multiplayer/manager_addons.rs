@@ -29,6 +29,9 @@ const ROW: f32 = 46.;
 const TICK: Duration = Duration::from_millis(150);
 /// What the module's line about missing addons names, the one problem this box solves.
 const ADDON_PROBLEM: &str = "Get room addons";
+/// The ids of the addons a career is made from start with this, or are the one that takes it through the seasons.
+const SEASONS: &str = "swofty.f1m-seasons-";
+const PROGRESSIVE: &str = swofty_core::games::f1_manager_24::seasons::advance::ADDON;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum State {
@@ -232,18 +235,59 @@ impl Installed {
     }
 }
 
+/// The addon the room's career is made from that is in the room's `set` but not `on` here, so an update of the set would
+/// take it out. Another version of it goes in for the room's.
+pub(super) fn season_dropped(set: &[AddonAt], on: impl Fn(&str) -> bool) -> Option<&str> {
+    let season = |id: &str| id.starts_with(SEASONS) || id == PROGRESSIVE;
+    set.iter().map(|a| a.id.as_str()).find(|id| season(id) && !on(id))
+}
+
+/// Why the room's set keeps the addon `name` that its career is made from.
+fn career_needs(name: &str) -> String {
+    trf!("The room's career needs {addon}.", addon = name)
+}
+
+/// Why the host can't update the room's addons while `name`, which its career is made from, isn't on here.
+pub(super) fn update_refused(name: &str) -> String {
+    format!(
+        "{} {}",
+        career_needs(name),
+        tr("Install it and turn it on first.")
+    )
+}
+
+/// `text` about an update of the room's addons, with the one thing the launcher can't check for the host.
+fn with_tracks(text: &str) -> String {
+    format!("{text} {}", tr("Only leave out tracks this career doesn't use."))
+}
+
 /// What stops the host's start in a room whose addons `missing` aren't installed here, each by the name `name` knows it
-/// by, and both ways out. None when nothing is missing.
-pub(super) fn host_lacks(missing: &[MissingAddon], name: impl Fn(&str) -> Option<String>) -> Option<String> {
+/// by, and the ways out. The update is none while it would take out `season` ([`season_dropped`]). None when nothing is
+/// missing.
+pub(super) fn host_lacks(
+    missing: &[MissingAddon],
+    season: Option<&str>,
+    name: impl Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let known = |id: &str| name(id).unwrap_or_else(|| id.to_owned());
     let names: Vec<String> = missing
         .iter()
-        .map(|a| format!("{} {}", name(&a.id).unwrap_or_else(|| a.id.clone()), a.version))
+        .map(|a| format!("{} {}", known(&a.id), a.version))
         .collect();
-    (!names.is_empty()).then(|| {
-        trf!(
-            "These room addons aren't installed here at the room's version: {addons}. On the Multiplayer page, Get room addons installs them, and Update room addons makes the ones you have on now the room's, so it no longer needs them.",
-            addons = names.join(", ")
-        )
+    let addons = names.join(", ");
+    (!names.is_empty()).then(|| match season {
+        Some(id) => format!(
+            "{} {}",
+            trf!(
+                "These room addons aren't installed here at the room's version: {addons}. Get room addons on the Multiplayer page installs them.",
+                addons = addons
+            ),
+            career_needs(&known(id))
+        ),
+        None => with_tracks(&trf!(
+            "These room addons aren't installed here at the room's version: {addons}. On the Multiplayer page, Get room addons installs them, and Update room addons makes the ones you have on now the room's instead.",
+            addons = addons
+        )),
     })
 }
 
@@ -497,13 +541,35 @@ impl Shell {
         Some(
             Button::new(id)
                 .label(tr("Update room addons"))
-                .tooltip(tr(
-                    "Make the addons you have on now the room's. Only between sessions.",
-                ))
+                .tooltip(match self.manager_season_off() {
+                    Some(season) => update_refused(&season),
+                    None => with_tracks(tr(
+                        "Make the addons you have on now the room's. Only between sessions.",
+                    )),
+                })
                 .loading(m.working == Some(Work::UpdateAddons))
                 .disabled(m.working.is_some() || waits.is_some())
                 .on_click(cx.listener(|this, _, _, cx| this.manager_update_room_addons(cx))),
         )
+    }
+
+    /// The addon the room's career is made from that isn't on here ([`season_dropped`]), by its name.
+    fn manager_season_off(&self) -> Option<String> {
+        let set = self.manager.view.room.as_ref()?.played_set();
+        let side = self.games.side_of(GameId::F1Manager24);
+        let on = |id: &str| {
+            side.is_some_and(|s| s.listing.addons.iter().any(|a| a.enabled && a.manifest.id == id))
+        };
+        let id = season_dropped(set, on)?;
+        Some(self.manager_addon_name(id).unwrap_or_else(|| id.to_owned()))
+    }
+
+    /// [`Self::manager_update_button`] beside "Get room addons". None while it would take the career's season out.
+    pub(super) fn manager_update_beside(&self, id: &'static str, cx: &mut Context<Self>) -> Option<Button> {
+        match self.manager_season_off() {
+            Some(_) => None,
+            None => self.manager_update_button(id, cx),
+        }
     }
 
     /// Looks at the room in the join dialog again once all its addons are here, so that its box closes by itself.
@@ -564,10 +630,11 @@ impl Shell {
 
     /// The room page's part about addons: the ones to get, and what the room has off. None when there is neither.
     pub(super) fn manager_room_addons(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let update = self.manager_update_button("f1m-mp-box-update-addons", cx);
-        let host = update.is_some();
+        let update = self.manager_update_beside("f1m-mp-box-update-addons", cx);
+        let beside = update.is_some();
+        let host = self.manager.view.room.as_ref().is_some_and(can_update_addons);
         let rows = self.manager_addons_rows(&self.manager.missing, update, p, cx);
-        let lacks = host && rows.is_some();
+        let lacks = beside && rows.is_some();
         let waits = session_open(self.manager_running(), self.manager.view.other).filter(|_| lacks);
         let off = &self.manager.off.names;
         let says = match (off.is_empty(), &rows) {
@@ -581,18 +648,22 @@ impl Shell {
                 list = off.join(", ")
             ),
         };
-        let says = match (lacks, host && !off.is_empty()) {
-            (true, _) => format!(
+        let season = self.manager_season_off().filter(|_| host);
+        let says = match (season, lacks, host && !off.is_empty()) {
+            (Some(season), ..) => format!("{} {says}", career_needs(&season)),
+            (None, true, _) => format!(
                 "{} {says}",
-                tr(
-                    "Get room addons installs what is missing here. Update room addons makes the ones you have on now the room's, so it no longer needs the missing ones."
-                )
+                with_tracks(tr(
+                    "Get room addons installs what is missing here. Update room addons makes the ones you have on now the room's instead."
+                ))
             ),
-            (false, true) => format!(
+            (None, false, true) => format!(
                 "{says} {}",
-                tr("Update room addons sets the room's addons from the ones you have on.")
+                with_tracks(tr(
+                    "Update room addons sets the room's addons from the ones you have on."
+                ))
             ),
-            (false, false) => says,
+            (None, false, false) => says,
         };
         let line = |text: String, colour: Hsla| {
             div()
@@ -911,10 +982,11 @@ impl Join {
 mod tests {
     use std::sync::Mutex;
 
-    use swofty_core::games::f1_manager_24::multiplayer::{Choice, Got, Look, MissingAddon, NotGot};
+    use swofty_core::games::f1_manager_24::multiplayer::{AddonAt, Choice, Got, Look, MissingAddon, NotGot};
 
     use super::{
-        Getting, Installed, Join, Row, State, host_lacks, lock, other_problems, rows_in_view, total, work,
+        Getting, Installed, Join, Row, State, host_lacks, lock, other_problems, rows_in_view, season_dropped,
+        total, update_refused, work,
     };
 
     fn addon(id: &str) -> MissingAddon {
@@ -1091,8 +1163,8 @@ mod tests {
     #[test]
     fn a_host_without_a_room_addon_hears_both_ways_out() {
         let name = |id: &str| (id == "a.season").then(|| "2014 Season".to_owned());
-        assert_eq!(host_lacks(&[], name), None);
-        let why = host_lacks(&[addon("a.season"), addon("b.look")], name).unwrap();
+        assert_eq!(host_lacks(&[], None, name), None);
+        let why = host_lacks(&[addon("a.season"), addon("b.look")], None, name).unwrap();
         for part in [
             "2014 Season 1.2.12, b.look 1.2.12",
             "Get room addons",
@@ -1100,6 +1172,44 @@ mod tests {
         ] {
             assert!(why.contains(part), "{part}: {why}");
         }
+    }
+
+    #[test]
+    fn a_host_is_never_told_to_update_the_careers_season_away() {
+        let at = |id: &str| AddonAt {
+            id: id.into(),
+            version: "1.0.0".into(),
+        };
+        let season = "swofty.f1m-seasons-2014";
+        for pack in [season, "swofty.f1m-progressive"] {
+            let set = [at("b.look"), at(pack)];
+            assert_eq!(season_dropped(&set, |_| false), Some(pack), "gone or off");
+            assert_eq!(season_dropped(&set, |id| id == "b.look"), Some(pack));
+            assert_eq!(
+                season_dropped(&set, |id| id == pack),
+                None,
+                "{pack} is on, maybe at another version"
+            );
+        }
+        assert_eq!(season_dropped(&[at("b.look")], |_| false), None);
+        let lacks = [addon(season), addon("b.look")];
+        let name = |id: &str| (id == season).then(|| "SWOFTY 2014".to_owned());
+        let why = host_lacks(&lacks, Some(season), name).unwrap();
+        assert!(why.contains("Get room addons"), "{why}");
+        assert!(why.ends_with("The room's career needs SWOFTY 2014."), "{why}");
+        assert!(!why.contains("Update room addons"), "{why}");
+        assert!(update_refused("SWOFTY 2014").contains("needs SWOFTY 2014"));
+    }
+
+    #[test]
+    fn a_host_told_of_the_update_is_warned_about_the_careers_tracks() {
+        let why = host_lacks(&[addon("a.track")], None, |_| None).unwrap();
+        assert!(why.contains("Update room addons"), "{why}");
+        assert!(
+            why.ends_with("Only leave out tracks this career doesn't use."),
+            "{why}"
+        );
+        assert!(!why.contains("no longer need"), "{why}");
     }
 
     #[test]

@@ -670,7 +670,7 @@ impl Shell {
                 })),
             };
             let card = card.when(!m.missing.is_empty(), |d| {
-                let update = self.manager_update_button("f1m-mp-rail-update-addons", cx);
+                let update = self.manager_update_beside("f1m-mp-rail-update-addons", cx);
                 d.child(
                     h_flex()
                         .gap(px(8.))
