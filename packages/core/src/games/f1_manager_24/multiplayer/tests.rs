@@ -611,17 +611,16 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_left_as_it_is() {
             have: None,
         }]
     );
-    let missing = [MissingAddon {
+    let missing = MissingAddon {
         id: "a.track".into(),
         version: "0.1.4".into(),
         have: None,
-    }];
+    };
     assert_eq!(
-        get_room_addons(&data, None, &missing).unwrap(),
-        ["a.track 0.1.4 is here already"]
+        get_room_addon(&data, None, &missing, &|got| panic!("nothing to get: {got:?}")).unwrap(),
+        "a.track 0.1.4 is here already"
     );
     assert!(store.on().is_empty(), "the player's own profile stays as it was");
-    assert_eq!(get_room_addons(&data, None, &[]).unwrap(), Vec::<String>::new());
     let read: RoomAddons = serde_json::from_value(json!({
         "addons": [{ "id": "a.track", "version": "0.1.4" }],
         "missing": [{ "id": "a.track", "version": "0.1.4", "have": "0.1.3" }],
@@ -629,6 +628,27 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_left_as_it_is() {
     }))
     .unwrap();
     assert_eq!(read.missing[0].have.as_deref(), Some("0.1.3"));
+}
+
+#[test]
+fn why_a_room_addon_did_not_get_here_is_told_by_kind() {
+    let io = |kind| crate::Error::Io {
+        path: "a.zip".into(),
+        source: std::io::Error::from(kind),
+    };
+    let full = NotGot::of(&io(std::io::ErrorKind::StorageFull));
+    assert!(
+        matches!(&full, NotGot::DiskFull(e) if e.contains("a.zip")),
+        "{full:?}"
+    );
+    assert!(matches!(
+        NotGot::of(&io(std::io::ErrorKind::PermissionDenied)),
+        NotGot::Failed(_)
+    ));
+    let broke = crate::Error::Other(format!("{}\n(host: reset)", crate::updates::transfer::ADVICE));
+    assert!(matches!(NotGot::of(&broke), NotGot::Offline(_)));
+    let other = NotGot::of(&crate::Error::Other("SHA-256 mismatch".into()));
+    assert_eq!(other.detail(), "SHA-256 mismatch");
 }
 
 #[test]

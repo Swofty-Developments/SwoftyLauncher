@@ -643,47 +643,101 @@ pub struct CellSet {
     pub value: Value,
 }
 
-/// Gets the room addons `missing` into the data folder `root`, each at the room's version from the registry (asked as
-/// `token`, for an addon it shows only to some accounts), for room sessions, which turn them on ([`play_room_set`]).
-/// One installed here at that version is left as it is, and a new one stays off in the player's own profile. Gives a
-/// line for each.
-pub fn get_room_addons(
+/// How far getting one room addon is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Got {
+    /// The registry has it: its name and the size of its download.
+    Found { name: String, size: u64 },
+    /// So many bytes of the download are here.
+    Bytes(u64),
+    /// It waits for another change of the addons.
+    Held,
+    /// The download is here and is checked, unpacked and put in place.
+    Installing,
+}
+
+/// Why a room addon didn't get here, with the error behind it for the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotGot {
+    /// The registry or the download wasn't reached, or the connection broke.
+    Offline(String),
+    /// The registry has no such version of it.
+    Unlisted(String),
+    DiskFull(String),
+    Failed(String),
+}
+
+impl NotGot {
+    /// The error behind it.
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::Offline(e) | Self::Unlisted(e) | Self::DiskFull(e) | Self::Failed(e) => e,
+        }
+    }
+
+    fn of(e: &crate::Error) -> Self {
+        let text = e.to_string();
+        match e {
+            crate::Error::NoSpace { .. } => Self::DiskFull(text),
+            crate::Error::Io { source, .. } if crate::platform::disk::is_full(source) => Self::DiskFull(text),
+            _ if text.starts_with(crate::updates::transfer::ADVICE) => Self::Offline(text),
+            _ => Self::Failed(text),
+        }
+    }
+}
+
+/// Gets the room addon `m` into the data folder `root` at the room's version from the registry (asked as `token`,
+/// for an addon it shows only to some accounts), for room sessions, which turn it on ([`play_room_set`]), and tells
+/// `report` how far it is. One installed here at that version is left as it is, and a new one stays off in the
+/// player's own profile. A download that breaks off goes on from there the next time. Gives a line for the log.
+pub fn get_room_addon(
     root: &Path,
     token: Option<&str>,
-    missing: &[MissingAddon],
-) -> Result<Vec<String>, String> {
+    m: &MissingAddon,
+    report: &dyn Fn(Got),
+) -> Result<String, NotGot> {
+    use crate::catalog::{Stage, Trouble, requires::Event};
     let store = super::addons::Store::new(root);
-    let mut lines = Vec::new();
-    for m in missing {
-        let here = store
-            .read()
-            .0
-            .iter()
-            .any(|a| a.manifest.id == m.id && a.manifest.version.to_string() == m.version);
-        if here {
-            lines.push(format!("{} {} is here already", m.id, m.version));
-            continue;
-        }
-        let was_on = store.on().iter().any(|a| a.manifest.id == m.id);
-        let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
-            crate::catalog::Trouble::Offline(e) | crate::catalog::Trouble::Failed(e) => e,
-        })?;
-        let v = addon
-            .listed()
-            .into_iter()
-            .find(|v| v.version.to_string() == m.version)
-            .ok_or_else(|| format!("the registry has no {} {}", m.id, m.version))?;
-        store
-            .install_listed(root, &addon, v, &|_| {})
-            .map_err(|e| format!("{} {}: {e}", m.id, m.version))?;
-        if !was_on {
-            store
-                .set_enabled(&m.id, false)
-                .map_err(|e| format!("{}: {e}", m.id))?;
-        }
-        lines.push(format!("installed {} {}", m.id, m.version));
+    let here = store
+        .read()
+        .0
+        .iter()
+        .any(|a| a.manifest.id == m.id && a.manifest.version.to_string() == m.version);
+    if here {
+        return Ok(format!("{} {} is here already", m.id, m.version));
     }
-    Ok(lines)
+    let was_on = store.on().iter().any(|a| a.manifest.id == m.id);
+    let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
+        Trouble::Offline(e) => NotGot::Offline(e),
+        Trouble::Failed(e) => NotGot::Failed(e),
+    })?;
+    let v = addon
+        .listed()
+        .into_iter()
+        .find(|v| v.version.to_string() == m.version)
+        .ok_or_else(|| NotGot::Unlisted(format!("the registry has no {} {}", m.id, m.version)))?;
+    report(Got::Found {
+        name: addon.name.clone(),
+        size: v.size,
+    });
+    store
+        .install_listed(root, &addon, v, &|e| {
+            if let Event::Stage(stage) = e {
+                report(match stage {
+                    Stage::Downloading(n) => Got::Bytes(n),
+                    Stage::Waiting => Got::Held,
+                    Stage::Checking | Stage::Delta { .. } => return,
+                    Stage::Verifying | Stage::Installing => Got::Installing,
+                });
+            }
+        })
+        .map_err(|e| NotGot::of(&e))?;
+    if !was_on {
+        store
+            .set_enabled(&m.id, false)
+            .map_err(|e| NotGot::Failed(format!("{}: {e}", m.id)))?;
+    }
+    Ok(format!("installed {} {}", m.id, m.version))
 }
 
 /// The room's addons `set` the data folder `root` hasn't installed at the room's version, with the version it has.

@@ -13,9 +13,8 @@ use swofty_core::games::f1_manager_24::saves::BACKUPS;
 use swofty_core::social::{RoomRef, Status};
 use swofty_i18n::{tr, trf};
 
-use super::manager::{
-    Access, Dialog, Join, Leaving, SEATS, Work, can_get_addons, leaving, missing_line, sentence,
-};
+use super::manager::{Access, Dialog, Join, Leaving, SEATS, Work, can_get_addons, leaving, sentence};
+use super::manager_addons::other_problems;
 use super::manager_careers::stays_line;
 use super::manager_lobby::Beside;
 use super::manager_preview;
@@ -587,23 +586,11 @@ impl Shell {
                 "The career is open in your DB Editor. Players' changes wait until you close it there.",
             ))
         });
-        let missing = (!m.missing.is_empty()).then(|| {
-            Callout::warning(trf!(
-                "This room plays with addons you don't have at its versions: {list}. Room sessions turn on exactly the \
-                 room's addons, and your own come back after.",
-                list = missing_line(&m.missing)
+        let missing = self.manager_addons_box(&m.missing, p, cx).map(|addons| {
+            addons.child(hint(
+                tr("Room sessions turn on exactly the room's addons, and your own come back after."),
+                p,
             ))
-            .actions(
-                h_flex().child(
-                    Button::new("f1m-mp-get-addons")
-                        .primary()
-                        .tap_sm()
-                        .label(tr("Get room addons"))
-                        .loading(m.working == Some(Work::GetAddons))
-                        .disabled(m.working.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
-                ),
-            )
         });
         let page = m.view.live.as_ref();
         let host = self.manager_live_host(room, page, p, cx);
@@ -670,7 +657,7 @@ impl Shell {
                                 .min_w_0()
                                 .truncate()
                                 .text_size(font_px(13.))
-                                .child(a.id.clone()),
+                                .child(self.manager_addon_name(&a.id).unwrap_or_else(|| a.id.clone())),
                         )
                         .child(
                             div()
@@ -693,8 +680,8 @@ impl Shell {
                             .tap_sm()
                             .icon(IconName::Download)
                             .label(tr("Get room addons"))
-                            .loading(m.working == Some(Work::GetAddons))
-                            .disabled(m.working.is_some())
+                            .loading(m.getting.running() || m.working == Some(Work::GetAddons))
+                            .disabled(m.getting.running() || m.working.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
                     ),
                 )
@@ -832,17 +819,12 @@ impl Shell {
                         false => card.into_any_element(),
                     }
                 }));
-        let problems = blocked.then(|| {
-            Callout::error(
-                look.problems
-                    .iter()
-                    .map(|s| sentence(s))
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            )
-            .title(tr("Your game can't play this career"))
+        let others = other_problems(look, &j.addons);
+        let problems = (!others.is_empty()).then(|| {
+            Callout::error(others.iter().map(|s| sentence(s)).collect::<Vec<_>>().join(" "))
+                .title(tr("Your game can't play this career"))
         });
-        let problems = problems.map(|c| match can_get_addons(look) {
+        let problems = problems.map(|c| match can_get_addons(look) && j.addons.is_empty() {
             true => c.actions(
                 h_flex().child(
                     Button::new("f1m-mp-join-get-addons")
@@ -856,6 +838,7 @@ impl Shell {
             ),
             false => c,
         });
+        let addons = self.manager_addons_box(&j.addons, p, cx);
         dialog_card(680., p)
             .child(self.dialog_head(
                 badge(IconName::Users, 44., p).into_any_element(),
@@ -865,6 +848,7 @@ impl Shell {
                 cx,
             ))
             .children(problems)
+            .children(addons)
             .children((!look.shared).then(|| {
                 Callout::info(tr(
                     "The host hasn't shared the career yet. Pick your team, and the career comes when they do.",
