@@ -3838,6 +3838,8 @@ static void car_setups()
     put(sim::SESSION_TYPE, uint8_t(2));
     l.on_sim_step(s);
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "an order counts for the one session it was given for");
+    // The end of the puppet is still in the queue, and the next test would run it without this Live.
+    l.on_engine_tick();
 }
 
 static void drivers()
