@@ -4,12 +4,13 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { Words } from "./words-module.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer");
 let itself = false;
-const load = (file, native) => {
+const load = (file, native, ...more) => {
     let made = null;
-    vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), { define: (_d, f) => { made = f({ cameByItself: () => itself }, native); }, Promise, setTimeout, clearTimeout });
+    vm.runInNewContext(fs.readFileSync(path.join(root, file), "utf8"), { define: (_d, f) => { made = f({ cameByItself: () => itself }, native, null, null, ...more); }, Promise, setTimeout, clearTimeout });
     return made;
 };
 const settle = () => new Promise(setImmediate);
@@ -776,6 +777,18 @@ test("a guest whose race stands before its lights reads who it waits for", () =>
     assert.equal(lineText(live(waits), [], 0, null, null, true), null);
     assert.equal(lineText(live({ ...waits, at_lights: true }), [], 0), "Waiting for the host's race to start. " + WAY_OUT, "at its lights it reads the way out too");
     assert.equal(lineText(live({ ...waits, at_lights: true, stand: { clock: 7, why: "pause", by: "a", who: "Hana" }, paused: { by: "a" } }), [], 0), "Hana paused the session. " + WAY_OUT);
+});
+
+test("while the race waits before its lights, everyone reads whose game still loads", () => {
+    const members = [{ id: "a", name: "Hana", host: true }, { id: "b", name: "Ari" }, { id: "c", name: "Bo" }, { id: "d", name: "Cleo" }, { id: "e", name: "Dee" }, { id: "f", name: "Eli" }];
+    const says = (me, loading, more) => load("main.js", undefined, Words).lineText({ me, members, race: { session: "race", paused: { by: "a" }, loading,
+        stand: { clock: 0, why: "loading", by: "c", who: "Bo" }, ...more } }, [], 0);
+    assert.equal(says("b", ["c"], { at_lights: true }), "Waiting for Bo to load. " + WAY_OUT);
+    assert.equal(says("b", ["c", "d"], { at_lights: true }), "Waiting for Bo and Cleo to load. " + WAY_OUT);
+    assert.equal(says("b", ["c", "d", "e", "f"], { at_lights: true }), "Waiting for Bo, Cleo and 2 more to load. " + WAY_OUT);
+    assert.equal(says("c", ["c"], { at_lights: true }), "Waiting for the host's race to start. " + WAY_OUT, "not for itself");
+    assert.equal(says("a", ["c"]), "Waiting for Bo to load", "a host without the panel");
+    assert.equal(says("a", undefined, { lights: { waiting_for: ["c"] } }), "Waiting for Bo to load");
 });
 
 test("a long name is cut, so the line keeps to one row", () => {

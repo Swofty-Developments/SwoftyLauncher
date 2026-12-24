@@ -43,6 +43,7 @@ define([], function () {
         { id: "speed" },
         { id: "redflag", css: false },
         { id: "pitscreen", css: false },
+        { id: "startwait" },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {

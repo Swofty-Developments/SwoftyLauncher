@@ -5,6 +5,7 @@ define([], function () {
     // The room in the button's two rows, in units of their type size: 24.3rem of 1.333rem and of 0.889rem type, less a rest.
     var TITLE_ROW = 17;
     var ROW = 26;
+    var NAME_MAX = 16;
 
     var STEPS = {
         targets: "is choosing race targets", overview: "is on the weekend overview", setup: "is setting up", options: "is choosing the session",
@@ -31,6 +32,24 @@ define([], function () {
         if (all.length > 3)
             all = all.slice(0, 2).concat([all.length - 2 + " more"]);
         return all.slice(0, -1).join(", ") + " and " + all[all.length - 1];
+    }
+
+    // Whose games still load the race that the host's holds before its lights: { ids, names, text }, or null. This player's
+    // own is left out. A long list names two.
+    function stillLoading(live) {
+        var race = live && live.race;
+        var ids = race ? list(Array.isArray(race.loading) ? race.loading : race.lights && race.lights.waiting_for) : [];
+        ids = ids.filter(function (id) { return id !== live.me; });
+        if (!ids.length)
+            return null;
+        var said = ids.slice(0, 2).map(function (id) {
+            var m = list(live.members).filter(function (one) { return one.id === id; })[0];
+            var letters = Array.from(String((m && m.name) || "a player"));
+            return letters.length > NAME_MAX ? letters.slice(0, NAME_MAX - 1).join("").trim() + "…" : letters.join("");
+        });
+        if (ids.length > 2)
+            said = [said.join(", "), ids.length - 2 + " more"];
+        return { ids: ids, names: said.join(" and "), text: "Waiting for " + said.join(" and ") + " to load" };
     }
 
     // How wide a text is at least taken to be. It is guessed high: the game cuts off what doesn't fit.
@@ -135,5 +154,5 @@ define([], function () {
     }
 
     return { TITLE_ROW: TITLE_ROW, ROW: ROW, names: names, width: width, fit: fit, row: row, doing: doing, says: says, waiting: waiting,
-        forHost: forHost, loading: loading, entering: entering, leaving: leaving };
+        forHost: forHost, loading: loading, stillLoading: stillLoading, entering: entering, leaving: leaving };
 });

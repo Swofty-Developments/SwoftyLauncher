@@ -1,4 +1,4 @@
-define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, load, Frame, Place) {
+define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], function (RC, load, Frame, Place, Words) {
     "use strict";
 
     var POLL_MS = 2000;
@@ -786,6 +786,13 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         }, String(text));
     }
 
+    // Whose game the race waits for before its lights. The host's own panel says it while it is up.
+    function loadingText(live) {
+        var panel = UI ? UI.part("startwait") : null;
+        var loading = panel && panel.isUp() ? null : Words.stillLoading(live);
+        return loading && loading.text;
+    }
+
     // Who has the running session paused. The host's game also stands still for its menus or for itself, which is no
     // press of the player and only told to the others.
     // What holds the session, as the room names it: for the others, and for the player it stands for.
@@ -808,6 +815,8 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         var why = race.stand ? race.stand.why : (pressed && race.pause.why) || "";
         if (why === "red_flag")
             return "The session is stopped by a red flag";
+        if (why === "loading" && Words)
+            return loadingText(live);
         var text = STANDS[why];
         if (by === live.me) {
             if (text)
