@@ -1919,5 +1919,5 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "방 세션에서는 방의 애드온만 켜지고, 끝나면 내 애드온이 다시 켜집니다.",
   "Off while you play in this room: {list}. They come back on after.": "이 방에서 플레이하는 동안 꺼짐: {list}. 끝나면 다시 켜집니다.",
   "Update room addons": "방 애드온 업데이트",
-  "Off while you play in this room: {list}. To play with them, press Update room addons.": "이 방에서 플레이하는 동안 꺼짐: {list}. 함께 플레이하려면 ‘방 애드온 업데이트’를 누르세요."
+  "Update room addons sets the room's addons from the ones you have on.": "‘방 애드온 업데이트’를 누르면 내가 켜 둔 애드온을 기준으로 방 애드온이 정해집니다."
 }

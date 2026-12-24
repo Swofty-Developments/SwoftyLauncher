@@ -500,14 +500,18 @@ impl Shell {
                 tr("Room sessions turn on exactly the room's addons, and your own come back after.")
                     .to_owned()
             }
-            (false, _) if self.manager.view.room.as_ref().is_some_and(|r| r.host) => trf!(
-                "Off while you play in this room: {list}. To play with them, press Update room addons.",
-                list = off.join(", ")
-            ),
             (false, _) => trf!(
                 "Off while you play in this room: {list}. They come back on after.",
                 list = off.join(", ")
             ),
+        };
+        let host = self.manager.view.room.as_ref().is_some_and(|r| r.host);
+        let says = match host && !off.is_empty() {
+            true => format!(
+                "{says} {}",
+                tr("Update room addons sets the room's addons from the ones you have on.")
+            ),
+            false => says,
         };
         let tip = SharedString::from(says.clone());
         Some(

@@ -1846,5 +1846,5 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "В сессиях комнаты включаются только её аддоны, а ваши вернутся после.",
   "Off while you play in this room: {list}. They come back on after.": "Выключены, пока вы играете в этой комнате: {list}. Потом они включатся снова.",
   "Update room addons": "Обновить аддоны комнаты",
-  "Off while you play in this room: {list}. To play with them, press Update room addons.": "Выключены, пока вы играете в этой комнате: {list}. Чтобы играть с ними, нажмите «Обновить аддоны комнаты»."
+  "Update room addons sets the room's addons from the ones you have on.": "«Обновить аддоны комнаты» задаёт аддоны комнаты на основе включённых у вас."
 }

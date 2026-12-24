@@ -1846,5 +1846,5 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "Las sesiones de la sala activan exactamente sus addons, y los tuyos vuelven después.",
   "Off while you play in this room: {list}. They come back on after.": "Desactivados mientras juegas en esta sala: {list}. Después se vuelven a activar.",
   "Update room addons": "Actualizar los addons de la sala",
-  "Off while you play in this room: {list}. To play with them, press Update room addons.": "Desactivados mientras juegas en esta sala: {list}. Para jugar con ellos, pulsa «Actualizar los addons de la sala»."
+  "Update room addons sets the room's addons from the ones you have on.": "«Actualizar los addons de la sala» define los addons de la sala a partir de los que tienes activados."
 }

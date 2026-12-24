@@ -1846,5 +1846,5 @@
   "Room sessions turn on exactly the room's addons, and your own come back after.": "房间会话只启用房间的插件，结束后会恢复你自己的插件。",
   "Off while you play in this room: {list}. They come back on after.": "在此房间游玩期间关闭：{list}。之后会重新启用。",
   "Update room addons": "更新房间插件",
-  "Off while you play in this room: {list}. To play with them, press Update room addons.": "在此房间游玩期间关闭：{list}。若要启用它们，请按“更新房间插件”。"
+  "Update room addons sets the room's addons from the ones you have on.": "“更新房间插件”会根据你已启用的插件设置房间插件。"
 }
