@@ -25,12 +25,16 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
     var NAV = "project/utils/RaceWeekendNavigation";
     var IDS = "project/data/RaceWeekendScreens";
     var ENGINE = "common/core/Engine";
+    var STAGE = "project/modules/raceWeekend/utils/StageManager";
+    var PIT_VIEW = "project/modules/raceWeekend/PitOptionsView";
     var PANEL = "project/modules/raceWeekend/controlPanel/ControlPanel";
     // The host keeps a press that comes within 2 s of the last one until those are over.
     var ANSWER_MS = 4000;
     var NOTE_MS = 6000;
     var LET_GO_MS = 10000;
     var RETRY_MS = 1000;
+    // By then the room has what this player's launcher took, a screen closed after a moment too.
+    var CHECK_MS = 5000;
     // The host's launcher counts for itself, from a moment after the time it names.
     var LATE_MS = 500;
 
@@ -117,7 +121,10 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
         var told;
         var letGo;
         var greeted = 0;
+        var met = false;
         var again = null;
+        var check = null;
+        var pits = null;
         var way = null;
         var panels = [];
         var native = Native.create(std);
@@ -203,8 +210,10 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             var order = { on: !!why, why: why || was || "setup", screen: true };
             told = why;
             act.pause(order).then(function (r) {
-                if (gone || (r && r.ok) || told !== why)
+                if (gone || told !== why)
                     return;
+                if (r && r.ok)
+                    return checkLater();
                 // The next look says it again.
                 told = undefined;
                 if (again)
@@ -213,11 +222,22 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             });
         }
 
+        // An order can still get lost between this player's launcher and the host's.
+        function checkLater() {
+            if (check)
+                check.remove();
+            check = std.after(CHECK_MS, function () {
+                check = null;
+                told = undefined;
+                look();
+            });
+        }
+
         // Tells the room which of this player's screens is open, and closes it when the host went on without them.
         function look() {
             var state = store.get();
             var holds = holdsOf(state);
-            if (gone || again || !holds || (isHost(state.live) && greeted !== 0))
+            if (gone || again || !holds || (isHost(state.live) && (!met || greeted !== 0)))
                 return;
             var me = state.live.me;
             var why = (counts && !(meIn(state.live) || {}).spectator && HOLDS[at]) || null;
@@ -226,7 +246,8 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
                 letGo = went;
                 told = null;
                 if (why) {
-                    say(host(state.live) + " went on without waiting. Only what you had confirmed counts.", LET_GO_MS);
+                    say(host(state.live) + " went on without waiting. " + (why === "setup" && practice() ?
+                        "Your set-up changes aren't confirmed yet." : "Only what you had confirmed counts."), LET_GO_MS);
                     close();
                 }
                 return;
@@ -238,15 +259,26 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
                 tellScreen(why);
         }
 
-        // As the game's own way back does it, without the order that throws away what isn't confirmed.
+        function practice() {
+            return !!(way && way.stage && way.stage.isPracticeStage());
+        }
+
+        // As the game's own way back does it. Only in practice what isn't confirmed is kept: in every other session the
+        // game picks a new front wing by itself for a damaged one, and that must not stay behind.
         function close() {
             var from = at;
             counts = false;
             if (!way)
                 return;
             try {
-                if (from === "PitOptions" && way.engine)
+                if (from === "PitOptions") {
+                    var helper = pits && pits._pitHelper;
+                    if (!way.engine || !way.stage || (!practice() && !(helper && helper.carID >= 0)))
+                        return std.log.warn("room pause: the set-up screen stays open, its car isn't known");
                     way.engine.sendEvent("ClosePitOptions");
+                    if (!practice() && (helper.hasChanges || !way.stage.isRaceStage()))
+                        way.engine.sendEvent("CancelActiveSessionSetup", helper.carID);
+                }
                 way.nav.set(way.ids.Race);
                 // The strategy choice lets go of the session only on its own way back.
                 if (HOLDS[from] === "strategy" && game) {
@@ -388,6 +420,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             told = null;
             act.pause({ holds: true }).then(function () {
                 greeted -= 1;
+                met = true;
                 look();
             });
         }
@@ -416,7 +449,11 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
                 asking.timer.remove();
             asking = null;
         }));
-        off(store.watch(function (s) { return JSON.stringify(holdsOf(s)); }, look));
+        off(store.watch(function (s) { return JSON.stringify(holdsOf(s)); }, function () {
+            look();
+            // Another's screen beside the host's own keeps the host's game paused after its own is closed.
+            follow();
+        }));
         off(store.watch(function (s) { return keyOf(roomPause(s)); }, function () {
             var state = store.get();
             var pause = roomPause(state);
@@ -445,15 +482,25 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             follow();
         }, function () { return null; });
 
-        Promise.all([NAV, IDS, ENGINE].map(function (id) { return std.game.require(id); })).then(function (m) {
+        Promise.all([NAV, IDS, ENGINE, STAGE].map(function (id) { return std.game.require(id); })).then(function (m) {
             if (m[0] && typeof m[0].set === "function" && m[1] && m[1].ScreenID)
-                way = { nav: m[0], ids: m[1].ScreenID, engine: m[2] && typeof m[2].sendEvent === "function" ? m[2] : null };
+                way = {
+                    nav: m[0], ids: m[1].ScreenID, engine: m[2] && typeof m[2].sendEvent === "function" ? m[2] : null,
+                    stage: (m[3] && m[3].StageManager) || null
+                };
         }, function (e) { std.log.warn("room pause: the game's screens can't be closed", e); });
         native.wrap(PANEL, "ControlPanel", {
             inner: true,
             when: function (props, self) {
                 if (panels.indexOf(self) < 0)
                     panels = panels.filter(function (p) { return p.base; }).concat([self]);
+                return false;
+            }
+        });
+        native.wrap(PIT_VIEW, "PitOptionsView", {
+            inner: true,
+            when: function (props, self) {
+                pits = self;
                 return false;
             }
         });
@@ -481,6 +528,8 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             gone = true;
             if (again)
                 again.remove();
+            if (check)
+                check.remove();
             native.remove();
             if (asking)
                 asking.timer.remove();

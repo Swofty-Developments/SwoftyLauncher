@@ -93,6 +93,7 @@
         "project/modules/options/Options",
         "project/modules/options/OptionsMenu",
         "project/modules/options/SettingsHeader",
+        "project/modules/raceWeekend/PitOptionsView",
         "project/modules/raceWeekend/PitStopTimeNotification",
         "project/modules/raceWeekend/PreSessionView",
         "project/modules/raceWeekend/RaceIntroBanner",

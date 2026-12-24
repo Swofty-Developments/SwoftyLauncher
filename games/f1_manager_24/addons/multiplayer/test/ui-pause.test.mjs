@@ -21,9 +21,11 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
     itself = false;
     const screens = [];
     const panel = { base: {}, shown: [], setState(s) { this.shown.push(s.paused); } };
+    const stage = { practice: false, race: true, isPracticeStage() { return this.practice; }, isRaceStage() { return this.race; } };
+    const pits = { _pitHelper: { carID: 5, hasChanges: false } };
     const Pause = load("mp/pause.js", {
         create: () => ({
-            wrap: (_id, _name, spec) => assert.equal(spec.when({}, panel), false),
+            wrap: (_id, name, spec) => assert.equal(spec.when({}, name === "ControlPanel" ? panel : pits), false),
             watchScreen: (f) => { screens.push(f); f({ name: at }); }, remove: () => screens.splice(0),
         }),
     });
@@ -52,6 +54,7 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
                 "project/modules/raceWeekend/RaceWeekendEvents": events,
                 "project/utils/RaceWeekendNavigation": { set: (id) => { went.push(id); goTo("Race"); } },
                 "project/data/RaceWeekendScreens": { ScreenID: { Race: 2 } },
+                "project/modules/raceWeekend/utils/StageManager": { StageManager: stage },
                 "common/core/Engine": { sendEvent: (...a) => went.push(...a) },
             })[id],
         },
@@ -67,7 +70,7 @@ function rig({ me = "b", room = pause(false), refuses = false, spectator = false
     const act = { pause: async (a) => { sent.push(plain(a)); return { ok: !refuses }; } };
     const stop = Pause.mount(std, store, act);
     return {
-        Pause, state, std, game, sent, stop, command, events, stock, went, goTo, panel,
+        Pause, state, std, game, sent, stop, command, events, stock, went, goTo, panel, stage, helper: pits._pitHelper,
         change: (f) => {
             f(state);
             watches.slice().forEach((w) => { const now = w.select(state); if (now !== w.last) { w.last = now; w.fn(now); } });
@@ -482,6 +485,43 @@ test("the host's going on closes the screen by the game's own way and says so", 
         r.change((s) => holding(s, [], { b: 9 }));
         assert.equal(r.went.length, 2 * went.length);
     }
+});
+
+test("what isn't confirmed is thrown away as the game does it, except in practice", async () => {
+    const cancel = ["ClosePitOptions", "CancelActiveSessionSetup", 5, 2], plainly = ["ClosePitOptions", 2];
+    for (const [practice, race, hasChanges, went] of [[false, true, true, cancel], [false, true, false, plainly], [false, false, false, cancel], [true, false, true, plainly]]) {
+        const r = rig({ stands: true, holds: free });
+        await settle();
+        Object.assign(r.stage, { practice, race });
+        r.helper.hasChanges = hasChanges;
+        r.goTo("PitOptions");
+        r.change((s) => holding(s, [hold("b")]));
+        r.change((s) => holding(s, [], { b: 7 }));
+        assert.deepEqual(r.went, went);
+        assert.match(r.Pause.note(Date.now()), practice ? /Your set-up changes aren't confirmed yet\.$/ : /Only what you had confirmed counts\.$/);
+    }
+    const r = rig({ stands: true, holds: free });
+    await settle();
+    r.helper.carID = -1;
+    r.goTo("PitOptions");
+    r.change((s) => holding(s, [hold("b")]));
+    r.change((s) => holding(s, [], { b: 7 }));
+    assert.deepEqual(r.went, [], "a car it doesn't know keeps its screen");
+});
+
+test("an order that was lost on the way to the host is told again", async () => {
+    const r = rig({ stands: true, holds: free });
+    await settle();
+    r.goTo("PitOptions");
+    r.change((s) => holding(s, [hold("b")]));
+    r.goTo("Race");
+    await settle();
+    r.late();
+    assert.deepEqual(r.sent.map((s) => s.on), [true, false, false]);
+    await settle();
+    r.change((s) => holding(s, []));
+    r.late();
+    assert.equal(r.sent.length, 3);
 });
 
 test("a page that starts anew puts right what the room has of its screens", async () => {
