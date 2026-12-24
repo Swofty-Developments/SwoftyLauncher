@@ -102,23 +102,65 @@ pub fn withdraw_unanswered(root: &Path) -> Result<Vec<Request>> {
     Ok(requests)
 }
 
-/// Take the restores that wait for the next profile load back and answer them with `why`; how many there were. When the
-/// disk takes no new file the whole request file goes, since a restore left in it would still run.
-pub fn refuse_restores(root: &Path, why: &str) -> Result<usize> {
+/// The restores the launcher took back because it could not copy the save first. The launcher shows them until the
+/// player closes the message, also after a restart.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refused {
+    /// When the restores were asked for, which tells one refusal from the next.
+    pub at: f64,
+    pub modes: Vec<String>,
+}
+
+impl Refused {
+    pub fn path(data: &Path) -> std::path::PathBuf {
+        data.join("state").join("restore-refused.json")
+    }
+
+    pub fn read(data: &Path) -> Option<Self> {
+        let path = Self::path(data);
+        let requests = read_json::<Requests>(&path).ok()?.requests;
+        let mut modes: Vec<String> = requests
+            .iter()
+            .filter(|r| r.is_restore())
+            .map(|r| super::mode_of(&r.container))
+            .collect();
+        modes.sort();
+        modes.dedup();
+        let at = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+        let at = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
+        (!modes.is_empty()).then_some(Self { at, modes })
+    }
+
+    pub fn clear(data: &Path) {
+        std::fs::remove_file(Self::path(data)).ok();
+    }
+}
+
+/// Take back the restores that wait for the next profile load, answer them with [`NO_COPY`] and leave them for
+/// [`Refused`]; how many there were. The request file is moved, not written again: a full disk is the likely reason the
+/// save has no copy, and it takes no new file.
+pub fn refuse_restores(data: &Path, root: &Path) -> Result<usize> {
     let (restores, rest): (Vec<Request>, Vec<Request>) =
         pending(root).into_iter().partition(Request::is_restore);
     if restores.is_empty() {
         return Ok(0);
     }
-    if hold(root, INJECT, rest).is_err() {
-        hold(root, INJECT, Vec::new())?;
+    let refused = Refused::path(data);
+    if let Some(dir) = refused.parent() {
+        std::fs::create_dir_all(dir).ok();
     }
-    let refused = restores.iter().map(|r| Answer {
+    if std::fs::rename(root.join(INJECT), &refused).is_err() {
+        hold(root, INJECT, Vec::new())?;
+        let requests = restores.clone();
+        write_json(&refused, &Requests { schema: 1, requests }).ok();
+    }
+    hold(root, INJECT, rest).ok();
+    let answers = restores.iter().map(|r| Answer {
         id: r.id.clone(),
         ok: false,
-        detail: why.to_owned(),
+        detail: NO_COPY.to_owned(),
     });
-    answer(root, refused.collect()).ok();
+    answer(root, answers.collect()).ok();
     Ok(restores.len())
 }
 

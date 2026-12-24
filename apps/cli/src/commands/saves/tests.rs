@@ -205,8 +205,6 @@ fn the_ea_copy_plays_on_the_launcher_saves_of_its_profile() {
     std::fs::remove_dir_all(&f.root).ok();
 }
 
-const RESTORE_PIN: &str = "before-career-restore";
-
 fn play(f: &Fixture, profile: &str, session: &str) -> Option<super::session::Before> {
     before_session_at(
         &f.store,
@@ -239,7 +237,7 @@ fn a_waiting_restore_pins_the_copy_of_the_save_from_right_before_it() {
         v.list()
             .unwrap()
             .into_iter()
-            .filter(|s| s.pinned.iter().any(|p| p == RESTORE_PIN))
+            .filter(|s| s.pinned.iter().any(|p| p == vault::BEFORE_RESTORE))
             .collect::<Vec<_>>()
     };
     assert!(pinned(&vault).is_empty(), "no restore waits");
@@ -275,7 +273,13 @@ fn a_restore_does_not_run_when_the_save_could_not_be_copied() {
     assert_eq!(answers.len(), 1);
     assert!(!answers[0].ok);
     assert_eq!(answers[0].detail, inject::NO_COPY);
+    assert_eq!(inject::Refused::read(&f.store.root).unwrap().modes, ["my_team"]);
     assert_eq!(std::fs::read(store.join(DATA)).unwrap(), [5u8; 901]);
+    std::fs::remove_file(&blobs).unwrap();
+    ask_restore(&f, &source);
+    play(&f, "default", "s3").unwrap();
+    assert_eq!(inject::pending(&root).len(), 1, "with a copy the restore runs");
+    assert_eq!(inject::Refused::read(&f.store.root), None);
     std::fs::remove_dir_all(&f.root).ok();
 }
 
@@ -286,6 +290,11 @@ fn a_vanilla_session_leaves_a_waiting_restore_waiting_and_pins_nothing_for_it() 
     let root = ask_restore(&f, &source);
     play(&f, "vanilla", "s1").unwrap();
     assert_eq!(inject::pending(&root).len(), 1);
-    assert!(!newest(&f, &source).pinned.iter().any(|p| p == RESTORE_PIN));
+    assert!(
+        !newest(&f, &source)
+            .pinned
+            .iter()
+            .any(|p| p == vault::BEFORE_RESTORE)
+    );
     std::fs::remove_dir_all(&f.root).ok();
 }

@@ -738,7 +738,7 @@ fn refused_restores_are_answered_and_removals_and_rewrites_still_wait() {
     ];
     let removal = inject::ask_remove(&root, 3, "gm_f1_world", 50).unwrap();
     let rewrite = inject::ask_based(&root, 3, "gm_my_team", true, Some("ab".to_owned()), 50).unwrap();
-    assert_eq!(inject::refuse_restores(&root, inject::NO_COPY).unwrap(), 2);
+    assert_eq!(inject::refuse_restores(&d, &root).unwrap(), 2);
     assert_eq!(inject::pending(&root), [removal, rewrite]);
     let answers = inject::answers(&root);
     assert_eq!(
@@ -746,6 +746,10 @@ fn refused_restores_are_answered_and_removals_and_rewrites_still_wait() {
         restores.iter().map(|r| r.id.as_str()).collect::<Vec<_>>()
     );
     assert!(answers.iter().all(|a| !a.ok && a.detail == inject::NO_COPY));
-    assert_eq!(inject::refuse_restores(&root, inject::NO_COPY).unwrap(), 0);
+    assert_eq!(inject::refuse_restores(&d, &root).unwrap(), 0);
+    let shown = inject::Refused::read(&d).unwrap();
+    assert_eq!(shown.modes, ["driver_career_progressive"], "one line per mode");
+    inject::Refused::clear(&d);
+    assert_eq!(inject::Refused::read(&d), None);
     std::fs::remove_dir_all(&d).ok();
 }
