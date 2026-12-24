@@ -14,6 +14,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
     var PRESS_MS = 5000;
     var START_MS = 60000;
     var KEPT_MS = 500;
+    var NAME_CUTS = [16, 12, 8, 5, 3];
     var PARTS_MIN = 3;
     var ROWS = { overview: 4, setup: 3 };
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
@@ -392,7 +393,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
 
     // The room starts by itself without those whose set-up asks for nothing. Only the host's launcher knows when.
     function startsIn(r, others, left) {
-        return r.isHost && left && !others.some(function (m) { return partsOf(r, m.id).length; }) ? ", starts in " + left + " s" : "";
+        return r.isHost && left && !working(r).length && !others.some(function (m) { return partsOf(r, m.id).length; }) ? ", starts in " + left + " s" : "";
     }
 
     // How many of the players are ready, for every player the same, or null when the room doesn't say.
@@ -450,9 +451,25 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         return !!seen && seen.since !== null && now - seen.since < START_MS;
     }
 
+    // The room with every player's name cut to `most` letters.
+    function withShortNames(state, most) {
+        var members = list(state.live.members).map(function (m) {
+            var letters = Array.from(String(m.name || ""));
+            return letters.length > most ? Object.assign({}, m, { name: letters.slice(0, most - 1).join("").trim() + "\u2026" }) : m;
+        });
+        return Object.assign({}, state, { live: Object.assign({}, state.live, { members: members }) });
+    }
+
+    // The button's words, with the names cut only where the second row has no room for them: what the player does counts more.
+    function button(state, ctx) {
+        return NAME_CUTS.reduce(function (said, most) {
+            return said && said.subLabel && Words.width(said.subLabel) > Words.ROW ? wordsOf(withShortNames(state, most), ctx) : said;
+        }, wordsOf(state, ctx));
+    }
+
     // The words of the game's own start button, or null to leave them alone. `ready`: what a press tells the room, for a
     // player whose start the room already has. `disabled`: a press does nothing now, and the button looks like it.
-    function button(state, ctx) {
+    function wordsOf(state, ctx) {
         var r = read(state, ctx);
         if (!r || r.me.spectator || ctx.silent || linkOnly(state, ctx))
             return null;
