@@ -789,7 +789,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place"], function (RC, l
         if (red)
             return shortNames(live, red);
         if (note)
-            return note;
+            return shortNames(live, note);
         var paused = pausedBy(live);
         if (paused)
             return paused;
