@@ -5,6 +5,7 @@
 #include <climits>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include <swofty/json.hpp>
@@ -36,9 +37,10 @@ constexpr int64_t STANDS_MS = 500;
 // A pause the game does not take is tried again after this long, and logged after so many tries.
 constexpr int64_t PAUSE_AGAIN_MS = 250;
 constexpr unsigned PAUSE_TRIES = 4;
+// A healthy start has its session 4 to 9 s after the press.
+constexpr int64_t START_LOOK_MS = 10000;
 // The clock of a replay is further behind the session's than this.
 constexpr float REPLAY_BEHIND = 0.05f;
-constexpr int64_t PRUNE_RETRY_MS = 1000;
 // How long a save or a load may take before its call answers failed.
 // race.pose at most 30 times a second.
 constexpr int64_t POSE_INTERVAL_MS = 33;
@@ -82,6 +84,7 @@ const std::vector<Need> &needs()
          "race.read.car_actor_update",
          {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events", "race.puppet.laps"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
+        {Hook::start_tyre, "race.control.start_tyre", {"race.control.start_tyres"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
         {Hook::race_event, "race.puppet.events", {"race.puppet.events"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
@@ -90,7 +93,7 @@ const std::vector<Need> &needs()
          {"race.control", "race.control.no_pause", "race.puppet.knowledge", "race.puppet.laps"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
-        {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow"}},
+        {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow", "career.humans"}},
         {Hook::can_advance_day, "career.flow.can_advance_day", {"career.flow", "career.advance_lock"}},
         {Hook::ai_team_filter, "career.humans.ai_team_filter_site", {"career.humans"}},
         {Hook::ai_setup, "race.ai_setup", {"track.ai_base"}},
@@ -115,6 +118,14 @@ const std::vector<Need> &needs()
     return list;
 }
 
+std::string team_names(const std::vector<int64_t> &teams)
+{
+    std::string out = teams.size() == 1 ? "team " : "teams ";
+    for (size_t i = 0; i < teams.size(); i++)
+        out += (i ? ", " : "") + std::to_string(teams[i]);
+    return out;
+}
+
 } // namespace
 
 const char *hook_name(Hook h)
@@ -130,6 +141,8 @@ const char *hook_name(Hook h)
         return "CarActor_UpdateCarData";
     case Hook::controller_for:
         return "RaceSim_ControllerForCar";
+    case Hook::start_tyre:
+        return "RaceTeamStrategy_FirstTyreSet";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
     case Hook::race_event:
@@ -257,8 +270,8 @@ void Live::install_hooks(bool first)
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build ||
-                 n.hook == Hook::team_row_copy)
+        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::ai_team_filter ||
+                 n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -341,6 +354,8 @@ void Live::poll_state()
     GameState s = read_state(*p_, state_rows_, false);
     if (s.career_loaded)
         watch_career(s.save_handler);
+    if (s.career_loaded)
+        watch_humans(s.save_handler);
     GameState was;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -437,8 +452,8 @@ void Live::on_engine_tick(float delta)
         report_standing(shown);
     report_feed();
     report_battery();
-    if (prune_pending_)
-        prune_ai_list();
+    if (p_ && log_)
+        follow_press();
     poll_settled();
     poll_in_place();
     poll_slot();
@@ -555,7 +570,7 @@ void Live::on_race_tick(uintptr_t sim)
         if (shares_laps())
             laps = laps_.due(*p_, sim, who);
     }
-    std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded);
+    std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded, command_handlers());
     if (!known.empty())
         frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
     if (!happened.empty())
@@ -891,6 +906,8 @@ bool Live::on_sim_step(uintptr_t sim)
     if (writes_ok_ && controlled_ && !puppeted())
         recorder_.see(*p_, sim);
     keep_drivers(sim);
+    if (!start_tyres_.empty() && !orders::before_session(*p_, sim))
+        start_tyres_.clear();
     check_session(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
     if (std::string why = puppet_.problem(); !why.empty() && log_)
@@ -1010,6 +1027,33 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
         return game_value;
     applied_[car] = it->second;
     return controller_value(it->second, car);
+}
+
+uint8_t Live::on_start_tyre(uint8_t car, uint8_t game_value)
+{
+    if (!on_game_thread()) {
+        if (!start_off_thread_.exchange(true) && log_)
+            log_("race.control.start_tyres: the session is built on thread " + std::to_string(p_ ? p_->thread_id() : 0) +
+                 ", not on the game thread " + std::to_string(game_thread_.load()) + ": the game picks every set");
+        return game_value;
+    }
+    const auto ordered = start_tyres_.find(car);
+    if (ordered == start_tyres_.end() || puppeted())
+        return game_value;
+    const uint8_t set = ordered->second;
+    const uintptr_t s = sim();
+    const auto has = s ? car_setup::stored(*p_, command_handlers(), car) : std::nullopt;
+    if (!has || has->tyre_id != set || orders::own_car(*p_, s, car))
+        return game_value;
+    bool given = false;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        given = drivers_.take(*p_, s, controllers_.teams, car);
+    }
+    if (log_)
+        log_("race.control.start_tyres: car " + std::to_string(car) +
+             (given ? " starts on its set " + std::to_string(set) : ": the game picks its set, no player drives it"));
+    return given ? set : game_value;
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
@@ -1193,12 +1237,10 @@ std::vector<std::string> Live::day_blockers(uintptr_t dbm)
     return ok ? out : std::vector<std::string>{};
 }
 
-void Live::on_day_end(int32_t day, uintptr_t manager)
+void Live::on_day_end(int32_t day)
 {
     crash::note_day(day);
     last_day_ = day;
-    if (manager)
-        ai_manager_ = manager;
     {
         std::lock_guard<std::mutex> lock(m_);
         day_ = day;
@@ -1271,8 +1313,36 @@ bool Live::on_can_advance_refused(uintptr_t dbm, uintptr_t caller, const std::fu
     return now;
 }
 
+Status Live::session_start(std::string *json)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    *json = session_start_json(*p_, read_state(*p_, state_rows_, false));
+    return json->empty() ? Status::refused("no race weekend on this game") : Status::good();
+}
+
+void Live::note_press()
+{
+    std::string at;
+    if (!log_ || !session_start(&at).ok())
+        return;
+    log_("race.start: a press to go on in the weekend, before the game takes it: " + at);
+    pressed_at_ms_ = now_ms();
+}
+
+void Live::follow_press()
+{
+    if (!pressed_at_ms_ || now_ms() - pressed_at_ms_ < START_LOOK_MS)
+        return;
+    pressed_at_ms_ = 0;
+    const GameState s = read_state(*p_, state_rows_, false);
+    if (s.weekend && !s.in_session())
+        log_("race.start: no session yet 10 s after the last press: " + session_start_json(*p_, s));
+}
+
 bool Live::on_stage_proceed(uintptr_t weekend)
 {
+    note_press();
     uint8_t step = 0;
     if (!p_ || !weekend || !p_->get(weekend + stage::INNER_STEP, &step) || step != stage::PRE_STAGE_UI || !gate_armed_) {
         if (gate_armed_ && p_ && weekend)
@@ -1525,45 +1595,75 @@ uint8_t Live::on_ai_setup_track(uint8_t id)
     return base;
 }
 
-void Live::prune_ai_list()
+// The game evaluates, queues and runs the day's AI decisions by this list, all inside the day end that follows: a team
+// that is off it by now gets none.
+void Live::on_day_begin(int32_t day, uintptr_t manager)
 {
-    int64_t now = now_ms();
-    if (now - last_prune_ms_ < PRUNE_RETRY_MS || !p_)
+    if (!p_ || !manager)
         return;
-    std::set<int64_t> humans;
+    std::set<int64_t> off, back;
+    bool daily;
     {
         std::lock_guard<std::mutex> lock(m_);
-        if (!state_.career_loaded)
-            return;
-        humans = humans_;
+        // Another list than the last one, and none the filter saw: what was off that one says nothing about it.
+        if (manager != ai_manager_ && list_seen_.empty())
+            humans_applied_.clear();
+        list_seen_.clear();
+        off = humans_;
+        daily = humans_daily_;
+        std::set_difference(humans_applied_.begin(), humans_applied_.end(), off.begin(), off.end(),
+                            std::inserter(back, back.end()));
     }
-    last_prune_ms_ = now;
-    uintptr_t manager = Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")).find_by_class("AITeamsManager");
-    if (!manager || humans::actions(*p_, manager).empty())
+    ai_manager_ = manager;
+    if (!daily || (off.empty() && back.empty()))
         return;
-    humans::Pruned r = humans::prune_teams(*p_, manager, humans);
-    if (!r.read) {
-        if (log_)
-            log_("career.humans: the AI team list does not read as team ids; the human teams stay on it");
-        return;
+    std::string why;
+    if (!back.empty()) {
+        // The team this game's own player has is never the AI's to run, whatever the room says.
+        if (auto own = read_state(*p_, state_rows_, false).team_id) {
+            back.erase(*own);
+            std::set<int64_t> fit = humans::scored(*p_, manager, back);
+            if (fit.size() < back.size())
+                why = "the game's AI has no scores for " + std::to_string(back.size() - fit.size()) +
+                      " team(s) no player runs any more, so they stay off its list";
+            back = std::move(fit);
+        } else {
+            back.clear();
+            why = "the player's own team does not read, so no team goes back to the AI";
+        }
     }
-    prune_pending_ = false;
+    humans::Listed r = humans::set_teams(*p_, manager, off, back);
+    if (!r.why.empty())
+        why = r.why;
+    bool tell;
     {
         std::lock_guard<std::mutex> lock(m_);
         humans_applied_.insert(r.removed.begin(), r.removed.end());
+        for (int64_t t : r.added)
+            humans_applied_.erase(t);
+        tell = why.empty() ? (list_failures_.clear(), false) : list_failures_.insert(why).second;
     }
-    if (log_ && !r.removed.empty())
-        log_("career.humans: took " + std::to_string(r.removed.size()) +
-             " human team(s) off the AI team list built before they were known");
+    if (!log_)
+        return;
+    std::string at = "career.humans: before the AI's pass of day " + std::to_string(day) + ": ";
+    if (!r.removed.empty())
+        log_(at + "took " + team_names(r.removed) + " off the AI team list");
+    if (!r.added.empty())
+        log_(at + "gave " + team_names(r.added) + " back to the AI");
+    if (tell)
+        log_(at + why);
 }
 
 bool Live::on_ai_team_filter(int64_t team)
 {
     std::lock_guard<std::mutex> lock(m_);
-    if (!list_built_) {
-        list_built_ = true;
+    // Each build asks for every team once, so a team asked for again is the next build's.
+    if (list_seen_.empty() || list_seen_.count(team)) {
+        list_seen_.clear();
         humans_applied_.clear();
     }
+    list_seen_.insert(team);
+    list_built_ = true;
     if (!humans_.count(team))
         return true;
     humans_applied_.insert(team);
@@ -1764,6 +1864,28 @@ void Live::watch_career(uintptr_t handler)
     drop_controllers("another career is loaded");
 }
 
+// Days can pass in the room's career while nothing is connected (the hold is let go after GONE_MS), so its players keep
+// their teams there. In any other career they have none.
+void Live::watch_humans(uintptr_t handler)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (humans_.empty())
+            return;
+        humans_played_ = true;
+    }
+    std::string id = running_career_id(*p_, handler);
+    std::lock_guard<std::mutex> lock(m_);
+    if (id.empty())
+        return;
+    if (!humans_left_ || humans_career_.empty())
+        humans_career_ = id;
+    else if (humans_career_ != id) {
+        humans_.clear();
+        humans_daily_ = true;
+    }
+}
+
 Status Live::set_controllers(std::string_view json, std::string *result, uint64_t conn)
 {
     std::string why;
@@ -1854,6 +1976,10 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                 done(Status::refused(*refusal), {});
                 return;
             }
+            if (!params.car->start_tyre)
+                start_tyres_.erase(static_cast<uint8_t>(car));
+            else if (orders::before_session(*p_, s))
+                start_tyres_[static_cast<uint8_t>(car)] = params.car->tyre_id;
             swofty::json::Object said;
             said["via"] = std::string("handler");
             if (!orders::own_car(*p_, s, u_car))
@@ -2366,6 +2492,14 @@ void Live::closed(uint64_t conn)
         mapped = controllers_conn_ == conn;
         if (hold_conns_.erase(conn) && hold_conns_.empty())
             hold_lost_ms_ = now_ms();
+        if (humans_conn_ == conn) {
+            humans_left_ = true;
+            humans_conn_ = 0;
+            if (!humans_played_) {
+                humans_.clear();
+                humans_daily_ = true;
+            }
+        }
         if (pause_conn_ == conn) {
             pause_.set({});
             pause_conn_ = 0;
@@ -2435,15 +2569,18 @@ Status Live::incidents(bool on, Done done)
     });
 }
 
-Status Live::set_human_teams(std::string_view json, std::string *result)
+Status Live::set_human_teams(std::string_view json, std::string *result, uint64_t conn)
 {
     swofty::json::Error err;
-    auto v = swofty::json::parse(json, &err);
+    const auto v = swofty::json::parse(json, &err);
     const auto *arr = err.ok() ? v.if_array() : nullptr;
     if (!arr && err.ok() && v.if_object())
         arr = v["teams"].if_array();
     if (!arr)
         return Status::refused("set_human_teams takes [team_id, ...] or {\"teams\": [team_id, ...]}");
+    bool daily = true;
+    if (v.if_object() && v["daily"].is_bool())
+        daily = v["daily"].as_bool();
     std::set<int64_t> teams;
     for (const auto &t : *arr) {
         if (!t.is_int())
@@ -2454,10 +2591,13 @@ Status Live::set_human_teams(std::string_view json, std::string *result)
     {
         std::lock_guard<std::mutex> lock(m_);
         humans_ = std::move(teams);
+        humans_daily_ = daily;
+        humans_conn_ = conn;
+        humans_left_ = false;
+        humans_played_ = state_.career_loaded;
+        humans_career_.clear();
         loaded = list_built_;
-        list_built_ = false;
     }
-    prune_pending_ = true;
     *result = std::string("{\"applies\":\"") + (loaded ? "now" : "career_load") + "\"}";
     return Status::good();
 }
@@ -2476,11 +2616,12 @@ Status Live::human_teams(std::string *json)
 
 uintptr_t Live::ai_teams_manager()
 {
-    if (uintptr_t m = ai_manager_; m)
+    // Never by its class alone: the game mode's default object has an AITeamsManager of its own, which comes first among
+    // the game's objects and has no teams and no actions.
+    uintptr_t mode = career_game_mode(), m = 0;
+    if (mode && p_->get(mode + state::MANAGEMENT_AI_TEAMS, &m) && is_a(*p_, state_rows_, m, "AITeamsManager"))
         return m;
-    if (!p_ || !resolved("ue.guobjectarray") || !resolved("ue.name_pool"))
-        return 0;
-    return Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")).find_by_class("AITeamsManager");
+    return ai_manager_;
 }
 
 uintptr_t Live::career_game_mode()
@@ -2521,7 +2662,7 @@ Status Live::humans_audit(Done done)
 Status Live::humans_handback(std::string_view json, Done done)
 {
     swofty::json::Error err;
-    auto v = swofty::json::parse(json, &err);
+    const auto v = swofty::json::parse(json, &err);
     if (!err.ok() || !v["team"].is_int() || !v["decision"].is_string())
         return Status::refused("handback takes {\"team\": n, \"decision\": \"contract\" | \"parts\" | \"vote\" | \"sponsors\" | "
                                "\"budget\" | \"spending\"}");

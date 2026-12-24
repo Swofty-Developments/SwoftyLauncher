@@ -23,6 +23,9 @@ enum class Hook {
     car_update,
     // race.control.controller_for: the rel32 call in SetupCars, pointed at Live::on_controller_for through a relay.
     controller_for,
+    // race.control.start_tyre: the rel32 call in a session build for the tyre set a car starts on, pointed at
+    // Live::on_start_tyre through a relay.
+    start_tyre,
     // race.time_scale_push: filtered by Live::on_time_scale_push.
     time_scale_push,
     // race.puppet.events: RaceSimNotificationsManager::ProcessRaceSimEvent(manager, event), told of by Live::on_race_event.
@@ -37,7 +40,8 @@ enum class Hook {
     // career.flow.advance_days: AdvanceDays(event manager, days, mode), which the new-season screen and the team change
     // call without the Continue handler; Live::on_advance_days says whether it runs now.
     advance_days,
-    // career.humans.ai_teams_dayend: UAITeamsManager::ProcessEvent_DayEnd(day); Live::on_day_end after the game's.
+    // career.humans.ai_teams_dayend: UAITeamsManager::ProcessEvent_DayEnd(day); Live::on_day_begin before
+    // the game's, on_day_end after it.
     day_end,
     // career.flow.can_advance_day: CanAdvanceDay(dbm); Live::on_can_advance_day sees what it answered.
     can_advance_day,
