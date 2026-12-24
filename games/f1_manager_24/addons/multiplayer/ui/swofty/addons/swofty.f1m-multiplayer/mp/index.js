@@ -10,6 +10,8 @@ define([], function () {
         { id: "menu" },
         { id: "hub" },
         { id: "days" },
+        // After days, whose words on the calendar strip it replaces.
+        { id: "strip", css: false },
         { id: "targets", css: false },
         { id: "deals" },
         { id: "inbox" },
