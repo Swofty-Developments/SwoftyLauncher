@@ -389,6 +389,14 @@ impl Multiplayer {
     /// Opens the career popup a `debug` build is asked to preview, once the first page is open: opening a page
     /// closes a popup nothing was asked of.
     pub(crate) fn preview_dialog(&mut self) {
+        if cfg!(debug_assertions) {
+            match std::env::var("SWOFTY_SHOT_DIALOG").as_deref() {
+                Ok("create") => self.dialog = Some(RoomDialog::Create),
+                Ok("code") => self.dialog = Some(RoomDialog::Code),
+                Ok(code) if !code.is_empty() => self.dialog = Some(RoomDialog::Join(code.to_owned())),
+                _ => {}
+            }
+        }
         let (dialog, new_career, set_change) =
             preview::career_dialog(cfg!(debug_assertions), std::env::var(preview::DIALOG_ENV).ok());
         if dialog.is_some() {
