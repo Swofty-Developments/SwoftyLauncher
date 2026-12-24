@@ -37,6 +37,7 @@ define([], function () {
         // The game still has the room's career after the room.
         { id: "ownsaves", css: false, when: STAYS },
         { id: "here", css: false },
+        { id: "together", css: false },
         { id: "pause", css: false },
         { id: "speed" },
         { id: "redflag", css: false },
