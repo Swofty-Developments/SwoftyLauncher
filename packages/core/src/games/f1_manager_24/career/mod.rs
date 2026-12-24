@@ -820,12 +820,15 @@ pub fn describe(db: &Db, save: &mut Save) -> Result<()> {
             save.set_meta("CurrentRace", Value::Int8(r));
         }
     }
-    if db
-        .conn
-        .query_row("SELECT count(*) FROM Save_Weekend", [], |r| r.get::<_, i64>(0))
-        .is_ok_and(|open| open == 0)
-    {
+    if no_weekend_open(db) {
         save.clear_race_meta();
     }
     Ok(())
+}
+
+/// Whether the database surely has no race weekend open: it holds the game's table of the open one, without a row.
+pub(crate) fn no_weekend_open(db: &Db) -> bool {
+    db.conn
+        .query_row("SELECT count(*) FROM Save_Weekend", [], |r| r.get::<_, i64>(0))
+        .is_ok_and(|open| open == 0)
 }
