@@ -145,7 +145,7 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
     function iAmReady(r) {
         if (r.isHost)
             return !!r.gate || r.kept;
-        return r.gate ? r.gate.ready === true && !has(r.gate.waiting_for, r.me.id) : r.kept && r.race.session_ready !== false;
+        return r.gate ? r.gate.ready === true && !has(r.gate.waiting_for, r.me.id) : r.kept && !(r.race && r.race.session_ready === false);
     }
 
     // Who the start stands still for: players who still change their set-up. An older room names none.
