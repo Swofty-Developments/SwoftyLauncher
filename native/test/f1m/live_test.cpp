@@ -394,8 +394,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 36,
-           "thirty-six capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 37,
+           "thirty-seven capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
@@ -403,8 +403,8 @@ static void database()
            "race.puppet.weather, race.puppet.tyres, race.puppet.stints, "
            "career.humans, "
            "career.looks, career.guard, track.slots, "
-           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-           "career.advance_lock and string.guard");
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback, "
+           "career.advance_lock, career.flow.after_save and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
