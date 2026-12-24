@@ -47,6 +47,10 @@ inline constexpr uintptr_t TYRE_ROWS = 0x972f9c, TYRE_ROW_SIZE = 0x34, TYRE_ROW_
 inline constexpr uintptr_t ORDER_CARS = 0x972e98, ORDER = 0x972f50, ORDER_NUM = 0x972f68;
 inline constexpr uintptr_t NEXT = 0x99af1c, PUBLISHED = 0x99af20, CLOCK = 0x99af24, CLOCK_MAX = 0x99af28;
 inline constexpr uintptr_t CAR_LAP_DISTANCE = 0x194, CAR_PLACE = 0x7e0, CAR_LAP = 0x7e4, CAR_RACE_TIME = 0x7e8, CAR_RUN = 0x8a8;
+// The compound (WeekendTyreType) a car has on. The page of the tyre history takes it when a stint starts or ends, and the
+// sim's step copies it into the upper bits of RECORD_PLACE (rva 0x227a2db, row race.puppet.tyres). No save
+// takes it, unlike the car's set, which is left alone.
+inline constexpr uintptr_t CAR_TYRE_TYPE = 0x978;
 // How many cars still run (run state 0 or 1).
 inline constexpr uintptr_t RUNNING = 0x760;
 // The track object: its segment table's data and count, the main lap's segments, and the pit lane's ends. A row names
@@ -213,6 +217,8 @@ public:
     // The game's TArray resize for a car's records; 0 leaves an array at the size it has.
     void set_grow(uintptr_t fn) { grow_ = fn; }
     void set_rate_at(uintptr_t offset) { rate_at_ = offset; }
+    // Whether each car also gets the compound the host's has on.
+    void set_tyres(bool on) { tyres_ = on; }
     // The version of this game, which a host's must be.
     void set_build(std::string build) { build_ = std::move(build); }
 
@@ -322,7 +328,7 @@ private:
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
     uintptr_t grow_ = 0, grow_laps_ = 0, rate_at_ = 0, attached_ = 0, ticked_ = 0;
     std::string barred_;
-    bool held_ = false;
+    bool held_ = false, tyres_ = false;
     bool quiet() const { return held_ || barred(); }
     unsigned drops_ = 0;
     Finish finish_ = Finish::none;

@@ -894,6 +894,10 @@
   "race.puppet.weather": {
    "match": "0x1422f1588",
    "target": "0x142356a30"
+  },
+  "race.puppet.tyres": {
+   "match": "0x1422d316b",
+   "target": "0x1422d316b"
   }
  },
  "unresolvable": {},
@@ -931,6 +935,7 @@
   "race.control.start_tyres": true,
   "race.puppet.laps": true,
   "race.puppet.start": true,
-  "race.puppet.weather": true
+  "race.puppet.weather": true,
+  "race.puppet.tyres": true
  }
 }
