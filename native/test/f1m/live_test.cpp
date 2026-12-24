@@ -10036,8 +10036,9 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
     ok(!old.points && old.stints.empty() && old.stops(2) == 0, "turned off, a guest's game takes none");
     // Stints do not wait for the laps, whose first may come a few seconds later: only with that one is the function called.
     const auto said = [&] {
-        return std::ranges::count_if(old.g.r.lines,
-                                     [](const std::string &l) { return has(l, "are not shown: the game's own function"); });
+        return std::ranges::count_if(old.g.r.lines, [](const std::string &l) {
+            return has(l, "laps or stops of the player's own cars are not shown: the game's own function");
+        });
     };
     old.g.r.p.fns.erase(at(old.g.r.rows, "race.puppet.laps"));
     old.g.r.l.share_laps(true, 4);
