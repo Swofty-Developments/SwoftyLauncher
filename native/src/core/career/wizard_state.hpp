@@ -123,8 +123,8 @@ int choice_step_route(void *vm);
 // view model (it counts as the press's route; refuse_press takes that back when the route found no screen to open,
 // so the option and step the press pushed come off and the player stays on the team icons step), and the route of
 // the wizard's last step. prefetch_picker_routes reads, off the game's threads, whether the game's UI files have the
-// team picker's routes; without them, and until that is known, the team icons step's choices are hidden. wizard_tick
-// (runtime.hpp), on the flow tick, adds them to a step on screen that was built before the answer.
+// team picker's routes; without them, and until that is known, the team icons step's choices are hidden. A step
+// built before the answer gets them when the game builds it again.
 void *running_wizard();
 void *team_icons_vm();
 bool in_choice_press();

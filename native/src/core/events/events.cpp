@@ -102,7 +102,6 @@ const Step STEPS[] = {
     {"mfd_tick", [] { runtime::mfd_tick(); }},
     {"mfd_rows_tick", [] { runtime::mfd_rows_tick(); }},
     {"career_content_tick", [] { runtime::career_content_tick(); }},
-    {"wizard_tick", [] { runtime::wizard_tick(); }},
     {"entitlements_tick", [] { runtime::entitlements_tick(); }},
     {"hub_tick", [] { runtime::hub_tick(); }},
     {"tyre_models_tick", [] { runtime::tyre_models_tick(); }},

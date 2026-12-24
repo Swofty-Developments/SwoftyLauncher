@@ -34,7 +34,8 @@ static cl::Routes answer(const pc::Check &check)
     return check.routes();
 }
 
-// The team icons step is built while the check still reads: the step does not wait for it, and gets the choice afterwards.
+// The team icons step is built while the check still reads: the step does not wait for it, and the choice is ready for the
+// next build once the answer is there.
 static void opened_before_the_answer(bool there)
 {
     cl::Choice icons{"f1_career_2026", "existing_team", cl::STEP_TEAM_ICONS, 0x20, 0, 0};
@@ -43,7 +44,6 @@ static void opened_before_the_answer(bool there)
     std::shared_future<void> slow = disk.get_future().share();
     std::atomic<int> reads{0};
     pc::Check check;
-    pc::Late late;
     auto read = [&reads, slow, there] {
         reads++;
         slow.wait();
@@ -53,41 +53,21 @@ static void opened_before_the_answer(bool there)
         check.start(read);
 
     // The read ends only below, so everything up to there would hang if a game thread waited for it.
-    const pc::Step step{0x1000, 0x2000, 0x3000, 0x4000};
     CHECK(check.routes() == cl::Routes::unknown);
     CHECK(!cl::ready(icons, check.routes()));
     CHECK(cl::ready(other, check.routes()));
-    late.built(step, check.routes() == cl::Routes::unknown);
-    CHECK(!late.due(check.routes()));
-    CHECK(!late.due(check.routes()));
 
     disk.set_value();
     CHECK(answer(check) == (there ? cl::Routes::present : cl::Routes::missing));
     CHECK(reads == 1);
     CHECK(cl::ready(icons, check.routes()) == there);
-    auto due = late.due(check.routes());
-    CHECK(due.has_value() == there);
-    CHECK(!there || *due == step);
-    CHECK(!late.due(check.routes()));
-
-    late.built(step, false);
-    CHECK(!late.due(check.routes()));
+    CHECK(cl::ready(other, check.routes()));
 }
 
 int main()
 {
     opened_before_the_answer(true);
     opened_before_the_answer(false);
-    {
-        pc::Late late;
-        late.built({1, 2, 3, 4}, true);
-        late.built({5, 6, 7, 8}, true);
-        auto due = late.due(cl::Routes::present);
-        CHECK(due && due->vm == 5);
-        late.built({1, 2, 3, 4}, true);
-        late.built({5, 6, 7, 8}, false);
-        CHECK(!late.due(cl::Routes::present));
-    }
 
     CHECK(cl::djb2("team_icon_none") == 0x972709e3u);
     CHECK(cl::djb2("team_icon_konnersport") == 0x23636c38u);

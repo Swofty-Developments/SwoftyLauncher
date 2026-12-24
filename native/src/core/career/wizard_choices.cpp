@@ -36,7 +36,7 @@ namespace {
 namespace cl = choice_logic;
 namespace g = swofty::game;
 
-constexpr uintptr_t VM_ROUTER = 0x28, VM_TILES = 0x300;
+constexpr uintptr_t VM_ROUTER = 0x28;
 constexpr size_t STEP_ROUTES = 17;
 
 struct TileItem {
@@ -51,9 +51,9 @@ using FireRoute = void(void *router, void *vm, g::NeStr **name, uint64_t flag);
 std::atomic<uintptr_t> running{0}, icons_vm{0};
 std::atomic<bool> pressing{false}, press_routed{false}, press_refused{false};
 constexpr const char *PICKER_ROUTES_URI = "eaid://ui_package/routes/routes_career_customisation.uir";
+// Where the game keeps that file. That no other stock archive of the package has it too is not checked here.
 constexpr const char *PICKER_ROUTES_ERP = "2025_asset_groups/ui_package/persistent.erp";
 constinit picker_check::Check picker;
-constinit picker_check::Late late;
 std::mutex hidden_lock;
 std::set<std::string> hidden_logged;
 std::mutex text_lock;
@@ -182,44 +182,6 @@ std::string step_route_of(uint8_t step)
     return read_cstr(reinterpret_cast<uintptr_t>(p));
 }
 
-picker_check::Step step_at(uintptr_t vm)
-{
-    picker_check::Step s{vm};
-    if (!mem::read(vm, s.table) || !mem::read(vm + VM_WIZARD, s.wizard) || !mem::read(vm + VM_TILES, s.list))
-        return {};
-    return s;
-}
-
-// The tiles of the group's choices that show on the team icons step. A tile the step already has is set again.
-void add_tiles(void *vm, const std::string &group, const std::vector<uint8_t> &options, cl::Routes routes)
-{
-    std::vector<ChoiceEntry> shown;
-    {
-        std::lock_guard<std::mutex> lk(lock);
-        rebuild_effective();
-        for (auto &e : effective_choices)
-            if (e.c.group == group && e.c.step == cl::STEP_TEAM_ICONS && cl::shows(e.c, options) &&
-                !hidden_for_picker(e.c, routes))
-                shown.push_back(e);
-    }
-    if (shown.empty())
-        return;
-    auto *add = resolved<AddTile>("Vm_Unk_141a22240");
-    if (!add) {
-        note(8, "[wizard] %s: Vm_Unk_141a22240 does not resolve; the team icons step has no added tiles", group.c_str());
-        return;
-    }
-    for (auto &e : shown) {
-        TileItem item{e.c.id.c_str(),  "fe_tile_button_default",
-                      e.title.c_str(), e.description.empty() ? "" : e.description.c_str(),
-                      nullptr,         nullptr,
-                      nullptr};
-        add(vm, &item);
-        swofty::log("[wizard] %s: team icons step shows choice %s (option %s, from %s)", group.c_str(), e.c.id.c_str(),
-                    hex(e.c.option).c_str(), e.addon.c_str());
-    }
-}
-
 }
 
 std::vector<uint8_t> bytes(const void *wizard, uintptr_t vec)
@@ -262,8 +224,31 @@ void team_icons_build(void *vm)
     }
     choice_sweep(wizard);
     const cl::Routes routes = picker.routes();
-    add_tiles(vm, group, options, routes);
-    late.built(step_at(reinterpret_cast<uintptr_t>(vm)), routes == cl::Routes::unknown);
+    std::vector<ChoiceEntry> shown;
+    {
+        std::lock_guard<std::mutex> lk(lock);
+        rebuild_effective();
+        for (auto &e : effective_choices)
+            if (e.c.group == group && e.c.step == cl::STEP_TEAM_ICONS && cl::shows(e.c, options) &&
+                !hidden_for_picker(e.c, routes))
+                shown.push_back(e);
+    }
+    if (shown.empty())
+        return;
+    auto *add = resolved<AddTile>("Vm_Unk_141a22240");
+    if (!add) {
+        note(8, "[wizard] %s: Vm_Unk_141a22240 does not resolve; the team icons step has no added tiles", group.c_str());
+        return;
+    }
+    for (auto &e : shown) {
+        TileItem item{e.c.id.c_str(),  "fe_tile_button_default",
+                      e.title.c_str(), e.description.empty() ? "" : e.description.c_str(),
+                      nullptr,         nullptr,
+                      nullptr};
+        add(vm, &item);
+        swofty::log("[wizard] %s: team icons step shows choice %s (option %s, from %s)", group.c_str(), e.c.id.c_str(),
+                    hex(e.c.option).c_str(), e.addon.c_str());
+    }
 }
 
 void team_icons_command(SwoftyContext *c)
@@ -470,23 +455,6 @@ std::string last_step_route(void *wizard)
 {
     auto steps = bytes(wizard, STEPS);
     return steps.empty() ? std::string() : step_route_of(steps.back());
-}
-
-}
-
-namespace runtime {
-
-void wizard_tick()
-{
-    using namespace career::wizard;
-    auto step = late.due(picker.routes());
-    if (!step || step_at(step->vm) != *step || !step->list)
-        return;
-    void *wizard = reinterpret_cast<void *>(step->wizard);
-    auto steps = bytes(wizard, STEPS);
-    if (steps.empty() || steps.back() != cl::STEP_TEAM_ICONS)
-        return;
-    add_tiles(reinterpret_cast<void *>(step->vm), wizard_group(wizard), bytes(wizard, OPTIONS), cl::Routes::present);
 }
 
 }
