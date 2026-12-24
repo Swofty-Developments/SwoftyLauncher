@@ -276,6 +276,17 @@ mod tests {
         assert_eq!(button, "Leave career");
     }
 
+    /// The dialog runs its `on_ok` on Enter when no button has the focus, so the question may not have one.
+    #[test]
+    fn enter_without_a_focused_button_has_nothing_to_run() {
+        let code = include_str!("manager_drop.rs");
+        let code = code.split("#[cfg(test)]").next().unwrap();
+        assert!(code.contains("open_alert_dialog("));
+        for run in [".on_ok(", ".ok_text("] {
+            assert!(!code.contains(run), "{run}");
+        }
+    }
+
     #[test]
     fn saves_that_stayed_are_named() {
         let mut done = Dropped {
