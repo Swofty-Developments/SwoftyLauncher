@@ -149,3 +149,11 @@ test("a season driver without a suit in the game's photo list wears the one of t
     images.set("staff.9.body", "coui://s/suit.png", "season", false, true);
     assert.strictEqual(body(9, missing), "'coui://s/suit.png'");
 });
+
+test("a season driver keeps their face when the game's suit table can't be read", () => {
+    const images = load();
+    const module = { CharacterImage: class { render(props, state) { return state.faceImage + " " + state.bodyImage; } } };
+    images.installStaff(module, { getValue() { throw new Error("no such context"); } });
+    images.set("staff.9.face", "coui://s/9.png", "season", false, true);
+    assert.strictEqual(new module.CharacterImage().render({ staffId: 9 }, { faceImage: "game", bodyImage: "MissingBody" }), "'coui://s/9.png' MissingBody");
+});

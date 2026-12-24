@@ -210,13 +210,25 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         const gender = String(Number(DS.getValue(staff, "gender")) || 0);
         const suits = ["StaffConstants", "Overalls", "F1", String(team), role, gender];
         const type = DS.getValue(photo, "BodyType");
-        const types = type === undefined || type === null ? ["0", "1"] : [String(type), "0", "1"];
+        const types = type === undefined || type === null ? ["0", "1", "2"] : [String(type), "0", "1", "2"];
         for (const t of types) {
             const body = DS.getValue(suits, t);
             if (typeof body === "string" && body && !NO_BODY.test(body))
                 return body;
         }
         return null;
+    }
+
+    function missingSuit(DS, props, state) {
+        const othersTeam = props.overwriteBodyImageTeam !== undefined && props.overwriteBodyImageTeam !== null;
+        if (!DS || othersTeam || (state && (state.customSuit || (state.bodyImage && !NO_BODY.test(state.bodyImage)))))
+            return null;
+        try {
+            return teamBody(DS, props.staffId);
+        }
+        catch (e) {
+            return null;
+        }
     }
 
     function installStaff(CharacterImage, DataStore) {
@@ -229,9 +241,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
                 try {
                     const face = staffImage(props.staffId, "face");
                     const body = staffImage(props.staffId, "body");
-                    const ownTeam = props.overwriteBodyImageTeam === undefined || props.overwriteBodyImageTeam === null;
-                    const suit = face && !body && DataStore && ownTeam && !state.customSuit && (!state.bodyImage || NO_BODY.test(state.bodyImage))
-                        ? teamBody(DataStore, props.staffId) : null;
+                    const suit = face && !body ? missingSuit(DataStore, props, state) : null;
                     if (face || body) {
                         state = Object.assign({}, state);
                         if (suit)
