@@ -89,6 +89,22 @@ test("with several players loading it names two, and the button starts the race 
     w.undo();
 });
 
+test("the shared race line finds the panel while it is up, and no longer after the button or once the wait has run out", async () => {
+    const place = /var WAIT = "\.([\w-]+)";/.exec(fs.readFileSync(path.join(mp, "live.js"), "utf8"))[1];
+    for (const ends of ["button", "time"]) {
+        const w = await world(["u-ash"]);
+        const up = () => !!w.stage.document.querySelector("." + place);
+        assert.equal(up(), true, ends);
+        if (ends === "button")
+            await w.click();
+        else
+            await w.stage.run(46_000);
+        await w.set(null);
+        assert.equal(up(), false, ends);
+        w.undo();
+    }
+});
+
 test("the time left is said only while there is some", async () => {
     const w = await world(["u-ash"]);
     await w.stage.run(46_000);

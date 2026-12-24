@@ -157,7 +157,7 @@ test("practice and qualifying tell no places and no stops", () => {
 function game(options = {}) {
     const clock = { now: 1000 };
     const page = { controls: "ControlPanel_container", other: false };
-    const document = { querySelector: (q) => q === ".ControlPanel_container" ? (page.controls === null ? null : { className: page.controls }) : page.other ? {} : null };
+    const document = { querySelector: (q) => q === ".ControlPanel_container" ? (page.controls === null ? null : { className: page.controls }) : page.other || q === page.up ? {} : null };
     const { m, used } = lane(document, clock);
     class Row {
         constructor(teamID, carID) {
@@ -300,6 +300,19 @@ test("the line follows the game's screen: hidden with its controls, in the other
     assert.equal(g.polls(), null);
     assert.equal(g.watchers().length, 0);
     assert.equal(g.used.kit, 0);
+});
+
+test("the line is away while the host's panel for a race at its lights is up", () => {
+    const g = game();
+    g.m.mount(g.std, g.store, {});
+    g.poll();
+    assert.match(words(g.line().render()), /^Shared race/);
+    g.page.up = ".f1m-startwait";
+    g.poll();
+    assert.equal(g.line().render(), null);
+    g.page.up = null;
+    g.poll();
+    assert.match(words(g.line().render()), /^Shared race/);
 });
 
 test("a moment takes the line's place and marks its row", async () => {
