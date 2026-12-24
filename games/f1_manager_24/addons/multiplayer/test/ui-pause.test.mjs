@@ -443,6 +443,39 @@ test("the host's game stays paused when its own screen closes before another's",
     assert.deepEqual(r.game, [true, false]);
 });
 
+const lights = (r, on) => r.change((s) => { s.live.race.lights = on ? { waiting_for: ["b"], wait_until_ms: 1 } : null; });
+
+test("a pause that ends while the race waits before its lights leaves the host's game paused", async () => {
+    const r = await host();
+    lights(r, true);
+    r.room(true, "b");
+    assert.deepEqual(r.game, [true]);
+    r.room(false, "b");
+    assert.deepEqual(r.game, [true], "the race still waits");
+    lights(r, false);
+    assert.deepEqual(r.game, [true, false]);
+    r.room(true, "b");
+    r.room(false, "b");
+    assert.deepEqual(r.game, [true, false, true, false], "later pauses count as ever");
+});
+
+test("the end of the wait at the lights ends no pause of the room", async () => {
+    const r = await host();
+    lights(r, true);
+    r.room(true, "b");
+    lights(r, false);
+    assert.deepEqual(r.game, [true]);
+    r.room(false, "b");
+    assert.deepEqual(r.game, [true, false]);
+});
+
+test("the host's own press of play still lets the race at its lights go", async () => {
+    const r = await host();
+    lights(r, true);
+    r.command(false, 2);
+    assert.deepEqual([r.sent, r.game], [[{ on: false }], []], "the game took the press already");
+});
+
 test("a red flag's screen, a spectator's and an older room's hold nothing", async () => {
     const r = rig({ stands: true, holds: free });
     await settle();

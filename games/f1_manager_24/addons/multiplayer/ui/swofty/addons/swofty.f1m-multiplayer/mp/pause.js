@@ -82,6 +82,11 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
         return !!(me && me.host) && others(state).some(function (h) { return now - h.at >= holdsOf(state).go_on_after_ms + LATE_MS; });
     }
 
+    // The host's race stands before its lights on the button's own layer. Its launcher ends that, not a pause that is over.
+    function atLights(state) {
+        return !!(roomPause(state) && state.live.race.lights);
+    }
+
     function keyOf(pause) {
         return pause ? [!!pause.on, pause.at, pause.by].join("|") : null;
     }
@@ -365,6 +370,8 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             // The host's screen holds its game already.
             if (pause && pause.on && (held || onlyMine(state)))
                 return;
+            if (pause && !pause.on && atLights(state))
+                return;
             if (pause) {
                 fromRoom = true;
                 if (!!pause.on !== on)
@@ -460,6 +467,7 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
             else
                 follow();
         }));
+        off(store.watch(atLights, follow));
         off(store.watch(greeting, greet));
         std.game.require(EVENTS).then(function (m) {
             if (gone || !m || typeof m.SimPauseChange !== "function")
@@ -513,9 +521,9 @@ define(["./redflag", "./native"], function (RedFlag, Native) {
         current = part;
 
         return function () {
-            if (game && fromRoom && on)
-                set(false);
             var state = store.get();
+            if (game && fromRoom && on && !((roomPause(state) || {}).on === false && atLights(state)))
+                set(false);
             if (held && (asking || mine(roomPause(state), state.live)))
                 act.pause({ on: false });
             if (told && holdsOf(state))
