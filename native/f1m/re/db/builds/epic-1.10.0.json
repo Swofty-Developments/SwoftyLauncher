@@ -532,7 +532,8 @@
   "race.puppet.laps_screens": "the screens and the fuel tables are elsewhere in this build's sim, so the pattern does not match",
   "race.puppet.laps_sim": "the screens and the fuel tables are elsewhere in this build's sim, so the pattern does not match",
   "race.setup.ready": "its bytes are not in this Epic build",
-  "race.setup.times": "its bytes are not in this Epic build"
+  "race.setup.times": "its bytes are not in this Epic build",
+  "race.puppet.weather": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
  },
  "capabilities": {
   "game": true,
@@ -565,6 +566,7 @@
   "race.puppet.replays": false,
   "race.control.session_setup": false,
   "race.control.start_tyres": false,
-  "race.puppet.laps": false
+  "race.puppet.laps": false,
+  "race.puppet.weather": false
  }
 }
