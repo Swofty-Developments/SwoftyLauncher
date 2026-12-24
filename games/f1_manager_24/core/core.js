@@ -904,7 +904,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         tracks.installTrackUtil(modules.TrackUtil);
         const stockTeamIcon = images.installTeams(modules.TeamLogoConfig);
         images.setMovedStaff(() => career.movedStaff());
-        images.installStaff(modules.CharacterImage);
+        images.installStaff(modules.CharacterImage, modules.DataStore);
         for (const rec of r.image) {
             const seasonal = career.usesCareer(rec.data.when);
             own(rec.addon + "#records", bind(rec, () => rec.data.game ? images.set(rec.key, rec.data.game, rec.addon, true, seasonal) : images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon, false, seasonal)));
