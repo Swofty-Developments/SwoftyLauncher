@@ -239,7 +239,7 @@ impl Shell {
                         s.rooms.notice = Some(match (refused, tracks) {
                             (Some(why), _) => trf!("The career's addons are updated, but {why}", why = why),
                             (None, true) => trf!(
-                                "The career has its new tracks (set {rev}). Load it once with your partner, then put them on the calendar in Edit career.",
+                                "The career has its new tracks (set {rev}). Play it with your partner until Team HQ once, then put them on the calendar in Edit career.",
                                 rev = update.rev
                             ),
                             (None, false) => trf!(

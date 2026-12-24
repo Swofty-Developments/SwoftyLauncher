@@ -270,7 +270,7 @@ fn career_tracks(
         .flatten()
         .flatten()
         .ok_or_else(|| {
-            tr("Modded tracks aren't offered yet: load this career in its room once with its current addons, then open this again.")
+            tr("Modded tracks aren't offered yet: play this career until Team HQ once with its current addons, then open this again.")
         })
 }
 
@@ -498,7 +498,7 @@ impl Shell {
                 .child(tr("Reading the career\u{2026}"))
                 .into_any_element(),
             Some(None) => Callout::warning(tr(
-                "Your game hasn't shown this career to the editor yet. Turn on Co-op Career Editor, load the career in its room, then open this again.",
+                "Your game hasn't shown this career to the editor yet. The lobby isn't enough: start the career with your partner until you're at Team HQ, and stay there for half a minute. Then leave the room and open this again.",
             ))
             .into_any_element(),
             Some(Some(report)) => self.editor_body(e, report, p, cx),
@@ -1397,7 +1397,7 @@ mod tests {
                 .err()
                 .expect("no modded track")
         };
-        let load = "Modded tracks aren't offered yet: load this career in its room once with its current addons, then open this again.";
+        let load = "Modded tracks aren't offered yet: play this career until Team HQ once with its current addons, then open this again.";
         assert_eq!(
             why(career_set("1.2.0"), 1_999_000),
             load,
