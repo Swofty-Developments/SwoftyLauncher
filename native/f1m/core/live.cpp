@@ -301,6 +301,7 @@ void Live::install_hooks(bool first)
     recorder_.set_rate_at(rate_at_);
     puppet_.set_rate_at(rate_at_);
     puppet_.set_grow(row("race.puppet.records_grow"));
+    puppet_.set_tyres(p_ && table.status("race.puppet.tyres").ok());
     puppet_.set_grow_laps(row("race.puppet.laps_grow"));
     if (!gate_final_) {
         auto it = rows_.find("race.gate.stage_proceed");

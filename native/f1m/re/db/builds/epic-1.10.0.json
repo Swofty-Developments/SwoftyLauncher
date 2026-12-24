@@ -551,7 +551,8 @@
   "race.setup.times": "its bytes are not in this Epic build",
   "race.puppet.feedback_count": "its bytes are not in this Epic build",
   "race.grid.place": "not ported to this Epic build: race.puppet is not available on it",
-  "race.puppet.weather": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
+  "race.puppet.weather": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.puppet.tyres": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
  },
  "capabilities": {
   "game": true,
@@ -587,6 +588,7 @@
   "race.control.start_tyres": false,
   "race.puppet.laps": false,
   "race.puppet.start": false,
-  "race.puppet.weather": false
+  "race.puppet.weather": false,
+  "race.puppet.tyres": false
  }
 }

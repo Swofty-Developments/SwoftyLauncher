@@ -393,13 +393,13 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 34,
-           "thirty-four capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 35,
+           "thirty-five capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
            "race.puppet.start, "
-           "race.puppet.weather, "
+           "race.puppet.weather, race.puppet.tyres, "
            "career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
@@ -444,6 +444,9 @@ static void database()
     expect(t.status("race.puppet.weather").ok() && table(arm_of({"race.puppet"})).status("race.puppet.weather").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.weather").ok(),
            "race.puppet.weather is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.tyres").ok() && table(arm_of({"race.puppet"})).status("race.puppet.tyres").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.tyres").ok(),
+           "race.puppet.tyres is told with race.puppet, and only with it");
     expect(t.status("race.control.session_setup").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.session_setup").ok(),
            "race.control.session_setup is told with race.control, and only with it");
@@ -4195,6 +4198,8 @@ struct SimImage {
     unsigned cars;
     // How hard it rains in the seconds commit() makes.
     float rain = 0;
+    // The compound each car has on in those; none is 0.
+    std::vector<uint8_t> tyres;
     std::vector<uint8_t> sim, session, task, poses, safety, track, segments;
     f1m::recording::Recorder recorder;
     std::vector<std::vector<uint8_t>> actors, records;
@@ -4299,7 +4304,8 @@ struct SimImage {
             float time = 81.5f;
             std::memcpy(r, &time, 4);
             r[RECORD_LAP] = 7;
-            r[RECORD_PLACE] = static_cast<uint8_t>(cars - 1 - i);
+            const uint8_t tyre = tyres.empty() ? 0 : tyres[i];
+            r[RECORD_PLACE] = static_cast<uint8_t>((cars - 1 - i) | unsigned(tyre) << 5);
             r[RECORD_COMPOUND] = 0xff;
             r[RECORD_TYRE_ROW] = static_cast<uint8_t>(i);
             r[0x30] = mark;
@@ -4326,6 +4332,7 @@ struct SimImage {
             put(c + CAR_LAP, int32_t(7));
             put(c + CAR_RACE_TIME, float(n) + 0.5f);
             put(c + CAR_LAP_DISTANCE, distance);
+            put(c + CAR_TYRE_TYPE, tyre);
             put(c + CAR_RUN, uint8_t(i == 0 ? 2 : 1));
             put(c + CAR_RUN + 1, uint8_t(i == 0 ? 6 : 0));
             if (pit != pits.end())
@@ -4465,8 +4472,10 @@ struct PuppetRig {
     std::vector<std::string> lines;
     unsigned grown = 0;
     World world;
-    explicit PuppetRig(const Layout &layout = game, std::optional<uint32_t> operand = {}) : p(layout)
+    explicit PuppetRig(const Layout &layout = game, std::optional<uint32_t> operand = {}, const char *off = nullptr) : p(layout)
     {
+        if (off)
+            t.set_unavailable(off, "a row it needs is not in this game");
         p.operand = operand.value_or(layout.rate);
         rows["race.puppet.rate"].address = reinterpret_cast<uintptr_t>(&p.operand);
         world.race(p, rows);
@@ -7289,7 +7298,8 @@ struct RoomGame {
     uintptr_t weekend = 0;
     std::vector<uint8_t> screen = std::vector<uint8_t>(0x100, 0);
 
-    explicit RoomGame(const Layout &layout, uint8_t weekend_stage = 9) : r(layout), own(r.p, 20, 200)
+    explicit RoomGame(const Layout &layout, uint8_t weekend_stage = 9, const char *off = nullptr)
+        : r(layout, {}, off), own(r.p, 20, 200)
     {
         using namespace f1m;
         using namespace f1m::recording;
@@ -8129,6 +8139,100 @@ static void race_weather(const Layout &layout)
     guest.own.put(weather::SKY + weather::PLAN_COUNT, SkyRig::STEPS);
     page.reset();
     expect(page.follow(guest.r.p, sim_at, show).empty() && calls == 1, "with all of it right it goes on");
+}
+
+// The game's page of the tyres of a practice or qualifying, as it draws one (rva 0x22f8dd0 and 0x22ff740): with each car
+// that leaves its garage or comes back to it, it takes the compound the car has on in that moment.
+struct TyreHistory {
+    // By car: whether it came in, and the compound.
+    std::vector<std::vector<std::pair<bool, uint8_t>>> stints = std::vector<std::vector<std::pair<bool, uint8_t>>>(20);
+    std::array<bool, 20> in{};
+    TyreHistory() { in.fill(true); }
+    void look(const SimImage &game)
+    {
+        using namespace f1m::recording;
+        for (unsigned i = 0; i < in.size(); i++)
+            if (const bool now = game.car<uint8_t>(i, CAR_RUN) >= 2; now != in[i]) {
+                in[i] = now;
+                stints[i].emplace_back(now, game.car<uint8_t>(i, CAR_TYRE_TYPE));
+            }
+    }
+};
+
+// A guest's page of the tyre history has each car on the compound it is on in the host's game.
+static void tyre_history(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    for (uint8_t stage : {uint8_t(1), uint8_t(5)}) {
+        RoomGame host(layout, stage), guest(layout, stage), without(layout, stage, "race.puppet.tyres"), late(layout, stage);
+        TyreHistory host_page, page, without_page, late_page;
+        const uintptr_t set = sim::CARS + 4 * sim::CAR_STRIDE + laps::TYRE_SET;
+        guest.own.put(set, uint8_t(9));
+        host.r.control(4);
+        host.own.tyres.assign(20, 0);
+        for (unsigned i = 1; i < 20; i++)
+            host.own.pits[i] = orders::IN_GARAGE;
+        for (RoomGame *g : {&guest, &without, &late}) {
+            g->own.commit(1, 0, 1);
+            for (unsigned i = 0; i < 20; i++)
+                g->own.put(sim::CARS + i * sim::CAR_STRIDE + CAR_RUN, orders::IN_GARAGE);
+            g->r.tick(g->own.at());
+            g->r.l.puppet(true, 4);
+        }
+        const auto shows = [](RoomGame &g, TyreHistory &p, const std::string &frame) {
+            const bool taken = g.r.apply(frame).ok();
+            g.r.l.on_sim_step(g.own.at());
+            p.look(g.own);
+            return taken;
+        };
+        unsigned n = 1;
+        bool taken = true;
+        const auto seconds = [&](unsigned count, bool to_late) {
+            for (unsigned k = 0; k < count; k++, n++) {
+                host.own.commit(n, 0, uint8_t(n));
+                host_page.look(host.own);
+                const std::string frame = host.finished();
+                if (n < 3)
+                    continue;
+                taken = shows(guest, page, frame) && shows(without, without_page, frame) && taken;
+                if (to_late)
+                    taken = shows(late, late_page, frame) && taken;
+            }
+        };
+        const auto out = [&](unsigned car, uint8_t tyre) {
+            host.own.tyres[car] = tyre;
+            host.own.pits.erase(car);
+        };
+        seconds(5, false);
+        // Every compound the game has: hard, medium, soft, intermediate and wet, whichever of them is 0.
+        for (unsigned i = 1; i < 20; i++)
+            out(i, uint8_t(i % 5));
+        seconds(3, false);
+        // Two come in, and go out again on others; the rest stay out.
+        host.own.pits[4] = host.own.pits[6] = orders::IN_GARAGE;
+        seconds(3, false);
+        out(4, 1);
+        out(6, 3);
+        seconds(3, true);
+        host.own.pits[4] = orders::IN_GARAGE;
+        seconds(2, true);
+
+        expect(taken && guest.r.l.puppeted() && late.r.l.puppeted(), "the guests show the host's session");
+        expect(host_page.stints[4] == std::vector<std::pair<bool, uint8_t>>({{false, 4}, {true, 4}, {false, 1}, {true, 1}}),
+               "the host's own page has each stint on the compound the car was on");
+        expect(page.stints == host_page.stints, "and a guest's page has the same for every car");
+        expect(late_page.stints[4] == std::vector<std::pair<bool, uint8_t>>({{false, 1}, {true, 1}}) &&
+                   late_page.stints[7] == std::vector<std::pair<bool, uint8_t>>({{false, 2}}),
+               "one that came later has the compounds from then on");
+        expect(guest.own.get<uint8_t>(set) == 9, "the car's set, which a save takes, stays the guest's own");
+        bool hard = true;
+        for (const auto &car : without_page.stints)
+            for (const auto &[in, tyre] : car)
+                hard = hard && tyre == 0;
+        expect(without.r.l.puppeted() && hard && without_page.stints[4].size() == 4,
+               "a game without the place it is read from is followed as before, its compounds left alone");
+    }
 }
 
 // The guest's game tells what happens in the host's race, and no message of it holds the guest's race.
@@ -9925,6 +10029,7 @@ int main()
         race_start_hold_swap(layout);
         race_stand_before_shown(layout);
         race_weather(layout);
+        tyre_history(layout);
         session_start(layout);
         puppet_stand_ends();
     }
