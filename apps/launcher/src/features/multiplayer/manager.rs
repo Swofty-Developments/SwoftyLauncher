@@ -963,7 +963,13 @@ impl Shell {
         if let Some(other) = held {
             post(Notification::warning(other.no_play(self.manager_running())), cx);
         }
-        self.manager.attaching || bringing || held.is_some()
+        let live = mp::loaded().map(|c| c.live()).unwrap_or_default();
+        let there = manager_other::refuses_play(self.manager.view.other, live.link.as_ref(), live.link_age)
+            .filter(|_| held.is_none());
+        if let Some(why) = there {
+            post(Notification::warning(why), cx);
+        }
+        self.manager.attaching || bringing || held.is_some() || there.is_some()
     }
 
     /// Goes on with the room's game when an earlier launcher left it open: the module's session starts around it and the

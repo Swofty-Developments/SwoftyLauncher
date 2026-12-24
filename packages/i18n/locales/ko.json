@@ -1589,6 +1589,8 @@
   "You host this career": "이 커리어의 호스트입니다",
   "You manage {team}": "{team} 운영 중",
   "You haven't picked a team yet": "아직 팀을 고르지 않았습니다",
+  "Your room's game is running in another Swofty Launcher window on this PC.": "방의 게임이 이 PC의 다른 Swofty Launcher 창에서 실행 중입니다.",
+  "Your room's game is running on another PC.": "방의 게임이 다른 PC에서 실행 중입니다.",
   "The room couldn't be brought here. If it is still open in the other window, go on there or try again. If it has closed, go on below.": "방을 여기로 가져오지 못했습니다. 다른 창에서 아직 열려 있으면 거기서 계속하거나 다시 시도하세요. 방이 닫혔다면 아래에서 계속하세요.",
   "The room couldn't be brought here. If it is still open on the other PC, go on there or try again. If it has closed, go on below.": "방을 여기로 가져오지 못했습니다. 다른 PC에서 아직 열려 있으면 거기서 계속하거나 다시 시도하세요. 방이 닫혔다면 아래에서 계속하세요.",
   "Your room's game is running in another Swofty Launcher window on this PC. Go on there. Once the game has closed, the room comes here.": "방의 게임이 이 PC의 다른 Swofty Launcher 창에서 실행 중입니다. 거기서 계속하세요. 게임이 닫히면 방이 여기로 옮겨집니다.",

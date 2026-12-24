@@ -1512,6 +1512,8 @@
   "You host this career": "Вы хост этой карьеры",
   "You manage {team}": "Вы руководите командой {team}",
   "You haven't picked a team yet": "Вы ещё не выбрали команду",
+  "Your room's game is running in another Swofty Launcher window on this PC.": "Игра вашей комнаты запущена в другом окне Swofty Launcher на этом ПК.",
+  "Your room's game is running on another PC.": "Игра вашей комнаты запущена на другом ПК.",
   "The room couldn't be brought here. If it is still open in the other window, go on there or try again. If it has closed, go on below.": "Не удалось перенести комнату сюда. Если она ещё открыта в другом окне, продолжайте там или попробуйте снова. Если она закрылась, продолжите ниже.",
   "The room couldn't be brought here. If it is still open on the other PC, go on there or try again. If it has closed, go on below.": "Не удалось перенести комнату сюда. Если она ещё открыта на другом ПК, продолжайте там или попробуйте снова. Если она закрылась, продолжите ниже.",
   "Your room's game is running in another Swofty Launcher window on this PC. Go on there. Once the game has closed, the room comes here.": "Игра вашей комнаты запущена в другом окне Swofty Launcher на этом ПК. Продолжайте там. Когда игра закроется, комната перейдёт сюда.",

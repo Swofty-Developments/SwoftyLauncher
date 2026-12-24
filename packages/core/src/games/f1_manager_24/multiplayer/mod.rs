@@ -1040,6 +1040,8 @@ pub struct Live {
     pub link: Option<Link>,
     /// Why there is no connection, as the module names it, such as [`REPLACED`]. None from an older module.
     pub link_code: Option<String>,
+    /// How many seconds ago the room server's answer or its silence last gave `link`. None from an older module.
+    pub link_age: Option<u64>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub online: BTreeMap<String, bool>,
     /// The account ids of the players whose module is older than another player's.
