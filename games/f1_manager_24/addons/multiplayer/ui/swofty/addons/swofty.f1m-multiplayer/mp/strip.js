@@ -236,6 +236,11 @@ define(["./native"], function (Native) {
             };
             own();
             panel.onAdvancingChange(true);
+            play.date0 = panel._dateListenerID;
+            play.own = game.data.getPropertyListener(["MainHud"], "advancing", function (on) {
+                if (on && play)
+                    safely("the game's own days", giveWay);
+            });
             show(false);
             tell({ run: days.run, screen: screen || undefined });
             heard();
@@ -246,24 +251,45 @@ define(["./native"], function (Native) {
             safely("the room", function () { act.strip(body); });
         }
 
-        // The strip goes as the game's own does, and the panel is the game's again.
-        function end() {
-            if (!play)
-                return;
+        // The run is over on this page and the panel has the game's own functions again.
+        function release() {
             clearTimeout(timer);
             clearTimeout(quiet);
             timer = quiet = 0;
             through = { run: play.run, shown: play.shown };
-            var kept = play.kept;
-            closing = play.days;
+            var was = play;
             play = null;
-            safely("the strip's end", function () {
-                Object.keys(kept).forEach(function (k) {
-                    if (kept[k])
-                        panel[k] = kept[k].is;
+            safely("the panel", function () {
+                Object.keys(was.kept).forEach(function (k) {
+                    if (was.kept[k])
+                        panel[k] = was.kept[k].is;
                     else
                         delete panel[k];
                 });
+                game.data.releaseListener(was.own);
+            });
+            return was;
+        }
+
+        // This game runs days itself: its panel has just opened the strip for them, which now shows those.
+        function giveWay() {
+            var was = release();
+            closing = null;
+            if (panel._dateListenerID !== was.date0)
+                game.data.releaseListener(was.date0);
+            panel.setState({ animateDayChange: false });
+            panel.updateCurrentDay();
+            panel.getAllDays();
+            panel.forceUpdate();
+            tell({});
+        }
+
+        // The strip goes as the game's own does.
+        function end() {
+            if (!play)
+                return;
+            closing = release().days;
+            safely("the strip's end", function () {
                 // The game's own mark for a Stop that was pressed: it asks its game for nothing until its next run.
                 panel._stopPressed = true;
                 panel.setState({ animateDayChange: false });
