@@ -1589,6 +1589,21 @@ Status Live::session_start(std::string *json)
     return json->empty() ? Status::refused("no race weekend on this game") : Status::good();
 }
 
+Status Live::quali_live(int64_t stage, Done done)
+{
+    if (!quali_live_)
+        return Status::unavailable("quali_live is off");
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, stage, done = std::move(done)] {
+        const Status s = keep_knockout_live(*p_, read_state(*p_, state_rows_, false), stage);
+        if (log_)
+            log_("race.control: quali_live after stage " + std::to_string(stage) + ": " +
+                 (s.ok() ? "the next part is not simulated" : text(s)));
+        done(s, {});
+    });
+}
+
 void Live::note_press()
 {
     std::string at;

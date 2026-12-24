@@ -220,6 +220,10 @@ public:
     // race.control practice_setups: off, the game's AI sets up another player's cars for a practice, as it does alone,
     // until it is on again or the connection is gone.
     Status practice_setups(bool on, uint64_t conn = 0);
+    // race.control quali_live: on the results of a part of qualifying that both of this player's cars are out in, the next part
+    // is not simulated ({"stage": n}). Refused unless quali_live.on is beside arm.json: for tests of the game only.
+    Status quali_live(int64_t stage, Done done);
+    void allow_quali_live(bool on) { quali_live_ = on; }
     // race.control setup_answer: whether the host's game took the set-up `args` this game's player confirmed in a session.
     Status setup_answer(int32_t car, bool taken, std::string_view args, Done done);
     // race.puppet laps: the same for a race's finished laps and stops (laps.hpp).
@@ -555,6 +559,7 @@ private:
     std::map<uint8_t, uint8_t> start_tyres_;
     std::atomic<bool> start_off_thread_{false};
     std::atomic<bool> setups_off_{false};
+    std::atomic<bool> quali_live_{false};
     std::atomic<uint64_t> setups_conn_{0};
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;

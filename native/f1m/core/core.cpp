@@ -283,6 +283,11 @@ int Core::start(const Env &env)
         live().set_looks_guard(std::move(guard));
         live().set_looks_env(env.looks_env);
     }
+    std::error_code quali_ec;
+    const bool quali_live = std::filesystem::exists(env.native_dir / "quali_live.on", quali_ec);
+    live().allow_quali_live(quali_live);
+    if (quali_live)
+        log().line("quali_live.on is in %s: a test of the game may keep qualifying live", utf8(env.native_dir).c_str());
     live().start(
         env.platform, rows_, table_, [this](std::string_view event, const std::string &json) { emit(event, json); },
         [](const std::string &line) { log().line("%s", line.c_str()); }, build_);
@@ -731,6 +736,14 @@ void Core::run(const Call &call, Reply reply)
         s = !on || !on->is_bool() ? Status::refused("practice_setups takes {\"on\": true | false}")
             : has.ok()            ? live().practice_setups(on->as_bool(), call.conn)
                                   : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "quali_live") {
+        if (!args["stage"].is_int()) {
+            reply(Status::refused("quali_live takes {\"stage\": n}"), {});
+            return;
+        }
+        s = live().quali_live(args["stage"].as_int(), queued);
+        if (s.ok())
+            return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "setup_answer") {
         const auto *car = args.find("car");
         const auto *ok = args.find("ok");
