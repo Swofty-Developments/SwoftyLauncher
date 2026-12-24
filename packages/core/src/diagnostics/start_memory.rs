@@ -257,9 +257,20 @@ pub fn now(game: GameId, before: Option<&Shortage>) -> Option<Shortage> {
     })
 }
 
+/// For pictures only: `SWOFTY_MEMORY_PREVIEW` holds GB left and the letter of a full drive or `-`, as `9 C`.
 #[cfg(not(windows))]
-pub fn now(_: GameId, _: Option<&Shortage>) -> Option<Shortage> {
-    None
+pub fn now(game: GameId, before: Option<&Shortage>) -> Option<Shortage> {
+    let text = std::env::var("SWOFTY_MEMORY_PREVIEW").ok()?;
+    let (left, drive) = text.split_once(' ')?;
+    let left = left.parse::<u64>().ok()? * GB;
+    let full_drive = drive.chars().next().filter(char::is_ascii_alphabetic);
+    shortage(game, left, GB, before, || {
+        Some(Growth {
+            left: 0,
+            full_drive,
+            managed: 0,
+        })
+    })
 }
 
 #[cfg(test)]
