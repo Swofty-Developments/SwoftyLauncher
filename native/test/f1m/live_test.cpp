@@ -1373,6 +1373,8 @@ static void practice_drivers()
     expect(l.practice_drivers("{\"teams\":[],\"seed\":\"x\"}", 5).ok() && l.practice_drivers("null", 5).ok() &&
                l.practice_begin(m, 1).team == -1,
            "null gives the pick back to the game");
+    // What the closed connections left in the queue would run in the next test, without this Live.
+    l.on_engine_tick();
 }
 
 static void race_fields()
@@ -4326,6 +4328,7 @@ struct PuppetRig {
     ~PuppetRig()
     {
         world.gengine = 0;
+        p.mem.clear();
         l.on_engine_tick();
     }
     f1m::Status apply(const std::string &frame, std::string *result = nullptr)
@@ -7033,6 +7036,86 @@ struct RoomGame {
     float rate() const { return own.get<float>(r.p.layout.rate); }
 };
 
+// What the log says of a press on Continue in the weekend: where the game stands then, and again when no session came of it.
+static void session_start(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame g(layout, 1);
+    World &w = g.r.world;
+    const uintptr_t events = w.obj(0x2c0, w.cls("GameEventManager"), "GameEventManager_0"),
+                    cinematics = w.obj(0x340, 0, "cinematics");
+    w.allow_all(g.r.p);
+    std::vector<std::vector<uint8_t>> actors(20, std::vector<uint8_t>(0x980, 0));
+    for (unsigned i = 0; i < 20; i++) {
+        actors[i][state::ACTOR_LOADED] = state::ACTOR_ALL_LOADED;
+        g.r.p.allow(actors[i].data(), actors[i].size());
+        g.own.put(cardata::CAR_ACTORS + i * 8, SimImage::address(actors[i]));
+    }
+    w.put(g.weekend + state::WEEKEND_EVENT_MANAGER, events);
+    w.put(g.weekend + state::WEEKEND_CINEMATICS, cinematics);
+    w.put(g.weekend + state::WEEKEND_ENTERED, uint8_t{1});
+    w.put(g.weekend + state::WEEKEND_VIEW, cinematics);
+    w.put(g.weekend + state::WEEKEND_SCREEN, uint8_t{24});
+    w.put(g.weekend + state::WEEKEND_STEP, uint8_t{0});
+    g.own.put(state::SIM_SESSION_STATE, uint8_t{0});
+    auto ask = [&] {
+        std::string json;
+        swofty::json::Error err;
+        return g.r.l.session_start(&json).ok() ? swofty::json::parse(json, &err) : swofty::json::Value();
+    };
+    auto v = ask();
+    expect(v["screen"].as_int() == 24 && !v["pressed"].as_bool() && v["weekend_stage"].as_int() == 1 &&
+               v["session_state"].as_int() == 0 && v["waits_for"].is_null() && v["cars_loading"].if_array()->empty(),
+           "a game on Session options says so, with nothing that holds it");
+    actors[3][state::ACTOR_LOADED] = 0x1f;
+    v = ask();
+    expect(v["waits_for"].as_string() == "cars" && v["cars_loading"].if_array()->size() == 1 &&
+               (*v["cars_loading"].if_array())[0].as_int() == 3,
+           "a car that still loads is named");
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{2});
+    expect(ask()["waits_for"].as_string() == "days", "days that still pass come before the cars, as in the game's tick");
+    w.put(g.weekend + state::WEEKEND_ENTERED, uint8_t{0});
+    expect(ask()["waits_for"].as_string() == "not_entered", "a weekend that has not begun comes first");
+    w.put(g.weekend + state::WEEKEND_ENTERED, uint8_t{1});
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
+    for (auto [playing, is] : {std::pair<uint8_t, bool>{0, false}, {3, true}, {state::CINEMATIC_OVER, false}}) {
+        w.put(cinematics + state::CINEMATICS_STATE, playing);
+        expect(ask()["cinematic"].as_bool() == is, "a cinematic counts while it plays, not once it is over");
+    }
+    actors[3][state::ACTOR_LOADED] = state::ACTOR_ALL_LOADED;
+    w.put(g.weekend + state::WEEKEND_STEP, state::STEP_AFTER_CINEMATIC);
+    expect(ask()["waits_for"].is_null(), "a cinematic that is over holds nothing");
+    w.put(cinematics + state::CINEMATICS_STATE, uint8_t{3});
+    expect(ask()["waits_for"].as_string() == "cinematic", "a step that waits for the cinematic says so");
+    w.put(g.weekend + state::WEEKEND_VIEW, uintptr_t{0});
+    expect(ask()["waits_for"].as_string() == "no_view", "a weekend without its view waits for that");
+    w.put(g.weekend + state::WEEKEND_CINEMATICS, uintptr_t{0});
+    w.put(g.weekend + state::WEEKEND_EVENT_MANAGER, uintptr_t{0});
+    v = ask();
+    expect(v["cinematic"].is_null() && v["days_left"].is_null(), "what does not read is null, not 0");
+
+    auto lines = [&](const char *what) {
+        return std::count_if(g.r.lines.begin(), g.r.lines.end(), [&](const std::string &l) { return has(l, what); });
+    };
+    const char *PRESS = "race.start: a press to go on", *NOTHING = "race.start: no session yet";
+    expect(g.r.l.on_stage_proceed(g.weekend) && lines(PRESS) == 1 && has(g.r.lines.back(), "\"screen\":24"),
+           "a press goes through and the log names the page it came from");
+    check::pass_time(9'000);
+    g.r.l.on_engine_tick();
+    expect(lines(NOTHING) == 0, "a start gets its ten seconds");
+    check::pass_time(1'500);
+    g.r.l.on_engine_tick();
+    check::pass_time(20'000);
+    g.r.l.on_engine_tick();
+    expect(lines(NOTHING) == 1, "then the log says once that no session came of it");
+    g.r.l.on_stage_proceed(g.weekend);
+    g.own.put(state::SIM_SESSION_STATE, uint8_t{1});
+    check::pass_time(11'000);
+    g.r.l.on_engine_tick();
+    expect(lines(PRESS) == 2 && lines(NOTHING) == 1, "a session that runs by then is worth no line");
+}
+
 // What happens in the host's race comes to a guest once, in its second, whatever becomes of a frame.
 static void race_events(const Layout &host_build, const Layout &guest_build)
 {
@@ -8735,6 +8818,7 @@ int main()
         own_session_orders();
         room_gone();
         race_messages(layout);
+        session_start(layout);
         puppet_stand_ends();
     }
     game = STEAM;

@@ -1585,7 +1585,7 @@ impl Shell {
         self.manager_born_closed(cx);
         let relaunch = self.manager.relaunch.take();
         if relaunch.is_some() {
-            self.manager.start.starts_again();
+            self.manager.start.starts_again(Instant::now());
         }
         if !std::mem::take(&mut self.manager.playing) {
             return;

@@ -25,6 +25,7 @@
 #include "core/diagnostics/crash/stall_walk.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
 #include "core/diagnostics/boot_route.hpp"
+#include "core/diagnostics/graphics_heap.hpp"
 #include "core/diagnostics/session_loader.hpp"
 #include "core/runtime/loader/introspection.hpp"
 
@@ -551,6 +552,8 @@ bool stall_report(int index, int max, const char *why, const char *state)
     if (runtime::session_load_summary(waits, sizeof waits))
         t.put("%s", waits);
     t.put("%s\n", why);
+    if (runtime::graphics_heap_report(waits, sizeof waits))
+        t.put("%s", waits);
     t.put("%s", state);
     t.put("game: F1_25.exe stamp %08x%s, %llu s since the core loaded%s%s\n", process.exe_stamp,
           process.kb_build   ? " (the known build)"
