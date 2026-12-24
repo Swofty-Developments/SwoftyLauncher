@@ -781,9 +781,11 @@ test("the hub entry stands beside the cog as soon as it is drawn", async () => {
 
 // The game's home is 102.2222rem wide in the middle of the screen, its right column ends there. The panel's own place is
 // 2.2222rem from the screen's edge.
-function home(p, width, rem) {
-    const size = { width, rem, there: true };
+// `unlaid`: how often a new panel still measures 0. `late`: a margin reaches the measured place only a frame later.
+function home(p, width, rem, { unlaid = 0, late = false } = {}) {
+    const size = { width, rem, there: true, unlaid };
     const usual = p.document.querySelector;
+    const margin = (el) => parseFloat(el.style.marginRight) || 0;
     p.document.querySelector = (q) => {
         if (q.includes("DashboardEventPanel_root")) {
             const right = size.width / 2 + 51.1111 * size.rem;
@@ -791,41 +793,91 @@ function home(p, width, rem) {
         }
         const el = usual(q);
         if (el && q === ".mp-chat-panel")
-            el.getBoundingClientRect = () => ({ right: size.width - 2.2222 * size.rem - (parseFloat(el.style.marginRight) || 0) });
+            el.getBoundingClientRect = () => {
+                if (size.unlaid-- > 0) return { right: 0, width: 0 };
+                return { right: size.width - 2.2222 * size.rem - (late ? el.laid || 0 : margin(el)), width: 33.3333 * size.rem };
+            };
         return el;
     };
+    const frame = () => {
+        const el = usual(".mp-chat-panel");
+        if (el) el.laid = margin(el);
+        p.std.after(16, frame);
+    };
+    if (late) p.std.after(16, frame);
     return size;
 }
-const panelRight = (p) => p.document.querySelector(".mp-chat-panel").getBoundingClientRect().right;
+const panelMargin = (p) => p.document.querySelector(".mp-chat-panel").style.marginRight || "";
 
-for (const [name, width, rem, moved] of [["1280x720", 1280, 12, 0], ["1280x800", 1280, 13.3333, 0], ["1920x1080", 1920, 18, 0], ["2560x1440", 2560, 24, 0], ["2560x1080", 2560, 18, 320], ["3440x1440", 3440, 24, 440]])
-    test(`the open chat at home ${moved ? "stands on the game's right column" : "keeps its place"}, ${name}`, async () => {
-        const p = await started();
-        home(p, width, rem);
-        for (let n = 1; n <= 3; n++) {
-            p.chat.open();
-            await p.wait(100);
-            assert.equal(p.document.querySelector(".mp-chat-panel").style.marginRight, moved ? moved + "px" : "", `opening ${n}`);
-            p.chat.close();
-            await p.wait(1000);
-        }
-    });
+for (const [name, width, rem, moved] of [["1280x720", 1280, 12, ""], ["1280x800", 1280, 13.3333, ""], ["1920x1080", 1920, 18, ""], ["2560x1440", 2560, 24, ""], ["2560x1080", 2560, 18, "320px"], ["3440x1440", 3440, 24, "440px"]])
+    for (const late of [false, true])
+        test(`the open chat at home ${moved ? "stands on the game's right column" : "keeps its place"}, ${name}${late ? ", layout a frame late" : ""}`, async () => {
+            const p = await started();
+            home(p, width, rem, { late });
+            for (let n = 1; n <= 3; n++) {
+                p.chat.open();
+                await p.wait(300);
+                assert.equal(panelMargin(p), moved, `opening ${n}`);
+                p.chat.close();
+                await p.wait(1000);
+            }
+        });
 
-test("the open chat follows the home's right column when the window changes, and keeps its own place on other pages", async () => {
+test("the open chat waits for the game's layout before it goes to the home's right column", async () => {
     const p = await started();
-    const size = home(p, 3440, 24);
+    home(p, 3440, 24, { unlaid: 3 });
     p.chat.open();
-    await p.wait(100);
-    assert.ok(Math.abs(panelRight(p) - (1720 + 51.1111 * 24)) <= 1);
+    await p.wait(80);
+    assert.equal(panelMargin(p), "440px", "while it comes in");
+    await p.wait(300);
+    assert.equal(panelMargin(p), "440px");
+});
+
+test("a panel that is never laid out is not measured for ever", async () => {
+    const p = await started();
+    const size = home(p, 3440, 24, { unlaid: 1000 });
+    p.chat.open();
+    await p.wait(1000);
+    const left = size.unlaid;
+    assert.ok(left > 980);
+    await p.wait(5000);
+    assert.equal(size.unlaid, left);
+    assert.equal(panelMargin(p), "");
+});
+
+test("the open chat stays on the home's right column when the window changes and the layout comes a frame late", async () => {
+    const p = await started();
+    const size = home(p, 3440, 24, { late: true });
+    const resize = async () => { p.windowListeners.resize.forEach((f) => f({})); await p.wait(300); };
+    p.chat.open();
+    await p.wait(300);
+    await resize();
+    assert.equal(panelMargin(p), "440px", "same size");
     Object.assign(size, { width: 1920, rem: 18 });
-    p.windowListeners.resize.forEach((f) => f({}));
-    assert.equal(p.document.querySelector(".mp-chat-panel").style.marginRight, "");
+    await resize();
+    assert.equal(panelMargin(p), "", "to 16:9");
+    Object.assign(size, { width: 2560, rem: 18 });
+    await resize();
+    assert.equal(panelMargin(p), "320px", "to 21:9");
+});
+
+test("a chat closed before it was measured is left alone", async () => {
+    const p = await started();
+    home(p, 3440, 24, { unlaid: 3 });
+    p.chat.open();
+    const el = p.document.querySelector(".mp-chat-panel");
     p.chat.close();
     await p.wait(1000);
-    Object.assign(size, { width: 3440, rem: 24, there: false });
+    assert.equal(el.style.marginRight, undefined);
+    assert.deepEqual(p.played.filter((x) => x.startsWith("WARN")), []);
+});
+
+test("the open chat keeps its own place on pages without the home's column", async () => {
+    const p = await started();
+    home(p, 3440, 24).there = false;
     p.chat.open();
-    await p.wait(100);
-    assert.equal(p.document.querySelector(".mp-chat-panel").style.marginRight, "");
+    await p.wait(300);
+    assert.equal(panelMargin(p), "");
 });
 
 for (const session of [false, true])

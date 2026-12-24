@@ -27,6 +27,9 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
     var COG_GAP = 0.35;
     var FOLLOW_MS = 400;
     var HOME_COLUMN = ".Dashboard_content .DashboardEventPanel_root";
+    var FRAME_MS = 16;
+    var LAID_OUT_MS = 100;
+    var LAYOUT_TRIES = 10;
     var HUB_ENTRY = "mp-chat-entry-hub";
     var HUB_LINE = "mp-chat-heard";
     var RACE_ENTRY = "mp-chat-entry-race";
@@ -312,6 +315,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         var panel = null;
         var leaving = [];
         var feedMount = null;
+        var columnTimer = null;
         var hubLine = null;
         var hubLineTimer = null;
         var entryMounts = [];
@@ -909,7 +913,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 leaving.slice().forEach(function (m) { m.remove(); });
                 panel = std.ui.mount("screen", Panel, {}, { live: false });
                 fill(field());
-                onHomeColumn();
+                onHomeColumn(0, false);
                 Motion.enter(onScreen(PANEL), "rise");
             }
             if (write && !settings)
@@ -918,19 +922,33 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         }
 
         // A screen wider than 16:9 has the game's home in its middle, so the panel goes in to the home's right column. Where
-        // that column is no further in than the panel's own place, the panel keeps its place.
-        function onHomeColumn() {
-            var el = onScreen(PANEL);
-            if (!el)
-                return;
-            el.style.marginRight = "";
-            var column = document.querySelector(HOME_COLUMN);
-            var at = column ? column.getBoundingClientRect() : null;
-            if (!at || !(at.width > 0))
-                return;
-            var off = Math.round(el.getBoundingClientRect().right - at.right);
-            if (off > 1)
-                el.style.marginRight = off + "px";
+        // that column is no further in than the panel's own place, the panel keeps its place. The game lays out some frames
+        // after a change: a new panel is 0 wide at first, and one put back can still show its old place. So it is measured
+        // as soon as it has a width, to be right while it comes in, and once more when the layout is surely done.
+        function onHomeColumn(wait, last, tries) {
+            if (columnTimer)
+                columnTimer.remove();
+            columnTimer = later(wait, function () {
+                columnTimer = null;
+                var el = panel && onScreen(PANEL);
+                var column = el && document.querySelector(HOME_COLUMN);
+                if (!column)
+                    return;
+                var at = el.getBoundingClientRect();
+                var to = column.getBoundingClientRect();
+                if (at.width > 0 && to.width > 0) {
+                    var moved = parseFloat(el.style.marginRight) || 0;
+                    var off = Math.round(at.right + moved - to.right);
+                    if (off <= 1)
+                        off = 0;
+                    if (Math.abs(off - moved) > 1)
+                        el.style.marginRight = off ? off + "px" : "";
+                    if (!last)
+                        onHomeColumn(LAID_OUT_MS, true);
+                } else if ((tries || 0) < LAYOUT_TRIES) {
+                    onHomeColumn(FRAME_MS, last, (tries || 0) + 1);
+                }
+            });
         }
 
         function closePanel() {
@@ -1233,7 +1251,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         listen("keydown", onKeyDown);
         listen("keyup", onKeyUp);
         listen("mousedown", onMouseDown);
-        listen("resize", onHomeColumn);
+        listen("resize", function () { onHomeColumn(LAID_OUT_MS, true); });
         listen("compositionstart", function () { composing = typing(); });
         listen("compositionend", function () { composing = false; });
         loadInput();
