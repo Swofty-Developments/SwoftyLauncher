@@ -699,8 +699,8 @@ pub(crate) fn run_career(
                 .to_owned()
                 .into());
         }
-        lines.push(format!(
-            "the career's calendar couldn't be read, which changes nothing: its tracks all fit ({why})"
+        diag::line(format!(
+            "launcher: the career's calendar couldn't be read, which changes nothing: its tracks all fit ({why})"
         ));
     }
     lines.extend(barred_lines(&left_off));
