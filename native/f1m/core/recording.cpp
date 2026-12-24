@@ -727,6 +727,7 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     if (last + MAX_BEHIND < newest_ || (moved && !goes_on)) {
         buffer_.clear();
         newest_ = written_ = 0;
+        jumped_.reset();
         moves_++;
         under_way_ = skip_ = false;
         next_ = attached();
@@ -996,6 +997,8 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
         buffer_.erase(buffer_.begin(), std::prev(buffer_.end(), 2));
         paced = false;
     }
+    if (jumps && written_ && buffer_.begin()->first > written_ + 1)
+        jumped_ = {jumped_ ? jumped_->first : written_, buffer_.begin()->first};
     while (!buffer_.empty()) {
         auto b = std::move(buffer_.begin()->second);
         buffer_.erase(buffer_.begin());
@@ -1013,6 +1016,11 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
 float Puppet::rate_wanted() const
 {
     return attached_ && !quiet() && finish_ == Finish::none && host_rate_ != rate_ ? host_rate_ : 0;
+}
+
+std::optional<std::pair<unsigned, unsigned>> Puppet::jumped()
+{
+    return jumped_ && written_ >= jumped_->second ? std::exchange(jumped_, {}) : std::nullopt;
 }
 
 std::string Puppet::problem() { return std::exchange(problem_, {}); }
@@ -1035,6 +1043,7 @@ void Puppet::drop(const char *why)
     drops_++;
     attached_ = ticked_ = 0;
     stands_ = written_ = 0;
+    jumped_.reset();
     finish_ = Finish::none;
     rate_ = 0;
     last_poses_.clear();

@@ -6011,6 +6011,8 @@ struct RoomClock {
     unsigned carried = 1;
     std::string waits;
     float dead_until = 0;
+    // What happens in the host's race, by its second.
+    std::map<unsigned, std::string> happened;
     struct Sent {
         float at;
         std::string frame, stand;
@@ -6090,6 +6092,8 @@ struct RoomClock {
             host.commit(next, 0, uint8_t(next), 40000);
             host.put(CLOCK, clock);
             waits = recorded_frame(host);
+            if (const auto it = happened.find(next); it != happened.end())
+                waits.insert(waits.size() - 1, ",\"events\":{\"run\":7,\"list\":[" + it->second + "]}");
             if (next % carried == 0)
                 send(std::exchange(waits, {}), {});
             next++;
@@ -6530,6 +6534,75 @@ struct Replays {
             frame();
     }
 };
+
+// A guest that jumps is told what still holds of what it missed, and gets no replay of a second it never had.
+static void race_messages_after_jump()
+{
+    using namespace f1m;
+    constexpr uint8_t SAFETY_CAR = 0x26, SAFETY_CAR_IN = 0x27, SAFETY_CAR_GONE = 0x29, RED = 0x36, RED_OVER = 0x37, SPIN = 0x1a,
+                      OUT = 0x47, PUNCTURE = 0x6e, STOPPED = 0x11;
+    using Happened = std::vector<std::tuple<unsigned, uint8_t, unsigned>>;
+    // What the guest's game is told, and what gets into its list of replays, of what happens in these seconds of a link that
+    // stops for 12. Cars 2 and 3 are the guest's own.
+    // With `newest`, only the last frame of those 12 seconds gets through, and it brings all of it.
+    const auto told_of = [](const Happened &happened, bool newest = false) {
+        RoomClock room(1);
+        Replays clips(room);
+        for (unsigned i = 0; i < 20; i++)
+            room.guest.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+        room.guest.put(sim::PLAYER_TEAM, uint8_t(1));
+        std::string told;
+        room.r.p.fns[at(room.r.rows, "race.puppet.events")] = [&](uintptr_t, uintptr_t event, uintptr_t) {
+            std::array<uint8_t, events::EVENT_SIZE> e{};
+            std::memcpy(e.data(), reinterpret_cast<const void *>(event), e.size());
+            told += std::to_string(e[events::TYPE]) + "/" + std::to_string(e[events::CAR]) + " ";
+            return uintptr_t(0);
+        };
+        clips.run(5);
+        const unsigned from = room.next;
+        unsigned number = 1;
+        std::string all;
+        for (const auto &[second, type, car] : happened) {
+            std::string &list = newest ? all : room.happened[from + second];
+            list += std::string(list.empty() ? "" : ",") + "[" + std::to_string(number++) + "," + std::to_string(from + second) +
+                    "," + std::to_string(type) + "," + std::to_string(car) + ",255,0,0]";
+        }
+        room.dead_until = room.time + 12;
+        if (newest) {
+            clips.run(11.9f);
+            room.link.erase(room.link.begin(), std::prev(room.link.end()));
+            std::string &frame = room.link.front().frame;
+            frame.insert(frame.size() - 1, ",\"events\":{\"run\":7,\"list\":[" + all + "]}");
+        }
+        clips.run(20);
+        expect(room.every && room.clock - room.shown() < recording::Puppet::most_late(1), "the guest jumped to the host's race");
+        return std::pair(told, clips.count());
+    };
+    const auto is = [](std::initializer_list<std::pair<uint8_t, unsigned>> list) {
+        std::string s;
+        for (const auto &[type, car] : list)
+            s += std::to_string(type) + "/" + std::to_string(car) + " ";
+        return s;
+    };
+    Happened many{{0, SAFETY_CAR, 255}, {0, RED, 255}};
+    for (unsigned i = 0; i < 90; i++)
+        many.push_back({1 + i / 30, SPIN, 4 + i % 16});
+    for (const auto &e : Happened{{4, OUT, 2}, {4, OUT, 9}, {4, PUNCTURE, 3}, {7, SPIN, 5}, {11, SPIN, 6}})
+        many.push_back(e);
+    const auto [told, replays] = told_of(many);
+    expect(told == is({{RED, 255}, {OUT, 2}, {PUNCTURE, 3}, {SPIN, 5}, {SPIN, 6}}),
+           "after a jump the red flag that is out comes first, then what became of the player's own cars and the last seconds");
+    expect(replays == 1, "and only a second that went in gets into the list of replays");
+    expect(told_of({{1, RED, 255}, {2, PUNCTURE, 3}, {3, RED_OVER, 255}, {4, STOPPED, 3}, {5, SAFETY_CAR, 255}}).first ==
+               is({{SAFETY_CAR, 255}}),
+           "a red flag that is over and a puncture that was seen to are not told, the safety car out since is");
+    expect(told_of({{1, RED, 255}, {2, OUT, 9}, {3, OUT, 2}, {4, SPIN, 5}}, true).first == is({{RED, 255}, {OUT, 2}}),
+           "the same when one frame brings all that happened");
+    expect(told_of({{1, SAFETY_CAR, 255}, {3, SAFETY_CAR_IN, 255}}).first == is({{SAFETY_CAR_IN, 255}}),
+           "of a safety car only the last word");
+    expect(told_of({{1, SAFETY_CAR, 255}, {3, SAFETY_CAR_IN, 255}, {4, SAFETY_CAR_GONE, 255}}).first.empty(),
+           "and none once it is gone");
+}
 
 // A guest watches the host's replay while both sessions stand, and both go on from the same second.
 static void race_replays()
@@ -7878,6 +7951,39 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
     in.reached(n);
     in.take(guest.r.p, guest.own.at(), again, n, &why);
     ok(why.empty() && in.reached(n).size() == 1, "and the guest takes its events at once");
+
+    // Those that waited for this game's race, or for its return to the room.
+    const auto waits = [&](const std::vector<std::pair<int64_t, uint8_t>> &list) {
+        events::Receiver r;
+        int64_t number = 1;
+        for (const auto &[at_second, type] : list) {
+            const std::string one = "{\"events\":{\"run\":1,\"list\":[[" + std::to_string(number++) + "," +
+                                    std::to_string(at_second) + "," + std::to_string(type) + ",255,255,0,0]]}}";
+            r.take(guest.r.p, guest.own.at(), one, 0, &why);
+        }
+        return r;
+    };
+    std::vector<std::pair<int64_t, uint8_t>> list{{1, RED}};
+    for (int64_t s = 2; s <= 60; s++)
+        list.push_back({s, SPIN});
+    auto late = waits(list);
+    const auto first = late.reached(60);
+    ok(why.empty() && first.size() == 6 && first[0].event.second == 55 && first[0].told && first[0].shown && !late.waiting(),
+       "a guest that comes into the race is told of the last five seconds, not of all that waited");
+    list.assign({{59, RED}});
+    for (unsigned i = 0; i < 80; i++)
+        list.push_back({60, SPIN});
+    const auto crowd = waits(list).reached(60);
+    ok(crowd.size() == events::MAX_WAITING && crowd[0].event.type == RED && crowd[0].told &&
+           static_cast<unsigned>(std::ranges::count_if(crowd, [](const events::Reached &r) { return r.told; })) ==
+               events::MAX_MESSAGES &&
+           crowd.back().told && !crowd[1].told,
+       "of more messages than there is room for, the red flag is told, and the newest of the rest");
+    list.insert(list.begin(), {2, RED});
+    const auto after = waits(list).reached(60, events::Jump{1, 60}, 1);
+    ok(!after.empty() && after[0].event.second == 59 && after[0].told && !after[0].shown && after.back().shown &&
+           !after.back().told,
+       "after a jump as well, once, and it is not one for the replays");
 
     auto give = [&](const std::string &field) {
         for (unsigned i = 0; i < 6; i++) {
@@ -10680,6 +10786,7 @@ int main()
         race_standing();
         race_standing_before_start(game);
         race_replays();
+        race_messages_after_jump();
         real_practice();
         puppet_guards();
         puppet_finish();
