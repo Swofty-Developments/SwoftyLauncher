@@ -1,4 +1,5 @@
-// The room chat in the game: a side panel for the career and short radio-like lines during a session.
+// The room chat in the game: a side panel in the career, and during a session a narrow column beside the timing list,
+// which is empty but for the last few messages until the player opens it.
 //
 // The game never listens to the page's key events. It reads its own buttons every frame (common/core/Input) and asks
 // `onShouldBlockInput` before each one is used. So while a player types, that signal answers yes to everything, and the
@@ -18,13 +19,15 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
     var FRESH_MS = 30000;
     var NOTHING = "0";
     var RACE_BUTTON = "UtilityBar_button options darkBorder tabStyle fullOpacity border";
-    var FEED_MAX = 1;
+    var FEED_MAX = 3;
+    var RECENT = 4;
     var FEED_TEXT = 90;
     var FEED_CUT_TEXT = 36;
     var COG = ".MainNavigationBar_footerBar .MainNavigationBar_settingsButton";
     var COG_GAP = 0.35;
     var FOLLOW_MS = 400;
     var HUB_ENTRY = "mp-chat-entry-hub";
+    var HUB_LINE = "mp-chat-heard";
     var RACE_ENTRY = "mp-chat-entry-race";
     var PANEL = "mp-chat-panel";
     var OPEN_HOLD_MS = 300;
@@ -43,7 +46,6 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
     var INPUT = "common/core/Input";
     var INPUT_TYPES = "common/core/InputTypes";
     var RACE_VIEW = "project/modules/raceWeekend/RaceView";
-    var WAVE = { backgroundImage: "url(img/icons/radioWave01.svg)" };
     var CAREER = ["Ready", "Nearly done", "Need a few minutes", "Well done"];
     var SESSION = ["Ready", "One minute", "Well done", "Sorry", "Good luck"];
     var CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
@@ -304,6 +306,8 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         var panel = null;
         var leaving = [];
         var feedMount = null;
+        var hubLine = null;
+        var hubLineTimer = null;
         var entryMounts = [];
         var placed = 0;
         var feedTimer = null;
@@ -317,7 +321,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         var seen = seenIn(std.option && std.option("chat_seen", ""), store.get());
         var ui = {
             quick: false, focus: false, want: false, draft: "", phrase: -1, sending: false, error: null,
-            away: false, feed: [], hidden: false,
+            away: false, settings: false, feed: [], hidden: false,
             live: !(std.option && std.option("chat_live", true) === false),
             send: !!(std.option && std.option("chat_send", false) === true)
         };
@@ -575,7 +579,8 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             enterCame[way] = true;
             var text = clean(typed(), BODY_MAX);
             var phrase = ui.phrase;
-            if (ui.quick)
+            // A race goes on: the next key is the game's again.
+            if (ui.quick || inSession())
                 giveKeysBack(KEY.enter);
             if (text)
                 return send(text, true);
@@ -686,22 +691,29 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 return h("div", { key: "reading", className: "mp-chat-composer" },
                     h("div", { key: "note", className: "mp-chat-note" }, "You can read here. Write from the launcher."));
             var left = BODY_MAX - ui.draft.length;
+            var said = note();
             return h("div", { key: "composer", className: "mp-chat-composer" },
+                gameInput ? h("div", { key: "write", className: "mp-chat-write" }, h("div", { key: "field", className: Kit.cls("mp-chat-field", ui.focus && "mp-chat-field-on"), onMouseDown: onFieldPress },
+                    h("input", {
+                        key: "input", className: "mp-chat-input", type: "text", maxLength: BODY_MAX, ref: fieldCame,
+                        onFocus: onFocus, onBlur: onBlur, onInput: onInput, onKeyDown: onFieldKey
+                    }),
+                    !ui.draft ? h("div", { key: "prompt", className: "mp-chat-prompt" }, ui.focus ? "Enter sends, Esc leaves" : "Write, or press T") : null,
+                    left <= BODY_MAX - COUNT_FROM ? h("div", { key: "left", className: "mp-chat-left" }, String(Math.max(0, left))) : null),
+                    h(Kit.Button, { key: "send", label: "Send", className: "mp-chat-send", disabled: ui.sending || !ui.draft, onSelect: sendTyped })) : null,
+                said ? h("div", { key: "note", className: Kit.cls("mp-chat-note", (ui.error || sendError()) && "mp-tone-lost") }, said) : null,
                 h("div", { key: "phrases", className: "mp-chat-phrases" }, phrases().map(function (p, i) {
                     return h("div", {
                         key: p, className: Kit.cls("mp-chat-phrase", ui.phrase === i && "mp-chat-phrase-on", ui.sending && "mp-dim"),
                         onMouseDown: function (e) { sendPhrase(e, p); }
                     }, p);
-                })),
-                gameInput ? h("div", { key: "write", className: "mp-chat-write" }, h("div", { key: "field", className: Kit.cls("mp-chat-field", ui.focus && "mp-chat-field-on") },
-                    h("input", {
-                        key: "input", className: "mp-chat-input", type: "text", maxLength: BODY_MAX, ref: fieldCame,
-                        onFocus: onFocus, onBlur: onBlur, onInput: onInput, onKeyDown: onFieldKey
-                    }),
-                    !ui.draft && !ui.focus ? h("div", { key: "prompt", className: "mp-chat-prompt" }, "Write a message") : null,
-                    left <= BODY_MAX - COUNT_FROM ? h("div", { key: "left", className: "mp-chat-left" }, String(Math.max(0, left))) : null),
-                    h(Kit.Button, { key: "send", label: "Send", className: "mp-chat-send", disabled: ui.sending || !ui.draft, onSelect: sendTyped })) : null,
-                h("div", { key: "note", className: Kit.cls("mp-chat-note", (ui.error || sendError()) && "mp-tone-lost") }, note()));
+                })));
+        }
+
+        // Anywhere in the field starts the typing, not only on its line of text.
+        function onFieldPress() {
+            if (!typing())
+                takeKeys();
         }
 
         function sendError() {
@@ -714,9 +726,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 return ui.error || sendError();
             if (ui.sending || (state().chat && state().chat.sending))
                 return "Sending";
-            if (!gameInput)
-                return "Pick a phrase, or write from the launcher.";
-            return ui.focus ? "Enter sends, Esc goes back to the game, up and down pick a phrase" : "Click the field or press T to write";
+            return gameInput ? null : "Pick a phrase, or write from the launcher.";
         }
 
         // ---- the side panel
@@ -776,6 +786,20 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             return h(Kit.PlayerName, { name: row.name, team: row.team, tinted: true, host: row.host, me: row.me, size: size });
         }
 
+        function lineOf(row) {
+            if (row.system)
+                return h("div", { key: row.id, className: "mp-chat-system" }, body(row));
+            return h("div", { key: row.id, className: Kit.cls("mp-chat-line", row.first && "mp-chat-first") },
+                row.first ? h("div", { key: "head", className: "mp-chat-head" }, name(row, "s"),
+                    h("div", { className: "mp-chat-time" }, row.time)) : null,
+                body(row));
+        }
+
+        function nothingYet() {
+            var chat = state().chat;
+            return chat && chat.ready ? "No messages yet." : chat && chat.error ? "" : "Reading the chat";
+        }
+
         function messages() {
             var s = state();
             var chat = s.chat;
@@ -786,15 +810,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                     h("div", { key: "why", className: "mp-chat-note mp-tone-lost" }, clean(chat.error, 160)),
                     act.readChat ? h("div", { key: "again", className: "mp-chat-again", onClick: act.readChat }, "Try again") : null) : null,
                 h("div", { key: "box", className: "mp-chat-box", onScroll: onScroll, onWheel: onWheel },
-                    shown.length ? shown.map(function (row) {
-                        if (row.system)
-                            return h("div", { key: row.id, className: "mp-chat-system" }, body(row));
-                        return h("div", { key: row.id, className: Kit.cls("mp-chat-line", row.first && "mp-chat-first") },
-                            row.first ? h("div", { key: "head", className: "mp-chat-head" }, name(row, "s"),
-                                h("div", { className: "mp-chat-time" }, row.time)) : null,
-                            body(row));
-                    }) : h("div", { key: "empty", className: "mp-chat-note" },
-                        chat && chat.ready ? "No messages yet." : chat && chat.error ? "" : "Reading the chat")),
+                    shown.length ? shown.map(lineOf) : h("div", { key: "empty", className: "mp-chat-note" }, nothingYet())),
                 count ? h("div", { key: "new", className: "mp-chat-new", onClick: latest },
                     count + (count === 1 ? " new message" : " new messages")) : null,
                 composer());
@@ -830,14 +846,6 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             draw();
         }
 
-        function lastOf(person) {
-            var own_ = list(state().chat && state().chat.lines).filter(function (l) {
-                var who = l && !l.system ? sender(state(), l) : null;
-                return !!l && !l.system && samePerson(person, who ? who.id : l.member, String(l.name || ""));
-            });
-            return own_.length ? clean(own_[own_.length - 1].body, 60) : "No messages yet";
-        }
-
         function mutes() {
             var all = people();
             return h("div", { key: "players", className: "mp-chat-players" },
@@ -847,24 +855,42 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                         key: "p" + (p.id === null ? p.name : p.id), className: "mp-chat-item", dim: off, userData: p, onSelect: mute,
                         lead: h(Kit.TeamMark, { team: p.team, size: "m" }),
                         title: h(Kit.PlayerName, { name: clean(p.name, NAME_MAX) || "Player", team: p.team, tinted: true, away: !p.here, size: "s" }),
-                        note: off ? "Muted on this PC" : lastOf(p),
                         stateText: off ? "Unmute" : "Mute", state: "text"
                     });
                 }) : h("div", { key: "none", className: "mp-chat-note" }, "No other players in the room yet.")),
                 h(Kit.Row, { key: "live", className: "mp-chat-item", title: "Messages in sessions", stateText: ui.live ? "On" : "Off", state: "text", dim: !ui.live, onSelect: switchLive }));
         }
 
-        function Panel() {
-            var there = members(state()).length;
-            return h(Kit.Panel, {
-                className: Kit.cls("mp-chat mp-chat-panel", inSession() && "mp-chat-panel-race"), title: "Room chat",
-                sub: there + (there === 1 ? " player" : " players") + " in the room", onClose: closePanel
-            }, h("div", { key: "split", className: "mp-chat-split" }, mutes(), h("div", { key: "talk", className: "mp-chat-talk" }, messages())));
+        function switchSettings() {
+            ui.settings = !ui.settings;
+            if (ui.settings && (typing() || ui.want))
+                giveKeysBack(null);
+            draw();
+            if (!ui.settings)
+                toEnd();
         }
 
-        function openPanel(write) {
+        function settingsButton() {
+            return h(Kit.IconButton, { key: "settings", className: "mp-chat-settings", icon: "cog", selected: ui.settings, onSelect: switchSettings });
+        }
+
+        function Panel() {
+            var inside = ui.settings ? mutes() : messages();
+            if (!inSession())
+                return h(Kit.Panel, { className: "mp-chat mp-chat-panel-side mp-chat-panel", title: "Room chat", end: settingsButton(), onClose: closePanel }, inside);
+            return h("div", { className: "mp-chat mp-chat-panel-race mp-chat-panel" },
+                h("div", { key: "top", className: "mp-chat-top" },
+                    h("div", { key: "title", className: "mp-chat-title" }, "Room chat"),
+                    settingsButton(),
+                    h(Kit.IconButton, { key: "close", className: "mp-chat-close", icon: "cross", onSelect: closePanel, outcome: "close" })),
+                inside);
+        }
+
+        function openPanel(write, settings) {
             if (gone)
                 return;
+            ui.settings = !!settings;
+            dropHubLine();
             Place.opening("chat");
             closeQuick();
             ui.away = false;
@@ -876,7 +902,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 fill(field());
                 Motion.enter(onScreen(PANEL), "rise");
             }
-            if (write)
+            if (write && !settings)
                 takeKeys();
             changed();
         }
@@ -913,7 +939,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
 
         function needFeed() {
             if (!feedMount)
-                feedMount = std.ui.mount("weekend.bottom", Feed, {}, { live: false });
+                feedMount = std.ui.mount("weekend", Feed, {}, { live: false });
         }
 
         function dropFeed() {
@@ -974,17 +1000,45 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         }
 
         function Feed() {
-            return h("div", { className: "mp-chat mp-chat-live" },
-                ui.feed.map(function (f) {
-                    var row = f.row;
-                    return h(Kit.Panel, { key: row.id, className: "mp-chat-radio", elRef: f.ref },
-                        h(Kit.Rule, { key: "edge", upright: true, strong: true, team: row.team, tone: row.error ? "lost" : row.team ? undefined : "text", className: "mp-chat-edge" }),
-                        h("div", { key: "head", className: "mp-chat-radio-head" },
-                            row.error ? h("div", { className: "mp-chat-radio-label mp-tone-lost" }, "Not sent") : name(row, "s"),
-                            row.error ? null : h("div", { className: "mp-chat-wave", style: WAVE })),
-                        h("div", { key: "text", className: "mp-chat-radio-text" }, body(row)));
-                }),
-                ui.quick ? h(Kit.Panel, { key: "quick", className: "mp-chat-quick" }, composer()) : null);
+            if (ui.quick) {
+                var last = rows(state(), muted, now(), Clock.offset(std)).filter(function (row) { return !row.system; }).slice(-RECENT);
+                return h("div", { className: "mp-chat mp-chat-quick" },
+                    last.length ? h("div", { key: "recent", className: "mp-chat-recent" }, last.map(function (row, i) {
+                        row.first = row.first || !i;
+                        return lineOf(row);
+                    })) : null, composer());
+            }
+            return h("div", { className: "mp-chat mp-chat-live" }, ui.feed.map(function (f) {
+                var row = f.row;
+                return h("div", { key: row.id, className: "mp-chat-passing", ref: f.ref },
+                    h(Kit.Rule, { key: "edge", upright: true, strong: true, team: row.team, tone: row.error ? "lost" : row.team ? undefined : "text", className: "mp-chat-edge" }),
+                    row.error ? h("div", { key: "head", className: "mp-chat-unsent mp-tone-lost" }, "Not sent") : name(row, "s"),
+                    h("div", { key: "text", className: "mp-chat-passing-text" }, body(row)));
+            }));
+        }
+
+        // The newest message for a moment beside the chat's button, on the career's home.
+        function HubLine() {
+            var row = hubLine;
+            return !row || placed || ui.hidden ? null : h("div", { className: "mp-chat mp-chat-heard", onClick: toggle },
+                name(row, "s"), h("div", { key: "text", className: "mp-chat-heard-text" }, row.text));
+        }
+
+        function dropHubLine() {
+            if (hubLineTimer)
+                hubLineTimer.remove();
+            hubLineTimer = null;
+            hubLine = null;
+        }
+
+        function heardAtHome(line) {
+            dropHubLine();
+            hubLine = rowOf(state(), line, now(), Clock.offset(std));
+            hubLineTimer = later(stay(hubLine.text), function () {
+                dropHubLine();
+                draw();
+            });
+            later(0, besideCog);
         }
 
         // ---- the way in
@@ -994,7 +1048,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 return null;
             return h(Kit.IconButton, {
                 className: Kit.cls("mp-chat mp-chat-entry", props && props.className),
-                icon: "chat", count: unread(state(), seen, muted), selected: !!panel, modifiers: inSession() ? RACE_BUTTON : undefined, onSelect: toggle
+                icon: "chat", count: unread(state(), seen, muted), selected: !!panel || ui.quick, modifiers: inSession() ? RACE_BUTTON : undefined, onSelect: toggle
             });
         }
 
@@ -1016,6 +1070,9 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             var off = Math.round(at.right + at.width * COG_GAP - el.getBoundingClientRect().left);
             if (Math.abs(off) > 1)
                 el.style.left = el.offsetLeft + off + "px";
+            var said = onScreen(HUB_LINE);
+            if (said)
+                said.style.left = Math.round(at.right + at.width * COG_GAP * 2 + el.getBoundingClientRect().width) + "px";
         }
 
         function followCog() {
@@ -1028,10 +1085,14 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         }
 
         function toggle() {
-            if (panel)
+            if (ui.quick) {
+                giveKeysBack(null);
+                closeQuick();
+                draw();
+            } else if (panel)
                 closePanel();
             else
-                openPanel(false);
+                openPanel(true);
         }
 
         // ---- what the room says
@@ -1063,7 +1124,9 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
                 if (panel && !ui.away)
                     markSeen();
                 var error = chat.send_error || null;
-                if (inSession() && !panel && !ui.hidden && !onPage()) {
+                if (!inSession() && !panel && fresh.length && !isMine(s, fresh[fresh.length - 1]))
+                    heardAtHome(fresh[fresh.length - 1]);
+                if (inSession() && !panel && !ui.hidden && !onPage() && !Place.raceControl()) {
                     if (ui.live)
                         fresh.slice(-FEED_MAX).forEach(function (l) { show(l, false); });
                     if (error && error !== lastSendError && !ui.quick && now() - sentAt < FRESH_MS)
@@ -1084,6 +1147,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
 
         function closeAll() {
             ui.feed = [];
+            dropHubLine();
             if (typing() || ui.want || ui.quick)
                 giveKeysBack(null);
             closeQuick();
@@ -1147,6 +1211,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         loadInput();
         watchHiddenUi();
         entryMounts.push(std.ui.mount("hub", HubEntry, {}, { live: false }));
+        entryMounts.push(std.ui.mount("hub", HubLine, {}, { live: false }));
         entryMounts.push(std.ui.mount("weekend", RaceEntry, {}, { live: false }));
         undo.push(Place.panel("chat", closeAll));
         hear("poll", function () {
@@ -1187,7 +1252,7 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
             followCog();
 
         var mine = {
-            open: function () { openPanel(false); },
+            open: function (tab) { openPanel(false, tab === "mute"); },
             close: closePanel,
             toggle: toggle,
             unread: function () { return unread(state(), seen, muted); },

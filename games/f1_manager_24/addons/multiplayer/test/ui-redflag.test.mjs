@@ -302,7 +302,7 @@ test("no stop buttons while the connection is in trouble, while the chat is open
     await r.red();
     const buttons = () => (r.pages.a.part ? r.pages.a.part() : null);
     assert.equal(buttons().kids.length, 2);
-    r.pages.a.screens = ["mp-chat-panel"];
+    r.pages.a.screens = ["mp-chat-panel-side"];
     assert.equal(buttons(), null);
     r.pages.a.screens = [];
     r.pages.a.place.claim("link", "trouble");
