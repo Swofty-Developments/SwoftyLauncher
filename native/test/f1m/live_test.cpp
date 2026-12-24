@@ -6275,6 +6275,67 @@ static void race_standing()
     expect(has(tick(false), "\"on\":false"), "a session that is over does not");
 }
 
+// A host's race that is paused before its first second stands as well, but not one that still loads.
+static void race_standing_before_start(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    for (uint8_t state : {uint8_t(0), uint8_t(2), uint8_t(1)}) {
+        PuppetRig r(layout);
+        SimImage own(r.p, 20);
+        struct {
+            uint8_t layer = 2;
+            float scale = 0;
+            uint32_t on = 1;
+            int32_t next = -1, bucket = 0;
+        } layer;
+        r.p.allow(&layer, sizeof layer);
+        const uintptr_t layers = r.p.layout.rate - LAYERS_BEFORE_RATE;
+        own.put(layers, reinterpret_cast<uintptr_t>(&layer));
+        own.put(layers + 0x48, int32_t(1));
+        own.put(r.p.layout.rate, 1.0f);
+        own.put(sim::SESSION_TYPE, state);
+        const auto says = [&](bool ticks) {
+            r.ev.got.clear();
+            if (ticks)
+                r.tick(own.at());
+            else
+                r.l.on_engine_tick();
+            std::string said;
+            for (const auto &[event, json] : r.ev.got)
+                if (event == "race.standing")
+                    said = json;
+            return said;
+        };
+        const auto pause = [&](bool on) {
+            own.put(layers + 0x8, int32_t(on));
+            own.put(r.p.layout.rate, on ? 0.0f : 1.0f);
+        };
+        r.control();
+        r.world.show(own.at());
+        pause(true);
+        expect(!has(says(false), "\"on\":true"), "a race whose session has not ticked says nothing of a stand");
+        pause(false);
+        expect(!has(says(true), "\"on\":true"), "nor does one that goes to its lights");
+        own.put(r.p.layout.rate, 0.0f);
+        expect(!has(says(true), "\"on\":true"), "nor one without a speed that nothing holds");
+        pause(true);
+        const std::string said = says(true);
+        if (!state) {
+            expect(!has(said, "\"on\":true"), "one that still loads does not stand");
+            continue;
+        }
+        expect(has(said, "\"on\":true") && has(said, "\"clock\":0") && has(said, "\"layers\":[2]") &&
+                   has(said, "\"replay\":false"),
+               "a race paused before its first second stands at its start");
+        expect(says(true).empty() && says(false).empty(), "and says so once");
+        pause(false);
+        expect(has(says(true), "\"on\":false"), "and that it goes on");
+        check::pass_time(5000);
+        expect(says(true).empty(), "the wait for the lights alone is no stand");
+    }
+}
+
 static void puppet_guards()
 {
     using namespace f1m;
@@ -8724,6 +8785,7 @@ int main()
         puppet_pace();
         puppet_stand();
         race_standing();
+        race_standing_before_start(game);
         race_replays();
         real_practice();
         puppet_guards();
