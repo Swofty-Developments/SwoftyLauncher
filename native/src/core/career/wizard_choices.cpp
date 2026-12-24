@@ -8,6 +8,8 @@
 
 #include <swofty/game.hpp>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <map>
 #include <set>
@@ -54,6 +56,8 @@ constexpr const char *PICKER_ROUTES_URI = "eaid://ui_package/routes/routes_caree
 // Where the game keeps that file. That no other stock archive of the package has it too is not checked here.
 constexpr const char *PICKER_ROUTES_ERP = "2025_asset_groups/ui_package/persistent.erp";
 constinit picker_check::Check picker;
+// With the last sleep's timer tick (up to 16 ms) the wait should end within 300 ms.
+constexpr std::chrono::milliseconds PICKER_WAIT{280};
 std::mutex hidden_lock;
 std::set<std::string> hidden_logged;
 std::mutex text_lock;
@@ -86,7 +90,8 @@ bool read_picker_routes()
     return in;
 }
 
-// Whether a choice stays out for now: the picker's routes are missing, or it is not known yet. Never waits for the answer.
+// Whether a choice stays out for now: the picker's routes are missing, or it is not known yet. Never waits for the answer
+// (await_picker does).
 bool hidden_for_picker(const cl::Choice &c, cl::Routes routes)
 {
     if (cl::ready(c, routes))
@@ -115,6 +120,36 @@ std::vector<cl::Choice> choices_of(const std::string &group)
         if (e.c.group == group && !hidden_for_picker(e.c, routes))
             out.push_back(e.c);
     return out;
+}
+
+// The group's choices, those that wait for the picker's routes or are hidden without them too.
+std::vector<cl::Choice> all_choices(const std::string &group)
+{
+    std::vector<cl::Choice> out;
+    if (!any.load() || group.empty())
+        return out;
+    std::lock_guard<std::mutex> lk(lock);
+    rebuild_effective();
+    for (auto &e : effective_choices)
+        if (e.c.group == group)
+            out.push_back(e.c);
+    return out;
+}
+
+// For a step about to show a choice that needs the picker's routes: the first one in a game start waits shortly when the
+// answer is not there. Called without a lock held.
+void await_picker(const std::string &group)
+{
+    prefetch_picker_routes();
+    auto need = picker.first_need(PICKER_WAIT);
+    if (!need)
+        return;
+    if (!need->waited)
+        swofty::log("[wizard] %s: the team picker's routes were checked before the team icons step needed them; no wait",
+                    group.c_str());
+    else
+        swofty::log("[wizard] %s: waited %d ms for the check of the team picker's routes; the answer %s", group.c_str(), need->ms,
+                    need->in_time ? "came in time" : "did not come in time, the choices show when the step is built again");
 }
 
 bool entry_of(const std::string &group, uint32_t option, ChoiceEntry &out)
@@ -223,6 +258,8 @@ void team_icons_build(void *vm)
         options.pop_back();
     }
     choice_sweep(wizard);
+    if (std::ranges::any_of(all_choices(group), [&](auto &c) { return cl::needs_picker(c) && cl::shows(c, options); }))
+        await_picker(group);
     const cl::Routes routes = picker.routes();
     std::vector<ChoiceEntry> shown;
     {
@@ -354,9 +391,10 @@ bool choice_push(void *wizard, const std::string &group)
 
 void choice_after_push(void *wizard, const std::string &group, uint8_t *at, const std::vector<uint8_t> &steps_before)
 {
-    auto choices = choices_of(group);
-    if (choices.empty() || !at)
+    if (!at || !cl::force_team_icons(all_choices(group), group, *at, steps_before, bytes(wizard, OPTIONS)))
         return;
+    await_picker(group);
+    auto choices = choices_of(group);
     if (!cl::force_team_icons(choices, group, *at, steps_before, bytes(wizard, OPTIONS)))
         return;
     std::string was = std::to_string(*at);

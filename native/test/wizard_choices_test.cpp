@@ -2,7 +2,7 @@
 // hash the team icons step raises, the step a choice leads to, which wizard shows a choice and when a My Team wizard
 // goes through the team icons step the game would skip (only when it leaves the settings steps), and that what an
 // addon sets for a pick holds only while the same wizard holds the choice's option (reset, Back past step 16, Create a
-// Team or an icon drop it). Also the check for the team picker's routes: no game thread waits for it.
+// Team or an icon drop it). Also the check for the team picker's routes: only the first step that needs the answer waits, and not for long.
 // Built and run by native/test/run_tests.sh wizard_choices.
 
 #include "core/career/picker_check.hpp"
@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <future>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace cl = career::wizard::choice_logic;
@@ -64,8 +65,64 @@ static void opened_before_the_answer(bool there)
     CHECK(cl::ready(other, check.routes()));
 }
 
+// The check, with a read that ends when the test says so.
+struct Slow {
+    std::promise<void> disk;
+    pc::Check check;
+    Slow()
+    {
+        check.start([slow = disk.get_future().share()] {
+            slow.wait();
+            return true;
+        });
+    }
+};
+
+static void waits_for_the_answer()
+{
+    using namespace std::chrono_literals;
+    cl::Choice icons{"f1_career_2026", "existing_team", cl::STEP_TEAM_ICONS, 0x20, 0, 0};
+    {
+        // Already there: no wait.
+        Slow s;
+        s.disk.set_value();
+        CHECK(answer(s.check) == cl::Routes::present);
+        auto need = s.check.first_need(10s);
+        CHECK(need && !need->waited && need->in_time && need->ms == 0);
+        CHECK(!s.check.first_need(10s));
+    }
+    {
+        // It comes during the wait: the wait ends with it, long before the limit.
+        Slow s;
+        std::thread later([&s] {
+            std::this_thread::sleep_for(50ms);
+            s.disk.set_value();
+        });
+        auto need = s.check.first_need(60s);
+        later.join();
+        CHECK(need && need->waited && need->in_time && need->ms < 60000);
+        CHECK(cl::ready(icons, s.check.routes()));
+        CHECK(!s.check.first_need(60s));
+    }
+    {
+        // Time runs out: the choice is missing now, no later step waits, and the choice is there at the next build.
+        Slow s;
+        auto need = s.check.first_need(30ms);
+        CHECK(need && need->waited && !need->in_time && need->ms >= 30);
+        CHECK(!cl::ready(icons, s.check.routes()));
+        // Would not come back for an hour if it waited: the read has not ended.
+        CHECK(!s.check.first_need(1h));
+        CHECK(!cl::ready(icons, s.check.routes()));
+        s.disk.set_value();
+        CHECK(answer(s.check) == cl::Routes::present);
+        CHECK(cl::ready(icons, s.check.routes()));
+        CHECK(!s.check.first_need(1h));
+    }
+}
+
 int main()
 {
+    waits_for_the_answer();
     opened_before_the_answer(true);
     opened_before_the_answer(false);
 
