@@ -5776,11 +5776,10 @@ struct RoomClock {
         }
         host.put(CLOCK, clock);
         for (; !link.empty() && link.front().at <= time; link.pop_front()) {
-            Answer a;
             if (link.front().stand.empty())
                 every = r.apply(link.front().frame).ok() && every;
             else
-                every = r.l.puppet_stand(link.front().stand, a.done()).ok() && every;
+                every = r.l.puppet_stand(link.front().stand, [](const f1m::Status &, std::string) {}).ok() && every;
         }
         // The game's own Tick; its world stands while a layer pauses it.
         const float rated = paused() ? 0 : guest_rate, before = shown(), published = guest.get<float>(PUBLISHED);
