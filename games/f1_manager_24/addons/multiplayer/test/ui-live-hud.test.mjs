@@ -73,6 +73,15 @@ test("the line says who races and watches and whose race it is, and leaves the s
     assert.equal(model.status(room({}, { me: "a" }), "race").sees.text, "Your game runs it");
 });
 
+test("a guest whose game is laps behind the host's race reads how many, and not that it is live", () => {
+    const text = (behind, more) => model.status(room({ showing: { shows: true }, behind, ...more }), "race").sees.text;
+    assert.equal(text(3), "Catching up, 3 laps behind");
+    assert.equal(text(1), "Catching up, 1 lap behind");
+    assert.equal(text(null), "You see the host's race live");
+    assert.equal(text(undefined), "You see the host's race live", "a room module that doesn't say");
+    assert.equal(text(3, { frames_stale: true }), "Waiting for the host's game");
+});
+
 test("what the room doesn't send is left out instead of guessed", () => {
     const s = model.status(room({ rate: null }), "race");
     assert.equal(s.sees.text, "The host's game runs it");

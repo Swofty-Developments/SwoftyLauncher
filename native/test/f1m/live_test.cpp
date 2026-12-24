@@ -5683,14 +5683,14 @@ static void puppet_pace()
         host.commit(50, 0, 1, 40000);
         r.apply(recorded_frame(host));
         r.l.on_sim_step(guest.at());
-        const unsigned last = 51 + Puppet::MAX_LATE * unsigned(rate);
+        const unsigned last = 51 + unsigned(Puppet::most_late(rate)), lands = last - Puppet::lands_behind(rate);
         for (unsigned n = 51; n <= last; n++) {
             host.commit(n, 0, 1, 40000);
             r.apply(recorded_frame(host));
         }
         guest.put(CLOCK, 49.6f);
         r.l.on_sim_step(guest.at());
-        expect(guest.get<float>(PUBLISHED) == float(last) && guest.get<float>(CLOCK) == float(last) - 1,
+        expect(guest.get<float>(PUBLISHED) == float(last) && guest.get<float>(CLOCK) == float(lands),
                "a guest too far behind jumps to the host's newest second, its clock too");
     }
 }
@@ -5714,6 +5714,9 @@ struct RoomClock {
     float out = 1.5f;
     unsigned next = 51, jitter = 0;
     bool stands = false, every = true;
+    // Of the seconds the host makes, one in `carried` gets through, and none before `dead_until`.
+    unsigned carried = 1;
+    float dead_until = 0;
     struct Sent {
         float at;
         std::string frame, stand;
@@ -5777,11 +5780,12 @@ struct RoomClock {
         while (float(next) < clock + out) {
             host.commit(next, 0, uint8_t(next), 40000);
             host.put(CLOCK, clock);
-            send(recorded_frame(host), {});
+            if (next % carried == 0)
+                send(recorded_frame(host), {});
             next++;
         }
         host.put(CLOCK, clock);
-        for (; !link.empty() && link.front().at <= time; link.pop_front()) {
+        for (; time >= dead_until && !link.empty() && link.front().at <= time; link.pop_front()) {
             if (link.front().stand.empty())
                 every = r.apply(link.front().frame).ok() && every;
             else
@@ -5828,6 +5832,46 @@ struct RoomClock {
         return same;
     }
 };
+
+// A guest whose link carries only some of the host's seconds, or stops for a while.
+static void puppet_near()
+{
+    using namespace f1m;
+    for (unsigned carried : {2u, 3u, 5u}) {
+        const std::string of = "with one second of the race in " + std::to_string(carried) + " at 16x ";
+        RoomClock room(16);
+        room.carried = carried;
+        room.run(3);
+        float most = 0;
+        for (int i = 0; i < 60 * 60; i++) {
+            room.frame();
+            most = std::max(most, room.clock - room.shown());
+        }
+        expect(room.every && most <= 32, (of + "a guest is never two seconds behind").c_str());
+        room.hold(true);
+        room.run(1.1f);
+        expect(std::fabs(room.shown() - room.clock) < 0.01f && room.paused(),
+               (of + "it stands with the host within a second").c_str());
+    }
+    for (float rate : {1.0f, 4.0f, 8.0f, 16.0f}) {
+        const std::string at_rate = "at " + std::to_string(int(rate)) + "x ";
+        RoomClock room(rate);
+        room.run(5);
+        room.dead_until = room.time + 12;
+        room.run(12);
+        expect(room.clock - room.shown() > 8 * rate, (at_rate + "a guest whose link stops shows an old race").c_str());
+        room.run(0.5f);
+        expect(room.clock - room.shown() < recording::Puppet::most_late(rate), (at_rate + "and jumps once it goes on").c_str());
+        room.run(10);
+        expect(room.clock - room.shown() < 3 + 1.5f * rate && room.every, (at_rate + "where it stays near").c_str());
+        room.dead_until = room.time + 12;
+        room.run(6);
+        room.hold(true);
+        room.run(7);
+        expect(room.same_picture() && room.paused(),
+               (at_rate + "a pause that waited in the link is there within a second").c_str());
+    }
+}
 
 static void puppet_stand()
 {
@@ -8810,6 +8854,7 @@ int main()
         puppet_apply();
         puppet_pace();
         puppet_stand();
+        puppet_near();
         race_standing();
         race_replays();
         real_practice();
