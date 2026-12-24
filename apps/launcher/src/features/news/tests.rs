@@ -1,7 +1,7 @@
 use super::feed::{Fetched, Post, Trouble, embedded, format_date, image_format, merge, parse};
 use super::state::{News, NewsScroll, StackedRow};
-use super::view::changelog_head;
-use crate::ui::scale::px;
+use super::view::{changelog_head, tight_hero};
+use crate::ui::scale::{MIN_WINDOW_HEIGHT, PC_SCALE, px};
 use gpui_kit::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, Styled, TestAppContext, Window, div,
 };
@@ -100,6 +100,14 @@ fn formats_dates() {
 fn knows_image_formats() {
     assert!(image_format(b"\x89PNG\r\n").is_some());
     assert!(image_format(b"<svg").is_none());
+}
+
+#[test]
+fn the_smallest_window_makes_the_banner_compact_only_under_a_status_strip() {
+    let height = MIN_WINDOW_HEIGHT / PC_SCALE;
+    assert!(!tight_hero(height, false));
+    assert!(tight_hero(height - 65., false));
+    assert!(!tight_hero(900. / PC_SCALE - 65., false));
 }
 
 #[test]
