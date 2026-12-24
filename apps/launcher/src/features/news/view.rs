@@ -203,6 +203,14 @@ const COLUMN_MIN: f32 = 220.;
 
 const COLUMN_GAP: f32 = 24.;
 
+/// What the top bar, the news and the gaps between them keep of the page's height before the banner gets any.
+const BESIDE_HERO: f32 = 535.;
+
+/// Whether a page this high leaves the banner too little room for its title, three lines and buttons at full size.
+pub(super) fn tight_hero(page_height: f32, narrow: bool) -> bool {
+    page_height - BESIDE_HERO < if narrow { 236. } else { 260. }
+}
+
 const CELL_CHAR: f32 = 8.5;
 
 const CELL_PADDING: f32 = 25.;
@@ -468,7 +476,7 @@ impl Shell {
             .relative()
             .w_full()
             .h(px(if short { 210. } else { 306. }))
-            .min_h(px(180.))
+            .min_h(px(190.))
             .flex_shrink(1.)
             .rounded(px(12.))
             .overflow_hidden()
@@ -650,7 +658,12 @@ impl Shell {
         }
         let narrow = self.layout.content_width < 1000.;
         let status = self.news.subtitle();
-        let hero = self.home_hero(short, narrow, p, cx);
+        let hero = self.home_hero(
+            short || tight_hero(self.layout.page_height, narrow),
+            narrow,
+            p,
+            cx,
+        );
         let posts = self.news_posts(p, cx);
         let changelogs = self.changelogs(p, cx);
         let columns = h_flex()
