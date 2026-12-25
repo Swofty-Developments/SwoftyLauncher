@@ -284,6 +284,12 @@ fn links_open_a_shared_profile_or_an_addon_and_nothing_else() {
         Some("share:k3Jd9xQa")
     );
     assert_eq!(link_arg(args(&["--open=addons"])), None);
+    assert!(has_link(&args(&["SWOFTY://profile/bad", "--open=join:x"])));
+    assert!(!has_link(&args(&[
+        "--open=addons",
+        "swofty-launcher://x",
+        "C:\\swofty"
+    ])));
 }
 
 #[test]

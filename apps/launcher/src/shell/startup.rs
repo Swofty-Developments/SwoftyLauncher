@@ -610,9 +610,16 @@ impl Shell {
 /// The page this start asks to open: `SWOFTY_LAUNCHER_OPEN_PAGE`, else an `--open=<page>` argument (which
 /// the copy restarted as administrator gets, to keep the room the player was in), else a `swofty://` link.
 pub(crate) fn asked_page() -> Option<String> {
-    std::env::var("SWOFTY_LAUNCHER_OPEN_PAGE")
+    if let Some(page) = std::env::var("SWOFTY_LAUNCHER_OPEN_PAGE")
         .ok()
         .filter(|p| !p.is_empty())
-        .or_else(|| swofty_core::platform::run_as_admin::open_arg(std::env::args().skip(1)))
-        .or_else(|| swofty_core::catalog::shares::link_arg(std::env::args().skip(1)))
+    {
+        return Some(page);
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // A link's start takes only the link's page: an `--open=` beside it came from the link's own text.
+    if swofty_core::catalog::shares::has_link(&args) {
+        return swofty_core::catalog::shares::link_arg(args);
+    }
+    swofty_core::platform::run_as_admin::open_arg(args)
 }

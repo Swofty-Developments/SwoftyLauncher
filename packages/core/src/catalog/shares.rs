@@ -331,6 +331,15 @@ pub fn page_of_link(link: &str) -> Option<String> {
     }
 }
 
+/// Whether the program was started with a `swofty:` link, even one that opens nothing.
+pub fn has_link(args: &[String]) -> bool {
+    args.iter().any(|a| {
+        a.trim()
+            .split_once(':')
+            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case(SCHEME))
+    })
+}
+
 /// The page of the last `swofty://` link among the program's arguments.
 pub fn link_arg(args: impl IntoIterator<Item = String>) -> Option<String> {
     args.into_iter().filter_map(|a| page_of_link(&a)).last()
