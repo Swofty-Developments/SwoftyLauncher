@@ -3876,12 +3876,17 @@ fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
             .unwrap();
     }
     put(&mp.join("launch-trace.log"), "1 hub: launcher asks create\n");
+    put(&mp.join("launch-trace.1.log"), "1 loadGame save0\n");
+    put(&mp.join("launch-trace.3.log"), "1 loadGame save0\n");
     let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
     let names: Vec<&str> = bundle.entries.iter().map(|e| e.path.as_str()).collect();
     assert!(names.contains(&"f1_manager_24/live/new.jsonl"), "{names:?}");
     assert!(names.contains(&"f1_manager_24/live/mid.jsonl"), "{names:?}");
     assert!(!names.contains(&"f1_manager_24/live/old.jsonl"), "{names:?}");
-    assert!(names.contains(&"f1_manager_24/launch-trace.log"), "{names:?}");
+    for trace in ["launch-trace.log", "launch-trace.1.log", "launch-trace.3.log"] {
+        let name = format!("f1_manager_24/{trace}");
+        assert!(names.contains(&name.as_str()), "{name}: {names:?}");
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 

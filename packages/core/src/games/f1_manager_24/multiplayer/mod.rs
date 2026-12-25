@@ -1382,6 +1382,7 @@ impl Client {
     /// run New Career for the room and save it into a new slot. Set it after the room is open and before
     /// [`Client::session_start`]; it replaces an earlier intent and forgets its outcome.
     pub fn set_launch_intent(&self, intent: &launch::LaunchIntent) -> Result<(), String> {
+        launch::keep_trace(&self.data.join("games").join("f1_manager_24"));
         self.call("launch.set", json!({ "intent": intent }))?;
         if let launch::LaunchIntent::Create { career, .. } = intent {
             look::start_as(&self.data, Some(look::Look::of_new(career.as_deref())));

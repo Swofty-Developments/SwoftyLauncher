@@ -14,6 +14,7 @@ use super::files::{file_name, read_ends};
 use super::overcooked_2::{copy_text, started};
 use super::redact::redact_json;
 use crate::games::Found;
+use crate::games::f1_manager_24::multiplayer::launch;
 use crate::games::f1_manager_24::{self as game, addons, applied, play};
 use crate::store::Store;
 
@@ -40,8 +41,6 @@ const LIVE: &str = "mp/live";
 const LIVE_LOGS: usize = 2;
 const LIVE_CAP: u64 = 1 << 20;
 const LIVE_HEAD: u64 = 64 << 10;
-/// The trace of what the room page asked the game at its main menu and what it answered.
-const LAUNCH_TRACE: &str = "mp/launch-trace.log";
 const LAUNCH_TRACE_CAP: u64 = 256 << 10;
 /// How many of the refused uploads' notes are sent, and how much of each.
 const REJECTED_NOTES: usize = 5;
@@ -459,9 +458,15 @@ impl Collector {
         for log in f1m.live_logs().iter().take(LIVE_LOGS) {
             self.file_with_head(format!("{DIR}/live/{}", file_name(log)), log, LIVE_CAP, LIVE_HEAD);
         }
-        let trace = f1m.store.dir.join(LAUNCH_TRACE);
-        if trace.is_file() {
-            self.file_capped(format!("{DIR}/launch-trace.log"), &trace, None, LAUNCH_TRACE_CAP);
+        let traces = std::iter::once(launch::TRACE.to_owned())
+            .chain((1..=launch::KEPT_TRACES).map(launch::kept_trace));
+        for trace in traces.map(|t| f1m.store.dir.join(t)).filter(|t| t.is_file()) {
+            self.file_capped(
+                format!("{DIR}/{}", file_name(&trace)),
+                &trace,
+                None,
+                LAUNCH_TRACE_CAP,
+            );
         }
         for log in f1m.ue_logs() {
             self.file_with_head(
