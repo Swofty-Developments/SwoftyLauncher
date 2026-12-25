@@ -5,27 +5,29 @@ description: The fixed limits of F1 25 a track with a lot of scenery can reach, 
 
 # Known limits
 
-F1 25 has fixed limits for what a track can hold and what it can draw. Past some of them the game crashes. Past others, objects are missing without a message. This page lists the limits known so far for tracks, rendering and memory. [Add a track](/make/track#keep-the-object-count-below-24000) has the advice for authors, and [What crashes the game](/reference/crash-causes) lists crashes by address.
+F1 25 has fixed limits for what a track can hold and what it can draw. Past some of them the game crashes. Past others, objects are missing without a message. This page lists the limits known so far for tracks, rendering and memory. [Add a track](/make/track#keep-the-object-count-below-24-000) has the advice for authors, and [What crashes the game](/reference/crash-causes) lists crashes by address.
 
 **Source** says where a number comes from:
 
-- **Code**: read from the game's code, Steam 1.0.141. What happens past it follows from the code and hasn't been tested, unless the row says so.
+- **Code**: read from the game's code. What happens past it follows from the code and hasn't been tested, unless the row says so.
 - **Config**: a value in the game's own settings file.
-- **Test**: seen in game. The launcher version of most tests wasn't recorded.
+- **Test**: seen in game.
 - **Estimate**: worked out from tests or other values.
+
+**Checked with** is the Steam version of the game. "Not recorded" means that nobody wrote the version of the test down.
 
 Where Swofty's core raises or guards a limit, that is the state of launcher 1.13.43.
 
 ## Tracks
 
-| Limit | Number | Source | Past it | Can it be raised? |
-|---|---|---|---|---|
-| Collision tiles | 1,500, shared with other large collision objects | Config. The core reads the same number in game | The last tiles are missing without a message, and cars fall through the ground. A track with 1,663 tiles did this in a test | Yes. The core makes it 8,192 (#1533) |
-| AI markers of one kind on one route | 256 | Code and test | A crash as the track loads | Guarded by the core (#1530) |
-| TrackInfo height tiles | 99 | Code and test | A crash as the session ends | Yes. The core sizes it to the track (#1810) |
-| Marshal light zones | 21 | Code | Wrong values in the UDP telemetry | No. The launcher warns (#1987) |
-| AI gates | 65,535 | Code | Slower | Not needed |
-| Track limit volumes | 65,535, about 21,800 sections | Code | The wrong volume is used | Not needed |
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Collision tiles | 1,500, shared with other large collision objects | Config. The core reads the same number in game | The last tiles are missing without a message, and cars fall through the ground. A track with 1,663 tiles did this in a test | Yes. The core makes it 8,192 (#1533) | 1.0.145; test not recorded |
+| AI markers of one kind on one route | 256 | Code and test | A crash as the track loads | Guarded by the core (#1530) | 1.0.141; test not recorded |
+| TrackInfo height tiles | 99 | Code and test | A crash as the session ends | Yes. The core sizes it to the track (#1810) | 1.0.141; test not recorded |
+| Marshal light zones | 21 | Code | Wrong values in the UDP telemetry | No. The launcher warns (#1987) | 1.0.141 |
+| AI gates | 65,535 | Code | Slower | Not needed | 1.0.141 |
+| Track limit volumes | 65,535, about 21,800 sections | Code | The wrong volume is used | Not needed | 1.0.141 |
 
 [Limits the build warns about](/reference/mods/tracks#limits-the-build-warns-about) explains the warnings.
 
@@ -37,13 +39,13 @@ F1 25 keeps two lists of objects. An object is in the **fixed list** when its na
 
 Both lists hold everything that is loaded, not only what the camera sees. World layers make no difference.
 
-| Limit | Number | Source | Past it | Can it be raised? |
-|---|---|---|---|---|
-| Fixed list, per camera check | 26,752 objects | Code | Most of the objects after that number are invisible, and which ones can change with the view. Collision still works | No. It needs a change to the game's own function |
-| Object numbers in the visibility data | 28,500 | Code | The number is used without a check, outside its table | No. Use lower numbers |
-| Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly | Not tested |
-| `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | Nothing. The lists start with room for this many and grow | Raising them brings nothing |
-| Moving parts with their own number (wheels, loose parts) | 16,384 | Code | A new part gets number 0, which many objects can share | Not needed |
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Fixed list, per camera check | 26,752 objects | Code | Most of the objects after that number are invisible, and which ones can change with the view. Collision still works | No, judging from the code. It needs a change to the game's own function | 1.0.141 |
+| Object numbers in the visibility data | 28,500 | Code | The number is used without a check, outside its table | No, judging from the code. Use lower numbers | 1.0.141 |
+| Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly | Not tested | 1.0.141 |
+| `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | Nothing. The lists start with room for this many and grow | Yes, but it brings nothing, judging from the code | 1.0.141 |
+| Moving parts with their own number (wheels, loose parts) | 16,384 | Code | A new part gets number 0, which many objects can share | Not needed | 1.0.141 |
 
 The limit of 26,752 fits what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. It is only the likely cause. It applies when that track has visibility data for its objects, which isn't known. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
 
@@ -51,7 +53,13 @@ To check a track, count its placed models whose name is in its `PVSObjIDRes`. Be
 
 ### Trees
 
-The limit for one tree model is only known from tests: 5,868 in one layer were drawn, and tracks with 6,002 and 7,477 lost almost everything. [Place each tree model at most 3,900 times](/make/track#place-each-tree-model-at-most-3-900-times) lists the tests. The code behind it hasn't been found, and nothing shows a limit at 4,096.
+The exact number for one SpeedTree model, and what it counts, isn't known. The source is tests by two track authors, not the game's code, and their game version wasn't recorded:
+
+- 5,868 of one model in one layer: everything was drawn.
+- 7,477 in one layer: almost the whole track was missing. Split over two layers, part of it came back.
+- 6,002 of one model, next to 4,131 of a second one: almost the whole track was missing. This was the other author's track.
+
+So the limit is probably between 5,868 and 6,002, and it may count for each layer. Stay at 3,900, the number [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
 
 The game's list for moving objects starts with room for 6,000. That isn't the tree limit: the list counts all objects together and grows when it is full.
 
@@ -59,21 +67,21 @@ The game's list for moving objects starts with room for 6,000. That isn't the tr
 
 These depend on what the camera sees, so a track can look right in one place and lose objects in another.
 
-| Limit | Number | Source | Past it | Can it be raised? |
-|---|---|---|---|---|
-| Model parts of all loaded models | 94,208 | Code. The most in use at once in our logs was 71,338 | The game stops itself (`0xDEADDEAD`) | Not tested |
-| Buffer for objects drawn in groups | 6,000,000 bytes, at least 160 per object | Code. The use of this buffer is inferred | Those objects are drawn one by one, which needs much more drawing memory | Not tested |
-| Drawing memory of one scene | Not known | Code | Objects aren't drawn. The game logs `Couldn't allocate SCB memory` | Not known |
-| Drawing commands of one scene | Not known | Code | The game crashes | Not known |
-| Objects in ray tracing | 26,624 or 49,152 | Code. Both numbers are there, but not which one is the limit | The rest is left out of ray tracing | Not tested |
-| Messages to the renderer | 262,144 bytes per buffer | Test | The rest of the frame uses slower buffers, and the game logs `Message queue overflow!` | Not needed |
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Model parts of all loaded models | 94,208 | Code. The most in use at once in our logs was 71,338 | The game stops itself (`0xDEADDEAD`) | Not tested | 1.0.141; logs 1.0.145 |
+| Buffer for objects drawn in groups | 6,000,000 bytes, at least 160 per object | Code. The use of this buffer is inferred | Those objects are drawn one by one, which needs much more drawing memory | Not tested | 1.0.141 |
+| Drawing memory of one scene | Not known | Code | Objects aren't drawn. The game logs `Couldn't allocate SCB memory` | Not known | 1.0.141 |
+| Drawing commands of one scene | Not known | Code | The game crashes | Not known | 1.0.141 |
+| Objects in ray tracing | 26,624 or 49,152 | Code. Both numbers are there, but not which one is the limit | The rest is left out of ray tracing | Not tested | 1.0.141 |
+| Messages to the renderer | 262,144 bytes per buffer | Test | The rest of the frame uses slower buffers, and the game logs `Message queue overflow!` | Not needed | 1.0.145 |
 
 Too many trees could fill the drawing memory, and everything drawn later would then be missing. That is an estimate. To check it, start such a track with `SWOFTY_GAME_LOG_CHANNELS=default,TRACE:info` and look for `Couldn't allocate SCB memory` in `loader.log` ([the game's own log](/reference/std/logging#the-game-s-own-log)).
 
 ## Memory
 
-| Limit | Number | Source | Past it | Can it be raised? |
-|---|---|---|---|---|
-| `GAME_DEFAULT` (AI tables) | 390 MiB | Code and test | The game stops itself | Yes. The core makes it 1,024 MiB, or 640 MiB on a PC with less than 12 GiB of memory. `SWOFTY_GAME_HEAP_MB` changes it |
-| `RACE` (driver heads, helmets, names) | 20 MiB | Code and test | The game stops itself | Yes. The core makes it 64 MiB. `SWOFTY_RACE_HEAP_MB` changes it (#1992) |
-| `EGO_ERP_TEMP`, the data being loaded at one time | 500 MiB | Code | The game stops itself | Not tested. Split a very large resource |
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| `GAME_DEFAULT` (AI tables) | 390 MiB | Code and test | The game stops itself | Yes. The core makes it 1,024 MiB, or 640 MiB on a PC with less than 12 GiB of memory. `SWOFTY_GAME_HEAP_MB` changes it | 1.0.141; test not recorded |
+| `RACE` (driver heads, helmets, names) | 20 MiB | Code and test | The game stops itself | Yes. The core makes it 64 MiB. `SWOFTY_RACE_HEAP_MB` changes it (#1992) | 1.0.145 |
+| `EGO_ERP_TEMP`, the data being loaded at one time | 500 MiB | Code | The game stops itself | Not tested. Split a very large resource | 1.0.141 |
