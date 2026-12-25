@@ -177,14 +177,14 @@ impl Shell {
             cx.notify();
             return;
         };
-        let store = self.store.clone();
+        let (store, profile) = (self.store.clone(), self.library.profile.name.clone());
         cx.spawn(async move |this, cx| {
             let asked = id.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     diag::load(&store.root, Some(&token)).map_err(|e| e.to_string())?;
-                    update_from_career(&store, &token, &asked, kind, setup.as_ref())
+                    update_from_career(&store, &profile, &token, &asked, kind, setup.as_ref())
                 })
                 .await;
             this.update(cx, |s, cx| {
@@ -671,10 +671,22 @@ impl Shell {
                             .title(tr("Some of these addons hold career data")),
                         )
                     })
-                    .when(!offer.reset.is_empty(), |d| {
+                    .when(!offer.lost.reset.is_empty(), |d| {
                         d.child(Callout::warning(trf!(
                             "The settings of {names} go back to their defaults in this career. To keep them, update the addon in the Addon Browser first, then open this again.",
-                            names = offer.reset.join(", ")
+                            names = offer.lost.reset.join(", ")
+                        )))
+                    })
+                    .when(!offer.lost.missing.is_empty(), |d| {
+                        d.child(Callout::warning(trf!(
+                            "Not installed here: {names}. Any settings this career has for them go back to their defaults. To keep them, install the addons from the Addon Browser first, then open this again.",
+                            names = offer.lost.missing.join(", ")
+                        )))
+                    })
+                    .when(!offer.lost.refused.is_empty(), |d| {
+                        d.child(Callout::warning(trf!(
+                            "The new version of {names} no longer takes some of this career's settings. The career plays on without them, at the new version's defaults.",
+                            names = offer.lost.refused.join(", ")
                         )))
                     })
                     .when(answer.later_ids == Some(false), |d| {
@@ -774,7 +786,6 @@ fn pills(names: &[String]) -> Div {
         .children(names.iter().map(|n| Pill::new(n.clone())))
 }
 
-/// The addons the career uses.
 /// The player's own settings that go into the career, or nothing when it starts at the defaults.
 fn own_settings(lines: Vec<String>, p: Palette) -> Option<Div> {
     let about = div()
@@ -806,6 +817,7 @@ fn own_settings(lines: Vec<String>, p: Palette) -> Option<Div> {
     })
 }
 
+/// The addons the career uses.
 fn verdict_lists(verdict: &SetVerdict, p: Palette) -> Div {
     let uses: Vec<String> = verdict.uses.iter().map(entry_line).collect();
     v_flex()

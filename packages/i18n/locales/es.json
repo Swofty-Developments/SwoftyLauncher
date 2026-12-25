@@ -695,6 +695,8 @@
   "The career keeps these settings from your profile, for you and your partner.": "La trayectoria toma estos ajustes de tu perfil, para ti y tu compañero.",
   "YOUR SETTINGS · {count}": "TUS AJUSTES · {count}",
   "The settings of {names} go back to their defaults in this career. To keep them, update the addon in the Addon Browser first, then open this again.": "Los ajustes de {names} vuelven a sus valores predeterminados en esta trayectoria. Para conservarlos, actualiza primero el complemento en el Explorador de complementos y vuelve a abrir esto.",
+  "Not installed here: {names}. Any settings this career has for them go back to their defaults. To keep them, install the addons from the Addon Browser first, then open this again.": "No instalados aquí: {names}. Los ajustes que esta trayectoria tenga para ellos vuelven a sus valores predeterminados. Para conservarlos, instala primero los complementos desde el Explorador de complementos y vuelve a abrir esto.",
+  "The new version of {names} no longer takes some of this career's settings. The career plays on without them, at the new version's defaults.": "La nueva versión de {names} ya no admite algunos ajustes de esta trayectoria. La trayectoria sigue sin ellos, con los valores predeterminados de la nueva versión.",
   "USES · {count}": "USA · {count}",
   "No addons: F1 25 as it comes.": "Sin complementos: F1 25 tal cual.",
   "Sent. Both games make these changes the next time the career loads.": "Enviado. Los dos juegos harán estos cambios la próxima vez que se cargue la trayectoria.",

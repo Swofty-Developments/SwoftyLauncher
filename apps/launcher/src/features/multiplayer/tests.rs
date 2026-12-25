@@ -2890,8 +2890,9 @@ mod career_sets {
 
     use super::super::career::{Careers, Pick, career_meta};
     use super::super::career_set::{
-        Checked, NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, conflicting_track, dropped_names,
-        keep_options, kind_blocked, left_out_reason, lost_addons, refused_track, unfixed_track, values_for,
+        Checked, Lost, NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, conflicting_track,
+        dropped_names, keep_options, kind_blocked, left_out_reason, lost_addons, other_settings,
+        refused_track, unfixed_track, values_for,
     };
     use super::super::fix::{FixFailure, FixView, Target, patch, seed_sources, target};
     use super::super::preview::{DIALOGS, career_dialog, fixture, room};
@@ -3264,13 +3265,14 @@ mod career_sets {
                 ),
                 None => (BTreeMap::new(), Own::default()),
             };
-            let reset = keep_options(&mut set, had, (CareerKind::Standard, None), &installed, &own);
+            let lost = keep_options(&mut set, had, (CareerKind::Standard, None), &installed, &own);
             let [c] = set;
-            (c.options, reset)
+            (c.options, lost)
         };
         let at = |n: i32| minutes("x.drive", n).remove("x.drive");
         let (same, newer) = (("0.1.0", old.as_str()), ("0.2.0", new.as_str()));
-        let none = Vec::<String>::new();
+        let named = || vec!["x.drive name".to_owned()];
+        let none = Lost::default();
 
         for career in [None, Some(BTreeMap::new())] {
             assert_eq!(
@@ -3296,11 +3298,81 @@ mod career_sets {
         );
         assert_eq!(
             update(newer, &had(at(10)), Some(same)),
-            (None, vec!["x.drive name".to_owned()]),
+            (
+                None,
+                Lost {
+                    reset: named(),
+                    ..Lost::default()
+                }
+            ),
             "the player is told"
         );
         assert_eq!(update(newer, &had(at(15)), Some(same)), (None, none.clone()));
-        assert_eq!(update(newer, &had(at(10)), None), (None, none));
+        assert_eq!(
+            update(newer, &had(at(10)), None),
+            (
+                None,
+                Lost {
+                    missing: named(),
+                    ..Lost::default()
+                }
+            )
+        );
+        let refused = Lost {
+            refused: named(),
+            ..Lost::default()
+        };
+        assert_eq!(
+            update(newer, &had(at(45)), Some(newer)),
+            (None, refused.clone()),
+            "the new version doesn't take the value"
+        );
+        let mut gone = at(10).unwrap();
+        gone.insert("grid".into(), json!(3));
+        assert_eq!(
+            update(newer, &had(Some(gone)), Some(newer)),
+            (at(10), refused),
+            "the new version has one of the options only"
+        );
+        assert_eq!(
+            update(newer, &had(at(45)), Some(same)),
+            (
+                None,
+                Lost {
+                    reset: named(),
+                    ..Lost::default()
+                }
+            ),
+            "another version is installed"
+        );
+    }
+
+    #[test]
+    fn a_career_keeps_its_settings_when_the_profile_has_others() {
+        let mut career = candidate("x.drive", "0.1.0", None);
+        career.options = minutes("x.drive", 10).remove("x.drive");
+        let installed = BTreeMap::from([("x.drive".to_owned(), with_minutes("x.drive", "0.1.0"))]);
+        let other = |had: &SetCandidate, own: &BTreeMap<String, BTreeMap<String, Value>>| {
+            other_settings(
+                std::slice::from_ref(had),
+                own,
+                (CareerKind::Standard, None),
+                &installed,
+            )
+        };
+        let named = vec!["x.drive".to_owned()];
+        assert!(other(&career, &minutes("x.drive", 10)).is_empty());
+        assert_eq!(other(&career, &minutes("x.drive", 20)), named);
+        assert_eq!(
+            other(&career, &BTreeMap::new()),
+            named,
+            "the profile is at the defaults"
+        );
+        career.options = None;
+        assert!(
+            other(&career, &minutes("x.drive", 20)).is_empty(),
+            "a career that records no values"
+        );
     }
 
     #[test]
