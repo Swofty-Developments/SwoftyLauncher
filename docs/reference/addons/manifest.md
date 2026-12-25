@@ -28,6 +28,8 @@ This manifest uses every field. Only `schema_version`, `id`, `name`, `version` a
   "category": "career",                              // what it is for
   "origin": { "tool": "teamsimplified.mods", "tool_version": "2.0.0", "file": "okayama.zip", "sha256": "9f2c…" },
 
+  // "time_trial": "unranked",                      // unreleased, see time_trial below
+
   // Compatibility and dependencies
   "compat": {
     "game": "f1_25",                                 // the only value
@@ -178,6 +180,20 @@ An earlier launcher rejects a manifest with a `kind` it doesn't know.
 | Anything else, and a track with native code | Can't be used until it says `"coop": true` |
 
 Set `true` only after two players have raced with the addon in a Co-op career: both games must reach the same result from the same save.
+
+### time_trial {#time-trial}
+
+Use `"time_trial": "unranked"` when an addon needs Time Trial for practice but its laps should stay off the boards.
+
+```json
+"time_trial": "unranked"
+```
+
+One enabled addon with this field makes the whole launch [unranked](../../std/systems/laps.md#unranked-practice). The launcher and the game name the addons responsible. To count laps again, turn those addons off and launch the game again with Time Trial boards on.
+
+Omit the field for normal behaviour. The only accepted value is `"unranked"`. An addon cannot turn recording on or change the player's preference.
+
+**Unreleased.** Older launchers reject the field. Before publishing, set the minimum `compat.launcher` to the first release that includes it. The launcher does not enforce that minimum for the author.
 
 ### origin
 

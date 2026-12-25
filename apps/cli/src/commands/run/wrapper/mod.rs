@@ -174,7 +174,13 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     crate::session_lock::stale(store, &lock, g, scope, &info)?;
     quarantine::Report::clear(&store.root).ok();
     launch::Failure::clear(&store.root).ok();
-    crate::commands::laps::note_integrity(store, None, false, &info);
+    // An already installed profile can also be started without a build.
+    let unranked = if apply {
+        Vec::new()
+    } else {
+        swofty_core::online::timetrial::unranked::for_store(store, &profile)?
+    };
+    crate::commands::laps::note_integrity(store, None, false, unranked, &info);
     let mut session = Session {
         store,
         game: g,
