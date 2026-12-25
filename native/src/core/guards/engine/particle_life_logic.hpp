@@ -6,6 +6,7 @@
 namespace runtime::particle_life {
 
 constexpr int LOG_FIRST = 4;
+constexpr uint64_t MEASURE_RUNS = 5000;
 constexpr uint64_t MAX_VALUES = 1u << 20;
 
 constexpr bool not_a_number(uint32_t bits) { return (bits & 0x7fffffffu) > 0x7f800000u; }

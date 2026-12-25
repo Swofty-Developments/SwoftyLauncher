@@ -7,7 +7,7 @@
   "addr": "0x143b30100",
   "level": "L2",
   "subsystem": "render",
-  "proto": "void Render_VfxJob_RunParallelForEach(void* ctx, u8* jobs, u32* groups, u32 nGroups, float arg5, float arg6)",
+  "proto": "void Render_VfxJob_RunParallelForEach(void *ctx, void *jobs, const uint32_t *groups, uint32_t nGroups, float arg5, float arg6)",
   "evidence": "decomp:re/decomp/143b30100.c;xref:0x14338718c",
   "notes": "Function pointer (lea) in Game_Vfx_TyreKickup_Update. Jobs stride 0x48 (cost int +0x40, function object +0x38 whose vtable +0x10 gets (arg5,arg6); null -> Ne_Std_ThrowBadFunctionCall). Groups {cost,start,count}: cost<=100 kept, bigger ones split into chunks <100 (0x143b47ba0) and sorted (0x143b49630). With job system ctx+0x88 (flag +0xf0fe0): schedules chunks (vtable +0x10, Render_RfgSubmitJob_Execute, 'vfx job'), runs some itself, waits 'WAIT:parallelForEach'; else serial. [raised by engine-re with --force 2026-12-08 at user request (lane owner review requested)]"
  },

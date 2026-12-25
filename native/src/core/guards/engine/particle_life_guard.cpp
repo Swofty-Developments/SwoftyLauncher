@@ -8,6 +8,7 @@
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <atomic>
 #include <cstdint>
 
 // Particle lifetime guard (re/bindings/render/Render_VfxJob_RunParallelForEach.json and
@@ -39,12 +40,43 @@ using RunJobs = void(void *, void *, const uint32_t *, uint32_t, float, float);
 RunJobs *orig_run = nullptr;
 uintptr_t vector = 0;
 guards::LogFirst<pl::LOG_FIRST> cleared{"frames"};
+std::atomic<uint64_t> runs{0}, scan_ticks{0}, first_tick{0};
+
+uint64_t ticks()
+{
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return uint64_t(t.QuadPart);
+}
+
+// Logs once what the scan costs, after MEASURE_RUNS runs over a filled vector.
+void measure(uint64_t values, uint64_t from, uint64_t to)
+{
+    uint64_t n = runs.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n > pl::MEASURE_RUNS)
+        return;
+    if (n == 1)
+        first_tick.store(from, std::memory_order_relaxed);
+    uint64_t sum = scan_ticks.fetch_add(to - from, std::memory_order_relaxed) + (to - from);
+    if (n != pl::MEASURE_RUNS)
+        return;
+    LARGE_INTEGER hz;
+    QueryPerformanceFrequency(&hz);
+    double f = double(hz.QuadPart);
+    swofty::log("[vfx] particle lifetime guard: %llu values, %llu runs in %.1f s, %.2f us each", (unsigned long long)values,
+                (unsigned long long)n, double(to - first_tick.load(std::memory_order_relaxed)) / f,
+                double(sum) * 1e6 / f / double(n));
+}
 
 void run(void *context, void *jobs, const uint32_t *groups, uint32_t count, float a, float b)
 {
     uint64_t begin = 0, end = 0;
     if (swofty::mem::read(vector, begin) && swofty::mem::read(vector + 8, end)) {
-        pl::Cleared c = pl::clear(reinterpret_cast<uint32_t *>(begin), pl::values_in(begin, end));
+        uint64_t values = pl::values_in(begin, end);
+        uint64_t from = values && runs.load(std::memory_order_relaxed) < pl::MEASURE_RUNS ? ticks() : 0;
+        pl::Cleared c = pl::clear(reinterpret_cast<uint32_t *>(begin), values);
+        if (from)
+            measure(values, from, ticks());
         if (c.count)
             if (auto line = cleared.note())
                 swofty::log("[vfx] %llu car value(s) for the particle effects are not a number (first at index %llu); they "
