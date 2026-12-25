@@ -312,7 +312,7 @@ impl Shell {
         let s = &mut self.social;
         match fetched.me {
             Ok(me) => {
-                s.cleared_up_to = config.notices_cleared.get(&me.user.id).cloned();
+                s.cleared_up_to = config.notices_cleared.get(&me.profile.user.id).cloned();
                 s.data.took_me(me);
                 s.set_away = false;
                 if s.data.me.as_ref().and_then(|p| p.status) != Some(start) {
