@@ -659,6 +659,7 @@ impl Bundle {
         if !f1_manager_24_first {
             c.f1_manager_24(&from.f1_manager_24);
         }
+        c.earlier_live_logs(&from.f1_manager_24);
         c.entries.extend(crash_entries);
         let found = match (crash_report.as_deref(), crash.is_none()) {
             (Some(text), _) => CrashFound::Report(text),

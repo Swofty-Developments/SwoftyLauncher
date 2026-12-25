@@ -4,7 +4,7 @@
 //! installed, and the summary's F1 Manager 2024 line and section, read from them.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 
@@ -26,6 +26,10 @@ pub(super) const UE_LOG_CAP: u64 = 2 << 20;
 /// How many of the game's Unreal logs are sent, the newest first: the game renames the last one to
 /// `F1Manager24-backup-<time>.log` when it starts, so the second is the session before.
 const UE_LOGS: usize = 2;
+/// The live session logs written to this recently are sent as well as the newest [`LIVE_LOGS`], the newest first, for as
+/// long as all of them together, before compression, stay within [`LIVE_TOTAL`].
+const LIVE_RECENT: Duration = Duration::from_secs(24 * 60 * 60);
+const LIVE_TOTAL: u64 = 8 << 20;
 /// A Swofty Std native log is cut to this.
 const NATIVE_LOG_CAP: u64 = 1 << 20;
 /// The folder of the multiplayer module's state, in the data folder, that keeps the uploads the host refused.
@@ -137,6 +141,19 @@ impl F1Manager24 {
             .collect();
         logs.sort_by(|a, b| b.cmp(a));
         logs.into_iter().take(UE_LOGS).map(|(_, p)| p).collect()
+    }
+
+    /// The multiplayer module's live session logs, the newest first.
+    fn live_logs(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = std::fs::read_dir(self.store.dir.join(LIVE))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "jsonl"))
+            .collect();
+        out.sort_by_key(|p| std::cmp::Reverse(modified(p)));
+        out
     }
 
     /// The logs of Swofty Std native in the game's `Saved/Swofty/`: the loader's, and the core's for starts the
@@ -439,15 +456,7 @@ impl Collector {
                 REJECTED_CAP,
             );
         }
-        let mut live: Vec<PathBuf> = std::fs::read_dir(f1m.store.dir.join(LIVE))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "jsonl"))
-            .collect();
-        live.sort_by_key(|p| std::cmp::Reverse(modified(p)));
-        for log in live.iter().take(LIVE_LOGS) {
+        for log in f1m.live_logs().iter().take(LIVE_LOGS) {
             self.file_with_head(format!("{DIR}/live/{}", file_name(log)), log, LIVE_CAP, LIVE_HEAD);
         }
         let trace = f1m.store.dir.join(LAUNCH_TRACE);
@@ -510,6 +519,34 @@ impl Collector {
                         .push(format!("{to}: not a text file of the report, left out"));
                 }
             }
+        }
+    }
+
+    /// The other rooms of the last day. Collected after every other log, so they take no room from one.
+    pub(super) fn earlier_live_logs(&mut self, f1m: &F1Manager24) {
+        if !f1m.used() {
+            return;
+        }
+        let live = f1m.live_logs();
+        let sent = |p: &PathBuf| std::fs::metadata(p).map_or(0, |m| m.len().min(LIVE_CAP));
+        let (newest, earlier) = live.split_at(live.len().min(LIVE_LOGS));
+        let mut used: u64 = newest.iter().map(sent).sum();
+        let now = SystemTime::now();
+        let recent: Vec<&PathBuf> = earlier
+            .iter()
+            .filter(|p| !now.duration_since(modified(p)).is_ok_and(|age| age > LIVE_RECENT))
+            .collect();
+        for (i, log) in recent.iter().enumerate() {
+            used += sent(log);
+            if used > LIVE_TOTAL {
+                self.skipped.push(format!(
+                    "{DIR}/live: {} more room log(s) of the last 24 hours, left out: over {} together",
+                    recent.len() - i,
+                    super::size(LIVE_TOTAL)
+                ));
+                break;
+            }
+            self.file_with_head(format!("{DIR}/live/{}", file_name(log)), log, LIVE_CAP, LIVE_HEAD);
         }
     }
 }
