@@ -184,6 +184,7 @@ UNITS = [
     Unit('radio', 'Radio module unit test', 'zig'),
     Unit('voice', 'Voice commands unit test', 'zig'),
     Unit('race_retirement', 'Race retirement driver guard unit test'),
+    Unit('track_space_gap', 'Track space gap guard unit test'),
     Unit('red_flag_recompute', 'Red flag recompute guard unit test'),
     Unit('empty_stints', 'Empty stint list guard unit test'),
     Unit('entrant_vehicle', 'Entrant vehicle guard unit test'),
