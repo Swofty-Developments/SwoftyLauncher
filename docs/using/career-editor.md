@@ -38,6 +38,8 @@ Load a career and go to Team HQ. The **Career Editor** page shows the game, the 
 
 To race a modded track, import its zip with the [Simplified Importer](/using/mods), turn it on in the profile and press **Play** to build; it then shows under **Modded tracks**. A track already on this season's calendar isn't listed again. A track turned on after the last build appears once the profile builds again; **Play** builds it. Under the forms, the page names each track it doesn't offer and why, such as a track whose mod is off. An older launcher lists only tracks this championship already has.
 
+The calendar in Team HQ can keep showing the old track after a change. The game rebuilds those tiles from its own list of dates each time the career loads, so a tile can name the track that used to be on that date. The weekend itself runs on the track **Season** shows.
+
 The number of rounds stays as the season started. The game keeps its own list of race weekends for the season, set by the season length, and the career moves through those dates; the season ends after its last race weekend. **Add a round** and **Remove a round** are open only on a season whose round count no longer matches that list.
 
 A season edited with Career Mode Editor 0.3.4 or older can have more or fewer rounds than race weekends. After its last round the game then goes to a race weekend that no longer exists and crashes, or the season can't finish. **Season** then shows **Round count** with **Repair the round count**:
