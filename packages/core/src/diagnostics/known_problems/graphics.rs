@@ -25,6 +25,21 @@ pub(super) fn out_of_memory(e: &Evidence) -> bool {
     crash_holds(e, &["8007000e", "e_outofmemory"])
 }
 
+/// What the core logs when the game could not create a graphics memory heap.
+pub(super) const HEAP_FAILURE: &str = "[render] graphics heap failure ";
+
+/// The exit code of a game Windows closed because it had stopped responding.
+const NOT_RESPONDING: u32 = 0xcfff_ffff;
+
+/// Whether the game was refused graphics memory and then stopped responding until Windows closed it. There is no
+/// crash record then.
+fn froze_out_of_memory(e: &Evidence) -> bool {
+    e.code == Some(NOT_RESPONDING)
+        && e.loader
+            .lines()
+            .any(|l| l.contains(HEAP_FAILURE) && l.contains("0x8007000e"))
+}
+
 /// The names of the addons that drew with Swofty's overlay in the session.
 pub(super) fn painters(e: &Evidence, overlay: &SessionOverlay) -> Vec<String> {
     overlay
@@ -400,7 +415,8 @@ fn invalid_graphics_call(e: &Evidence, mods: &[(&'static str, Vec<String>)]) -> 
 
 pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     let e = c.evidence;
-    if !c.on_windows || !out_of_memory(e) {
+    let froze = froze_out_of_memory(e);
+    if !c.on_windows || !(froze || out_of_memory(e)) {
         return None;
     }
     // A D3D allocation also needs Windows commit. Don't infer a full graphics card from
@@ -410,10 +426,17 @@ pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
         if !super::memory::commit_used_up(e) {
             d.title = "F1 25 couldn't allocate memory for graphics".to_owned();
         }
-        d.what = format!(
-            "Windows had already committed {percent}% of its memory limit at the last check. \
-             F1 25 then failed to allocate a graphics resource. Close memory-heavy apps before trying again."
-        );
+        d.what = if froze {
+            format!(
+                "Windows had {percent}% of its memory limit in use at the last check. F1 25 couldn't get memory for \
+                 its graphics and stopped responding."
+            )
+        } else {
+            format!(
+                "Windows had already committed {percent}% of its memory limit at the last check. \
+                 F1 25 then failed to allocate a graphics resource. Close memory-heavy apps before trying again."
+            )
+        };
         return Some(d);
     }
     let (causes, mut steps) = graphics_causes(e);
@@ -438,10 +461,11 @@ pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     } else {
         causes.as_str()
     };
+    let ended = if froze { "stopped responding" } else { "closed" };
     Some(Diagnosis {
         id: "out_of_memory",
         title: "F1 25 ran out of graphics memory".to_owned(),
-        what: format!("The game couldn't get the memory it asked for (E_OUTOFMEMORY), so it closed.{what}"),
+        what: format!("The game couldn't get the memory it asked for (E_OUTOFMEMORY), so it {ended}.{what}"),
         steps,
     })
 }
