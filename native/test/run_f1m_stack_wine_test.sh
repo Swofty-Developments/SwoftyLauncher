@@ -33,8 +33,7 @@ set +e
 status=0
 overflow() {
     rm -f "$OUT/$1.log" "$OUT/$1.log.flag"
-    (cd "$OUT" && timeout 120 "${RUN[@]}" ./stack_wine_test.exe "$1.log" "$1") >/dev/null 2>&1
-    code=$?
+    code=$(cd "$OUT" && timeout 120 "${RUN[@]}" ./stack_wine_test.exe "$1.log" "${2:-$1}" 2>/dev/null | tr -d '\r')
 }
 # Whole: a record cut off by the end of the stack does not count.
 recorded() { grep -q 'EXCEPTION_STACK_OVERFLOW 0xc00000fd' "$OUT/$1.log" && grep -q '^end' "$OUT/$1.log"; }
@@ -52,16 +51,23 @@ start() { [[ $(sed -n '/^stack in use/,/^end/p' "$OUT/65536.log" | grep "stack_w
 unflagged() { [[ -f $OUT/65536.log.flag && ! -s $OUT/65536.log.flag ]]; }
 overflow 65536
 expect "with 64 KB reserved the overflow is recorded" recorded 65536
-expect "the process still ends on it (exit code $code)" test "$code" -ne 0
+ended() { [[ $code == "exit code 0xc0000"* ]]; }
+expect "the process still ends on it ($code)" ended
 expect "the record has the calls that repeat" own
 expect "the record has how much of the stack was in use" used
 expect "the record has how the thread got there" start
 expect "the car look flag is left to the launcher" unflagged
 for room in 0 4096 8192 12288 16384 24576 32768; do
     overflow "$room"
-    if recorded "$room"; then echo "seen: with $room bytes reserved: recorded (exit code $code)"; else
-        echo "seen: with $room bytes reserved: nothing recorded (exit code $code)"
+    if recorded "$room"; then echo "seen: with $room bytes reserved: recorded ($code)"; else
+        echo "seen: with $room bytes reserved: nothing recorded ($code)"
     fi
+done
+for case in "noted-0 0" "noted-64k 65536" "noted-guard 0"; do
+    read -r name room <<<"$case"
+    overflow "$name" "$room"
+    echo "seen: $name: $code, $(grep -c '^exception: ' "$OUT/$name.log") recorded"
+    cat "$OUT/$name.log.seen"
 done
 [[ $status == 0 ]] && echo "f1m stack test: ALL PASSED" || echo "f1m stack test: FAILED"
 exit $status
