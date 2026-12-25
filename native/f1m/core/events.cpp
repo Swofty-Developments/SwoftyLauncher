@@ -319,9 +319,21 @@ bool Receiver::holds(const std::vector<Waiting> &all, size_t i)
             return std::find(types.begin(), types.end(), w.event.type) != types.end() && (!same_car || w.event.car == e.car);
         });
     };
+    // The end of one that was out before these: the first of its kind among them is no start.
+    const auto ends_a_known = [&](std::initializer_list<uint8_t> types) {
+        const auto first = std::ranges::find_if(
+            all, [&](const Waiting &w) { return std::find(types.begin(), types.end(), w.event.type) != types.end(); });
+        return first->event.type != *types.begin() && !then(types);
+    };
     switch (e.type) {
     case RED_FLAG:
         return !then({RED_FLAG, RED_FLAG_OVER});
+    case RED_FLAG_OVER:
+        return ends_a_known({RED_FLAG, RED_FLAG_OVER});
+    case SAFETY_CAR_GONE:
+        return ends_a_known({SAFETY_CAR, SAFETY_CAR_IN, SAFETY_CAR_GONE});
+    case VIRTUAL_OVER:
+        return ends_a_known({VIRTUAL, VIRTUAL_ENDS, VIRTUAL_OVER});
     case SAFETY_CAR:
     case SAFETY_CAR_IN:
     case VIRTUAL:
