@@ -68,23 +68,24 @@ const shot = computed(() => a.value?.media?.[at.value]);
         <button v-if="!many && versions.length > 5" type="button" class="sw-btn" @click="many = true">Show all {{ versions.length }} versions</button>
       </div>
       <aside class="ab-side">
-        <a class="sw-btn sw-btn--go sw-btn--wide" :href="to('/#download')">Get it in the launcher</a>
-        <p class="tt-quiet">Open Discover in the launcher and search for "{{ a.name }}". It installs in one click.</p>
+        <a v-if="a.latest" class="sw-btn sw-btn--go sw-btn--wide" :href="to('/#download')">Get it in the launcher</a>
+        <p v-if="!a.latest" class="tt-quiet">The creator took every version down, so it can't be installed right now.</p>
+        <p v-else class="tt-quiet">Open Discover in the launcher and search for "{{ a.name }}". It installs in one click.</p>
         <a v-if="mine" class="sw-btn sw-btn--wide" :href="`${to('/publish/')}?game=${a.game}#addon/${a.id}`">Edit addon</a>
         <dl>
           <div><dt>Downloads</dt><dd>{{ number(a.downloads) }}</dd></div>
           <div><dt>Last 30 days</dt><dd>{{ number(a.downloads_30d) }}</dd></div>
           <div><dt>Stars</dt><dd>{{ number(a.stars) }}</dd></div>
-          <div><dt>Version</dt><dd>{{ a.latest.version }}</dd></div>
+          <div v-if="a.latest"><dt>Version</dt><dd>{{ a.latest.version }}</dd></div>
           <div><dt>Updated</dt><dd>{{ date(a.updated_at) }}</dd></div>
-          <div><dt>Size</dt><dd>{{ fileSize(a.latest.size) }}</dd></div>
-          <div v-if="a.latest.launcher"><dt>Launcher</dt><dd>{{ a.latest.launcher }}</dd></div>
-          <div v-if="a.latest.coop"><dt>Co-op</dt><dd>Works in Co-op</dd></div>
+          <div v-if="a.latest"><dt>Size</dt><dd>{{ fileSize(a.latest.size) }}</dd></div>
+          <div v-if="a.latest?.launcher"><dt>Launcher</dt><dd>{{ a.latest.launcher }}</dd></div>
+          <div v-if="a.latest?.coop"><dt>Co-op</dt><dd>Works in Co-op</dd></div>
         </dl>
         <Trend v-if="a.trend?.downloads?.some(Boolean)" class="ab-chart" :trend="a.trend" />
-        <template v-if="a.latest.requires?.length">
+        <template v-if="a.latest?.requires?.length">
           <h3>Needs</h3>
-          <p v-for="r in a.latest.requires" :key="r.id"><a :href="place.link({ addon: r.id })">{{ r.id }}</a> <span class="tt-quiet">{{ r.version }}</span></p>
+          <p v-for="r in a.latest.requires" :key="r.id"><template v-if="r.id === 'swofty.core'">{{ r.id }}</template><a v-else :href="place.link({ addon: r.id })">{{ r.id }}</a> <span class="tt-quiet">{{ r.version }}</span></p>
         </template>
       </aside>
     </div>

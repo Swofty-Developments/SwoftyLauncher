@@ -116,6 +116,6 @@ export const TrackMap = {
       cancelAnimationFrame(frame);
     });
     watch(() => [props.laps, props.time], schedule);
-    return () => h("canvas", { ref: canvas, class: "tt-map", "aria-label": "Track map with the car position" });
+    return () => h("canvas", { ref: canvas, class: "tt-map", "aria-label": "The track with the car's position" });
   },
 };
