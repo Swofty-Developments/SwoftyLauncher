@@ -341,14 +341,12 @@ const SMOOTH_MOTION_WAIT: &str = "\
       #2 KERNELBASE.dll+0x1ae38 .text fn +0x1ae00+0x38
       #3 NvPresent64.dll+0x1431f9 .text fn +0x1431e0+0x19
 ";
-const PACER_STOPPED: &str = "\
-  thread 27024, priority 15 \"nvp.pacer_0\"
+const PACER_STOPPED: &str = "  thread 27024, priority 15 \"nvp.pacer_0\"
       #0 win32u.dll+0x1da4 .text fn +0x1d90+0x14
       #1 USER32.dll+0x47511 .text fn +0x474bc+0x55
       #2 dxgi.dll+0x366ad .text fn +0x3628c+0x421
 ";
-const PACER_IDLE: &str = "\
-  thread 27024, priority 15 \"nvp.pacer_0\"
+const PACER_IDLE: &str = "  thread 27024, priority 15 \"nvp.pacer_0\"
       #0 ntdll.dll+0x16a064 .text fn +0x16a050+0x14
       #1 NvPresent64.dll+0x1431f9 .text fn +0x1431e0+0x19
 ";

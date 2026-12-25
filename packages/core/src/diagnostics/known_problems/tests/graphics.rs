@@ -568,6 +568,11 @@ const TWO_FRAME_GENERATIONS: &str = "\
 
 #[test]
 fn a_crash_with_smooth_motion_and_frame_generation_on_names_both() {
+    let later = TWO_FRAME_GENERATIONS.replace("at start the game's", "the game's");
+    assert_eq!(
+        diagnose(&ev(&later, &["F1_25.exe"])).unwrap().id,
+        "two_frame_generations"
+    );
     let d = diagnose(&ev(TWO_FRAME_GENERATIONS, &["F1_25.exe"])).unwrap();
     assert_eq!(d.id, "two_frame_generations");
     assert!(d.title.contains("probably"), "{}", d.title);

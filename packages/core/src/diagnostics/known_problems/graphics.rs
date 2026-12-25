@@ -176,12 +176,13 @@ pub(super) fn driver_steps() -> Vec<String> {
 pub(super) const CAR_PACK_RESOURCES: usize = 1000;
 
 /// Whether the game's graphics settings had frame generation on, as Swofty's
-/// overlay last read them.
+/// overlay last read them. A crash as the graphics start leaves only the line
+/// from "at start".
 pub(super) fn frame_gen_on(loader: &str) -> bool {
     loader
         .lines()
         .rev()
-        .find(|l| l.contains("[overlay] the game's hardware settings"))
+        .find(|l| l.contains("[overlay] ") && l.contains("the game's hardware settings"))
         .is_some_and(|l| l.contains("have frame generation on"))
 }
 
