@@ -1152,6 +1152,7 @@
   "This table has no rows in the stock database.": "В стандартной базе данных у этой таблицы нет строк.",
   "This update is no longer available or another version is already queued.": "Это обновление больше недоступно, или другая версия уже в очереди.",
   "Time Trial": "Заезд на время",
+  "Time Trial laps won't count with {names} enabled.": "В режиме «Заезд на время» круги не пойдут в зачёт, пока включены следующие дополнения — {names}.",
   "Time Trial boards": "Таблицы заезда на время",
   "Time Trial laps show up here once they are uploaded.": "Круги из заезда на время появятся здесь после загрузки.",
   "Track can't be used": "Трассу нельзя использовать",

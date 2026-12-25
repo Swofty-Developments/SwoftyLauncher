@@ -11,7 +11,7 @@ use swofty_core::online::timetrial::barred::{self, Barred};
 use swofty_core::online::timetrial::fingerprint::{self, Played, Session, Setup};
 use swofty_core::online::timetrial::queue::{Entry, Folder, Limits, Queue, unix_now};
 use swofty_core::online::timetrial::upload::{self, Watcher};
-use swofty_core::online::timetrial::{self, token};
+use swofty_core::online::timetrial::{self, token, unranked};
 use swofty_core::store::Store;
 
 use crate::commands::{Execute, Invocation};
@@ -154,6 +154,11 @@ fn list(store: &Store, profile: &str) {
             "Time Trial boards uploads are off: sign in with Discord and leave Time Trial boards on in Settings"
         );
     }
+    if let Ok(names) = unranked::for_store(store, profile)
+        && let Some(line) = unranked::warning(&names)
+    {
+        println!("{line}");
+    }
     let listed = barred::current(&store.root, unix_now()).unwrap_or_default();
     let enabled = barred::for_store(store, profile, &listed);
     if let Some(line) = barred::warning(&enabled.iter().collect::<Vec<_>>()) {
@@ -269,12 +274,18 @@ pub fn begin(
     config: &swofty_core::session::Config,
     profile: &str,
     g: &Game,
-) -> Option<Watcher> {
+) -> Result<Option<Watcher>> {
+    let launch = SESSION_BOARDS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    hand_over_integrity(&g.dir, launch.integrity.as_ref());
+    unranked::write_session(&g.dir, &launch.unranked)?;
+    if let Some(line) = unranked::warning(&launch.unranked) {
+        say("laps", &line);
+        return Ok(None);
+    }
     barred_for_launch(store, profile, &g.dir);
-    hand_over_integrity(&g.dir, session_integrity().as_ref());
     let Some(_) = token(&store.root, config) else {
         timetrial::clear_session_keys(&g.dir);
-        return None;
+        return Ok(None);
     };
     let played = Played {
         store: store.clone(),
@@ -295,12 +306,13 @@ pub fn begin(
     };
     if let Err(e) = timetrial::write_session_keys(&g.dir, nonce.as_ref(), config.time_trial_ingame) {
         say("laps", &format!("lap recording is off: {e}"));
-        return None;
+        return Ok(None);
     }
-    let integrity = session_integrity()
+    let integrity = launch
+        .integrity
         .and_then(|state| serde_json::to_value(state).ok())
         .unwrap_or(Value::Null);
-    Some(Watcher::start(
+    Ok(Some(Watcher::start(
         &store.root,
         &g.dir,
         config,
@@ -309,7 +321,7 @@ pub fn begin(
         integrity,
         prints,
         |line| say("laps", line),
-    ))
+    )))
 }
 
 /// What a session asked for of the integrity module: what the fetch came to, and whether it was the local build.
@@ -336,7 +348,16 @@ pub fn integrity(store: &Store, out: &dyn Fn(&str)) -> Option<Asked> {
     Some(asked)
 }
 
-static SESSION_INTEGRITY: std::sync::Mutex<Option<integrity::State>> = std::sync::Mutex::new(None);
+#[derive(Clone)]
+struct SessionBoards {
+    integrity: Option<integrity::State>,
+    unranked: Vec<String>,
+}
+
+static SESSION_BOARDS: std::sync::Mutex<SessionBoards> = std::sync::Mutex::new(SessionBoards {
+    integrity: None,
+    unranked: Vec::new(),
+});
 
 /// The line a session prints when it blocks Time Trial in game.
 pub const BLOCKED_LINE: &str = "integrity module: Time Trial is blocked in game this session, as its laps would not count; \
@@ -345,7 +366,13 @@ pub const BLOCKED_LINE: &str = "integrity module: Time Trial is blocked in game 
 /// Keep what this session did about the integrity module: as the note the launcher shows at Play when none was
 /// placed, for the core when the game starts ([`begin`]) and for the laps the session records. `core` is whether
 /// the build runs the core; one without it records no laps, so it asked for nothing.
-pub fn note_integrity(store: &Store, asked: Option<&Asked>, core: bool, out: &dyn Fn(&str)) {
+pub fn note_integrity(
+    store: &Store,
+    asked: Option<&Asked>,
+    core: bool,
+    unranked: Vec<String>,
+    out: &dyn Fn(&str),
+) {
     let asked = asked.filter(|_| core);
     let state = asked.map(|(found, local)| integrity::State::of(found, *local));
     let missing = asked.and_then(|(found, _)| found.as_ref().err());
@@ -357,14 +384,10 @@ pub fn note_integrity(store: &Store, asked: Option<&Asked>, core: bool, out: &dy
     if state.as_ref().and_then(integrity::State::blocked).is_some() {
         out(BLOCKED_LINE);
     }
-    *SESSION_INTEGRITY.lock().unwrap_or_else(|e| e.into_inner()) = state;
-}
-
-fn session_integrity() -> Option<integrity::State> {
-    SESSION_INTEGRITY
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
+    *SESSION_BOARDS.lock().unwrap_or_else(|e| e.into_inner()) = SessionBoards {
+        integrity: state,
+        unranked,
+    };
 }
 
 fn hand_over_integrity(game: &std::path::Path, state: Option<&integrity::State>) {
@@ -381,6 +404,7 @@ pub fn end(watcher: Option<Watcher>, game: &std::path::Path) {
         w.finish();
         timetrial::clear_session_keys(game);
     }
+    unranked::write_session(game, &[]).ok();
     barred::write_session(game, &[]).ok();
     hand_over_integrity(game, None);
 }

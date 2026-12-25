@@ -464,7 +464,7 @@ void Overlay::setup()
     if (menu)
         swofty::log("[main-menu] the present hook arms for the main menu panel and video card");
     if (barred)
-        swofty::log("[tt-barred] the present hook arms for the Time Trial barred addons warning");
+        swofty::log("[tt-barred] the present hook arms for the Time Trial addon warning");
     if (cover)
         swofty::log("[cover] a direct start is requested; the present hook arms for its cover screen");
     if (osd)
