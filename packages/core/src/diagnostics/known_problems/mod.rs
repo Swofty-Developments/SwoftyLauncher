@@ -8,7 +8,7 @@
 
 mod broken_addons;
 mod career;
-mod career_numbers;
+mod coop_list;
 mod crash_record;
 mod dll_blocked;
 mod evidence;
@@ -58,7 +58,7 @@ use career::{
     retirement_driver_crash, sent_to_team_hq, sent_to_team_hq_crash, sequencer_record_crash, third_car_line,
     third_car_line_crash, weekends_track_crash, weekends_track_record_bad_index,
 };
-pub use career_numbers::{OTHER_NUMBERS, other_numbers};
+pub use coop_list::{NO_COOP_LIST, no_coop_list};
 pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
@@ -95,7 +95,7 @@ pub fn log_needles() -> &'static [&'static str] {
     &[
         tyres::TYRES_UNPLACED,
         logos::LOGOS_UNWRITABLE,
-        career_numbers::COOP_STOPPED,
+        coop_list::COOP_STOPPED,
         saves::KEPT_WRITE_FAILED,
         saves::HIGHLIGHTS_PUT_BACK,
         stall::PROFILE_LOAD,
@@ -193,10 +193,10 @@ pub fn overlay_hidden(session: &SessionRecord, game: Option<&Path>, store: &Stor
     hidden_overlay(&e, &painters)
 }
 
-/// Why the core closed F1 25 at the session load of a Co-op career in `session`: the save holds another PC's addon
-/// numbers.
-pub fn coop_numbers(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
-    other_numbers(&evidence(session, game, store))
+/// Why the core closed F1 25 at the session load of a Co-op career in `session`: this PC has no
+/// entrant list for it.
+pub fn coop_list_missing(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
+    no_coop_list(&evidence(session, game, store))
 }
 
 /// Why `session` ran without a DLL Swofty placed, when its log says Windows blocked loading it.

@@ -1,4 +1,4 @@
-#include "core/boxes/era/coop_pick.hpp"
+#include "core/boxes/era/coop_stop.hpp"
 #include "core/guards/guard.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -6,7 +6,6 @@
 #include <swofty/mixin.hpp>
 
 #include <cstdint>
-#include <mutex>
 #include <string>
 
 // Co-op list guard (re/bindings/session/site_Sess_GarageSlots_*.json).
@@ -16,14 +15,15 @@
 // assignments 0 (the list's previous season standings) and 3 (its fixed garages): ACCESS_VIOLATION reading 0x48 at
 // F1_25.exe+0x24ab144.
 //
-// boxes/picker/sessions.cpp takes the setup mode's only list as the load begins when the career's numbers fit this PC,
-// and leaves here why a load has none. At the two reads the guard closes the game with that reason when the list is still
-// missing. It waits until then because a list the room sends can arrive after the load began. The instruction behind the
-// site would fault in every case the guard stops, so it ends no session that could go on.
+// At those two reads the guard closes the game with a line that says why, only for a Co-op career and only while there is
+// no list. It chooses no list and changes nothing. A list the room sends after the load began is there by then, so that
+// load goes on. The instruction behind each site would fault in every case the guard stops, so it ends no session that
+// could go on.
 //
-// Only for a Co-op career. In any other mode, and with a list, the game's code runs unchanged.
+// Not covered: a third unchecked read of the list in the same function (0x1424aac1f on Steam 1.0.145), before the switch
+// over the garage assignments. The game skips it for the class of manager the reported crashes had.
 //
-// SWOFTY_COOP_LIST_GUARD=0 turns it off, with the choice of the only list.
+// SWOFTY_COOP_LIST_GUARD=0 turns it off.
 
 namespace {
 
@@ -35,29 +35,13 @@ constexpr const char *STANDINGS = "site_Sess_GarageSlots_ListStandings";
 constexpr const char *ASSIGNMENTS = "site_Sess_GarageSlots_ListAssignments";
 constexpr uintptr_t SELECTED_LIST = 0xe18;
 
-struct Held {
-    std::mutex lock;
-    std::string why;
-};
-
-Held &held()
-{
-    static Held h;
-    return h;
-}
+constinit runtime::era::CoopLoad load;
 
 void list_read(SwoftyContext *c)
 {
     uintptr_t list = 0;
-    if (!swofty::mem::read(static_cast<uintptr_t>(c->r15) + SELECTED_LIST, list))
-        return;
-    std::string why;
-    {
-        std::lock_guard<std::mutex> g(held().lock);
-        why = held().why;
-    }
-    if (runtime::era::coop_stops(list, why))
-        runtime::era_stop_session_load(why);
+    if (swofty::mem::read(static_cast<uintptr_t>(c->r15) + SELECTED_LIST, list) && load.stops(list))
+        runtime::era_stop_session_load(runtime::era::COOP_STOP);
 }
 
 guards::SiteGuard guard{guards::CoreSetId::coop_list,
@@ -68,7 +52,7 @@ guards::SiteGuard guard{guards::CoreSetId::coop_list,
                             .needs = {STANDINGS, ASSIGNMENTS},
                             .mixins = {{STANDINGS, SWOFTY_MIXIN_SITE, 100, (void *)&list_read, nullptr},
                                        {ASSIGNMENTS, SWOFTY_MIXIN_SITE, 100, (void *)&list_read, nullptr}},
-                            .armed = "a Co-op career whose entrant list is not on this PC stops with the reason instead of "
+                            .armed = "a Co-op career whose list of cars is not on this PC stops with a message instead of "
                                      "faulting in the garage step",
                         }};
 
@@ -76,16 +60,6 @@ guards::SiteGuard guard{guards::CoreSetId::coop_list,
 
 namespace runtime {
 
-bool coop_list_on()
-{
-    char value[16];
-    return !guards::env_off(ENV, value);
-}
-
-void coop_list_expect(const std::string &why)
-{
-    std::lock_guard<std::mutex> g(held().lock);
-    held().why = why;
-}
+void coop_list_load(const std::string &game_mode) { load.begin(game_mode); }
 
 }

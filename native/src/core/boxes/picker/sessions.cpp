@@ -17,7 +17,6 @@
 #include <ctime>
 #include <optional>
 #include <set>
-#include <tuple>
 
 namespace era_picker {
 
@@ -203,105 +202,6 @@ void driver_career_load(uintptr_t ctx, bool room)
         swofty::log("[era] Driver Career load: %s", pick.line.c_str());
 }
 
-constexpr size_t SETUP_ENTRANTS_SYSTEM = 0xf78;
-constexpr size_t DRIVER_TABLES = 0x268, TEAM_TABLES = 0x2c8, VEHICLE_TABLES = 0x328;
-constexpr size_t TABLE_BEGIN = 0x8, TABLE_END = 0x10, TABLE_SLOT = 0x10, SLOT_RECORD = 0x8;
-
-bool row_loaded(uintptr_t entrants_system, logic::CoopTable table, uint16_t id)
-{
-    size_t at = table == logic::CoopTable::team      ? TEAM_TABLES
-                : table == logic::CoopTable::vehicle ? VEHICLE_TABLES
-                                                     : DRIVER_TABLES;
-    uintptr_t slots = 0, begin = 0, end = 0, record = 0;
-    return entrants_system && mem::read(entrants_system + at, slots) && slots && mem::read(slots + TABLE_BEGIN, begin) &&
-           mem::read(slots + TABLE_END, end) && begin && end > begin && id < (end - begin) / TABLE_SLOT &&
-           mem::read(begin + id * TABLE_SLOT + SLOT_RECORD, record) && record;
-}
-
-std::vector<logic::CoopCar> coop_cars(uintptr_t begin, uintptr_t end)
-{
-    std::vector<logic::CoopCar> out;
-    int64_t n = logic::entrant_count(begin, end);
-    for (int64_t i = 0; i < n; ++i) {
-        uintptr_t at = begin + size_t(i) * logic::ENTRANT_RECORD;
-        logic::CoopCar c;
-        if (mem::read(at + logic::ENTRANT_TEAM, c.team) && mem::read(at + logic::ENTRANT_TEAM - 2, c.team_kind) &&
-            mem::read(at + logic::ENTRANT_VEHICLE_ID, c.vehicle) &&
-            mem::read(at + logic::ENTRANT_VEHICLE_ID - 2, c.vehicle_kind) && mem::read(at + logic::ENTRANT_DRIVER, c.driver) &&
-            mem::read(at + logic::ENTRANT_DRIVER - 2, c.driver_kind))
-            out.push_back(c);
-    }
-    return out;
-}
-
-logic::CoopAdded coop_added()
-{
-    namespace moments = swofty_core::apply::moments;
-    logic::CoopAdded out;
-    const std::string kept = moments::registry_file("row-ids.json");
-    std::map<std::string, int64_t> rows = logic::kept_rows(kept);
-    out.known = !rows.empty();
-    // In a room this start's rows can have its host's numbers instead of the kept ones.
-    std::vector<std::map<std::string, int64_t>> sources{std::move(rows)};
-    if (moments::room_boot())
-        sources.push_back(logic::room_at(moments::registry_file("room-ids.json"), int64_t(std::time(nullptr))).rows);
-    auto &ids = swofty_core::apply::ids::store();
-    const std::tuple<const char *, const char *, std::set<uint16_t> *> tables[] = {
-        {"/entrants.teams.team/", "team.identity", &out.teams},
-        {"/entrants.vehicles.vehicle/", "vehicle", &out.vehicles},
-        {"/entrants.drivers.driver/", "driver.identity", &out.drivers}};
-    for (auto &[table, registry, into] : tables) {
-        for (const auto &source : sources)
-            for (const auto &[row, id] : source)
-                if (row.find(table) != std::string::npos && id >= 0 && id < logic::NO_TEAM)
-                    into->insert(uint16_t(id));
-        for (int64_t id : ids.ids_of(registry))
-            if (id >= 0 && id < logic::NO_TEAM)
-                into->insert(uint16_t(id));
-    }
-    return out;
-}
-
-// A Co-op career the game left without a list takes the setup mode's only one when the career's numbers fit this PC
-// (era/coop_pick.hpp). The co-op list guard stops the load where the game reads the list, when there is still none.
-void coop_list_load(uintptr_t ctx)
-{
-    uintptr_t holder = 0, setup = 0, list = 0, entrant_setup = 0, begin = 0, end = 0, system = 0;
-    if (!runtime::coop_list_on() || !mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, setup) ||
-        !setup || !mem::read(setup + SELECTED_LIST, list))
-        return;
-    runtime::coop_list_expect(logic::coop_stop("the entrant list the session had is gone"));
-    if (list)
-        return;
-    std::vector<void *> ptrs;
-    std::vector<logic::CoopList> lists;
-    if (mem::read(setup + SETUP_ENTRANT_SETUP, entrant_setup) && entrant_setup) {
-        auto cars = lists_of(reinterpret_cast<const uint8_t *>(entrant_setup), ptrs);
-        for (size_t i = 0; i < ptrs.size(); ++i) {
-            logic::CoopList l{cars[i].name, ptrs[i] != nullptr, {}};
-            uintptr_t at = reinterpret_cast<uintptr_t>(ptrs[i]), lb = 0, le = 0;
-            if (at && mem::read(at + logic::LIST_ENTRANTS_BEGIN, lb) && mem::read(at + logic::LIST_ENTRANTS_END, le))
-                l.cars = coop_cars(lb, le);
-            lists.push_back(std::move(l));
-        }
-    }
-    std::vector<logic::CoopCar> saved;
-    if (mem::read(setup + logic::MGR_SESSION_BEGIN, begin) && mem::read(setup + logic::MGR_SESSION_END, end))
-        saved = coop_cars(begin, end);
-    if (!mem::read(setup + SETUP_ENTRANTS_SYSTEM, system))
-        system = 0;
-    logic::CoopPick pick = logic::coop_list(lists, note_setup_mode(ctx), picker.narrowed_count != 0, saved, coop_added(),
-                                            [&](logic::CoopTable t, uint16_t id) { return row_loaded(system, t, id); });
-    if (lines.coop_list.note())
-        swofty::log("[era] Co-op career load: %s", pick.line.c_str());
-    if (pick.index < 0) {
-        runtime::coop_list_expect(logic::coop_stop(pick.line));
-        return;
-    }
-    ref<void *>(reinterpret_cast<void *>(setup), SELECTED_LIST) = ptrs[size_t(pick.index)];
-    note_list(lists[size_t(pick.index)].name);
-}
-
 // The list a session of another game mode loads, and in `what` that mode's name and "session".
 std::string other_mode_list(uintptr_t ctx, std::string &what)
 {
@@ -325,12 +225,8 @@ std::string grand_prix_load(uintptr_t ctx, std::string &what, bool room_set)
     std::string mode = swofty_core::apply::facts::box_mode(game_mode, room_set);
     if (mode == "driver_career") {
         driver_career_load(ctx, game_mode == "online_career");
-        if (game_mode == "online_career")
-            coop_list_load(ctx);
         return {};
     }
-    if (game_mode == "online_career")
-        coop_list_load(ctx);
     if (mode != "grand_prix")
         return runtime::tt_loaded::follows_list(mode) ? other_mode_list(ctx, what) : std::string();
     std::string track_why = logic::track_missing(swofty_core::apply::tracks::base(), track);
@@ -848,7 +744,7 @@ void era_stop_session_load(const std::string &why) { stop_session_load(why); }
 
 void era_session_load()
 {
-    coop_list_expect({});
+    coop_list_load(swofty_core::apply::moments::session_mode_track().first);
     LoadSeen seen;
     std::set<std::string> room_addons;
     seen.room_set = online_career_room_set(room_addons);

@@ -220,10 +220,9 @@ void era_home_route();
 void era_session_load();
 // Logs why and closes the game at a session load it would crash on (exit code era::CONTINUE_STOP_EXIT).
 [[noreturn]] void era_stop_session_load(const std::string &why);
-// The co-op list guard (guards/career/coop_list_guard.cpp): whether it is on, and why the Co-op career being loaded
-// stops when the game reads its entrant list and has none; empty for any other session.
-bool coop_list_on();
-void coop_list_expect(const std::string &why);
+// A session load begins in this game mode: the co-op list guard (guards/career/coop_list_guard.cpp) acts in a Co-op
+// career only.
+void coop_list_load(const std::string &game_mode);
 // Whether the Time Trial session being loaded holds a list no box names (its name in `list`): its laps get no board.
 bool era_session_unlisted(std::string &list);
 // The running session's points system (boxes/picker/sessions.cpp): era_points_capture reads it from the session's game

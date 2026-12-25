@@ -677,82 +677,21 @@ static bool holds(Node &n, const era::Handle &h)
 
 static void coop_tests()
 {
-    // The career of reports 10947 and 10951: f1_sw_progressive_grid races 2026 cars, the career's season 2012 ones.
-    const uint16_t NONE = era::NO_TEAM;
-    auto car = [](uint16_t team, uint16_t vehicle, uint16_t driver) {
-        era::CoopCar c;
-        c.team = team;
-        c.vehicle = vehicle;
-        c.driver = driver;
-        return c;
-    };
-    std::vector<era::CoopList> lists{{"f1_sw_progressive_grid", true, {car(481, 700, 9), car(485, 701, 3), car(659, 702, 14)}}};
-    era::CoopAdded added;
-    added.known = true;
-    added.teams = {659};
-    added.vehicles = {644, 645, 646};
-    added.drivers = {441};
-    auto loaded = [](era::CoopTable t, uint16_t id) {
-        if (t == era::CoopTable::team)
-            return (id >= 476 && id <= 486) || id == 659;
-        if (t == era::CoopTable::vehicle)
-            return (id >= 644 && id <= 646) || (id >= 700 && id <= 703);
-        return id < 442;
-    };
-    auto pick = [&](const std::vector<era::CoopCar> &saved, bool narrowed = false) {
-        return era::coop_list(lists, "f1_swp", narrowed, saved, added, loaded);
-    };
-
-    era::CoopPick p = pick({car(481, 700, 9), car(485, 701, 14), car(659, 702, 3), car(NONE, NONE, 77)});
-    expect(p.index == 0 && p.line.find("one list, f1_sw_progressive_grid") != std::string::npos,
-           "a Co-op career whose numbers all fit takes the setup mode's only list: " + p.line);
-    p = pick({car(481, 703, 9)});
-    expect(p.index == 0, "a car of the game that is not in the list has the same number on every PC");
-
-    p = pick({car(481, 899, 9), car(693, 897, 9), car(NONE, NONE, 77)});
-    expect(p.index < 0 && p.line.find("not loaded here: team 693, car 897,899") != std::string::npos,
-           "the other PC's numbers, which nothing has here, take no list: " + p.line);
-    std::string stop = era::coop_stop(p.line);
-    expect(stop.find("Co-op career load stopped: ") == 0 &&
-               stop.find("other add-on numbers than this PC uses") != std::string::npos &&
-               stop.find("instead of crashing") != std::string::npos,
-           "and the stop says why: " + stop);
-
-    p = pick({car(481, 645, 9)});
-    expect(p.index < 0 && p.line.find("may be another one: car 645") != std::string::npos,
-           "a number that is an add-on's car here can be another season's car, so it takes no list: " + p.line);
-    p = pick({car(485, 700, 9)});
-    expect(p.index == 0, "a car of the game in another team than the list's is the same car here");
-    added.vehicles.insert(700);
-    p = pick({car(485, 700, 9)});
-    expect(p.index < 0, "an add-on's car counts as the list's only with the list's team");
-    expect(pick({car(481, 700, 9)}).index == 0, "and does with it");
-    added.vehicles.erase(700);
-    p = pick({car(481, 700, 441)});
-    expect(p.index < 0 && p.line.find("driver 441") != std::string::npos, "an add-on's driver takes no list: " + p.line);
-
-    era::CoopCar custom = car(481, 900, 900);
-    custom.vehicle_kind = 1;
-    custom.driver_kind = 2;
-    expect(pick({custom}).index == 0, "a player's own driver and car are no database rows");
-    expect(pick({}).index < 0 && pick({car(NONE, NONE, NONE)}).index < 0, "a career without entrants takes no list");
-    expect(pick({car(481, 700, 9)}, true).index < 0, "a list a box press left as the only one is not taken");
-
-    lists.push_back({"", false, {}});
-    expect(pick({car(481, 700, 9)}).index == 0, "a list slot with nothing loaded does not count");
-    lists.push_back({"f1_2026", true, {car(481, 700, 9)}});
-    p = pick({car(481, 700, 9)});
-    expect(p.index < 0 && p.line.find("2 loaded list(s)") != std::string::npos, "of two lists none is taken: " + p.line);
-    lists.clear();
-    expect(pick({car(481, 700, 9)}).index < 0, "a setup mode without lists takes none");
-
-    lists = {{"f1_sw_progressive_grid", true, {car(481, 700, 9)}}};
-    added.known = false;
-    expect(pick({car(481, 700, 9)}).index == 0 && pick({car(481, 703, 9)}).index < 0,
-           "without this PC's own numbers only what the list holds is known");
-
-    expect(era::coop_stops(0, stop) && !era::coop_stops(0x3b7b786e0, stop) && !era::coop_stops(0, ""),
-           "the load stops only without a list, and only when it is a Co-op career");
+    const uint64_t LIST = 0x3b7b786e0;
+    era::CoopLoad load;
+    expect(!load.stops(0), "co-op list: nothing stops before a session loads");
+    load.begin("online_career");
+    expect(load.stops(0), "co-op list: a Co-op career without a list stops");
+    expect(!load.stops(LIST), "co-op list: a Co-op career with a list goes on, also when the list came after the load began");
+    for (const char *mode : {"driver_career", "my_team", "grand_prix", "online_custom", "time_trial", ""}) {
+        era::CoopLoad other;
+        other.begin(mode);
+        expect(!other.stops(0), std::string("co-op list: no other mode stops: ") + mode);
+    }
+    load.begin("driver_career");
+    expect(!load.stops(0), "co-op list: the load after a Co-op career's does not stop");
+    expect(std::string(era::COOP_STOP).find("Co-op career load stopped: ") == 0,
+           "co-op list: the launcher finds the stop by its first words");
 }
 
 static void continue_tests()
