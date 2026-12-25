@@ -2729,7 +2729,7 @@ fn kept_for_known_problems(text: &str) -> Vec<&str> {
     let got: Vec<&str> = text.split_inclusive('\n').collect();
     let mut kept = Vec::new();
     for (i, l) in got.iter().enumerate() {
-        if l.starts_with("[swofty: ") && l.contains("kept for known problems]") {
+        if l.starts_with("[swofty: ") && l.contains("from the part left out, kept for known problems") {
             let n: usize = l["[swofty: ".len()..].split(' ').next().unwrap().parse().unwrap();
             assert_eq!(got[i + 1..].iter().take(n).copied().collect::<Vec<_>>().len(), n);
             kept.extend(&got[i + 1..i + 1 + n]);
@@ -2832,6 +2832,111 @@ fn the_known_problem_lines_a_cut_loader_log_keeps_stay_within_their_limit() {
         let room = EVIDENCE_KEEP.min((cap - cap / 2 - GAP_NOTE) / 4) as usize;
         assert!(!kept.is_empty() && bytes <= room, "{cap}: {bytes} over {room}");
         assert!(text.contains("more such lines were left out"), "{cap}");
+        assert!(text.ends_with(lines.last().unwrap()));
+    }
+}
+
+/// One line of each kind around a session load, as the loader writes them.
+const SESSION_LINES: [&str; 13] = [
+    "2026-11-22 23:00:00.000 [ 1892] [career] flow \"StateLoadSession\" Entering -> Updating\n",
+    "2026-11-22 23:00:00.001 [ 1892] [game] NETWORK: [makeTyreAllocationExitDecision] is playing false, \
+     areAnyLocalSpectators true, should show screen false, showing screen false\n",
+    "2026-11-22 23:00:00.002 [ 1892] [game] NETWORK: setMyRaceStatus: LoadingSession\n",
+    "2026-11-22 23:00:00.003 [ 1892] [game] NETWORK-READY: sendPlayerReady: playerIx: 0, player ready: 1, \
+     monitor policy: 12, apocalypse time  60.0\n",
+    "2026-11-22 23:00:00.004 [ 1892] [game] NETWORK-READY: handlePlayerMessage: MESSAGE Player IX 25 monitor 12 \
+     ready 1 at time +274.184, apocalypse time 60.0\n",
+    "2026-11-22 23:00:00.005 [ 1892] [game] NETWORK-READY: Policy triggers super-ready for time +285.883: \
+     network time: +255.883\n",
+    "2026-11-22 23:00:00.006 [ 1892] [game] NETWORK: Ready System reports an Apocalypse: kicking timed-out \
+     players.\n",
+    "2026-11-22 23:00:00.007 [ 1892] [game] NETWORK: [presence(1), hash(1)] is not in monitor. Kicking ...\n",
+    "2026-11-22 23:00:00.008 [ 1892] [game] NETWORK: GameSessionManager::onConnectionLeft(1)\n",
+    "2026-11-22 23:00:00.009 [ 1892] [game] NETWORK: Handling eSystemMessageID_KickRequest\n",
+    "2026-11-22 23:00:00.010 [ 1892] [game] NETWORK: onLeavingSession: reason: 12, custom kick reason 11.\n",
+    "2026-11-22 23:00:00.011 [ 1892] [stall] load-stall report 1 of at most 3: a load sits still\n",
+    "2026-11-22 23:00:00.012 [ 1892] [career] flow \"StateSession\" None -> Entering\n",
+];
+
+#[test]
+fn a_cut_loader_log_keeps_the_session_load_lines_of_the_part_it_leaves_out() {
+    for needle in SESSION_LOAD {
+        assert_eq!(
+            SESSION_LINES.iter().filter(|l| l.contains(needle)).count(),
+            1,
+            "{needle}"
+        );
+    }
+    let dir = tmp("loader-session-load");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..4000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    for (i, line) in SESSION_LINES.iter().enumerate() {
+        lines[1800 + 10 * i] = (*line).to_owned();
+    }
+    lines[1855] = TYRE_LINE.to_owned();
+    lines[1856] = "2026-11-22 23:00:00.006 [ 1892] [stall] thread 7, priority 8, waiting\n".to_owned();
+    put(&path, lines.concat());
+    let cap = 40_000;
+    let (data, cut) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    assert!(matches!(cut, Cut::Middle { .. }));
+    let text = String::from_utf8(data).unwrap();
+    let mut wanted = SESSION_LINES.to_vec();
+    wanted.insert(6, TYRE_LINE);
+    assert_eq!(kept_for_known_problems(&text), wanted);
+    assert!(text.contains(
+        "[swofty: 14 line(s) from the part left out, kept for known problems and session loads]\n"
+    ));
+    assert!(text.ends_with(lines.last().unwrap()));
+}
+
+#[test]
+fn a_cut_loader_log_keeps_the_session_load_lines_of_both_parts_around_its_window_stage() {
+    let dir = tmp("loader-session-load-window");
+    let path = dir.join("loader.log");
+    let mut lines = staged_log(400, 12, 400);
+    let stage = lines.iter().position(|l| l == STAGE_LINE).unwrap();
+    lines[150] = SESSION_LINES[0].to_owned();
+    lines[stage + 200] = SESSION_LINES[12].to_owned();
+    put(&path, lines.concat());
+    let cap = 9000;
+    let (data, cut) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    assert!(matches!(cut, Cut::Window { .. }));
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(
+        kept_for_known_problems(&text),
+        [SESSION_LINES[0], SESSION_LINES[12]]
+    );
+}
+
+#[test]
+fn many_session_loads_leave_the_known_problem_lines_their_room() {
+    let dir = tmp("loader-session-load-cap");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..9000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    for line in lines.iter_mut().take(8000).skip(1000) {
+        *line = SESSION_LINES[3].to_owned();
+    }
+    lines[7000] = TYRE_LINE.to_owned();
+    put(&path, lines.concat());
+    for cap in [40_000, 400_000] {
+        let (data, _) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+        assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+        let text = String::from_utf8(data).unwrap();
+        let kept = kept_for_known_problems(&text);
+        let bytes: usize = kept
+            .iter()
+            .filter(|l| **l == SESSION_LINES[3])
+            .map(|l| l.len())
+            .sum();
+        assert!(bytes > 0 && bytes as u64 <= SESSION_KEEP, "{cap}: {bytes}");
+        assert_eq!(kept.iter().filter(|l| **l == TYRE_LINE).count(), 1, "{cap}");
+        assert!(text.contains("limit for session loads was reached"), "{cap}");
         assert!(text.ends_with(lines.last().unwrap()));
     }
 }
