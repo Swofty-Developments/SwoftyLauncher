@@ -8,6 +8,7 @@
 #include "core/hooks/context.hpp"
 #include "core/hooks/hooks.hpp"
 #include "core/hooks/setup_row_text.hpp"
+#include "core/hooks/setup_wire_hooks.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
@@ -63,8 +64,9 @@
 //                                         the layout controls is written again right after (setup_row_text.hpp).
 // Each is looked up on its own. One that does not resolve logs a line and leaves the stock screen (a layout is then
 // never entered), and the layout is left again, with its cells and strings put back, whenever the scope's facts stop
-// matching (checked at every populate and at every Car_Setup_ApplyTuning, so a session in another mode restores before
-// its cars are tuned). A row's name goes on the game's own text key for that slider (the lang override), a section's
+// matching (checked at every populate, at every Car_Setup_ApplyTuning and when the session start loads the fuel, so a
+// session in another mode restores before its cars are tuned). The registry's layouts are read at the first of those and
+// again whenever the setup screen opens. A row's name goes on the game's own text key for that slider (the lang override), a section's
 // title on the tab's title key, the unit on the group's shared range key when every row of that group agrees. A row's
 // description, and the name of a slider without a key of its own (2 and 3), go on the core's per-slider keys
 // (row_desc_key, row_name_key), written into the row's entry and list row after every populate and value change. The layouts are the registry's setup.layout records, and SWOFTY_SETUP_LAYOUT_FILE (a
@@ -244,10 +246,21 @@ bool steps_now(c::SetupSteps &steps)
     return true;
 }
 
+bool early_off()
+{
+    static const bool off = [] {
+        char v[8] = {};
+        return GetEnvironmentVariableA("SWOFTY_SETUP_LAYOUT_EARLY", v, sizeof v) && v[0] == '0';
+    }();
+    return off;
+}
+
 int wanted()
 {
-    if (!g_screen_opened)
+    if (!c::layout_may_be_on(g_screen_opened, swofty_core::setup_wire_hooks::armed(), early_off()))
         return -1;
+    if (!g_loaded)
+        load_layouts();
     auto facts = hooks::core().current();
     return c::pick_layout(g_layouts, facts.get());
 }
@@ -852,7 +865,7 @@ void arm()
         swofty::log("[setups] layout: %s did not resolve; a row's label or format shows only until the game formats it",
                     S_FORMAT.what);
     g_armed = true;
-    swofty::log("[setups] layout hooks armed: layouts are read when the setup screen opens, probe %s", g_probe ? "on" : "off");
+    swofty::log("[setups] layout hooks armed: probe %s", g_probe ? "on" : "off");
 }
 
 }

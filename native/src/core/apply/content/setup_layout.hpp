@@ -357,6 +357,13 @@ inline SetupSteps steps_with(const Layout &l, SetupSteps steps)
     return steps;
 }
 
+// Whether a layout may be on. Once the setup screen opened, always; before that only when the setup messages of a network
+// session do not depend on it (setup_wire_hooks.cpp) and SWOFTY_SETUP_LAYOUT_EARLY=0 is not set.
+inline constexpr bool layout_may_be_on(bool screen_opened, bool messages_apart, bool early_off)
+{
+    return screen_opened || (messages_apart && !early_off);
+}
+
 struct LangSet {
     std::string key, text;
 };

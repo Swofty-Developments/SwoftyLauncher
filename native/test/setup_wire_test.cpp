@@ -180,6 +180,10 @@ int main()
     sw.leave(wr);
     expect(cells == stock && sw.message_steps(cells, false) == stock && sw.message_steps(cells, true) == stock,
            "with no layout on the message has the game's steps");
+    expect(c::layout_may_be_on(true, false, true), "a layout is on once the setup screen opened, whatever the switches");
+    expect(c::layout_may_be_on(false, true, false), "it is on before that when the messages are apart from it");
+    expect(!c::layout_may_be_on(false, false, false), "but not when they are not");
+    expect(!c::layout_may_be_on(false, true, true), "nor when it is switched off");
 
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;
