@@ -439,8 +439,11 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
                         if (!deps.atMenu())
                             return "skipped";
                         if (opened()) {
+                            // The game may still stay at this menu, so the room's button has to be free.
                             started = true;
-                            return handed("load");
+                            now("none");
+                            trace("load: something opened a career first, " + intent.slot + " is left to the button");
+                            return "left";
                         }
                     }
                     started = true;

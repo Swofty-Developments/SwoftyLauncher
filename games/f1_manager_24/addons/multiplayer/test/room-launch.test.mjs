@@ -420,7 +420,7 @@ async function wired(view, screen, { down = 0, engine = null, loadGame = null } 
     });
     const settle = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
     const at = { view, current: screen, is: (id) => at.current === id };
-    factory().wire({
+    const launch = factory().wire({
         options: { bridge: "http://launcher" }, screen: at, log: { info() {}, error(e) { throw new Error(e); } },
         events: { on: (_n, fn) => { heard.push(fn); return { remove() { heard.splice(heard.indexOf(fn), 1); } }; } },
         game: { require: () => Promise.resolve(engine) },
@@ -428,7 +428,7 @@ async function wired(view, screen, { down = 0, engine = null, loadGame = null } 
     });
     await settle();
     return {
-        posts, loads, lines, bridge,
+        posts, loads, lines, bridge, launch,
         async go(id) { at.current = id; heard.slice().forEach((fn) => fn({ id, view })); await settle(); },
         async pass(ms) { const due = [...timers].filter(([, t]) => t.ms <= ms); due.forEach(([id, t]) => { timers.delete(id); t.fn(); }); await settle(); },
     };
@@ -501,6 +501,19 @@ test("a save the player opened meanwhile is not loaded over, whether before the 
         assert.equal(w.bridge.asked, early ? 1 : 2);
         assert.equal(engine.sent.length, early ? 2 : 1, "the game still hears its own events");
     }
+});
+
+test("a press the game didn't act on leaves the room's button free, and that loads the save once", async () => {
+    const engine = anEngine();
+    const w = await wired("Frontend", "mainmenu", { engine });
+    engine.sendEvent("ContinueGame");
+    await w.pass(1500);
+    assert.deepEqual(w.loads, []);
+    assert.equal(w.launch.info().state, "none");
+    assert.ok(w.lines.some((l) => l.startsWith("load: something opened a career first")), w.lines.join());
+    w.launch.open("save7");
+    for (let i = 0; i < 60; i++) await Promise.resolve();
+    assert.deepEqual(w.loads, ["save7"]);
 });
 
 test("without a way to see what the player opens the launcher is not asked again by itself", async () => {
