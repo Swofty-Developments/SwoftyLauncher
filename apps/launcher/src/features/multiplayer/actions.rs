@@ -52,6 +52,10 @@ impl Shell {
     }
 
     pub(super) fn room_begin(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        if self.room_held() == RoomHeld::Over {
+            self.room_change(start, window, cx);
+            return;
+        }
         if self.rooms.busy() || !Multiplayer::close_game(self, window, cx) {
             return;
         }
@@ -60,6 +64,38 @@ impl Shell {
         let start = self.own_start(start);
         Multiplayer::start(self, start, cx);
         self.rooms.home = self.rooms.starting.is_some().then(|| self.asked_home());
+    }
+
+    /// Leaves the room that is over, whose page is still open, and opens the one `start` names once it is left. An
+    /// F1 25 that still runs closes first: the player agreed to its restart.
+    fn room_change(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        if !Multiplayer::close_game(self, window, cx) || !self.rooms.leave() {
+            return;
+        }
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let since = Instant::now();
+            loop {
+                cx.background_executor().timer(TICK).await;
+                let waits = this.update_in(cx, |s, window, cx| {
+                    let step = change_step(s.room_held(), since.elapsed());
+                    match step {
+                        ChangeStep::Wait => {}
+                        ChangeStep::Open => s.room_begin(start.clone(), window, cx),
+                        ChangeStep::Drop => {
+                            crate::app::app_log::note(
+                                "multiplayer: didn't open the next room, as the last one isn't left",
+                            );
+                        }
+                    }
+                    step == ChangeStep::Wait
+                });
+                if !waits.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn own_start(&self, start: Start) -> Start {
@@ -107,7 +143,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.rooms.busy() {
+        if !self.room_held().makes_way() {
             return;
         }
         let start = self.own_start(start);
@@ -366,7 +402,8 @@ impl Shell {
     }
 
     /// Joins the room with `code` the way typing the code does, as an invite or a friend's room asks. The room this
-    /// launcher is in shows its page instead, and with any other room open or on its way a line says so.
+    /// launcher is in shows its page instead, and with any other room open or on its way a line says so. A room that
+    /// is over is left for it.
     pub(crate) fn room_join_by_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
         match self.room_join_answer(&code) {
             JoinAnswer::Joins => self.room_play(Start::Join(code), window, cx),
@@ -380,18 +417,18 @@ impl Shell {
         }
     }
 
-    /// Whether this launcher is in an F1 25 room or opening one.
+    /// Whether this launcher is in an F1 25 room or opening one, so that joining another opens no page.
     pub(crate) fn room_taken(&self) -> bool {
-        self.rooms.busy()
+        !self.room_held().makes_way()
+    }
+
+    fn room_held(&self) -> RoomHeld {
+        let m = &self.rooms;
+        room_held(m.busy(), m.leaving, m.starting.is_some(), m.state.as_ref())
     }
 
     fn room_join_answer(&self, code: &str) -> JoinAnswer {
-        let m = &self.rooms;
-        let opening = m.starting.is_some()
-            || m.state
-                .as_ref()
-                .is_none_or(|s| s.room.is_none() && !s.phase.is_over());
-        join_answer(m.is_own_room(code), self.room_taken(), m.leaving, opening)
+        join_answer(self.rooms.is_own_room(code), self.room_held())
     }
 
     /// Takes a host whose launcher started again back into their room.

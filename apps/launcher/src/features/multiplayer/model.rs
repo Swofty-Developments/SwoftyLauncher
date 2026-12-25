@@ -1047,19 +1047,69 @@ pub(crate) enum JoinAnswer {
     Says(&'static str),
 }
 
-/// What asking to join a room does when it is this launcher's `own`, or the launcher is `busy` with another: that
-/// one is being left (`leaving`), or still being opened (`opening`), or the player is in it.
-pub(crate) fn join_answer(own: bool, busy: bool, leaving: bool, opening: bool) -> JoinAnswer {
-    if busy && leaving {
-        JoinAnswer::Says(tr("Leaving the room…"))
-    } else if own {
-        JoinAnswer::Shows
-    } else if !busy {
-        JoinAnswer::Joins
-    } else if opening {
-        JoinAnswer::Says(tr("A room is already opening. Wait a moment, then join again."))
-    } else {
-        JoinAnswer::Says(tr("Leave your room first, then join this one."))
+/// The room this launcher has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RoomHeld {
+    None,
+    Opening,
+    In,
+    /// It ended or didn't open, and its page still says so.
+    Over,
+    Leaving,
+}
+
+impl RoomHeld {
+    /// Whether another room can be opened: there is none, or it is over and is left for the other.
+    pub(crate) fn makes_way(self) -> bool {
+        matches!(self, Self::None | Self::Over)
+    }
+}
+
+/// The room of a launcher that is `busy` with one: being left (`leaving`), not begun yet (`starting`), or as its
+/// session's `state` says.
+pub(crate) fn room_held(busy: bool, leaving: bool, starting: bool, state: Option<&SessionState>) -> RoomHeld {
+    match state {
+        _ if !busy => RoomHeld::None,
+        _ if leaving => RoomHeld::Leaving,
+        _ if starting => RoomHeld::Opening,
+        Some(s) if s.phase.is_over() => RoomHeld::Over,
+        Some(s) if s.room.is_some() => RoomHeld::In,
+        _ => RoomHeld::Opening,
+    }
+}
+
+/// What asking to join a room does while the launcher has `held`, which is the asked room itself when `own`.
+pub(crate) fn join_answer(own: bool, held: RoomHeld) -> JoinAnswer {
+    match held {
+        RoomHeld::Leaving => JoinAnswer::Says(tr("Leaving the room…")),
+        RoomHeld::Over => JoinAnswer::Joins,
+        _ if own => JoinAnswer::Shows,
+        RoomHeld::None => JoinAnswer::Joins,
+        RoomHeld::Opening => {
+            JoinAnswer::Says(tr("A room is already opening. Wait a moment, then join again."))
+        }
+        RoomHeld::In => JoinAnswer::Says(tr("Leave your room first, then join this one.")),
+    }
+}
+
+/// How long the next room waits for the one that is over to be left.
+const CHANGE_WAIT: Duration = Duration::from_secs(15);
+
+/// What the change from a room that is over to the next one does now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChangeStep {
+    Wait,
+    Open,
+    Drop,
+}
+
+/// The change's step with `held` as the launcher's room, `waited` after it left the one that is over. It drops the
+/// next room when leaving takes too long, or when the player opened another meanwhile.
+pub(crate) fn change_step(held: RoomHeld, waited: Duration) -> ChangeStep {
+    match held {
+        RoomHeld::None => ChangeStep::Open,
+        RoomHeld::Leaving if waited < CHANGE_WAIT => ChangeStep::Wait,
+        _ => ChangeStep::Drop,
     }
 }
 
