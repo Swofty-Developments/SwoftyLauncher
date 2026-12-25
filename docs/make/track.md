@@ -287,7 +287,7 @@ TrackVideo_N
 
 ### Keep the object count below 24,000
 
-The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. A track far above it can load without an error but lose scenery. One track author's track with 51,718 objects was only partly drawn: some of the scenery was missing, although no layer broke the tree limit below. The same author saw everything with 24,495 objects.
+The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. A track far above it can load without an error but lose scenery. One track author's track with 51,718 objects was only partly drawn: some of the scenery was missing, although no layer held more than 3,883 of one tree model. The same author saw everything with 24,495 objects.
 
 Treat the number as a guide, not an exact limit. By track authors' counts, the files of the game's own Spa hold 24,878 objects and those of Bahrain 26,968, and both work. Keep your track at about 24,000 or less.
 
@@ -303,7 +303,7 @@ Trees have a limit of their own. With too many of one SpeedTree model, the game 
 | 5,868 in one layer | Everything |
 | 6,002, and 4,131 of a second model | Only the crowds |
 | 7,477 in one layer | Only the crowds and a few buildings |
-| 7,477, split over two layers | Part of the scenery |
+| 7,477, split over two layers (3,883 and 3,594) | Part of the scenery |
 
 The exact limit isn't known. It may count for each layer.
 
