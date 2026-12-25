@@ -270,8 +270,7 @@ core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_from_curr
 core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_from_previous, S_FROM_PREVIOUS, from_previous_at, read_delta_bytes); => mid sig S_FROM_PREVIOUS
 core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_into_previous, S_INTO_PREVIOUS, into_previous_at, read_delta_bytes); => mid sig S_INTO_PREVIOUS
 core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_into_current, S_INTO_CURRENT, into_current_at, read_delta_bytes); => mid sig S_INTO_CURRENT
-core/guards/session/replay_grid_guard.cpp: states_guarded = arm_read(h_full, S_FULL, full_at, read_full); => mid sig S_FULL
-core/guards/session/replay_grid_guard.cpp: if (!arm_read(h_delta, S_DELTA, delta_at, read_delta)) => mid sig S_DELTA
+core/guards/session/replay_grid_guard.cpp: if (arm_read(h_full, S_FULL, full_at, read_full) && arm_read(h_delta, S_DELTA, delta_at, read_delta)) => mid sig S_FULL S_DELTA
 core/guards/session/replay_grid_guard.cpp: if (arm_read(h_spin, S_SPIN, spin_at, spin_angle) && arm_read(h_drawn, S_DRAWN, drawn_at, drawn_angle)) => mid sig S_SPIN S_DRAWN
 core/guards/session/teammate_pairs_guard.cpp: const guards::MidHookSpec spec{ => mid sig S_SORT
 core/guards/tracks/gp_weekend_track_guard.cpp: runtime::loader::Installed r = runtime::loader::install(into, at, sig.what, fn); => via

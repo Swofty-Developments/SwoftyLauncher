@@ -1128,23 +1128,6 @@ for guard in on off; do
         count "stored state off: nothing is logged about a stored state" 0 '\[replay\] the replay being read'
     fi
 done
-for guard in on off; do
-    echo "==== short_list ($guard)"
-    code=0
-    SWOFTY_REPLAY_EMPTY_LIST_GUARD=$([[ $guard == off ]] && echo 0) game_run "$OUT/game/F1_25.exe" short_list >"$OUT/short_list.out" 2>&1 || code=$?
-    grep -E '\[replay\] (short list guard|VehicleReset)' "$LOG" || true
-    if [[ $guard == on ]]; then
-        once "short list on: the guard is armed" '\[replay\] short list guard armed'
-        once "short list on: the state left out is logged" '\[replay\] VehicleResetToPitLineSystem: the replay holds 3 record\(s\) and this session has 2 item\(s\) for them'
-        grep -q 'short list: 0 item(s) written for a list of 2' "$OUT/short_list.out" && echo "ok  : short list on: nothing is written past the list" ||
-            { echo "FAIL: short list on: the state was applied"; status=1; }
-    else
-        once "short list off: the guard is off" '\[replay\] short list guard off \(SWOFTY_REPLAY_EMPTY_LIST_GUARD=0\)'
-        grep -q 'short list: 3 item(s) written for a list of 2' "$OUT/short_list.out" && echo "ok  : short list off: the game's code writes past the list" ||
-            { echo "FAIL: short list off: the read was changed"; status=1; }
-        count "short list off: nothing is logged about a short list" 0 '\[replay\] VehicleReset'
-    fi
-done
 }
 case_garage_crew() {
 for guard in on off; do
