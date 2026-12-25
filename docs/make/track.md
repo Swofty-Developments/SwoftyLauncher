@@ -287,7 +287,7 @@ TrackVideo_N
 
 ### Keep the object count below 24,500
 
-The game shows at most 24,500 placed objects on a track. Its `config.xml` sets the limit as `Renderer.maxStaticInstances`, and it counts the whole track, however many layer files the objects are in. Above it the track still loads without an error, but scenery goes missing: a test track with 24,495 objects showed all of them, and with 30,602 much of its scenery was invisible. Barriers can disappear too, while cars still hit them.
+The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. Above it a track seems to load without an error but lose scenery. One track author saw all 24,495 of their objects, but with 30,602 much of the scenery was invisible. In another build some barriers were invisible too, and cars still hit them. Spreading the objects over more layer files didn't help that author.
 
 Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: the game's own buffers may not grow with it, which is the suspected cause of a [crash during the session](/reference/crash-causes#native-addons).
 
