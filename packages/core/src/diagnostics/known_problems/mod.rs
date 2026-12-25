@@ -8,6 +8,7 @@
 
 mod broken_addons;
 mod career;
+mod career_numbers;
 mod crash_record;
 mod dll_blocked;
 mod evidence;
@@ -57,6 +58,7 @@ use career::{
     retirement_driver_crash, sent_to_team_hq, sent_to_team_hq_crash, sequencer_record_crash, third_car_line,
     third_car_line_crash, weekends_track_crash, weekends_track_record_bad_index,
 };
+pub use career_numbers::{OTHER_NUMBERS, other_numbers};
 pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
@@ -82,7 +84,8 @@ pub use tyres::unplaced_tyres;
 use withdrawn::{noted, withdrawn_crash};
 
 /// The markers in a loader log that the notices computed after a run match on, for the lines Send Logs keeps from
-/// a part of a long log it leaves out: the tyre check, the team logo cache, the profile save writes and load, the
+/// a part of a long log it leaves out: the tyre check, the team logo cache, the Co-op career
+/// load that was stopped, the profile save writes and load, the
 /// stuck weekend line, the game's fatal exception line, the hang watchdog's register, the refused graphics
 /// memory line and the game's missing asset and unsupported device lines. Left out, because they are
 /// matched by their order or their count in the whole log, not by one line: the weekend and session-load flow lines
@@ -92,6 +95,7 @@ pub fn log_needles() -> &'static [&'static str] {
     &[
         tyres::TYRES_UNPLACED,
         logos::LOGOS_UNWRITABLE,
+        career_numbers::COOP_STOPPED,
         saves::KEPT_WRITE_FAILED,
         saves::HIGHLIGHTS_PUT_BACK,
         stall::PROFILE_LOAD,
@@ -187,6 +191,12 @@ pub fn overlay_hidden(session: &SessionRecord, game: Option<&Path>, store: &Stor
         .map(|m| m.name.clone())
         .collect();
     hidden_overlay(&e, &painters)
+}
+
+/// Why the core closed F1 25 at the session load of a Co-op career in `session`: the save holds another PC's addon
+/// numbers.
+pub fn coop_numbers(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
+    other_numbers(&evidence(session, game, store))
 }
 
 /// Why `session` ran without a DLL Swofty placed, when its log says Windows blocked loading it.

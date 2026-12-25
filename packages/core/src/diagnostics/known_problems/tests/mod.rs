@@ -1,6 +1,7 @@
 mod broken_addons;
 mod bundles;
 mod career;
+mod career_numbers;
 mod crash_record;
 mod dll_blocked;
 mod game_version;

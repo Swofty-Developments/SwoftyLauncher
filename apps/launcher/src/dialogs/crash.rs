@@ -58,6 +58,21 @@ impl Kicker {
     }
 }
 
+/// The text of the [`known_problems::OTHER_NUMBERS`] diagnosis in the launcher's language.
+fn other_numbers_text() -> (String, String, Vec<String>) {
+    (
+        tr("This Co-op career can't load on this PC").to_owned(),
+        tr("This career was saved with other addon numbers than this PC uses. F1 25 closed before the session started, because it would have crashed. Nothing from this session was saved.").to_owned(),
+        vec![
+            tr("Ask the other player to host the career: it was saved with that PC's numbers.").to_owned(),
+            trf!(
+                "If that doesn't work either, press {button} and say which career it is.",
+                button = send_logs::label()
+            ),
+        ],
+    )
+}
+
 /// What the crash modal shows for one crashed session, or one that ended stuck.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct CrashView {
@@ -255,6 +270,9 @@ impl Crashes {
                         let facts = CrashFacts::read(&session, fresh);
                         if !crashed {
                             let stall = known_problems::blocked(&session, game_dir.as_deref(), &store)
+                                .or_else(|| {
+                                    known_problems::coop_numbers(&session, game_dir.as_deref(), &store)
+                                })
                                 .or_else(|| known_problems::stall(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::stuck(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::tyres(&session, game_dir.as_deref(), &store))
@@ -482,6 +500,7 @@ impl Shell {
         let auto = view.auto_shown(self.account.allowed());
         let covered = auto.is_some_and(AutoSend::covers);
         let (title, what, steps) = match &view.diagnosis {
+            Some(d) if d.id == known_problems::OTHER_NUMBERS => other_numbers_text(),
             Some(d) => (d.title.clone(), d.what.clone(), d.steps.clone()),
             None if covered => (
                 tr("We couldn't tell why it crashed").to_owned(),
