@@ -143,8 +143,14 @@ mod linux {
         )
     }
 
-    /// An `Exec` argument quoted as the desktop entry format asks.
+    /// An `Exec` argument as the desktop entry format asks: quoted only when it holds a character the format reserves.
+    /// The plain `xdg-open` of a desktop without GNOME or KDE runs the first word of `Exec` as it stands, so a quoted
+    /// path that needs no quotes would leave it with no program to start.
     pub fn quote(arg: &str) -> String {
+        let reserved = |c: char| c.is_whitespace() || "\"'\\><~|&;$*?#()`".contains(c);
+        if !arg.is_empty() && !arg.chars().any(reserved) {
+            return arg.replace('%', "%%");
+        }
         let mut out = String::from("\"");
         for c in arg.chars() {
             match c {
@@ -327,6 +333,14 @@ mod tests {
 
     #[test]
     fn the_hidden_entry_opens_links_with_this_copy() {
+        let plain = entry(Path::new(
+            "/home/jo/.local/share/swofty-launcher/bin/swofty-launcher",
+        ));
+        assert!(plain.contains("Exec=/home/jo/.local/share/swofty-launcher/bin/swofty-launcher %u\n"));
+        assert_eq!(
+            quote("/opt/sl-100%/bin/swofty-launcher"),
+            "/opt/sl-100%%/bin/swofty-launcher"
+        );
         let entry = entry(Path::new("/opt/Swofty Launcher/bin/swofty-launcher"));
         assert!(entry.contains("Exec=\"/opt/Swofty Launcher/bin/swofty-launcher\" %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/swofty;\n"));
