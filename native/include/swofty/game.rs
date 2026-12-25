@@ -25568,6 +25568,21 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_CutScene_PartOptions_Return: Binding = Binding {
+        id: "site_Game_CutScene_PartOptions_Return",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CutScene_PartOptions_VehicleRead: Binding = Binding {
+        id: "site_Game_CutScene_PartOptions_VehicleRead",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CutScene_SpawnDriverVehicle: Binding = Binding {
+        id: "site_Game_CutScene_SpawnDriverVehicle",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_CutsceneAt354530_TeamRecord: Binding = Binding {
         id: "site_Game_CutsceneAt354530_TeamRecord",
         kind: "site",

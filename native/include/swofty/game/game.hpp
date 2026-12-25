@@ -1608,6 +1608,9 @@ inline constexpr site<"site_Game_CareerWizardTeamIcons_Command"> site_Game_Caree
 inline constexpr site<"site_Game_CareerWizard_BackRoute"> site_Game_CareerWizard_BackRoute{}; // L2 experimental
 inline constexpr site<"site_Game_ChampionshipMode_ParticipantOrder"> site_Game_ChampionshipMode_ParticipantOrder{}; // L2 experimental
 inline constexpr site<"site_Game_CrewWorkingOnCar_TeamRecord"> site_Game_CrewWorkingOnCar_TeamRecord{}; // L2 experimental
+inline constexpr site<"site_Game_CutScene_PartOptions_Return"> site_Game_CutScene_PartOptions_Return{}; // L2 experimental
+inline constexpr site<"site_Game_CutScene_PartOptions_VehicleRead"> site_Game_CutScene_PartOptions_VehicleRead{}; // L2 experimental
+inline constexpr site<"site_Game_CutScene_SpawnDriverVehicle"> site_Game_CutScene_SpawnDriverVehicle{}; // L2 experimental
 inline constexpr site<"site_Game_CutsceneAt354530_TeamRecord"> site_Game_CutsceneAt354530_TeamRecord{}; // L2 experimental
 inline constexpr site<"site_Game_DriverGettingReady01_TeamRecord"> site_Game_DriverGettingReady01_TeamRecord{}; // L2 experimental
 inline constexpr site<"site_Game_DriverGettingWeighed01_TeamRecordA"> site_Game_DriverGettingWeighed01_TeamRecordA{}; // L2 experimental

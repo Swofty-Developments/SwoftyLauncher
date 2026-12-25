@@ -272,3 +272,9 @@ off [vfx] particle lifetime guard off (SWOFTY_PARTICLE_LIFE_GUARD=%s)
 unresolved [vfx] particle lifetime guard off: needs Render_VfxJob_RunParallelForEach and g_Game_Vfx_FloatParams, which this build does not resolve
 armed [vfx] particle lifetime guard armed: a car value that is not a number is read as 0 by the particle effects, so their particles expire instead of filling the PARAMETER_STUDIO heap
 not_installed [vfx] particle lifetime guard did not install (see the [core] lines)
+
+[cutscene_car]
+off [cutscene] car guard off (SWOFTY_CUTSCENE_CAR_GUARD=%s)
+unresolved [cutscene] car guard off: needs site_Game_CutScene_SpawnDriverVehicle, site_Game_CutScene_PartOptions_VehicleRead and site_Game_CutScene_PartOptions_Return, which this build does not resolve
+armed [cutscene] car guard armed: a scene driver whose car is not loaded skips its part options instead of faulting
+not_installed [cutscene] car guard did not install (see the [core] lines)
