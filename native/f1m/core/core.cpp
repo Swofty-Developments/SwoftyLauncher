@@ -795,10 +795,13 @@ void Core::run(const Call &call, Reply reply)
         }
         const Status has = table_.status(m == "restart_camera" ? "race.puppet.restart_camera" : "race.puppet.start");
         const bool on = args["on"].as_bool();
+        const bool renews = on && m == "hold_start" && args["renews"].is_bool() && args["renews"].as_bool();
         s = !has.ok()           ? has
-            : m == "hold_start" ? live().hold_start(on, call.conn)
+            : m == "hold_start" ? live().hold_start(on, call.conn, renews)
             : m == "host_state" ? live().host_state(on, call.conn)
                                 : live().restart_camera(on, call.conn);
+        if (s.ok() && renews)
+            result = "{\"renewed_within_ms\":" + std::to_string(recording::Puppet::HOLD_RENEW_MS) + "}";
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "weather") {
         if (!args["on"].is_bool()) {
             reply(Status::refused("weather takes {\"on\": true | false}"), {});

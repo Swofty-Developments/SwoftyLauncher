@@ -53,6 +53,13 @@
 using check::expect;
 using check::has;
 
+namespace f1m {
+// A call as it reaches a capability once its checks passed, which the test's core, without a game, never lets it.
+struct CoreCalls {
+    static void run(Core &c, const Call &call, Reply reply) { c.run(call, std::move(reply)); }
+};
+} // namespace f1m
+
 namespace {
 
 using Fn = std::function<uintptr_t(uintptr_t, uintptr_t, uintptr_t)>;
@@ -6264,6 +6271,34 @@ static void puppet_near()
     expect(room.clock - room.shown() < recording::Puppet::most_late(4), "until the connection that turned it off is gone");
 }
 
+// The room's own call for it, by its name and its words, as it comes over the bridge.
+static void puppet_near_call()
+{
+    using namespace f1m;
+    // The core's own Live, on a game that is there until its queue has run.
+    Fake p(game);
+    CapabilityTable t = table();
+    live().start(&p, all_rows(), t, [](std::string_view, const std::string &) {}, [](const std::string &) {}, game.build);
+    Core core;
+    const auto call = [&](const char *args) {
+        std::optional<Status> said;
+        CoreCalls::run(core, {1, "swofty.mp", "race.puppet", "keep_near", args, 9},
+                       [&](const Status &st, const std::string &) { said = st; });
+        return said.value_or(Status::failed("no answer"));
+    };
+    expect(live().keeps_near(), "a guest stays near the host's race from the start");
+    for (const char *args : {"null", "{}", "{\"on\": 0}"})
+        expect(call(args).code == Code::refused && live().keeps_near(), "keep_near needs its on");
+    expect(call("{\"on\": false}").ok() && !live().keeps_near(), "keep_near turns it off");
+    expect(call("{\"on\": true}").ok() && live().keeps_near(), "and on again");
+    call("{\"on\": false}");
+    live().closed(8);
+    expect(!live().keeps_near(), "it stays off when another connection closes");
+    live().closed(9);
+    expect(live().keeps_near(), "and is on again once the one that turned it off is gone");
+    game_queue().drain();
+}
+
 static void puppet_stand()
 {
     using namespace f1m;
@@ -6544,8 +6579,8 @@ struct Replays {
 static void race_messages_after_jump()
 {
     using namespace f1m;
-    constexpr uint8_t SAFETY_CAR = 0x26, SAFETY_CAR_IN = 0x27, SAFETY_CAR_GONE = 0x29, RED = 0x36, RED_OVER = 0x37, SPIN = 0x1a,
-                      OUT = 0x47, PUNCTURE = 0x6e, STOPPED = 0x11;
+    constexpr uint8_t SAFETY_CAR = 0x26, SAFETY_CAR_IN = 0x27, SAFETY_CAR_GONE = 0x29, VIRTUAL = 0x2a, VIRTUAL_OVER = 0x2b,
+                      RED = 0x36, RED_OVER = 0x37, SPIN = 0x1a, OUT = 0x47, PUNCTURE = 0x6e, STOPPED = 0x11;
     using Happened = std::vector<std::tuple<unsigned, uint8_t, unsigned>>;
     // What the guest's game is told, and what gets into its list of replays, of what happens in these seconds of a link that
     // stops for 12. Cars 2 and 3 are the guest's own.
@@ -6607,6 +6642,20 @@ static void race_messages_after_jump()
            "of a safety car only the last word");
     expect(told_of({{1, SAFETY_CAR, 255}, {3, SAFETY_CAR_IN, 255}, {4, SAFETY_CAR_GONE, 255}}).first.empty(),
            "and none once it is gone");
+    for (const auto &[start, end] :
+         {std::pair{RED, RED_OVER}, std::pair{SAFETY_CAR, SAFETY_CAR_GONE}, std::pair{VIRTUAL, VIRTUAL_OVER}}) {
+        const std::string of = "of " + std::to_string(start) + ": ";
+        expect(told_of({{2, end, 255}, {3, SPIN, 5}}).first == is({{end, 255}}),
+               (of + "that one the guest knew of is over is told").c_str());
+        expect(told_of({{1, end, 255}, {2, start, 255}, {3, end, 255}}).first == is({{end, 255}}),
+               (of + "once, when another came and went").c_str());
+        expect(told_of({{1, end, 255}, {2, start, 255}}).first == is({{start, 255}}),
+               (of + "and not when another is out by then").c_str());
+    }
+    expect(told_of({{1, SAFETY_CAR_IN, 255}, {2, SAFETY_CAR_GONE, 255}}).first == is({{SAFETY_CAR_GONE, 255}}),
+           "a safety car that was out comes in and is gone");
+    expect(told_of({{1, RED_OVER, 255}, {3, SAFETY_CAR, 255}}).first == is({{RED_OVER, 255}, {SAFETY_CAR, 255}}),
+           "after a red flag the race goes on behind the safety car");
 }
 
 // A guest watches the host's replay while both sessions stand, and both go on from the same second.
@@ -8312,6 +8361,52 @@ static void race_restart(const Layout &layout)
     guest.r.restart_code[RestartRig::VIEW_AT] = 0x90;
     expect(rig.restarts() == 0 && rig.looks == 0 && rig.lines("not laid out as expected") == 1,
            "code that is another is not called");
+}
+
+// A launcher that hangs keeps its connection: a hold it has to renew ends soon after it last did.
+static void race_start_hold_renewed(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    for (bool renews : {true, false}) {
+        RoomGame guest(layout);
+        const uintptr_t at = guest.own.at();
+        const auto stands = [&] { return guest.r.l.race_delta(at, 0.02f) == 0; };
+        const auto lines = [&](std::string_view what) {
+            return std::count_if(guest.r.lines.begin(), guest.r.lines.end(),
+                                 [&](const std::string &l) { return l.find(what) != std::string::npos; });
+        };
+        guest.own.commit(1, 0, 1);
+        guest.r.tick(at);
+        guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+        guest.r.l.puppet(true, 4);
+        guest.r.l.hold_start(true, 4, renews);
+        expect(stands(), "it stands at its lights");
+        for (int i = 0; i < 60; i++) {
+            check::pass_time(3000);
+            if (renews)
+                guest.r.l.hold_start(true, 4, true);
+            expect(stands(), "for as long as its launcher says so");
+        }
+        check::pass_time(Puppet::HOLD_RENEW_MS - 1);
+        expect(stands(), "a launcher that is late lets nobody go");
+        check::pass_time(1);
+        expect(stands() == !renews, "one that hangs does, and one that never renews keeps its long limit");
+        expect(!renews || (!stands() && lines("this game's start goes on: its launcher no longer asks for it") == 1),
+               "with one line that says why");
+        guest.r.l.hold_start(true, 4, renews);
+        expect(stands() == !renews, "a launcher that wakes up again does not stop a start that goes on");
+    }
+    // The race is there only after the launcher hung.
+    RoomGame guest(layout);
+    const uintptr_t at = guest.own.at();
+    guest.own.commit(1, 0, 1);
+    guest.r.tick(at);
+    guest.r.l.puppet(true, 4);
+    guest.r.l.hold_start(true, 4, true);
+    check::pass_time(Puppet::HOLD_RENEW_MS);
+    guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+    expect(guest.r.l.race_delta(at, 0.02f) != 0, "a hold that ran out before the lights holds nothing at them");
 }
 
 // Only the module that shows the session now can hold its start, whatever the one before it asked for.
@@ -10900,6 +10995,7 @@ int main()
         puppet_screen_open_before();
         puppet_pit_state();
         puppet_near();
+        puppet_near_call();
         race_standing();
         race_standing_before_start(game);
         race_replays();
@@ -10913,6 +11009,7 @@ int main()
         race_state(layout);
         race_start_hold(layout);
         race_restart(layout);
+        race_start_hold_renewed(layout);
         race_start_hold_swap(layout);
         race_stand_before_shown(layout);
         race_weather(layout);
