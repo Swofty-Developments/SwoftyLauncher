@@ -45,7 +45,7 @@ Where Swofty's core raises or guards a limit, that is the state of launcher 1.13
 
 ### Objects placed on the track
 
-F1 25 keeps two lists of objects. An object is in the **fixed list** when its name is in the track's visibility data (the `PVSObjIDRes` resource). Every other object is in the **moving list**, also when it never moves. A track with no visibility data of its own has all its objects in the moving list.
+F1 25 keeps two lists of objects, a **fixed list** and a **moving list**. The game looks up an object's name in the track's visibility data (the `PVSObjIDRes` resource). Which list an object without a matching name goes to isn't known. In the one crash looked at, the test package had switched off every name in that data. The fixed list still held about 28,000 objects, and the moving list was empty. So all placed models probably go to the fixed list when no name matches. That is a guess from one crash.
 
 Both lists hold everything that is loaded, not only what the camera sees. World layers make no difference.
 
@@ -57,9 +57,9 @@ Both lists hold everything that is loaded, not only what the camera sees. World 
 | `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | No problem seen. They set the size the lists start with, and the game's own Bahrain works with 26,968 objects | Not needed. A test with 60,000 crashed, on a track with too many objects in the fixed list. Whether the settings played a part isn't known | 1.0.141 |
 | Moving parts with their own number (wheels, loose parts) | 16,384 | Code | A new part gets number 0, which many objects can share | Not needed | 1.0.141 |
 
-The limit of 26,752 could explain what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. That is a guess. It applies only when that track has visibility data for its objects, which isn't known. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
+The limit of 26,752 could explain what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. That is a guess, because it isn't known how many of that track's objects were in the fixed list. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
 
-To check a track, count its placed models whose name is in its `PVSObjIDRes`. Below 26,752 this limit isn't the cause.
+To check a track, count all its placed models, also hidden and parked ones, with or without a name in `PVSObjIDRes`. Keep the count below 26,752. Then this limit isn't the cause.
 
 How the game reads this list was followed in the main function only. Two helper functions it can use instead weren't read.
 
@@ -73,7 +73,7 @@ The exact number for one SpeedTree model, and what it counts, isn't known. The s
 
 So the limit is probably between 5,868 and 6,002, and it may count for each layer. Stay at 3,900, the number [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
 
-The game's list for moving objects starts with room for 6,000. That isn't the tree limit: the list counts all objects together.
+The game's list for moving objects starts with room for 6,000. That isn't the tree limit: it is only the size the list starts with.
 
 ### Drawing one frame
 
