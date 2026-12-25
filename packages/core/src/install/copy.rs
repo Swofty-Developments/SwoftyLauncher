@@ -249,7 +249,7 @@ impl<'a> Installer<'a> {
             // the antivirus report instead of a bare copy error here.
             Op::CreateFile => {
                 let src = sources[e.path.as_str()];
-                // Only a file in `swofty/` that already holds these bytes gets past the checks.
+                // Only an addon's own file in `swofty/` that the launcher wrote or is about to write gets past the checks.
                 if path.is_file() {
                     crate::with_retry(path, || crate::remove_placed(path))?;
                 }

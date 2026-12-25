@@ -1023,40 +1023,58 @@ fn a_helpers_file_recorded_as_an_original_heals_on_the_next_play() {
     assert!(inst.baseline().unwrap().files.is_empty());
     assert!(!Placed::load(&f.data).unwrap().get(CONFIG).unwrap().replaced);
 
-    // The recorded original is back in the folder, and the helper writes the new file in the second build.
+    // The recorded original is back in the folder.
     let plan = helper_plan(&f, "new");
     put(&f.game.join(CONFIG), "old");
-    let Err(Error::Leftovers(found)) = inst.apply(&plan) else {
-        panic!("the old copy is in the way");
-    };
-    assert!(
-        found.len() == 1 && found[0].owned && !found[0].replaced,
-        "{found:?}"
-    );
-    inst.clear(&found).unwrap();
+    inst.apply(&plan).unwrap();
+    assert_eq!(f.read(CONFIG).as_deref(), Some("new"));
+    assert_eq!(aside(&f), ["old"]);
+    inst.roll_back(false).unwrap();
     for body in ["new", "newer", "newest"] {
         inst.apply(&helper_plan(&f, body)).unwrap();
         assert_eq!(f.read(CONFIG).as_deref(), Some(body));
         inst.roll_back(false).unwrap();
     }
+    assert_eq!(aside(&f), ["old"]);
+}
+
+/// What was set aside from [`CONFIG`], in order of its text.
+fn aside(f: &Fixture) -> Vec<String> {
+    let all = crate::game_folder::recovery::set_aside_dir(&f.data);
+    let mut out: Vec<String> = std::fs::read_dir(all)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path().join(CONFIG)).ok())
+        .collect();
+    out.sort();
+    out
 }
 
 #[test]
-fn a_file_of_the_players_in_swofty_is_kept() {
-    let f = Fixture::new("helper-players");
+fn a_placed_file_changed_while_playing_is_set_aside_and_play_goes_on() {
+    let f = Fixture::new("helper-changed");
     let game = f.game();
     let inst = installer(&f, &game, &quiet);
-    let plan = helper_plan(&f, "ours");
-    put(&f.game.join(CONFIG), "the player's");
-    let Err(Error::Leftovers(found)) = inst.apply(&plan) else {
-        panic!("bytes nobody recorded stop the install");
-    };
-    assert!(found.len() == 1 && !found[0].owned, "{found:?}");
-    assert!(inst.clear(&found).unwrap().is_empty());
-    assert_eq!(f.read(CONFIG).as_deref(), Some("the player's"));
+    let mut plan = f.plan();
+    plan.added.insert(CONFIG.into(), f.loose(CONFIG, "ours"));
+    for changed in ["in game 1", "in game 2", "in game 2"] {
+        inst.apply(&plan).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some("ours"));
+        // A plugin's save takes the place of the placed file, which may be a link.
+        std::fs::remove_file(f.game.join(CONFIG)).unwrap();
+        put(&f.game.join(CONFIG), changed);
+        inst.roll_back(false).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some(changed), "the rollback leaves it");
+    }
+    inst.apply(&plan).unwrap();
+    assert_eq!(aside(&f), ["in game 1", "in game 2"]);
 
-    inst.restore_setting_aside().unwrap();
-    assert_eq!(f.read(CONFIG), None);
-    let kept = crate::addons::storage::unrecorded_dir(&f.data).join(CONFIG);
-    assert_eq!(std::fs::read_to_string(kept).unwrap(), "the player's");
+    // A plan another file stops changes nothing.
+    inst.roll_back(false).unwrap();
+    put(&f.game.join(CONFIG), "in game 3");
+    put(&f.game.join(FIRST), "the player's");
+    plan.added.insert(FIRST.into(), f.built(FIRST, "first"));
+    assert!(matches!(inst.apply(&plan), Err(Error::Leftovers(c)) if c.len() == 1 && c[0].path == FIRST));
+    assert_eq!(f.read(CONFIG).as_deref(), Some("in game 3"));
 }
