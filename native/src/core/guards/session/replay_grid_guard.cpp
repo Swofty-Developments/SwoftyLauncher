@@ -1,6 +1,7 @@
 #include "core/guards/session/overtake_log_guard.hpp"
 #include "core/guards/session/replay_angle_logic.hpp"
 #include "core/guards/session/replay_grid_logic.hpp"
+#include "core/guards/session/replay_list_logic.hpp"
 #include "core/guards/session/replay_read_logic.hpp"
 #include "core/guards/guard.hpp"
 #include "core/runtime/loader/hook_install.hpp"
@@ -12,6 +13,7 @@
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -82,7 +84,14 @@
 // and would run off its end; it is read past where the game leaves a state out itself, and the recordable keeps its current
 // state until the next one it can hold.
 //
-// SWOFTY_REPLAY_GRID_GUARD=0 turns it off; the reader's holders are SWOFTY_REPLAY_READ_GROW=0.
+// More recordables have VehicleResetToGarageComponent's shape: a count from the replay, then a write into that many items of
+// their own list. An online room's replay opened offline has 3 cars for VehicleResetToPitLineSystem and an empty list:
+// ACCESS_VIOLATION at +0xf344d34, right after the reset-to-garage read was guarded. By the time the reader applies a state it
+// has taken all of it from the replay, so at the shared delta apply a state with more records than items is left out whole and
+// nothing has to be read past. replay_list_logic.hpp lists the reads this is known of.
+//
+// SWOFTY_REPLAY_GRID_GUARD=0 turns it off; the reader's holders are SWOFTY_REPLAY_READ_GROW=0 and the short lists
+// SWOFTY_REPLAY_EMPTY_LIST_GUARD=0.
 
 namespace {
 
@@ -306,11 +315,69 @@ void read_full(safetyhook::Context &c)
     read_apply(c, rec, full_at + FULL_SKIP);
 }
 
+constexpr uint32_t READ_SLOT = 0x28;
+bool states_guarded = false, lists_guarded = false;
+runtime::replay_list::Known list_readers;
+std::atomic<uint32_t> short_lists{0};
+constexpr uint32_t SHORT_LIST_LINES = 16;
+
+// The read of a class may start with jumps to where its code is.
+int shape_of_class(uintptr_t vtable)
+{
+    namespace rl = runtime::replay_list;
+    uintptr_t at = 0;
+    if (!swofty::mem::read(vtable + READ_SLOT, at))
+        return -1;
+    for (int hops = 0; hops < 4 && swofty::mem::in_image(at) && runtime::readable(reinterpret_cast<void *>(at), 5); hops++) {
+        auto *code = reinterpret_cast<const uint8_t *>(at);
+        if (code[0] != 0xe9)
+            return runtime::readable(code, rl::LONGEST) ? rl::shape_of(code, rl::LONGEST) : -1;
+        int32_t to = 0;
+        memcpy(&to, code + 1, 4);
+        at += 5 + intptr_t(to);
+    }
+    return -1;
+}
+
+bool list_too_short(safetyhook::Context &c, uintptr_t recordable)
+{
+    namespace rg = runtime::replay_grid;
+    namespace rl = runtime::replay_list;
+    uintptr_t vtable = 0;
+    if (!recordable || !swofty::mem::read(recordable, vtable))
+        return false;
+    int shape = list_readers.find(vtable);
+    if (shape == rl::Known::UNSEEN)
+        list_readers.add(vtable, shape = shape_of_class(vtable));
+    if (shape < 0)
+        return false;
+    uint32_t stored = 0;
+    uint64_t state = 0, records = 0, begin = 0, end = 0;
+    const uintptr_t list = recordable + rl::SHAPES[shape].list;
+    if (!swofty::mem::read(c.rsp + STORED_SIZE, stored) || !swofty::mem::read(c.rsp + rg::STREAM_POS, state) ||
+        !swofty::mem::read(state, records) || !swofty::mem::read(list, begin) || !swofty::mem::read(list + 8, end))
+        return false;
+    const uint64_t held = rl::items(begin, end);
+    if (!rl::overruns(stored, records, held))
+        return false;
+    if (short_lists.fetch_add(1, std::memory_order_relaxed) < SHORT_LIST_LINES) {
+        uintptr_t name = 0;
+        swofty::mem::read(c.rdi + 8, name);
+        swofty::log("%s", rl::line(name_of(name), records, held).c_str());
+    }
+    return true;
+}
+
 void read_delta(safetyhook::Context &c)
 {
     uintptr_t rec = 0;
     swofty::mem::read(c.rdi + 0x10, rec);
-    read_apply(c, rec, delta_at + DELTA_SKIP);
+    if (lists_guarded && list_too_short(c, rec)) {
+        c.rip = delta_at + DELTA_SKIP;
+        return;
+    }
+    if (states_guarded)
+        read_apply(c, rec, delta_at + DELTA_SKIP);
 }
 
 // Ne_ReplayRecordable_ReadFrom's stored states. A keyframe is the current state, read into the scratch buffer, then the
@@ -366,6 +433,7 @@ constexpr uintptr_t ALL_READ = 0x16;
 uintptr_t leave_out_at = 0;
 safetyhook::MidHook h_keyframe, h_from_current, h_from_previous, h_into_previous, h_into_current;
 runtime::replay_grid::Tally read_grown_tally, left_out_tally;
+constexpr uint64_t STORED_LINES = 64;
 
 // Makes room for `need` bytes in the holder of the entry being read; `unread` of them are still in the stream. False when the
 // state is left out.
@@ -381,7 +449,7 @@ bool make_room(safetyhook::Context &c, uint64_t need, uint64_t unread, runtime::
         return true;
     const uintptr_t entry = rg::frame_slot(frame, rr::ENTRY);
     const uint64_t grown = plan == rr::Read::grow ? grow_holder(frame, entry, need, m) : 0;
-    if (grown ? read_grown_tally.first() : left_out_tally.first()) {
+    if ((grown ? read_grown_tally : left_out_tally).skipped.fetch_add(1, std::memory_order_relaxed) < STORED_LINES) {
         uintptr_t name = 0;
         swofty::mem::read(entry + rr::ENTRY_NAME, name);
         const std::string recordable = name_of(name);
@@ -567,18 +635,33 @@ void setup_read()
     guards::setup_overtake_log();
     setup_read_room();
     char v[16] = {};
-    if (guards::env_off("SWOFTY_REPLAY_GRID_GUARD", v))
-        return;
-    setup_reset_read();
-    setup_wheel_angles();
-    full_at = runtime::find(S_FULL, "replay", "replay");
-    delta_at = runtime::find(S_DELTA, "replay", "replay");
-    if (!full_at || !delta_at) {
-        swofty::log("[replay] read guard not hooked: %s%s", full_at ? "" : "full state read ", delta_at ? "" : "delta read");
-        return;
+    lists_guarded = !guards::env_off("SWOFTY_REPLAY_EMPTY_LIST_GUARD", v);
+    if (!lists_guarded)
+        swofty::log("[replay] short list guard off (SWOFTY_REPLAY_EMPTY_LIST_GUARD=%s)", v);
+    states_guarded = !guards::env_off("SWOFTY_REPLAY_GRID_GUARD", v);
+    if (states_guarded) {
+        setup_reset_read();
+        setup_wheel_angles();
+        full_at = runtime::find(S_FULL, "replay", "replay");
     }
-    if (arm_read(h_full, S_FULL, full_at, read_full) && arm_read(h_delta, S_DELTA, delta_at, read_delta))
+    if (!states_guarded && !lists_guarded)
+        return;
+    delta_at = runtime::find(S_DELTA, "replay", "replay");
+    if ((states_guarded && !full_at) || !delta_at)
+        swofty::log("[replay] read guard not hooked: %s%s", states_guarded && !full_at ? "full state read " : "",
+                    delta_at ? "" : "delta read");
+    states_guarded = states_guarded && full_at && delta_at;
+    if (!delta_at || (!states_guarded && !lists_guarded))
+        return;
+    if (states_guarded)
+        states_guarded = arm_read(h_full, S_FULL, full_at, read_full);
+    if (!arm_read(h_delta, S_DELTA, delta_at, read_delta))
+        return;
+    if (states_guarded)
         swofty::log("[replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read");
+    if (lists_guarded)
+        swofty::log("[replay] short list guard armed: a stored state with more records than the session has items for is not "
+                    "applied");
 }
 
 guards::SiteGuard guard{guards::CoreSetId::replay_grid_guard,
