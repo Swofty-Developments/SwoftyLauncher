@@ -26358,6 +26358,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Sess_GarageSlots_ListAssignments: Binding = Binding {
+        id: "site_Sess_GarageSlots_ListAssignments",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_GarageSlots_ListStandings: Binding = Binding {
+        id: "site_Sess_GarageSlots_ListStandings",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Sess_InGamePlayerFinishedAiCall: Binding = Binding {
         id: "site_Sess_InGamePlayerFinishedAiCall",
         kind: "call",

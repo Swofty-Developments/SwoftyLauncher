@@ -107,6 +107,7 @@ const std::vector<std::string> OFFERED = {
     "track_space_gap",
     "particle_life",
     "cutscene_car",
+    "coop_list",
 };
 
 const std::vector<std::string> SETTLED = {
@@ -198,6 +199,7 @@ const std::vector<std::string> SETTLED = {
     "track_space_gap",
     "particle_life",
     "cutscene_car",
+    "coop_list",
 };
 
 // The order 1.9.63 armed the hook guards in, each from its own SWOFTY_ON_LOAD entry, as the armed lines of a 1.9.63
