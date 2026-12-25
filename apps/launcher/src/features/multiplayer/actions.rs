@@ -67,8 +67,10 @@ impl Shell {
     }
 
     /// Leaves the room that is over, whose page is still open, and opens the one `start` names once it is left. An
-    /// F1 25 that still runs closes first: the player agreed to its restart.
+    /// F1 25 that still runs closes first: the player agreed to its restart. One they start while the room is being
+    /// left is asked about again.
     fn room_change(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        let agreed = self.room_game_pids();
         if !Multiplayer::close_game(self, window, cx) || !self.rooms.leave() {
             return;
         }
@@ -78,10 +80,12 @@ impl Shell {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let waits = this.update_in(cx, |s, window, cx| {
-                    let step = change_step(s.room_held(), since.elapsed());
+                    let unasked = game_unasked(&s.room_game_pids(), &agreed);
+                    let step = change_step(s.room_held(), since.elapsed(), unasked);
                     match step {
                         ChangeStep::Wait => {}
                         ChangeStep::Open => s.room_begin(start.clone(), window, cx),
+                        ChangeStep::Ask => s.room_ask_restart(start.clone(), window, cx),
                         ChangeStep::Late => {
                             crate::app::app_log::note(
                                 "multiplayer: didn't open the next room, as the last one isn't left",
@@ -99,6 +103,15 @@ impl Shell {
             }
         })
         .detach();
+    }
+
+    /// The F1 25 processes of the game's folder.
+    fn room_game_pids(&self) -> Vec<u32> {
+        let Some(install) = &self.game.install else {
+            return Vec::new();
+        };
+        let games = self.game.processes.iter().filter(|g| g.is_in(&install.dir));
+        games.map(|g| g.pid).collect()
     }
 
     fn own_start(&self, start: Start) -> Start {
@@ -177,6 +190,11 @@ impl Shell {
             self.room_begin(start, window, cx);
             return;
         }
+        self.room_ask_restart(start, window, cx);
+    }
+
+    /// Asks before an open F1 25 restarts for the room `start` names, and opens the room on a yes.
+    fn room_ask_restart(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
         let shell = cx.entity().downgrade();
         let ok = restart_ok_text(&start);
         // The dialog's builder runs on every frame it draws, so each run gets its own copy of the start.

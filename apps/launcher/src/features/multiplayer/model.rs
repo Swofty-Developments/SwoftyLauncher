@@ -1100,15 +1100,24 @@ const CHANGE_WAIT: Duration = Duration::from_secs(15);
 pub(crate) enum ChangeStep {
     Wait,
     Open,
+    /// An F1 25 runs that the player hasn't been asked about.
+    Ask,
     /// Leaving takes too long, which the player is told.
     Late,
     /// The player opened another room meanwhile.
     Drop,
 }
 
+/// Whether an F1 25 runs that isn't one of those the player `agreed` to close.
+pub(crate) fn game_unasked(running: &[u32], agreed: &[u32]) -> bool {
+    running.iter().any(|pid| !agreed.contains(pid))
+}
+
 /// The change's step with `held` as the launcher's room, `waited` after it began to leave the one that is over.
-pub(crate) fn change_step(held: RoomHeld, waited: Duration) -> ChangeStep {
+/// `unasked` is an F1 25 that the next room would close without a yes ([`game_unasked`]).
+pub(crate) fn change_step(held: RoomHeld, waited: Duration, unasked: bool) -> ChangeStep {
     match held {
+        RoomHeld::None if unasked => ChangeStep::Ask,
         RoomHeld::None => ChangeStep::Open,
         RoomHeld::Leaving if waited < CHANGE_WAIT => ChangeStep::Wait,
         RoomHeld::Leaving => ChangeStep::Late,

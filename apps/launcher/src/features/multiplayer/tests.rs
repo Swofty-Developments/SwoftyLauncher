@@ -1745,7 +1745,8 @@ mod career {
     };
     use super::super::model::{
         ChangeStep, JoinAnswer, OwnFix, RoomHeld, StepCard, after_access_change, back_word, change_step,
-        followed, form_on, is_coop_room, join_answer, kept_form, race_settings, room_held, strip_words,
+        followed, form_on, game_unasked, is_coop_room, join_answer, kept_form, race_settings, room_held,
+        strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
@@ -2290,17 +2291,36 @@ mod career {
     #[test]
     fn the_next_room_opens_once_the_one_that_is_over_is_left() {
         let (soon, late) = (Duration::from_secs(1), Duration::from_secs(16));
-        assert_eq!(change_step(RoomHeld::Leaving, soon), ChangeStep::Wait);
-        assert_eq!(change_step(RoomHeld::None, soon), ChangeStep::Open);
-        assert_eq!(change_step(RoomHeld::Leaving, late), ChangeStep::Late);
-        assert_eq!(change_step(RoomHeld::None, late), ChangeStep::Open);
-        for held in [RoomHeld::Opening, RoomHeld::In, RoomHeld::Over] {
-            assert_eq!(
-                change_step(held, soon),
-                ChangeStep::Drop,
-                "the player opened another room meanwhile"
-            );
+        assert_eq!(change_step(RoomHeld::None, soon, false), ChangeStep::Open);
+        assert_eq!(change_step(RoomHeld::None, late, false), ChangeStep::Open);
+        for unasked in [false, true] {
+            assert_eq!(change_step(RoomHeld::Leaving, soon, unasked), ChangeStep::Wait);
+            assert_eq!(change_step(RoomHeld::Leaving, late, unasked), ChangeStep::Late);
+            for held in [RoomHeld::Opening, RoomHeld::In, RoomHeld::Over] {
+                assert_eq!(
+                    change_step(held, soon, unasked),
+                    ChangeStep::Drop,
+                    "the player opened another room meanwhile"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn a_game_started_while_the_last_room_is_left_is_asked_about() {
+        let step = |running: &[u32], agreed: &[u32]| {
+            let unasked = game_unasked(running, agreed);
+            change_step(RoomHeld::None, Duration::from_secs(1), unasked)
+        };
+        assert_eq!(step(&[], &[]), ChangeStep::Open);
+        assert_eq!(step(&[], &[41]), ChangeStep::Open);
+        assert_eq!(
+            step(&[41], &[41]),
+            ChangeStep::Open,
+            "the game the player agreed to close is still closing"
+        );
+        assert_eq!(step(&[52], &[]), ChangeStep::Ask, "started by hand");
+        assert_eq!(step(&[41, 52], &[41]), ChangeStep::Ask);
     }
 
     #[test]
