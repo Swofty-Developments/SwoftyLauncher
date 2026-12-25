@@ -289,7 +289,7 @@ TrackVideo_N
 
 The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. Above it a track seems to load without an error but lose scenery. One track author saw all 24,495 of their objects, but with 30,602 much of the scenery was invisible. In another build some barriers were invisible too, and cars still hit them. Spreading the objects over more layer files didn't help that author.
 
-Treat the number as a guide, not an exact limit. By another track author's count, the game's own Spa has 24,878 objects, and it works. Nobody has tested an added track between that and 30,602, so keep yours at about 24,000 or less.
+Treat the number as a guide, not an exact limit. By another track author's count, the game's own Spa has 24,878 objects, and it works. We know of no added track tested between that and 30,602, so keep yours at about 24,000 or less.
 
 Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: the game's own buffers may not grow with it, which is the suspected cause of a [crash during the session](/reference/crash-causes#native-addons).
 
