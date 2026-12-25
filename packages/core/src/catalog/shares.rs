@@ -389,11 +389,14 @@ pub fn page_of_link(link: &str) -> Option<String> {
 
 /// Whether the program was started with a `swofty:` link, even one that opens nothing.
 pub fn has_link(args: &[String]) -> bool {
-    args.iter().any(|a| {
-        a.trim()
-            .split_once(':')
-            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case(SCHEME))
-    })
+    args.iter().any(|a| is_link(a))
+}
+
+/// Whether `arg` is a `swofty:` link, even one that opens nothing.
+pub fn is_link(arg: &str) -> bool {
+    arg.trim()
+        .split_once(':')
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case(SCHEME))
 }
 
 /// The page of the last `swofty://` link among the program's arguments.
