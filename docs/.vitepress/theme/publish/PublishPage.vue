@@ -1025,8 +1025,8 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  () => session.state,
-  (now) => {
+  () => [session.state, session.me],
+  ([now]) => {
     if (now === "out" && me.value) signedOut();
     else if (now === "in" && state.value === "signed-out") load();
   },
