@@ -44,7 +44,7 @@ Both lists hold everything that is loaded, not only what the camera sees. World 
 | Fixed list, per camera check | 26,752 objects | Code | Objects after that number can go missing at random. A crash is possible: two ways were found in the code. Not tested | No, judging from the code. It needs a change to the game's own function | 1.0.141 |
 | Object numbers in the visibility data | 28,500 | Code | The number is used without a check, outside its table | No, judging from the code. Use lower numbers | 1.0.141 |
 | Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly, and a crash is possible. Not tested | Not tested | 1.0.141 |
-| `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | Nothing. The lists start with room for this many and grow | Yes, but it brings nothing, judging from the code | 1.0.141 |
+| `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | No problem seen. They set the size the lists start with, and the game's own Bahrain works with 26,968 objects | Not needed. A test with 60,000 crashed | 1.0.141 |
 | Moving parts with their own number (wheels, loose parts) | 16,384 | Code | A new part gets number 0, which many objects can share | Not needed | 1.0.141 |
 
 The limit of 26,752 could explain what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. That is a guess. It applies only when that track has visibility data for its objects, which isn't known. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
@@ -63,7 +63,7 @@ The exact number for one SpeedTree model, and what it counts, isn't known. The s
 
 So the limit is probably between 5,868 and 6,002, and it may count for each layer. Stay at 3,900, the number [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
 
-The game's list for moving objects starts with room for 6,000. That isn't the tree limit: the list counts all objects together and grows when it is full.
+The game's list for moving objects starts with room for 6,000. That isn't the tree limit: the list counts all objects together.
 
 ### Drawing one frame
 
@@ -71,14 +71,9 @@ These depend on what the camera sees, so a track can look right in one place and
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Model parts of all loaded models | 94,208 | Code. The most in use at once in our logs was 71,338 | The game stops itself (`0xDEADDEAD`) | Not tested | 1.0.141; logs 1.0.145 |
-| Buffer for objects drawn in groups | 6,000,000 bytes, at least 160 per object | Code. The use of this buffer is inferred | Those objects are drawn one by one, which needs much more drawing memory | Not tested | 1.0.141 |
-| Drawing memory of one scene | Not known | Code | Objects aren't drawn. The game logs `Couldn't allocate SCB memory` | Not known | 1.0.141 |
-| Drawing commands of one scene | Not known | Code | The game crashes | Not known | 1.0.141 |
+| Model parts of all loaded models | 94,208 | Test: the core logs it. The most in use at once in our logs was 71,338 | The game stops itself (`0xDEADDEAD`) | Not tested | 1.0.141; logs 1.0.145 |
 | Objects in ray tracing | 26,624 or 49,152 | Code. Both numbers are there, but not which one is the limit | The rest is left out of ray tracing | Not tested | 1.0.141 |
 | Messages to the renderer | 262,144 bytes per buffer | Test | The rest of the frame uses slower buffers, and the game logs `Message queue overflow!` | Not needed | 1.0.145 |
-
-Too many trees could fill the drawing memory, and everything drawn later would then be missing. That is an estimate. To check it, start such a track with `SWOFTY_GAME_LOG_CHANNELS=default,TRACE:info` and look for `Couldn't allocate SCB memory` in `loader.log` ([the game's own log](/reference/std/logging#the-game-s-own-log)).
 
 ## Memory
 
