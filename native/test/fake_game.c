@@ -3151,6 +3151,32 @@ __declspec(dllexport) __attribute__((noinline)) void fake_crash(volatile int *p)
     printf("not reached\n");
 }
 
+// A function that faults right after a direct call, and the function it calls. Mode crash_patched changes a byte of the
+// called one first, as a hook would, so the report has a function that no longer matches the exe's file. The fault's rsp is
+// 48 bytes past a 64-byte boundary: Wine saves the CPU state below rsp, aligned to 64, and would else overwrite the call's
+// return address, which Windows leaves alone.
+void fake_called_last(void);
+void fake_crash_after_call(void);
+__asm__(".text\n.p2align 4\n.globl fake_called_last\n.seh_proc fake_called_last\nfake_called_last:\n"
+        "push %rbx\n.seh_pushreg %rbx\nsub $0x20, %rsp\n.seh_stackalloc 0x20\n.seh_endprologue\n"
+        "mov $0x11223344, %eax\nadd $0x20, %rsp\npop %rbx\nret\n.seh_endproc\n"
+        ".p2align 4\n.globl fake_crash_after_call\n.seh_proc fake_crash_after_call\nfake_crash_after_call:\n"
+        "push %rbp\n.seh_pushreg %rbp\nmov %rsp, %rbp\n.seh_setframe %rbp, 0\n.seh_endprologue\n"
+        "and $-64, %rsp\nsub $0x50, %rsp\n"
+        "call fake_called_last\nxor %ecx, %ecx\nmovl %eax, 0x10(%rcx)\nlea 0(%rbp), %rsp\npop %rbp\nret\n.seh_endproc\n");
+
+static void crash_patched(void)
+{
+    unsigned char *at = (unsigned char *)fake_called_last;
+    while (memcmp(at, "\x44\x33\x22\x11", 4))
+        at++;
+    DWORD old;
+    VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old);
+    *at = 0x45;
+    VirtualProtect(at, 1, old, &old);
+    fake_crash_after_call();
+}
+
 // Recurses until less than 24 KB of the thread's stack is left and raises a stack overflow there. A real one under
 // Wine on the CI runners ends the thread before any handler logs a line.
 __declspec(dllexport) __attribute__((noinline)) int fake_overflow(volatile char *up, int depth)
@@ -4036,6 +4062,10 @@ int main(int argc, char **argv)
     if (main_argc > 1 && !strcmp(main_argv[1], "crash")) {
         SetErrorMode(SEM_NOGPFAULTERRORBOX);
         fake_crash((volatile int *)0x10);
+    }
+    if (main_argc > 1 && !strcmp(main_argv[1], "crash_patched")) {
+        SetErrorMode(SEM_NOGPFAULTERRORBOX);
+        crash_patched();
     }
     if (main_argc > 1 && !strcmp(main_argv[1], "exit"))
         ExitProcess(255);

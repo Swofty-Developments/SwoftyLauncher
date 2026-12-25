@@ -317,6 +317,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) room_name: Entity<InputState>,
     /// The room's addons this computer hasn't installed at the room's versions, read when the room changes.
     pub(crate) missing: Vec<MissingAddon>,
+    /// The addons installed here when [`Self::missing`] was last read.
+    pub(super) installed: super::manager_addons::Installed,
     /// The player's addons that are off while they play in this room.
     pub(super) off: super::manager_addons::Off,
     /// The room addons on their way here.
@@ -376,6 +378,7 @@ impl ManagerRooms {
             last: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Last name"))),
             room_name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name (optional)"))),
             missing: Vec::new(),
+            installed: Default::default(),
             off: Default::default(),
             getting: Default::default(),
             code: cx.new(|cx| InputState::new(window, cx).placeholder("F1-ABC123")),
@@ -467,12 +470,15 @@ pub(crate) fn host_edit_news(was: Option<&Room>, now: Option<&Room>) -> Option<S
     })
 }
 
-/// What a player is told when the room they are in plays with other addons than it did: the host updated them.
-pub(crate) fn room_addons_news(was: Option<&Room>, now: Option<&Room>) -> Option<String> {
+/// What a player is told when the room they are in plays with other addons than it did: the host updated them. `lacks`:
+/// some of them aren't here yet. There is nothing to get after the host only took one out.
+pub(crate) fn room_addons_news(was: Option<&Room>, now: Option<&Room>, lacks: bool) -> Option<String> {
     let (was, now) = (was?, now?);
     let (had, has) = (was.played_set(), now.played_set());
-    (!now.host && was.code == now.code && !had.is_empty() && had != has)
-        .then(|| tr("The host updated the room's addons. Get them before the next session.").to_owned())
+    (!now.host && was.code == now.code && !had.is_empty() && had != has).then(|| match lacks {
+        true => tr("The host updated the room's addons. Get them before the next session.").to_owned(),
+        false => tr("The host updated the room's addons. You have every addon you need.").to_owned(),
+    })
 }
 
 /// Whether the host can update the room's addons: the module keeps them ([`Room::room_addons`]).
@@ -778,22 +784,26 @@ impl Shell {
         self.manager.log_load(view.room.is_some());
         if view != self.manager.view {
             let was = self.manager.view.room.as_ref();
+            let missing =
+                (was.map(Room::played_set) != view.room.as_ref().map(Room::played_set)).then(|| {
+                    view.room
+                        .as_ref()
+                        .map(|r| mp::missing_room_addons(&self.store.root, r.played_set()))
+                        .unwrap_or_default()
+                });
+            let lacks = missing.as_ref().is_some_and(|m| !m.is_empty());
             for text in [
                 host_edit_news(was, view.room.as_ref()),
-                room_addons_news(was, view.room.as_ref()),
+                room_addons_news(was, view.room.as_ref(), lacks),
             ]
             .into_iter()
             .flatten()
             {
                 post(Notification::info(text), cx);
             }
-            if was.map(Room::played_set) != view.room.as_ref().map(Room::played_set) {
+            if let Some(missing) = missing {
                 self.manager.getting.settle();
-                self.manager.missing = view
-                    .room
-                    .as_ref()
-                    .map(|r| mp::missing_room_addons(&self.store.root, r.played_set()))
-                    .unwrap_or_default();
+                self.manager.missing = missing;
             }
             if let Some(Link::Down(why)) = &view.link
                 && self.manager.view.link != view.link
@@ -811,6 +821,7 @@ impl Shell {
             self.career_room_check(cx);
             cx.notify();
         }
+        self.manager_missing_check(cx);
         self.manager_addons_check(cx);
         self.manager_off_check(cx);
         self.manager_start_tick(cx);
@@ -1583,12 +1594,22 @@ impl Shell {
 
     /// The host's "Update room addons" between sessions: the addons on now become the room's set.
     pub(crate) fn manager_update_room_addons(&mut self, cx: &mut Context<Self>) {
-        if !self.manager.view.room.as_ref().is_some_and(can_update_addons) {
+        let Some(room) = self.manager.view.room.as_ref().filter(|r| can_update_addons(r)) else {
             return;
-        }
+        };
+        let set = room.played_set().to_vec();
         self.manager_run(
             Work::UpdateAddons,
-            |ask, client| ask.with(|here| client.room_addons_update(&ask.token, here)),
+            move |ask, client| {
+                ask.with(|here| {
+                    let on = |id: &str| here.addons.iter().any(|(on, _)| on == id);
+                    if let Some(id) = super::manager_addons::season_dropped(&set, on) {
+                        let name = listed_name(&ask.root, id).unwrap_or_else(|| id.to_owned());
+                        return Err(super::manager_addons::update_refused(&name));
+                    }
+                    client.room_addons_update(&ask.token, here)
+                })
+            },
             |this, got: Result<Room, String>, cx| match got {
                 Ok(room) => post(Notification::success(sentence(&room.status)), cx),
                 Err(e) => this.manager.error = Some(e),
@@ -1751,6 +1772,19 @@ pub(crate) fn before_start(
         note("play: F1 Manager 2024: multiplayer: the room's addons aren't known; the player's own stay on");
     }
     if let Some(set) = set {
+        if room.as_ref().is_some_and(can_update_addons) {
+            let missing = mp::missing_room_addons(root, &set);
+            let name = |id: &str| listed_name(root, id);
+            let own = Here::read(root, &saves_folder()?, Some(copy)).addons;
+            let on = |id: &str| own.iter().any(|(own, _)| own == id);
+            let season = super::manager_addons::season_dropped(&set, on);
+            if let Some(why) = super::manager_addons::host_lacks(&missing, season, name) {
+                note(&format!(
+                    "play: F1 Manager 2024: multiplayer: refused: {missing:?}"
+                ));
+                return Err(why.into());
+            }
+        }
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
@@ -1815,6 +1849,15 @@ pub(crate) fn before_start(
         }
     }
     Ok(())
+}
+
+/// The addon `id`'s name in the catalog the launcher last saved under `root`.
+fn listed_name(root: &Path, id: &str) -> Option<String> {
+    let saved = swofty_core::games::def(GameId::F1Manager24)
+        .addons?
+        .feed(root)
+        .cached()?;
+    saved.into_iter().find(|a| a.id == id).map(|a| a.name)
 }
 
 /// Whether the start for `intent` makes a room's career in a game that goes on in the room: `one_start` says whether the
