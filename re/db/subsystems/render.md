@@ -441,6 +441,29 @@ Static only: Steam d873a1c8 exe plus read-only game data (track ERPs, `common_al
   - exposure in a real frame (T240);
   - the sun mode (T158) and the wet blend (T160).
 
+## content-limits
+
+2026-12-25 engine-re (static, Steam d873a1c8; the reader-facing table is docs/reference/track-limits.md). Which fixed sizes a track with much scenery can reach on the render side. "reserve" = the container grows, the number is no cap.
+
+| data | size | code | beyond it |
+|---|---|---|---|
+| `Renderer.maxStaticInstances` / `maxPVSRenderInstances` (config.xml 24500 / 24800) | reserve | read in `Game_Pvs_MaxPVSRenderInstances` 0x140153d60, passed to `Render_Pvs_ViewSet_Construct` 0x143c307c0; the lists grow 1.5x in `Render_RenderListGen_RegisterEntry` 0x143c34190 | nothing |
+| id tables of a view set | 0x4000 u16 dynamic (+0x108), 0x6f54 u16 static (+0x128) | same two functions; the id is u16 item+0x8c, the group is bit 0 of item+0x8e | no bound check: an id past the table is read outside it; a used id makes the call return 0 |
+| static id of an instance | from the track's PVSObjIDRes by name, 0 = unknown name | `Render_Model_ClassifyNodeByName` 0x143d4a730, `Ne_StringKeyedTable_FindByName_Strcmp` 0x143d6cce0, `Ne_PvsObjectIdResource_Load` 0x143c1df40; called by `Render_ModelComponent_Load` 0x14446a6d0 | id 0 is always accepted and goes to the dynamic list |
+| dynamic id | 14 bits | `Render_ModelPlugin_CreateInstance` 0x143d485b0 | id 0 after about 300 tries |
+| instances per list in the frustum cull | 26,704 visibility bits, 26,624 results | stack frame 0x1ae58 of `Render_View_CullInstancesFrustum` 0x143c34bf0 (bits rsp+0xa0..0xdb0, u32 results from rsp+0xdb0) | no check found: stack overwrite |
+| model part ids | 0x17000 = 94,208 | allocator made at 0x143b64867, `Ne_BitAllocator_AllocBit` 0x140311ac0, flag +0x58 = 0 | `Ne_FatalAbort` 0x1439182a0 |
+| ray tracing scene | 0x6800 static, 0xc000 skinned | constants in 0x140153d60; `Render_RtLodAndVisibilityJob_Execute` 0x143d8f5e0 | batches of 32 dropped with a log line |
+| instance buffer per frame | 6,000,000 bytes (0x5b8d80, 0x143b63e35); a record is 0xa0 + 16 per material vec4 | `Render_Batch_Submit` 0x143d4b8c0 | that batch is drawn without instancing |
+| SCB memory per scene | scene +0x4b4, value not found | `Render_Batch_Submit` | draw call dropped, "Abort drawcall in renderBatch - Couldn't allocate SCB memory" |
+| draw entries per scene | scene +0x420, value not found | `Render_Batch_Submit` 0x143d4ca68 | entry pointer 0; whether every path checks it is open |
+| render message queue | 262,144 bytes per buffer (logged) | RENDER_MISC line "Message queue overflow!" in loader.log | slower overflow buffers for the rest of the frame, nothing lost by the text |
+
+- The core's part pool log prints a high-water INDEX. The allocator hands ids out in a circle, so that index reaches 94207 without a full pool. The load is the "slots used" number (most seen in a session: 71338).
+- Raising the two settings to 60000 (hook test, 2026-11) ended in an access violation at 0x143c35fe1 after 332 s, with 10,545 placed instances. That is below every size above, so the cause is open.
+- HYPOTHESIS: a full SCB block explains tracks where only shadows or crowds are drawn. Check: SWOFTY_GAME_LOG_CHANNELS=default,TRACE:info on such a track (the abort line is in channel TRACE, gate hash 0x0c0a4884).
+- Not found: the code behind the SpeedTree limit (3,900 per model drawn, 6,002 not), and any cap for crowds, lights, decals or trackside cameras. `hintMaxIds`, `hintMaxSRVs`, `hintMaxBuffers` and `hintMaxSurfaces` (0x1443cc250) are not traced to their consumers: cap or start size is open. The strings maxObjects and maxModels are not in the exe.
+
 ## Inbox
 - 2026-10-19 14:03 ui-re: new 'hud' lane holds the HUD view-model/logic side (what widgets publish + their setToOpen gates); render still owns the D3D present/draw path. Hud_Open_TyrePerformance (0x14152b5f0) publishes to view_model_data.hud_* registry nodes. HUD VM vtables cluster near 0x1456ed290 if you need draw-time addresses.
 - 2026-10-28 22:57 re-import: (wx rounds 1-3, static, verified by wx-verify): render flags +0x32 live on the per-entity Render component (type 0x146cb7b70, vtable 0x145a90b10, parser 0x1444725e0); the Model component (type 0x146cb7da0, vtable 0x145a908a0) holds +0xb0 Render, +0x80 render instance (current world matrix inst+0x10..+0x3f, previous +0x40..+0x6f, generator mask +0x70), +0xd8 model path. Per-model setter Render_ModelComponent_ApplyRenderProps 0x14446ea70 -> 0x14446b9c0 (KB fix: not LitPlanarReflectionProxy). rainMask (0x20) = screen-space depth from the main camera that clips falling rain only; wetness map (0x40) = top-down ortho 75 x 75 m around the player, 256x256 (0x14478c050 / 0x14478e440); dry/wet meaning lives in material shaders. Quality handler 0x14015aa00 field map in game notes. | findings from PR #471 by vogtmarcel07-cloud

@@ -9,7 +9,7 @@
   "subsystem": "render",
   "proto": "-",
   "evidence": "decomp:re/decomp/143d4b8c0.c;xref:0x143d4b1cb,0x143d4b456",
-  "notes": "renderBatch / renderModelRenderer::render: allocates SCB memory (max %dK) and user space, blur sets, emits model draw batches; abort traces. Called from Render_Draw_ProcessInstanceBatch. Reference only. | #587: L2 by lead-authorised promotion for lane owner overlay (independent agree V2900)"
+  "notes": "renderBatch / renderModelRenderer::render: allocates SCB memory (max %dK) and user space, blur sets, emits model draw batches; abort traces. Called from Render_Draw_ProcessInstanceBatch. Reference only. | #587: L2 by lead-authorised promotion for lane owner overlay (independent agree V2900) When the instance buffer is full the reservation is taken back and the batch is drawn without instancing. When the scene's SCB memory (size at scene +0x4b4) is full the draw call is dropped with the log line 'Abort drawcall in renderBatch'."
  },
  "signature": {
   "id": "render.batch_submit",
