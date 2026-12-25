@@ -177,6 +177,8 @@ An earlier launcher rejects a manifest with a `kind` it doesn't know.
 | Helmets, shaders, performance and other look-only addons | Each player keeps their own |
 | Anything else, and a track with native code | Can't be used until it says `"coop": true` |
 
+A new career keeps the settings the host has for its addons, and both players play with them. Cosmetic, hidden and `keybind` options and the ones on a `career_setup` page aren't taken from the host.
+
 Set `true` only after two players have raced with the addon in a Co-op career: both games must reach the same result from the same save.
 
 ### origin
