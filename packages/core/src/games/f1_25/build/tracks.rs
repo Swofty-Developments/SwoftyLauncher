@@ -492,6 +492,10 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
             .insert((*track).to_owned(), path);
     }
     let mut originals: BTreeMap<PathBuf, Original> = BTreeMap::new();
+    let mut original = |path: PathBuf| {
+        let known = originals.entry(path.clone());
+        known.or_insert_with(|| Original::new(path)).clone()
+    };
     ai_teams
         .iter()
         .filter(|t| t.package != t.from_package)
@@ -508,18 +512,10 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
                                 ((*f).to_owned(), run.original(&rel))
                             })
                             .filter(|(_, p)| p.is_file())
-                            .map(|(team, path)| {
-                                let original = originals
-                                    .entry(path.clone())
-                                    .or_insert_with(|| Original::new(path));
-                                (team, original.clone())
-                            })
+                            .map(|(team, path)| (team, original(path)))
                             .collect();
-                        (!stock.is_empty()).then(|| Reference {
-                            track: track.clone(),
-                            season: season.clone(),
-                            stock,
-                        })
+                        (!stock.is_empty())
+                            .then(|| Reference::new(track.clone(), original(season.clone()), stock))
                     })
                     .collect()
             };
