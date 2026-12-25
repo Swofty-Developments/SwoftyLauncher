@@ -1730,7 +1730,7 @@ mod room_fit {
 }
 
 mod career {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use swofty_core::online::multiplayer::types::{
         CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSummary,
@@ -1744,8 +1744,9 @@ mod career {
         outdated_lines, pickable,
     };
     use super::super::model::{
-        JoinAnswer, OwnFix, StepCard, after_access_change, back_word, followed, form_on, is_coop_room,
-        join_answer, kept_form, race_settings, strip_words,
+        ChangeStep, JoinAnswer, OwnFix, RoomHeld, StepCard, after_access_change, back_word, change_step,
+        followed, form_on, game_unasked, is_coop_room, join_answer, kept_form, race_settings, room_held,
+        strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
@@ -2228,28 +2229,98 @@ mod career {
 
     #[test]
     fn joining_with_a_room_already_shows_it_or_says_why_not() {
-        assert_eq!(join_answer(false, false, false, true), JoinAnswer::Joins);
-        for busy in [false, true] {
+        assert_eq!(join_answer(false, RoomHeld::None), JoinAnswer::Joins);
+        for held in [RoomHeld::None, RoomHeld::In] {
             assert_eq!(
-                join_answer(true, busy, false, false),
+                join_answer(true, held),
                 JoinAnswer::Shows,
                 "an invite to the room the player is in, a previewed one too"
             );
         }
         assert_eq!(
-            join_answer(false, true, false, false),
+            join_answer(false, RoomHeld::In),
             JoinAnswer::Says("Leave your room first, then join this one.")
         );
         assert_eq!(
-            join_answer(false, true, false, true),
+            join_answer(false, RoomHeld::Opening),
             JoinAnswer::Says("A room is already opening. Wait a moment, then join again.")
         );
         for own in [false, true] {
             assert_eq!(
-                join_answer(own, true, true, false),
+                join_answer(own, RoomHeld::Leaving),
                 JoinAnswer::Says("Leaving the room…")
             );
+            assert_eq!(
+                join_answer(own, RoomHeld::Over),
+                JoinAnswer::Joins,
+                "a room that is over, or the same one its host opened again"
+            );
         }
+    }
+
+    #[test]
+    fn only_a_room_that_is_over_makes_way_for_another() {
+        let held = |phase: Phase| {
+            let held = room_held(true, false, false, Some(&in_career_room(phase, false, None)));
+            (held, held.makes_way())
+        };
+        assert_eq!(held(Phase::InLobby), (RoomHeld::In, false));
+        assert_eq!(held(Phase::Racing), (RoomHeld::In, false));
+        assert_eq!(held(Phase::WaitingForGame("wait".into())), (RoomHeld::In, false));
+        assert_eq!(held(Phase::Ended("closed".into())), (RoomHeld::Over, true));
+        assert_eq!(held(Phase::Failed("lost".into())), (RoomHeld::Over, true));
+
+        let connecting = session(Phase::Connecting("Opening the room".into()), false);
+        let failed = session(Phase::Failed("refused".into()), false);
+        assert_eq!(
+            room_held(true, false, false, Some(&connecting)),
+            RoomHeld::Opening
+        );
+        assert_eq!(room_held(true, false, false, None), RoomHeld::Opening);
+        assert_eq!(room_held(true, false, true, None), RoomHeld::Opening);
+        assert_eq!(room_held(true, false, false, Some(&failed)), RoomHeld::Over);
+        assert_eq!(
+            room_held(true, true, false, Some(&failed)),
+            RoomHeld::Leaving,
+            "already on its way out"
+        );
+        assert_eq!(room_held(false, false, false, Some(&connecting)), RoomHeld::None);
+        assert!(!RoomHeld::Leaving.makes_way() && !RoomHeld::Opening.makes_way());
+    }
+
+    #[test]
+    fn the_next_room_opens_once_the_one_that_is_over_is_left() {
+        let (soon, late) = (Duration::from_secs(1), Duration::from_secs(16));
+        assert_eq!(change_step(RoomHeld::None, soon, false), ChangeStep::Open);
+        assert_eq!(change_step(RoomHeld::None, late, false), ChangeStep::Open);
+        for unasked in [false, true] {
+            assert_eq!(change_step(RoomHeld::Leaving, soon, unasked), ChangeStep::Wait);
+            assert_eq!(change_step(RoomHeld::Leaving, late, unasked), ChangeStep::Late);
+            for held in [RoomHeld::Opening, RoomHeld::In, RoomHeld::Over] {
+                assert_eq!(
+                    change_step(held, soon, unasked),
+                    ChangeStep::Drop,
+                    "the player opened another room meanwhile"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_started_while_the_last_room_is_left_is_asked_about() {
+        let step = |running: &[u32], agreed: &[u32]| {
+            let unasked = game_unasked(running, agreed);
+            change_step(RoomHeld::None, Duration::from_secs(1), unasked)
+        };
+        assert_eq!(step(&[], &[]), ChangeStep::Open);
+        assert_eq!(step(&[], &[41]), ChangeStep::Open);
+        assert_eq!(
+            step(&[41], &[41]),
+            ChangeStep::Open,
+            "the game the player agreed to close is still closing"
+        );
+        assert_eq!(step(&[52], &[]), ChangeStep::Ask, "started by hand");
+        assert_eq!(step(&[41, 52], &[41]), ChangeStep::Ask);
     }
 
     #[test]

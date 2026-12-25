@@ -544,10 +544,11 @@ mod tests {
         for (language, texts) in words([
             "Leave your room first, then join this one.",
             "A room is already opening. Wait a moment, then join again.",
+            "Your last room is still closing. Try again in a moment.",
             "This career is open in room {code}. Join that room to play on.",
         ]) {
             assert!(texts.iter().all(|t| !t.is_empty()), "{language}");
-            assert!(texts[2].contains("{code}"), "{language}");
+            assert!(texts[3].contains("{code}"), "{language}");
         }
     }
 

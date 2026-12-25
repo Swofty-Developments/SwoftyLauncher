@@ -1719,6 +1719,7 @@
   "Makes a new room for this career, with a new invite code to share.": "Cria uma nova sala para esta carreira, com um novo código de convite para compartilhar.",
   "Leave your room first, then join this one.": "Saia primeiro da sua sala e depois entre nesta.",
   "A room is already opening. Wait a moment, then join again.": "Uma sala já está sendo aberta. Aguarde um momento e entre de novo.",
+  "Your last room is still closing. Try again in a moment.": "Sua última sala ainda está sendo fechada. Tente de novo em um instante.",
   "This career is open in room {code}. Join that room to play on.": "Esta carreira está aberta na sala {code}. Entre nessa sala para continuar jogando.",
   "Open in room {code}": "Aberta na sala {code}",
   "Only the host can open it": "Só o anfitrião pode abri-la",

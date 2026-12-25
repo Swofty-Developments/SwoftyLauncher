@@ -103,6 +103,15 @@ pub(crate) fn invited_room(n: &swofty_core::social::Notification) -> Option<(Str
     Some((code, kind))
 }
 
+/// Whether a friend is in the room `code` and it is a co-op room. A room no friend is known to be in is not: it
+/// opens on the Multiplayer page, until the room server says what it is.
+pub(crate) fn friend_in_coop(friends: &[Friend], code: &str) -> bool {
+    friends
+        .iter()
+        .filter_map(|f| f.user.presence.as_ref()?.activity.as_ref()?.room.as_ref())
+        .any(|r| r.coop() && r.code.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(code)))
+}
+
 /// The game a game invite asks to play, when this launcher knows it.
 pub(crate) fn invited_game(n: &swofty_core::social::Notification) -> Option<GameId> {
     n.data
@@ -633,8 +642,8 @@ mod tests {
     use swofty_core::social::{Friend, Friendship, Notification, NotificationKind, Status, mock};
 
     use super::{
-        InviteTo, InvitedRoom, Invites, Went, game_invite_sent, invite_for, invite_line, invite_lists,
-        invited_game, invited_room,
+        InviteTo, InvitedRoom, Invites, Went, friend_in_coop, game_invite_sent, invite_for, invite_line,
+        invite_lists, invited_game, invited_room,
     };
     use crate::shell::Page;
     use crate::shell::tabs::room_home;
@@ -681,6 +690,32 @@ mod tests {
             assert_eq!(kind, InvitedRoom::SharedCareer);
         }
         assert_eq!(invited_room(&invite(serde_json::json!({"mode": "coop"}))), None);
+    }
+
+    #[test]
+    fn a_friends_co_op_room_opens_co_op_and_one_nobody_is_known_in_multiplayer() {
+        let friend = |presence: serde_json::Value| -> Friend {
+            let mut friend = mock::friends(1_765_500_000).friends.remove(0);
+            friend.user.presence = serde_json::from_value(presence).unwrap();
+            friend
+        };
+        let playing = |mode: &str| {
+            friend(serde_json::json!({
+                "status": "online",
+                "activity": {"kind": "room", "text": "", "room": {"code": "F1-ABC123", "mode": mode}},
+            }))
+        };
+        let page = |friends: &[Friend]| room_home(friend_in_coop(friends, "F1-ABC123"), true, true);
+        assert!(page(&[playing("coop")]) == Page::Coop);
+        assert!(page(&[playing("race")]) == Page::Multiplayer);
+        assert!(page(&[]) == Page::Multiplayer, "the list hasn't loaded");
+        let offline = friend(serde_json::json!({"status": "offline", "activity": null}));
+        let unknown = friend(serde_json::Value::Null);
+        assert!(page(&[offline, unknown]) == Page::Multiplayer);
+        assert!(
+            !friend_in_coop(&[playing("coop")], "F1-XYZ789"),
+            "another friend's co-op room says nothing about this one"
+        );
     }
 
     #[test]
