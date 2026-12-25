@@ -303,9 +303,9 @@ Trees have a limit of their own. With too many of one SpeedTree model, the game 
 | 5,868 in one layer | Everything |
 | 6,002, and 4,131 of a second model | Only the crowds |
 | 7,477 in one layer | Only the crowds and a few buildings |
-| 7,477, split over two layers (3,883 and 3,594) | Part of the scenery |
+| 7,477, split over two layers (3,883 and 3,594), the 51,718-object track above | Part of the scenery |
 
-The exact limit isn't known. It may count for each layer.
+In that last track either limit could be the cause. The exact tree limit isn't known. It may count for each layer.
 
 Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model, which is on the safe side. It doesn't count objects in total yet.
 
