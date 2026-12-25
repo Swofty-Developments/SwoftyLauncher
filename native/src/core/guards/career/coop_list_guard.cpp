@@ -30,7 +30,6 @@ namespace {
 namespace guards = swofty_core::guards;
 
 constexpr const char *MIXIN = "swofty_core.dll (co-op list guard)";
-constexpr const char *ENV = "SWOFTY_COOP_LIST_GUARD";
 constexpr const char *STANDINGS = "site_Sess_GarageSlots_ListStandings";
 constexpr const char *ASSIGNMENTS = "site_Sess_GarageSlots_ListAssignments";
 constexpr uintptr_t SELECTED_LIST = 0xe18;
@@ -48,7 +47,7 @@ guards::SiteGuard guard{guards::CoreSetId::coop_list,
                         {
                             .set = MIXIN,
                             .name = "[era] co-op list guard",
-                            .env = ENV,
+                            .env = "SWOFTY_COOP_LIST_GUARD",
                             .needs = {STANDINGS, ASSIGNMENTS},
                             .mixins = {{STANDINGS, SWOFTY_MIXIN_SITE, 100, (void *)&list_read, nullptr},
                                        {ASSIGNMENTS, SWOFTY_MIXIN_SITE, 100, (void *)&list_read, nullptr}},
