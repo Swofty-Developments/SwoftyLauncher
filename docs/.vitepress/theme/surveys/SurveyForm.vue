@@ -106,7 +106,7 @@ async function send() {
     <p v-if="problem.text && !problem.question" class="sw-form-error" role="alert">{{ problem.text }}</p>
     <footer>
       <button type="submit" class="sw-btn sw-btn--go" :disabled="busy">{{ busy ? "Sending..." : "Send answer" }}</button>
-      <p class="tt-quiet"><template v-if="who">Swofty and staff see your answer with your account, {{ who }}.</template><template v-else>No account needed. <button type="button" class="sv-link" @click="askSignIn">Sign in</button> if you want to change your answer later.</template></p>
+      <p class="tt-quiet"><template v-if="who">Swofty and staff can read your answer. It is stored with your account: {{ who }}, your picture and your {{ me?.account.kind === "email" ? "email address" : "Discord ID" }}.</template><template v-else>No account needed. Swofty and staff can read your answer, and it has no name on it. <button type="button" class="sv-link" @click="askSignIn">Sign in</button> if you want to change your answer later.</template></p>
     </footer>
   </form>
 </template>
