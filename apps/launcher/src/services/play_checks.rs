@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use swofty_core::addons::files::Damaged;
+use swofty_core::addons::files::{Damage, Damaged, Problem};
 use swofty_core::data::space::Room;
 use swofty_core::games::TextureFault;
 use swofty_core::online::multiplayer::matching::{self, Barred, LeftOff};
@@ -359,30 +359,80 @@ fn car_archive_stop(store: &Store, game: &std::path::Path, build_id: Option<u64>
     ))
 }
 
-/// What stops Play when the build would fail on a damaged addon.
+fn damage_line(damage: &Damage) -> String {
+    let path = &damage.path;
+    match damage.problem {
+        Problem::Missing => trf!("{path} is missing", path = path),
+        Problem::ProgramMissing => trf!(
+            "its program {path} is missing, most likely removed by an antivirus",
+            path = path
+        ),
+        Problem::Empty => trf!("{path} is empty", path = path),
+        Problem::Size { listed, found } => trf!(
+            "{path} is {found} bytes; the install wrote {listed}",
+            path = path,
+            found = found,
+            listed = listed
+        ),
+        Problem::Zeros => trf!("{path} holds only zeros", path = path),
+        Problem::Blank => trf!("{path} holds only blanks", path = path),
+        Problem::Head => trf!(
+            "{path} does not start with the bytes the install wrote",
+            path = path
+        ),
+        Problem::Magic { expected } => trf!(
+            "{path} does not start with {expected}",
+            path = path,
+            expected = expected
+        ),
+        Problem::Content => trf!("{path} differs from the file the install wrote", path = path),
+    }
+}
+
+/// The first files of an addon that stop Play.
+pub(crate) fn damaged_files(damaged: &Damaged) -> String {
+    const SHOWN: usize = 3;
+    let lines: Vec<String> = damaged.stopping().map(damage_line).collect();
+    let files = lines[..lines.len().min(SHOWN)].join(", ");
+    match lines.len().saturating_sub(SHOWN) {
+        0 => files,
+        more => trf!("{files} and {count} more", files = files, count = more),
+    }
+}
+
+/// What stops Play when the build would fail on a damaged addon or leave out its database rows.
 pub(crate) fn damaged_stop(damaged: &[Damaged]) -> Option<String> {
     let stopping: Vec<&Damaged> = damaged.iter().filter(|d| d.stops_play()).collect();
-    let names = |of: &[&Damaged]| of.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
     match stopping.as_slice() {
         [] => None,
-        [one] if one.program_missing() => Some(trf!(
-            "{name} can't add its content: {files}. Allow the launcher's addons folder in your antivirus, then reinstall {name} or turn it off and press Play.",
+        [one] if one.program_missing().is_some() => Some(trf!(
+            "{name} can't add its data to the game: {files}. Restore the file from the antivirus's quarantine and allow the folder {folder}, or turn {name} off, then press Play.",
             name = one.name,
-            files = one.summary()
+            files = damaged_files(one),
+            folder = one.dir.display()
         )),
         [one] => Some(trf!(
             "{name} is damaged: {files}. Reinstall it or turn it off, then press Play.",
             name = one.name,
-            files = one.summary()
+            files = damaged_files(one)
         )),
-        many if many.iter().any(|d| d.program_missing()) => Some(trf!(
-            "{names} are damaged: programs of theirs are missing, most likely removed by an antivirus. Allow the launcher's addons folder in your antivirus, then reinstall them or turn them off and press Play.",
-            names = names(many)
-        )),
-        many => Some(trf!(
-            "{names} are damaged. Reinstall them or turn them off, then press Play.",
-            names = names(many)
-        )),
+        many => {
+            let names = many
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(match many.iter().any(|d| d.program_missing().is_some()) {
+                true => trf!(
+                    "{names} have missing or damaged files. The message for each one says how to fix it. You can also turn them off, then press Play.",
+                    names = names
+                ),
+                false => trf!(
+                    "{names} are damaged. Reinstall them or turn them off, then press Play.",
+                    names = names
+                ),
+            })
+        }
     }
 }
 
@@ -1176,11 +1226,11 @@ mod tests {
     }
 
     fn damaged(id: &str, stops: bool) -> Damaged {
-        use swofty_core::addons::files::{Damage, Problem};
         Damaged {
             id: id.into(),
             name: format!("Liveries {id}"),
             version: semver::Version::new(1, 0, 0),
+            dir: PathBuf::from("addons").join(id),
             damage: vec![Damage {
                 path: "assets/lang.json".into(),
                 problem: Problem::Empty,
@@ -1203,25 +1253,44 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_program_stops_play_and_names_the_antivirus() {
-        use swofty_core::addons::files::Problem;
-        let gone = |id: &str| {
-            let mut d = damaged(id, true);
-            d.damage[0].path = "bin/helper.exe".into();
-            d.damage[0].problem = Problem::ProgramMissing;
-            d
-        };
+    fn a_missing_program_stops_play_and_says_to_restore_it() {
+        let mut gone = damaged("a", true);
+        gone.damage[0].path = "bin/helper.exe".into();
+        gone.damage[0].problem = Problem::ProgramMissing;
         assert_eq!(
-            damaged_stop(&[gone("a")]).unwrap(),
-            "Liveries a can't add its content: its program bin/helper.exe is missing, most likely removed by an \
-             antivirus. Allow the launcher's addons folder in your antivirus, then reinstall Liveries a or turn it \
-             off and press Play."
+            damaged_stop(std::slice::from_ref(&gone)).unwrap(),
+            format!(
+                "Liveries a can't add its data to the game: its program bin/helper.exe is missing, most likely \
+                 removed by an antivirus. Restore the file from the antivirus's quarantine and allow the folder \
+                 {}, or turn Liveries a off, then press Play.",
+                gone.dir.display()
+            )
         );
         assert_eq!(
-            damaged_stop(&[gone("a"), damaged("b", true)]).unwrap(),
-            "Liveries a, Liveries b are damaged: programs of theirs are missing, most likely removed by an \
-             antivirus. Allow the launcher's addons folder in your antivirus, then reinstall them or turn them \
-             off and press Play."
+            damaged_stop(&[gone, damaged("b", true)]).unwrap(),
+            "Liveries a, Liveries b have missing or damaged files. The message for each one says how to fix it. \
+             You can also turn them off, then press Play."
+        );
+    }
+
+    #[test]
+    fn the_files_of_a_damaged_addon_are_cut_after_three_and_leave_out_warnings() {
+        let mut d = damaged("a", true);
+        for (path, stops) in [
+            ("b.erp", true),
+            ("c.erp", false),
+            ("d.erp", true),
+            ("e.erp", true),
+        ] {
+            d.damage.push(Damage {
+                path: path.into(),
+                problem: Problem::Missing,
+                stops,
+            });
+        }
+        assert_eq!(
+            damaged_files(&d),
+            "assets/lang.json is empty, b.erp is missing, d.erp is missing and 1 more"
         );
     }
 

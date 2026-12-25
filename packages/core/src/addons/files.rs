@@ -8,19 +8,20 @@
 //! since its install, stop Play only for a file its manifest names that is missing, or one the
 //! build reads that is empty or holds only zeros; anything else they show is a log line.
 //!
-//! A helper program with a build hook that is gone stops Play too: the build would leave out what it
-//! adds, and the game can crash on a line-up that names a driver only the helper adds.
+//! The helper program of a `database` addon with a build hook stops Play when it is gone: the build
+//! would leave out its rows, and the game can crash on a line-up that names one. Without the helper of
+//! any other addon the build goes on with a warning.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
 use crate::asset::FileKind;
-use crate::manifest::AddonManifest;
+use crate::manifest::{AddonManifest, Kind};
 use crate::store::Store;
 use crate::{Error, Result, io_err};
 
@@ -67,7 +68,7 @@ pub struct Index {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
     Missing,
-    /// The helper program the build asks for what the addon adds is gone.
+    /// The helper program the build asks for the addon's database rows is gone.
     ProgramMissing,
     Empty,
     Size {
@@ -120,6 +121,8 @@ pub struct Damaged {
     pub name: String,
     /// The installed version.
     pub version: semver::Version,
+    /// Its folder.
+    pub dir: PathBuf,
     pub damage: Vec<Damage>,
 }
 
@@ -129,25 +132,16 @@ impl Damaged {
         self.damage.iter().any(|d| d.stops)
     }
 
-    /// True when the helper program its build hook runs is gone.
-    pub fn program_missing(&self) -> bool {
-        self.damage.iter().any(|d| d.problem == Problem::ProgramMissing)
+    /// The helper program that stops Play because it is gone.
+    pub fn program_missing(&self) -> Option<&str> {
+        self.stopping()
+            .find(|d| d.problem == Problem::ProgramMissing)
+            .map(|d| d.path.as_str())
     }
 
-    /// The first files that stop Play.
-    pub fn summary(&self) -> String {
-        const SHOWN: usize = 3;
-        let stopping: Vec<&Damage> = self.damage.iter().filter(|d| d.stops).collect();
-        let mut text = stopping
-            .iter()
-            .take(SHOWN)
-            .map(|d| d.line())
-            .collect::<Vec<_>>()
-            .join(", ");
-        if stopping.len() > SHOWN {
-            text.push_str(&format!(" and {} more", stopping.len() - SHOWN));
-        }
-        text
+    /// The files that stop Play.
+    pub fn stopping(&self) -> impl Iterator<Item = &Damage> {
+        self.damage.iter().filter(|d| d.stops)
     }
 
     /// Every damaged file, the ones that don't stop Play marked as warnings.
@@ -375,7 +369,8 @@ struct Reads {
     /// makes its ops from its edits.
     ops: BTreeSet<String>,
     plugins: BTreeSet<String>,
-    /// This system's helper program, when it has a build hook. Play downloads a managed addon's again.
+    /// This system's helper program, when the build gets database rows from it. Play downloads a
+    /// managed addon's again.
     program: Option<String>,
     /// True when the addon has ERP op files, which place its ERP archives.
     erp: bool,
@@ -397,7 +392,9 @@ impl Reads {
         let program = m
             .launcher
             .as_ref()
-            .filter(|l| l.build && !crate::updates::managed::is_managed(&m.id))
+            .filter(|l| {
+                l.build && m.kind.contains(&Kind::Database) && !crate::updates::managed::is_managed(&m.id)
+            })
             .and_then(|l| l.program())
             .map(normal);
         Self {
@@ -619,6 +616,7 @@ pub fn damaged<'a>(
                 id: id.to_owned(),
                 name: m.name.clone(),
                 version: m.version.clone(),
+                dir,
                 damage,
             })
         })
@@ -845,6 +843,7 @@ pub(crate) mod tests {
             id: "a.real".into(),
             name: "Real Liveries".into(),
             version: semver::Version::new(1, 0, 0),
+            dir: dir.clone(),
             damage: found,
         };
         assert!(!d.stops_play());
@@ -1081,39 +1080,41 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    fn helped(id: &str, build: bool) -> AddonManifest {
+    fn helped(id: &str, build: bool, kind: &str) -> AddonManifest {
         let doc = serde_json::json!({
             "schema_version": 1,
             "id": id,
             "name": "More Drivers",
             "version": "0.1.14",
             "author": "a",
+            "kind": [kind],
             "launcher": { "program": { (std::env::consts::OS): "bin/helper" }, "build": build },
         });
         serde_json::from_value(doc).unwrap()
     }
 
     #[test]
-    fn a_missing_program_stops_play_only_when_the_build_asks_it() {
+    fn a_missing_program_stops_play_only_when_the_build_gets_rows_from_it() {
         let dir = tmp("program-gone");
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::write(dir.join("swofty.json"), "{}").unwrap();
         std::fs::write(dir.join("bin/helper"), b"MZ").unwrap();
         let gone = [damage("bin/helper", Problem::ProgramMissing, true)];
-        assert_eq!(check(&dir, &helped("a.real", true)), []);
+        assert_eq!(check(&dir, &helped("a.real", true, "database")), []);
 
         std::fs::remove_file(dir.join("bin/helper")).unwrap();
-        assert_eq!(check(&dir, &helped("a.real", true)), gone);
-        assert_eq!(check(&dir, &helped("a.real", false)), []);
-        assert_eq!(check(&dir, &helped("teamsimplified.mods", true)), []);
+        assert_eq!(check(&dir, &helped("a.real", true, "database")), gone);
+        assert_eq!(check(&dir, &helped("a.real", false, "database")), []);
+        assert_eq!(check(&dir, &helped("teamsimplified.mods", true, "database")), []);
+        assert_eq!(check(&dir, &helped("a.real", true, "native")), []);
 
         std::fs::write(dir.join("bin/helper"), b"MZ").unwrap();
         seal(&dir).unwrap();
         std::fs::remove_file(dir.join("bin/helper")).unwrap();
-        assert_eq!(check(&dir, &helped("a.real", true)), gone);
-        assert_eq!(verify(&dir, &helped("a.real", true)), gone);
+        assert_eq!(check(&dir, &helped("a.real", true, "database")), gone);
+        assert_eq!(verify(&dir, &helped("a.real", true, "database")), gone);
         assert_eq!(
-            check(&dir, &helped("a.real", false)),
+            check(&dir, &helped("a.real", false, "database")),
             [damage("bin/helper", Problem::Missing, false)]
         );
         assert_eq!(
@@ -1124,11 +1125,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_summary_names_only_files_that_stop_play() {
+    fn only_files_that_stop_play_are_stopping() {
         let d = Damaged {
             id: "a".into(),
             name: "A".into(),
             version: semver::Version::new(1, 0, 0),
+            dir: "a".into(),
             damage: vec![
                 damage("b.erp", Problem::Empty, false),
                 damage("assets/lang.json", Problem::Empty, true),
@@ -1136,7 +1138,11 @@ pub(crate) mod tests {
             ],
         };
         assert!(d.stops_play());
-        assert_eq!(d.summary(), "assets/lang.json is empty, c.json is missing");
+        assert_eq!(
+            d.stopping().map(|d| d.path.as_str()).collect::<Vec<_>>(),
+            ["assets/lang.json", "c.json"]
+        );
+        assert_eq!(d.program_missing(), None);
         assert_eq!(
             d.lines(),
             [
