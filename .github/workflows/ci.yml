@@ -617,6 +617,15 @@ jobs:
           touch "$RUNNER_TEMP/ccache.mark"
           native/build.sh
 
+      - name: Upload the test core
+        if: matrix.part == 'host'
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-core
+          path: native/dist/
+          if-no-files-found: error
+          retention-days: 2
+
       # The release packs these two into native/f1_manager_24/ (release.yml); one part builds and checks them here
       # so a change that breaks them shows before a tag.
       - name: Build and check F1 Manager 2024 native
