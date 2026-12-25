@@ -41,6 +41,35 @@ __attribute__((noinline)) static void read_page(const volatile char *at)
     }
 }
 
+// The other ways a program looks at memory it does not know: "api-" ReadProcessMemory, "outside-" the same from another
+// process, "bad-" IsBadReadPtr, "asks-" only when VirtualQuery says it is no guard page.
+static void take_page(const wchar_t *how, const char *at)
+{
+    char got[8];
+    SIZE_T n = 0;
+    if (wcsstr(how, L"api-")) {
+        ReadProcessMemory(GetCurrentProcess(), at, got, sizeof got, &n);
+    } else if (wcsstr(how, L"outside-")) {
+        wchar_t self[MAX_PATH], line[MAX_PATH + 80];
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        swprintf(line, MAX_PATH + 80, L"\"%ls\" peek %lu %llu", self, GetCurrentProcessId(),
+                 static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(at)));
+        STARTUPINFOW si = {};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi = {};
+        if (CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
+            WaitForSingleObject(pi.hProcess, INFINITE);
+    } else if (wcsstr(how, L"bad-")) {
+        IsBadReadPtr(at, 8);
+    } else if (wcsstr(how, L"asks-")) {
+        MEMORY_BASIC_INFORMATION page = {};
+        if (VirtualQuery(at, &page, sizeof page) && page.State == MEM_COMMIT && !(page.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
+            read_page(at);
+    } else {
+        read_page(at);
+    }
+}
+
 // Another thread reads the page Windows keeps below this one's stack in use; then the stack grows past it, far from full.
 static DWORD WINAPI grows(void *)
 {
@@ -61,6 +90,35 @@ __attribute__((noinline)) static int fill(int depth)
 
 __attribute__((noinline)) static int leads_to_it(int depth) { return fill(depth) + g_forever; }
 
+// Reads a guard page from a thread whose stack seems to go on past its end, so that the record's own scan of it faults:
+// the fault stays inside, and the thread goes on. False when something is mapped behind this thread's stack.
+static DWORD WINAPI scan_faults(void *page)
+{
+    const uint64_t base = __readgsqword(0x08);
+    MEMORY_BASIC_INFORMATION behind = {};
+    VirtualQuery(reinterpret_cast<const void *>(base), &behind, sizeof behind);
+    if (behind.State == MEM_COMMIT) {
+        Sleep(2000);
+        return 0;
+    }
+    __writegsqword(0x08, base + 0x8000);
+    read_page(static_cast<const volatile char *>(page));
+    __writegsqword(0x08, base);
+    return 1;
+}
+
+static int survives_a_faulting_scan()
+{
+    void *page = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE | PAGE_GUARD);
+    for (int i = 0; i < 32; i++) {
+        HANDLE t = CreateThread(nullptr, 0, scan_faults, page, 0, nullptr);
+        DWORD did = 0;
+        if (WaitForSingleObject(t, 500) == WAIT_OBJECT_0 && GetExitCodeThread(t, &did) && did)
+            return 0;
+    }
+    return 97;
+}
+
 static DWORD WINAPI overflow(void *)
 {
     if (g_reserve && !f1m::crash::reserve_stack(g_reserve))
@@ -78,6 +136,15 @@ int wmain(int argc, wchar_t **argv)
 {
     if (argc < 3)
         return 90;
+    if (!wcscmp(argv[1], L"peek")) {
+        char got[8];
+        SIZE_T n = 0;
+        HANDLE game = OpenProcess(PROCESS_VM_READ, FALSE, static_cast<DWORD>(_wtoi(argv[2])));
+        return ReadProcessMemory(game, reinterpret_cast<const void *>(static_cast<uintptr_t>(_wtoi64(argv[3]))), got, sizeof got,
+                                 &n)
+                   ? 0
+                   : 1;
+    }
     if (argc == 3) {
         // The real exit code: a shell shows a fault's as its own.
         std::wstring line = L"\"" + std::wstring(argv[0]) + L"\" " + argv[1] + L" " + argv[2] + L" run";
@@ -107,6 +174,8 @@ int wmain(int argc, wchar_t **argv)
         return 92;
     AddVectoredExceptionHandler(1, passes);
     f1m::crash::arm_fault_flag(flag.c_str());
+    if (wcsstr(argv[1], L"scanfault"))
+        return survives_a_faulting_scan();
     const bool guard = wcsstr(argv[1], L"guard") != nullptr;
     // The size of the game's own main thread.
     HANDLE t = CreateThread(nullptr, 12000000, guard ? grows : overflow, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
@@ -117,7 +186,7 @@ int wmain(int argc, wchar_t **argv)
             Sleep(1);
         const wchar_t *pages = wcsstr(argv[1], L"guard") + 5;
         for (int page = 1; page <= _wtoi(pages); page++)
-            read_page(reinterpret_cast<const volatile char *>(g_limit.load() - 4096ull * page + 8));
+            take_page(argv[1], reinterpret_cast<const char *>(g_limit.load() - 4096ull * page + 8));
         g_read = true;
     }
     WaitForSingleObject(t, INFINITE);

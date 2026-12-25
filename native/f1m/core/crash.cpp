@@ -360,15 +360,13 @@ size_t format(const Fault &f, const Context &c, size_t seq, uint64_t now_ms, cha
     return t.finish();
 }
 
-size_t format_guard_page(const Fault &f, uint32_t thread, uint64_t target, bool game_thread, char *out, size_t cap)
+size_t format_guard_page(const Fault &f, uint32_t thread, bool game_thread, char *out, size_t cap)
 {
     Text t(out, cap);
     t.str("guard page: thread ");
     t.dec(thread);
-    t.str(" touched ");
-    t.hex(target);
-    t.str(game_thread ? ", which the game thread's stack grows into" : ", not of the game thread's stack");
-    t.str(", at ");
+    t.str(game_thread ? " touched a page the game thread's stack grows into, at "
+                      : " touched one outside the game thread's stack, at ");
     place(t, f.rip);
     t.str("; called from");
     for (size_t i = 0; i < f.frame_count && i < MAX_FRAMES; i++) {

@@ -62,7 +62,7 @@ done
 # guard <case> <bytes> <exit code>: a stack whose next pages another thread read.
 guard() {
     overflow "$1" "$2"
-    local lines=$(grep -c '^guard page: thread [0-9]* touched 0x[0-9a-f]*,.* at stack_windows_test\.exe+0x' "$OUT/$1.log")
+    local lines=$(grep -c '^guard page: thread [0-9]* touched .* at stack_windows_test\.exe+0x' "$OUT/$1.log")
     local faults=$(grep -c '^exception: ' "$OUT/$1.log")
     if [[ $code == "exit code $3" && $lines == 1 && $faults == 0 ]]; then
         echo "ok  : $1: $code, who read the page is named, no fault reached the record"
@@ -77,5 +77,18 @@ guard guard3-0 0 0xc0000005
 guard guard3-64k 65536 0x00000000
 guard guard16-64k 65536 0x00000000
 guard guard17-64k 65536 0xc0000005
+for how in api outside bad asks; do
+    overflow "$how-guard3-0" 0
+    echo "seen: $how: $code, $(grep -c '^guard page: ' "$OUT/$how-guard3-0.log") guard page lines"
+done
+# The scan for the line itself faults: the process lives, and neither the crash record nor the car look flag is touched.
+overflow scanfault 0
+if [[ $code == "exit code 0x00000000" && $(grep -c '^exception: ' "$OUT/scanfault.log") == 0 && ! -s $OUT/scanfault.log.flag ]]; then
+    echo "ok  : a fault while the line is made stays inside ($(grep -c '^guard page: ' "$OUT/scanfault.log") lines)"
+else
+    echo "FAIL: a fault while the line is made: $code"
+    cat "$OUT/scanfault.log"
+    status=1
+fi
 [[ $status == 0 ]] && echo "f1m stack test: ALL PASSED" || echo "f1m stack test: FAILED"
 exit $status

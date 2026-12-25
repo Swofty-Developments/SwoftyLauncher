@@ -79,11 +79,14 @@ Windows grows a stack through the few guard pages it keeps below the part in use
 up, and a stack with none left ends the game as it grows: exit code 3221225477, no report, nothing any handler sees. On
 the engine's first tick `swofty_std.dll` keeps 64 KB of the game thread's stack in reserve (`SetThreadStackGuarantee`),
 which leaves it 17 such pages instead of 3, and the crash context has one `guard page: ` line for each instruction that
-used one up, on any thread's stack.
+used one up: three at most for the game thread's stack, and one for a guard page anywhere else.
 
 For a stack that is really full (3221225725) the crash context says what filled it: the calls that repeat, how much was in
 use and how the thread got there. Other threads keep what the game gave them. `SWOFTY_F1M_STACK_RESERVE=0` (or `off`)
 leaves the reserve out.
+
+A car look that fills the stack pauses the car looks after two such ends in a row, not one: the fault does not mark the
+look itself, since a full stack says nothing about the look.
 
 ## Crash context
 

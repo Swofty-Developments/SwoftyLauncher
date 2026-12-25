@@ -94,7 +94,7 @@ inline constexpr const char *REGISTER_NAMES[16] = {"rax", "rcx", "rdx", "rbx", "
 
 // The line for a read or write of the page that lets a thread's stack grow, by another thread: `f` has the place and
 // the stack of the one that did it.
-size_t format_guard_page(const Fault &f, uint32_t thread, uint64_t target, bool game_thread, char *out, size_t cap);
+size_t format_guard_page(const Fault &f, uint32_t thread, bool game_thread, char *out, size_t cap);
 
 struct Context {
     char build[48] = "unknown";

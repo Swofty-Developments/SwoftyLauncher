@@ -50,7 +50,8 @@ thread_local bool t_flagged = false;
 f1m::crash::Fault g_fault;
 char g_text[f1m::crash::TEXT_CAP];
 std::atomic<uint64_t> g_damaged[f1m::crash::MAX_RECORDS];
-std::atomic<uint64_t> g_guard_pages[f1m::crash::MAX_RECORDS];
+constexpr size_t GAME_GUARD_PAGES = 3, GUARD_PAGES = 4;
+std::atomic<uint64_t> g_guard_pages[GUARD_PAGES];
 std::atomic<uint64_t> g_game_stack[2];
 std::atomic<bool> g_guard_busy{false};
 f1m::crash::Fault g_guard_fault;
@@ -132,7 +133,7 @@ bool return_address(uint64_t at, f1m::crash::Place *p)
     return p->base && v - p->base >= 0x1000 && f1m::crash::after_call(v, read_byte, nullptr);
 }
 
-void scan_stack(uint64_t rsp, f1m::crash::Fault *f)
+__attribute__((noinline)) void scan_stack(uint64_t rsp, f1m::crash::Fault *f)
 {
     auto limit = __readgsqword(TEB_STACK_BASE);
     uint64_t end = rsp + SCAN_BYTES;
@@ -187,6 +188,8 @@ __attribute__((noinline)) void capture(const EXCEPTION_POINTERS *p, f1m::crash::
 {
     const EXCEPTION_RECORD *r = p->ExceptionRecord;
     const CONTEXT *c = p->ContextRecord;
+    f->stack_used = f->stack_size = 0;
+    f->frame_count = f->outer_count = 0;
     f->code = r->ExceptionCode;
     f->thread = GetCurrentThreadId();
     f->access = -1;
@@ -207,36 +210,50 @@ __attribute__((noinline)) void capture(const EXCEPTION_POINTERS *p, f1m::crash::
         f->peek_len[i] = static_cast<uint8_t>(peek(regs[i], f->peek[i], f1m::crash::PEEK_BYTES));
     }
     place_of(c->Rip, &f->rip);
-    f->frame_count = 0;
     scan_stack(c->Rsp, f);
-    f->stack_used = f->stack_size = 0;
-    f->outer_count = 0;
+}
+
+// Writes the line for a touched guard page. Its own call, so that the __try around it catches what faults in here: the
+// module list can change under the walk, and this runs in a game that goes on.
+__attribute__((noinline)) void write_guard_page(const EXCEPTION_POINTERS *p, bool game)
+{
+    f1m::crash::Fault &f = g_guard_fault;
+    f.frame_count = 0;
+    place_of(reinterpret_cast<uint64_t>(p->ExceptionRecord->ExceptionAddress), &f.rip);
+    scan_stack(p->ContextRecord->Rsp, &f);
+    const size_t n = f1m::crash::format_guard_page(f, GetCurrentThreadId(), game, g_guard_text, sizeof g_guard_text);
+    DWORD wrote = 0;
+    WriteFile(g_file, g_guard_text, static_cast<DWORD>(n), &wrote, nullptr);
 }
 
 // The page Windows keeps below a stack in use to grow it, read or written by another thread: that uses the page up, and
 // once they all are the stack's own thread ends the process as it grows, with an access violation no handler sees. A
-// thread's own touch grows its stack and never gets here. One line for each instruction that did it.
+// thread's own touch grows its stack and never gets here. One line for each instruction that did it; guard pages have
+// other uses too, so those outside the game thread's stack have a slot of their own.
 void note_guard_page(const EXCEPTION_POINTERS *p)
 {
     const EXCEPTION_RECORD *r = p->ExceptionRecord;
     const auto at = reinterpret_cast<uint64_t>(r->ExceptionAddress);
-    for (auto &seen : g_guard_pages) {
+    const uint64_t target = r->NumberParameters >= 2 ? r->ExceptionInformation[1] : 0;
+    const bool game = target >= g_game_stack[0].load() && target < g_game_stack[1].load();
+    for (size_t i = game ? 0 : GAME_GUARD_PAGES, end = game ? GAME_GUARD_PAGES : GUARD_PAGES; i < end; i++) {
         uint64_t held = 0;
-        if (!seen.compare_exchange_strong(held, at)) {
+        if (!g_guard_pages[i].compare_exchange_strong(held, at)) {
             if (held == at)
                 return;
             continue;
         }
-        if (g_file == INVALID_HANDLE_VALUE || g_guard_busy.exchange(true))
+        if (g_file == INVALID_HANDLE_VALUE || g_guard_busy.exchange(true)) {
+            g_guard_pages[i].store(0); // Not written: its next touch tries again.
             return;
-        const uint64_t target = r->NumberParameters >= 2 ? r->ExceptionInformation[1] : 0;
-        f1m::crash::Fault &f = g_guard_fault;
-        place_of(at, &f.rip);
-        f1m::crash::stack_from(p->ContextRecord->Rsp, &f);
-        const bool game = target >= g_game_stack[0].load() && target < g_game_stack[1].load();
-        const size_t n = f1m::crash::format_guard_page(f, GetCurrentThreadId(), target, game, g_guard_text, sizeof g_guard_text);
-        DWORD wrote = 0;
-        WriteFile(g_file, g_guard_text, static_cast<DWORD>(n), &wrote, nullptr);
+        }
+        const uint32_t thread = GetCurrentThreadId();
+        f1m::crash::guard_enter(thread);
+        __try {
+            write_guard_page(p, game);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+        f1m::crash::guard_exit(thread);
         g_guard_busy.store(false);
         return;
     }
