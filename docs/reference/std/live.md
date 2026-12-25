@@ -715,7 +715,7 @@ This comes from UDP recordings of the 2026 format: 14 with Session History and 1
 | 36 | 100 x 14 bytes | laps |
 | 1436 | 8 x 3 bytes | tyre stints: end lap (255 for the current one), actual compound, visual compound |
 
-A lap is a u32 lap time in ms, then a u16 with milliseconds and a u8 with minutes for each of the three sectors, then a byte with the valid flags. After the finish, the list usually has one lap more than the car completed. Cut it at the laps completed in the Final Classification.
+A lap is a u32 lap time in ms, then a u16 with milliseconds and a u8 with minutes for each of the three sectors, then a byte with the valid flags. After the finish, the list had one lap more than the car completed for 41 of the 44 cars. Cut it at the laps completed in the Final Classification.
 
 **Final Classification (8)** has 1,134 bytes: the number of cars at 29, then 24 entries of 46 bytes from 30. An entry has the 2025 layout:
 
@@ -727,7 +727,7 @@ A lap is a u32 lap time in ms, then a u16 with milliseconds and a u8 with minute
 | 19, 20, 21 | u8 | penalty time in seconds, number of penalties, number of tyre stints |
 | 22, 30, 38 | 8 x u8 each | actual compound, visual compound and end lap of each stint |
 
-The race time isn't the sum of the lap times: a stop under a red flag counts too. Race time plus penalty time gives the finishing order in all 16 races. The result reason wasn't compared with a second source.
+The race time isn't the sum of the lap times. For the cars that finished, it was 197 to 1,261 seconds higher. Both races had one red flag, which is probably the reason, but there was no race without one to compare. Race time plus penalty time gives the finishing order in all 16 races. The result reason wasn't compared with a second source.
 
 ## Images through the live API (table v4)
 
