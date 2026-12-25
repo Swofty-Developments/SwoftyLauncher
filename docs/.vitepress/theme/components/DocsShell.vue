@@ -69,24 +69,6 @@ function parts(text: string) {
   ];
 }
 
-const themes = [
-  { id: "launcher", icon: "home", label: "Launcher theme" },
-  { id: "dark", icon: "moon", label: "Dark theme" },
-  { id: "peach", icon: "feather", label: "Peach theme" },
-  { id: "ocean", icon: "umbrella", label: "Ocean theme" },
-];
-const current = ref("launcher");
-
-function pick(id: string) {
-  const root = document.documentElement;
-  for (const t of themes) root.classList.remove(`flash-theme-${t.id}`);
-  root.classList.add(`flash-theme-${id}`);
-  current.value = id;
-  try {
-    localStorage.setItem("f1mm-docs-theme", id);
-  } catch {}
-}
-
 const sidebarClosed = ref(false);
 
 function toggleSidebar() {
@@ -99,8 +81,6 @@ function toggleSidebar() {
 
 onMounted(() => {
   sidebarClosed.value = document.documentElement.classList.contains("flash-sidebar-closed");
-  const found = themes.find((t) => document.documentElement.classList.contains(`flash-theme-${t.id}`));
-  if (found) current.value = found.id;
   syncHash();
   window.addEventListener("hashchange", syncHash);
 });
@@ -223,19 +203,5 @@ onUnmounted(() => window.removeEventListener("hashchange", syncHash));
       <VPNavBarSearch />
     </div>
 
-    <div class="overlay theme" role="group" aria-label="Theme">
-      <button
-        v-for="t in themes"
-        :key="t.id"
-        type="button"
-        :class="{ selected: current === t.id }"
-        :aria-pressed="current === t.id"
-        :aria-label="t.label"
-        :title="t.label"
-        @click="pick(t.id)"
-      >
-        <Icon :name="t.icon" />
-      </button>
-    </div>
   </div>
 </template>

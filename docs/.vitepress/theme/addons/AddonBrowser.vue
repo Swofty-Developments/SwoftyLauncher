@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import SiteFooter from "../site/SiteFooter.vue";
 import SiteHeader from "../site/SiteHeader.vue";
+import Waves from "../site/Waves.vue";
 import { providePlace } from "../site/place";
 import { useLinks } from "../links";
 import Addon from "./Addon.vue";
@@ -19,6 +20,7 @@ const gameLink = (id: string) => place.link({ game: id === "f1_25" ? null : id, 
 
 <template>
   <div class="sw tt ab">
+    <Waves />
     <SiteHeader />
     <main class="tt-main">
       <template v-if="ready">

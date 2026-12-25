@@ -1,29 +1,62 @@
-/* The launcher's own look: its palette, its type (Saira Extra Condensed for names and numbers, Onest for reading),
-   40 px controls with 8 px corners, and fill instead of outlines. Every page shares the bar, buttons and sign-in. */
+/* The site's shared pieces: the bar, buttons, sign-in and themes. The names below are what every page is coloured with;
+   a theme swaps the wave bands and the surfaces and everything follows. Peach is the default. */
 
 :root {
-  --sw-chrome: #121419;
-  --sw-bg: #181b22;
-  --sw-surface: #1f232d;
-  --sw-hover: #272c38;
-  --sw-line: #272b35;
-  --sw-line-2: #353b49;
-  --sw-selected: #2b2d47;
-  --sw-text: #f1f1f6;
-  --sw-dim: #b3b8c6;
-  --sw-faint: #8c93a5;
-  --sw-violet: #8b7fd6;
-  --sw-violet-hi: #a9a0ec;
-  --sw-blue: #7ea2ff;
-  --sw-coral: #f07b72;
-  --sw-green: #5fd38a;
-  --sw-gold: #f4b942;
-  --sw-teal: #4fd1b0;
-  --sw-silver: #b9bfcd;
-  --sw-bronze: #cd8450;
-  --sw-font: "Onest", ui-sans-serif, system-ui, sans-serif;
-  --sw-display: "Saira Extra Condensed", "Onest", ui-sans-serif, sans-serif;
+  --sw-chrome: #1a0a12;
+  --sw-bg: #2a1b39;
+  --sw-surface: #221430;
+  --sw-hover: #3a2650;
+  --sw-line: rgba(140, 104, 184, 0.28);
+  --sw-line-2: rgba(160, 124, 204, 0.45);
+  --sw-selected: #50304f;
+  --sw-text: #f2f2f2;
+  --sw-dim: #d9d0de;
+  --sw-faint: #ab9bb9;
+  --sw-violet: #ed8678;
+  --sw-violet-hi: #f5a294;
+  --sw-on: #1c0806;
+  --sw-blue: #8fb4ff;
+  --sw-coral: #ed8678;
+  --sw-green: #88dd92;
+  --sw-gold: #f1ca74;
+  --sw-teal: #f5ae7d;
+  --sw-silver: #cfc6d8;
+  --sw-bronze: #dd9762;
+  --sw-font: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --sw-display: "Quicksand", "Poppins", ui-sans-serif, sans-serif;
   --sw-bar: 64px;
+}
+
+.flash-theme-ocean {
+  --sw-chrome: #0c1026;
+  --sw-bg: #1b1f3d;
+  --sw-surface: #151931;
+  --sw-hover: #2a3059;
+  --sw-line: rgba(122, 142, 220, 0.26);
+  --sw-line-2: rgba(140, 160, 235, 0.45);
+  --sw-selected: #2d3d75;
+  --sw-dim: #cdd3ea;
+  --sw-faint: #94a0c8;
+  --sw-violet: #7adff8;
+  --sw-violet-hi: #a5ebfb;
+  --sw-on: #06182b;
+  --sw-coral: #7adff8;
+  --sw-blue: #f5ae7d;
+  --sw-teal: #8fb4ff;
+}
+
+.flash-theme-dark {
+  --sw-chrome: #111;
+  --sw-bg: #1e1e1e;
+  --sw-surface: #171717;
+  --sw-hover: #303030;
+  --sw-line: rgba(255, 255, 255, 0.1);
+  --sw-line-2: rgba(255, 255, 255, 0.22);
+  --sw-selected: #3b3b3b;
+  --sw-dim: #c4c4c4;
+  --sw-faint: #929292;
+  --sw-violet: #ed8678;
+  --sw-violet-hi: #f5a294;
 }
 
 .sw {
@@ -85,7 +118,7 @@
 }
 
 .sw-bar.is-lifted .sw-bar-in {
-  width: min(1330px, 100% - 24px);
+  width: min(1400px, 100% - 24px);
   height: 54px;
   padding: 0 8px 0 14px;
   border-radius: 12px;
@@ -106,7 +139,7 @@
   display: flex;
   align-items: center;
   font-family: var(--sw-display);
-  font-size: 25px;
+  font-size: 19px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -148,7 +181,7 @@
   align-items: center;
   gap: 9px;
   padding: 0 16px;
-  color: var(--sw-dim);
+  color: var(--sw-violet-hi);
   font-weight: 500;
   white-space: nowrap;
   transition:
@@ -259,11 +292,11 @@
 
 .sw-btn--go {
   background: var(--sw-violet);
-  color: #fff;
+  color: var(--sw-on);
 }
 
 .sw-btn--go:hover:not(:disabled) {
-  background: #7b6fcb;
+  background: var(--sw-violet-hi);
 }
 
 .sw-btn--discord {
@@ -355,7 +388,7 @@
   width: 208px;
   padding: 6px;
   border-radius: 12px;
-  background: #262b37;
+  background: var(--sw-surface);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
 }
 
@@ -414,7 +447,7 @@
 
 .sw-signin h2 {
   margin: 0;
-  font: 700 36px/1.1 var(--sw-display);
+  font: 700 27px/1.1 var(--sw-display);
 }
 
 .sw-signin .sw-signin-body > h2 + p {
@@ -482,44 +515,69 @@
   cursor: pointer;
 }
 
-/* Footer */
-
-.sw-foot {
-  padding: 36px 28px 44px;
-  border-top: 1px solid var(--sw-line);
-  background: var(--sw-chrome);
-  color: var(--sw-faint);
-  font: 400 13px/1.6 var(--sw-font);
-}
-
-.sw-foot nav {
+.sw-themes {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin-bottom: 18px;
-  font-size: 14px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--sw-hover);
 }
 
-.sw-foot nav a {
+.sw-themes button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sw-faint);
+  cursor: pointer;
+}
+
+.sw-themes button:hover {
   color: var(--sw-text);
-  text-decoration: none;
 }
 
-.sw-foot p {
-  max-width: 860px;
-  margin: 4px 0;
+.sw-themes button[aria-pressed="true"] {
+  background: var(--sw-gold);
+  color: var(--sw-chrome);
 }
 
-.sw-foot p a {
-  color: var(--sw-dim);
-  text-decoration: underline;
+.sw-themes .icon {
+  width: 17px;
+  height: 17px;
 }
 
-.sw-foot a:hover {
-  color: var(--sw-violet-hi);
+.sw-bar-nav .sw-themes {
+  display: none;
 }
 
-@media (max-width: 1560px) {
+.flash-theme-dark :is(.sw-bar, .sw-bar-nav a) {
+  --tint: var(--sw-gold) !important;
+}
+
+/* The wave strip behind a page's heading */
+
+.sw-waves {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: 100%;
+  height: 254px;
+  pointer-events: none;
+}
+
+:is(.tt, .pub-page) {
+  position: relative;
+}
+
+:is(.tt, .pub-page) > main {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 1800px) {
   .sw-bar-nav a .icon {
     display: none;
   }
@@ -594,7 +652,13 @@
     height: 52px;
   }
 
-  .sw-foot {
-    padding-inline: 18px;
+  .sw-bar-end > .sw-themes {
+    display: none;
+  }
+
+  .sw-bar-nav .sw-themes {
+    display: flex;
+    width: max-content;
+    margin: 8px 10px 14px;
   }
 }

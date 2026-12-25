@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import SiteFooter from "../site/SiteFooter.vue";
 import SiteHeader from "../site/SiteHeader.vue";
+import Waves from "../site/Waves.vue";
 import { askSignIn, session } from "../site/account";
 import { ACCOUNT_API } from "../site/api";
 import { useLinks } from "../links";
@@ -1037,6 +1038,7 @@ const versionsShown = VERSIONS_SHOWN;
 
 <template>
   <div class="sw pub-page">
+    <Waves />
     <SiteHeader />
     <main class="pub-main pub">
       <nav class="pub-games" aria-label="Game">

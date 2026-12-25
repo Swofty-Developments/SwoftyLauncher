@@ -1,7 +1,5 @@
 .ab {
-  background:
-    linear-gradient(color-mix(in srgb, var(--sw-teal) 14%, transparent), transparent 300px) no-repeat,
-    var(--sw-bg);
+  background: var(--sw-bg);
 }
 
 .ab .tt-tabs a[aria-current] {
@@ -96,7 +94,7 @@
 }
 
 .ab-cats strong {
-  font: 700 29px/1 var(--sw-display);
+  font: 700 22px/1 var(--sw-display);
 }
 
 .ab-cats a > span {
@@ -174,7 +172,7 @@
   position: absolute;
   top: 12px;
   left: 18px;
-  font: 700 46px/1 var(--sw-display);
+  font: 700 35px/1 var(--sw-display);
 }
 
 .ab-trend span {
@@ -183,7 +181,7 @@
 }
 
 .ab-trend strong {
-  font: 700 27px/1.1 var(--sw-display);
+  font: 700 21px/1.1 var(--sw-display);
 }
 
 .ab-trend small {
@@ -301,7 +299,7 @@
 }
 
 .ab-creators strong {
-  font: 700 25px/1.1 var(--sw-display);
+  font: 700 19px/1.1 var(--sw-display);
 }
 
 .ab-creators small {
@@ -464,7 +462,7 @@
 .ab-md :is(h4, h5, h6) {
   margin: 14px 0 0;
   color: var(--sw-text);
-  font: 700 27px/1.15 var(--sw-display);
+  font: 700 21px/1.15 var(--sw-display);
 }
 
 .ab-md :is(h5, h6) {
@@ -545,7 +543,7 @@
 }
 
 .ab-versions strong {
-  font: 700 23px/1.2 var(--sw-display);
+  font: 700 17px/1.2 var(--sw-display);
 }
 
 .ab-versions .ab-md {
@@ -582,7 +580,7 @@
 
 .ab-side h3 {
   margin: 8px 0 0;
-  font: 700 22px/1.1 var(--sw-display);
+  font: 700 17px/1.1 var(--sw-display);
 }
 
 .ab-side p a {

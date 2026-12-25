@@ -1,23 +1,30 @@
 import { h, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { indexAt, lerpAt } from "./telemetry.js";
 
-const COLORS = {
-  bg: "#181b22",
-  panel: "#1f232d",
-  grid: "#2b303c",
-  text: "#8c93a5",
-  strong: "#f1f1f6",
-  a: "#f07b72",
-  b: "#7ea2ff",
-  green: "#5fd38a",
-  red: "#e2706c",
-  skin: "#f07b72",
-  purple: "#8b7fd6",
-  orange: "#f4b942",
-  dark: "#353b49",
+const NAMES = {
+  bg: "bg",
+  panel: "surface",
+  grid: "line",
+  text: "faint",
+  strong: "text",
+  a: "coral",
+  b: "blue",
+  green: "green",
+  red: "coral",
+  skin: "coral",
+  purple: "violet",
+  orange: "gold",
+  dark: "line-2",
 };
+const read = {};
 
-export const palette = () => COLORS;
+export function palette() {
+  const root = document.documentElement;
+  return (read[root.className] ??= (() => {
+    const style = getComputedStyle(root);
+    return Object.fromEntries(Object.entries(NAMES).map(([k, v]) => [k, style.getPropertyValue(`--sw-${v}`).trim()]));
+  })());
+}
 
 export function fit(canvas) {
   const dpr = window.devicePixelRatio || 1;

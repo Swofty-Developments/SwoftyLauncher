@@ -13,7 +13,7 @@
   --bg-top: var(--sw-surface);
   --accent: var(--sw-violet-hi);
   --accent-pale: #fff;
-  --accent-ink: #14161c;
+  --accent-ink: var(--sw-on);
   --accent-soft: rgba(139, 127, 214, 0.22);
   --accent-glow: rgba(139, 127, 214, 0.12);
   --band-cream: var(--sw-violet);
@@ -21,7 +21,7 @@
   --gold: var(--sw-gold);
   --mint: var(--sw-green);
   --sky: var(--sw-blue);
-  --red: #f0908c;
+  --red: #ff8a86;
   --text: var(--sw-text);
   --dim: var(--sw-dim);
   --faint: var(--sw-faint);
@@ -36,9 +36,7 @@
   --font-base: var(--sw-font);
   --font-head: var(--sw-display);
   --font-mono: "Source Code Pro", ui-monospace, monospace;
-  background:
-    linear-gradient(color-mix(in srgb, var(--sw-violet) 14%, transparent), transparent 260px) no-repeat,
-    var(--sw-bg);
+  background: var(--sw-bg);
 
   a {
     color: var(--accent);

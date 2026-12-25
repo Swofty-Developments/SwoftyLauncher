@@ -50,42 +50,33 @@ onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <section id="time-trial" ref="root" class="home-section home-tt" data-section="time-trial" aria-labelledby="home-tt-title">
-    <header class="home-head">
-      <h2 id="home-tt-title">Time Trial</h2>
-      <p>
-        Every lap you set in Time Trial goes on a board: stock tracks, seasons and custom tracks. Open any lap to replay it
-        with its telemetry, or put two side by side.
-      </p>
-      <div class="home-actions">
-        <a class="sw-btn sw-btn--go" :href="page">Open the boards</a>
-        <a v-if="me" class="sw-btn" :href="link({ driver: me.user.id })">My laps</a>
-        <button v-else-if="session.state === 'out'" type="button" class="sw-btn" @click="askSignIn">Sign in to see your laps</button>
-      </div>
-    </header>
-    <p v-if="failed" class="home-quiet">The boards didn't load. <a :href="page">Open them</a> to try again.</p>
-    <div v-else class="home-tt-live">
+  <section id="time-trial" ref="root" class="hp-section hp-tt" data-section="time-trial" aria-labelledby="hp-tt-title">
+    <p class="hp-eyebrow"><Icon name="timer" />Time Trial</p>
+    <h2 id="hp-tt-title" class="hp-heading">Set a lap, <em>climb the boards</em></h2>
+    <p class="hp-text">Every lap goes on a board: stock tracks, seasons and custom tracks. Open any lap to replay it with its telemetry, or put two side by side.</p>
+    <div class="hp-row">
+      <a class="lp-btn lp-btn--coral" :href="page"><Icon name="timer" /><span>Open the boards</span></a>
+      <a v-if="me" class="lp-btn lp-btn--rose-line" :href="link({ driver: me.user.id })"><span>My laps</span></a>
+      <button v-else-if="session.state === 'out'" type="button" class="lp-btn lp-btn--rose-line" @click="askSignIn"><span>Sign in to see your laps</span></button>
+    </div>
+    <p v-if="failed" class="hp-text">The boards didn't load. Open them to try again.</p>
+    <div v-else class="hp-tt-grid">
       <div>
         <h3>F1 25 records</h3>
-        <ul class="home-records">
+        <ul class="hp-tt-tracks">
           <li v-for="t in tracks" :key="t.key">
-            <a :href="link({ season: SEASON, track: t.track })">
-              <Outline :src="t.layout" />
-              <strong>{{ t.name }}</strong>
-              <b>{{ lapTime(t.record.time_ms) }}</b>
-              <small>{{ t.record.user.name }}</small>
-            </a>
+            <a :href="link({ season: SEASON, track: t.track })"><Outline :src="t.layout" /><strong>{{ t.name }}</strong><b>{{ lapTime(t.record.time_ms) }}</b><small>{{ t.record.user.name }}</small></a>
           </li>
         </ul>
       </div>
       <div>
         <h3>Global ranking</h3>
-        <ol class="home-ranks">
-          <li v-for="r in top" :key="r.user.id" :class="`is-${r.rank}`">
+        <ol class="hp-tt-ranks">
+          <li v-for="r in top" :key="r.user.id">
             <a :href="link({ driver: r.user.id })"><b>{{ r.rank }}</b><UserAvatar :user="r.user" :size="r.rank < 4 ? 36 : 26" /><span>{{ r.user.name }}</span><b>{{ points(r.score) }}</b></a>
           </li>
         </ol>
-        <a v-if="total" class="home-link" :href="page">All {{ points(total) }} drivers<Icon name="arrow" /></a>
+        <a v-if="total" class="hp-tt-all" :href="page">All {{ points(total) }} drivers<Icon name="arrow" /></a>
       </div>
     </div>
   </section>

@@ -1,7 +1,5 @@
 .tt {
-  background:
-    linear-gradient(color-mix(in srgb, var(--sw-coral) 13%, transparent), transparent 260px) no-repeat,
-    var(--sw-bg);
+  background: var(--sw-bg);
 }
 
 .tt-main {
@@ -26,11 +24,11 @@
 }
 
 .tt-title {
-  font: 700 44px/1.05 var(--sw-display);
+  font: 700 42px/1.05 var(--sw-display);
 }
 
 .tt-sub {
-  font: 700 28px/1.2 var(--sw-display);
+  font: 700 21px/1.2 var(--sw-display);
 }
 
 .tt .tt-sub {
@@ -279,7 +277,7 @@
 
 .tt-record b,
 .tt-time {
-  font: 700 24px/1.15 var(--sw-display);
+  font: 700 18px/1.15 var(--sw-display);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
 }
@@ -316,7 +314,7 @@
 
 .tt-ranking h2 {
   padding: 16px 18px 12px;
-  font: 700 28px/1.1 var(--sw-display);
+  font: 700 21px/1.1 var(--sw-display);
 }
 
 .tt-ranking ol {
@@ -358,7 +356,7 @@
 .tt-rank {
   min-width: 22px;
   color: var(--sw-dim);
-  font: 700 20px/1 var(--sw-display);
+  font: 700 15px/1 var(--sw-display);
 }
 
 :is(.tt-ranking, .tt-table) .is-1 .tt-rank {
@@ -394,7 +392,7 @@
 }
 
 .tt-score {
-  font: 700 21px/1 var(--sw-display);
+  font: 700 16px/1 var(--sw-display);
 }
 
 .tt-ranking li:nth-child(-n + 3) .tt-score {
@@ -501,7 +499,7 @@ button.tt-you {
 
 .tt-figures b {
   color: var(--sw-text);
-  font: 700 25px/1.2 var(--sw-display);
+  font: 700 19px/1.2 var(--sw-display);
 }
 
 .tt-figures a {
@@ -569,7 +567,7 @@ button.tt-you {
 }
 
 .tt-table td.tt-rank {
-  font: 700 21px/1 var(--sw-display);
+  font: 700 16px/1 var(--sw-display);
 }
 
 .tt-table .tt-rank small {
@@ -636,7 +634,7 @@ button.tt-you {
 
 .tt-note strong {
   color: var(--sw-text);
-  font: 700 26px/1.2 var(--sw-display);
+  font: 700 20px/1.2 var(--sw-display);
 }
 
 .tt-note--load {
@@ -727,7 +725,7 @@ button.tt-you {
 
 .tt-live b {
   color: var(--sw-text);
-  font: 700 38px/1 var(--sw-display);
+  font: 700 29px/1 var(--sw-display);
   font-variant-numeric: tabular-nums;
 }
 
@@ -762,7 +760,7 @@ button.tt-you {
 
 .tt-clock {
   min-width: 58px;
-  font: 700 24px/1 var(--sw-display);
+  font: 700 18px/1 var(--sw-display);
   font-variant-numeric: tabular-nums;
 }
 
@@ -808,7 +806,7 @@ button.tt-you {
 }
 
 .tt-chart-title {
-  font: 700 21px/1.2 var(--sw-display);
+  font: 700 16px/1.2 var(--sw-display);
 }
 
 .tt-chart-legend {

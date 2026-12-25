@@ -1,6 +1,6 @@
 :root,
 :root.dark {
-  --vp-font-family-base: "Onest", ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-base: "Open Sans", ui-sans-serif, system-ui, sans-serif;
   --vp-font-family-mono: "Source Code Pro", ui-monospace, monospace;
 
   --vp-c-bg: var(--flash-gray);
@@ -379,7 +379,7 @@ body {
 .flash-docs main .vp-doc th {
   background-color: var(--flash-gray-darker);
   color: var(--flash-white);
-  font-family: "Onest", sans-serif;
+  font-family: "Varela Round", sans-serif;
   font-weight: bold;
 }
 
@@ -559,7 +559,7 @@ body {
   border-radius: 0.25rem;
   background-color: var(--flash-less-dark);
   color: var(--flash-white);
-  font-family: "Onest", sans-serif;
+  font-family: "Open Sans", sans-serif;
   font-size: 0.8rem;
   line-height: 1.5;
 }
@@ -649,7 +649,7 @@ body {
   filter: drop-shadow(0 0.25rem 0.5rem var(--flash-shadow));
 }
 
-/* Under the site bar */
+/* Under the site bar, which carries the logo and the theme switch */
 
 .flash-docs {
   min-height: calc(100vh - var(--sw-bar));
@@ -660,45 +660,16 @@ body {
   height: calc(100vh - var(--sw-bar));
 }
 
-.flash-docs > nav > header,
-.flash-docs > nav > .games > a,
-.flash-docs main .vp-doc :is(h1, h2, h3) {
-  font-family: var(--sw-display);
-  font-weight: 700;
-}
-
-.flash-docs main .vp-doc h1 {
-  font-size: 3.2rem;
-}
-
-.flash-docs main .vp-doc h2 {
-  font-size: 2.1rem;
-}
-
-.flash-docs main .vp-doc h3 {
-  font-size: 1.6rem;
-}
-
-.flash-docs > nav > header,
-.flash-docs > nav > .games > a {
-  font-size: 1.25rem;
-}
-
 .flash-docs > .overlay {
   top: calc(var(--sw-bar) + 1rem);
 }
 
 .flash-docs > .overlay.actions {
-  right: 13.75rem;
+  right: 1rem;
 }
 
 @media (max-width: 799px) {
   .flash-docs > nav {
     inset: var(--sw-bar) 0 0;
   }
-}
-
-/* The site bar above already carries the logo. */
-.flash-docs > nav > header > a:first-child {
-  visibility: hidden;
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import SiteHeader from "../site/SiteHeader.vue";
+import Waves from "../site/Waves.vue";
 import SiteFooter from "../site/SiteFooter.vue";
 import Seasons from "./Seasons.vue";
 import Season from "./Season.vue";
@@ -24,6 +25,7 @@ const view = computed(() => {
 
 <template>
   <div class="sw tt">
+    <Waves />
     <SiteHeader />
     <main class="tt-main">
       <component :is="view.is" v-if="ready" :key="view.key" />

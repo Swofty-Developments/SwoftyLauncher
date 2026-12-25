@@ -1,7 +1,5 @@
 .sv {
-  background:
-    linear-gradient(color-mix(in srgb, #ff5fa2 13%, transparent), transparent 300px) no-repeat,
-    var(--sw-bg);
+  background: var(--sw-bg);
 }
 
 .sv .tt-tabs {
@@ -9,7 +7,7 @@
 }
 
 .sv .tt-tabs a[aria-current] {
-  border-color: #ff5fa2;
+  border-color: var(--sw-coral);
 }
 
 .sv .sv-narrow {
@@ -32,8 +30,8 @@
 }
 
 .sv-clock b {
-  color: #ff5fa2;
-  font: 700 27px/1 var(--sw-display);
+  color: var(--sw-coral);
+  font: 700 21px/1 var(--sw-display);
   font-variant-numeric: tabular-nums;
 }
 
@@ -55,11 +53,11 @@
 }
 
 .sv-list strong {
-  font: 700 34px/1.1 var(--sw-display);
+  font: 700 26px/1.1 var(--sw-display);
 }
 
 .sv-list a:hover strong {
-  color: #ff8fbe;
+  color: var(--sw-gold);
 }
 
 .sv-list small {
@@ -89,11 +87,11 @@
   display: flex;
   gap: 14px;
   padding: 0;
-  font: 700 31px/1.12 var(--sw-display);
+  font: 700 24px/1.12 var(--sw-display);
 }
 
 .sv-form legend b {
-  color: #ff5fa2;
+  color: var(--sw-coral);
 }
 
 .tt .sv-note {
@@ -195,7 +193,7 @@
 
 .sv-tallies h2 {
   margin-bottom: 14px;
-  font: 700 25px/1.15 var(--sw-display);
+  font: 700 19px/1.15 var(--sw-display);
 }
 
 .sv-tallies p:not(.tt-quiet) {
@@ -208,7 +206,7 @@
 .sv-tallies i {
   grid-column: 1 / -1;
   height: 5px;
-  background: #ff5fa2;
+  background: var(--sw-coral);
   transform-origin: left;
 }
 
@@ -250,4 +248,14 @@
   .sv-tallies {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.sv-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sw-coral);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

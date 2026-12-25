@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useData, useRoute, withBase } from "vitepress";
 import Icon from "../components/Icon.vue";
 import SignIn from "./SignIn.vue";
+import ThemeSwitch from "./ThemeSwitch.vue";
 import UserAvatar from "./UserAvatar.vue";
 import { askSignIn, loadSession, me, session, signOut } from "./account";
 import { useLinks } from "../links";
@@ -20,14 +21,14 @@ const section = computed(() => {
 });
 
 const nav = [
-  { id: "home", text: "Home", icon: "home", link: "/", tint: "#7ea2ff" },
-  { id: "time-trial", text: "Time Trial", icon: "timer", link: "/time-trial/", tint: "#f07b72" },
-  { id: "addons", text: "Addon Browser", icon: "compass", link: "/addons/", tint: "#4fd1b0" },
-  { id: "multiplayer", text: "Multiplayer", icon: "flag", link: "/#multiplayer", tint: "#5fd38a" },
-  { id: "games", text: "Games", icon: "pad", link: "/#games", tint: "#63aef5" },
-  { id: "docs", text: "Docs", icon: "book", link: "/guide/", tint: "#f4b942" },
-  { id: "publish", text: "Publish", icon: "upload", link: "/publish/", tint: "#a9a0ec" },
-  { id: "surveys", text: "Surveys", icon: "chat", link: "/surveys/", tint: "#ff5fa2" },
+  { id: "home", text: "Home", icon: "home", link: "/", tint: "var(--lp-band-peach)" },
+  { id: "time-trial", text: "Time Trial", icon: "timer", link: "/time-trial/", tint: "var(--lp-band-coral)" },
+  { id: "addons", text: "Addon Browser", icon: "compass", link: "/addons/", tint: "var(--lp-band-cream)" },
+  { id: "multiplayer", text: "Multiplayer", icon: "flag", link: "/#multiplayer", tint: "var(--lp-band-peach)" },
+  { id: "games", text: "Games", icon: "pad", link: "/#games", tint: "var(--lp-band-coral)" },
+  { id: "docs", text: "Docs", icon: "book", link: "/guide/", tint: "var(--lp-band-cream)" },
+  { id: "publish", text: "Publish", icon: "upload", link: "/publish/", tint: "var(--lp-band-peach)" },
+  { id: "surveys", text: "Surveys", icon: "chat", link: "/surveys/", tint: "var(--lp-band-coral)" },
 ];
 
 // On the front page the marker follows the section being read; everywhere else it stays on the page's own tab.
@@ -132,8 +133,10 @@ async function leave() {
         <Icon :name="n.icon" />{{ n.text }}
       </a>
       <span class="sw-bar-marker" :style="{ transform: `translateX(${marker.x}px)`, width: `${marker.w}px` }" aria-hidden="true" />
+      <ThemeSwitch />
     </nav>
     <div class="sw-bar-end">
+      <ThemeSwitch />
       <a class="sw-btn sw-btn--go sw-bar-get" :class="{ 'is-in': showGet }" :tabindex="showGet ? undefined : -1" :aria-hidden="!showGet" :href="to('/#download')"><Icon name="download" /><span>Download</span></a>
       <div v-if="session.state === 'in' && me" class="sw-account">
         <button type="button" class="sw-account-btn" :aria-expanded="account" aria-label="Your account" @click="account = !account">

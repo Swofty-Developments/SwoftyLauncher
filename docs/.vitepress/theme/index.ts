@@ -8,7 +8,6 @@ import Example from "./components/Example.vue";
 import Split from "./components/Split.vue";
 import DmcaForm from "./components/DmcaForm.vue";
 import TimeTrial from "./tt/TimeTrial.vue";
-import "./styles/fonts.css";
 import "./styles/site.css";
 import "./styles/flash.css";
 import "./styles/docs.css";

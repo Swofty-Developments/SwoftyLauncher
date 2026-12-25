@@ -7,6 +7,7 @@ import SiteHeader from "../site/SiteHeader.vue";
 import DownloadButton from "./DownloadButton.vue";
 import { useGame } from "../games";
 import { useLinks } from "../links";
+import { type Band, paths } from "../waves";
 
 const { frontmatter: fm } = useData();
 const { to, asset, rel } = useLinks();
@@ -14,6 +15,18 @@ const { games, game } = useGame();
 
 const hero = computed(() => fm.value.hero ?? {});
 const shots = computed(() => fm.value.screenshots ?? {});
+
+const heroBands: Band[] = [
+  { color: "var(--lp-band-raspberry)", at: 90, amp: 22, waves: 1.1, phase: 0.6 },
+  { color: "var(--lp-band-red)", at: 270, amp: 26, waves: 0.9, phase: 2.2 },
+  { color: "var(--lp-band-coral)", at: 390, amp: 22, waves: 1.3, phase: 4.1 },
+  { color: "var(--lp-band-peach)", at: 500, amp: 26, waves: 1.0, phase: 1.3 },
+  { color: "var(--lp-band-cream)", at: 610, amp: 24, waves: 1.2, phase: 3.4 },
+  { color: "var(--lp-band-dusk)", at: 735, amp: 30, waves: 0.8, phase: 5.2 },
+  { color: "var(--lp-plum-top)", at: 790, amp: 22, waves: 1.15, phase: 0.2 },
+];
+
+const heroPaths = paths(heroBands, 1440, 900);
 </script>
 
 <template>
@@ -23,6 +36,11 @@ const shots = computed(() => fm.value.screenshots ?? {});
     <SiteHeader />
 
     <header class="lp-hero">
+      <svg class="lp-waves" viewBox="0 0 1440 900" preserveAspectRatio="none" aria-hidden="true">
+        <rect width="1440" height="900" fill="var(--lp-band-wine)" />
+        <path v-for="p in heroPaths" :key="p.d" :d="p.d" :fill="p.color" />
+      </svg>
+
       <div class="lp-hero-inner">
         <div class="lp-brand">
           <img class="lp-emblem" :src="asset('/logo.svg')" alt="" width="512" height="512" />
@@ -53,6 +71,9 @@ const shots = computed(() => fm.value.screenshots ?? {});
     </header>
 
     <main id="lp-main" class="lp-main">
+      <div class="lp-bokeh" aria-hidden="true" />
+      <div class="lp-side lp-side--left" aria-hidden="true" />
+      <div class="lp-side lp-side--right" aria-hidden="true" />
 
       <figure v-if="shots.hero" class="lp-shot lp-shot--hero">
         <img :src="asset(shots.hero.src)" :alt="shots.hero.alt" width="1920" height="1080" />
