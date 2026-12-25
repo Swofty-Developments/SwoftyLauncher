@@ -3864,7 +3864,7 @@ fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
     let root = tmp("f1m-live-logs");
     let (store, game) = fake_data(&root);
     let mp = store.root.join("games/f1_manager_24/mp");
-    let base = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    let base = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60);
     for (i, name) in ["old", "mid", "new"].iter().enumerate() {
         let path = mp.join(format!("live/{name}.jsonl"));
         put(&path, format!(r#"{{"at":{i},"kind":"event"}}"#));
@@ -3882,6 +3882,85 @@ fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
     assert!(names.contains(&"f1_manager_24/live/mid.jsonl"), "{names:?}");
     assert!(!names.contains(&"f1_manager_24/live/old.jsonl"), "{names:?}");
     assert!(names.contains(&"f1_manager_24/launch-trace.log"), "{names:?}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn bundles_every_room_log_of_the_last_day_up_to_the_limit() {
+    let root = tmp("f1m-day-of-rooms");
+    let (store, game) = fake_data(&root);
+    let f1m = store.root.join("games/f1_manager_24");
+    put(&f1m.join("sessions/20261225-090000/exit_code"), "0\n");
+    let live = f1m.join("mp/live");
+    let room = |name: &str, hours: u64, text: &str| {
+        let path = live.join(format!("{name}.jsonl"));
+        put(&path, text);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 60 * 60))
+            .unwrap();
+    };
+    let sent = || {
+        let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+        let rooms: Vec<String> = bundle
+            .entries
+            .iter()
+            .filter_map(|e| e.path.strip_prefix("f1_manager_24/live/"))
+            .map(str::to_owned)
+            .collect();
+        (rooms, bundle)
+    };
+    room("d", 0, "{}");
+    room("a", 1, "{}");
+    room("b", 2, "{}");
+    room("c", 3, r#"{"url":"http://127.0.0.1:4000/?t=0123456789abcdef"}"#);
+    room("day-before", 25, "{}");
+    let (rooms, bundle) = sent();
+    assert_eq!(rooms, ["d.jsonl", "a.jsonl", "b.jsonl", "c.jsonl"]);
+    assert_eq!(
+        entry(&bundle.zip().unwrap(), "f1_manager_24/live/c.jsonl"),
+        r#"{"url":"http://127.0.0.1:4000/?t=[redacted]"}"#
+    );
+    let at = |start: &str| {
+        bundle
+            .entries
+            .iter()
+            .rposition(|e| e.path.starts_with(start))
+            .unwrap()
+    };
+    assert!(at("f1_manager_24/live/a.jsonl") < at("sessions/"));
+    assert!(at("f1_manager_24/live/b.jsonl") > at("sessions/"));
+    let summary = summary_of(&bundle);
+    assert!(!summary.contains("more room log(s)"), "{summary}");
+
+    for i in 0..10 {
+        room(&format!("big{i}"), 4 + i, &"x".repeat(3 << 20));
+    }
+    let (rooms, bundle) = sent();
+    let summary = summary_of(&bundle);
+    let big: Vec<&str> = rooms
+        .iter()
+        .map(String::as_str)
+        .filter(|r| r.starts_with("big"))
+        .collect();
+    assert_eq!(
+        big,
+        [
+            "big0.jsonl",
+            "big1.jsonl",
+            "big2.jsonl",
+            "big3.jsonl",
+            "big4.jsonl",
+            "big5.jsonl",
+            "big6.jsonl"
+        ]
+    );
+    assert!(
+        summary.contains("3 more room log(s) of the last 24 hours, left out"),
+        "{summary}"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
