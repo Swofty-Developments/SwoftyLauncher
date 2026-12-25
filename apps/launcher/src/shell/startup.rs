@@ -608,7 +608,7 @@ impl Shell {
 }
 
 /// The page this start asks to open: `SWOFTY_LAUNCHER_OPEN_PAGE`, else an `--open=<page>` argument (which
-/// the copy restarted as administrator gets, to keep the room the player was in).
+/// the copy restarted as administrator gets, to keep the room the player was in), else a `swofty://` link.
 pub(crate) fn asked_page() -> Option<String> {
     std::env::var("SWOFTY_LAUNCHER_OPEN_PAGE")
         .ok()

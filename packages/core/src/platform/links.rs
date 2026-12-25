@@ -116,18 +116,20 @@ mod linux {
 
     /// The hidden desktop entry that opens `swofty://` links with `exe`.
     pub fn entry(exe: &Path) -> String {
-        let icon = exe
-            .parent()
-            .and_then(Path::parent)
+        let root = exe.parent().and_then(Path::parent);
+        let icon = root
             .map(|root| root.join("share/icons/hicolor/256x256/apps/net.swofty.ModLauncher.png"))
             .filter(|icon| icon.is_file())
             .map_or_else(
                 || "net.swofty.ModLauncher".to_owned(),
                 |icon| icon.display().to_string(),
             );
+        let path = root
+            .map(|root| format!("Path={}\n", root.display()))
+            .unwrap_or_default();
         format!(
             "[Desktop Entry]\nType=Application\nName=Swofty Launcher\nComment=Opens swofty:// links\n\
-             Exec={} %u\nIcon={icon}\nTerminal=false\nNoDisplay=true\nMimeType={MIME};\n\
+             Exec={} %u\n{path}Icon={icon}\nTerminal=false\nNoDisplay=true\nMimeType={MIME};\n\
              StartupWMClass=net.swofty.ModLauncher\n",
             quote(&exe.display().to_string()),
         )
@@ -321,6 +323,7 @@ mod tests {
         assert!(entry.contains("Exec=\"/opt/Swofty Launcher/bin/swofty-launcher\" %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/swofty;\n"));
         assert!(entry.contains("NoDisplay=true\n"));
+        assert!(entry.contains("Path=/opt/Swofty Launcher\n"));
         assert_eq!(quote("/a/100%$x\""), "\"/a/100%%\\$x\\\"\"");
     }
 
