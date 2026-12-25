@@ -66,8 +66,13 @@ pub fn register(exe: &Path) -> Result<Option<String>, String> {
     // A linked list is kept by a tool such as home-manager; replacing the link would break it, and the hidden entry
     // still names itself a handler for the links.
     let managed = list.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
-    let text = std::fs::read_to_string(&list).unwrap_or_default();
-    if let Some(next) = linux::with_default(&text).filter(|_| !managed) {
+    // A list that is there but can't be read as text is left as it is.
+    let text = match std::fs::read_to_string(&list) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
+        Err(_) => None,
+    };
+    if let Some(next) = text.as_deref().and_then(linux::with_default).filter(|_| !managed) {
         if let Some(dir) = list.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
