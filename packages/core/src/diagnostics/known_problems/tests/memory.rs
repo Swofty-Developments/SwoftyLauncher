@@ -236,7 +236,7 @@ fn a_freeze_after_refused_graphics_memory_names_windows_memory() {
     assert_eq!(d.id, "windows_out_of_memory");
     assert!(d.windows_ran_out());
     assert!(
-        d.what.contains("99% of its memory limit") && d.what.ends_with("stopped responding."),
+        d.what.contains("99% of its memory limit") && d.what.ends_with("That is probably why it froze."),
         "{}",
         d.what
     );
@@ -252,7 +252,31 @@ fn a_freeze_after_refused_graphics_memory_with_room_in_windows_names_the_card() 
     e.code = Some(0xcfff_ffff);
     let d = diagnose(&e).unwrap();
     assert_eq!(d.id, "out_of_memory");
-    assert!(d.what.contains("so it stopped responding."), "{}", d.what);
+    assert_eq!(d.title, "F1 25 couldn't allocate memory for graphics");
+    assert!(
+        d.what
+            .contains("then stopped responding. That is probably why it froze."),
+        "{}",
+        d.what
+    );
+}
+
+#[test]
+fn a_freeze_long_after_refused_graphics_memory_is_not_out_of_memory() {
+    let later =
+        |time: &str| format!("{REFUSED_HEAP}2026-12-25 {time} [24328] [saves] profile load finished\n");
+    let mut e = ev(&later("20:12:50.000"), &[]);
+    e.code = Some(0xcfff_ffff);
+    assert_eq!(diagnose(&e).unwrap().id, "windows_out_of_memory");
+    e.loader = later("20:28:37.000");
+    assert_eq!(diagnose(&e), None);
+}
+
+#[test]
+fn refused_graphics_memory_without_a_readable_time_is_not_out_of_memory() {
+    let mut e = ev(&REFUSED_HEAP.replace("2026-12-25 20:0", "?"), &[]);
+    e.code = Some(0xcfff_ffff);
+    assert_eq!(diagnose(&e), None);
 }
 
 #[test]
