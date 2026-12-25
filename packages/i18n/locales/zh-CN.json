@@ -695,6 +695,8 @@
   "The career keeps these settings from your profile, for you and your partner.": "生涯会采用你配置文件中的这些设置，你和队友都一样。",
   "YOUR SETTINGS · {count}": "你的设置 · {count}",
   "The settings of {names} go back to their defaults in this career. To keep them, update the addon in the Addon Browser first, then open this again.": "在此生涯中，{names} 的设置将恢复为默认值。如需保留，请先在插件浏览器中更新该插件，然后重新打开此窗口。",
+  "Not installed here: {names}. Any settings this career has for them go back to their defaults. To keep them, install the addons from the Addon Browser first, then open this again.": "此处未安装：{names}。此生涯为它们保存的设置将恢复为默认值。如需保留，请先从插件浏览器安装这些插件，然后重新打开此窗口。",
+  "The new version of {names} no longer takes some of this career's settings. The career plays on without them, at the new version's defaults.": "{names} 的新版本不再接受此生涯的部分设置。生涯将不使用这些设置，按新版本的默认值继续。",
   "USES · {count}": "使用 · {count}",
   "No addons: F1 25 as it comes.": "没有插件：原版 F1 25。",
   "Sent. Both games make these changes the next time the career loads.": "已发送。下次加载生涯时，双方的游戏都会应用这些更改。",

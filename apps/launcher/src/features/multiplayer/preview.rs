@@ -15,7 +15,7 @@ use swofty_core::online::multiplayer::types::{
 
 use super::career_edits::CareerEditor;
 use super::career_set::{
-    Checked, NewCareer, Offered, Owns, Rnd, Seasons, SetChange, SetOffer, companion_label, season_label,
+    Checked, Lost, NewCareer, Offered, Owns, Rnd, Seasons, SetChange, SetOffer, companion_label, season_label,
 };
 use super::model::{Mark, OwnFix};
 use super::state::RoomDialog;
@@ -314,10 +314,15 @@ pub(super) fn career_dialog(
                 candidates,
                 update,
                 more: vec![track("x.okayama", "Okayama"), track("x.sepang", "Sepang")],
-                reset: (name.trim() == "update-reset")
-                    .then(|| "Pit Wall".to_owned())
-                    .into_iter()
-                    .collect(),
+                lost: if name.trim() == "update-reset" {
+                    Lost {
+                        reset: vec!["Pit Wall".into()],
+                        missing: vec!["Race Start".into()],
+                        refused: vec!["Short Qualifying".into()],
+                    }
+                } else {
+                    Lost::default()
+                },
             }));
             change.added.insert("x.sepang".into());
             if name.trim() == "update-refused" {
