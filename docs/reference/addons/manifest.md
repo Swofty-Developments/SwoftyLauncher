@@ -119,7 +119,7 @@ swofty: invalid manifest: yourname.my-addon: option ai_offset: a slider has at m
 
 - **`schema_version`** (integer): `1`.
 - **`id`** (string): a lowercase dotted id with at least two parts, each part `[a-z0-9_-]`, such as `author.my-addon`. The first part is the namespace. The `swofty.` prefix is reserved. The `dbedit.` prefix is kept for addons the DB Editor saves, and the launcher refuses to install any other addon with it. The `imported-mod.` prefix is kept for imports ([The addon's id](/reference/mods/tracks#the-addon-s-id)), and the launcher refuses an Addon Browser download with it.
-  - On [publish.f1.swofty.net](./publishing#publish), a new addon's namespace must be yours: your Discord username (lowercase, without `.` and other characters outside `a-z0-9_-`), or a team or brand name you claim by publishing the first addon in it, up to 3 besides your username. Nobody else can publish new addons in a namespace you own. `swofty`, `mod`, `local`, `core`, `std` and `dbedit` take no new addons. Addons published before namespaces keep their ids, and new versions of them publish as before.
+  - On the [Publish page](./publishing#publish), a new addon's namespace must be yours: your Discord username (lowercase, without `.` and other characters outside `a-z0-9_-`), or a team or brand name you claim by publishing the first addon in it, up to 3 besides your username. Nobody else can publish new addons in a namespace you own. `swofty`, `mod`, `local`, `core`, `std` and `dbedit` take no new addons. Addons published before namespaces keep their ids, and new versions of them publish as before.
 - **`name`** (string): the display name.
 - **`version`** (string): semver, such as `1.0.0`.
 - **`author`** (string): the display author.
@@ -176,6 +176,8 @@ An earlier launcher rejects a manifest with a `kind` it doesn't know.
 | A track (`"category": "tracks"`) with no `operations.native` and no `launcher.build` | Can be used. Set `"coop": false` to keep it out |
 | Helmets, shaders, performance and other look-only addons | Each player keeps their own |
 | Anything else, and a track with native code | Can't be used until it says `"coop": true` |
+
+A new career keeps the settings the host has for its addons, and both players play with them. Cosmetic, hidden and `keybind` options and the ones on a `career_setup` page aren't taken from the host.
 
 Set `true` only after two players have raced with the addon in a Co-op career: both games must reach the same result from the same save.
 

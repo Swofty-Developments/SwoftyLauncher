@@ -11,6 +11,7 @@ use swofty_formats::hash::fnv1a64;
 use swofty_formats::pkg::{Node, Pkg, is_pkg};
 
 use super::ailine::{self, Spacing};
+use super::collision;
 use super::grid;
 use super::instances;
 use super::limits;
@@ -1176,6 +1177,15 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             }
         }
     }
+    for r in file.erp.resources.iter().filter(|r| r.kind() == collision::KIND) {
+        // Collision that does not read is left to the game; this only warns.
+        let Ok(res) = file.load(r) else { continue };
+        for data in res.fragments.iter().filter_map(|f| f.data().ok()) {
+            placement
+                .notes
+                .extend(collision::messages(who, &collision::tiles_to_mend(&data)));
+        }
+    }
     let grid_plan = grid::Plan::of(&input.pkg.extra);
     match grid_plan.and_then(|plan| extend_grid(&file, code, input.cars, plan.as_ref(), packer)) {
         Ok(Some((i, res, ext))) => {
@@ -1284,7 +1294,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
 /// The file beside a placed archive that keeps what placing it found, read instead of the track's archive
 /// while that archive's size, modified time and change time are unchanged.
 const KEPT_FILE: &str = "placement.json";
-const KEPT_VERSION: u32 = 6;
+const KEPT_VERSION: u32 = 7;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
@@ -1767,6 +1777,15 @@ mod tests {
     }
 
     fn testring_with_markup(dir: &Path, line: &Document, markup: Option<&Document>) -> TrackPackage {
+        testring_with_collision(dir, line, markup, None)
+    }
+
+    fn testring_with_collision(
+        dir: &Path,
+        line: &Document,
+        markup: Option<&Document>,
+        tiles: Option<Vec<u8>>,
+    ) -> TrackPackage {
         use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC};
         let pkg = TrackPackage::parse(crate::content::track_package::tests::OKAYAMA_LIKE.as_bytes()).unwrap();
         let fragment = |raw: Vec<u8>| Fragment::new(*b"temp", raw.len() as u64, 0x10, STORED, raw);
@@ -1793,6 +1812,13 @@ mod tests {
                 "eaid://environment_package/tracks/testring/wep/testring_common.trackmarkup",
                 "TM",
                 vec![fragment(tm.to_bytes()), fragment(tm.string_stats(1))],
+            ));
+        }
+        if let Some(tiles) = tiles {
+            resources.push(resource(
+                "eaid://environment_package/tracks/testring/wep/testring_common.track",
+                collision::KIND,
+                vec![fragment(tiles)],
             ));
         }
         let bytes = Erp {
@@ -1920,6 +1946,40 @@ mod tests {
         assert!(placement.notes.contains(&gate), "{:?}", placement.notes);
         assert!(
             placement.notes.contains(&limits::marshal_message(who, 22)),
+            "{:?}",
+            placement.notes
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_track_with_too_detailed_collision_is_placed_with_a_warning() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-collision-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let tile = collision::tests::older_tile(&[60; 360]);
+        let pack = collision::tests::jpak(&[("qt_10.vcqtc", tile)]);
+        let pkg = testring_with_collision(&dir, &limits::tests::laid_out(), None, Some(pack));
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &[],
+            season_ai: &[],
+            split_ai: false,
+            shared_ai: &BTreeSet::new(),
+            cancel: &|| Ok(()),
+        };
+        let placement = place(&input, &dir.join("cache"), &Packer::default()).unwrap();
+        let start = format!("{} has collision tiles too detailed", pkg.display_name());
+        assert!(
+            placement
+                .notes
+                .iter()
+                .any(|n| n.starts_with(&start) && n.contains("qt_10.vcqtc (132480 bytes)")),
             "{:?}",
             placement.notes
         );

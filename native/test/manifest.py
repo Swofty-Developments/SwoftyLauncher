@@ -103,6 +103,7 @@ UNITS = [
     Unit('my_team_overview', 'My Team overview tile rules unit test'),
     Unit('dred', 'GPU device removal report unit test'),
     Unit('report_text', 'Crash report section text unit test'),
+    Unit('code_bytes', 'Crash report game code unit test'),
     Unit('hook_set', 'Core mixin set state unit test'),
     Unit('binding_policy', 'Binding drop policy unit test'),
     Unit('ers_newlap', 'ERS new-lap site unit test'),
