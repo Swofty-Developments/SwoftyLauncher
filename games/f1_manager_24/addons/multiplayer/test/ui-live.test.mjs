@@ -64,6 +64,26 @@ test("a session start held for the room is let go once the room is left, closed 
     assert.equal(aloneText(quiet.client, Date.now()), null, "nothing is said when no start was held");
 });
 
+test("a start the room wants pressed again goes to its module, and back to the room without one", () => {
+    const on = {}, calls = [], did = [];
+    let press = null;
+    const socket = { on: (name, fn) => { on[name] = fn; }, call: (method, args) => { calls.push([method, JSON.parse(JSON.stringify(args))]); return Promise.resolve(null); } };
+    const gate = { held: true, drop: () => { did.push("gate"); return Promise.resolve({}); }, onStartPressed: (fn) => { press = fn; }, onPreSession: () => {} };
+    const client = new Client({ gate, native: { plugin: () => socket } });
+    calls.length = 0;
+    press({ session_type: 6 });
+    on["gate.again"]({ session_type: 6 });
+    on["gate.drop"]();
+    assert.deepEqual(calls, [["gate.start_pressed", { session_type: 6 }], ["gate.not_again", { why: "unread" }]]);
+    calls.length = 0;
+    client.again = { ask: (d) => did.push(["ask", d.session_type]), drop: () => did.push("drop"), seen: () => ({ cars: [1, 2] }) };
+    press({ session_type: 6 });
+    on["gate.again"]({ session_type: 6 });
+    on["gate.drop"]();
+    assert.deepEqual(calls, [["gate.start_pressed", { session_type: 6, cars: [1, 2] }]]);
+    assert.deepEqual(did, ["gate", ["ask", 6], "drop", "gate"]);
+});
+
 test("the room's list turns screens off next to the player's own option", () => {
     const names = (option, doc) => screensOff({ option: () => option }, doc).split(/\s+/).filter(Boolean);
     assert.deepEqual(names("", { ui_off: "menu" }), ["menu"]);
