@@ -1100,15 +1100,18 @@ const CHANGE_WAIT: Duration = Duration::from_secs(15);
 pub(crate) enum ChangeStep {
     Wait,
     Open,
+    /// Leaving takes too long, which the player is told.
+    Late,
+    /// The player opened another room meanwhile.
     Drop,
 }
 
-/// The change's step with `held` as the launcher's room, `waited` after it left the one that is over. It drops the
-/// next room when leaving takes too long, or when the player opened another meanwhile.
+/// The change's step with `held` as the launcher's room, `waited` after it began to leave the one that is over.
 pub(crate) fn change_step(held: RoomHeld, waited: Duration) -> ChangeStep {
     match held {
         RoomHeld::None => ChangeStep::Open,
         RoomHeld::Leaving if waited < CHANGE_WAIT => ChangeStep::Wait,
+        RoomHeld::Leaving => ChangeStep::Late,
         _ => ChangeStep::Drop,
     }
 }

@@ -82,11 +82,14 @@ impl Shell {
                     match step {
                         ChangeStep::Wait => {}
                         ChangeStep::Open => s.room_begin(start.clone(), window, cx),
-                        ChangeStep::Drop => {
+                        ChangeStep::Late => {
                             crate::app::app_log::note(
                                 "multiplayer: didn't open the next room, as the last one isn't left",
                             );
+                            let why = tr("Your last room is still closing. Try again in a moment.");
+                            window.notify(Notification::warning(why), cx);
                         }
+                        ChangeStep::Drop => {}
                     }
                     step == ChangeStep::Wait
                 });

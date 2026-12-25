@@ -2292,7 +2292,8 @@ mod career {
         let (soon, late) = (Duration::from_secs(1), Duration::from_secs(16));
         assert_eq!(change_step(RoomHeld::Leaving, soon), ChangeStep::Wait);
         assert_eq!(change_step(RoomHeld::None, soon), ChangeStep::Open);
-        assert_eq!(change_step(RoomHeld::Leaving, late), ChangeStep::Drop);
+        assert_eq!(change_step(RoomHeld::Leaving, late), ChangeStep::Late);
+        assert_eq!(change_step(RoomHeld::None, late), ChangeStep::Open);
         for held in [RoomHeld::Opening, RoomHeld::In, RoomHeld::Over] {
             assert_eq!(
                 change_step(held, soon),
