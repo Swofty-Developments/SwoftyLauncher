@@ -273,6 +273,25 @@ fn only_declared_plain_settings_that_are_not_secrets_are_shared_or_taken() {
         serde_json::to_value(&p.options).unwrap(),
         json!({"a.one": {"laps": 12, "level": "hard", "nickname": "Swofty"}, "a.two": {"level": "anything"}})
     );
+
+    let mut p = profile(&[("a.one", true)]);
+    p.options.insert(
+        "a.one".into(),
+        serde_json::from_value(
+            json!({"laps": 3, "level": "easy", "api_key": "mine", "room": "10.0.0.2:7777"}),
+        )
+        .unwrap(),
+    );
+    let update = shared(
+        json!([{"id": "a.one", "listed": true}]),
+        json!({"a.one": {"laps": 20, "room": "203.0.113.9:1", "api_key": "theirs"}}),
+        Value::Null,
+    );
+    apply(&mut p, &update, builtin, |_| false, declared);
+    assert_eq!(
+        serde_json::to_value(&p.options).unwrap(),
+        json!({"a.one": {"laps": 20, "api_key": "mine", "room": "10.0.0.2:7777"}})
+    );
     assert!(!shareable("level", &json!("medium"), Some(&spec)));
     assert!(!shareable("laps", &json!(true), Some(&spec)));
     assert!(!shareable("room", &json!("192.168.1.20:7777"), Some(&spec)));

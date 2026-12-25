@@ -259,7 +259,8 @@ pub fn worth_sharing(s: &Snapshot) -> bool {
 /// other addon `p` lists off after them, keeping its own settings. `builtin` says whether an addon comes with this
 /// launcher: a built-in one of the share that this launcher doesn't have is left out. An Addon Browser addon the
 /// server no longer lists goes in only when `installed` has it. Only the settings [`shareable`] takes come in, checked
-/// against `declared`, the manifest options of an addon installed here.
+/// against `declared`, the manifest options of an addon installed here; a shareable setting the share leaves out goes
+/// back to its default, and the player's own settings that are never shared, such as a key or a room's state, stay.
 pub fn apply<'a>(
     p: &mut Profile,
     shared: &Shared,
@@ -305,15 +306,20 @@ pub fn apply<'a>(
     }
     p.addons = addons;
     for e in &taken {
-        let values = shared
+        let spec = declared(&e.id);
+        let mut values: BTreeMap<String, Value> = p
             .options
-            .get(&e.id)
-            .map(|v| shareable_values(v, declared(&e.id)))
-            .unwrap_or_default();
-        match values.is_empty() {
-            true => p.options.remove(&e.id),
-            false => p.options.insert(e.id.clone(), values),
-        };
+            .remove(&e.id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(k, v)| !shareable(k, v, spec))
+            .collect();
+        if let Some(from) = shared.options.get(&e.id) {
+            values.extend(shareable_values(from, spec));
+        }
+        if !values.is_empty() {
+            p.options.insert(e.id.clone(), values);
+        }
     }
     p.shader = shared
         .shader
