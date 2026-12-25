@@ -25,6 +25,34 @@ pub(super) fn out_of_memory(e: &Evidence) -> bool {
     crash_holds(e, &["8007000e", "e_outofmemory"])
 }
 
+/// What the core logs when the game could not create a graphics memory heap.
+pub(super) const HEAP_FAILURE: &str = "[render] graphics heap failure ";
+
+const NO_GRAPHICS_MEMORY: &str = "F1 25 couldn't allocate memory for graphics";
+
+/// The exit code of a game Windows closed because it had stopped responding.
+const NOT_RESPONDING: u32 = 0xcfff_ffff;
+
+/// The longest from a refused graphics heap to the end of the log for the refusal to count, as the core counts one
+/// in a stall report (`RECENT_MS` in `graphics_heap_logic.hpp`). The game can survive one and run on.
+const REFUSED_SECS: f64 = 300.0;
+
+/// Whether the game was refused graphics memory and soon after stopped responding until Windows closed it. There
+/// is no crash record then.
+fn froze_out_of_memory(e: &Evidence) -> bool {
+    if e.code != Some(NOT_RESPONDING) {
+        return false;
+    }
+    let Some(end) = e.loader.lines().rev().find_map(stamp) else {
+        return false;
+    };
+    e.loader
+        .lines()
+        .filter(|l| l.contains(HEAP_FAILURE) && l.contains("0x8007000e"))
+        .filter_map(stamp)
+        .any(|t| (0.0..=REFUSED_SECS).contains(&(end - t)))
+}
+
 /// The names of the addons that drew with Swofty's overlay in the session.
 pub(super) fn painters(e: &Evidence, overlay: &SessionOverlay) -> Vec<String> {
     overlay
@@ -176,12 +204,13 @@ pub(super) fn driver_steps() -> Vec<String> {
 pub(super) const CAR_PACK_RESOURCES: usize = 1000;
 
 /// Whether the game's graphics settings had frame generation on, as Swofty's
-/// overlay last read them.
+/// overlay last read them. A crash as the graphics start leaves only the line
+/// from "at start".
 pub(super) fn frame_gen_on(loader: &str) -> bool {
     loader
         .lines()
         .rev()
-        .find(|l| l.contains("[overlay] the game's hardware settings"))
+        .find(|l| l.contains("[overlay] ") && l.contains("the game's hardware settings"))
         .is_some_and(|l| l.contains("have frame generation on"))
 }
 
@@ -399,7 +428,8 @@ fn invalid_graphics_call(e: &Evidence, mods: &[(&'static str, Vec<String>)]) -> 
 
 pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     let e = c.evidence;
-    if !c.on_windows || !out_of_memory(e) {
+    let froze = froze_out_of_memory(e);
+    if !c.on_windows || !(froze || out_of_memory(e)) {
         return None;
     }
     // A D3D allocation also needs Windows commit. Don't infer a full graphics card from
@@ -407,12 +437,19 @@ pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     if let Some(percent) = super::memory::commit_percent(e).filter(|p| *p >= 90) {
         let mut d = super::memory::windows_memory(e);
         if !super::memory::commit_used_up(e) {
-            d.title = "F1 25 couldn't allocate memory for graphics".to_owned();
+            d.title = NO_GRAPHICS_MEMORY.to_owned();
         }
-        d.what = format!(
-            "Windows had already committed {percent}% of its memory limit at the last check. \
-             F1 25 then failed to allocate a graphics resource. Close memory-heavy apps before trying again."
-        );
+        d.what = if froze {
+            format!(
+                "Windows had {percent}% of its memory limit in use at the last check. F1 25 couldn't get memory for \
+                 its graphics, then stopped responding. That is probably why it froze."
+            )
+        } else {
+            format!(
+                "Windows had already committed {percent}% of its memory limit at the last check. \
+                 F1 25 then failed to allocate a graphics resource. Close memory-heavy apps before trying again."
+            )
+        };
         return Some(d);
     }
     let (causes, mut steps) = graphics_causes(e);
@@ -437,10 +474,22 @@ pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     } else {
         causes.as_str()
     };
+    let (title, ended) = if froze {
+        (
+            NO_GRAPHICS_MEMORY,
+            "F1 25 couldn't get memory for its graphics (E_OUTOFMEMORY), then stopped responding. That is probably \
+             why it froze.",
+        )
+    } else {
+        (
+            "F1 25 ran out of graphics memory",
+            "The game couldn't get the memory it asked for (E_OUTOFMEMORY), so it closed.",
+        )
+    };
     Some(Diagnosis {
         id: "out_of_memory",
-        title: "F1 25 ran out of graphics memory".to_owned(),
-        what: format!("The game couldn't get the memory it asked for (E_OUTOFMEMORY), so it closed.{what}"),
+        title: title.to_owned(),
+        what: format!("{ended}{what}"),
         steps,
     })
 }
@@ -516,6 +565,33 @@ pub(super) fn driver_crash(c: &Crash) -> Option<Diagnosis> {
         title: format!("F1 25 crashed inside your {vendor} graphics driver"),
         what: format!("The crash happened in {module}, part of the {vendor} graphics driver."),
         steps: driver_steps(),
+    })
+}
+
+/// The start of the name of the library behind NVIDIA Smooth Motion.
+pub(super) const SMOOTH_MOTION: &str = "nvpresent";
+
+/// The crash in Streamline as the game starts its graphics with NVIDIA Smooth Motion and its own frame generation
+/// both on: Smooth Motion's library and DLSS Frame Generation's are both on the stack.
+pub(super) fn two_frame_generations(c: &Crash) -> Option<Diagnosis> {
+    let f = &c.fatal;
+    let on_stack = |prefix: &str| f.stack.iter().any(|m| m.starts_with(prefix));
+    let streamline = f.module.as_deref().is_some_and(|m| m.starts_with("sl."));
+    if !(streamline && on_stack(SMOOTH_MOTION) && on_stack("sl.dlss_g") && frame_gen_on(&c.evidence.loader)) {
+        return None;
+    }
+    Some(Diagnosis {
+        id: "two_frame_generations",
+        title: "F1 25 probably crashed because two kinds of frame generation were on".to_owned(),
+        what: "NVIDIA Smooth Motion and F1 25's own Frame Generation were both on, and F1 25 crashed in their code. \
+               In the crashes like this that we have seen, F1 25 closed each time it started."
+            .to_owned(),
+        steps: vec![
+            "Turn off one of the two: Smooth Motion for F1 25 in the NVIDIA app, or Frame Generation in F1 25's \
+             graphics settings. F1 25 may close before you reach its settings, so try Smooth Motion first."
+                .to_owned(),
+            "Press Play again.".to_owned(),
+        ],
     })
 }
 

@@ -740,8 +740,11 @@ using namespace era_picker;
 
 namespace runtime {
 
+void era_stop_session_load(const std::string &why) { stop_session_load(why); }
+
 void era_session_load()
 {
+    coop_list_load(swofty_core::apply::moments::session_mode_track().first);
     LoadSeen seen;
     std::set<std::string> room_addons;
     seen.room_set = online_career_room_set(room_addons);

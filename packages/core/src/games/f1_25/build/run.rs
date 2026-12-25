@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use swofty_formats::erp::Packer;
 
 use crate::Result;
+use crate::addons::build_tracks::BuildTracks;
 use crate::addons::settings::OnAddons;
 use crate::asset::{Origin, Root};
 use crate::install::Game;
@@ -28,6 +30,8 @@ pub(super) struct Run<'a> {
     /// The build's packer: it reuses the frames earlier builds compressed into the store's cache, and leaves
     /// the archive build's compression to each archive's write.
     pub packer: &'a Packer,
+    /// What the build hooks are told about the profile's tracks.
+    pub tracks: &'a Arc<BuildTracks>,
 }
 
 impl<'a> Run<'a> {

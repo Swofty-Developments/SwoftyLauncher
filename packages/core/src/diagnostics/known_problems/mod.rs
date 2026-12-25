@@ -8,6 +8,7 @@
 
 mod broken_addons;
 mod career;
+mod coop_list;
 mod crash_record;
 mod dll_blocked;
 mod evidence;
@@ -57,6 +58,7 @@ use career::{
     retirement_driver_crash, sent_to_team_hq, sent_to_team_hq_crash, sequencer_record_crash, third_car_line,
     third_car_line_crash, weekends_track_crash, weekends_track_record_bad_index,
 };
+pub use coop_list::{NO_COOP_LIST, no_coop_list};
 pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
@@ -82,9 +84,10 @@ pub use tyres::unplaced_tyres;
 use withdrawn::{noted, withdrawn_crash};
 
 /// The markers in a loader log that the notices computed after a run match on, for the lines Send Logs keeps from
-/// a part of a long log it leaves out: the tyre check, the team logo cache, the profile save writes and load, the
-/// stuck weekend line, the game's fatal exception line, the hang watchdog's register and the game's missing
-/// asset and unsupported device lines. Left out, because they are
+/// a part of a long log it leaves out: the tyre check, the team logo cache, the Co-op career
+/// load that was stopped, the profile save writes and load, the
+/// stuck weekend line, the game's fatal exception line, the hang watchdog's register, the refused graphics
+/// memory line and the game's missing asset and unsupported device lines. Left out, because they are
 /// matched by their order or their count in the whole log, not by one line: the weekend and session-load flow lines
 /// (a session load clears a stuck weekend), the module, hardware and overlay lines (read from the start, which is
 /// always kept), the pitlane, addon init timing and thread-stamp checks, and the indented lines of a crash record.
@@ -92,12 +95,14 @@ pub fn log_needles() -> &'static [&'static str] {
     &[
         tyres::TYRES_UNPLACED,
         logos::LOGOS_UNWRITABLE,
+        coop_list::COOP_STOPPED,
         saves::KEPT_WRITE_FAILED,
         saves::HIGHLIGHTS_PUT_BACK,
         stall::PROFILE_LOAD,
         weekend::NEVER_RAN,
         crash_record::FATAL_LINE,
         hang::WATCHDOG_MS,
+        graphics::HEAP_FAILURE,
         missing_files::UNSUPPORTED_DEVICE,
         missing_files::NOT_FOUND_SUPPRESSED,
     ]
@@ -188,6 +193,12 @@ pub fn overlay_hidden(session: &SessionRecord, game: Option<&Path>, store: &Stor
     hidden_overlay(&e, &painters)
 }
 
+/// Why the core closed F1 25 at the session load of a Co-op career in `session`: this PC has no
+/// entrant list for it.
+pub fn coop_list_missing(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
+    no_coop_list(&evidence(session, game, store))
+}
+
 /// Why `session` ran without a DLL Swofty placed, when its log says Windows blocked loading it.
 pub fn blocked(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
     let addons = store.addons().unwrap_or_default();
@@ -242,6 +253,7 @@ const RULES: &[Rule] = &[
     |c| dll_blocked(c.evidence),
     |c| quit_fault(c.evidence).then(|| stuck_weekend(c.evidence).unwrap_or_else(quit_fault_diagnosis)),
     startup::slow_load,
+    graphics::two_frame_generations,
     hooks::crash_in_hook,
     startup::storage_startup,
     startup::packed_game_data,

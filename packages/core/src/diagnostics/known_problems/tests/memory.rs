@@ -222,6 +222,77 @@ fn windows_running_out_of_memory_is_not_the_graphics_card() {
     assert_eq!(diagnose(&e), None);
 }
 
+const REFUSED_HEAP: &str = "\
+2026-12-25 20:07:37.127 [24328] [perf] last 60 s: memory: RAM 13456/16219 MiB used, commit 28567/31118 MiB used; game working set 5005 MiB, private 12564 MiB; VRAM gpu 0 3671/5187 MiB local used/budget, 843/7448 MiB shared
+2026-12-25 20:07:56.742 [23504] [render] graphics heap failure 1: CreateHeap of 128.0 MiB returned 0x8007000e, 0.8 s ago
+2026-12-25 20:08:37.294 [24328] [perf] last 60 s: memory: RAM 14678/16219 MiB used, commit 31035/31118 MiB used; game working set 6890 MiB, private 14980 MiB; VRAM gpu 0 5820/4732 MiB local used/budget, 846/7448 MiB shared
+";
+
+#[test]
+fn a_freeze_after_refused_graphics_memory_names_windows_memory() {
+    let mut e = ev(REFUSED_HEAP, &[]);
+    e.code = Some(0xcfff_ffff);
+    let d = diagnose(&e).unwrap();
+    assert_eq!(d.id, "windows_out_of_memory");
+    assert!(d.windows_ran_out());
+    assert!(
+        d.what.contains("99% of its memory limit") && d.what.ends_with("That is probably why it froze."),
+        "{}",
+        d.what
+    );
+    assert!(d.steps[0].contains("page file"), "{}", d.steps[0]);
+}
+
+#[test]
+fn a_freeze_after_refused_graphics_memory_with_room_in_windows_names_the_card() {
+    let mut e = ev(
+        &REFUSED_HEAP.replace("commit 31035/31118", "commit 20000/31118"),
+        &[],
+    );
+    e.code = Some(0xcfff_ffff);
+    let d = diagnose(&e).unwrap();
+    assert_eq!(d.id, "out_of_memory");
+    assert_eq!(d.title, "F1 25 couldn't allocate memory for graphics");
+    assert!(
+        d.what
+            .contains("then stopped responding. That is probably why it froze."),
+        "{}",
+        d.what
+    );
+}
+
+#[test]
+fn a_freeze_long_after_refused_graphics_memory_is_not_out_of_memory() {
+    let later =
+        |time: &str| format!("{REFUSED_HEAP}2026-12-25 {time} [24328] [saves] profile load finished\n");
+    let mut e = ev(&later("20:12:50.000"), &[]);
+    e.code = Some(0xcfff_ffff);
+    assert_eq!(diagnose(&e).unwrap().id, "windows_out_of_memory");
+    e.loader = later("20:28:37.000");
+    assert_eq!(diagnose(&e), None);
+}
+
+#[test]
+fn refused_graphics_memory_without_a_readable_time_is_not_out_of_memory() {
+    let mut e = ev(&REFUSED_HEAP.replace("2026-12-25 20:0", "?"), &[]);
+    e.code = Some(0xcfff_ffff);
+    assert_eq!(diagnose(&e), None);
+}
+
+#[test]
+fn a_freeze_or_refused_memory_alone_is_not_out_of_memory() {
+    let mut e = ev(REFUSED_HEAP, &[]);
+    assert_eq!(diagnose(&e), None);
+    e.code = Some(0xcfff_ffff);
+    e.loader = REFUSED_HEAP.replace("graphics heap failure", "graphics heap");
+    assert_eq!(diagnose(&e), None);
+    e.loader = REFUSED_HEAP.replace("0x8007000e", "0x887a0005");
+    assert_eq!(diagnose(&e), None);
+    e.loader =
+        format!("{REFUSED_HEAP}2026-12-25 20:05:50.000 [1] [offline] module: winex11.drv @ 0x6ffffde80000\n");
+    assert_eq!(diagnose(&e), None);
+}
+
 const PARTICLE_HEAP: &str = "\
 2026-11-30 16:16:24.482 [26292] [crash] Ne heap error 0xc (fatal) on thread 26292: Allocation error. Requested size:2384, Free Memory:106448, Largest Free Block:1712, HeapSize:27262976, Alignment: 16; heap 000000006E8A03E0 'PARAMETER_STUDIO', capacity 27262976, used 54419504, free 106448, largest free 1712
 2026-11-30 16:16:24.482 [16168] [crash] writing a crash report: fatal Ne heap error 0xc in heap 'PARAMETER_STUDIO': Allocation error. Requested size:2384, Free Memory:106448, Largest Free Block:1712, HeapSize:27262976, Alignment: 16
