@@ -12,6 +12,7 @@ const STOCK_MASSES: [f32; 3] = [600.0, 800.0, 900.0];
 const SEASON_MASSES: [f32; 3] = [500.0, 700.0, 780.0];
 /// The last one is heavier than any 2025 car.
 const TRACK_MASSES: [f32; 3] = [700.0, 800.0, 1000.0];
+const TRACK_RADII: [f32; 4] = [10.0, 100.0, 420.0, 1000.0];
 const FULL_GRIPS: [f32; 6] = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
 const DIFFICULTIES: [f32; 8] = [0.0, 0.365, 0.46, 0.565, 0.66, 0.805, 0.905, 1.0];
 
@@ -128,12 +129,9 @@ fn full_laps(masses: &[f32], pace: f32) -> Vec<VpBlock> {
 
 /// The track's own tables, of a car that is none of the 2025 ones.
 fn track_corners(grips: &[f32]) -> Pkg {
-    corner_table(
-        grips,
-        &TRACK_MASSES,
-        &[10.0, 100.0, 420.0, 1000.0],
-        &|_, grip, i, radius| 20.0 + 40.0 * grip - i as f32 + radius * 0.03,
-    )
+    corner_table(grips, &TRACK_MASSES, &TRACK_RADII, &|_, grip, i, radius| {
+        20.0 + 40.0 * grip - i as f32 + radius * 0.03
+    })
 }
 
 fn track_laps(modes: u32) -> Vec<VpBlock> {
@@ -149,6 +147,12 @@ fn track_laps(modes: u32) -> Vec<VpBlock> {
     })
 }
 
+/// A table keeps each different number once, so it grows by at most its new speeds and masses.
+fn assert_no_larger_than_its_new_numbers(was: usize, now: usize) {
+    let numbers = CORNER_SETS * TRACK_RADII.len() + TRACK_MASSES.len();
+    assert!((was..=was + 4 * numbers).contains(&now), "{now} for {was}");
+}
+
 fn near(got: f32, want: f32) -> bool {
     (got / want - 1.0).abs() < 1e-3
 }
@@ -161,7 +165,8 @@ fn coarse_corners_take_how_the_season_differs_at_their_own_steps() {
         full_corners(&STOCK_MASSES, 1.0),
     );
     let out = corners(&track, &season, &stock).unwrap();
-    assert_eq!(out.to_bytes().unwrap().len(), track.to_bytes().unwrap().len());
+    let size = |pkg: &Pkg| pkg.to_bytes().unwrap().len();
+    assert_no_larger_than_its_new_numbers(size(&track), size(&out));
     let (was, now) = (corner_sets(&track).unwrap(), corner_sets(&out).unwrap());
     assert!(coarse_corners(&now));
     for (was, now) in was.iter().zip(&now) {
@@ -291,7 +296,7 @@ pub(crate) fn full_reference(dir: &Path) -> Reference {
 }
 
 #[test]
-fn a_coarse_stand_in_gets_the_seasons_pace_and_keeps_its_size() {
+fn a_coarse_stand_in_gets_the_seasons_pace_and_keeps_its_layout() {
     let dir = std::env::temp_dir().join(format!("swofty-coarse-ai-{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
@@ -310,9 +315,8 @@ fn a_coarse_stand_in_gets_the_seasons_pace_and_keeps_its_size() {
     let used = apply(&mut now, &season, "lotus", Some(&shape), None, &packer).unwrap();
     assert_eq!(used.as_deref(), Some("catalunya"));
     let size = |resources: &[Resource], ext: &str| super::super::data_in(resources, ext).unwrap().len();
-    for ext in ["copd", "vp_times"] {
-        assert_eq!(size(&now, ext), size(&was, ext), "{ext}");
-    }
+    assert_eq!(size(&now, "vp_times"), size(&was, "vp_times"));
+    assert_no_larger_than_its_new_numbers(size(&was, "copd"), size(&now, "copd"));
     assert!(Shape::of(&now).is_coarse());
 
     let mut unknown = resources(
