@@ -115,6 +115,12 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         refreshTiles();
     }
 
+    // The colour the slot's record gives it now, as #RRGGBB, or null for the stock one.
+    function primary(slot) {
+        const stack = stacks.get(slot);
+        return stack && stack.length ? String(stack[stack.length - 1].data.primary).toUpperCase() : null;
+    }
+
     function set(key, data, owner) {
         const slot = slotOf(key);
         if (slot === null || !data || !HEX.test(String(data.primary))) {
@@ -148,8 +154,31 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         };
     }
 
+    // Records for the teams a season colours only in its career record's team list: a slot the season has no colour record for,
+    // in another colour than the stock one.
+    function fromCareers(types, records, stock) {
+        const out = [];
+        const has = (type, key) => records.some((r) => {
+            const when = r.when || (r.data && r.data.when);
+            const wanted = when && when.career !== undefined && when.career !== null ? [].concat(when.career) : null;
+            return r.key === key && (wanted ? wanted.includes(type.id) || r.addon === type.addon && wanted.includes(type.key) : r.addon === type.addon);
+        });
+        for (const type of types) {
+            for (const t of Array.isArray(type.teams) ? type.teams : []) {
+                const own = String(t && t.colour).toUpperCase();
+                const known = t && stock[t.team];
+                const key = "team." + (t && t.team);
+                if (known && HEX.test(own) && own !== known && !has(type, key))
+                    out.push({ id: type.id + "#" + key, addon: type.addon, key, when: { career: type.id }, data: { primary: own, fanfare1: own, fanfare2: "#FFFFFF" } });
+            }
+        }
+        return out;
+    }
+
     exports.install = install;
+    exports.fromCareers = fromCareers;
     exports.set = set;
+    exports.primary = primary;
     exports.slotOf = slotOf;
     exports.SUFFIXES = SUFFIXES;
     exports.active = () => Array.from(stacks.keys());

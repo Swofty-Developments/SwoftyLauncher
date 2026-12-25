@@ -11,11 +11,6 @@ define(["./kit", "./native", "./note", "./words"], function (Kit, Native, Note, 
     var UNHEARD_MS = 10000;
     var LOOK_MS = 500;
     var SAY_AGAIN_MS = 6000;
-    var SAVING = 2;
-    var LAST_DIALOG = 11;
-    // Up for as long as the page is, unless the game says that no tutorial is on.
-    var TUTORIAL = 9;
-    var TUTORIAL_SHOWS = ["TutorialComms_root", "HelpScreen_root"];
     var CONTINUE = "project/components/ContinueButton";
     var INPUT = "common/core/Input";
     var OWN_INPUT = "project/utils/VoltaInput";
@@ -59,17 +54,6 @@ define(["./kit", "./native", "./note", "./words"], function (Kit, Native, Note, 
                 since = now;
             return now - since < limit;
         };
-    }
-
-    // A menu, dialog or help page of the game over the screen. The line it shows while it saves is none.
-    function covered() {
-        var box = document.getElementsByClassName("LayerCollection")[0];
-        return Array.prototype.some.call((box && box.children) || [], function (layer) {
-            var p = Number(layer.getAttribute("layerPriority"));
-            if (p === TUTORIAL)
-                return TUTORIAL_SHOWS.some(function (name) { return layer.getElementsByClassName(name).length > 0; });
-            return p <= LAST_DIALOG && p !== SAVING;
-        });
     }
 
     function within(element, name) {
@@ -140,7 +124,7 @@ define(["./kit", "./native", "./note", "./words"], function (Kit, Native, Note, 
         }
 
         function holds() {
-            return look() && !(std.menu && std.menu.isOpen) && !covered();
+            return look() && !(std.menu && std.menu.isOpen) && !Native.covered();
         }
 
         // The keys of someone who writes in the chat are no try to set a car up.
