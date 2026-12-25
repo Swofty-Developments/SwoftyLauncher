@@ -648,14 +648,27 @@ impl Shell {
         });
         let shell = cx.entity().downgrade();
         let shared = Rc::new(shared);
+        let what = match self.profile_locked() {
+            false => tr(
+                "It becomes a new profile, and the launcher switches to it right away. Your other profiles don't change.",
+            ),
+            true => tr(
+                "It becomes a new profile, which you can pick in the profile menu once the game has closed. Your other profiles don't change.",
+            ),
+        };
+        let what = match self.prefs.use_profiles {
+            true => what.to_owned(),
+            false => trf!("{what} Use profiles gets turned on in Settings.", what = what),
+        };
         window.open_alert_dialog(cx, move |alert, _, cx| {
             let p = palette(cx);
             let (input, shell, shared) = (input.clone(), shell.clone(), shared.clone());
             let by = match shared.owner.name.is_empty() {
-                true => tr("It becomes a profile of its own, and your other profiles don't change.").to_owned(),
+                true => what.clone(),
                 false => trf!(
-                    "Shared by {owner}. It becomes a profile of its own, and your other profiles don't change.",
-                    owner = shared.owner.name.clone()
+                    "Shared by {owner}. {what}",
+                    owner = shared.owner.name.clone(),
+                    what = what.clone()
                 ),
             };
             alert
@@ -830,6 +843,9 @@ impl Shell {
         });
         if let Err(e) = applied {
             crate::app::app_log::action("add shared profile").failed(&e);
+            if !update && let Err(e) = store.delete_profile(name) {
+                crate::app::app_log::action("remove the empty shared profile").failed(&e);
+            }
             window.notify(Notification::error(e.to_string()), cx);
             return false;
         }
