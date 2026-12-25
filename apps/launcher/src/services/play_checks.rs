@@ -362,20 +362,26 @@ fn car_archive_stop(store: &Store, game: &std::path::Path, build_id: Option<u64>
 /// What stops Play when the build would fail on a damaged addon.
 pub(crate) fn damaged_stop(damaged: &[Damaged]) -> Option<String> {
     let stopping: Vec<&Damaged> = damaged.iter().filter(|d| d.stops_play()).collect();
+    let names = |of: &[&Damaged]| of.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ");
     match stopping.as_slice() {
         [] => None,
+        [one] if one.program_missing() => Some(trf!(
+            "{name} can't add its content: {files}. Allow the launcher's addons folder in your antivirus, then reinstall {name} or turn it off and press Play.",
+            name = one.name,
+            files = one.summary()
+        )),
         [one] => Some(trf!(
             "{name} is damaged: {files}. Reinstall it or turn it off, then press Play.",
             name = one.name,
             files = one.summary()
         )),
+        many if many.iter().any(|d| d.program_missing()) => Some(trf!(
+            "{names} are damaged: programs of theirs are missing, most likely removed by an antivirus. Allow the launcher's addons folder in your antivirus, then reinstall them or turn them off and press Play.",
+            names = names(many)
+        )),
         many => Some(trf!(
             "{names} are damaged. Reinstall them or turn them off, then press Play.",
-            names = many
-                .iter()
-                .map(|d| d.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+            names = names(many)
         )),
     }
 }
@@ -1193,6 +1199,29 @@ mod tests {
         assert_eq!(
             damaged_stop(&[damaged("a", true), damaged("b", true)]).unwrap(),
             "Liveries a, Liveries b are damaged. Reinstall them or turn them off, then press Play."
+        );
+    }
+
+    #[test]
+    fn a_missing_program_stops_play_and_names_the_antivirus() {
+        use swofty_core::addons::files::Problem;
+        let gone = |id: &str| {
+            let mut d = damaged(id, true);
+            d.damage[0].path = "bin/helper.exe".into();
+            d.damage[0].problem = Problem::ProgramMissing;
+            d
+        };
+        assert_eq!(
+            damaged_stop(&[gone("a")]).unwrap(),
+            "Liveries a can't add its content: its program bin/helper.exe is missing, most likely removed by an \
+             antivirus. Allow the launcher's addons folder in your antivirus, then reinstall Liveries a or turn it \
+             off and press Play."
+        );
+        assert_eq!(
+            damaged_stop(&[gone("a"), damaged("b", true)]).unwrap(),
+            "Liveries a, Liveries b are damaged: programs of theirs are missing, most likely removed by an \
+             antivirus. Allow the launcher's addons folder in your antivirus, then reinstall them or turn them \
+             off and press Play."
         );
     }
 

@@ -7,6 +7,9 @@
 //! the game loads it. An addon installed before installs wrote lists, and a listed file written
 //! since its install, stop Play only for a file its manifest names that is missing, or one the
 //! build reads that is empty or holds only zeros; anything else they show is a log line.
+//!
+//! A helper program with a build hook that is gone stops Play too: the build would leave out what it
+//! adds, and the game can crash on a line-up that names a driver only the helper adds.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, Metadata, OpenOptions};
@@ -64,12 +67,19 @@ pub struct Index {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
     Missing,
+    /// The helper program the build asks for what the addon adds is gone.
+    ProgramMissing,
     Empty,
-    Size { listed: u64, found: u64 },
+    Size {
+        listed: u64,
+        found: u64,
+    },
     Zeros,
     Blank,
     Head,
-    Magic { expected: &'static str },
+    Magic {
+        expected: &'static str,
+    },
     Content,
 }
 
@@ -87,6 +97,9 @@ impl Damage {
         let path = &self.path;
         match self.problem {
             Problem::Missing => format!("{path} is missing"),
+            Problem::ProgramMissing => {
+                format!("its program {path} is missing, most likely removed by an antivirus")
+            }
             Problem::Empty => format!("{path} is empty"),
             Problem::Size { listed, found } => {
                 format!("{path} is {found} bytes; the install wrote {listed}")
@@ -114,6 +127,11 @@ impl Damaged {
     /// True when the build or the game would fail on it.
     pub fn stops_play(&self) -> bool {
         self.damage.iter().any(|d| d.stops)
+    }
+
+    /// True when the helper program its build hook runs is gone.
+    pub fn program_missing(&self) -> bool {
+        self.damage.iter().any(|d| d.problem == Problem::ProgramMissing)
     }
 
     /// The first files that stop Play.
@@ -357,6 +375,8 @@ struct Reads {
     /// makes its ops from its edits.
     ops: BTreeSet<String>,
     plugins: BTreeSet<String>,
+    /// This system's helper program, when it has a build hook. Play downloads a managed addon's again.
+    program: Option<String>,
     /// True when the addon has ERP op files, which place its ERP archives.
     erp: bool,
 }
@@ -374,7 +394,18 @@ impl Reads {
             .chain(m.operations.hud.iter().map(|rel| normal(rel)))
             .collect();
         let plugins = m.operations.native.iter().map(|n| normal(&n.dll)).collect();
-        Self { ops, plugins, erp }
+        let program = m
+            .launcher
+            .as_ref()
+            .filter(|l| l.build && !crate::updates::managed::is_managed(&m.id))
+            .and_then(|l| l.program())
+            .map(normal);
+        Self {
+            ops,
+            plugins,
+            program,
+            erp,
+        }
     }
 
     fn named(&self, rel: &str) -> bool {
@@ -477,6 +508,11 @@ pub fn check(dir: &Path, m: &AddonManifest) -> Vec<Damage> {
             stops,
         });
     };
+    if let Some(rel) = &reads.program
+        && std::fs::metadata(dir.join(rel)).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        note(rel, Problem::ProgramMissing, true);
+    }
     let mut unlisted: BTreeSet<String> = reads.ops.iter().chain(&reads.plugins).cloned().collect();
     match read_index(dir) {
         Some(index) => {
@@ -1041,6 +1077,48 @@ pub(crate) mod tests {
                 size: 3,
                 crc32: crc.sum()
             }
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn helped(id: &str, build: bool) -> AddonManifest {
+        let doc = serde_json::json!({
+            "schema_version": 1,
+            "id": id,
+            "name": "More Drivers",
+            "version": "0.1.14",
+            "author": "a",
+            "launcher": { "program": { (std::env::consts::OS): "bin/helper" }, "build": build },
+        });
+        serde_json::from_value(doc).unwrap()
+    }
+
+    #[test]
+    fn a_missing_program_stops_play_only_when_the_build_asks_it() {
+        let dir = tmp("program-gone");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("swofty.json"), "{}").unwrap();
+        std::fs::write(dir.join("bin/helper"), b"MZ").unwrap();
+        let gone = [damage("bin/helper", Problem::ProgramMissing, true)];
+        assert_eq!(check(&dir, &helped("a.real", true)), []);
+
+        std::fs::remove_file(dir.join("bin/helper")).unwrap();
+        assert_eq!(check(&dir, &helped("a.real", true)), gone);
+        assert_eq!(check(&dir, &helped("a.real", false)), []);
+        assert_eq!(check(&dir, &helped("teamsimplified.mods", true)), []);
+
+        std::fs::write(dir.join("bin/helper"), b"MZ").unwrap();
+        seal(&dir).unwrap();
+        std::fs::remove_file(dir.join("bin/helper")).unwrap();
+        assert_eq!(check(&dir, &helped("a.real", true)), gone);
+        assert_eq!(verify(&dir, &helped("a.real", true)), gone);
+        assert_eq!(
+            check(&dir, &helped("a.real", false)),
+            [damage("bin/helper", Problem::Missing, false)]
+        );
+        assert_eq!(
+            gone[0].line(),
+            "its program bin/helper is missing, most likely removed by an antivirus"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
