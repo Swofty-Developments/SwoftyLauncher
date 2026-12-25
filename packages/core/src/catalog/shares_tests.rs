@@ -56,7 +56,15 @@ fn a_snapshot_holds_the_browser_addons_that_are_on_in_order_with_their_settings_
     p.shader = Some("addon:demo.shader/sharp".into());
     let listed = |id: &str| matches!(id, "s.2011" | "demo.off" | "demo.shader");
     let version = |id: &str| (id == "s.2011").then(|| "1.2.0".to_owned());
-    let (s, left_out) = snapshot(&p, "f1_25", "  My   career\tsetup ", builtin, listed, version);
+    let (s, left_out) = snapshot(
+        &p,
+        "f1_25",
+        "  My   career\tsetup ",
+        builtin,
+        listed,
+        version,
+        |_| None,
+    );
 
     assert_eq!(left_out, vec!["my.local".to_owned()]);
     assert_eq!(s.game, "f1_25");
@@ -97,12 +105,14 @@ fn a_snapshot_holds_the_browser_addons_that_are_on_in_order_with_their_settings_
 fn a_personal_shader_or_one_of_an_addon_left_out_is_not_shared() {
     let mut p = profile(&[("my.local", true)]);
     p.shader = Some("personal:mine".into());
-    let (s, _) = snapshot(&p, "f1_25", "x", builtin, |_| false, |_| None);
+    let (s, _) = snapshot(&p, "f1_25", "x", builtin, |_| false, |_| None, |_| None);
     assert_eq!(s.shader, None);
     assert!(!worth_sharing(&s));
     p.shader = Some("addon:my.local/sharp".into());
     assert_eq!(
-        snapshot(&p, "f1_25", "x", builtin, |_| false, |_| None).0.shader,
+        snapshot(&p, "f1_25", "x", builtin, |_| false, |_| None, |_| None)
+            .0
+            .shader,
         None
     );
 }
@@ -133,7 +143,7 @@ fn applying_a_share_puts_its_addons_first_in_order_and_turns_the_rest_off() {
         json!({"s.2011": {"laps": 12}, "swofty.hud": {"fov": 80}, "demo.gone": {"x": 1}}),
         json!("addon:demo.shader/sharp"),
     );
-    apply(&mut p, &s, builtin, |_| false);
+    apply(&mut p, &s, builtin, |_| false, |_| None);
 
     assert_eq!(
         ids(&p),
@@ -176,7 +186,7 @@ fn applying_it_again_takes_the_new_order_and_drops_settings_the_share_no_longer_
         json!("addon:a.two/look"),
     );
     let mut p = profile(&[]);
-    apply(&mut p, &first, builtin, |_| false);
+    apply(&mut p, &first, builtin, |_| false, |_| None);
     assert_eq!(ids(&p), vec![(CORE, true), ("a.one", true), ("a.two", true)]);
 
     let second = shared(
@@ -184,7 +194,7 @@ fn applying_it_again_takes_the_new_order_and_drops_settings_the_share_no_longer_
         json!({"a.two": {"y": 5}}),
         Value::Null,
     );
-    apply(&mut p, &second, builtin, |_| false);
+    apply(&mut p, &second, builtin, |_| false, |_| None);
     assert_eq!(
         ids(&p),
         vec![(CORE, true), ("a.two", true), ("a.three", true), ("a.one", false)]
@@ -204,8 +214,63 @@ fn an_addon_the_browser_stopped_listing_goes_in_only_when_it_is_installed() {
         Value::Null,
     );
     let mut p = profile(&[]);
-    apply(&mut p, &s, builtin, |id| id == "demo.gone");
+    apply(&mut p, &s, builtin, |id| id == "demo.gone", |_| None);
     assert_eq!(ids(&p), vec![(CORE, true), ("demo.gone", true)]);
+}
+
+fn spec() -> Vec<AddonOption> {
+    serde_json::from_value(json!([
+        {"id": "laps", "type": "slider", "default": 10, "min": 1, "max": 50, "binds": "native"},
+        {"id": "assists", "type": "toggle", "default": false, "binds": "native"},
+        {"id": "level", "type": "choice", "default": "easy", "values": ["easy", "hard"], "binds": "native"},
+        {"id": "nickname", "type": "text", "default": "", "binds": "native"},
+        {"id": "api_key", "type": "text", "default": "", "binds": "native"},
+    ]))
+    .unwrap()
+}
+
+#[test]
+fn only_declared_plain_settings_that_are_not_secrets_are_shared_or_taken() {
+    let spec = spec();
+    let declared = |id: &str| (id == "a.one").then_some(spec.as_slice());
+    let values = json!({
+        "laps": 12,
+        "assists": "yes",
+        "level": "hard",
+        "nickname": "Swofty",
+        "api_key": "abc",
+        "undeclared": 1,
+        "session_token": 5,
+    });
+    let mut p = profile(&[("a.one", true), ("a.two", true)]);
+    p.options
+        .insert("a.one".into(), serde_json::from_value(values.clone()).unwrap());
+    p.options.insert(
+        "a.two".into(),
+        serde_json::from_value(
+            json!({"long": "x".repeat(TEXT_MAX + 1), "list": [1], "fine": 2.5, "auth": true}),
+        )
+        .unwrap(),
+    );
+    let (s, _) = snapshot(&p, "f1_25", "x", builtin, |_| true, |_| None, declared);
+    assert_eq!(
+        serde_json::to_value(&s.options).unwrap(),
+        json!({"a.one": {"laps": 12, "level": "hard", "nickname": "Swofty"}, "a.two": {"fine": 2.5}})
+    );
+
+    let foreign = shared(
+        json!([{"id": "a.one", "listed": true}, {"id": "a.two", "listed": true}]),
+        json!({"a.one": values, "a.two": {"level": "anything", "cookie": 1, "nested": {"x": 1}}}),
+        Value::Null,
+    );
+    let mut p = profile(&[]);
+    apply(&mut p, &foreign, builtin, |_| false, declared);
+    assert_eq!(
+        serde_json::to_value(&p.options).unwrap(),
+        json!({"a.one": {"laps": 12, "level": "hard", "nickname": "Swofty"}, "a.two": {"level": "anything"}})
+    );
+    assert!(!shareable("level", &json!("medium"), Some(&spec)));
+    assert!(!shareable("laps", &json!(true), Some(&spec)));
 }
 
 #[test]

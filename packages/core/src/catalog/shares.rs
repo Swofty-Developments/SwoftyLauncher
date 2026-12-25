@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::addons::builtin::CORE_ID;
+use crate::manifest::{AddonOption, OptionType};
 use crate::online::server::api::{Api, ApiError};
 use crate::profile::{Profile, ProfileAddon, ShareLink};
 
@@ -17,6 +18,8 @@ pub const PAGE: &str = "https://launcher.swofty.net/p/?";
 pub const CODE_LEN: usize = 8;
 const ALPHABET: &str = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
 pub const TITLE_MAX: usize = 64;
+/// The longest text a shared profile carries as an option's value.
+pub const TEXT_MAX: usize = 64;
 
 pub type Options = BTreeMap<String, BTreeMap<String, Value>>;
 
@@ -148,13 +151,14 @@ fn valid_addon_id(id: &str) -> bool {
 /// whether an addon comes with the launcher, which shares its setting whether on or off; `listed` whether the Addon
 /// Browser lists an addon for the game; `version` the installed copy's version. The addons that are on but aren't on
 /// the Addon Browser are left out, and come back in the second list.
-pub fn snapshot(
+pub fn snapshot<'a>(
     p: &Profile,
     game: &str,
     title: &str,
     builtin: impl Fn(&str) -> bool,
     listed: impl Fn(&str) -> bool,
     version: impl Fn(&str) -> Option<String>,
+    declared: impl Fn(&str) -> Option<&'a [AddonOption]>,
 ) -> (Snapshot, Vec<String>) {
     let mut addons = Vec::new();
     let mut left_out = Vec::new();
@@ -175,8 +179,8 @@ pub fn snapshot(
     let options = addons
         .iter()
         .filter_map(|e| {
-            let values = p.options.get(&e.id).filter(|v| !v.is_empty())?;
-            Some((e.id.clone(), values.clone()))
+            let values = shareable_values(p.options.get(&e.id)?, declared(&e.id));
+            (!values.is_empty()).then(|| (e.id.clone(), values))
         })
         .collect();
     let shader = p
@@ -191,6 +195,47 @@ pub fn snapshot(
         shader,
     };
     (snapshot, left_out)
+}
+
+/// Whether the value `value` of an addon's option `key` goes into a shared profile, or comes from one: an option not
+/// named like a secret, with a value a player picks. With the addon's manifest options, `declared`, only an option the
+/// manifest declares, with a value of its type: a toggle's true or false, a slider's number, one of a choice's values
+/// or a short text. Without them, as for an addon still to download, any true or false, number or short text; the
+/// server checks those against the addon's latest manifest.
+pub fn shareable(key: &str, value: &Value, declared: Option<&[AddonOption]>) -> bool {
+    if crate::diagnostics::send_logs::secret_name(key) {
+        return false;
+    }
+    let Some(spec) = declared else {
+        return match value {
+            Value::Bool(_) | Value::Number(_) => true,
+            Value::String(s) => short_text(s),
+            _ => false,
+        };
+    };
+    spec.iter()
+        .find(|o| o.id == key)
+        .is_some_and(|o| match (o.kind, value) {
+            (OptionType::Toggle, Value::Bool(_)) | (OptionType::Slider, Value::Number(_)) => true,
+            (OptionType::Choice, Value::String(s)) => o.values.iter().any(|c| c.value == *s),
+            (OptionType::Text, Value::String(s)) => short_text(s),
+            _ => false,
+        })
+}
+
+fn short_text(s: &str) -> bool {
+    s.chars().count() <= TEXT_MAX && !s.chars().any(char::is_control)
+}
+
+fn shareable_values(
+    values: &BTreeMap<String, Value>,
+    declared: Option<&[AddonOption]>,
+) -> BTreeMap<String, Value> {
+    values
+        .iter()
+        .filter(|(k, v)| shareable(k, v, declared))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 fn shader_addon(shader: &str) -> Option<&str> {
@@ -211,12 +256,14 @@ pub fn worth_sharing(s: &Snapshot) -> bool {
 /// Gives `p` the shared profile: its addons on in its order after the core, with its settings and shader, and every
 /// other addon `p` lists off after them, keeping its own settings. `builtin` says whether an addon comes with this
 /// launcher: a built-in one of the share that this launcher doesn't have is left out. An Addon Browser addon the
-/// server no longer lists goes in only when `installed` has it.
-pub fn apply(
+/// server no longer lists goes in only when `installed` has it. Only the settings [`shareable`] takes come in, checked
+/// against `declared`, the manifest options of an addon installed here.
+pub fn apply<'a>(
     p: &mut Profile,
     shared: &Shared,
     builtin: impl Fn(&str) -> bool,
     installed: impl Fn(&str) -> bool,
+    declared: impl Fn(&str) -> Option<&'a [AddonOption]>,
 ) {
     let taken: Vec<&Entry> = shared
         .addons
@@ -256,14 +303,15 @@ pub fn apply(
     }
     p.addons = addons;
     for e in &taken {
-        match shared.options.get(&e.id).filter(|v| !v.is_empty()) {
-            Some(values) => {
-                p.options.insert(e.id.clone(), values.clone());
-            }
-            None => {
-                p.options.remove(&e.id);
-            }
-        }
+        let values = shared
+            .options
+            .get(&e.id)
+            .map(|v| shareable_values(v, declared(&e.id)))
+            .unwrap_or_default();
+        match values.is_empty() {
+            true => p.options.remove(&e.id),
+            false => p.options.insert(e.id.clone(), values),
+        };
     }
     p.shader = shared
         .shader

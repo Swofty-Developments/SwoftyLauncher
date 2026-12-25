@@ -13,6 +13,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::catalog::shares::{self, Shared, Snapshot};
 use swofty_core::game::GameId;
+use swofty_core::manifest::AddonOption;
 use swofty_core::online::server::api::ApiError;
 use swofty_core::profile::ShareLink;
 use swofty_i18n::{tr, trf, trn};
@@ -145,6 +146,11 @@ impl Shell {
                 (m.id.as_str(), (m.name.as_str(), m.version.to_string()))
             })
             .collect();
+        let declared: HashMap<&str, &[AddonOption]> = lib
+            .addons
+            .iter()
+            .map(|a| (a.manifest.id.as_str(), a.manifest.options.as_slice()))
+            .collect();
         let (snapshot, left_out) = shares::snapshot(
             &lib.profile,
             self.games.active.id(),
@@ -152,6 +158,7 @@ impl Shell {
             |id| builtin.contains(id),
             |id| self.browser.find(id).is_some_and(|a| !a.coop_only),
             |id| installed.get(id).map(|(_, v)| v.clone()),
+            |id| declared.get(id).copied(),
         );
         let names = left_out
             .iter()
@@ -801,12 +808,24 @@ impl Shell {
             .map(|a| a.manifest.id.clone())
             .collect();
         let installed = self.active_addon_ids();
+        let declared: HashMap<String, Vec<AddonOption>> = self
+            .lib()
+            .addons
+            .iter()
+            .map(|a| (a.manifest.id.clone(), a.manifest.options.clone()))
+            .collect();
         if !update && let Err(e) = store.create_profile(name, None) {
             window.notify(Notification::error(e.to_string()), cx);
             return false;
         }
         let applied = store.replace_profile(name, |p| {
-            shares::apply(p, shared, |id| builtin.contains(id), |id| installed.contains(id));
+            shares::apply(
+                p,
+                shared,
+                |id| builtin.contains(id),
+                |id| installed.contains(id),
+                |id| declared.get(id).map(Vec::as_slice),
+            );
             Ok(())
         });
         if let Err(e) = applied {
