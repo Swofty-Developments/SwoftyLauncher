@@ -10,8 +10,8 @@ use super::{GVDB, Pipeline};
 use crate::activation::db::{Registry, TrackHost, activate_with_video};
 use crate::activation::grid::grid_size;
 use crate::activation::place::{
-    AiTeam, STOCK_AI, ai_teams, difficulty_stand_ins, layer_worlds, own_ai_folders, slot_asset_group,
-    slot_asset_root,
+    AiTeam, LayerWorld, STOCK_AI, ai_teams, difficulty_stand_ins, layer_worlds, own_ai_folders,
+    slot_asset_group, slot_asset_root,
 };
 use crate::activation::ui::{Lists, plan_lists};
 use crate::addons::builtin::CORE_ID;
@@ -36,6 +36,15 @@ pub(super) struct DbEdits {
     pub id_aliases: crate::row_ids::IdAliases,
     /// A check gave row ids it did not keep, so its build must not be saved for a later one to reuse.
     pub row_ids_unsaved: bool,
+}
+
+/// What placing the added tracks' files takes from the game database.
+pub(super) struct TrackPlaces {
+    pub worlds: Vec<LayerWorld>,
+    /// The AI teams the addons added by copying another team's row.
+    pub ai_teams: Vec<AiTeam>,
+    pub grid: u32,
+    pub lengths: BTreeMap<String, f32>,
 }
 
 /// The game database as the build edits it, next to the file the game ships.
@@ -97,24 +106,29 @@ struct Applied {
 
 impl Pipeline<'_, '_> {
     /// Adds the tracks' rows, applies the addons' database ops, keeps what the game can't load without,
-    /// writes the game database or its runtime edits, and places the track files.
+    /// and writes the game database or its runtime edits. Gives what placing the track files needs of it.
     pub(super) fn edit_database(
         &mut self,
         inputs: &Inputs,
         std16: &BTreeMap<String, Std>,
-    ) -> Result<DbEdits> {
+    ) -> Result<(DbEdits, Option<TrackPlaces>)> {
         let fitted = &inputs.tracks;
         if fitted.is_empty() && !self.planner.has_db() && inputs.room_asked.is_none() {
-            return Ok(DbEdits::default());
+            return Ok((DbEdits::default(), None));
         }
         let (store, game) = (self.run.store, self.run.game);
         std::thread::scope(|scope| {
             scope.spawn(|| crate::dbedit::Catalog::open(store, game).map(drop));
-            self.edit_database_rows(inputs, std16)
+            let (edits, places) = self.edit_database_rows(inputs, std16)?;
+            Ok((edits, Some(places)))
         })
     }
 
-    fn edit_database_rows(&mut self, inputs: &Inputs, std16: &BTreeMap<String, Std>) -> Result<DbEdits> {
+    fn edit_database_rows(
+        &mut self,
+        inputs: &Inputs,
+        std16: &BTreeMap<String, Std>,
+    ) -> Result<(DbEdits, TrackPlaces)> {
         let fitted = &inputs.tracks;
         let store = self.run.store;
         let ui_lists = crate::diagnostics::phases::time_part("build.database.ui_lists", || {
@@ -153,10 +167,13 @@ impl Pipeline<'_, '_> {
         crate::diagnostics::phases::time_part("build.database.write", || {
             self.write_database(db, staged, &recorded.row_adders, inputs.room_asked)
         })?;
-        crate::diagnostics::phases::time_part("build.database.place", || {
-            self.place_tracks(fitted, &worlds, &recorded.ai_teams, grid, &lengths)
-        })?;
-        Ok(edits)
+        let places = TrackPlaces {
+            worlds,
+            ai_teams: recorded.ai_teams,
+            grid,
+            lengths,
+        };
+        Ok((edits, places))
     }
 
     /// The row ids the build gives: the store's, with the room host's lent for this session, and a full
