@@ -60,11 +60,11 @@ impl Shell {
             cx.notify();
             return;
         };
-        let store = self.store.clone();
+        let (store, profile) = (self.store.clone(), self.library.profile.name.clone());
         cx.spawn(async move |this, cx| {
             let offered = cx
                 .background_executor()
-                .spawn(async move { read_offer(&store, &dir, &token) })
+                .spawn(async move { read_offer(&store, &profile, &dir, &token) })
                 .await;
             this.update(cx, |s, cx| {
                 if s.rooms.dialog == Some(RoomDialog::NewCareer) && s.rooms.new_career.offered.is_none() {
@@ -111,6 +111,9 @@ impl Shell {
         let Some(candidates) = form.candidates().filter(|_| !form.checking) else {
             return;
         };
+        for line in form.settings_log() {
+            diag::line(line);
+        }
         let kind = form.kind;
         form.checking = true;
         form.checked = None;
@@ -607,6 +610,7 @@ impl Shell {
                 cx,
             ))
             .child(verdict_lists(&checked.verdict, p))
+            .children(own_settings(form.settings(checked), p))
             .children(blocked.filter(|b| !b.is_empty()).map(Callout::error))
             .children(self.rooms.error.clone().map(Callout::error))
             .child(self.career_foot(Some(back), create, cx))
@@ -668,6 +672,12 @@ impl Shell {
                             ))
                             .title(tr("Some of these addons hold career data")),
                         )
+                    })
+                    .when(!offer.reset.is_empty(), |d| {
+                        d.child(Callout::warning(trf!(
+                            "The settings of {names} go back to their defaults in this career. To keep them, update the addon in the Addon Browser first, then open this again.",
+                            names = offer.reset.join(", ")
+                        )))
                     })
                     .when(answer.later_ids == Some(false), |d| {
                         d.child(
@@ -767,6 +777,37 @@ fn pills(names: &[String]) -> Div {
 }
 
 /// The addons the career uses.
+/// The player's own settings that go into the career, or nothing when it starts at the defaults.
+fn own_settings(lines: Vec<String>, p: Palette) -> Option<Div> {
+    let about = div()
+        .text_size(font_px(12.))
+        .line_height(line_px(17.))
+        .text_color(p.text_muted)
+        .child(tr(
+            "The career keeps these settings from your profile, for you and your partner.",
+        ));
+    let rows = lines
+        .iter()
+        .map(|line| div().text_size(font_px(13.)).child(line.clone()));
+    (!lines.is_empty()).then(|| {
+        v_flex()
+            .gap(px(8.))
+            .child(label(
+                trf!("YOUR SETTINGS \u{00b7} {count}", count = lines.len()),
+                p,
+            ))
+            .child(about)
+            .child(
+                v_flex()
+                    .id("coop-settings")
+                    .gap(px(4.))
+                    .max_h(px(160.))
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
+    })
+}
+
 fn verdict_lists(verdict: &SetVerdict, p: Palette) -> Div {
     let uses: Vec<String> = verdict.uses.iter().map(entry_line).collect();
     v_flex()
