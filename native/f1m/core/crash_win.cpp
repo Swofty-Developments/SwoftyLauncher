@@ -50,6 +50,11 @@ thread_local bool t_flagged = false;
 f1m::crash::Fault g_fault;
 char g_text[f1m::crash::TEXT_CAP];
 std::atomic<uint64_t> g_damaged[f1m::crash::MAX_RECORDS];
+std::atomic<uint64_t> g_guard_pages[f1m::crash::MAX_RECORDS];
+std::atomic<uint64_t> g_game_stack[2];
+std::atomic<bool> g_guard_busy{false};
+f1m::crash::Fault g_guard_fault;
+char g_guard_text[2048];
 
 bool watched(DWORD code)
 {
@@ -123,7 +128,8 @@ bool return_address(uint64_t at, f1m::crash::Place *p)
     if (v < 0x10000 || v >= 0x800000000000ull)
         return false;
     place_of(v, p);
-    return p->base && f1m::crash::after_call(v, read_byte, nullptr);
+    // Not a module's first page: nothing is called from there, and the bytes before it need not be mapped.
+    return p->base && v - p->base >= 0x1000 && f1m::crash::after_call(v, read_byte, nullptr);
 }
 
 void scan_stack(uint64_t rsp, f1m::crash::Fault *f)
@@ -139,7 +145,7 @@ void scan_stack(uint64_t rsp, f1m::crash::Fault *f)
     }
 }
 
-void scan_outer(uint64_t rsp, f1m::crash::Fault *f)
+__attribute__((noinline)) void scan_outer(uint64_t rsp, f1m::crash::Fault *f)
 {
     const uint64_t base = __readgsqword(TEB_STACK_BASE), bottom = __readgsqword(TEB_STACK_ALLOCATION);
     if (!bottom || rsp < bottom || rsp >= base)
@@ -176,7 +182,8 @@ size_t peek(uint64_t at, uint8_t *out, size_t n)
     return done;
 }
 
-void capture(const EXCEPTION_POINTERS *p, f1m::crash::Fault *f)
+// Its own call, as scan_outer: clang's __try only catches a fault that comes out of one.
+__attribute__((noinline)) void capture(const EXCEPTION_POINTERS *p, f1m::crash::Fault *f)
 {
     const EXCEPTION_RECORD *r = p->ExceptionRecord;
     const CONTEXT *c = p->ContextRecord;
@@ -204,12 +211,45 @@ void capture(const EXCEPTION_POINTERS *p, f1m::crash::Fault *f)
     scan_stack(c->Rsp, f);
     f->stack_used = f->stack_size = 0;
     f->outer_count = 0;
-    if (r->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
-        scan_outer(c->Rsp, f);
+}
+
+// The page Windows keeps below a stack in use to grow it, read or written by another thread: that uses the page up, and
+// once they all are the stack's own thread ends the process as it grows, with an access violation no handler sees. A
+// thread's own touch grows its stack and never gets here. One line for each instruction that did it.
+void note_guard_page(const EXCEPTION_POINTERS *p)
+{
+    const EXCEPTION_RECORD *r = p->ExceptionRecord;
+    const auto at = reinterpret_cast<uint64_t>(r->ExceptionAddress);
+    for (auto &seen : g_guard_pages) {
+        uint64_t held = 0;
+        if (!seen.compare_exchange_strong(held, at)) {
+            if (held == at)
+                return;
+            continue;
+        }
+        if (g_file == INVALID_HANDLE_VALUE || g_guard_busy.exchange(true))
+            return;
+        const uint64_t target = r->NumberParameters >= 2 ? r->ExceptionInformation[1] : 0;
+        f1m::crash::Fault &f = g_guard_fault;
+        place_of(at, &f.rip);
+        f1m::crash::stack_from(p->ContextRecord->Rsp, &f);
+        const bool game = target >= g_game_stack[0].load() && target < g_game_stack[1].load();
+        const size_t n = f1m::crash::format_guard_page(f, GetCurrentThreadId(), target, game, g_guard_text, sizeof g_guard_text);
+        DWORD wrote = 0;
+        WriteFile(g_file, g_guard_text, static_cast<DWORD>(n), &wrote, nullptr);
+        g_guard_busy.store(false);
+        return;
+    }
 }
 
 LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
 {
+    if (p && p->ExceptionRecord && p->ContextRecord && p->ExceptionRecord->ExceptionCode == EXCEPTION_GUARD_PAGE) {
+        const DWORD last_error = GetLastError();
+        note_guard_page(p);
+        SetLastError(last_error);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     if (!p || !p->ExceptionRecord || !p->ContextRecord || !watched(p->ExceptionRecord->ExceptionCode) || g_busy.exchange(true))
         return EXCEPTION_CONTINUE_SEARCH;
     __try {
@@ -231,6 +271,14 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
     }
     __try {
         capture(p, &g_fault);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    __try {
+        if (g_fault.code == EXCEPTION_STACK_OVERFLOW)
+            scan_outer(p->ContextRecord->Rsp, &g_fault);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    __try {
         size_t seq = 0;
         if (f1m::crash::admit(g_fault, f1m::crash::guarded(g_fault.thread), &seq) && g_file != INVALID_HANDLE_VALUE) {
             size_t n = f1m::crash::format(g_fault, f1m::crash::context(), seq, GetTickCount64(), g_text, sizeof g_text);
@@ -283,6 +331,8 @@ void disarm_fault_flag(const wchar_t *path)
 
 bool reserve_stack(uint32_t bytes)
 {
+    g_game_stack[0].store(__readgsqword(TEB_STACK_ALLOCATION));
+    g_game_stack[1].store(__readgsqword(TEB_STACK_BASE));
     ULONG had = 0;
     if (!SetThreadStackGuarantee(&had))
         return false;

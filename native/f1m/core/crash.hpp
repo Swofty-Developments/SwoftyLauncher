@@ -92,6 +92,10 @@ struct Fault {
 inline constexpr const char *REGISTER_NAMES[16] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
                                                    "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
 
+// The line for a read or write of the page that lets a thread's stack grow, by another thread: `f` has the place and
+// the stack of the one that did it.
+size_t format_guard_page(const Fault &f, uint32_t thread, uint64_t target, bool game_thread, char *out, size_t cap);
+
 struct Context {
     char build[48] = "unknown";
     char exe_sha[17] = {};
@@ -137,8 +141,7 @@ bool guarded(uint32_t thread);
 bool install(const wchar_t *file, const wchar_t *previous);
 
 // Has Windows report the calling thread's stack overflow while `bytes` of its stack are still free, so this record and
-// the handlers after it have room to run: with less, Windows ends the process with an access violation and nothing is
-// written. Only ever raises what the thread has. False when it did not go in.
+// the handlers after it have room to run. The calling thread is the game thread to the guard page lines. Only ever raises what the thread has. False when it did not go in.
 bool reserve_stack(uint32_t bytes);
 
 // The return addresses on the stack from `rsp` up, into `out`'s frames. Lock-free, so safe at process exit.

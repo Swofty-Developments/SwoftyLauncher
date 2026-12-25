@@ -61,6 +61,8 @@ __attribute__((noinline)) static void read_page(const volatile char *at)
 // Another thread reads the page Windows keeps below this one's stack in use; then the stack grows past it, far from full.
 static DWORD WINAPI grows(void *)
 {
+    if (g_reserve && !f1m::crash::reserve_stack(g_reserve))
+        ExitProcess(94);
     g_limit = __readgsqword(0x10);
     while (!g_read)
         Sleep(1);
@@ -135,7 +137,8 @@ int wmain(int argc, wchar_t **argv)
     if (guard) {
         while (!g_limit)
             Sleep(1);
-        for (int page = 1; page <= 4; page++)
+        const wchar_t *pages = wcsstr(argv[1], L"guard") + 5;
+        for (int page = 1; page <= _wtoi(pages); page++)
             read_page(reinterpret_cast<const volatile char *>(g_limit.load() - 4096ull * page + 8));
         g_read = true;
     }

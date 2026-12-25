@@ -86,6 +86,10 @@ static void text_has_what_filled_the_stack()
     expect(has(t, "EXCEPTION_STACK_OVERFLOW 0xc00000fd"), "the overflow by name");
     expect(has(t, "stack in use: 11000 KB of 11720 KB"), "how full the stack was");
     expect(has(t, "inwards:\n  ntdll.dll+0x1c17b\nend\n"), "how the thread got there, last in the record");
+    n = format_guard_page(sample(), 77, 0x1f000, true, out, sizeof out);
+    expect(std::string(out, n) == "guard page: thread 77 touched 0x1f000, which the game thread's stack grows into, at "
+                                  "F1Manager24.exe+0x25640c7; called from F1Manager24.exe+0x25663d1 VCRUNTIME140.dll+0x1c17b\n\n",
+           "who used up a stack's page");
 }
 
 static void text_for_odd_faults()

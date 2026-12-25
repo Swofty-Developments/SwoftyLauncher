@@ -63,11 +63,14 @@ for room in 0 4096 8192 12288 16384 24576 32768; do
         echo "seen: with $room bytes reserved: nothing recorded ($code)"
     fi
 done
-for case in "noted-0 0" "noted-64k 65536" "noted-guard 0"; do
+for case in "noted-0 0" "noted-64k 65536" "noted-guard1-0 0" "noted-guard2-0 0" "noted-guard3-0 0" "noted-guard1-64k 65536" \
+    "noted-guard3-64k 65536" "noted-guard16-64k 65536" "noted-guard17-64k 65536"; do
     read -r name room <<<"$case"
     overflow "$name" "$room"
-    echo "seen: $name: $code, $(grep -c '^exception: ' "$OUT/$name.log") recorded"
-    cat "$OUT/$name.log.seen"
+    echo "seen: $name: $code, $(grep -c '^exception: ' "$OUT/$name.log") recorded, $(grep -c '^guard page: ' "$OUT/$name.log") guard page lines"
+    head -3 "$OUT/$name.log.seen"
+    grep '^guard page: ' "$OUT/$name.log" | cut -c1-300
 done
+cat "$OUT/65536.log"
 [[ $status == 0 ]] && echo "f1m stack test: ALL PASSED" || echo "f1m stack test: FAILED"
 exit $status
