@@ -289,15 +289,15 @@ TrackVideo_N
 
 The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. Above it a track seems to load without an error but lose scenery. One track author saw all 24,495 of their objects, but with 30,602 much of the scenery was invisible. In another build some barriers were invisible too, and cars still hit them. Spreading the objects over more layer files didn't help that author.
 
-Treat the number as a guide, not an exact limit. By another track author's count, the game's own Spa has 24,878 objects, and it works. We know of no added track tested between that and 30,602, so keep yours at about 24,000 or less.
+Treat the number as a guide, not an exact limit. By another track author's count, the game's own Spa has 24,878 objects, and it works. We know of no test of an added track between 24,495 and 30,602 objects, so keep yours at about 24,000 or less.
 
 Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: the game's own buffers may not grow with it, which is the suspected cause of a [crash during the session](/reference/crash-causes#native-addons).
 
 ### Place each tree model at most 3,900 times
 
-Trees have a limit of their own. When one SpeedTree model is placed more than about 4,096 times, counted over all world layers, F1 25 draws nothing of the track except the crowds. Collision and the AI keep working. One track with four tree models at 3,900 each was drawn whole. With 6,002 of one model and 4,131 of another, it was invisible.
+Trees have a limit of their own. In the one track tested, four tree models at 3,900 each were drawn whole. With 6,002 of one model and 4,131 of another, the game drew nothing of the track except the crowds. Collision and the AI kept working. The limit is probably 4,096 for each SpeedTree model, counted over all world layers; the exact number isn't known.
 
-Use more different tree models for a bigger forest. The launcher warns when a track goes over this limit. It doesn't count objects in total yet.
+Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model. It doesn't count objects in total yet.
 
 ### Give it its own circuit intro
 
