@@ -908,6 +908,18 @@ impl<'a> Donors<'a> {
         };
         shape.get_or_init(read).clone()
     }
+
+    /// Whether the track's AI data for a season's team has the few steps [`season_ai`] reads a season at.
+    fn any_coarse(&self, input: &PlaceInput) -> bool {
+        let of_season = |t: &&AiTeam| {
+            let mut seasons = input.season_ai.iter();
+            seasons.any(|s| s.package == t.package && s.team == t.team)
+        };
+        input.ai_teams.iter().filter(of_season).any(|t| {
+            let mut from = std::iter::once(&t.from).chain(&t.or);
+            from.any(|from| self.shape(&t.from_package, from).is_some_and(|s| s.is_coarse()))
+        })
+    }
 }
 
 /// The AI data an added track takes for `team`, at the season's pace where a reference fits.
@@ -1042,10 +1054,16 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         Some(stamp) => stamp,
         None => stamp(input)?,
     };
-    let out = cache.join(match fixed.is_empty() {
-        true => stamp,
-        false => format!("{stamp}-stats"),
-    });
+    let donors = Donors::new(&file, code);
+    let coarse = match donors.any_coarse(input) {
+        true => COARSE,
+        false => "",
+    };
+    let stats = match fixed.is_empty() {
+        true => "",
+        false => "-stats",
+    };
+    let out = cache.join(format!("{stamp}{stats}{coarse}"));
     let mut placement = Placement {
         dir: out.clone(),
         repaired: fixed.iter().map(|(_, r)| r.name.clone()).collect(),
@@ -1091,7 +1109,6 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         true => None,
         false => main_lap_metres(&file, code),
     };
-    let donors = Donors::new(&file, code);
     let stand_ins = in_parallel(input.ai_teams, stand_in_threads(), |team| {
         (input.cancel)()?;
         team_ai(&donors, team, input.season_ai, season_lap, packer)
@@ -1348,6 +1365,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             lap_metres: *lap_metres,
             shipped: names.clone(),
             used: used.clone(),
+            knows_coarse: true,
         };
         if crate::write_json_shared(&out.join(KEPT_FILE), &keep).is_err() {
             std::fs::remove_file(out.join(KEPT_FILE)).ok();
@@ -1360,6 +1378,8 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
 /// while that archive's size, modified time and change time are unchanged.
 const KEPT_FILE: &str = "placement.json";
 const KEPT_VERSION: u32 = 7;
+/// Ends the folder of a track whose coarse AI data was given a season's pace.
+const COARSE: &str = "-coarse";
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
@@ -1380,6 +1400,17 @@ struct Kept {
     lap_metres: Option<f32>,
     shipped: BTreeSet<String>,
     used: BTreeSet<String>,
+    /// Placed knowing that AI data can be coarse.
+    #[serde(default)]
+    knows_coarse: bool,
+}
+
+impl Kept {
+    /// Placed when no season's pace fitted coarse AI data, with no team at a season's pace: only placing the
+    /// track again tells whether that is why.
+    fn may_be_coarse(&self, input: &PlaceInput) -> bool {
+        !self.knows_coarse && !input.season_ai.is_empty() && self.ai_scaled.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -1431,15 +1462,17 @@ fn kept(
     stamp: &str,
     at: (u64, crate::build::digests::Times),
 ) -> Option<Placement> {
-    let (out, keep) = [stamp.to_owned(), format!("{stamp}-stats")]
+    let (out, keep) = ["", "-stats"]
         .into_iter()
+        .flat_map(|stats| [COARSE, ""].map(|coarse| format!("{stamp}{stats}{coarse}")))
         .find_map(|name| {
             let out = cache.join(name);
             if !out.join(".done").is_file() {
                 return None;
             }
             let keep: Kept = serde_json::from_slice(&std::fs::read(out.join(KEPT_FILE)).ok()?).ok()?;
-            (keep.version == KEPT_VERSION && keep.erp == at).then_some((out, keep))
+            let current = keep.version == KEPT_VERSION && keep.erp == at && !keep.may_be_coarse(input);
+            current.then_some((out, keep))
         })?;
     let shipped = shipped(input);
     if shipped.keys().ne(keep.shipped.iter()) {

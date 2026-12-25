@@ -4,8 +4,8 @@ use swofty_formats::erp::{ErpFile, Resource};
 use swofty_formats::pkg::{Node, Pkg, Value};
 
 use super::{
-    Fit, Original, VpSet, axes, data_in, field, first_data, floats, loaded, parse_vp, pkg_from, sets,
-    variation,
+    Fit, Original, VpBlock, VpSet, axes, coarse, data_in, field, first_data, floats, loaded, parse_vp,
+    pkg_from, sets, variation,
 };
 
 /// What decides whether AI data can be scaled at all, without the speeds, which only decide the result: scaling
@@ -15,6 +15,8 @@ pub struct Shape {
     variation: Option<String>,
     corners: Option<Vec<Corner>>,
     laps: Option<Vec<Vec<Lap>>>,
+    /// The data has the few steps [`coarse`] knows, which it reads the season's data at.
+    coarse: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,14 +68,9 @@ fn corners_of(pkg: &Pkg) -> Option<Vec<Corner>> {
     Some(sets(pkg)?.iter().map(Corner::of).collect())
 }
 
-fn laps_of(data: &[u8]) -> Option<Vec<Vec<Lap>>> {
-    let blocks = parse_vp(data)?;
-    Some(
-        blocks
-            .iter()
-            .map(|b| b.sets.iter().map(Lap::of).collect())
-            .collect(),
-    )
+fn laps_of(blocks: &[VpBlock]) -> Vec<Vec<Lap>> {
+    let laps = |block: &VpBlock| block.sets.iter().map(Lap::of).collect();
+    blocks.iter().map(laps).collect()
 }
 
 fn same_laps(added: &[Vec<Lap>], season: &[Vec<Lap>]) -> bool {
@@ -89,11 +86,17 @@ impl Shape {
     pub fn of(resources: &[Resource]) -> Self {
         let data = |ext: &str| data_in(resources, ext);
         let pkg = |ext: &str| Pkg::parse(&data(ext)?).ok();
+        let (corners, laps) = (pkg("copd"), data("vp_times").and_then(|d| parse_vp(&d)));
         Self {
             variation: pkg("acpd").and_then(|p| variation(&p)),
-            corners: pkg("copd").and_then(|p| corners_of(&p)),
-            laps: data("vp_times").and_then(|d| laps_of(&d)),
+            corners: corners.as_ref().and_then(corners_of),
+            laps: laps.as_deref().map(laps_of),
+            coarse: matches!((&corners, &laps), (Some(c), Some(l)) if coarse::is_coarse(c, l)),
         }
+    }
+
+    pub fn is_coarse(&self) -> bool {
+        self.coarse
     }
 
     /// Whether renaming the team `name` in the data could change its shape.
@@ -108,8 +111,11 @@ impl Shape {
     }
 
     /// False only when no 2025 original can make the season's data fit: it would have to have the same sets as
-    /// both, which differ.
+    /// both, which differ. Coarse data needs no same sets.
     pub(super) fn lines_up(&self, season: &Original, fit: Fit) -> bool {
+        if self.coarse {
+            return true;
+        }
         let corners = matches!(
             (&self.corners, season.corners()),
             (Some(a), Some(s)) if a.len() == s.len() && a.iter().zip(s).all(|(a, s)| a.lines_up(s, fit))
@@ -143,6 +149,8 @@ impl Original {
     }
 
     fn laps(&self) -> Option<&Vec<Vec<Lap>>> {
-        self.kept(&self.read.laps, "vp_times", laps_of)
+        self.kept(&self.read.laps, "vp_times", |data| {
+            Some(laps_of(&parse_vp(data)?))
+        })
     }
 }
