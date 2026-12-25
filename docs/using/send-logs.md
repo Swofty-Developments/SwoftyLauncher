@@ -64,17 +64,6 @@ A session that ended without a crash opens the same screen for a known problem t
 | RivaTuner Statistics Server kept the overlay off | `[overlay] off: RTSSHooks64.dll ... overlay addons (on_paint is unavailable)` with an addon that draws over the game on: RivaTuner Statistics Server (it comes with MSI Afterburner) was running, so nothing drew over the game. The screen names the addons and says to exit RivaTuner Statistics Server and MSI Afterburner from the system tray, then press Play, or to add `F1_25.exe` in RivaTuner Statistics Server and set its Application detection level to None. `state/wrapper-run.log` gets a `[warning] known problem overlay_rtss: ...` line |
 | Your career is stuck at the start of a race weekend | The session's last Team HQ weekend line is `[career] weekend already started, session never ran: round N/M, ...`, with no `StateLoadSession` after it: the career was saved inside a race weekend before any session of it ran. The screen names the round and the track and points to **Restore** on the Career saves page. A session that then hit F1 25's error on closing shows this instead of **F1 25 hit an error as it closed**. `state/wrapper-run.log` gets a `known problem stuck_weekend: ...` line |
 
-### F1 25 freezes with a Thrustmaster wheel
-
-If F1 25 freezes soon after a message that a device was unplugged, and you have a Thrustmaster wheel, the game is probably stuck in Thrustmaster's own software. We have seen this twice, both times in a multiplayer room. The launcher doesn't name this cause on its crash screen.
-
-- Don't unplug the wheel or switch its mode while the game runs.
-- Check the wheel's USB cable, and that its driver is up to date.
-
-We don't know yet why Thrustmaster's software stops answering, so these steps may not prevent it. If it happens, [send your logs](#send-your-logs-to-the-developers) and say which wheel you have and whether it disconnected.
-
-The report `game/stall-<time>.txt` of such a freeze has the line `thread N waits in Thrustmaster's own library (tm_api_lib_x64.dll): F1 25 is closing a Thrustmaster device`.
-
 A game that stopped itself with exit code `0xc0000409`, `0xc0000602` or `0xc0000417` (a fast-fail) shows as a crash. The screen and the **Crash** section of `summary.txt` say it in one sentence, with the last lines of the session's `loader.log` when no crash report was written:
 
 ```text
@@ -86,6 +75,17 @@ Last loader.log lines:
 ```
 
 A session counts as a crash when it ended with a crash exit code, an exception the mod loader saw or F1 25's **Insufficient Storage** dialog, including a game the EA app started. A game that closes with another code, such as -1, shows as closed, not crashed. The screen opens by itself for a crash from the last 15 minutes. The strip across the top of the page and the game panel keep **Crashed** with the cause, and **What happened** opens the screen again. `state/wrapper-run.log` gets a `[crash] known problem <id>: <title>` line, or `[crash] no known problem matches this crash`.
+
+### F1 25 freezes with a Thrustmaster wheel
+
+If F1 25 freezes soon after a message that a device was unplugged, and you have a Thrustmaster wheel, the game is probably stuck in Thrustmaster's own software. We have seen this twice, both times in a multiplayer room. The launcher doesn't name this cause on its crash screen.
+
+- Don't unplug the wheel or switch its mode while the game runs.
+- Check the wheel's USB cable, and that its driver is up to date.
+
+We don't know yet why Thrustmaster's software stops answering, so these steps may not prevent it. If it happens, [send your logs](#send-your-logs-to-the-developers) and say which wheel you have and whether it disconnected.
+
+The report `game/stall-<time>.txt` of such a freeze has a line that starts with `thread N waits in Thrustmaster's own library (tm_api_lib_x64.dll)`.
 
 ## Send the zip yourself
 
