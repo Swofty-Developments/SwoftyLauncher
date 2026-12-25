@@ -41,15 +41,17 @@ Both lists hold everything that is loaded, not only what the camera sees. World 
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Fixed list, per camera check | 26,752 objects | Code | Most of the objects after that number are invisible, and which ones can change with the view. Collision still works | No, judging from the code. It needs a change to the game's own function | 1.0.141 |
+| Fixed list, per camera check | 26,752 objects | Code | Objects after that number can go missing at random. A crash is possible: two ways were found in the code. Not tested | No, judging from the code. It needs a change to the game's own function | 1.0.141 |
 | Object numbers in the visibility data | 28,500 | Code | The number is used without a check, outside its table | No, judging from the code. Use lower numbers | 1.0.141 |
-| Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly | Not tested | 1.0.141 |
+| Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly, and a crash is possible. Not tested | Not tested | 1.0.141 |
 | `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | Nothing. The lists start with room for this many and grow | Yes, but it brings nothing, judging from the code | 1.0.141 |
 | Moving parts with their own number (wheels, loose parts) | 16,384 | Code | A new part gets number 0, which many objects can share | Not needed | 1.0.141 |
 
-The limit of 26,752 fits what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. It is only the likely cause. It applies when that track has visibility data for its objects, which isn't known. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
+The limit of 26,752 could explain what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. That is a guess. It applies only when that track has visibility data for its objects, which isn't known. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
 
 To check a track, count its placed models whose name is in its `PVSObjIDRes`. Below 26,752 this limit isn't the cause.
+
+How the game reads this list was followed in the main function only. Two helper functions it can use instead weren't read.
 
 ### Trees
 
