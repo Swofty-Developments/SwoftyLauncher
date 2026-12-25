@@ -279,6 +279,7 @@ UNITS = [
     Unit('anim_packet_time', 'Anim packet time guard unit test'),
     Unit('phys_nonfinite', 'Physics non-finite log unit test'),
     Unit('race_end_probe', 'Race end probe unit test'),
+    Unit('phys_freed_body', 'Physics freed body guard unit test'),
     Unit('phys_list', 'Physics body list guard unit test'),
     Unit('option_condition', 'Restriction condition guard unit test'),
     Unit('ui_root_children', 'UI root children guard unit test'),

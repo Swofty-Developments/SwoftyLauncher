@@ -28,6 +28,11 @@ off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
 failed [career] leverage event guard: the hook failed: %s
 armed [career] leverage event guard armed: a leverage entry whose event is not on the season's calendar list is skipped instead of walking off the list
 
+[hook phys_freed_body]
+off [physics] freed body guard off (SWOFTY_PHYS_FREED_BODY_GUARD=%s)
+failed [physics] freed body guard: the hook failed: %s
+armed [physics] freed body guard armed: a freed body still in the list of moving bodies is taken out before the step moves it
+
 [hook pit_route]
 off [session] pit stop route guard off (SWOFTY_PIT_ROUTE_GUARD=%s)
 failed [session] pit stop route guard: the hook failed: %s
