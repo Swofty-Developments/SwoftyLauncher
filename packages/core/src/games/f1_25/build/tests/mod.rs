@@ -51,7 +51,7 @@ mod reuse;
 mod row_ids;
 mod setup;
 mod stale;
-mod told_tracks;
+pub(super) mod told_tracks;
 mod tracks;
 mod tyre_presets;
 

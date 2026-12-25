@@ -284,8 +284,9 @@ pub struct GameDir {
     game: Game,
     objects: Objects,
     files: BTreeMap<String, FileRecord>,
-    /// The build whose hook asks, which answers `profile_tracks` in place of the profile's last build.
-    build: Option<Arc<BuildTracks>>,
+    /// The build whose hook asks, and that hook's addon: it answers `profile_tracks` in place of the profile's
+    /// last build.
+    build: Option<(Arc<BuildTracks>, String)>,
 }
 
 impl GameDir {
@@ -363,7 +364,7 @@ impl GameFiles for GameDir {
         let last = || crate::tracks::for_profile(&self.data, &self.game, profile);
         self.build
             .as_ref()
-            .map_or_else(last, |build| build.answer(last))
+            .map_or_else(last, |(build, addon)| build.answer(addon, last))
             .map(Some)
             .map_err(other)
     }
@@ -421,7 +422,7 @@ impl Host {
     /// The host of a build hook, whose `profile_tracks` calls `tracks` answers.
     pub fn for_build(mut self, tracks: &Arc<BuildTracks>) -> Self {
         if let Some(game) = &mut self.game {
-            game.build = Some(tracks.clone());
+            game.build = Some((tracks.clone(), self.addon.clone()));
         }
         self
     }

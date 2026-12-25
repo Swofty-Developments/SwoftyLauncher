@@ -209,11 +209,12 @@ struct Pipeline<'a, 'p> {
 }
 
 impl Pipeline<'_, '_> {
-    /// The tracks of the game database just written, when a build hook asked for them and was told others.
-    fn tracks_changed(&self, inputs: &Inputs) -> Result<Option<ProfileTracks>> {
-        let Some(told) = self.run.tracks.told() else {
+    /// The tracks of the game database just written and the addons whose build hooks were told others, when any
+    /// were.
+    fn told_others(&self, inputs: &Inputs) -> Result<Option<(ProfileTracks, Vec<String>)>> {
+        if !self.run.tracks.asked() {
             return Ok(None);
-        };
+        }
         let made = crate::tracks::of_overlay(
             &self.run.store.root,
             self.run.game,
@@ -221,7 +222,8 @@ impl Pipeline<'_, '_> {
             &self.built.buildhash,
             &inputs.tracks.planned(),
         )?;
-        Ok((made.tracks != told).then_some(made))
+        let addons = self.run.tracks.told_others(&made);
+        Ok((!addons.is_empty()).then_some((made, addons)))
     }
 }
 
@@ -249,8 +251,16 @@ fn with_sound_bundles(store: &Store, game: &Game, mut built: Built) -> Built {
     built
 }
 
-/// Builds the profile, a second time from the start when its hooks answered for other tracks than the build has:
-/// they run before the tracks are in the game database, so they are told the last build's.
+/// What a build's first pass leaves to its second: the tracks it made and every hook's reply.
+#[derive(Default)]
+struct Again {
+    tracks: Arc<BuildTracks>,
+    replies: BTreeMap<String, crate::asset::AssetBatch>,
+}
+
+/// Builds the profile, a second time from the start when a hook that asked for the profile's tracks replies
+/// something else once it is told the build's own: the hooks run before the tracks are in the game database, so
+/// they are told the last build's.
 fn build_inner(
     store: &Store,
     profile: &str,
@@ -258,24 +268,29 @@ fn build_inner(
     checking: bool,
     cached_only: bool,
 ) -> Result<Option<Built>> {
-    let mut tracks = Arc::new(BuildTracks::default());
+    let mut again = None;
     loop {
-        match build_pass(store, profile, game, checking, cached_only, &tracks)? {
+        match build_pass(store, profile, game, checking, cached_only, again.take())? {
             ControlFlow::Break(built) => return Ok(built),
-            ControlFlow::Continue(made) => tracks = Arc::new(BuildTracks::second_pass(made)),
+            ControlFlow::Continue(next) => again = Some(next),
         }
     }
 }
 
-/// One pass over the build: what it built, or the tracks it made when its hooks were told others.
+/// One pass over the build: what it built, or what a second pass starts from. With `again` it is that second
+/// pass, and the last.
 fn build_pass(
     store: &Store,
     profile: &str,
     game: &Game,
     checking: bool,
     cached_only: bool,
-    tracks: &Arc<BuildTracks>,
-) -> Result<ControlFlow<Option<Built>, ProfileTracks>> {
+    again: Option<Again>,
+) -> Result<ControlFlow<Option<Built>, Again>> {
+    #[cfg(test)]
+    tests::told_tracks::count(|work| work.passes += 1);
+    let second = again.is_some();
+    let Again { tracks, replies } = again.unwrap_or_default();
     let registry = store.registry()?;
     let addons = registry.manifests();
     let shipped = originals::Shipped::new(&store.root, game);
@@ -298,7 +313,7 @@ fn build_pass(
         settings: &settings,
         on: &on,
         packer: &packer,
-        tracks,
+        tracks: &tracks,
     };
     if settings.is_vanilla() {
         built.report = start::report(run);
@@ -307,7 +322,7 @@ fn build_pass(
     }
     let _lock = lock(store, profile)?;
     let mut hooks = match setup::loader_features() {
-        Ok(features) => Hooks::start(run, &registry, &features),
+        Ok(features) => Hooks::start(run, &registry, &features, replies),
         Err(_) => Hooks::default(),
     };
     built.warnings.extend(start::career_warnings(run, &shipped));
@@ -355,19 +370,34 @@ fn build_pass(
     run.cancel()?;
     std::fs::remove_dir_all(&pipeline.built.overlay).ok();
     crate::now_doing("editing the game database");
-    let edits = crate::diagnostics::phases::time_part("build.database.edit", || {
+    let (edits, places) = crate::diagnostics::phases::time_part("build.database.edit", || {
         pipeline.edit_database(&inputs, &std16)
     })?;
-    if let Some(made) = pipeline.tracks_changed(&inputs)? {
-        if !tracks.is_second_pass() {
-            std::fs::remove_dir_all(&pipeline.built.overlay).ok();
-            crate::diagnostics::phases::note("hooks: the build's tracks changed; building again with them");
-            return Ok(ControlFlow::Continue(made));
-        }
-        pipeline.built.lines.push(
+    match pipeline.told_others(&inputs)? {
+        Some(_) if second => pipeline.built.lines.push(
             "hooks: the build's tracks changed again after the build hooks were told of them; kept as built"
                 .into(),
-        );
+        ),
+        Some((made, addons)) => {
+            let tracks = Arc::new(BuildTracks::of(made));
+            let changed = crate::diagnostics::phases::time_part("build.hooks_again", || {
+                hooks.ask_again(run, &registry, &setup.features, &addons, &tracks)
+            })?;
+            if changed {
+                std::fs::remove_dir_all(&pipeline.built.overlay).ok();
+                crate::diagnostics::phases::note(
+                    "hooks: a build hook replies something else for the build's tracks; building again with it",
+                );
+                let replies = hooks.replies();
+                return Ok(ControlFlow::Continue(Again { tracks, replies }));
+            }
+        }
+        None => {}
+    }
+    if let Some(places) = &places {
+        crate::diagnostics::phases::time_part("build.database.place", || {
+            pipeline.place_tracks(&inputs.tracks, places)
+        })?;
     }
     pipeline
         .built
