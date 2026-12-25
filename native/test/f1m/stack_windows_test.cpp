@@ -1,6 +1,7 @@
 // Fills a thread's stack by endless recursion with the core's handlers in, as the game's thread has them: argv[1] is the
-// file the crash record goes to, argv[2] how many bytes reserve_stack keeps free (0 leaves the call out). The process
-// ends on the overflow; what the record says is run_f1m_stack_wine_test.sh's to read.
+// file the crash record goes to, argv[2] how many bytes reserve_stack keeps free (0 leaves the call out). A file named
+// guard<n>-... has another thread read n of the pages the stack grows into first, and the stack then grows, far from
+// full. What the record says is run_f1m_stack_windows_test.sh's to read.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -28,24 +29,6 @@ __attribute__((noinline)) static int climb(int left)
 }
 
 static LONG CALLBACK passes(EXCEPTION_POINTERS *) { return EXCEPTION_CONTINUE_SEARCH; }
-
-// What reaches a handler at all: the exception, its address and how much stack is left to answer it with.
-static HANDLE g_seen = INVALID_HANDLE_VALUE;
-static char g_line[200];
-static std::atomic<int> g_noted{0};
-static LONG CALLBACK notes(EXCEPTION_POINTERS *p)
-{
-    if (g_noted.fetch_add(1) > 6)
-        return EXCEPTION_CONTINUE_SEARCH;
-    const EXCEPTION_RECORD *r = p->ExceptionRecord;
-    const uint64_t bottom = __readgsqword(0x1478), limit = __readgsqword(0x10), here = reinterpret_cast<uint64_t>(&bottom);
-    int n = wsprintfA(g_line, "seen exception %08lx, %lu bytes above the end of the stack, %ld above its limit, target %lu\r\n",
-                      r->ExceptionCode, static_cast<unsigned long>(here - bottom), static_cast<long>(here - limit),
-                      static_cast<unsigned long>(r->NumberParameters > 1 ? r->ExceptionInformation[1] - bottom : 0));
-    DWORD wrote = 0;
-    WriteFile(g_seen, g_line, static_cast<DWORD>(n), &wrote, nullptr);
-    return EXCEPTION_CONTINUE_SEARCH;
-}
 
 static std::atomic<uint64_t> g_limit{0};
 static std::atomic<bool> g_read{false};
@@ -124,11 +107,6 @@ int wmain(int argc, wchar_t **argv)
         return 92;
     AddVectoredExceptionHandler(1, passes);
     f1m::crash::arm_fault_flag(flag.c_str());
-    if (wcsstr(argv[1], L"noted")) {
-        g_seen = CreateFileW((record + L".seen").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
-                             FILE_ATTRIBUTE_NORMAL, nullptr);
-        AddVectoredExceptionHandler(1, notes);
-    }
     const bool guard = wcsstr(argv[1], L"guard") != nullptr;
     // The size of the game's own main thread.
     HANDLE t = CreateThread(nullptr, 12000000, guard ? grows : overflow, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);

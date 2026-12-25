@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
-# Builds native/test/f1m/stack_wine_test.cpp with native/f1m/core's handlers for Windows and fills a thread's stack: with
-# the room reserve_stack keeps, the crash record names what filled it; the smallest room that is enough is shown, and
-# what is left without the call. Under Wine on Linux, natively on Windows (Git Bash).
+# Builds native/test/f1m/stack_windows_test.cpp with native/f1m/core's handlers for Windows and fills a thread's stack: with
+# the room reserve_stack keeps, the crash record names what filled it. Then another thread reads the pages the stack grows
+# into: without the room three of them end the process with no fault recorded, with it sixteen do not. On Windows only (Git Bash).
 set -uo pipefail
 SELF=$(readlink -f "$0")
 cd "$(dirname "$SELF")"
 case "$(uname -s)" in
-MINGW* | MSYS* | CYGWIN*) NATIVE=1 ;;
-*) NATIVE=0 ;;
+MINGW* | MSYS* | CYGWIN*) ;;
+*)
+    echo "this test needs Windows: Wine ends only the thread whose stack is full, and grows its stacks in its own way"
+    exit 1
+    ;;
 esac
 NEEDS=zig
-[[ $NATIVE == 0 ]] && NEEDS="zig wine"
 . "$(dirname "$SELF")/lib/env.sh"
 export ZIG_GLOBAL_CACHE_DIR=$PWD/../build/zig-cache ZIG_LOCAL_CACHE_DIR=$PWD/../build/zig-cache
-OUT=${1:-$PWD/../build/f1m-stack-wine-test}
-if [[ $NATIVE == 1 ]]; then
-    RUN=()
-else
-    RUN=(wine)
-    export WINEDEBUG=-all
-fi
+OUT=${1:-$PWD/../build/f1m-stack-windows-test}
 mkdir -p "$OUT"
 set -e
 "${PIN[@]}" zig c++ -target x86_64-windows-gnu -std=c++23 -O2 -I../third_party/safetyhook -c \
@@ -27,13 +23,13 @@ set -e
 "${PIN[@]}" zig cc -target x86_64-windows-gnu -O2 -I../third_party/safetyhook -c ../third_party/safetyhook/Zydis.c -o "$OUT/zydis.o"
 "${PIN[@]}" zig c++ -target x86_64-windows-gnu -std=c++23 -O2 -Wall -Wextra -Werror -Wno-nullability-completeness \
     -Wno-infinite-recursion -fms-extensions -municode -I../f1m/common -I../f1m/core -isystem ../third_party/safetyhook \
-    -o "$OUT/stack_wine_test.exe" f1m/stack_wine_test.cpp ../f1m/core/exit_record_win.cpp ../f1m/core/crash.cpp \
+    -o "$OUT/stack_windows_test.exe" f1m/stack_windows_test.cpp ../f1m/core/exit_record_win.cpp ../f1m/core/crash.cpp \
     ../f1m/core/crash_win.cpp "$OUT/safetyhook.o" "$OUT/zydis.o" -luser32
 set +e
 status=0
 overflow() {
     rm -f "$OUT/$1.log" "$OUT/$1.log.flag"
-    code=$(cd "$OUT" && timeout 120 "${RUN[@]}" ./stack_wine_test.exe "$1.log" "${2:-$1}" 2>/dev/null | tr -d '\r')
+    code=$(cd "$OUT" && timeout 120 ./stack_windows_test.exe "$1.log" "${2:-$1}" 2>/dev/null | tr -d '\r')
 }
 # Whole: a record cut off by the end of the stack does not count.
 recorded() { grep -q 'EXCEPTION_STACK_OVERFLOW 0xc00000fd' "$OUT/$1.log" && grep -q '^end' "$OUT/$1.log"; }
@@ -44,10 +40,10 @@ expect() {
         status=1
     fi
 }
-own() { [[ $(grep -c "^  stack_wine_test\.exe+0x" "$OUT/65536.log") -ge 26 ]]; }
+own() { [[ $(grep -c "^  stack_windows_test\.exe+0x" "$OUT/65536.log") -ge 26 ]]; }
 used() { grep -qE '^stack in use: 11[0-9]{3} KB of 11[0-9]{3} KB' "$OUT/65536.log"; }
 # The three functions of the test come once each at the thread's start, not only the one that repeats.
-start() { [[ $(sed -n '/^stack in use/,/^end/p' "$OUT/65536.log" | grep "stack_wine_test\.exe+0x" | sort -u | wc -l) -ge 3 ]]; }
+start() { [[ $(sed -n '/^stack in use/,/^end/p' "$OUT/65536.log" | grep "stack_windows_test\.exe+0x" | sort -u | wc -l) -ge 3 ]]; }
 unflagged() { [[ -f $OUT/65536.log.flag && ! -s $OUT/65536.log.flag ]]; }
 overflow 65536
 expect "with 64 KB reserved the overflow is recorded" recorded 65536
@@ -57,20 +53,29 @@ expect "the record has the calls that repeat" own
 expect "the record has how much of the stack was in use" used
 expect "the record has how the thread got there" start
 expect "the car look flag is left to the launcher" unflagged
-for room in 0 4096 8192 12288 16384 24576 32768; do
+for room in 0 4096 16384; do
     overflow "$room"
     if recorded "$room"; then echo "seen: with $room bytes reserved: recorded ($code)"; else
         echo "seen: with $room bytes reserved: nothing recorded ($code)"
     fi
 done
-for case in "noted-0 0" "noted-64k 65536" "noted-guard1-0 0" "noted-guard2-0 0" "noted-guard3-0 0" "noted-guard1-64k 65536" \
-    "noted-guard3-64k 65536" "noted-guard16-64k 65536" "noted-guard17-64k 65536"; do
-    read -r name room <<<"$case"
-    overflow "$name" "$room"
-    echo "seen: $name: $code, $(grep -c '^exception: ' "$OUT/$name.log") recorded, $(grep -c '^guard page: ' "$OUT/$name.log") guard page lines"
-    head -3 "$OUT/$name.log.seen"
-    grep '^guard page: ' "$OUT/$name.log" | cut -c1-300
-done
-cat "$OUT/65536.log"
+# guard <case> <bytes> <exit code>: a stack whose next pages another thread read.
+guard() {
+    overflow "$1" "$2"
+    local lines=$(grep -c '^guard page: thread [0-9]* touched 0x[0-9a-f]*,.* at stack_windows_test\.exe+0x' "$OUT/$1.log")
+    local faults=$(grep -c '^exception: ' "$OUT/$1.log")
+    if [[ $code == "exit code $3" && $lines == 1 && $faults == 0 ]]; then
+        echo "ok  : $1: $code, who read the page is named, no fault reached the record"
+    else
+        echo "FAIL: $1: $code, wanted $3; $lines guard page lines, $faults faults:"
+        cat "$OUT/$1.log"
+        status=1
+    fi
+}
+guard guard2-0 0 0x00000000
+guard guard3-0 0 0xc0000005
+guard guard3-64k 65536 0x00000000
+guard guard16-64k 65536 0x00000000
+guard guard17-64k 65536 0xc0000005
 [[ $status == 0 ]] && echo "f1m stack test: ALL PASSED" || echo "f1m stack test: FAILED"
 exit $status

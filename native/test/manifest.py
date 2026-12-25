@@ -569,8 +569,6 @@ SCRIPTS = [
            ['bash', 'native/test/run_f1m_guard_wine_test.sh'], wine=True),
     Script('f1m_exit_wine', 'F1 Manager 2024 exit record Wine test (one line per way the process ends, exit codes unchanged)',
            ['bash', 'native/test/run_f1m_exit_wine_test.sh'], wine=True),
-    Script('f1m_stack_wine', 'F1 Manager 2024 stack overflow record Wine test (room kept for the crash record, what filled the stack)',
-           ['bash', 'native/test/run_f1m_stack_wine_test.sh'], wine=True),
     Script('f1m_carrier_wine', 'F1 Manager 2024 loader stand-in for KeplerAPI.dll Wine test (forwarding, one loader when both proxies are there)',
            ['bash', 'native/test/run_f1m_carrier_wine_test.sh'], wine=True),
     Script('guard', 'Handler guard Wine test', ['bash', 'native/test/run_guard_test.sh'], wine=True),

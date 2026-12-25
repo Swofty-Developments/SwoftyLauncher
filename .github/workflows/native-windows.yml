@@ -21,8 +21,8 @@ on:
       - native/test/run_pe_imports_test.sh
       - native/f1m/core/crash*
       - native/f1m/core/exit_*
-      - native/test/f1m/stack_wine_test.cpp
-      - native/test/run_f1m_stack_wine_test.sh
+      - native/test/f1m/stack_windows_test.cpp
+      - native/test/run_f1m_stack_windows_test.sh
       - .github/workflows/native-windows.yml
   push:
     branches: [main, "perf/guarded-reads-*", "perf/mem-page-cache"]
@@ -45,8 +45,8 @@ on:
       - native/test/run_pe_imports_test.sh
       - native/f1m/core/crash*
       - native/f1m/core/exit_*
-      - native/test/f1m/stack_wine_test.cpp
-      - native/test/run_f1m_stack_wine_test.sh
+      - native/test/f1m/stack_windows_test.cpp
+      - native/test/run_f1m_stack_windows_test.sh
       - .github/workflows/native-windows.yml
   workflow_dispatch:
 
@@ -79,4 +79,4 @@ jobs:
       - name: F1 Manager 2024 stack overflow record
         if: always()
         shell: bash
-        run: bash native/test/run_f1m_stack_wine_test.sh
+        run: bash native/test/run_f1m_stack_windows_test.sh

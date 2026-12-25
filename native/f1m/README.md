@@ -75,11 +75,15 @@ either). A log that only says `exit record: on` can't tell.
 
 ## Stack reserve
 
-On the engine's first tick `swofty_std.dll` keeps 64 KB of the game thread's stack free for them
-(`SetThreadStackGuarantee`), so the crash context can say what filled it: the calls that repeat and how the thread got
-there. The page below a stack in use lets Windows grow it. Another thread that reads it uses it up, and a stack with none
-left ends the game as it grows: exit code 3221225477, no report, nothing any handler sees. The crash context has one
-`guard page: ` line for each instruction that did that. Other threads keep what the game gave them. `SWOFTY_F1M_STACK_RESERVE=0` (or `off`) leaves it out.
+Windows grows a stack through the few guard pages it keeps below the part in use. Another thread that reads one uses it
+up, and a stack with none left ends the game as it grows: exit code 3221225477, no report, nothing any handler sees. On
+the engine's first tick `swofty_std.dll` keeps 64 KB of the game thread's stack in reserve (`SetThreadStackGuarantee`),
+which leaves it 17 such pages instead of 3, and the crash context has one `guard page: ` line for each instruction that
+used one up, on any thread's stack.
+
+For a stack that is really full (3221225725) the crash context says what filled it: the calls that repeat, how much was in
+use and how the thread got there. Other threads keep what the game gave them. `SWOFTY_F1M_STACK_RESERVE=0` (or `off`)
+leaves the reserve out.
 
 ## Crash context
 
