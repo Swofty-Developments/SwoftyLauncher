@@ -618,6 +618,15 @@
 [replay] page write: page %u is written again while the next page's write is still queued; waited %llu ms for it%s%s
 [replay] page write guard off: needs %s, which this build does not resolve
 
+[log session/saved_race_guard.cpp]
+[replay] mid-race save of %zu cars, tyre damage setting %d; %s%s
+[replay] saved %s
+[replay] mid-race save not restored: the game's result is 0x%x
+[replay] restored race, record version %u, tyre damage setting %d; %s; %s%s
+[replay] restored race: %s
+[replay] restored race: a state holds %s, so it isn't followed
+[replay] restored %s
+
 [log session/session_enter.cpp]
 [equal-perf] vehicle slot %u (AI hash %llx) takes the AI record of slot 0's car (%llx): Equal Performance is on (session type %d)%s
 [equal-perf] Equal Performance is on (session type %d): every slot takes slot 0's AI record (%llx)
