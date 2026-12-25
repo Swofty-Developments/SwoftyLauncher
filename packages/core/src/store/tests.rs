@@ -1152,6 +1152,29 @@ fn the_vr_choice_follows_its_profile() {
 }
 
 #[test]
+fn a_renamed_profile_stays_tied_to_its_shared_link_and_a_copy_does_not() {
+    let root = tmp("rename-share");
+    let store = Store::new(&root);
+    store.create_profile("grid", None).unwrap();
+    let link = profile::ShareLink {
+        code: "k3Jd9xQa".into(),
+        mine: true,
+        title: "Grid".into(),
+    };
+    store
+        .update_profile("grid", |p| {
+            p.share = Some(link.clone());
+            Ok(())
+        })
+        .unwrap();
+    store.rename_profile("grid", "race").unwrap();
+    assert_eq!(store.profile("race").unwrap().share, Some(link));
+    store.create_profile("copy", Some("race")).unwrap();
+    assert_eq!(store.profile("copy").unwrap().share, None);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn a_renamed_profile_keeps_its_vault_careers_and_import_record() {
     let root = tmp("rename-vault");
     let store = Store::new(&root);

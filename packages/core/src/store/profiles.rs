@@ -121,13 +121,21 @@ impl Store {
     }
 
     pub fn create_profile(&self, name: &str, from: Option<&str>) -> Result<Profile> {
+        self.make_profile(name, from, false)
+    }
+
+    /// [`Self::create_profile`]; with `same`, the copy stands for `from` itself, as a rename makes it, and keeps the
+    /// shared profile link `from` is tied to. Another copy is a profile of its own and isn't tied to it.
+    fn make_profile(&self, name: &str, from: Option<&str>, same: bool) -> Result<Profile> {
         self.check_new_profile_name(name)?;
         let mut p = match from {
             Some(src) => self.profile(src)?,
             None => Profile::new(name),
         };
         p.name = name.into();
-        p.share = None;
+        if !same {
+            p.share = None;
+        }
         p.normalise();
         self.adopt_builtins(&mut p);
         if from.is_none() {
@@ -176,7 +184,7 @@ impl Store {
             }
             std::fs::remove_dir(&saves_to).ok();
         }
-        let p = self.create_profile(to, Some(from))?;
+        let p = self.make_profile(to, Some(from), true)?;
         // The saves move first: they fail most often, and until the old profile is
         // gone everything can still go back to how it was.
         let undo = || {
