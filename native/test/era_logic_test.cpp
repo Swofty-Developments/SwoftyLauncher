@@ -6,8 +6,10 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace era = runtime::era;
@@ -692,6 +694,84 @@ static void coop_tests()
     expect(!load.stops(0), "co-op list: the load after a Co-op career's does not stop");
     expect(std::string(era::COOP_STOP).find("Co-op career load stopped: ") == 0,
            "co-op list: the launcher finds the stop by its first words");
+}
+
+static void coop_rows_tests()
+{
+    std::map<uintptr_t, uint8_t> bytes;
+    auto put = [&](uintptr_t at, uint64_t value, size_t size) {
+        for (size_t i = 0; i < size; ++i)
+            bytes[at + i] = uint8_t(value >> (8 * i));
+    };
+    auto read = [&](uintptr_t at, auto &value) {
+        uint64_t got = 0;
+        for (size_t i = 0; i < sizeof value; ++i) {
+            auto b = bytes.find(at + i);
+            if (b == bytes.end())
+                return false;
+            got |= uint64_t(b->second) << (8 * i);
+        }
+        value = static_cast<std::remove_reference_t<decltype(value)>>(got);
+        return true;
+    };
+    const uintptr_t MANAGER = 0x10000, SYSTEM = 0x20000, ENTRANTS = 0x30000, TEAMS = 0x40000, CARS = 0x50000;
+    auto table = [&](uintptr_t at, uintptr_t slots, uint16_t count, std::set<uint16_t> loaded) {
+        put(at + 0x8, slots, 8);
+        put(at + 0x10, slots + count * 0x10u, 8);
+        for (uint16_t id = 0; id < count; ++id)
+            put(slots + id * 0x10u + 0x8, loaded.count(id) ? 0x99000 : 0, 8);
+    };
+    struct Seat {
+        uint16_t team, car;
+        uint8_t team_kind = 0, car_kind = 0;
+    };
+    auto grid = [&](const std::vector<Seat> &seats) {
+        put(MANAGER + 0x2e0, ENTRANTS, 8);
+        put(MANAGER + 0x2e8, ENTRANTS + seats.size() * 0x88, 8);
+        for (size_t i = 0; i < seats.size(); ++i) {
+            put(ENTRANTS + i * 0x88 + 0x58, seats[i].team_kind, 1);
+            put(ENTRANTS + i * 0x88 + 0x5a, seats[i].team, 2);
+            put(ENTRANTS + i * 0x88 + 0x5c, seats[i].car_kind, 1);
+            put(ENTRANTS + i * 0x88 + 0x5e, seats[i].car, 2);
+        }
+    };
+    auto line = [&] { return era::coop_rows_line("StateLoadSession Entering", era::coop_rows(read, MANAGER)); };
+    put(MANAGER + 0xf78, SYSTEM, 8);
+    put(SYSTEM + 0x2c8, TEAMS, 8);
+    put(SYSTEM + 0x328, CARS, 8);
+    table(TEAMS, 0x60000, 660, {476, 477, 659});
+    table(CARS, 0x70000, 700, {208, 209, 644});
+
+    grid({{476, 208}, {477, 209}, {659, 644}, {16383, 16383}});
+    std::string l = line();
+    expect(l == "co-op rows StateLoadSession Entering: entrants 4, not loaded on this PC: 0 of 3 teams, 0 of 3 cars",
+           "co-op rows: a career whose rows are all here counts none, and an empty seat is never counted: " + l);
+    grid({{476, 893}, {477, 894}, {693, 904}, {693, 904}, {16383, 16383}});
+    l = line();
+    expect(l == "co-op rows StateLoadSession Entering: entrants 5, not loaded on this PC: 2 of 4 teams (693), 4 of 4 cars "
+                "(893,894,904)",
+           "co-op rows: ids past the table's end are missing, counted per entrant and named once: " + l);
+    grid({{478, 210}, {476, 208}});
+    l = line();
+    expect(l.find("1 of 2 teams (478), 1 of 2 cars (210)") != std::string::npos,
+           "co-op rows: an empty slot inside the table is missing: " + l);
+    grid({{900, 900, 1, 1}, {476, 208}});
+    l = line();
+    expect(l.find("0 of 1 teams, 0 of 1 cars") != std::string::npos, "co-op rows: a custom team or car is no row: " + l);
+    std::vector<Seat> many;
+    for (uint16_t i = 0; i < 26; ++i)
+        many.push_back({476, uint16_t(800 + i)});
+    grid(many);
+    l = line();
+    expect(l.find("26 of 26 cars (800,") != std::string::npos && l.find(",823 and 2 more)") != std::string::npos,
+           "co-op rows: the line names at most 24 ids: " + l);
+    grid({{476, 208}});
+    put(SYSTEM + 0x328, 0xdead0000, 8);
+    l = line();
+    expect(l.find("0 of 1 teams, 0 of 1 cars [1 not read]") != std::string::npos,
+           "co-op rows: a table that can't be read is not a missing car: " + l);
+    put(MANAGER + 0x2e8, ENTRANTS + 1, 8);
+    expect(line().find("entrants -, ") != std::string::npos, "co-op rows: a broken entrants vector is not walked");
 }
 
 static void continue_tests()
@@ -2056,6 +2136,7 @@ int main()
     weekend_swap_tests();
     stored_mode_tests();
     coop_tests();
+    coop_rows_tests();
     continue_tests();
     setup_guard_tests();
     grid_limit_tests();
