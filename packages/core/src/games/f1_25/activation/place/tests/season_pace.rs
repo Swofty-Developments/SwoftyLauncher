@@ -165,6 +165,11 @@ fn scaled(teams: &[&str]) -> BTreeMap<String, String> {
     teams.iter().map(|t| (key(t), "melbourne".to_owned())).collect()
 }
 
+/// The placed archive as it was before tracks with coarse AI data were given a season's pace.
+fn digest(placed: &Placed) -> String {
+    crate::game_folder::baseline::hex(&<sha2::Sha256 as sha2::Digest>::digest(&placed.bytes))[..16].to_owned()
+}
+
 const TEAMS: [&str; 3] = ["alpha", "bravo", "charlie"];
 
 fn three_teams() -> [AiTeam; 3] {
@@ -199,6 +204,7 @@ fn a_track_the_season_fits_is_placed_with_the_same_tries() {
         .collect();
     let (placed, all, needed) = compared("fits", &folders, &three_teams(), &seasons_of_three);
     assert_eq!(placed.scaled, scaled(&TEAMS));
+    assert_eq!(digest(&placed), "fits");
     let once_each = Work {
         later_stand_ins: 0,
         scaled: 3,
@@ -213,6 +219,7 @@ fn a_track_with_other_laps_than_the_season_is_not_tried_with_any_donor() {
         .chain(later_folders(|_| more_laps(800.0)))
         .collect();
     let (placed, all, needed) = compared("other-laps", &folders, &three_teams(), &seasons_of_three);
+    assert_eq!(digest(&placed), "other-laps");
     assert!(placed.scaled.is_empty());
     let stock = TEAMS.map(|t| (key(t), format!("{STOCK_AI}/mclaren")));
     assert_eq!(placed.from, BTreeMap::from(stock));
@@ -308,6 +315,7 @@ fn a_track_only_some_teams_and_donors_fit_gives_each_team_the_same_data() {
     let from = from.map(|(team, from)| (key(team), from));
     assert_eq!(placed.from, BTreeMap::from(from));
     assert_eq!(placed.scaled, scaled(&["stock", "later", "low"]));
+    assert_eq!(digest(&placed), "mixed");
     let haas = STOCK_TEAMS.iter().position(|t| *t == "haas").unwrap();
     assert_eq!(all.later_stand_ins, (2 + haas + 1) + (2 + STOCK_TEAMS.len()) + 1);
     assert_eq!(
