@@ -5,6 +5,7 @@ use std::sync::Arc;
 use swofty_formats::erp::Packer;
 
 use crate::Result;
+use crate::addons::build_tracks::BuildTracks;
 use crate::addons::settings::OnAddons;
 use crate::asset::{Origin, Root};
 use crate::install::Game;
@@ -12,7 +13,6 @@ use crate::manifest::AddonManifest;
 use crate::planner::Planner;
 use crate::profile::Profile;
 use crate::store::Store;
-use crate::tracks::BuildTracks;
 
 /// What one build of a profile reads, the same for every stage of it.
 #[derive(Clone, Copy)]

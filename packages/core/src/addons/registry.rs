@@ -7,6 +7,7 @@ use swofty_addon::launcher::{
     ProfileInfo, StateStore,
 };
 
+use crate::addons::build_tracks::BuildTracks;
 use crate::addons::builtin::CORE_ID;
 use crate::addons::helper::HelperAddon;
 use crate::game_folder::baseline::{Baseline, FileRecord, Objects};
@@ -284,7 +285,7 @@ pub struct GameDir {
     objects: Objects,
     files: BTreeMap<String, FileRecord>,
     /// The build whose hook asks, which answers `profile_tracks` in place of the profile's last build.
-    build: Option<Arc<crate::tracks::BuildTracks>>,
+    build: Option<Arc<BuildTracks>>,
 }
 
 impl GameDir {
@@ -418,7 +419,7 @@ impl Host {
     }
 
     /// The host of a build hook, whose `profile_tracks` calls `tracks` answers.
-    pub fn for_build(mut self, tracks: &Arc<crate::tracks::BuildTracks>) -> Self {
+    pub fn for_build(mut self, tracks: &Arc<BuildTracks>) -> Self {
         if let Some(game) = &mut self.game {
             game.build = Some(tracks.clone());
         }
