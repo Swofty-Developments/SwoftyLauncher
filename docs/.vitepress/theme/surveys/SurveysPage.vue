@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import Icon from "../components/Icon.vue";
 import SiteFooter from "../site/SiteFooter.vue";
 import SiteHeader from "../site/SiteHeader.vue";
+import Waves from "../site/Waves.vue";
 import { me } from "../site/account";
 import { account } from "../site/api";
 import { providePlace, useLoad } from "../site/place";
@@ -32,6 +33,7 @@ const closed = (s: any) => `Closed ${dateTime(new Date(s.closes * 1000).toISOStr
 
 <template>
   <div class="sw tt sv">
+    <Waves />
     <SiteHeader />
     <main class="tt-main" :class="{ 'sv-narrow': !reading }">
       <template v-if="ready">

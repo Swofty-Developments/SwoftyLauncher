@@ -63,7 +63,7 @@ function csv() {
     </div>
     <ol class="sv-responses">
       <li v-for="r in shown" :key="r.user.id">
-        <header><UserAvatar :user="r.user" :size="32" /><strong>{{ r.user.name }}</strong><span class="tt-quiet">{{ r.user.email ?? "Discord" }}</span><time class="tt-quiet">{{ dateTime(new Date(r.at * 1000).toISOString()) }}</time></header>
+        <header><UserAvatar :user="r.user" :size="32" /><strong>{{ r.user.name }}</strong><span class="tt-quiet">{{ r.user.email ?? (r.user.id.startsWith("anon:") ? "" : "Discord") }}</span><time class="tt-quiet">{{ dateTime(new Date(r.at * 1000).toISOString()) }}</time></header>
         <div v-for="q in questions" :key="q.id"><small>{{ q.title }}</small><p>{{ text(r, q) || "No answer" }}</p></div>
       </li>
     </ol>
