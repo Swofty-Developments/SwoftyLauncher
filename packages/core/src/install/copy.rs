@@ -250,7 +250,7 @@ impl<'a> Installer<'a> {
             Op::CreateFile => {
                 let src = sources[e.path.as_str()];
                 // Only an addon's own file in `swofty/` that the launcher wrote or is about to write gets past the checks.
-                if path.is_file() {
+                if super::in_loader_dir(&e.path) && path.is_file() {
                     crate::with_retry(path, || crate::remove_placed(path))?;
                 }
                 if linker.link(&e.path, src, path, false) {
