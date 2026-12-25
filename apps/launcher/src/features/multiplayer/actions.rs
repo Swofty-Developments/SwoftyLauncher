@@ -365,9 +365,33 @@ impl Shell {
         }
     }
 
-    /// Joins the room with `code` the way typing the code does, as an invite or a friend's room asks.
+    /// Joins the room with `code` the way typing the code does, as an invite or a friend's room asks. The room this
+    /// launcher is in shows its page instead, and with any other room open or on its way a line says so.
     pub(crate) fn room_join_by_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.room_play(Start::Join(code), window, cx);
+        match self.room_join_answer(&code) {
+            JoinAnswer::Joins => self.room_play(Start::Join(code), window, cx),
+            JoinAnswer::Shows => self.room_step_in(cx),
+            JoinAnswer::Says(why) => {
+                crate::app::app_log::note(
+                    "multiplayer: didn't join a room, as this launcher has one already",
+                );
+                window.notify(Notification::info(why), cx);
+            }
+        }
+    }
+
+    /// Whether this launcher is in an F1 25 room or opening one.
+    pub(crate) fn room_taken(&self) -> bool {
+        self.rooms.busy()
+    }
+
+    fn room_join_answer(&self, code: &str) -> JoinAnswer {
+        let m = &self.rooms;
+        let opening = m.starting.is_some()
+            || m.state
+                .as_ref()
+                .is_none_or(|s| s.room.is_none() && !s.phase.is_over());
+        join_answer(m.is_own_room(code), self.room_taken(), m.leaving, opening)
     }
 
     /// Takes a host whose launcher started again back into their room.
