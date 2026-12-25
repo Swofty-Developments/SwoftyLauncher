@@ -38,7 +38,18 @@
    "native/src/core/guards/career/cutscene_car_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-26",
+   "verifier": "review-a465",
+   "kind": "global",
+   "item": "site_Game_CutScene_SpawnDriverVehicle",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own objdump 0x14023e540-0x14023e711,0x1402474e0-0x1402481d7;xref:0x14023e5d7,0x14023e6e2,0x14023e6f8,0x1402480b4,0x1402481c3,0x1402481d2",
+   "notes": "gh:review-a465 Second derivation from the exe by an agent (id a465557b8879201bb), same GitHub account as the author; traced on both 1.0.141 (this proof) and Steam 1.0.145 (46009bd3). rax after the lookup of rsi+0x1b2 goes to r12, then [rsp+0x20] of the call at 0x14023e6f8, is loaded back at 0x1402480b4 ([rsp+0x590]) and passed as rdx at 0x1402481d2; no null check on the way."
+  }
+ ],
  "proofs": [
   {
    "by": "cutscene-car",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "3dd645057ef7af9489e504eee5fd8205dda535d60ba0e9d1d11430d21f9c3284"
+  },
+  {
+   "by": "review-a465",
+   "date": "2026-12-26",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14023e5dc",
+    "target": "0x14023e5dc"
+   },
+   "sigcheck": "passed",
+   "digest": "8e9dc0d335bf50b24fd82bcf0b7181329d3ab8fe20768831f70e71be494cdd81"
   }
  ]
 }

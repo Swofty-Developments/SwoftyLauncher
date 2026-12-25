@@ -22,6 +22,9 @@
 // model keeps the parts it was spawned with and the rest of the scene runs. It does not bring the car back: a session
 // whose entrants name cars that are not loaded still fails as it starts.
 //
+// Both functions have a second caller: a car missing on such a path is skipped too, but the line may name the car noted
+// before it, or none.
+//
 // The heal of a missing My Team car (myteam_vehicle_heal.cpp) runs earlier, so this only sees the cars it cannot heal.
 //
 // SWOFTY_CUTSCENE_CAR_GUARD=0 turns it off.
