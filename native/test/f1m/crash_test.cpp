@@ -68,6 +68,26 @@ static void text_has_the_fault()
     expect(has(t, "  VCRUNTIME140.dll+0x1c17b"), "a frame in another module");
 }
 
+static void text_has_what_filled_the_stack()
+{
+    reset();
+    char out[TEXT_CAP];
+    Fault f = sample();
+    size_t n = format(f, context(), 1, 0, out, sizeof out);
+    expect(!has(std::string(out, n), "stack in use"), "another fault has no such part");
+    f.code = 0xC00000FD;
+    f.stack_used = 11000 * 1024;
+    f.stack_size = 11720 * 1024;
+    f.outer[0] = {0x7ffc5b69c17b, 0x7ffc5b680000, {}};
+    set_text(f.outer[0].module, sizeof f.outer[0].module, "ntdll.dll");
+    f.outer_count = 1;
+    n = format(f, context(), 1, 0, out, sizeof out);
+    std::string t(out, n);
+    expect(has(t, "EXCEPTION_STACK_OVERFLOW 0xc00000fd"), "the overflow by name");
+    expect(has(t, "stack in use: 11000 KB of 11720 KB"), "how full the stack was");
+    expect(has(t, "inwards:\n  ntdll.dll+0x1c17b\nend\n"), "how the thread got there, last in the record");
+}
+
 static void text_for_odd_faults()
 {
     reset();
@@ -322,6 +342,7 @@ static void call_sites()
 int main()
 {
     text_has_the_fault();
+    text_has_what_filled_the_stack();
     text_for_odd_faults();
     text_is_cut_not_overrun();
     writes();

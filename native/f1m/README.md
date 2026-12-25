@@ -73,6 +73,13 @@ either). A log that only says `exit record: on` can't tell.
 
 `SWOFTY_F1M_EXIT_RECORD=0` (or `off`) leaves the hooks out.
 
+## Stack reserve
+
+Windows ends a game whose stack runs full with an access violation and no report when its handlers have no room left to
+run. On the engine's first tick `swofty_std.dll` keeps 64 KB of the game thread's stack free for them
+(`SetThreadStackGuarantee`), so the crash context can say what filled it: the calls that repeat and how the thread got
+there. Other threads keep what the game gave them. `SWOFTY_F1M_STACK_RESERVE=0` (or `off`) leaves it out.
+
 ## Crash context
 
 When the game takes a hard fault (access violation, in-page error, illegal or privileged instruction, divide by zero,

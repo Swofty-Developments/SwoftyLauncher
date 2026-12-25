@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Builds native/test/f1m/stack_wine_test.cpp with native/f1m/core's handlers for Windows and fills a thread's stack: with
+# the room reserve_stack keeps, the crash record names what filled it; the smallest room that is enough is shown, and
+# what is left without the call. Under Wine on Linux, natively on Windows (Git Bash).
+set -uo pipefail
+SELF=$(readlink -f "$0")
+cd "$(dirname "$SELF")"
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*) NATIVE=1 ;;
+*) NATIVE=0 ;;
+esac
+NEEDS=zig
+[[ $NATIVE == 0 ]] && NEEDS="zig wine"
+. "$(dirname "$SELF")/lib/env.sh"
+export ZIG_GLOBAL_CACHE_DIR=$PWD/../build/zig-cache ZIG_LOCAL_CACHE_DIR=$PWD/../build/zig-cache
+OUT=${1:-$PWD/../build/f1m-stack-wine-test}
+if [[ $NATIVE == 1 ]]; then
+    RUN=()
+else
+    RUN=(wine)
+    export WINEDEBUG=-all
+fi
+mkdir -p "$OUT"
+set -e
+"${PIN[@]}" zig c++ -target x86_64-windows-gnu -std=c++23 -O2 -I../third_party/safetyhook -c \
+    ../third_party/safetyhook/safetyhook.cpp -o "$OUT/safetyhook.o"
+"${PIN[@]}" zig cc -target x86_64-windows-gnu -O2 -I../third_party/safetyhook -c ../third_party/safetyhook/Zydis.c -o "$OUT/zydis.o"
+"${PIN[@]}" zig c++ -target x86_64-windows-gnu -std=c++23 -O2 -Wall -Wextra -Werror -Wno-nullability-completeness \
+    -Wno-infinite-recursion -fms-extensions -municode -I../f1m/common -I../f1m/core -isystem ../third_party/safetyhook \
+    -o "$OUT/stack_wine_test.exe" f1m/stack_wine_test.cpp ../f1m/core/exit_record_win.cpp ../f1m/core/crash.cpp \
+    ../f1m/core/crash_win.cpp "$OUT/safetyhook.o" "$OUT/zydis.o" -luser32
+set +e
+status=0
+overflow() {
+    rm -f "$OUT/$1.log" "$OUT/$1.log.flag"
+    (cd "$OUT" && timeout 120 "${RUN[@]}" ./stack_wine_test.exe "$1.log" "$1") >/dev/null 2>&1
+    code=$?
+}
+# Whole: a record cut off by the end of the stack does not count.
+recorded() { grep -q 'EXCEPTION_STACK_OVERFLOW 0xc00000fd' "$OUT/$1.log" && grep -q '^end' "$OUT/$1.log"; }
+expect() {
+    if "${@:2}"; then echo "ok  : $1"; else
+        echo "FAIL: $1:"
+        cat "$OUT/65536.log"
+        status=1
+    fi
+}
+own() { [[ $(grep -c "^  stack_wine_test\.exe+0x" "$OUT/65536.log") -ge 26 ]]; }
+used() { grep -qE '^stack in use: 11[0-9]{3} KB of 11[0-9]{3} KB' "$OUT/65536.log"; }
+# The three functions of the test come once each at the thread's start, not only the one that repeats.
+start() { [[ $(sed -n '/^stack in use/,/^end/p' "$OUT/65536.log" | grep "stack_wine_test\.exe+0x" | sort -u | wc -l) -ge 3 ]]; }
+unflagged() { [[ -f $OUT/65536.log.flag && ! -s $OUT/65536.log.flag ]]; }
+overflow 65536
+expect "with 64 KB reserved the overflow is recorded" recorded 65536
+expect "the process still ends on it (exit code $code)" test "$code" -ne 0
+expect "the record has the calls that repeat" own
+expect "the record has how much of the stack was in use" used
+expect "the record has how the thread got there" start
+expect "the car look flag is left to the launcher" unflagged
+for room in 0 4096 8192 12288 16384 24576 32768; do
+    overflow "$room"
+    if recorded "$room"; then echo "seen: with $room bytes reserved: recorded (exit code $code)"; else
+        echo "seen: with $room bytes reserved: nothing recorded (exit code $code)"
+    fi
+done
+[[ $status == 0 ]] && echo "f1m stack test: ALL PASSED" || echo "f1m stack test: FAILED"
+exit $status

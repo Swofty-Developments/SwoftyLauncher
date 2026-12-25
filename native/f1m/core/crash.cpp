@@ -344,6 +344,18 @@ size_t format(const Fault &f, const Context &c, size_t seq, uint64_t now_ms, cha
         place(t, f.frames[i]);
         t.ch('\n');
     }
+    if (f.stack_size) {
+        t.str("stack in use: ");
+        t.dec(f.stack_used / 1024);
+        t.str(" KB of ");
+        t.dec(f.stack_size / 1024);
+        t.str(" KB; the first different return addresses from the thread's start inwards:\n");
+        for (size_t i = 0; i < f.outer_count && i < MAX_FRAMES; i++) {
+            t.str("  ");
+            place(t, f.outer[i]);
+            t.ch('\n');
+        }
+    }
     t.str("end\n\n");
     return t.finish();
 }

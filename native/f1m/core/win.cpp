@@ -540,6 +540,16 @@ public:
     bool try_lock(uintptr_t cs) override { return cs && guarded_try_lock(reinterpret_cast<LPCRITICAL_SECTION>(cs)); }
     void unlock(uintptr_t cs) override { LeaveCriticalSection(reinterpret_cast<LPCRITICAL_SECTION>(cs)); }
     uint32_t thread_id() override { return GetCurrentThreadId(); }
+    std::string reserve_stack() override
+    {
+        char value[8] = {};
+        const DWORD n = GetEnvironmentVariableA("SWOFTY_F1M_STACK_RESERVE", value, sizeof value);
+        if (n && n < sizeof value && (!std::strcmp(value, "0") || !std::strcmp(value, "off")))
+            return "stack reserve: off (SWOFTY_F1M_STACK_RESERVE=0)";
+        if (!f1m::crash::reserve_stack(f1m::crash::STACK_RESERVE))
+            return "stack reserve: off (Windows refused it, error " + std::to_string(GetLastError()) + ")";
+        return "stack reserve: " + std::to_string(f1m::crash::STACK_RESERVE / 1024) + " KB on the game thread";
+    }
     int64_t process_cpu_us() override { return f1m::process_cpu_us(); }
     uint64_t committed() override
     {

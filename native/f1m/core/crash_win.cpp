@@ -37,6 +37,8 @@ static_assert(offsetof(LdrEntry, base_name) == 0x58, "LDR_DATA_TABLE_ENTRY.BaseD
 constexpr size_t PEB_LDR = 0x18;
 constexpr size_t LDR_LOAD_ORDER = 0x10;
 constexpr size_t SCAN_BYTES = 0x4000;
+constexpr size_t OUTER_SCAN_BYTES = 0x10000;
+constexpr DWORD TEB_STACK_BASE = 0x08, TEB_STACK_ALLOCATION = 0x1478;
 constexpr int MODULE_WALK_CAP = 1024;
 
 HANDLE g_file = INVALID_HANDLE_VALUE;
@@ -115,21 +117,45 @@ bool read_byte(uint64_t at, uint8_t *byte, void *)
     return true;
 }
 
+bool return_address(uint64_t at, f1m::crash::Place *p)
+{
+    const uint64_t v = *reinterpret_cast<const volatile uint64_t *>(at);
+    if (v < 0x10000 || v >= 0x800000000000ull)
+        return false;
+    place_of(v, p);
+    return p->base && f1m::crash::after_call(v, read_byte, nullptr);
+}
+
 void scan_stack(uint64_t rsp, f1m::crash::Fault *f)
 {
-    auto limit = __readgsqword(0x08);
+    auto limit = __readgsqword(TEB_STACK_BASE);
     uint64_t end = rsp + SCAN_BYTES;
     if (limit && end > limit)
         end = limit;
     for (uint64_t at = rsp & ~uint64_t{7}; at + 8 <= end && f->frame_count < f1m::crash::MAX_FRAMES; at += 8) {
-        uint64_t v = *reinterpret_cast<const volatile uint64_t *>(at);
-        if (v < 0x10000 || v >= 0x800000000000ull)
-            continue;
         f1m::crash::Place p;
-        place_of(v, &p);
-        if (!p.base || !f1m::crash::after_call(v, read_byte, nullptr))
+        if (return_address(at, &p))
+            f->frames[f->frame_count++] = p;
+    }
+}
+
+void scan_outer(uint64_t rsp, f1m::crash::Fault *f)
+{
+    const uint64_t base = __readgsqword(TEB_STACK_BASE), bottom = __readgsqword(TEB_STACK_ALLOCATION);
+    if (!bottom || rsp < bottom || rsp >= base)
+        return;
+    f->stack_used = base - rsp;
+    f->stack_size = base - bottom;
+    const uint64_t last = base - rsp > OUTER_SCAN_BYTES ? base - OUTER_SCAN_BYTES : rsp;
+    for (uint64_t at = base - 8; at >= last && f->outer_count < f1m::crash::MAX_FRAMES; at -= 8) {
+        f1m::crash::Place p;
+        if (!return_address(at, &p))
             continue;
-        f->frames[f->frame_count++] = p;
+        bool seen = false;
+        for (size_t i = 0; i < f->outer_count && !seen; i++)
+            seen = f->outer[i].address == p.address;
+        if (!seen)
+            f->outer[f->outer_count++] = p;
     }
 }
 
@@ -176,6 +202,10 @@ void capture(const EXCEPTION_POINTERS *p, f1m::crash::Fault *f)
     place_of(c->Rip, &f->rip);
     f->frame_count = 0;
     scan_stack(c->Rsp, f);
+    f->stack_used = f->stack_size = 0;
+    f->outer_count = 0;
+    if (r->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+        scan_outer(c->Rsp, f);
 }
 
 LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
@@ -186,7 +216,9 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
         const EXCEPTION_RECORD *rec = p->ExceptionRecord;
         uint64_t target = rec->NumberParameters >= 2 ? rec->ExceptionInformation[1] : 0;
         f1m::crash::BlameExempt exempt = g_exempt.load();
-        if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && !f1m::crash::guarded(GetCurrentThreadId()) &&
+        // A stack overflow leaves the flag alone: the launcher marks it for one, unless it had asked the game to close.
+        if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && rec->ExceptionCode != EXCEPTION_STACK_OVERFLOW &&
+                                         !f1m::crash::guarded(GetCurrentThreadId()) &&
                                          !(exempt && exempt(reinterpret_cast<uint64_t>(rec->ExceptionAddress), target))) {
             DWORD wrote = 0;
             LARGE_INTEGER start = {};
@@ -247,6 +279,15 @@ void disarm_fault_flag(const wchar_t *path)
         CloseHandle(old);
     if (path)
         DeleteFileW(path);
+}
+
+bool reserve_stack(uint32_t bytes)
+{
+    ULONG had = 0;
+    if (!SetThreadStackGuarantee(&had))
+        return false;
+    ULONG want = bytes;
+    return had >= bytes || SetThreadStackGuarantee(&want);
 }
 
 void stack_from(uint64_t rsp, Fault *out)
