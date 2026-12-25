@@ -1510,9 +1510,7 @@ pub fn repair_save_facts(
         ),
         (super::cadillac::NAME, {
             let mut seen = Vec::new();
-            let n = guarded(conn, super::cadillac::NAME, skipped, |c| {
-                super::cadillac::repair(c, &mut seen)
-            })?;
+            let n = super::cadillac::repair(conn, &mut seen)?;
             facts.extend(seen);
             n
         }),
