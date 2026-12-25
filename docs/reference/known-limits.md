@@ -45,7 +45,7 @@ Where Swofty's core raises or guards a limit, that is the state of launcher 1.13
 
 ### Objects placed on the track
 
-F1 25 keeps two lists of objects, a **fixed list** and a **moving list**. The game looks up an object's name in the track's visibility data (the `PVSObjIDRes` resource). Which list an object without a matching name goes to isn't known. In the one crash looked at, the test package had switched off every name in that data. The fixed list still held about 28,000 objects, and the moving list was empty. So all placed models probably go to the fixed list when no name matches. That is a guess from one crash.
+F1 25 keeps two lists of objects, a **fixed list** and a **moving list**. The game looks up an object's name in the track's visibility data (the `PVSObjIDRes` resource). Which list an object without a matching name ends up in isn't known, because the code and a crash disagree. The code marks such an object for the moving list when it makes it. In the one crash looked at, the test package had switched off every name in that data, but the fixed list held about 28,000 objects and the moving list was empty. Something may move the objects later. That part wasn't read.
 
 Both lists hold everything that is loaded, not only what the camera sees. World layers make no difference.
 
