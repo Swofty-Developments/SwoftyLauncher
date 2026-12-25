@@ -323,6 +323,10 @@ public:
     // career.looks: on the game thread through the queue; the status is read there too.
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
+    // The season's limit of ERS units a car may use, for the game's grid penalty check: none while the rules hold ERS off.
+    uint8_t on_ers_limit(uint8_t game_value);
+    // The same for the game's warning before a session, which asks for each part's limit by its id in the regulations.
+    int32_t on_warned_limit(uint8_t change, int32_t game_value);
     Status rules_set(std::string json, Done done);
     Status rules_restore(Done done);
     Status rules_status(Done done);
@@ -556,6 +560,7 @@ private:
     std::atomic<bool> start_off_thread_{false};
     std::atomic<bool> setups_off_{false};
     std::atomic<uint64_t> setups_conn_{0};
+    std::atomic<bool> ers_rules_off_{false}, ers_limit_told_{false};
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.

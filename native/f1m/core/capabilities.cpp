@@ -89,6 +89,8 @@ static std::string_view armed_with(std::string_view capability)
         capability == "race.control.line_up" || capability == "race.control.session_setup" ||
         capability == "race.control.start_tyres" || capability == "race.control.practice_setups")
         return "race.control";
+    if (capability == "race.rules.ers_limit")
+        return SWOFTY_F1M_CAP_RACE_RULES;
     if (capability == SWOFTY_F1M_CAP_CAREER_FLOW_AFTER_SAVE)
         return SWOFTY_F1M_CAP_CAREER_FLOW;
     return capability;

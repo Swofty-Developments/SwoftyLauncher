@@ -402,8 +402,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 39,
-           "thirty-nine capabilities, with career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 40,
+           "forty capabilities, with race.rules.ers_limit, career.import_file, career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
@@ -471,6 +471,9 @@ static void database()
     expect(t.status("race.control.practice_setups").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.practice_setups").ok(),
            "and so is race.control.practice_setups");
+    expect(t.status("race.rules.ers_limit").ok() && table(arm_of({"race.rules"})).status("race.rules.ers_limit").ok() &&
+               !table(arm_of({"race.control"})).status("race.rules.ers_limit").ok(),
+           "race.rules.ers_limit is told with race.rules, and only with it");
     expect(t.status("race.puppet.laps").ok() && table(arm_of({"race.puppet"})).status("race.puppet.laps").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.laps").ok(),
            "and so is race.puppet.laps");
@@ -562,6 +565,64 @@ static void resolver()
     expect(has(out[0].why, "2 matches"), "two matches need exactly one");
 }
 
+// The game's grid penalty check asks for the season's limit of a part each time it runs.
+static void ers_limit()
+{
+    using namespace f1m;
+    Fake p;
+    auto rows = all_rows();
+    std::vector<std::string> lines;
+    Live l;
+    auto t = table(arm_of({"race.rules"}));
+    l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+    size_t site = 0;
+    for (const auto &[h, a] : p.hooks)
+        if (h == Hook::ers_limit)
+            site = a;
+    expect(site == rows.at("race.rules.ers_limit_call").site, "race.rules puts the hook at the call for the ERS limit");
+    const auto fails_rule = [&](unsigned used, uint8_t limit) { return used >= l.on_ers_limit(limit); };
+    size_t warning = 0;
+    for (const auto &[h, a] : p.hooks)
+        if (h == Hook::warned_limit)
+            warning = a;
+    expect(warning == rows.at("race.rules.part_limit_warning").site, "and one at the call of the warning before a session");
+    const auto warns = [&](uint8_t change, int count, int limit) { return count > l.on_warned_limit(change, limit); };
+    const auto told = [&] {
+        return std::count_if(lines.begin(), lines.end(), [](const std::string &s) { return has(s, "count towards no limit"); });
+    };
+    const auto rules = [&](const char *json) {
+        bool ok = false;
+        const Status posted = l.rules_set(json, [&](const Status &st, std::string) { ok = st.ok(); });
+        game_queue().drain();
+        return posted.ok() && ok;
+    };
+    expect(fails_rule(2, 2) && !fails_rule(1, 2) && !told(), "without rules the game's limit counts");
+    expect(rules("{\"drs\":false}") && fails_rule(2, 2) && !told(), "a season with ERS keeps its penalty");
+    expect(warns(4, 3, 2), "and the warning of it");
+    expect(rules("{\"drs\":false,\"ers\":false}"), "a season without ERS");
+    for (uint8_t limit : {2, 3, 6})
+        for (unsigned used : {0, 2, 6, 254})
+            expect(!fails_rule(used, limit), "no count of its ERS units is over the limit");
+    expect(!warns(4, 3, 2) && !warns(4, 7, 6), "nor does the game warn of them");
+    expect(warns(3, 5, 4) && warns(5, 6, 5) && !warns(3, 4, 4), "engines and gearboxes keep their warning");
+    expect(told() == 1, "the log says so once");
+    expect(rules("{\"ers\":false}") && !fails_rule(2, 2) && told() == 2, "and once more for the next career");
+    expect(rules("{}") && fails_rule(2, 2), "a career with ERS gets the game's limit back");
+    expect(rules("{\"ers\":false}") && !fails_rule(2, 2), "off again");
+    l.rules_restore([](const Status &, std::string) {});
+    game_queue().drain();
+    expect(fails_rule(2, 2) && warns(4, 3, 2), "and the menu gives it back too");
+
+    Fake q;
+    auto missing = all_rows();
+    missing["race.rules.ers_limit_call"].why = "no match in .udata";
+    Live m;
+    auto u = table(arm_of({"race.rules"}));
+    m.start(&q, missing, u, nullptr, [](const std::string &) {});
+    expect(u.status("race.rules").ok() && !u.status("race.rules.ers_limit").ok() && !q.hooked(Hook::ers_limit),
+           "on a build without the call the rules still work");
+}
+
 static void hooks()
 {
     using namespace f1m;
@@ -574,8 +635,9 @@ static void hooks()
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
         expect(p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) && p.hooked(Hook::sim_step) &&
                    p.hooked(Hook::controller_for) && p.hooked(Hook::start_tyre) && p.hooked(Hook::practice_setup) &&
-                   p.hooked(Hook::time_scale_push) && p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) &&
-                   p.hooked(Hook::day_end) && p.hooked(Hook::can_advance_day),
+                   p.hooked(Hook::ers_limit) && p.hooked(Hook::warned_limit) && p.hooked(Hook::time_scale_push) &&
+                   p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) &&
+                   p.hooked(Hook::can_advance_day),
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
@@ -11007,6 +11069,7 @@ int main()
     database();
     resolver();
     hooks();
+    ers_limit();
     controllers();
     stage_gate();
     setup_args();

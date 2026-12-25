@@ -299,8 +299,9 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 39,
-           "thirty-nine capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(defs.size() == 40,
+           "forty capabilities (std-native 1.0, race.rules.ers_limit, career.import_file, career.import_in_place, "
+           "race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, "
@@ -645,6 +646,22 @@ static void core_start()
         expect(has(lines, "build: unknown") && has(lines, "capability race.read: unavailable: build"),
                "the log says the build is unknown and each capability's status");
         expect(has(c.hello_json(), "\"build\":\"unknown\""), "the hello says the build is unknown");
+        c.stop();
+        f1m::log().close();
+    }
+    for (const char *ers_limit : {"", "0", "off"}) {
+        Game g(STEAM);
+        check::write(g.env.native_dir / "arm.json", arm_json("[\"race.rules\"]", "{\"swofty.std.career\": [\"race.rules\"]}"));
+        g.env.ers_limit_env = ers_limit;
+        Core c;
+        c.start(g.env);
+        swofty::json::Error err;
+        const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
+        expect(err.ok() && hello["capabilities"]["race.rules.ers_limit"].as_string() ==
+                               (*ers_limit ? "unavailable: SWOFTY_F1M_ERS_LIMIT turns it off" : "unavailable: ue.guobjectarray"),
+               "the environment leaves the ERS penalties to the game");
+        expect(hello["capabilities"]["race.rules"].as_string() == "unavailable: ue.guobjectarray",
+               "and nothing else of the rules");
         c.stop();
         f1m::log().close();
     }
