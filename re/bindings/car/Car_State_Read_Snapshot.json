@@ -57,6 +57,16 @@
    "verdict": "agree",
    "evidence": "pat:disasm-0x14470e06d-0x14470e082",
    "notes": "V12406 blind re-derivation (own capstone disasm, no write-up read): movzx [rsp+0xd9]; shr 4; and 3; call 0x14468e6a0"
+  },
+  {
+   "date": "2026-12-25",
+   "verifier": "saved-race-blind",
+   "kind": "func",
+   "item": "0x14470d760",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/14470d760.c;xref:0x142f50a80",
+   "notes": "V289002 blind derivation, then the proposed row checked; part count min((car+0x2e8 - car+0x2e0)/8, 0x400) from the live car, never compared with the record; a marked part past the end leaves bytes unread, so this car's damage and tyres shift first, then all later cars; callers: census steam 0x470d760."
   }
  ],
  "proofs": []
