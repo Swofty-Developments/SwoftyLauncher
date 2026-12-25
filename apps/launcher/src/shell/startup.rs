@@ -106,6 +106,16 @@ impl Shell {
                 self.open_profile_outside(Some(page.trim_start_matches("profile:").to_owned()), cx);
             }
             page if page.starts_with("addon:") => self.open_addon_link(&page["addon:".len()..], cx),
+            page if page.starts_with("share:") => self.open_share(&page["share:".len()..], window, cx),
+            page if page.starts_with("game-addon:") => {
+                let rest = &page["game-addon:".len()..];
+                if let Some((game, id)) = rest.split_once(':')
+                    && let Some(game) = swofty_core::game::GameId::parse(game)
+                {
+                    let id = id.to_owned();
+                    self.show_game_then(game, window, cx, move |s, _, cx| s.open_addon_link(&id, cx));
+                }
+            }
             page if page.starts_with("section:") => {
                 let section = page.trim_start_matches("section:");
                 if let Some(i) = self
@@ -604,4 +614,5 @@ pub(crate) fn asked_page() -> Option<String> {
         .ok()
         .filter(|p| !p.is_empty())
         .or_else(|| swofty_core::platform::run_as_admin::open_arg(std::env::args().skip(1)))
+        .or_else(|| swofty_core::catalog::shares::link_arg(std::env::args().skip(1)))
 }

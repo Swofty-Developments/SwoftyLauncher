@@ -44,6 +44,13 @@ impl GameStore {
         }
     }
 
+    pub(crate) fn profile(&self, name: &str) -> swofty_core::Result<Profile> {
+        match self {
+            Self::F1(store) => store.profile(name),
+            Self::Side { addons, root } => addons.profile(root, name),
+        }
+    }
+
     /// Changes the profile `name` with `f` and saves it.
     pub(crate) fn update_profile<T>(
         &self,
