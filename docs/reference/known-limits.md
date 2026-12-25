@@ -5,7 +5,7 @@ description: The fixed limits of F1 25 a mod can reach, where each number comes 
 
 # Known limits
 
-F1 25 has fixed limits for what a track can hold and what it can draw. Past some of them the game crashes. Past others, objects are missing without a message. This page lists the limits known so far for tracks, rendering, cars, races, seasons and careers, menus and memory. [Add a track](/make/track#keep-the-object-count-below-24-000) has the advice for authors, and [What crashes the game](/reference/crash-causes) lists crashes by address.
+F1 25 has fixed limits for what a track can hold and what it can draw. Past some of them the game crashes. Past others, objects are missing without a message. This page lists the limits known so far. [Add a track](/make/track#keep-the-object-count-below-24-000) has the advice for authors, and [What crashes the game](/reference/crash-causes) lists crashes by address.
 
 **Source** says where a number comes from:
 
@@ -84,6 +84,24 @@ These depend on what the camera sees, so a track can look right in one place and
 | Objects in ray tracing | 26,624 or 49,152 | Code. Both numbers are there, but not which one is the limit | The rest is left out of ray tracing | Not tested | 1.0.141 |
 | Messages to the renderer | 262,144 bytes per buffer | Test | The rest of the frame uses slower buffers, and the game logs `Message queue overflow!` | Not needed | 1.0.145 |
 
+### Textures and materials
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Memory for the large levels of streamed textures | Set by the player's texture option | Code. The size of each option is from the settings files | The texture stays at its small level and looks blurred. When this lasts, all streamed textures get less sharp, the game's own too | Yes, with a higher texture option | 1.0.141 |
+| One streamed texture level | 200 MiB | Code and config | The game takes a smaller level without a message, so the texture is blurred | Not tested. A BC7 texture of 8192 x 8192 fits, one of 16384 x 16384 doesn't (computed) | 1.0.141 |
+| Materials, copies included | 65,536 | Code | A slot in use is overwritten without a check. The result on screen isn't known | No. The number has 16 bits | 1.0.141 |
+| Rendered images in menus and the HUD | 1,000 at the same time | Code | A name is used twice without a check. The result on screen isn't known | Not tested | 1.0.141 |
+
+### Crowd, light and particles
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Spectators of one zone in one detail level | 65,535 | Code | The counter starts again at 0, so spectators are missing | No. Split a large stand into several zones | 1.0.141 |
+| Distance of flat spectators | 1,500 to 4,000, by quality | Config. The game reads the setting | Probably not drawn | Not tested | 1.0.141 |
+| Shadow sources at night | 4 | Code | The number is used without a check. A crash is possible | No. Never set more than 4 | 1.0.141 |
+| Kinds of small 3D plants | 16 | Code | Not known | Not tested | 1.0.141 |
+| Particle draws in one frame, on one of two paths | 200 | Code | The rest isn't drawn | Not tested | 1.0.141 |
 
 ## Cars and races
 
@@ -93,6 +111,10 @@ These depend on what the camera sees, so a track can look right in one place and
 |---|---|---|---|---|---|
 | Cars remembered in the formation lap | 26 | Code | A crash is likely, see [Watch out for](#watch-out-for). Saving leaves out cars from the 27th on | Not tested | 1.0.141 |
 | Laps kept for each car | 200 | Code. The way for your own car wasn't read in full | Lap 201 replaces lap 1. Best laps are then found among the last 200 only | No, judging from the code. Many places use the number | 1.0.141 |
+| Grid slots | 32 | Code | Not known | No, judging from the code | 1.0.141 |
+| Garage crews | 32 | Code | The game's loops stop at 32 | No, judging from the code | 1.0.141 |
+| Stickers on one painted part | 128 | Code | The rest is left out without a message | Not tested | 1.0.141 |
+| Areas of one sticker set | 32 | Code | No check was found in the copy loop. Memory behind it is probably overwritten | Not tested | 1.0.141 |
 | Points places | 26 | Core | Not known | Not known | Launcher 1.13.43 |
 
 ## Seasons and careers
@@ -112,6 +134,31 @@ No fixed limit was found for the races of a season, the parts of a car or the ty
 | Season boxes, all addons together | 255 | Core | The core refuses the box and writes the reason to the log | No. The game counts them in one byte | Launcher 1.13.43 |
 
 [Limits of a menu](/reference/ui/editing-menus#limits) and [the limits of the UI system](/std/systems/ui#readiness-and-limits) have the rest.
+
+### Text and pictures in one frame
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Characters of all 2D text | 5,000 (`Renderer.UI.max2dCharacterInstances`) | Code and config | A text that doesn't fit is left out as a whole. Shorter ones after it can still fit | The game reads the setting. Not tested | 1.0.141 |
+
+## Sound, cutscenes and replay
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Open sound files | 64 | Code | The file isn't opened and that sound is silent | Not tested | 1.0.141 |
+| Reverb zones at the same time | 5: the listener's and 4 next to it | Code | The others wait. It doesn't limit the zones of a track | Not needed | 1.0.141 |
+| Camera changes in a cutscene | One on and one off in a frame | Code | The first one counts, the rest is dropped | Not needed. Put the changes in different frames | 1.0.141 |
+| Camera number of a cutscene | The number of its cameras | Code | A wrong number gives camera 0 | Not needed | 1.0.141 |
+| Replay length | 20 pages in a ring. The length in minutes isn't known | Code | The oldest part is overwritten and the race goes on | Not tested | 1.0.141 |
+
+## Settings with an unknown effect
+
+The game reads these settings. Whether they are hard limits, and what happens past them, isn't known:
+
+- `Renderer.Gfx.hintMaxIds`, `hintMaxSRVs`, `hintMaxSurfaces` and `hintMaxBuffers`
+- `CarDamage.maxCollisionsPerVehicle`
+- `Audio.maxNumOccluders`
+- `Renderer.UI.Draw.maxShapeInstanceCount`
 
 ## Memory
 
