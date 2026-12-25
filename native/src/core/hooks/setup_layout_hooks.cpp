@@ -154,6 +154,7 @@ ResolveFn g_resolve;
 using Entry = c::ParsedLayout;
 std::vector<Entry> g_layouts;
 int g_active = -1;
+bool g_loaded, g_screen_opened;
 c::ScopeSwitch g_switch;
 std::vector<std::string> g_keys;
 std::set<int> g_row_descs, g_row_names;
@@ -206,6 +207,7 @@ bool add_layout(const std::string &id, const swofty::json::Value &rec, const cha
 
 void load_layouts()
 {
+    g_loaded = true;
     g_layouts.clear();
     auto &store = swofty_core::registry::store();
     for (const std::string &id : store.list("setup.layout", "")) {
@@ -232,8 +234,20 @@ void load_layouts()
              " from the registry, " + std::to_string(g_layouts.size() - from_registry) + " from SWOFTY_SETUP_LAYOUT_FILE");
 }
 
+bool steps_now(c::SetupSteps &steps)
+{
+    for (int i = 0; i < c::SETUP_SLIDER_COUNT; i++) {
+        float mn = 0, mx = 0;
+        if (!read_cells(i, mn, mx, steps[size_t(i)]))
+            return false;
+    }
+    return true;
+}
+
 int wanted()
 {
+    if (!g_screen_opened)
+        return -1;
     auto facts = hooks::core().current();
     return c::pick_layout(g_layouts, facts.get());
 }
@@ -695,6 +709,7 @@ uint64_t d_populate(void *vm)
 {
     {
         std::lock_guard<std::mutex> g(g_lock);
+        g_screen_opened = true;
         reload_locked();
         refresh_locked();
         if (g_probe) {
@@ -728,6 +743,37 @@ bool slider_cells(int slider, float &min, float &max, int &steps)
     if (!g_cells_ok || slider < 0 || slider >= c::SETUP_SLIDER_COUNT)
         return false;
     return read_cells(slider, min, max, steps);
+}
+
+bool wire_read_tables(std::vector<c::WireTable> &tables)
+{
+    if (!g_cells_ok)
+        return false;
+    std::lock_guard<std::mutex> g(g_lock);
+    if (!g_loaded)
+        load_layouts();
+    c::WireTable own{"this game", {}};
+    if (!steps_now(own.steps))
+        return false;
+    c::WireTable stock{"the game without a setup layout", own.steps};
+    g_switch.without(stock.steps);
+    tables.clear();
+    c::add_wire_table(tables, std::move(own));
+    c::add_wire_table(tables, stock);
+    for (const auto &e : g_layouts)
+        c::add_wire_table(tables, {"layout " + e.layout.id, c::steps_with(e.layout, stock.steps)});
+    return true;
+}
+
+bool wire_write_steps(c::SetupSteps &steps)
+{
+    if (!g_cells_ok)
+        return false;
+    std::lock_guard<std::mutex> g(g_lock);
+    if (!steps_now(steps))
+        return false;
+    steps = g_switch.message_steps(steps, g_screen_opened);
+    return true;
 }
 
 void arm()

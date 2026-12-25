@@ -80,6 +80,7 @@ init
   src/core/guards/session/team_slots.cpp
   src/core/apply/tracks/boot.cpp
   src/core/apply/content/logos.cpp
+  src/core/hooks/setup_wire_hooks.cpp
   src/core/hooks/setup_layout_hooks.cpp
   src/core/hooks/physics_ops.cpp
   src/core/hooks/car_live.cpp
@@ -438,6 +439,7 @@ exit
   src/core/hooks/car_live.cpp
   src/core/hooks/physics_ops.cpp
   src/core/hooks/setup_layout_hooks.cpp
+  src/core/hooks/setup_wire_hooks.cpp
   src/core/apply/content/logos.cpp
   src/core/apply/tracks/boot.cpp
   src/core/guards/session/team_slots.cpp
