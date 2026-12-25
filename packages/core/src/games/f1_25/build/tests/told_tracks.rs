@@ -89,7 +89,10 @@ impl Fixture {
         std::fs::remove_dir_all(&root).ok();
         let game = record_track_game(&root);
         let path = game.dir.join(GVDB);
-        let mut records = Gvdb::parse(&std::fs::read(&path).unwrap()).unwrap().records;
+        let mut records = Gvdb::parse(&std::fs::read(&path).unwrap())
+            .unwrap()
+            .records
+            .to_vec();
         records.extend([
             Record::new("entrants.teams._team_instancecount_", 0, "1"),
             Record::new("entrants.teams.team_0._metadata_", 4, "mclaren_26"),
