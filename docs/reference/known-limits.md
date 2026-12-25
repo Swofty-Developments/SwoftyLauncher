@@ -89,20 +89,20 @@ These depend on what the camera sees, so a track can look right in one place and
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Memory for the large levels of streamed textures | Set by the player's texture option | Code. The size of each option is from the settings files | The texture stays at its small level and looks blurred. When this lasts, all streamed textures get less sharp, the game's own too | Yes, with a higher texture option | 1.0.141 |
-| One streamed texture level | 200 MiB | Code and config | The game takes a smaller level without a message, so the texture is blurred | Not tested. A BC7 texture of 8192 x 8192 fits, one of 16384 x 16384 doesn't (computed) | 1.0.141 |
+| Memory for the large levels of streamed textures | Set by the player's texture option | Code. The size of each option is from the settings files | The texture stays at its small level and looks blurred. While memory is short, all streamed textures get less sharp step by step, the game's own too. They recover when there is room | Yes, with a higher texture option | 1.0.141 |
+| Texture levels loaded in one step | The free part of the texture memory and of a temporary heap. The heap is probably the one with 200 MiB in the config | Code. The 200 MiB are from the config, and the link between the two is inferred | A smaller level is taken, so the texture is blurred. The game writes a message only with its log channel on | Not tested | 1.0.141 |
 | Materials, copies included | 65,536 | Code | A slot in use is overwritten without a check. The result on screen isn't known | No. The number has 16 bits | 1.0.141 |
 | Rendered images in menus and the HUD | 1,000 at the same time | Code | A name is used twice without a check. The result on screen isn't known | Not tested | 1.0.141 |
 
-### Crowd, light and particles
+### Crowd, light and plants
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Spectators of one zone in one detail level | 65,535 | Code | The counter starts again at 0, so spectators are missing | No. Split a large stand into several zones | 1.0.141 |
+| Spectators of one zone in one detail level | 65,535 | Code | The counter starts again at 0. What that does on screen isn't known | No. Split a large stand into several zones | 1.0.141 |
 | Distance of flat spectators | 1,500 to 4,000, by quality | Config. The game reads the setting | Probably not drawn | Not tested | 1.0.141 |
-| Shadow sources at night | 4 | Code | The number is used without a check. A crash is possible | No. Never set more than 4 | 1.0.141 |
-| Kinds of small 3D plants | 16 | Code | Not known | Not tested | 1.0.141 |
-| Particle draws in one frame, on one of two paths | 200 | Code | The rest isn't drawn | Not tested | 1.0.141 |
+| Night shadows | 4 | Code. That one entry is one light source is inferred | The loop has no check, and there is room for exactly 4 | No, judging from the code. The number is fixed there | 1.0.141 |
+| Kinds of small 3D plants | 16 | Code. That it counts kinds is inferred | Not known | Not tested | 1.0.141 |
+| Draw entries of one render pass (`0x143d5f190`) | 200 | Code. Which objects this pass draws isn't known | The rest isn't drawn | Not tested | 1.0.141 |
 
 ## Cars and races
 
@@ -126,7 +126,7 @@ These depend on what the camera sees, so a track can look right in one place and
 |---|---|---|---|---|---|
 | Save numbers (`mss_id_pool`), for the save made during a session | 64 | Code | When all are taken, number 0 is given again (`0x142d659c7`), so two saves can share the name `midsessions0`. That the older one is then overwritten is inferred | Not tested | 1.0.141 |
 
-This is not a limit of 64 saves: the list of saves grows. The game also frees these numbers wrongly (`0x1429d28bf`, `0x1429d445f`): it builds the mask with 32 bits. A number from 32 to 63 isn't given back, and freeing number 31 frees 31 to 63 together. So numbers can run out or be used twice before 64 are in use. This follows from the code and hasn't been seen in game.
+This is not a limit of 64 saves: the list of saves grows. The game also frees these numbers wrongly (`0x1429d28bf`, `0x1429d445f`): it builds the mask with 32 bits. A number from 32 to 62 stays taken, and freeing number 31 or 63 frees 31 to 63 together. So numbers can run out or be used twice before 64 are in use. This follows from the code and hasn't been seen in game.
 
 No fixed limit was found for the races of a season, the parts of a car or the tyre compounds. That doesn't mean there is none.
 
@@ -148,18 +148,18 @@ No fixed limit was found for the races of a season, the parts of a car or the ty
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Open sound files | 64 | Code | The file isn't opened and that sound is silent | Not tested | 1.0.141 |
-| Reverb zones at the same time | 5: the listener's and 4 next to it | Code | The others wait. It doesn't limit the zones of a track | Not needed | 1.0.141 |
+| Open sound files | 64 | Code | The file isn't opened and that sound is probably silent | Not tested | 1.0.141 |
+| Reverb zones at the same time | 5, probably the listener's and 4 next to it | Code | The others probably wait. It doesn't limit the zones of a track | Not needed | 1.0.141 |
 | Camera changes in a cutscene | One on and one off in a frame | Code | The first one counts, the rest is dropped | Not needed. Put the changes in different frames | 1.0.141 |
 | Camera number of a cutscene | The number of its cameras | Code | A wrong number gives camera 0 | Not needed | 1.0.141 |
-| Replay length | 20 pages in a ring. The length in minutes isn't known | Code | The oldest part is overwritten and the race goes on | Not tested | 1.0.141 |
+| Replay pages | Room for 20 in a ring. The number in use isn't known | Code | The oldest page is overwritten. That the race goes on is inferred | Not tested | 1.0.141 |
 
 ## Settings with an unknown effect
 
 The game reads these settings. Whether they are hard limits, and what happens past them, isn't known:
 
 - `Renderer.Gfx.hintMaxIds`, `hintMaxSRVs`, `hintMaxSurfaces` and `hintMaxBuffers`
-- `CarDamage.maxCollisionsPerVehicle`
+- `Renderer.Gfx.CarDamage.maxCollisionsPerVehicle`
 - `Audio.maxNumOccluders`
 - `Renderer.UI.Draw.maxShapeInstanceCount`
 
