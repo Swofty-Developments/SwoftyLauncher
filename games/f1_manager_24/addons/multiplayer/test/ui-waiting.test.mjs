@@ -910,7 +910,7 @@ test("the last page of the results says which session is next, and only in compa
 const OUT = (stage, left, extra) => ({ screen: "PostQualifyingSummary", stage, out: { left, field: [1, 2, 3, 4] }, ...extra });
 const line = (me, live, ctx) => (word(me, live, ctx) || {}).subLabel;
 
-test("after a part of qualifying the button says whose game simulates the rest, while another player is still in", () => {
+test("after a part of qualifying the button says whose game simulates the rest", () => {
     for (const stage of [5, 6, 14, 15]) {
         for (const me of ["h", "a", "b"])
             assert.equal(line(me, {}, OUT(stage, [2, 4])), `[F1M_SIMULATES_ALL_${stage}]`, "the host's cars are out, Ari is in");
@@ -919,9 +919,13 @@ test("after a part of qualifying the button says whose game simulates the rest, 
             assert.doesNotMatch(String(line(me, {}, OUT(stage, [1, 3]))), /SIMULATES/, "the host's own game goes on");
     }
     assert.match(line("a", {}, OUT(5, [1, 2, 3])), /^Next is /, "everybody goes on");
-    assert.match(line("h", {}, OUT(5, [4])), /^Next is /, "no player is left");
-    assert.match(line("h", { members: [JO, { ...ARI, connected: false }, BO] }, OUT(5, [2])), /^Next is /, "the one still in has left");
-    assert.match(line("h", { members: [JO, { ...ARI, spectator: true }, BO] }, OUT(5, [2])), /^Next is /, "or only watches");
+    for (const me of ["h", "a", "b"])
+        assert.equal(line(me, {}, OUT(5, [4])), "[F1M_SIMULATES_ALL_5]", "no player is left: the game simulates it all the same");
+    assert.equal(line("h", { members: [JO, { ...ARI, connected: false }, BO] }, OUT(5, [2])), "[F1M_SIMULATES_ALL_5]", "the one still in has left");
+    assert.equal(line("h", { members: [JO, { ...ARI, spectator: true }, BO] }, OUT(5, [2])), "[F1M_SIMULATES_ALL_5]", "or only watches");
+    for (const host of [{ ...JO, spectator: true }, { ...JO, team: 9 }])
+        assert.match(line("a", { members: [host, ARI, BO] }, OUT(5, [4])), /^Next is /, "a host without a car of its own there");
+    assert.equal(line("h", { members: [JO, { ...ARI, connected: false }] }, OUT(5, [2])), undefined, "alone, the game's own words stay");
     assert.match(line("a", { not_live: "an older launcher" }, OUT(5, [1])), /^Next is /);
     assert.match(line("h", {}, OUT(5, [2], { out: null })), /^Next is /, "the table isn't there");
     assert.match(line("h", {}, OUT(7, [2])), /^Next is /);
