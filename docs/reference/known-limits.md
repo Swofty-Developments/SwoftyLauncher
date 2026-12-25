@@ -90,7 +90,7 @@ These depend on what the camera sees, so a track can look right in one place and
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
 | Memory for the large levels of streamed textures | 256 to 2,048 MiB, set by the player's texture option | Config for the sizes, code for the rest | The texture stays at its small level and looks blurred. While memory is short, all streamed textures get less sharp step by step, the game's own too. They recover when there is room | Yes, with a higher texture option | 1.0.141 |
-| Texture levels loaded in one step | The free part of the texture memory and of a temporary heap | Code | A smaller level is taken, so the texture is blurred. The game writes a message only with its log channel on | Not tested | 1.0.141 |
+| Texture levels loaded in one step | The free part of the texture memory and of a temporary heap. The heap is probably `EGO_GFX_STREAM_TEMP` with 200 MiB | Code. The 200 MiB are from the config, and the link between the two is inferred | A smaller level is taken, so the texture is blurred. The game writes a message only with its log channel on | Not tested | 1.0.141 |
 | Materials, copies included | 65,536 | Code | A slot in use is overwritten without a check. The result on screen isn't known | No. The number has 16 bits | 1.0.141 |
 | Rendered images in menus and the HUD | 1,000 at the same time | Code | A name is used twice without a check. The result on screen isn't known | Not tested | 1.0.141 |
 
@@ -125,7 +125,7 @@ These depend on what the camera sees, so a track can look right in one place and
 |---|---|---|---|---|---|
 | Save numbers (`mss_id_pool`), for the save made during a session | 64 | Code | When all are taken, number 0 is given again (`0x142d659c7`), so two saves can share the name `midsessions0`. That the older one is then overwritten is inferred | Not tested | 1.0.141 |
 
-This is not a limit of 64 saves: the list of saves grows. The game also frees these numbers wrongly (`0x1429d28bf`, `0x1429d445f`): it builds the mask with 32 bits. Freeing a number from 32 to 62 clears the mark of the number 32 below it instead of its own. Freeing number 31 or 63 frees 31 to 63 together. So numbers can run out or be used twice before 64 are in use. This follows from the code and hasn't been seen in game.
+This is not a limit of 64 saves: the list of saves grows. The game also frees these numbers wrongly (`0x1429d28bf`, `0x1429d445f`): it builds the mask with 32 bits. Freeing a number from 32 to 62 leaves it taken and can free the number 32 below it instead. Freeing number 31 or 63 frees 31 to 63 together. So numbers can run out or be used twice before 64 are in use. This follows from the code and hasn't been seen in game.
 
 No fixed limit was found for the races of a season, the parts of a car or the tyre compounds. That doesn't mean there is none.
 
