@@ -1,7 +1,7 @@
 // The race weekend up to the start of each session: who is ready, who is not, what happens next, and a shared start.
 // The game's own Continue button says it. What it has no room for stands in the game's own right column: under the session's
 // details on the overview, as the last panel on the set-up screen. Nothing here moves while a player waits.
-define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Motion, Native, Note, Words) {
+define(["./kit", "./motion", "./native", "./note", "./words", "./table"], function (Kit, Motion, Native, Note, Words, Table) {
     "use strict";
 
     var LONG_MS = 60000;
@@ -14,12 +14,14 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
     var PRESS_MS = 5000;
     var START_MS = 60000;
     var KEPT_MS = 500;
+    var OUT_TRIES = 20;
     var NAME_CUTS = [16, 12, 8, 5, 3];
     var PARTS_MIN = 3;
     var ROWS = { overview: 4, setup: 3 };
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
     var SCREENS = "project/data/RaceWeekendScreens";
     var CONTINUE = "project/components/ContinueButton";
+    var LOCALISATION = "common/core/Localisation";
     var TOASTS = "project/utils/NotificationsService";
     var TOAST_BOX = "project/modules/teamManagement/NotificationsContainer";
     var SETUP_VIEW = "project/modules/raceWeekend/PreSessionView";
@@ -44,6 +46,8 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
     var CODES = { P1: 1, P2: 2, P3: 4, Q1: 5, Q2: 6, Q3: 7, RACE: 9, SPRINT: 12, SQ1: 14, SQ2: 15, SQ3: 16 };
     var NEVER = /can't|are off in your game/;
     var TIGHT = [5, 6, 7, 14, 15, 16];
+    // The parts of a qualifying that another one comes after.
+    var PARTS = [5, 6, 14, 15];
     var ORDER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
     function list(v) {
@@ -467,6 +471,39 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         }, wordsOf(state, ctx));
     }
 
+    // Which teams of a qualifying session's table still have a car in, once its first or second part is over: { left, field }.
+    // Null on any other page, and while the table isn't there.
+    function knockout(std, screen, stage) {
+        var type = screen === "PostQualifyingSummary" ? Table.typeAt(screen, stage) : null;
+        var part = type === null ? 3 : Table.TABLES[type].part;
+        if (part > 2 || !std.race)
+            return null;
+        var rows = Table.read(std, type);
+        var teams = rows.map(function (r) { return (std.race.driver(r.id) || {}).teamId; });
+        if (teams.some(function (t) { return typeof t !== "number"; }) || !rows.some(function (r) { return r.gone === part; }))
+            return null;
+        return { left: teams.filter(function (t, i) { return !rows[i].gone; }), field: teams };
+    }
+
+    // The game simulates the rest of qualifying once both cars of its own player are out, whoever else is still in. Whose
+    // game does: "all" when it is the host's, "own" when it is only this player's. Null when it goes on, or nobody is left.
+    function simulates(r, out) {
+        if (!out || r.live.not_live || r.live.host_left || !r.host)
+            return null;
+        var racing = r.members.filter(function (m) { return !m.spectator && (m.connected || m.id === r.me.id) && !cannotRace(m) && has(out.field, m.team); });
+        var gone = function (m) { return has(racing, m) && !has(out.left, m.team); };
+        if (!racing.some(function (m) { return has(out.left, m.team); }))
+            return null;
+        return gone(r.host) ? "all" : gone(r.me) ? "own" : null;
+    }
+
+    // That line, as a text of the add-on's in the game's language. Null where this game has no words for it.
+    function simulated(r, ctx) {
+        var whose = has(PARTS, ctx.stage) ? simulates(r, ctx.out) : null;
+        var key = whose && "[F1M_SIMULATES_" + whose.toUpperCase() + "_" + ctx.stage + "]";
+        return key && (!ctx.reads || ctx.reads(key)) ? key : null;
+    }
+
     // The words of the game's own start button, or null to leave them alone. `ready`: what a press tells the room, for a
     // player whose start the room already has. `disabled`: a press does nothing now, and the button looks like it.
     function wordsOf(state, ctx) {
@@ -477,6 +514,9 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         if (ctx.view === WEEKEND_VIEW && !ctx.raceView && (leaves || has(LAST, ctx.screen))) {
             var next = r.others.length ? nextStage(ctx) : null;
             var shared = leaves && Words.leaving(r, leaves, next && stageName(next));
+            var line = !(leaves && leaves.kept) && simulated(r, ctx);
+            if (line)
+                return Object.assign({}, shared, { subLabel: line });
             if (shared)
                 return shared;
             return next ? { subLabel: "Next is " + stageName(next) } : null;
@@ -833,9 +873,32 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         });
         var Line = buildLine(std);
         var Lights = buildLights(std);
+        var outs = {};
+        var outTimer = null;
+
+        // Read once for each page. A table that isn't there yet is looked for again.
+        function outOf(screen) {
+            var at = screen + " " + stage;
+            if (outs.at !== at)
+                outs = { at: at, tries: 0, out: null };
+            if (!outs.out && !outTimer && data && screen === "PostQualifyingSummary" && outs.tries < OUT_TRIES) {
+                outs.tries += 1;
+                outs.out = knockout(std, screen, stage);
+                if (!outs.out)
+                    outTimer = setTimeout(function () { outTimer = null; redrawButton(); }, Table.READ_MS);
+            }
+            return outs.out;
+        }
+
+        function reads(key) {
+            var words = std.game.peek && std.game.peek(LOCALISATION);
+            var text = words && typeof words.translate === "function" ? words.translate(key) : null;
+            return typeof text === "string" && !!text && text.indexOf(key.slice(1, -1)) < 0;
+        }
 
         function context() {
-            return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent,
+            var screen = navScreen || std.screen.weekend;
+            return { view: std.screen.view, screen: screen, out: outOf(screen), reads: reads, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent,
                 starting: starting(seen, Date.now()), led: !!(std.shows && std.shows("options")),
                 left: typeof store.gateLeft === "function" ? store.gateLeft() : gateLeft(store.get()) };
         }
@@ -1198,6 +1261,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
             clearTimeout(secondTimer);
             clearTimeout(startTimer);
             clearTimeout(keptTimer);
+            clearTimeout(outTimer);
             clearTimeout(saidTimer);
             presses.give();
             if (turn)
@@ -1227,7 +1291,7 @@ define(["./kit", "./motion", "./native", "./note", "./words"], function (Kit, Mo
         id: "waiting",
         model: {
             view: view, button: button, choice: choice, reminder: reminder, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
-            cannotRace: cannotRace, names: names, vote: vote, guestVote: guestVote, sessions: sessions, startMark: startMark, lightsFor: lightsFor, read: read, linkOnly: linkOnly, startSeen: startSeen, starting: starting,
+            cannotRace: cannotRace, names: names, vote: vote, guestVote: guestVote, sessions: sessions, startMark: startMark, lightsFor: lightsFor, read: read, linkOnly: linkOnly, startSeen: startSeen, starting: starting, knockout: knockout,
             isSession: function (stage) { return !!STAGES[stage]; }
         },
         band: bandFlag,

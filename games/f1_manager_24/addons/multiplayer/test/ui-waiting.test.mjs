@@ -6,6 +6,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { focusable, nativeModule } from "./native-module.mjs";
 import { Note } from "./note-module.mjs";
+import { tableModule } from "./table-module.mjs";
 import { Words } from "./words-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -55,7 +56,7 @@ function world() {
     w.motion = { enter: (el, kind) => w.moved.push(kind), stop: () => {}, reduced: () => !!w.reduced };
     vm.runInNewContext(source, w.globals);
     w.native = nativeModule();
-    w.lane = w.factory(w.kit, w.motion, w.native, Note, Words);
+    w.lane = w.factory(w.kit, w.motion, w.native, Note, Words, tableModule(w.native));
     return w;
 }
 
@@ -904,6 +905,116 @@ test("the last page of the results says which session is next, and only in compa
     assert.deepEqual(word("h", {}, { screen: "PostQualifyingSummary", stage: 7 }), { subLabel: "Next is the race" });
     assert.equal(word("h", { members: [JO] }, { screen: "PostQualifyingSummary", stage: 7 }), null);
     assert.equal(word("a", {}, { screen: "PostRaceSummary", stage: 10 }), null);
+});
+
+const OUT = (stage, left, extra) => ({ screen: "PostQualifyingSummary", stage, out: { left, field: [1, 2, 3, 4] }, ...extra });
+const line = (me, live, ctx) => (word(me, live, ctx) || {}).subLabel;
+
+test("after a part of qualifying the button says whose game simulates the rest, while another player is still in", () => {
+    for (const stage of [5, 6, 14, 15]) {
+        for (const me of ["h", "a", "b"])
+            assert.equal(line(me, {}, OUT(stage, [2, 4])), `[F1M_SIMULATES_ALL_${stage}]`, "the host's cars are out, Ari is in");
+        assert.equal(line("a", {}, OUT(stage, [1, 3])), `[F1M_SIMULATES_OWN_${stage}]`, "only Ari's are out");
+        for (const me of ["h", "b"])
+            assert.doesNotMatch(String(line(me, {}, OUT(stage, [1, 3]))), /SIMULATES/, "the host's own game goes on");
+    }
+    assert.match(line("a", {}, OUT(5, [1, 2, 3])), /^Next is /, "everybody goes on");
+    assert.match(line("h", {}, OUT(5, [4])), /^Next is /, "no player is left");
+    assert.match(line("h", { members: [JO, { ...ARI, connected: false }, BO] }, OUT(5, [2])), /^Next is /, "the one still in has left");
+    assert.match(line("h", { members: [JO, { ...ARI, spectator: true }, BO] }, OUT(5, [2])), /^Next is /, "or only watches");
+    assert.match(line("a", { not_live: "an older launcher" }, OUT(5, [1])), /^Next is /);
+    assert.match(line("h", {}, OUT(5, [2], { out: null })), /^Next is /, "the table isn't there");
+    assert.match(line("h", {}, OUT(7, [2])), /^Next is /);
+});
+
+test("the simulated rest stands under the shared Continue, until its player has pressed", () => {
+    const { lane } = world();
+    const m = lane.model;
+    const page = { screen: "PostQualifyingSummary", stage: 5, kept: false };
+    const race = { ...RACE, together: { results: true, stage: 5, screen: page.screen, asked: ["h", "a"], ready: ["a"], may_go: false } };
+    const said = () => plain(m.button(m.pickState(state("h", { members: [JO, ARI], race })), { ...AT, ...OUT(5, [2]) }));
+    lane.leaving(page);
+    assert.deepEqual(said(), { label: "Continue, 1 of 2", subLabel: "[F1M_SIMULATES_ALL_5]" });
+    lane.leaving({ ...page, kept: true });
+    assert.doesNotMatch(said().subLabel, /SIMULATES/);
+});
+
+test("who is still in comes from the game's own table, and only once that part has put cars out", () => {
+    const std = (gone, stage = 5) => {
+        const at = ["RaceSim", "PostRace", stage > 7 ? "SprintQualifyingStandings" : "QualifyingStandings", "Standings"].join("/");
+        const cars = gone.map((eliminationStatus, i) => ({ driverID: i + 10, position: i, eliminationStatus }));
+        return {
+            race: { driver: (id) => ({ teamId: Math.floor((id - 10) / 2) + 1 }) },
+            game: { data: { children: (path) => (path.join("/") === at ? cars.map((_, i) => i) : []), getMany: (path) => cars[path.at(-1)] } },
+        };
+    };
+    const see = (gone, stage = 5, screen = "PostQualifyingSummary") => plain(model.knockout(std(gone, stage), screen, stage));
+    assert.deepEqual(see([1, 1, 0, 1, 0, 0]), { left: [2, 3, 3], field: [1, 1, 2, 2, 3, 3] });
+    assert.deepEqual(see([1, 2, 0, 0], 15), { left: [2, 2], field: [1, 1, 2, 2] });
+    assert.equal(see([1, 1, 0, 0], 6), null, "Q2 has put nobody out yet");
+    assert.equal(see([0, 0, 0, 0]), null);
+    assert.equal(see([]), null);
+    assert.equal(see([1, 1, 2, 0], 7), null, "nothing comes after Q3");
+    assert.equal(see([1, 1, 0, 0], 5, "PostPracticeSummary"), null);
+    const strange = std([1, 0]);
+    strange.race.driver = () => null;
+    assert.equal(model.knockout(strange, "PostQualifyingSummary", 5), null);
+});
+
+test("the line comes with the table, and the page stops looking for it when it closes", async () => {
+    const w = run(state("a", {}), { screen: "PostQualifyingSummary", stage: 5 });
+    await w.settle();
+    let cars = [];
+    let translate = (key) => "!" + key.slice(1, -1) + "!";
+    w.std.game.peek = () => ({ translate: (key) => translate(key) });
+    w.std.race = { driver: (id) => ({ teamId: Math.floor((id - 10) / 2) + 1 }) };
+    Object.assign(w.std.game.data, { children: () => cars.map((_, i) => i), getMany: (at) => cars[at.at(-1)] });
+    w.go("PostQualifyingSummary");
+    const said = () => new w.Button({ label: "Continue", subLabel: "Q3 results", onSelect() { } }).render({ label: "Continue", subLabel: "Q3 results" }, {}).subLabel;
+    assert.doesNotMatch(said(), /SIMULATES/);
+    cars = [1, 1, 0, 0].map((eliminationStatus, i) => ({ driverID: i + 10, position: i, eliminationStatus }));
+    w.pass(300);
+    assert.doesNotMatch(said(), /SIMULATES/, "a game that has no words for it never shows the key");
+    translate = () => "Q2 and Q3 will be simulated";
+    w.set(state("a", { paused: { by: "h" } }));
+    assert.match(said(), /\[F1M_SIMULATES_ALL_5\]/);
+    w.stop();
+    assert.equal(w.timers.length, 0);
+
+    const never = run(state("a", {}), { screen: "PostQualifyingSummary", stage: 5 });
+    await never.settle();
+    never.std.race = w.std.race;
+    Object.assign(never.std.game.data, { children: () => [], getMany: () => ({}) });
+    never.go("PostQualifyingSummary");
+    never.pass(60000);
+    let pressed = 0;
+    const b = new never.Button({ label: "Continue", onSelect() { pressed += 1; } });
+    b.render(b.props, {});
+    b.onSelect();
+    assert.equal(pressed, 1, "without a table Continue is the game's as ever");
+    assert.equal(never.timers.length, 0, "it gives up");
+    never.stop();
+});
+
+test("each of those lines is there in every language of the game, and fits the button", () => {
+    const { records } = JSON.parse(fs.readFileSync(path.join(here, "../registry/multiplayer.json"), "utf8"));
+    const schema = JSON.parse(fs.readFileSync(path.join(here, "../../../std/schemas/string.json"), "utf8"));
+    const kit = fs.readFileSync(path.join(dir, "kit.js"), "utf8");
+    const gameText = vm.runInNewContext("(read) => " + kit.match(/function gameText\(label\) \{[^]*?\n    \}/)[0])(() => {});
+    const languages = Object.keys(schema.properties).filter((l) => l !== "when" && l !== "es-MX").sort();
+    for (const whose of ["ALL", "OWN"])
+        for (const stage of [5, 6, 14, 15]) {
+            const key = `F1M_SIMULATES_${whose}_${stage}`;
+            const { data } = records.find((r) => r.registry === "string" && r.key === key);
+            assert.ok(data.en, key);
+            assert.equal(gameText(`[${key}]`), `[${key}]`, "the game looks the key up itself");
+            assert.deepEqual(Object.keys(data).sort(), languages, key);
+            for (const [language, text] of Object.entries(data)) {
+                assert.ok(Words.width(text) <= Words.ROW, `${key} ${language}: ${Words.width(text)}`);
+                assert.equal(text.includes(stage > 7 ? "SQ3" : "Q3"), true);
+                assert.equal(text.includes(stage > 7 ? "SQ2" : "Q2"), stage === 5 || stage === 14);
+            }
+        }
 });
 
 const CHOICE = (by, more) => ({ members: [JO, ARI], race: { ...NEW, session_ready: false, chooses: true, choice: { id: 3, stage: 5, to: null, by, asked: ["h", "a"], decided: null, go: false, ...more } } });

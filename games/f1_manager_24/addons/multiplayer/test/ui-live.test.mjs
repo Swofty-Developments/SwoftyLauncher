@@ -126,7 +126,8 @@ test("the race page has no orders of its own: those would change the guest's own
 test("the room has no page in the SWOFTY menu, and nothing sends a player to one", () => {
     const root = path.join(here, "..");
     const registry = JSON.parse(fs.readFileSync(path.join(root, "registry/multiplayer.json"), "utf8"));
-    assert.deepEqual(registry.records.filter((r) => r.registry !== "option"), []);
+    assert.deepEqual(registry.records.filter((r) => !["option", "string"].includes(r.registry)), []);
+    assert.deepEqual(registry.records.filter((r) => r.registry === "string" && !r.key.startsWith("F1M_")), [], "no text of the game's own is replaced");
     const ui = path.join(root, "ui/swofty/addons/swofty.f1m-multiplayer");
     for (const f of ["main.js", ...fs.readdirSync(path.join(ui, "mp")).filter((n) => n.endsWith(".js")).map((n) => "mp/" + n)])
         assert.doesNotMatch(fs.readFileSync(path.join(ui, f), "utf8"), /Multiplayer page|MultiplayerPage/, f);
