@@ -23,6 +23,7 @@
 #include "core/diagnostics/crash/stall_order_logic.hpp"
 #include "core/diagnostics/crash/stall_report.hpp"
 #include "core/diagnostics/crash/stall_walk.hpp"
+#include "core/diagnostics/crash/stall_present_logic.hpp"
 #include "core/diagnostics/crash/stall_wheel_logic.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
 #include "core/diagnostics/boot_route.hpp"
@@ -308,6 +309,51 @@ void stall_wheel_text(int n)
         if (sw::Call c = sw::call_of(frames, s.frames); c != sw::Call::none)
             stall_text.put("thread %lu %s\n", (unsigned long)s.tid, sw::text(c));
     }
+}
+
+runtime::stall_present::Part present_part(uint64_t ip)
+{
+    namespace sp = runtime::stall_present;
+    const Mod *m = modules.at(ip);
+    if (!m)
+        return sp::Part::other;
+    if (m->base == process.exe_base)
+        return sp::Part::game;
+    auto is = [&](const char *name) { return !_stricmp(m->name, name); };
+    if (is(sp::kLayer))
+        return sp::Part::layer;
+    if (is(sp::kStreamline))
+        return sp::Part::streamline;
+    if (is(sp::kDxgi))
+        return sp::Part::dxgi;
+    if (is("ntdll.dll") || is("KERNELBASE.dll") || is("KERNEL32.DLL"))
+        return sp::Part::system;
+    uint32_t off = 0;
+    return is(sp::kWindow) && sp::changes_window(export_of(ip, off)) ? sp::Part::window_call : sp::Part::other;
+}
+
+void stall_present_text(int n)
+{
+    namespace sp = runtime::stall_present;
+    static sp::Part parts[STALL_FRAMES];
+    const Sampled *presents = nullptr, *waits = nullptr;
+    char kind[64];
+    for (int i = 0; i < n; i++) {
+        const Sampled &s = stall_threads[i];
+        if (!s.walked)
+            continue;
+        for (int f = 0; f < s.frames; f++)
+            parts[f] = present_part(s.rip[f]);
+        if (!presents && sp::presents(parts, s.frames))
+            presents = &s;
+        else if (!waits && wait_kind(s, kind, sizeof kind) && sp::waits(parts, s.frames))
+            waits = &s;
+    }
+    if (presents && waits)
+        stall_text.put("thread %lu presents for NVIDIA Smooth Motion (NvPresent64.dll, through sl.dlss_g.dll) and is stopped "
+                       "changing the game's window, while the game's thread %lu waits in NvPresent64.dll: probably each "
+                       "waits for the other\n",
+                       (unsigned long)presents->tid, (unsigned long)waits->tid);
 }
 
 void stall_threads_text(int n)
@@ -600,6 +646,7 @@ bool stall_report(int index, int max, const char *why, const char *state)
             t.put("the reading was cut after %llu ms so that it holds the game up no longer: %d thread(s) not read\n",
                   (unsigned long long)took, cut);
         stall_wheel_text(n);
+        stall_present_text(n);
         stall_running_text(n);
         stall_threads_text(n);
         stall_core_text(n);
