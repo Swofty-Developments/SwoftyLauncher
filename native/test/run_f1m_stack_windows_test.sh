@@ -79,16 +79,22 @@ guard guard16-64k 65536 0x00000000
 guard guard17-64k 65536 0xc0000005
 for how in api outside bad asks; do
     overflow "$how-guard3-0" 0
-    echo "seen: $how: $code, $(grep -c '^guard page: ' "$OUT/$how-guard3-0.log") guard page lines"
+    echo "seen: $how: $code, $(grep -c '^guard page: ' "$OUT/$how-guard3-0.log") guard page lines, pages:$(cat "$OUT/$how-guard3-0.log.pages")"
 done
-# The scan for the line itself faults: the process lives, and neither the crash record nor the car look flag is touched.
-overflow scanfault 0
-if [[ $code == "exit code 0x00000000" && $(grep -c '^exception: ' "$OUT/scanfault.log") == 0 && ! -s $OUT/scanfault.log.flag ]]; then
-    echo "ok  : a fault while the line is made stays inside ($(grep -c '^guard page: ' "$OUT/scanfault.log") lines)"
-else
-    echo "FAIL: a fault while the line is made: $code"
-    cat "$OUT/scanfault.log"
-    status=1
-fi
+# elsewhere <case> <lines>: a guard page that is no stack, read by a thread that lives on.
+elsewhere() {
+    overflow "$1" 0
+    local lines=$(grep -c "^guard page: thread [0-9]* touched one outside the game thread's stack" "$OUT/$1.log")
+    if [[ $code == "exit code 0x00000000" && $lines == "$2" && $(grep -c '^exception: ' "$OUT/$1.log") == 0 && ! -s $OUT/$1.log.flag ]]; then
+        echo "ok  : $1: $code, $lines guard page lines, no fault reached the record"
+    else
+        echo "FAIL: $1: $code, $lines guard page lines, wanted $2:"
+        cat "$OUT/$1.log"
+        status=1
+    fi
+}
+elsewhere elsewhere 1
+# The same read, but the scan for its line faults: no line, and the process lives.
+elsewhere scanfault 0
 [[ $status == 0 ]] && echo "f1m stack test: ALL PASSED" || echo "f1m stack test: FAILED"
 exit $status
