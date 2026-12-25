@@ -423,7 +423,11 @@ impl Baseline {
     pub fn load_or_new(data: &Path, id: &Identity) -> Result<Self> {
         let p = Self::path(data, id);
         match crate::load_json(&p)? {
-            crate::Loaded::Found(b) => Ok(b),
+            crate::Loaded::Found(mut b) => {
+                // Earlier launchers could record a file an addon's helper wrote in `swofty/`.
+                b.files.retain(|rel, _| !crate::install::in_loader_dir(rel));
+                Ok(b)
+            }
             crate::Loaded::Missing => Ok(match damaged_copy(&p) {
                 Some(name) => Self::rebuilding(id, name),
                 None => Self::new(id),

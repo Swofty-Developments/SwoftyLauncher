@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::files::describe_file;
-use super::{Conflict, Installer, Plan};
+use super::{Conflict, Installer, Plan, in_loader_dir};
 use crate::game_folder::baseline::{Baseline, FileRecord, Hashes, Objects, sha256_file};
 use crate::game_folder::placed::Placed;
 use crate::{Error, Result, io_err};
@@ -198,7 +198,11 @@ impl<'a> Installer<'a> {
     }
 
     /// The files `plan` adds that are already in the game folder, each owned
-    /// when it holds what the launcher wrote or is about to write there.
+    /// when it holds what the launcher wrote or is about to write there. A file
+    /// an addon puts in `swofty/` is not in the way when it already holds those
+    /// bytes: the addon's helper may write it there itself on every build. One
+    /// that holds a backed-up original is owned too: earlier launchers took such
+    /// files for the game's own.
     pub(super) fn check_new_files(
         &self,
         plan: &Plan,
@@ -215,10 +219,16 @@ impl<'a> Installer<'a> {
             }
             let now = hashes.sha256_opt(&path)?;
             let stock = baseline.files.contains_key(rel);
+            let put = plan.added.contains_key(rel) && in_loader_dir(rel);
+            if put && now.as_ref() == Some(&after[rel.as_str()]) {
+                continue;
+            }
             conflicts.push(Conflict {
-                owned: now
-                    .as_deref()
-                    .is_some_and(|now| placed.wrote(rel, now) || (!stock && after[rel.as_str()] == now)),
+                owned: now.as_deref().is_some_and(|now| {
+                    placed.wrote(rel, now)
+                        || (!stock && after[rel.as_str()] == now)
+                        || (put && self.objects().has(now))
+                }),
                 path: rel.clone(),
                 sha256: now,
                 replaced: false,

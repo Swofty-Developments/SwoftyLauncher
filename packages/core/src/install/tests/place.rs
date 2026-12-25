@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::*;
 use crate::cache::link::Pending;
-use crate::game_folder::baseline::Hashes;
+use crate::game_folder::baseline::{Baseline, Hashes};
 use crate::game_folder::placed::Placed;
 use crate::install::checks::refuse_drop_ins;
 use crate::install::copy::{Copied, Linker, copy_report};
@@ -16,6 +16,7 @@ const SECOND: &str = "2025_asset_groups/ui_package/second.erp";
 const MAP: &str = "2025_asset_groups/environment_package/tracks/okayama/wep/okayama_common.erp";
 const MAP_AI: &str = "2025_asset_groups/environment_package/tracks/okayama/ai/okayama_ai.erp";
 const CORE: &str = "swofty/addons/core/swofty_core.dll";
+const CONFIG: &str = "swofty/addons/a.b/config.json";
 const REG: &str = "WINE REGISTRY Version 2\n\n[Software\\\\Wine] 1700000000\n\"Version\"=\"win10\"\n";
 
 struct Fixture {
@@ -952,4 +953,110 @@ fn launcher_caches_on_the_game_drive_are_linked_and_addon_files_go_through_the_l
     assert!(crate::install::copy::through_cache(Some(false), &root, &addon));
     assert!(crate::install::copy::through_cache(Some(true), &root, &placed));
     assert!(crate::install::copy::through_cache(None, &root, &addon));
+}
+
+#[test]
+fn only_the_launchers_own_folder_holds_no_originals() {
+    for rel in [
+        CONFIG,
+        "Swofty/a",
+        "SWOFTY\\addons\\a.b\\config.json",
+        "./swofty//a",
+        LOADER_DIR,
+    ] {
+        assert!(in_loader_dir(rel), "{rel}");
+    }
+    for rel in [
+        GVDB,
+        "swofty-cache/a",
+        "a/swofty/b",
+        "swofty/../F1_25.exe",
+        "swofty\\..\\F1_25.exe",
+        "",
+    ] {
+        assert!(!in_loader_dir(rel), "{rel}");
+    }
+}
+
+/// `f`'s plan with `body` put at [`CONFIG`], as an addon's helper that also writes it in the game folder does.
+fn helper_plan(f: &Fixture, body: &str) -> Plan {
+    let mut plan = f.plan();
+    plan.added.insert(CONFIG.into(), f.loose(CONFIG, body));
+    put(&f.game.join(CONFIG), body);
+    plan
+}
+
+#[test]
+fn a_file_an_addons_helper_writes_in_swofty_never_stops_play() {
+    let f = Fixture::new("helper-writes");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    for body in ["one", "two", "two"] {
+        inst.apply(&helper_plan(&f, body)).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some(body));
+        assert!(inst.baseline().unwrap().files.is_empty());
+        inst.roll_back(false).unwrap();
+        assert_eq!(f.read(CONFIG), None);
+    }
+
+    put(&f.game.join(FIRST), "first");
+    let mut plan = f.plan();
+    plan.added.insert(FIRST.into(), f.built(FIRST, "first"));
+    let Err(Error::Leftovers(found)) = inst.apply(&plan) else {
+        panic!("the same bytes anywhere else are a leftover");
+    };
+    assert!(found.len() == 1 && found[0].owned, "{found:?}");
+}
+
+#[test]
+fn a_helpers_file_recorded_as_an_original_heals_on_the_next_play() {
+    let f = Fixture::new("helper-recorded");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    put(&f.game.join(CONFIG), "old");
+    let mut recorded = Baseline::new(&game.identity);
+    recorded.record(&inst.objects(), &f.game, CONFIG, &()).unwrap();
+    recorded.save(&f.data).unwrap();
+    let mut placed = Placed::load(&f.data).unwrap();
+    placed.insert(CONFIG, sha256_bytes(b"new"), true);
+    placed.save(&f.data).unwrap();
+    assert!(inst.baseline().unwrap().files.is_empty());
+    assert!(!Placed::load(&f.data).unwrap().get(CONFIG).unwrap().replaced);
+
+    // The recorded original is back in the folder, and the helper writes the new file in the second build.
+    let plan = helper_plan(&f, "new");
+    put(&f.game.join(CONFIG), "old");
+    let Err(Error::Leftovers(found)) = inst.apply(&plan) else {
+        panic!("the old copy is in the way");
+    };
+    assert!(
+        found.len() == 1 && found[0].owned && !found[0].replaced,
+        "{found:?}"
+    );
+    inst.clear(&found).unwrap();
+    for body in ["new", "newer", "newest"] {
+        inst.apply(&helper_plan(&f, body)).unwrap();
+        assert_eq!(f.read(CONFIG).as_deref(), Some(body));
+        inst.roll_back(false).unwrap();
+    }
+}
+
+#[test]
+fn a_file_of_the_players_in_swofty_is_kept() {
+    let f = Fixture::new("helper-players");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    let plan = helper_plan(&f, "ours");
+    put(&f.game.join(CONFIG), "the player's");
+    let Err(Error::Leftovers(found)) = inst.apply(&plan) else {
+        panic!("bytes nobody recorded stop the install");
+    };
+    assert!(found.len() == 1 && !found[0].owned, "{found:?}");
+    assert!(inst.clear(&found).unwrap().is_empty());
+    assert_eq!(f.read(CONFIG).as_deref(), Some("the player's"));
+
+    inst.restore_setting_aside().unwrap();
+    assert_eq!(f.read(CONFIG), None);
+    let kept = crate::addons::storage::unrecorded_dir(&f.data).join(CONFIG);
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "the player's");
 }
