@@ -26,7 +26,6 @@ Where Swofty's core raises or guards a limit, that is the state of launcher 1.13
 | AI markers of one kind on one route | 256 | Code and test | A crash as the track loads | Guarded by the core (#1530) | 1.0.141; test not recorded |
 | TrackInfo height tiles | 99 | Code and test | A crash as the session ends | Yes. The core sizes it to the track (#1810) | 1.0.141; test not recorded |
 | Marshal light zones | 21 | Code | Wrong values in the UDP telemetry | No. The launcher warns (#1987) | 1.0.141 |
-| AI gates | 65,535 | Code | Slower | Not needed | 1.0.141 |
 | Track limit volumes | 65,535, about 21,800 sections | Code | The wrong volume is used | Not needed | 1.0.141 |
 
 [Limits the build warns about](/reference/mods/tracks#limits-the-build-warns-about) explains the warnings.
