@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use swofty_formats::erp::Packer;
 
@@ -11,6 +12,7 @@ use crate::manifest::AddonManifest;
 use crate::planner::Planner;
 use crate::profile::Profile;
 use crate::store::Store;
+use crate::tracks::BuildTracks;
 
 /// What one build of a profile reads, the same for every stage of it.
 #[derive(Clone, Copy)]
@@ -28,6 +30,8 @@ pub(super) struct Run<'a> {
     /// The build's packer: it reuses the frames earlier builds compressed into the store's cache, and leaves
     /// the archive build's compression to each archive's write.
     pub packer: &'a Packer,
+    /// What the build hooks are told about the profile's tracks.
+    pub tracks: &'a Arc<BuildTracks>,
 }
 
 impl<'a> Run<'a> {

@@ -35,7 +35,7 @@ impl Hooks {
             let Ok(host) = Host::new(run.store, id, run.settings, Some(run.game)) else {
                 continue;
             };
-            let host = host.read_only(run.checking);
+            let host = host.read_only(run.checking).for_build(run.tracks);
             let options = options(run, id);
             let kept = super::inputs::hook_reply_path(run.store, run.profile, id);
             let (entry, features, addon) = (entry.clone(), features.clone(), id.clone());

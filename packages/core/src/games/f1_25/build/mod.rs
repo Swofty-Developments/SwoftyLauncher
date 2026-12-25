@@ -24,7 +24,9 @@ mod start;
 mod tracks;
 
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use self::hooks::Hooks;
 use self::inputs::Inputs;
@@ -38,10 +40,12 @@ use crate::asset::Op;
 use crate::content::runtime_assets::Runtime;
 use crate::games::TextureFault;
 use crate::install::{Game, Plan};
+use crate::launcher::ProfileTracks;
 use crate::planner::{Conflict, Planner};
 use crate::profile::conflicts::Report;
 use crate::profile::resolver::resolve;
 use crate::store::Store;
+use crate::tracks::BuildTracks;
 use crate::{Error, Result};
 
 pub use self::failure::{check_refusal, named, refused_fix, stale_text};
@@ -204,6 +208,23 @@ struct Pipeline<'a, 'p> {
     split_later: Vec<tracks::SplitLater>,
 }
 
+impl Pipeline<'_, '_> {
+    /// The tracks of the game database just written, when a build hook asked for them and was told others.
+    fn tracks_changed(&self, inputs: &Inputs) -> Result<Option<ProfileTracks>> {
+        let Some(told) = self.run.tracks.told() else {
+            return Ok(None);
+        };
+        let made = crate::tracks::of_overlay(
+            &self.run.store.root,
+            self.run.game,
+            &self.built.overlay,
+            &self.built.buildhash,
+            &inputs.tracks.planned(),
+        )?;
+        Ok((made.tracks != told).then_some(made))
+    }
+}
+
 /// A `checking` build gives addon build hooks a host that lists addons but
 /// cannot install, remove, turn on or move them.
 pub(crate) fn build_as(store: &Store, profile: &str, game: &Game, checking: bool) -> Result<Built> {
@@ -228,6 +249,8 @@ fn with_sound_bundles(store: &Store, game: &Game, mut built: Built) -> Built {
     built
 }
 
+/// Builds the profile, a second time from the start when its hooks answered for other tracks than the build has:
+/// they run before the tracks are in the game database, so they are told the last build's.
 fn build_inner(
     store: &Store,
     profile: &str,
@@ -235,6 +258,24 @@ fn build_inner(
     checking: bool,
     cached_only: bool,
 ) -> Result<Option<Built>> {
+    let mut tracks = Arc::new(BuildTracks::default());
+    loop {
+        match build_pass(store, profile, game, checking, cached_only, &tracks)? {
+            ControlFlow::Break(built) => return Ok(built),
+            ControlFlow::Continue(made) => tracks = Arc::new(BuildTracks::second_pass(made)),
+        }
+    }
+}
+
+/// One pass over the build: what it built, or the tracks it made when its hooks were told others.
+fn build_pass(
+    store: &Store,
+    profile: &str,
+    game: &Game,
+    checking: bool,
+    cached_only: bool,
+    tracks: &Arc<BuildTracks>,
+) -> Result<ControlFlow<Option<Built>, ProfileTracks>> {
     let registry = store.registry()?;
     let addons = registry.manifests();
     let shipped = originals::Shipped::new(&store.root, game);
@@ -257,11 +298,12 @@ fn build_inner(
         settings: &settings,
         on: &on,
         packer: &packer,
+        tracks,
     };
     if settings.is_vanilla() {
         built.report = start::report(run);
         built.plan = Plan::vanilla();
-        return Ok(Some(built));
+        return Ok(ControlFlow::Break(Some(built)));
     }
     let _lock = lock(store, profile)?;
     let mut hooks = match setup::loader_features() {
@@ -303,10 +345,12 @@ fn build_inner(
             s.usable(store, game)
         }
     }) {
-        return pipeline.reuse(saved, inputs).map(Some);
+        return pipeline
+            .reuse(saved, inputs)
+            .map(|built| ControlFlow::Break(Some(built)));
     }
     if cached_only {
-        return Ok(None);
+        return Ok(ControlFlow::Break(None));
     }
     run.cancel()?;
     std::fs::remove_dir_all(&pipeline.built.overlay).ok();
@@ -314,6 +358,17 @@ fn build_inner(
     let edits = crate::diagnostics::phases::time_part("build.database.edit", || {
         pipeline.edit_database(&inputs, &std16)
     })?;
+    if let Some(made) = pipeline.tracks_changed(&inputs)? {
+        if !tracks.is_second_pass() {
+            std::fs::remove_dir_all(&pipeline.built.overlay).ok();
+            crate::diagnostics::phases::note("hooks: the build's tracks changed; building again with them");
+            return Ok(ControlFlow::Continue(made));
+        }
+        pipeline.built.lines.push(
+            "hooks: the build's tracks changed again after the build hooks were told of them; kept as built"
+                .into(),
+        );
+    }
     pipeline
         .built
         .warnings
@@ -331,7 +386,9 @@ fn build_inner(
     pipeline.place_files(&inputs, archives, &ers_maps)?;
     pipeline.split_track_archives()?;
     pipeline.loader_files(&inputs, &edits, &std16)?;
-    pipeline.finish(inputs, edits, &setup).map(Some)
+    pipeline
+        .finish(inputs, edits, &setup)
+        .map(|built| ControlFlow::Break(Some(built)))
 }
 
 #[cfg(test)]

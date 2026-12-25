@@ -236,6 +236,8 @@ match host.call("profile_tracks", Value::Null) {
 
 `profile_tracks` reads the game database in the active profile's last build, or the game's own database before the profile's first build. It is `null` when no game is found.
 
+A build hook that calls it gets the tracks of the build it runs in: when they aren't the last build's, the launcher starts the build once more with the new list, so the hook can run twice in one build.
+
 - `built` is `false` before the profile's first build: the tracks are the stock ones.
 - `buildhash` is the build the tracks come from, or `null`.
 - `code` is the `tracks.Track` row's label, and `stat_id` its `statId`, the track id the game stores.

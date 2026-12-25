@@ -149,6 +149,44 @@ impl PlanListing {
     }
 }
 
+/// What one build tells its hooks about the profile's tracks: its last build's, or on a second pass the ones the
+/// first pass made.
+#[derive(Default)]
+pub struct BuildTracks {
+    made: Option<ProfileTracks>,
+    told: Mutex<Option<ProfileTracks>>,
+}
+
+impl BuildTracks {
+    /// The second pass of a build whose first one made `tracks`.
+    pub fn second_pass(tracks: ProfileTracks) -> Self {
+        Self {
+            made: Some(tracks),
+            told: Mutex::default(),
+        }
+    }
+
+    pub fn is_second_pass(&self) -> bool {
+        self.made.is_some()
+    }
+
+    /// The answer to a hook that asks, with `last` reading the profile's last build.
+    pub fn answer(&self, last: impl FnOnce() -> Result<ProfileTracks>) -> Result<ProfileTracks> {
+        let answer = match &self.made {
+            Some(tracks) => tracks.clone(),
+            None => last()?,
+        };
+        *self.told.lock().unwrap_or_else(|e| e.into_inner()) = Some(answer.clone());
+        Ok(answer)
+    }
+
+    /// The tracks a hook of this pass was told, none when no hook asked.
+    pub fn told(&self) -> Option<Vec<ProfileTrack>> {
+        let told = self.told.lock().unwrap_or_else(|e| e.into_inner());
+        told.as_ref().map(|t| t.tracks.clone())
+    }
+}
+
 type Cached = (PathBuf, Option<SystemTime>, u64, ProfileTracks);
 
 static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
@@ -193,17 +231,41 @@ pub fn stock(data: &Path, game: &crate::install::Game) -> Result<ProfileTracks> 
 
 fn of_build(data: &Path, game: &crate::install::Game, plan: Option<PathBuf>) -> Result<ProfileTracks> {
     let listing: Option<PlanListing> = plan.as_deref().and_then(|p| crate::read_json(p).ok());
-    let built_db = plan
+    let db_path = plan
         .as_deref()
         .and_then(Path::parent)
         .map(|d| d.join(crate::build::GVDB))
-        .filter(|p| p.is_file());
-    let db_path = built_db
-        .clone()
+        .filter(|p| p.is_file())
         .unwrap_or_else(|| crate::build::original(data, game, crate::build::GVDB));
-    let (modified, len) = stamp(&db_path);
     let buildhash = listing.as_ref().and_then(|l| l.buildhash.clone());
     let added = listing.map(|l| l.tracks).unwrap_or_default();
+    read(db_path, plan.is_some(), buildhash, &added)
+}
+
+/// The tracks of a build that has written its game database to `overlay` and not yet its plan, which will name
+/// `added`.
+pub(crate) fn of_overlay(
+    data: &Path,
+    game: &crate::install::Game,
+    overlay: &Path,
+    buildhash: &str,
+    added: &[PlanTrack],
+) -> Result<ProfileTracks> {
+    let built = overlay.join(crate::build::GVDB);
+    let db_path = match built.is_file() {
+        true => built,
+        false => crate::build::original(data, game, crate::build::GVDB),
+    };
+    read(db_path, true, Some(buildhash.to_owned()), added)
+}
+
+fn read(
+    db_path: PathBuf,
+    built: bool,
+    buildhash: Option<String>,
+    added: &[PlanTrack],
+) -> Result<ProfileTracks> {
+    let (modified, len) = stamp(&db_path);
     {
         let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((p, m, l, tracks)) = cache.as_ref()
@@ -218,9 +280,9 @@ fn of_build(data: &Path, game: &crate::install::Game, plan: Option<PathBuf>) -> 
     let bytes = std::fs::read(&db_path).map_err(io_err(&db_path))?;
     let db = Gvdb::parse(&bytes)?;
     let tracks = ProfileTracks {
-        built: plan.is_some(),
+        built,
         buildhash,
-        tracks: list(&db, &added),
+        tracks: list(&db, added),
     };
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((db_path, modified, len, tracks.clone()));
     Ok(tracks)

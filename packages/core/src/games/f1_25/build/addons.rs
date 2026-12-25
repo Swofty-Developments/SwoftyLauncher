@@ -241,7 +241,9 @@ impl Gather<'_, '_, '_> {
         let reply = match self.hooks.take(id, self.features) {
             Some(reply) => reply,
             None => {
-                let host = Host::new(run.store, id, run.settings, Some(run.game))?.read_only(run.checking);
+                let host = Host::new(run.store, id, run.settings, Some(run.game))?
+                    .read_only(run.checking)
+                    .for_build(run.tracks);
                 let kept = super::inputs::hook_reply_path(run.store, run.profile, id);
                 hooks::call(entry, &host, &hooks::options(run, id), self.features, &kept, id)
             }

@@ -286,6 +286,18 @@ pub(super) struct Tracks {
 }
 
 impl Tracks {
+    /// The kept tracks as the build's plan names them.
+    pub fn planned(&self) -> Vec<crate::tracks::PlanTrack> {
+        self.kept
+            .iter()
+            .map(|(_, pkg, origin)| crate::tracks::PlanTrack {
+                code: pkg.track_code.clone(),
+                name: pkg.track_name.clone().filter(|n| !n.trim().is_empty()),
+                addon: Some(origin.addon.clone()),
+            })
+            .collect()
+    }
+
     /// The tracks the ops and track records add, less the ones the game's track lists have no room for,
     /// each left-out one with a warning.
     pub fn fit(

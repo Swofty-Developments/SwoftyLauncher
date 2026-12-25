@@ -114,15 +114,6 @@ impl Pipeline<'_, '_> {
         built.conflicts = planned.conflicts;
         built.waiting = planned.waiting;
         if !built.plan.is_vanilla() {
-            let plan_tracks: Vec<crate::tracks::PlanTrack> = fitted
-                .kept
-                .iter()
-                .map(|(_, pkg, origin)| crate::tracks::PlanTrack {
-                    code: pkg.track_code.clone(),
-                    name: pkg.track_name.clone().filter(|n| !n.trim().is_empty()),
-                    addon: Some(origin.addon.clone()),
-                })
-                .collect();
             let plan_addons: std::collections::BTreeMap<&str, String> = run
                 .order
                 .iter()
@@ -132,7 +123,7 @@ impl Pipeline<'_, '_> {
                 "profile": profile,
                 "buildhash": built.buildhash,
                 "addons": plan_addons,
-                "tracks": plan_tracks,
+                "tracks": fitted.planned(),
                 "recorded": fitted.recorded,
                 "replace": built.plan.data,
                 "add": built.plan.added,
