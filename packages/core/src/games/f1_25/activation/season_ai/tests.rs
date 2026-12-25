@@ -565,6 +565,49 @@ fn an_original_is_opened_once_however_many_stand_ins_try_it() {
 }
 
 #[test]
+fn an_archive_that_could_not_be_read_is_tried_again_for_the_next_team() {
+    let dir = dir("unread");
+    let packer = Packer::default();
+    let data_off = |path: &Path| ErpFile::open(path).unwrap().data_off as usize;
+    for cut_to_index in [false, true] {
+        let ai = team(vec![reference(&dir, "melbourne", "medium", 7)]);
+        let used = || apply(&mut stand_ins(&dir, "medium"), &ai, "ferrari", None, &packer).unwrap();
+        for path in [&ai.refs[0].season.path, &ai.refs[0].stock[1].1.path] {
+            let whole = std::fs::read(path).unwrap();
+            match cut_to_index {
+                true => std::fs::write(path, &whole[..data_off(path)]).unwrap(),
+                false => std::fs::remove_file(path).unwrap(),
+            }
+            assert_eq!(used(), None, "{} is unreadable", path.display());
+            std::fs::write(path, whole).unwrap();
+        }
+        assert_eq!(used().as_deref(), Some("melbourne"));
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The brake lines are known, so only the tables can't be read.
+#[test]
+fn tables_that_could_not_be_read_are_not_taken_for_a_miss() {
+    let dir = dir("unread-tables");
+    let ai = team(vec![reference(&dir, "melbourne", "medium", 7)]);
+    let used = || {
+        let resources = &mut stand_ins(&dir, "medium");
+        apply(resources, &ai, "ferrari", None, &Packer::default()).unwrap()
+    };
+    let shape = Shape::of(&stand_ins(&dir, "medium"));
+    assert!(ai.refs[0].may_fit("ferrari", &shape, Fit::Same));
+    for path in [&ai.refs[0].season.path, &ai.refs[0].stock[1].1.path] {
+        let whole = std::fs::read(path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(used(), None);
+        std::fs::write(path, whole).unwrap();
+    }
+    assert_eq!(used().as_deref(), Some("melbourne"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn a_reference_of_another_downforce_level_is_not_used() {
     let dir = dir("level");
     let mut resources = stand_ins(&dir, "low");

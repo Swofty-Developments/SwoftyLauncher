@@ -107,7 +107,8 @@ impl Original {
         if let Some(brake) = self.read.brake.get() {
             return Some(brake);
         }
-        let brake = data_of(&ErpFile::open(&self.path).ok()?, "brakelinesettings")?;
+        let file = ErpFile::open(&self.path).ok()?;
+        let brake = first_data(&loaded(&file, "brakelinesettings").ok()??)?;
         Some(self.read.brake.get_or_init(|| brake))
     }
 
@@ -116,11 +117,20 @@ impl Original {
             return Some(tables);
         }
         let file = ErpFile::open(&self.path).ok()?;
+        let data = |ext: &str| Some(loaded(&file, ext).ok()?.as_ref().and_then(first_data));
         let tables = Tables {
-            copd: data_of(&file, "copd"),
-            vp: data_of(&file, "vp_times"),
+            copd: data("copd")?,
+            vp: data("vp_times")?,
         };
         Some(self.read.tables.get_or_init(|| tables))
+    }
+
+    /// What a season's archive has to scale with, None when it can't be read.
+    fn season_data(&self) -> Option<Vec<Resource>> {
+        let file = ErpFile::open(&self.path).ok()?;
+        let wanted = CAR_TABLES.iter().chain(&["copd", "vp_times"]);
+        let resources = wanted.filter_map(|ext| loaded(&file, ext).transpose());
+        resources.collect::<swofty_formats::Result<_>>().ok()
     }
 }
 
@@ -141,10 +151,10 @@ impl Reference {
         if let Some(same) = known {
             return same;
         }
-        let same = matches!(
-            (self.season.brake(), self.stock[original].1.brake()),
-            (Some(season), Some(stock)) if fit.same_brake_lines(season, stock)
-        );
+        let (Some(season), Some(stock)) = (self.season.brake(), self.stock[original].1.brake()) else {
+            return false;
+        };
+        let same = fit.same_brake_lines(season, stock);
         lines.lock().unwrap_or_else(|e| e.into_inner()).insert(key, same);
         same
     }
@@ -497,16 +507,26 @@ fn named<'a>(file: &'a ErpFile, ext: &str) -> Option<&'a Resource> {
     file.erp.resources.iter().find(|r| r.name.ends_with(&end))
 }
 
-fn data_of(file: &ErpFile, ext: &str) -> Option<Vec<u8>> {
-    file.load(named(file, ext)?).ok()?.fragments.first()?.data().ok()
+/// The resource of this type, None when there is none. An error means the archive can't be read right now.
+fn loaded(file: &ErpFile, ext: &str) -> swofty_formats::Result<Option<Resource>> {
+    named(file, ext).map(|r| file.load(r)).transpose()
+}
+
+fn first_data(resource: &Resource) -> Option<Vec<u8>> {
+    resource.fragments.first()?.data().ok()
+}
+
+fn data_in(resources: &[Resource], ext: &str) -> Option<Vec<u8>> {
+    let end = format!(".{ext}");
+    first_data(resources.iter().find(|r| r.name.ends_with(&end))?)
 }
 
 fn pkg_from(data: &[u8]) -> Option<Pkg> {
     is_pkg(data).then(|| Pkg::parse(data).ok()).flatten()
 }
 
-fn pkg_of(file: &ErpFile, ext: &str) -> Option<Pkg> {
-    pkg_from(&data_of(file, ext)?)
+fn pkg_in(resources: &[Resource], ext: &str) -> Option<Pkg> {
+    pkg_from(&data_in(resources, ext)?)
 }
 
 fn close(a: &[u8], b: &[u8]) -> bool {
@@ -566,44 +586,36 @@ impl Fit {
     }
 }
 
-/// `resources` scaled with the original `donor` of `r`. Whether that works depends on nothing of theirs but
-/// their [`Shape`].
+/// `resources` scaled with a season's data and the original it was made from. Whether that works depends on
+/// nothing of theirs but their [`Shape`].
 fn scale_from(
     resources: &[Resource],
-    r: &Reference,
-    donor: usize,
+    season: &[Resource],
+    stock: &Tables,
     lap_metres: Option<f32>,
     fit: Fit,
 ) -> Option<Scaled> {
-    #[cfg(test)]
-    r.tried.scaled.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let find = |ext: &str| {
-        let end = format!(".{ext}");
-        resources.iter().find(|x| x.name.ends_with(&end))
-    };
-    let added = |ext: &str| find(ext)?.fragments.first()?.data().ok();
+    let added = |ext: &str| data_in(resources, ext);
     let added_acpd = Pkg::parse(&added("acpd")?).ok()?;
-    let season = ErpFile::open(&r.season.path).ok()?;
-    let season_acpd = pkg_of(&season, "acpd")?;
+    let season_acpd = pkg_in(season, "acpd")?;
     if variation(&added_acpd)? != variation(&season_acpd)? {
         return None;
     }
-    let stock = r.stock[donor].1.tables()?;
     let copd = corners(
         &Pkg::parse(&added("copd")?).ok()?,
-        &pkg_of(&season, "copd")?,
+        &pkg_in(season, "copd")?,
         &pkg_from(stock.copd.as_deref()?)?,
         fit.resamples_corners(),
     )?;
     let vp = rescale_vp(
         &added("vp_times")?,
-        &data_of(&season, "vp_times")?,
+        &data_in(season, "vp_times")?,
         stock.vp.as_deref()?,
         lap_metres,
     )?;
     let tables = CAR_TABLES
         .iter()
-        .map(|ext| Some((*ext, data_of(&season, ext)?)))
+        .map(|ext| Some((*ext, data_in(season, ext)?)))
         .collect::<Option<Vec<_>>>()?;
     Some(Scaled {
         tables,
@@ -671,7 +683,12 @@ fn apply_refs(
         let Some(donor) = r.donor(from, fit) else {
             continue;
         };
-        let Some(scaled) = scale_from(resources, r, donor, lap_metres, fit) else {
+        let (Some(season), Some(stock)) = (r.season.season_data(), r.stock[donor].1.tables()) else {
+            continue;
+        };
+        #[cfg(test)]
+        r.tried.scaled.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let Some(scaled) = scale_from(resources, &season, stock, lap_metres, fit) else {
             if shape.is_some() {
                 r.missed(donor, Shape::of(resources), fit);
             }

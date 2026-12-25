@@ -1,7 +1,12 @@
+use std::sync::OnceLock;
+
 use swofty_formats::erp::{ErpFile, Resource};
 use swofty_formats::pkg::{Node, Pkg, Value};
 
-use super::{Fit, Original, VpSet, axes, data_of, field, floats, parse_vp, pkg_of, sets, variation};
+use super::{
+    Fit, Original, VpSet, axes, data_in, field, first_data, floats, loaded, parse_vp, pkg_from, sets,
+    variation,
+};
 
 /// What decides whether AI data can be scaled at all, without the speeds, which only decide the result: scaling
 /// needs an added track's data, the season's and the 2025 original's to have the same sets in the same order.
@@ -82,11 +87,7 @@ fn same_laps(added: &[Vec<Lap>], season: &[Vec<Lap>]) -> bool {
 
 impl Shape {
     pub fn of(resources: &[Resource]) -> Self {
-        let data = |ext: &str| {
-            let end = format!(".{ext}");
-            let found = resources.iter().find(|r| r.name.ends_with(&end))?;
-            found.fragments.first()?.data().ok()
-        };
+        let data = |ext: &str| data_in(resources, ext);
         let pkg = |ext: &str| Pkg::parse(&data(ext)?).ok();
         Self {
             variation: pkg("acpd").and_then(|p| variation(&p)),
@@ -118,22 +119,30 @@ impl Shape {
 }
 
 impl Original {
-    fn opened(&self) -> Option<ErpFile> {
-        ErpFile::open(&self.path).ok()
+    /// What `of` makes of the archive's data of this type, kept once the archive could be read.
+    fn kept<'a, T>(
+        &self,
+        kept: &'a OnceLock<Option<T>>,
+        ext: &str,
+        of: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Option<&'a T> {
+        if kept.get().is_none() {
+            let resource = loaded(&ErpFile::open(&self.path).ok()?, ext).ok()?;
+            let found = resource.and_then(|r| of(&first_data(&r)?));
+            kept.get_or_init(|| found);
+        }
+        kept.get()?.as_ref()
     }
 
     fn variation(&self) -> Option<&String> {
-        let read = || variation(&pkg_of(&self.opened()?, "acpd")?);
-        self.read.variation.get_or_init(read).as_ref()
+        self.kept(&self.read.variation, "acpd", |data| variation(&pkg_from(data)?))
     }
 
     fn corners(&self) -> Option<&Vec<Corner>> {
-        let read = || corners_of(&pkg_of(&self.opened()?, "copd")?);
-        self.read.corners.get_or_init(read).as_ref()
+        self.kept(&self.read.corners, "copd", |data| corners_of(&pkg_from(data)?))
     }
 
     fn laps(&self) -> Option<&Vec<Vec<Lap>>> {
-        let read = || laps_of(&data_of(&self.opened()?, "vp_times")?);
-        self.read.laps.get_or_init(read).as_ref()
+        self.kept(&self.read.laps, "vp_times", laps_of)
     }
 }
