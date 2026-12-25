@@ -38,7 +38,18 @@
    "native/src/core/guards/career/coop_list_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-26",
+   "verifier": "review-a465",
+   "kind": "global",
+   "item": "site_Sess_GarageSlots_ListStandings",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own objdump 0x1424a8cf0-0x1424abc00;xref:0x1424a8d23,0x1424a94f8,0x1424a9517,0x1424a9519,0x1424a953d,0x1424a9544",
+   "notes": "gh:review-a465 Second derivation from the exe by an agent (id a465557b8879201bb), same GitHub account as the author; traced on both 1.0.141 (this proof) and Steam 1.0.145 (46009bd3). Switch over the byte at rbx+0xf9, jump table entry 0 is 0x1424a9519. r15 = rdx (second argument) from 0x1424a8d23 and not written again before the switch; the next instruction reads list+0x48 with no null check. No direct jump in the function lands inside the seven bytes."
+  }
+ ],
  "proofs": [
   {
    "by": "coop-empty-list",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "2c4c3d67c5b894c923aa37c42ab926cbd3d295a1ee0ed327bd1145053601feda"
+  },
+  {
+   "by": "review-a465",
+   "date": "2026-12-26",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1424a953d",
+    "target": "0x1424a953d"
+   },
+   "sigcheck": "passed",
+   "digest": "620ef4530e579a2e75473263a8fba1c3b3c9abd8d81bd80dda8a871add61861b"
   }
  ]
 }
