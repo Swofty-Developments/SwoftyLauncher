@@ -661,6 +661,7 @@ impl Pipeline<'_, '_> {
             true => Ok(()),
             false => crate::game_folder::busy::check(data),
         };
+        let mend_tiles = crate::activation::tile_mend::wanted(&store.config().launch.env);
         for (i, ((dir, pkg, origin), slot)) in tracks.kept.iter().zip(&tracks.slots).enumerate() {
             crate::now_doing(format!(
                 "building the added track {} ({} of {count})",
@@ -710,6 +711,7 @@ impl Pipeline<'_, '_> {
                     season_ai: &season_ai,
                     split_ai,
                     shared_ai: &shared,
+                    mend_tiles,
                     cancel: &cancel,
                 },
                 &store.root.join("cache/maps").join(&pkg.track_code),
@@ -825,6 +827,13 @@ impl Pipeline<'_, '_> {
                     "{}: {}",
                     pkg.track_code,
                     crate::activation::ailine::fixed_note(pkg.display_name(), &placement.spaced)
+                ));
+            }
+            if !placement.mended.is_empty() {
+                built.lines.push(format!(
+                    "{}: {}",
+                    pkg.track_code,
+                    crate::activation::tile_mend::note(pkg.display_name(), &placement.mended)
                 ));
             }
             built
