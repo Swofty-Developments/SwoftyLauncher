@@ -177,14 +177,14 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
 
     let loadedMarker = null;
 
-    function resolveLoaded(slot) {
+    function resolveLoaded(slot, given) {
         if (!hasTypes())
             return Promise.resolve();
         const started = generation;
         const path = slot === undefined || slot === null ? "/of" : "/of?slot=" + encodeURIComponent(String(slot));
         const attempt = (n) => ask(path).then((answer) => (answer || n >= LOOKUP_TRIES ? answer : new Promise((resolve) => setTimeout(resolve, LOOKUP_RETRY_MS)).then(() => attempt(n + 1))));
         return attempt(1).then((answer) => {
-            if (started !== generation && current.pending)
+            if ((started !== generation && current.pending) || (given && given()))
                 return;
             if (!answer)
                 log.core.warn("career: the launcher gave no answer for " + path + " after " + LOOKUP_TRIES + " tries, so the career is taken as stock");
@@ -419,18 +419,32 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return stuck;
     }
 
-    function prepareLoad(slot) {
+    // `given` says that the load was given up meanwhile: it then changes nothing more, and takes back cars it still set.
+    function prepareLoad(slot, given) {
         if (!hasTypes())
             return Promise.resolve(true);
-        const wait = current.pending ? Promise.resolve() : resolveLoaded(slot);
-        return wait.then(() => (current.type.stock ? restoreLooks() : applyLooks(current.type))).then(() => !(current.type.stock && stuck));
+        const gone = () => !!given && given();
+        const wait = current.pending ? Promise.resolve() : resolveLoaded(slot, given);
+        return wait.then(() => {
+            if (gone())
+                return null;
+            return current.type.stock ? restoreLooks() : applyLooks(current.type);
+        }).then(() => {
+            if (gone() && !(loading && !loading.dropped) && current.type.stock)
+                return restoreLooks();
+            return null;
+        }).then(() => !(current.type.stock && stuck));
     }
 
 
     const SAVE_SETTLE_MS = 2000;
     const SLOT_WAIT_MS = 6000;
     const MENU_WAIT_MS = 20000;
-    const LOAD_WAIT_MS = 5000;
+    const LOAD_WAIT_MS = 16000;
+    // With no native side after a full search there are no season cars to wait for.
+    const LOAD_WAIT_ABSENT_MS = 5000;
+    const LOAD_NOTICE_MS = 1500;
+    const LOAD_TRIES = 3;
     const LOAD_QUIET_MS = 15000;
     const LOOK_TITLE = "Season cars";
 
@@ -492,6 +506,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     let waiting = null;
     let loadSent = 0;
     let opening = false;
+    // The career load that waits for its season cars, or the last one passed on: { key, show, sentAt, dropped, stale, promise }.
+    let loading = null;
 
     // Something else opens a career from this page. A season start the launcher tells of only after that stays with the
     // launcher: the save it writes may be the one being read, and the career's hub goes back for it once.
@@ -515,6 +531,45 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 return null;
             }).then(() => { forgetting = null; });
         return forgetting;
+    }
+
+    // The player went back to the main menu, or chose something else. A load the player started is given up; a room's
+    // load goes on after a menu change, with its season cars set again.
+    function dropLoad(everything) {
+        if (!loading || loading.sentAt)
+            return false;
+        if (loading.show || everything) {
+            const old = loading;
+            log.core.info("career: " + old.key + " was still waiting for its season cars and is given up");
+            old.dropped = true;
+            loading = null;
+            opening = false;
+            if (old.show && ui && ui.opening)
+                ui.opening(false);
+            old.giveUp(notSent(old.key + " was given up before it was sent"));
+            return true;
+        }
+        loading.stale = true;
+        return false;
+    }
+
+    // An error that says the game was never told to open the save, so whatever opens next is another career.
+    function notSent(message) {
+        const e = new Error(message);
+        e.notSent = true;
+        return e;
+    }
+
+    // `absent`: a full search had found no native side before the load, whose own search hides that again.
+    function loadWait(absent) {
+        const started = Date.now();
+        const look = () => {
+            const passed = Date.now() - started;
+            if (passed >= LOAD_WAIT_MS || (passed >= LOAD_WAIT_ABSENT_MS && (absent || (nativeApi && nativeApi.state === "absent"))))
+                return true;
+            return pause(250).then(look);
+        };
+        return look();
     }
 
     function isOpening() {
@@ -1324,6 +1379,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             return Promise.reject(new Error("unknown career type " + o.type));
         if (flowing)
             return Promise.reject(new Error("a career is already being started"));
+        dropLoad(true);
         opensCareer();
         hubReached = false;
         endCreateWait();
@@ -1365,37 +1421,95 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     function load(slot, opts) {
         const show = !opts || opts.show !== false;
         const named = slot === undefined || slot === null ? null : String(slot);
-        return startClear(named === null ? "ContinueGame" : "LoadGame " + named).then((clear) => {
+        const key = named === null ? "ContinueGame" : "LoadGame " + named;
+        const last = loading;
+        if (last && !last.dropped) {
+            const waiting = !last.sentAt;
+            if (waiting && last.key === key)
+                return last.promise;
+            if (!show && last.key !== key && (waiting || Date.now() - last.sentAt < LOAD_QUIET_MS))
+                return Promise.reject(notSent("Another career is opening. Go back to the main menu and open the room's career again."));
+            if (waiting)
+                dropLoad(true);
+        }
+        const mine = { key, show, sentAt: 0, dropped: false, stale: false, promise: null, giveUp: null };
+        loading = mine;
+        const given = new Promise((resolve, reject) => { mine.giveUp = reject; });
+        mine.promise = Promise.race([given, openSave(mine, named)]).then((v) => {
+            if (loading === mine && !mine.sentAt)
+                loading = null;
+            return v;
+        }, (e) => {
+            if (loading === mine)
+                loading = null;
+            throw e;
+        });
+        return mine.promise;
+    }
+
+    function openSave(mine, named) {
+        const show = mine.show;
+        const checked = () => {
+            if (mine.dropped)
+                throw notSent(mine.key + " was given up before it was sent");
+        };
+        const absent = !!nativeApi && nativeApi.state === "absent";
+        const prepared = (tries) => {
+            mine.stale = false;
+            return Promise.race([forgetCreated().then(() => prepareLoad(named, () => mine.dropped)), loadWait(absent)])
+                .then((ok) => (mine.stale && tries > 1 && !mine.dropped ? prepared(tries - 1) : ok));
+        };
+        let noticeTimer = 0;
+        const notice = (on) => {
+            clearTimeout(noticeTimer);
+            if (!mine.dropped && show && ui && ui.opening)
+                ui.opening(on);
+        };
+        return startClear(mine.key).then((clear) => {
             if (!clear)
                 throw new Error("the season is still being put into the new career");
+            checked();
             opensCareer();
             return modules();
         }).then((M) => {
-            quiet.hold("career load", LOAD_QUIET_MS);
-            const wait = new Promise((resolve) => setTimeout(() => resolve(true), LOAD_WAIT_MS));
-            return Promise.race([forgetCreated().then(() => prepareLoad(named)), wait]).then((ok) => {
+            quiet.hold("career load", LOAD_TRIES * LOAD_WAIT_MS + LOAD_QUIET_MS);
+            noticeTimer = setTimeout(() => {
+                if (!mine.dropped)
+                    notice(true);
+            }, LOAD_NOTICE_MS);
+            return prepared(LOAD_TRIES).then((ok) => {
+                notice(false);
+                checked();
                 if (ok === false) {
                     log.core.error("a stock career was blocked: career.looks.restore failed");
                     if (show && ui && ui.blocked)
                         ui.blocked(STUCK_TITLE, STUCK_MESSAGE);
                     throw new Error(STUCK_MESSAGE);
                 }
-                const go = () => sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
+                const go = () => {
+                    if (mine.dropped)
+                        return;
+                    quiet.hold("career load", LOAD_QUIET_MS);
+                    mine.sentAt = Date.now();
+                    loading = mine;
+                    sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
+                };
                 const wrong = lookMismatch(current.type);
                 if (wrong)
                     log.core.warn("career: " + current.type.id + " loads with the cars of " + mountedLook + ", which Play mounted");
                 if (wrong && show && ui && ui.blocked) {
                     quiet.release("career load");
-                    ui.blocked(LOOK_TITLE, wrong, () => {
-                        quiet.hold("career load", LOAD_QUIET_MS);
-                        go();
-                    });
+                    ui.blocked(LOOK_TITLE, wrong, go);
                 }
-                else
+                else {
                     go();
+                }
             }).catch((e) => {
-                opening = false;
-                quiet.release("career load");
+                notice(false);
+                if (loading === mine || !loading) {
+                    opening = false;
+                    quiet.release("career load");
+                }
                 throw e;
             });
         });
@@ -1491,6 +1605,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.pendingPut = pendingPut;
     exports.setNative = setNative;
     exports.applyLooks = applyLooks;
+    exports.dropLoad = dropLoad;
     exports.restoreLooks = restoreLooks;
     exports.looksStuck = looksStuck;
     exports.prepareLoad = prepareLoad;
