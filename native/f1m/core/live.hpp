@@ -188,6 +188,7 @@ public:
     // race.puppet keep_near {"on"}: off, a guest that falls behind jumps late and never hurries to where the host's session stands,
     // until the connection that turned it off is gone.
     Status keep_near(bool on, uint64_t conn = 0);
+    bool keeps_near() const { return puppet_.keeps_near(); }
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
@@ -198,8 +199,9 @@ public:
     Status host_state(bool on, uint64_t conn = 0);
     // race.puppet hold_start {"on"}: this game's own race stands before its lights until the host's runs, it is told to go
     // on, the connection is gone or HOLD_START_MS are over. Told again while it is at its lights, it stands again.
-    // The end of race.puppet and a begin from another connection turn it off.
-    Status hold_start(bool on, uint64_t conn = 0);
+    // The end of race.puppet and a begin from another connection turn it off. {"renews": true}: it also ends HOLD_RENEW_MS
+    // after it was last told, for a launcher that hangs; the answer is {renewed_within_ms}.
+    Status hold_start(bool on, uint64_t conn = 0, bool renews = false);
     // race.puppet weather {"on"}: off leaves the weather on a guest's page as its session began, until the connection that
     // turned it off is gone.
     Status weather(bool on, uint64_t conn = 0);

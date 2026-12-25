@@ -913,6 +913,12 @@ void Puppet::show_state(Platform &p, uintptr_t sim)
     problem_ = "the state of the host's session does not write";
 }
 
+void Puppet::hold_start(bool on, bool renews)
+{
+    hold_renewed_ms_ = on && renews ? now_ms() : 0;
+    hold_start_ = on;
+}
+
 bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
 {
     uint8_t state = 0;
@@ -925,10 +931,11 @@ bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
     const bool asked = hold_start_ && on_ && !quiet();
     if (start_over_ || (!asked && !start_since_ms_))
         return false;
-    const int64_t now = now_ms();
+    const int64_t now = now_ms(), renewed = hold_renewed_ms_;
     const bool runs = host_races_ || (!buffer_.empty() && buffer_.rbegin()->first >= HOLD_START_SECONDS);
     const char *why = !asked                                                      ? "it was told to"
                       : runs                                                      ? "the host's race runs"
+                      : renewed && now - renewed >= HOLD_RENEW_MS                 ? "its launcher no longer asks for it"
                       : start_since_ms_ && now - start_since_ms_ >= HOLD_START_MS ? "the host took too long"
                                                                                   : nullptr;
     if (!why) {

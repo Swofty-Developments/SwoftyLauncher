@@ -431,6 +431,7 @@ void Live::on_engine_tick(float delta)
 {
     if (ticks_++ == 0 && p_) {
         game_thread_ = p_->thread_id();
+        crash::context().game_thread.store(game_thread_.load(), std::memory_order_relaxed);
         if (log_)
             log_("engine tick: first call, on thread " + std::to_string(game_thread_.load()));
     }
@@ -967,9 +968,9 @@ Status Live::host_state(bool on, uint64_t conn)
     return Status::good();
 }
 
-Status Live::hold_start(bool on, uint64_t conn)
+Status Live::hold_start(bool on, uint64_t conn, bool renews)
 {
-    puppet_.hold_start(on);
+    puppet_.hold_start(on, renews);
     start_conn_ = on ? conn : 0;
     return Status::good();
 }

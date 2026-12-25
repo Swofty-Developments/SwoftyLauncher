@@ -190,6 +190,7 @@ public:
     std::optional<std::pair<unsigned, unsigned>> jumped();
     // Off, a guest jumps only once it has more than FAR_SECONDS of the host's waiting at the normal rate, and never hurries.
     void keep_near(bool on) { near_ = on; }
+    bool keeps_near() const { return near_; }
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
     // How long the game has to begin a session's end after finish.
@@ -248,7 +249,10 @@ public:
     // of a host that is gone after 5 minutes, as with stand(); HOLD_START_MS is for one that never does.
     static constexpr int64_t HOLD_START_MS = 420000;
     static constexpr unsigned HOLD_START_SECONDS = 3;
-    void hold_start(bool on) { hold_start_ = on; }
+    // One that `renews` says it again and again. A launcher that hangs keeps its connection, so its hold ends this long
+    // after it last said so.
+    static constexpr int64_t HOLD_RENEW_MS = 10000;
+    void hold_start(bool on, bool renews = false);
     // Where the host's clock stands; the guest plays up to it and stops there, in a race with its own start too. nullopt
     // while the host's session runs.
     void stand(std::optional<float> clock)
@@ -350,6 +354,8 @@ private:
     // The host's state from the second on it was first sent with.
     std::map<unsigned, uint8_t> states_;
     std::atomic<bool> follow_state_{true}, hold_start_{false}, frees_{false}, tyres_left_{false};
+    // When a hold that is renewed was last asked for; 0 for one that isn't.
+    std::atomic<int64_t> hold_renewed_ms_{0};
     // The newest frame is of a race that runs.
     bool host_races_ = false;
     bool state_failed_ = false, start_over_ = false;
