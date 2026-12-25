@@ -448,7 +448,7 @@ A key from `postfx_toggle` logs and shows a toast:
 
 While a menu screen holds the passes off, the key changes nothing and the toast says `SHADERS PAUSED IN THIS MENU`.
 
-The core measures each pass over 120 frames. If the average GPU time exceeds `budget_ms` for three consecutive samples, or a pipeline cannot be created, the core disables the entire effect instance. This keeps later passes from reading a frozen frame. Other instances keep running. A standalone legacy pass switches off individually.
+The core measures each pass over 120 frames. If the average GPU time exceeds `budget_ms` for three consecutive samples, or a pipeline cannot be created, the core disables the entire effect instance. This keeps later passes from reading a frozen frame. Other instances keep running. A standalone legacy pass switches off individually. An effect that went over in the menus is measured again on the track, and pressing the toggle key until the shaders are on runs every effect the budget turned off again.
 
 ```text
 [postfx] Vignette Pass's pass vignette is off: its pipeline could not be made (0x80070057)
