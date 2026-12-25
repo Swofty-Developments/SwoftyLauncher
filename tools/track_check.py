@@ -10,6 +10,7 @@ volumes), and how the racing line, the volumes, the pit boxes and the pit markup
 Every check names its evidence:
   in game    a track that broke the rule crashed or misbehaved in game, and the same track with only this fixed did not
   stock      every stock track keeps the rule (measured on the stock ERPs); breaking it has not been seen in game yet
+  code       read from the game's code, not proven with a fixed copy of the same track in game
   advisory   a limit a modder chose, not measured in the game
 
 --ref gives the stock ERP of the slot the track was built on: rules the stock file itself breaks are then reported but
@@ -540,6 +541,31 @@ def skip(code, evidence, title, why):
 MAX_TILE_TRIS, MAX_TILE_VERTS, MAX_TILES = 1121, 706, 1900   # stock maxima (Bahrain 1121 triangles, one stock tile 706 vertices)
 
 
+# The game rebuilds the leaf list of an older tile (version 0x20002) as it loads: per leaf 6 bytes, 2 per triangle, padding
+# to 4 bytes, 4 more per triangle. It keeps a leaf's start in 15 bits of 4-byte steps (all bits set = empty leaf) and its
+# triangle count in one byte, without a check (Ne_MoverCollision_BuildMoverShapes, Ne_VcqtcTile_QueryLeaf).
+OLDER_TILE, LIST_BYTES, LEAF_TRIS = 0x20002, 0x8000 * 4, 255
+
+
+def older_leaf_list(d):
+    """(bytes of the rebuilt list, leaves the game can't point to, largest leaf) of an older tile, None for other tiles."""
+    if struct.unpack_from('<I', d, 0)[0] != OLDER_TILE:
+        return None
+    noff, toff, roff = (struct.unpack_from('<I', d, o)[0] for o in (0x30, 0x38, 0x40))
+    size = lost = most = 0
+    for i in range(noff, toff - 1, 2):
+        a, b = d[i], d[i + 1]
+        if not a & 0x80 or a == b == 0xff:
+            continue
+        p = roff + ((a & 0x7f) << 8 | b) + 2
+        steps = d[p:d.index(0xff, p)]
+        n = 1 + len(steps) - steps.count(0xfe)
+        lost += size >= LIST_BYTES - 4
+        most = max(most, n)
+        size += (6 + 2 * n + 3) // 4 * 4 + 4 * n
+    return size, lost, most
+
+
 def check_collision(t, ref):
     title = 'collision tiles'
     j = t.tiles()
@@ -588,12 +614,13 @@ def check_collision(t, ref):
     report('KT', 'PASS' if len(names) <= MAX_TILES else 'WARN', 'advisory', f'tile count <= {MAX_TILES}',
            f'{len(names)} tiles (stock max seen: Silverstone 1042; {MAX_TILES} is a modder estimate, not measured)')
 
-    broken, big, b15, parsed, leafbad = [], [], [], {}, []
+    broken, big, b15, parsed, leafbad, over, crowded, close = [], [], [], {}, [], [], [], []
     for n, _pre, _no, d in ents:
         if n == 'qtsign.vcqtc':
             continue
         try:
             tl = Tile(n, d)
+            older = older_leaf_list(d)
         except (ValueError, struct.error, IndexError) as exc:
             broken.append(f'{n}: {exc}')
             continue
@@ -601,6 +628,14 @@ def check_collision(t, ref):
         pr = tl.problems()
         if pr:
             broken.append(f'{n}: {", ".join(pr)}')
+        if older:
+            size, lost, most = older
+            if lost:
+                over.append(f'{n} {size} B, {lost} leaves')
+            elif size >= LIST_BYTES * 0.9:
+                close.append(f'{n} {size} B')
+            if most > LEAF_TRIS:
+                crowded.append(f'{n} {most}')
         if src.get(n) == d:
             continue
         if tl.ntri > MAX_TILE_TRIS or tl.nvert > MAX_TILE_VERTS:
@@ -619,6 +654,11 @@ def check_collision(t, ref):
     report('K8', 'FAIL' if leafbad else 'PASS', 'stock', 'leaf records follow the game formula (word, class order, aux box)',
            f'{len(leafbad)} leaves in {len({n for n, _, _ in leafbad})} {what} differ ({", ".join(kinds)}): '
            f'{[f"{n} node {i} {w}" for n, i, w in leafbad[:3]]}' if leafbad else f'all leaves of the {what} match')
+    report('K9', 'FAIL' if over else 'WARN' if close else 'PASS', 'code', f'older tiles (0x20002) rebuild to at most {LIST_BYTES} bytes',
+           f'{len(over)} over, the game reads wrong triangles there, split them: {over}' if over else
+           f'{len(close)} close to it: {close}' if close else 'none over or close')
+    report('K10', 'FAIL' if crowded else 'PASS', 'code', f'older tiles have at most {LEAF_TRIS} triangles in a leaf',
+           f'{len(crowded)} over, collision can be missing there: {crowded}' if crowded else 'none over')
     t._cache['parsed_tiles'] = parsed
 
 
