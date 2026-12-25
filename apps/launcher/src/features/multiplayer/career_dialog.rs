@@ -111,9 +111,7 @@ impl Shell {
         let Some(candidates) = form.candidates().filter(|_| !form.checking) else {
             return;
         };
-        for line in form.settings_log() {
-            diag::line(line);
-        }
+        form.settings_log(diag::line);
         let kind = form.kind;
         form.checking = true;
         form.checked = None;

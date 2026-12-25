@@ -3152,6 +3152,12 @@ mod career_sets {
         )])
     }
 
+    fn logged(form: &NewCareer) -> usize {
+        let mut lines = 0;
+        form.settings_log(|_| lines += 1);
+        lines
+    }
+
     #[test]
     fn a_new_career_takes_the_hosts_settings_of_the_addons_it_uses() {
         let mut offer = offered(Owns::Yes);
@@ -3165,14 +3171,14 @@ mod career_sets {
             form.candidates().unwrap().iter().all(|c| c.options.is_none()),
             "the addon isn't picked"
         );
-        assert!(form.settings_log().is_empty());
+        assert_eq!(logged(&form), 0);
         form.extras.insert("x.drive".into());
         let sent = form.candidates().unwrap();
         for c in &sent {
             let expected = (c.id == "x.drive").then(|| minutes("x.drive", 10)["x.drive"].clone());
             assert_eq!(c.options, expected, "{}", c.id);
         }
-        assert_eq!(form.settings_log().len(), 1);
+        assert_eq!(logged(&form), 1);
 
         let entry = |c: &SetCandidate| SetEntry {
             id: c.id.clone(),
@@ -3205,7 +3211,7 @@ mod career_sets {
                 "sent as a launcher before this one sends it"
             );
         }
-        assert_eq!(form.settings_log().len(), 1, "the refused value is logged");
+        assert_eq!(logged(&form), 1, "the refused value is logged");
     }
 
     #[test]

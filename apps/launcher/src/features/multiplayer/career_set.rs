@@ -366,26 +366,24 @@ impl NewCareer {
             .collect()
     }
 
-    /// For the log: which of the player's own option values the career takes, and why one stays at its default.
-    pub(crate) fn settings_log(&self) -> Vec<String> {
-        let mut out = Vec::new();
+    /// Tells the log through `note` which of the player's own option values the career takes, and why one stays at
+    /// its default.
+    pub(crate) fn settings_log(&self, mut note: impl FnMut(String)) {
         for (m, options) in self.set_ids().iter().filter_map(|id| self.options(id)) {
             let ids: Vec<&str> = options.changed.iter().map(|(o, _)| o.id.as_str()).collect();
             if !ids.is_empty() {
-                out.push(format!(
-                    "launcher: the new career takes this profile's {} of {}",
-                    ids.join(", "),
+                let ids = ids.join(", ");
+                note(format!(
+                    "launcher: the new career takes {ids} of {} from this profile",
                     m.id
                 ));
             }
-            out.extend(
-                options
-                    .refused
-                    .iter()
-                    .map(|why| format!("launcher: a new career's setting stays at its default: {why}")),
-            );
+            for why in &options.refused {
+                note(format!(
+                    "launcher: a new career's setting stays at its default: {why}"
+                ));
+            }
         }
-        out
     }
 
     /// Why Create can't go ahead with the verdict shown: the room server left out an addon the career uses.
