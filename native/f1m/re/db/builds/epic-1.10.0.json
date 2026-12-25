@@ -558,7 +558,9 @@
   "race.puppet.stints": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "race.puppet.stints_values": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "race.puppet.stints_next": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
-  "race.puppet.restart": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
+  "race.puppet.restart": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.control.own_out": "not ported to this Epic build: only a test of the game on Steam uses it",
+  "race.control.own_out_press": "not ported to this Epic build: only a test of the game on Steam uses it"
  },
  "capabilities": {
   "game": true,

@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "platform.hpp"
+#include "status.hpp"
 
 // game.state's fields, read from the game's own objects: the world's game mode (through GEngine), and from it the save
 // handler, the database manager, the game event manager, the race weekend manager and the race sim. Every hop past a
@@ -39,10 +40,11 @@ inline constexpr int64_t SESSION_NONE = 0, SESSION_OVER = 5;
 // URaceWeekendManager, what a start goes through (Steam 1.11.0, rva 0x13b36aa0, 0x22f9120, 0x22e7930, 0x22fa110): a press
 // is dropped while PRESSED is set, which the next page clears; STEP is what the tick does next (0 nothing, 1 back, 2 on, 4
 // the page, 5 on once the cinematic is over, 6 and 7 the end of a session); SCREEN is the page it showed last, by the UI's
-// own ids (0 PreSession, 2 Race, 24 SessionOptions).
-inline constexpr uintptr_t WEEKEND_ENTERED = 0xf0, WEEKEND_PRESSED = 0xf2, WEEKEND_SCREEN = 0x108, WEEKEND_PHASE = 0xb49,
-                           WEEKEND_STEP = 0xb4d, WEEKEND_SESSION = 0xb4f, WEEKEND_CINEMATICS = 0x2e8c8, WEEKEND_VIEW = 0x2e910,
-                           STAGES_STEP = 0x20;
+// own ids (0 PreSession, 2 Race, 24 SessionOptions). OWN_OUT is set as a part of qualifying ends with both cars of the game's
+// own player out (0x22e58c0): the next press then simulates every part that is left.
+inline constexpr uintptr_t WEEKEND_ENTERED = 0xf0, WEEKEND_PRESSED = 0xf2, WEEKEND_OWN_OUT = 0xf3, WEEKEND_SCREEN = 0x108,
+                           WEEKEND_PHASE = 0xb49, WEEKEND_STEP = 0xb4d, WEEKEND_SESSION = 0xb4f, WEEKEND_CINEMATICS = 0x2e8c8,
+                           WEEKEND_VIEW = 0x2e910, STAGES_STEP = 0x20;
 // The rest its tick waits for: the event manager's, and each car actor's parts that have loaded.
 inline constexpr uintptr_t EVENT_MANAGER_BUSY = 0x2b0, CINEMATICS_STATE = 0x33c, ACTOR_LOADED = 0x970;
 inline constexpr uint8_t ACTOR_ALL_LOADED = 0x3f, CINEMATIC_OVER = 0xf, STEP_AFTER_CINEMATIC = 5;
@@ -89,5 +91,9 @@ std::string state_json(const GameState &s, const std::string &build);
 // "no_view", "days", "cars" or "cinematic". Null does not mean that nothing holds it: the tick also waits for a counter of the
 // game's UI that we do not read. A field that does not read is null. Empty outside a weekend.
 std::string session_start_json(Platform &p, const GameState &s);
+
+// Clears WEEKEND_OWN_OUT, so that the next press goes on to the next part of qualifying as it does with a car left. Only on the
+// results of `stage`, the one the game is in, before that press. Off in every release: not yet seen in the game.
+Status keep_knockout_live(Platform &p, const GameState &s, int64_t stage);
 
 } // namespace f1m

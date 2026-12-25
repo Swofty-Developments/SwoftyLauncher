@@ -230,4 +230,26 @@ std::string session_start_json(Platform &p, const GameState &s)
     return swofty::json::dump(Value(std::move(o)));
 }
 
+Status keep_knockout_live(Platform &p, const GameState &s, int64_t stage)
+{
+    if (stage != 5 && stage != 6 && stage != 14 && stage != 15)
+        return Status::refused("only the first two parts of a qualifying have another one after them");
+    if (!s.weekend || !s.weekend_stage)
+        return Status::refused("no race weekend on this game");
+    if (*s.weekend_stage != stage)
+        return Status::refused("this game is in stage " + std::to_string(*s.weekend_stage));
+    if (s.session_state != state::SESSION_OVER)
+        return Status::refused("that part is not over");
+    uint8_t out = 0, pressed = 0, step = 0;
+    if (!p.get(s.weekend + state::WEEKEND_OWN_OUT, &out) || !p.get(s.weekend + state::WEEKEND_PRESSED, &pressed) ||
+        !p.get(s.weekend + state::WEEKEND_STEP, &step))
+        return Status::refused("the race weekend does not read");
+    if (pressed || step)
+        return Status::refused("the game goes on already");
+    if (out != 1)
+        return Status::refused(out ? "the game's own mark is not one we know" : "the game does not simulate the rest");
+    return p.put(s.weekend + state::WEEKEND_OWN_OUT, uint8_t{0}) ? Status::good()
+                                                                 : Status::failed("the mark did not take the write");
+}
+
 } // namespace f1m
