@@ -1,11 +1,11 @@
 ---
 title: Known limits
-description: The fixed limits of F1 25 a track with a lot of scenery can reach, where each number comes from, what happens past it, and which can be raised.
+description: The fixed limits of F1 25 a mod can reach, where each number comes from, what happens past it, and which can be raised.
 ---
 
 # Known limits
 
-F1 25 has fixed limits for what a track can hold and what it can draw. Past some of them the game crashes. Past others, objects are missing without a message. This page lists the limits known so far for tracks, rendering and memory. [Add a track](/make/track#keep-the-object-count-below-24-000) has the advice for authors, and [What crashes the game](/reference/crash-causes) lists crashes by address.
+F1 25 has fixed limits for what a track can hold and what it can draw. Past some of them the game crashes. Past others, objects are missing without a message. This page lists the limits known so far for tracks, rendering, cars, races, seasons and careers, menus and memory. [Add a track](/make/track#keep-the-object-count-below-24-000) has the advice for authors, and [What crashes the game](/reference/crash-causes) lists crashes by address.
 
 **Source** says where a number comes from:
 
@@ -13,6 +13,7 @@ F1 25 has fixed limits for what a track can hold and what it can draw. Past some
 - **Config**: a value in the game's own settings file.
 - **Test**: seen in game.
 - **Estimate**: worked out from tests or other values.
+- **Core**: the number stands in the launcher's source or its documentation, and wasn't read again in the game's code for this page.
 
 **Checked with** is the Steam version of the game. "Not recorded" means that nobody wrote the version of the test down.
 
@@ -79,6 +80,35 @@ These depend on what the camera sees, so a track can look right in one place and
 | Messages to the renderer | 262,144 bytes per buffer | Test | The rest of the frame uses slower buffers, and the game logs `Message queue overflow!` | Not needed | 1.0.145 |
 
 Too many trees could fill the drawing memory, and everything drawn later would then be missing. That is an estimate. To check it, start such a track with `SWOFTY_GAME_LOG_CHANNELS=default,TRACE:info` and look for `Couldn't allocate SCB memory` in `loader.log` ([the game's own log](/reference/std/logging#the-game-s-own-log)).
+
+## Cars and races
+
+[The grid](/std/systems/index#the-grid) has the limits for the number of cars: vehicle slots, the AI table and the slots of each track. These come on top:
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Cars remembered in the formation lap | 26 | Code | One of the two ways the game stores a car there doesn't check the number. The 27th car then overwrites pointers behind the table, and a crash is likely. Saving leaves out cars from the 27th on | Not tested | 1.0.141 |
+| 3D pit boards | 27, two for each team | Code | The board is stored without a check, over the data behind the table. Whether the game ever asks for board 28 isn't known | Not tested | 1.0.141 |
+| Laps kept for each car | 200 | Code. The way for your own car wasn't read in full | Lap 201 replaces lap 1. Best laps are then found among the last 200 only | No, judging from the code. Many places use the number | 1.0.141 |
+| Points places | 26 | Core | Not known | Not known | Launcher 1.13.43 |
+
+## Seasons and careers
+
+[Limits the build warns about](/reference/ops/database#limits-the-build-warns-about) and [Stat ids](/reference/ops/database#stat-ids) have the limits of the database. [The career's limits](/std/systems/career#readiness-and-limits) has the ones of a career.
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Save numbers (`mss_id_pool`) | 64, shared by save slots and one other record | Code | The places read skip a number of 64 or more, and nothing is overwritten. This is not a limit of 64 saves: the list of saves grows. What a save without a number lacks isn't known | Not tested | 1.0.141 |
+
+No fixed limit was found for the races of a season, the parts of a car or the tyre compounds. That doesn't mean there is none.
+
+## Menus
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Season boxes, all addons together | 255 | Core | The core refuses the box and writes the reason to the log | No. The game counts them in one byte | Launcher 1.13.43 |
+
+[Limits of a menu](/reference/ui/editing-menus#limits) and [the limits of the UI system](/std/systems/ui#readiness-and-limits) have the rest.
 
 ## Memory
 
