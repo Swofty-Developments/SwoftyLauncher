@@ -63,8 +63,11 @@ pub fn register(exe: &Path) -> Result<Option<String>, String> {
         changed.push(format!("wrote {}", file.display()));
     }
     let list = config_dir().ok_or("no home folder")?.join("mimeapps.list");
+    // A linked list is kept by a tool such as home-manager; replacing the link would break it, and the hidden entry
+    // still names itself a handler for the links.
+    let managed = list.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
     let text = std::fs::read_to_string(&list).unwrap_or_default();
-    if let Some(next) = linux::with_default(&text) {
+    if let Some(next) = linux::with_default(&text).filter(|_| !managed) {
         if let Some(dir) = list.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
