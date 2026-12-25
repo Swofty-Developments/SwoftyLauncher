@@ -36,6 +36,7 @@ init
   src/core/guards/ai/ai_vehicle_slots_guard.cpp
   src/core/frontend/showroom_tiles.cpp
   src/core/audio/radio.cpp
+  src/core/guards/engine/particle_life_guard.cpp
   src/core/guards/engine/param_studio_slots_guard.cpp
   src/core/guards/tracks/track_space_gap_guard.cpp
   src/core/guards/tracks/trackinfo_count_guard.cpp
@@ -484,6 +485,7 @@ exit
   src/core/guards/tracks/trackinfo_count_guard.cpp
   src/core/guards/tracks/track_space_gap_guard.cpp
   src/core/guards/engine/param_studio_slots_guard.cpp
+  src/core/guards/engine/particle_life_guard.cpp
   src/core/audio/radio.cpp
   src/core/frontend/showroom_tiles.cpp
   src/core/guards/ai/ai_vehicle_slots_guard.cpp
