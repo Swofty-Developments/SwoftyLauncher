@@ -13,7 +13,7 @@ const site = "https://launcher.swofty.net";
 const homeIcons = fileURLToPath(new URL("./cache/home-icons", import.meta.url));
 
 const fonts =
-  "https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&family=Poppins:wght@400;600;700&family=Quicksand:wght@600;700&family=Source+Code+Pro:wght@400;500;600&family=Varela+Round&display=swap";
+  "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500;600&display=swap";
 
 const pickTheme = `try{var t=localStorage.getItem("f1mm-docs-theme");if(t==="dark"||t==="ocean"||t==="peach")document.documentElement.classList.add("flash-theme-"+t)}catch(e){}`;
 
@@ -73,10 +73,12 @@ export default defineConfigWithTheme<DocsThemeConfig>({
     }
   },
   head: [
+    ["link", { rel: "preload", href: "/fonts/onest-regular.woff2", as: "font", type: "font/woff2", crossorigin: "" }],
+    ["link", { rel: "preload", href: "/fonts/sairaextracondensed-bold.woff2", as: "font", type: "font/woff2", crossorigin: "" }],
     ["link", { rel: "icon", href: `${base}favicon.svg`, type: "image/svg+xml" }],
     ["link", { rel: "icon", href: `${base}favicon.ico`, sizes: "48x48" }],
     ["link", { rel: "apple-touch-icon", href: `${base}apple-touch-icon.png` }],
-    ["meta", { name: "theme-color", content: "#2a1b39" }],
+    ["meta", { name: "theme-color", content: "#121419" }],
     ["meta", { property: "og:site_name", content: "Swofty Launcher" }],
     ["meta", { property: "og:image", content: `${site}/screenshots/hero-launcher.png` }],
     ["link", { rel: "preconnect", href: "https://fonts.googleapis.com" }],

@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useData, useRoute, withBase } from "vitepress";
 import { VPNavBarSearch, VPSocialLink } from "vitepress/theme-without-fonts";
 import Icon from "./Icon.vue";
+import SiteHeader from "../site/SiteHeader.vue";
 import NavItem from "./NavItem.vue";
 import type { DocsThemeConfig, NavItem as Item } from "../types";
 import { useGame } from "../games";
@@ -69,11 +70,12 @@ function parts(text: string) {
 }
 
 const themes = [
+  { id: "launcher", icon: "home", label: "Launcher theme" },
   { id: "dark", icon: "moon", label: "Dark theme" },
   { id: "peach", icon: "feather", label: "Peach theme" },
   { id: "ocean", icon: "umbrella", label: "Ocean theme" },
 ];
-const current = ref("peach");
+const current = ref("launcher");
 
 function pick(id: string) {
   const root = document.documentElement;
@@ -107,6 +109,7 @@ onUnmounted(() => window.removeEventListener("hashchange", syncHash));
 </script>
 
 <template>
+  <SiteHeader />
   <div class="flash-docs" :class="{ 'menu-open': menuOpen, wide: frontmatter.wide }">
     <a class="skip-link" href="#flash-main">Skip to content</a>
 
@@ -208,14 +211,6 @@ onUnmounted(() => window.removeEventListener("hashchange", syncHash));
     </div>
 
     <div class="overlay actions">
-      <a
-        class="publish"
-        href="https://publish.f1.swofty.net"
-        aria-label="Publishing"
-        title="Publish addons"
-      >
-        <Icon name="upload" /><span>Publishing</span>
-      </a>
       <a
         class="publish"
         :class="{ selected: samePage('/dmca', route.path) }"

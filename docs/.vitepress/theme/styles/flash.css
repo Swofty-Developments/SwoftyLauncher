@@ -5,7 +5,49 @@
  * Selectors are scoped to .flash-docs and adjusted for VitePress. The peach theme is the default.
  */
 
+/* The default: the launcher's palette, so the docs sit under the same bar as the rest of the site. */
+
 :root,
+.flash-theme-launcher {
+  --flash-gray: #181b22;
+  --flash-gray-dark: #1c202a;
+  --flash-gray-darker: #14171d;
+  --flash-gray-darkest: #121419;
+  --flash-white: #f1f1f6;
+  --flash-light: #b3b8c6;
+  --flash-less-light: #8c93a5;
+  --flash-less-dark: #353b49;
+  --flash-dark: #272c38;
+  --flash-darker: #1f232d;
+  --flash-blue: #7ea2ff;
+  --flash-cyan-light: #a5e6ff;
+  --flash-cyan: #63aef5;
+  --flash-cyan-dark: #3c6f9f;
+  --flash-cyan-darker: #24415f;
+  --flash-green: #5fd38a;
+  --flash-purple: #a9a0ec;
+  --flash-pink: #ff5fa2;
+  --flash-skin: #a9a0ec;
+  --flash-dark-skin: #2b2d47;
+  --flash-red: #f07b72;
+  --flash-yellow: #f4b942;
+  --flash-orange: #f7cf7d;
+  --flash-dark-orange: #4a3c1e;
+  --flash-border: #353b49;
+  --flash-hover: #272c38;
+  --flash-hover-light: #353b49;
+  --flash-shade: rgba(0, 0, 0, 0.25);
+  --flash-shadow: rgba(0, 0, 0, 0.3);
+
+  --flash-body-bg: var(--flash-gray);
+  --flash-h1-color: var(--flash-white);
+  --flash-tab-selected-bg: #2b2d47;
+  --flash-tab-selected-color: var(--flash-white);
+  --flash-search-match: var(--flash-yellow);
+  --flash-nav-arrow: var(--flash-light);
+  --flash-highlight: #a9a0ec;
+}
+
 .flash-theme-peach {
   --flash-gray: #372733;
   --flash-gray-dark: #342030;
@@ -236,7 +278,7 @@
 
 .flash-docs > nav > header {
   display: grid;
-  font-family: "Open Sans", sans-serif;
+  font-family: "Onest", sans-serif;
   font-weight: bold;
   color: var(--flash-white);
   grid-template-columns: 1fr min-content;
@@ -312,7 +354,7 @@
   padding: 0.35rem 0.75rem;
   border: 0.15rem solid var(--flash-dark);
   border-radius: 9999px;
-  font-family: "Open Sans", sans-serif;
+  font-family: "Onest", sans-serif;
   font-weight: 600;
   color: var(--flash-light);
   text-decoration: none;
@@ -352,7 +394,7 @@
   display: grid;
   grid-template-columns: 1rem 1fr 1rem;
   align-items: center;
-  font-family: "Open Sans", sans-serif;
+  font-family: "Onest", sans-serif;
   color: var(--flash-white);
   padding: 0.5rem;
   background-color: rgba(0, 0, 0, 0);
@@ -402,7 +444,7 @@
 }
 
 .flash-docs > nav > .content:not(.monospace) {
-  font-family: "Open Sans", sans-serif;
+  font-family: "Onest", sans-serif;
 }
 
 .flash-docs > nav > .content:not(.monospace) summary {
@@ -532,7 +574,7 @@
 }
 
 .flash-docs > nav .nothing-found {
-  font-family: "Open Sans", sans-serif;
+  font-family: "Onest", sans-serif;
   color: var(--flash-light);
   margin-left: 1rem;
 }
@@ -588,7 +630,7 @@
 .flash-docs main {
   display: flex;
   flex-direction: column;
-  font-family: "Open Sans", sans-serif;
+  font-family: "Onest", sans-serif;
   padding: 1.5rem;
   min-width: 0;
 }
@@ -636,7 +678,7 @@
 }
 
 .flash-docs main h1 {
-  font-family: "Varela Round", sans-serif;
+  font-family: "Onest", sans-serif;
   font-weight: bold;
   font-size: 3rem;
   color: var(--flash-h1-color);
@@ -656,7 +698,7 @@
 }
 
 .flash-docs main h2 {
-  font-family: "Varela Round", sans-serif;
+  font-family: "Onest", sans-serif;
   font-weight: bold;
   font-size: 1.75rem;
   margin-top: 1.5rem;
@@ -664,7 +706,7 @@
 }
 
 .flash-docs main h3 {
-  font-family: "Varela Round", sans-serif;
+  font-family: "Onest", sans-serif;
   font-weight: bold;
   font-size: 1.6rem;
   margin-top: 0.5rem;
@@ -672,7 +714,7 @@
 }
 
 .flash-docs main h4 {
-  font-family: "Varela Round", sans-serif;
+  font-family: "Onest", sans-serif;
   font-weight: bold;
   font-size: 1.3rem;
 }
@@ -701,7 +743,7 @@
 }
 
 .flash-docs main .section > summary {
-  font-family: "Varela Round", sans-serif;
+  font-family: "Onest", sans-serif;
   font-weight: bold;
   font-size: 1.75rem;
   display: block;
@@ -747,7 +789,7 @@
 }
 
 .flash-docs main .badge {
-  font-family: "Open Sans", sans-serif;
+  font-family: "Onest", sans-serif;
   font-size: 1rem;
   background-color: var(--flash-dark);
   color: var(--flash-light);

@@ -261,7 +261,7 @@
   gap: 0.25rem;
   padding: 0.25rem;
   border-radius: 9999px;
-  background: rgba(22, 5, 3, 0.9);
+  background: var(--sw-chrome, rgba(22, 5, 3, 0.9));
   text-shadow: none;
 }
 
@@ -302,7 +302,7 @@
   margin: 0.25rem 0 0;
   padding: 0.4rem 0.9rem;
   border-radius: 6px;
-  background: rgba(22, 5, 3, 0.9);
+  background: var(--sw-chrome, rgba(22, 5, 3, 0.9));
   color: var(--lp-coral-pale);
   font-size: 0.95rem;
 }
@@ -1245,4 +1245,65 @@
   .lp-footer {
     padding-top: 6rem;
   }
+}
+
+/* The launcher's palette and type over the shapes above. */
+
+.sw.lp {
+  --lp-plum-top: var(--sw-bg);
+  --lp-plum: var(--sw-bg);
+  --lp-plum-deep: var(--sw-chrome);
+  --lp-plum-line: var(--sw-line);
+  --lp-card: var(--sw-surface);
+  --lp-ink: var(--sw-hover);
+  --lp-glow: transparent;
+  --lp-coral: var(--sw-violet-hi);
+  --lp-coral-pale: var(--sw-text);
+  --lp-rose: var(--sw-violet);
+  --lp-rose-ink: var(--sw-chrome);
+  --lp-gold: var(--sw-gold);
+  --lp-mint: var(--sw-green);
+  --lp-text: var(--sw-text);
+  --lp-text-dim: var(--sw-dim);
+  --lp-code-bg: var(--sw-chrome);
+  overflow-x: clip;
+  background:
+    linear-gradient(color-mix(in srgb, #63aef5 14%, transparent), transparent 320px) no-repeat,
+    var(--sw-bg);
+  font-family: var(--sw-font);
+}
+
+.sw.lp :is(h1, h2, h3, h4) {
+  font-family: var(--sw-display);
+  font-weight: 700;
+}
+
+.sw .dl-main {
+  border-color: var(--sw-violet);
+  background: var(--sw-violet);
+  color: #fff;
+}
+
+.sw .dl .dl-chevron {
+  border-color: #7b6fcb;
+  background: #7b6fcb;
+  color: #fff;
+}
+
+.sw .dl-pop {
+  border: 0;
+  background: #262b37;
+}
+
+.sw .dl-chevron::before {
+  display: none;
+}
+
+.sw .lp-games {
+  background: var(--sw-chrome);
+}
+
+.sw .lp-game[aria-current] {
+  background-color: var(--sw-violet);
+  color: #fff;
 }
