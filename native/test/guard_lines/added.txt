@@ -266,3 +266,9 @@ off [trackspace] gap guard off (SWOFTY_TRACK_SPACE_GAP_GUARD=%s)
 unresolved [trackspace] gap guard off: needs Game_TrackSpace_LapDistance and Game_TrackSpace_NearestVolume, which this build does not resolve
 armed [trackspace] gap guard armed: a position outside the track's track space takes the lap distance of the nearest part of the track instead of faulting
 not_installed [trackspace] gap guard did not install (see the [core] lines)
+
+[particle_life]
+off [vfx] particle lifetime guard off (SWOFTY_PARTICLE_LIFE_GUARD=%s)
+unresolved [vfx] particle lifetime guard off: needs Render_VfxJob_RunParallelForEach and g_Game_Vfx_FloatParams, which this build does not resolve
+armed [vfx] particle lifetime guard armed: a car value that is not a number is read as 0 by the particle effects, so their particles expire instead of filling the PARAMETER_STUDIO heap
+not_installed [vfx] particle lifetime guard did not install (see the [core] lines)

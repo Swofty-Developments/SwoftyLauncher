@@ -306,6 +306,10 @@
 %s
 %s
 
+[log engine/particle_life_guard.cpp]
+[vfx] particle lifetime guard: %llu values, %llu runs in %.1f s, %.2f us each
+[vfx] %llu car value(s) for the particle effects are not a number (first at index %llu); they are read as 0, so their particles still expire%s
+
 [log engine/param_studio_slots_guard.cpp]
 [vfx] parameter studio: car id %u at table position %llu has no vehicle slot (the game keeps %u); its lights and flames are not queued%s
 
