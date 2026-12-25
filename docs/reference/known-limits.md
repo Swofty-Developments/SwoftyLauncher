@@ -67,13 +67,14 @@ How the game reads this list was followed in the main function only. Two helper 
 
 ### Trees
 
-The exact number for one SpeedTree model, and what it counts, isn't known. The source is tests by two track authors, not the game's code, and their game version wasn't recorded:
+The exact number for one SpeedTree model, and what it counts, isn't known. The source is tests in the game, not its code. For the first three, by two track authors, the game version wasn't recorded:
 
 - 5,868 of one model in one layer: everything was drawn.
 - 7,477 in one layer: almost the whole track was missing. Split over two layers, part of it came back.
 - 6,002 of one model, next to 4,131 of a second one: almost the whole track was missing. This was the other author's track.
+- 6,100 of one model on a small track: all drawn, in one layer and in two.
 
-So the limit is probably between 5,868 and 6,002, and it may count for each layer. Stay at 3,900, the number [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
+So the number per model alone is not the limit. What emptied the larger tracks is open. Stay at 3,900, the safe value [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
 
 The game's list for moving objects starts with room for 6,000. That isn't the tree limit: it is only the size the list starts with.
 
