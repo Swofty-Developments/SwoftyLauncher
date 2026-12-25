@@ -459,7 +459,11 @@ impl Side {
             && let Some(saved) = self
                 .copy()
                 .and_then(|c| swofty_core::games::f1_manager_24::saved_dir(&c.dir))
-            && swofty_core::games::f1_manager_24::native::mark_looks_fault(&saved, end.exit_code)
+            && swofty_core::games::f1_manager_24::native::mark_looks_fault(
+                &saved,
+                &run.started.session,
+                end.exit_code,
+            )
         {
             crate::app::app_log::note(&format!(
                 "games: {} ended ({status}) close to a car look apply; a fault the core saw, or a second such end in a row, pauses the car looks",

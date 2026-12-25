@@ -8363,6 +8363,52 @@ static void race_restart(const Layout &layout)
            "code that is another is not called");
 }
 
+// A launcher that hangs keeps its connection: a hold it has to renew ends soon after it last did.
+static void race_start_hold_renewed(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    for (bool renews : {true, false}) {
+        RoomGame guest(layout);
+        const uintptr_t at = guest.own.at();
+        const auto stands = [&] { return guest.r.l.race_delta(at, 0.02f) == 0; };
+        const auto lines = [&](std::string_view what) {
+            return std::count_if(guest.r.lines.begin(), guest.r.lines.end(),
+                                 [&](const std::string &l) { return l.find(what) != std::string::npos; });
+        };
+        guest.own.commit(1, 0, 1);
+        guest.r.tick(at);
+        guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+        guest.r.l.puppet(true, 4);
+        guest.r.l.hold_start(true, 4, renews);
+        expect(stands(), "it stands at its lights");
+        for (int i = 0; i < 60; i++) {
+            check::pass_time(3000);
+            if (renews)
+                guest.r.l.hold_start(true, 4, true);
+            expect(stands(), "for as long as its launcher says so");
+        }
+        check::pass_time(Puppet::HOLD_RENEW_MS - 1);
+        expect(stands(), "a launcher that is late lets nobody go");
+        check::pass_time(1);
+        expect(stands() == !renews, "one that hangs does, and one that never renews keeps its long limit");
+        expect(!renews || (!stands() && lines("this game's start goes on: its launcher no longer asks for it") == 1),
+               "with one line that says why");
+        guest.r.l.hold_start(true, 4, renews);
+        expect(stands() == !renews, "a launcher that wakes up again does not stop a start that goes on");
+    }
+    // The race is there only after the launcher hung.
+    RoomGame guest(layout);
+    const uintptr_t at = guest.own.at();
+    guest.own.commit(1, 0, 1);
+    guest.r.tick(at);
+    guest.r.l.puppet(true, 4);
+    guest.r.l.hold_start(true, 4, true);
+    check::pass_time(Puppet::HOLD_RENEW_MS);
+    guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+    expect(guest.r.l.race_delta(at, 0.02f) != 0, "a hold that ran out before the lights holds nothing at them");
+}
+
 // Only the module that shows the session now can hold its start, whatever the one before it asked for.
 static void race_start_hold_swap(const Layout &layout)
 {
@@ -10963,6 +11009,7 @@ int main()
         race_state(layout);
         race_start_hold(layout);
         race_restart(layout);
+        race_start_hold_renewed(layout);
         race_start_hold_swap(layout);
         race_stand_before_shown(layout);
         race_weather(layout);
