@@ -327,6 +327,7 @@ impl<M> Store<M> {
             None => empty(name),
         };
         p.name = name.to_owned();
+        p.share = None;
         if p.is_vanilla() {
             p = empty(name);
         }

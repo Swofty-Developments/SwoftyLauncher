@@ -127,6 +127,7 @@ impl Store {
             None => Profile::new(name),
         };
         p.name = name.into();
+        p.share = None;
         p.normalise();
         self.adopt_builtins(&mut p);
         if from.is_none() {
