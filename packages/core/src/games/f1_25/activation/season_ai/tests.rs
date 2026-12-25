@@ -586,24 +586,26 @@ fn an_archive_that_could_not_be_read_is_tried_again_for_the_next_team() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// The brake lines are known, so only the tables can't be read.
+/// The shapes and brake lines are known, so only the later read fails.
 #[test]
 fn tables_that_could_not_be_read_are_not_taken_for_a_miss() {
     let dir = dir("unread-tables");
-    let ai = team(vec![reference(&dir, "melbourne", "medium", 7)]);
-    let used = || {
-        let resources = &mut stand_ins(&dir, "medium");
-        apply(resources, &ai, "ferrari", None, &Packer::default()).unwrap()
-    };
     let shape = Shape::of(&stand_ins(&dir, "medium"));
-    assert!(ai.refs[0].may_fit("ferrari", &shape, Fit::Same));
-    for path in [&ai.refs[0].season.path, &ai.refs[0].stock[1].1.path] {
+    let paths: [fn(&Reference) -> &PathBuf; 2] = [|r| &r.season.path, |r| &r.stock[1].1.path];
+    for path in paths {
+        let ai = team(vec![reference(&dir, "melbourne", "medium", 7)]);
+        let used = || {
+            let resources = &mut stand_ins(&dir, "medium");
+            apply(resources, &ai, "ferrari", None, &Packer::default()).unwrap()
+        };
+        let path = path(&ai.refs[0]);
+        assert!(ai.refs[0].may_fit("ferrari", &shape, Fit::Same));
         let whole = std::fs::read(path).unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(used(), None);
         std::fs::write(path, whole).unwrap();
+        assert_eq!(used().as_deref(), Some("melbourne"));
     }
-    assert_eq!(used().as_deref(), Some("melbourne"));
     std::fs::remove_dir_all(&dir).ok();
 }
 
