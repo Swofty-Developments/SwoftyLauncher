@@ -285,6 +285,12 @@ TrackHighlights_N
 TrackVideo_N
 ```
 
+### Keep the object count below 24,500
+
+The game shows at most 24,500 placed objects on a track. Its `config.xml` sets the limit as `Renderer.maxStaticInstances`, and it counts the whole track, however many layer files the objects are in. Above it the track still loads without an error, but scenery goes missing: a test track with 24,495 objects showed all of them, and with 30,602 much of its scenery was invisible. Barriers can disappear too, while cars still hit them.
+
+Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: the game's own buffers may not grow with it, which is the suspected cause of a [crash during the session](/reference/crash-causes#native-addons).
+
 ### Give it its own circuit intro
 
 Use `"broadcast_intro": true` in the track record for the race title, opening shots, commentary and weather. If you have a rendered circuit map, supplying a `video` enables those shots automatically for its series.
