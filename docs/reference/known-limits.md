@@ -19,6 +19,15 @@ F1 25 has fixed limits for what a track can hold and what it can draw. Past some
 
 Where Swofty's core raises or guards a limit, that is the state of launcher 1.13.43.
 
+## Watch out for
+
+**More than 26 cars in a formation lap.** Read from the code, not tested. The addresses are from Steam 1.0.141.
+
+- The game keeps 26 entries of `0x4c` bytes for the formation lap, from `+0x29c` of its object. `Sess_FormationLap_CacheVehicleOnMsg` (`0x140b81d40`) fills them.
+- The branch at `0x140b81de1` doesn't check the number of the car. The 27th car, number 26, writes from `+0xa54`, over the pointers at `+0xa68`, `+0xa70` and `+0xa80`. The same function uses these pointers again, so a crash is likely.
+- The other branch returns for a number above 25 before it writes (`0x140b81dc0`).
+- A guard could skip numbers of 26 and above in the unchecked branch too. Those cars would have no stored formation lap data. The save function (`0x140b82580`) writes only 26 entries as well.
+
 ## Tracks
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
@@ -87,7 +96,7 @@ Too many trees could fill the drawing memory, and everything drawn later would t
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Cars remembered in the formation lap | 26 | Code | One of the two ways the game stores a car there doesn't check the number. The 27th car then overwrites pointers behind the table, and a crash is likely. Saving leaves out cars from the 27th on | Not tested | 1.0.141 |
+| Cars remembered in the formation lap | 26 | Code | A crash is likely, see [Watch out for](#watch-out-for). Saving leaves out cars from the 27th on | Not tested | 1.0.141 |
 | 3D pit boards | 27, two for each team | Code | The board is stored without a check, over the data behind the table. Whether the game ever asks for board 28 isn't known | Not tested | 1.0.141 |
 | Laps kept for each car | 200 | Code. The way for your own car wasn't read in full | Lap 201 replaces lap 1. Best laps are then found among the last 200 only | No, judging from the code. Many places use the number | 1.0.141 |
 | Points places | 26 | Core | Not known | Not known | Launcher 1.13.43 |
