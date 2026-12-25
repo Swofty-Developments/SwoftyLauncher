@@ -27,6 +27,7 @@ export default {
     app.component("Home", Home);
     app.component("TimeTrial", TimeTrial);
     app.component("AddonBrowser", defineAsyncComponent(() => import("./addons/AddonBrowser.vue")));
+    app.component("SharedProfile", defineAsyncComponent(() => import("./shares/SharedProfile.vue")));
     app.component("SurveysPage", defineAsyncComponent(() => import("./surveys/SurveysPage.vue")));
     app.component("PublishPage", defineAsyncComponent(() => import("./publish/PublishPage.vue")));
     app.component("Example", Example);
