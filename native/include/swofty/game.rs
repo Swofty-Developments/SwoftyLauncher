@@ -4323,6 +4323,8 @@ pub type Car_Register_DetachablePart_Thunk_t = unsafe extern "C" fn(
     k: f32,
 );
 pub type Car_Reset_LastFittedUpgrade_t = unsafe extern "C" fn(inst: *mut c_void);
+pub type Car_State_Read_Snapshot_t =
+    unsafe extern "C" fn(car_recordable: *mut c_void, stream: *mut c_void, blend: f32);
 pub type Car_SuspensionDamage_OnCollision_t =
     unsafe extern "C" fn(susp_damage: *mut c_void, contact: *mut c_void);
 pub type Car_TerminalDamage_UpdateVehicle_t = unsafe extern "C" fn(system: *mut c_void, veh: u8);
@@ -6804,6 +6806,11 @@ pub mod bindings {
         id: "Car_Setup_ApplyTuning",
         kind: "func",
         status: Status::Stable,
+    };
+    pub const Car_State_Read_Snapshot: Binding = Binding {
+        id: "Car_State_Read_Snapshot",
+        kind: "func",
+        status: Status::Experimental,
     };
     pub const Car_SteeringWheelLeds_Update: Binding = Binding {
         id: "Car_SteeringWheelLeds_Update",
@@ -12952,6 +12959,16 @@ pub mod bindings {
     };
     pub const Game_Mfd_FuelMixUp: Binding = Binding {
         id: "Game_Mfd_FuelMixUp",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_MidSessionSave_GetReplayBuffers: Binding = Binding {
+        id: "Game_MidSessionSave_GetReplayBuffers",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_MidSessionSave_Validate: Binding = Binding {
+        id: "Game_MidSessionSave_Validate",
         kind: "func",
         status: Status::Experimental,
     };
