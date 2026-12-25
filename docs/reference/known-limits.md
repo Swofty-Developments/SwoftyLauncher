@@ -67,12 +67,16 @@ How the game reads this list was followed in the main function only. Two helper 
 
 ### Trees
 
-The exact number for one SpeedTree model, and what it counts, isn't known. The source is tests in the game, not its code. For the first three, by two track authors, the game version wasn't recorded:
+The exact number for one SpeedTree model, and what it counts, isn't known. The source is tests in the game by two track authors, not its code. The game version wasn't recorded. The game has older tree models, whose names start with `st_`, and newer ones with `spt_`:
 
-- 5,868 of one model in one layer: everything was drawn.
-- 7,477 in one layer: almost the whole track was missing. Split over two layers, part of it came back.
-- 6,002 of one model, next to 4,131 of a second one: almost the whole track was missing. This was the other author's track.
-- 6,100 of one model on a small track: all drawn, in one layer and in two.
+| Author | Most placed tree model | Type | Trees in total | What the game drew |
+|---|---|---|---|---|
+| First | 5,868 in one layer | not known | not known | Everything |
+| First | 7,477 in one layer | not known | not known | Almost nothing of the track |
+| First | 7,477, split over two layers | not known | not known | Part of the track |
+| Second | 3,900, four models with that many each | `st_` | 15,600 | Everything |
+| Second | 6,002, and 4,131 of a second model | `st_` | 16,142 | Almost nothing of the track |
+| Second | 6,100, in one layer and in two | `spt_` | 10,204 | Everything |
 
 So the number per model alone is not the limit. What emptied the larger tracks is open. Stay at 3,900, the safe value [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
 
