@@ -6,6 +6,34 @@ use swofty_formats::pkg::{Arr, Node, Obj, Pkg, Val};
 
 use super::*;
 
+fn apply(
+    resources: &mut [Resource],
+    team: &SeasonAi,
+    from: &str,
+    lap_metres: Option<f32>,
+    packer: &Packer,
+) -> Result<Option<String>> {
+    let shape = Shape::of(resources);
+    super::apply(resources, team, from, Some(&shape), lap_metres, packer)
+}
+
+fn apply_later(
+    resources: &mut [Resource],
+    team: &SeasonAi,
+    from: &str,
+    lap_metres: Option<f32>,
+    packer: &Packer,
+) -> Result<Option<String>> {
+    let shape = Shape::of(resources);
+    super::apply_later(resources, team, from, Some(&shape), lap_metres, packer)
+}
+
+/// How often `references` were scaled from in full.
+pub(crate) fn times_scaled(references: &[Reference]) -> usize {
+    let scaled = |r: &Reference| r.tried.scaled.load(std::sync::atomic::Ordering::Relaxed);
+    references.iter().map(scaled).sum()
+}
+
 fn fp(v: f32) -> Node {
     Node::Val(Val::raw(FP32, v.to_le_bytes()))
 }
@@ -127,7 +155,7 @@ fn vp_set(mass: f32, grip: f32, speeds: &[f32]) -> VpSet {
     VpSet { head, times }
 }
 
-fn vp_block(mass: f32, speeds: &[f32]) -> Vec<u8> {
+pub(crate) fn vp_block(mass: f32, speeds: &[f32]) -> Vec<u8> {
     write_vp(&[
         VpBlock {
             version: 3,
@@ -288,19 +316,15 @@ const KINDS: [(&str, &str); 7] = [
     ("brakelinesettings", "AIBrakeSettings"),
 ];
 
-#[allow(clippy::too_many_arguments)]
-fn archive(
-    dir: &Path,
-    name: &str,
-    track: &str,
-    team: &str,
+/// The AI data of one team as the resources at `at`, the folder and name they share.
+pub(crate) fn ai_data(
+    at: &str,
     variation: &str,
     mass: f32,
     corner: f32,
     vp: &[u8],
     brake: u8,
-) -> PathBuf {
-    let at = format!("eaid://environment_package/tracks/{track}/ai/sw_2008_vehicle_package/{team}/{team}");
+) -> Vec<Resource> {
     let docs = |ext: &str| match ext {
         "vp_times" => vp.to_vec(),
         "brakelinesettings" => vec![brake; 16],
@@ -313,10 +337,26 @@ fn archive(
         .unwrap(),
         _ => table(variation, mass, &[&[mass, mass * 2.0]]).to_bytes().unwrap(),
     };
-    let resources = KINDS
+    KINDS
         .iter()
         .map(|(ext, kind)| resource(&format!("{at}.{ext}"), kind, docs(ext)))
-        .collect();
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn archive(
+    dir: &Path,
+    name: &str,
+    track: &str,
+    team: &str,
+    variation: &str,
+    mass: f32,
+    corner: f32,
+    vp: &[u8],
+    brake: u8,
+) -> PathBuf {
+    let at = format!("eaid://environment_package/tracks/{track}/ai/sw_2008_vehicle_package/{team}/{team}");
+    let resources = ai_data(&at, variation, mass, corner, vp, brake);
     let mut header = [0u8; HEADER_LEN];
     header[..4].copy_from_slice(MAGIC);
     header[4..8].copy_from_slice(&3u32.to_le_bytes());
@@ -402,14 +442,14 @@ fn reference(dir: &Path, track: &str, variation: &str, donor_brake: u8) -> Refer
         &vp_block(800.0, &speeds),
         99,
     );
-    Reference {
-        track: track.to_owned(),
-        season,
-        stock: vec![
+    Reference::new(
+        track.to_owned(),
+        Original::new(season),
+        vec![
             ("williams".into(), Original::new(other)),
             ("ferrari".into(), Original::new(stock)),
         ],
-    }
+    )
 }
 
 fn team(refs: Vec<Reference>) -> SeasonAi {
@@ -481,14 +521,15 @@ fn stand_ins_scaled_on_several_threads_are_the_same_bytes() {
     let added = zstd_stand_ins(&dir);
     let reference = reference(&dir, "melbourne", "medium", 7);
     let scaled = |threads: usize| {
-        let ai = team(vec![Reference {
-            stock: reference
-                .stock
-                .iter()
-                .map(|(from, original)| (from.clone(), Original::new(original.path.clone())))
+        let unread = |original: &Original| Original::new(original.path.clone());
+        let stock = reference.stock.iter();
+        let ai = team(vec![Reference::new(
+            reference.track.clone(),
+            unread(&reference.season),
+            stock
+                .map(|(from, original)| (from.clone(), unread(original)))
                 .collect(),
-            ..reference.clone()
-        }]);
+        )]);
         let packer = Packer::default();
         let teams = [
             "ferrari", "williams", "ferrari", "williams", "ferrari", "williams",
@@ -629,11 +670,11 @@ fn the_scaling_predicts_the_seasons_own_data_on_a_track_it_was_left_out_for() {
             .join(track)
             .join(format!("ai/f1_2025_vehicle_package/{team}/{team}.erp"))
     };
-    let reference = Reference {
-        track: from.clone(),
-        season: at(&season, &from),
-        stock: vec![(team.clone(), Original::new(stock_at(&from)))],
-    };
+    let reference = Reference::new(
+        from.clone(),
+        Original::new(at(&season, &from)),
+        vec![(team.clone(), Original::new(stock_at(&from)))],
+    );
     let file = ErpFile::open(&stock_at(&to)).unwrap();
     let mut resources: Vec<Resource> = file.erp.resources.iter().map(|r| file.load(r).unwrap()).collect();
     let ai = SeasonAi {
