@@ -1,0 +1,50 @@
+/* Onest and Saira Extra Condensed, SIL Open Font License 1.1 (docs/public/fonts/OFL-*.txt). */
+
+@font-face {
+  font-family: "Onest";
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/onest-regular.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Onest";
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/onest-medium.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Onest";
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/onest-semibold.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Onest";
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/onest-bold.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Saira Extra Condensed";
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/sairaextracondensed-semibold.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Saira Extra Condensed";
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/sairaextracondensed-bold.woff2) format("woff2");
+}
+
+@font-face {
+  font-family: "Saira Extra Condensed";
+  font-weight: 800;
+  font-display: swap;
+  src: url(/fonts/sairaextracondensed-extrabold.woff2) format("woff2");
+}
