@@ -2990,6 +2990,8 @@ __asm__(".section .xtls,\"xr\"\n"
         "sub $0x120,%rsp\n.seh_stackalloc 0x120\n"
         ".seh_endprologue\n"
         "mov %edx,0xa8(%rsp)\n"
+        "mov fake_replay_state(%rip),%rax\n"
+        "mov %rax,0x98(%rsp)\n"
         "lea 0x30(%rsp),%r13\n"
         "movl %r8d,4(%r13)\n"
         "movl $0,0x10(%r13)\n"
@@ -3022,7 +3024,7 @@ __asm__(".section .xtls,\"xr\"\n"
         ".text\n");
 uint64_t fake_replay_read(void *entry, uint32_t stored_size, uint32_t mode);
 
-uint64_t fake_applied;
+uint64_t fake_applied, fake_replay_state;
 uintptr_t fake_stream_obj;
 static uintptr_t fake_stream_vt[0x20], fake_rec_vt[0x10];
 static uintptr_t fake_rec_obj[2][1];
@@ -3374,6 +3376,74 @@ static void run_stored_read(void)
     memset(stored_data, 0x86, sizeof stored_data);
     read_stored(0, 0x900, 0x900);
     printf("      stored state: the next block is %s\n", next_block_intact() ? "intact" : "overrun");
+    fflush(stdout);
+}
+
+// VehicleResetToPitLineSystem's read (Steam 0x14f344d00, reached by a jump from 0x142f3a090), the game's bytes: a count from the
+// stream, then 4 bytes for each into +0x30 of that item of the list at +0x28, two at a time and an odd one last.
+__asm__(".section .xtls,\"xr\"\n"
+        ".globl fake_pit_line_read\n"
+        "fake_pit_line_read:\n"
+        ".byte 0xE9\n.long .Lplread - . - 4\n"
+        ".Lplread:\n"
+        ".byte 0x4C,0x8B,0x42,0x08,0x49,0x8B,0x00,0x49,0x83,0xC0,0x08,0x4C,0x89,0x42,0x08,0x48,0x85,0xC0,0x74,0x74\n"
+        ".byte 0x48,0x83,0xF8,0x01,0x75,0x05,0x45,0x31,0xC9,0xEB,0x52,0x49,0x89,0xC2,0x49,0x83,0xE2,0xFE,0x45,0x31,0xC9\n"
+        ".byte 0x0F,0x1F,0x80,0x00,0x00,0x00,0x00,0x4C,0x8B,0x59,0x28,0x4F,0x8B,0x1C,0xCB,0x45,0x8B,0x00,0x45,0x89,0x43,0x30\n"
+        ".byte 0x4C,0x8B,0x42,0x08,0x4D,0x8D,0x58,0x04,0x4C,0x89,0x5A,0x08,0x4C,0x8B,0x59,0x28,0x4F,0x8B,0x5C,0xCB,0x08\n"
+        ".byte 0x45,0x8B,0x40,0x04,0x45,0x89,0x43,0x30,0x4C,0x8B,0x42,0x08,0x49,0x83,0xC0,0x04,0x4C,0x89,0x42,0x08\n"
+        ".byte 0x49,0x83,0xC1,0x02,0x4D,0x39,0xCA,0x75,0xBF,0xA8,0x01,0x74,0x13,0x48,0x8B,0x41,0x28,0x4A,0x8B,0x04,0xC8\n"
+        ".byte 0x41,0x8B,0x08,0x89,0x48,0x30,0x48,0x83,0x42,0x08,0x04,0xC3\n"
+        ".text\n");
+void fake_pit_line_read(void *self, void *stream);
+
+static uintptr_t pit_line_vt[0x10];
+static uint32_t pit_line_items[4][0x10];
+static uint32_t *pit_line_list[4] = {pit_line_items[0], pit_line_items[1], pit_line_items[2], pit_line_items[3]};
+static struct {
+    const uintptr_t *vt;
+    uintptr_t other[4];
+    uint32_t **begin, **end;
+} pit_line = {pit_line_vt, {0}, 0, 0};
+static uint8_t pit_line_entry[0x688];
+static struct {
+    uint64_t records;
+    uint32_t value[4];
+} pit_line_state = {3, {7, 8, 9, 0}};
+
+// Reads the state of 3 cars in `mode` into a list of `items`, none when it was never made; returns how many items were written.
+static int read_pit_line(int made, int items, uint32_t mode)
+{
+    memset(pit_line_items, 0, sizeof pit_line_items);
+    for (int i = 0; i < 0x10; i++)
+        pit_line_vt[i] = (uintptr_t)&fake_pit_line_read;
+    pit_line.begin = made ? pit_line_list : 0;
+    pit_line.end = made ? pit_line_list + items : 0;
+    *(const char **)(pit_line_entry + 8) = "VehicleResetToPitLineSystem";
+    *(void **)(pit_line_entry + 0x10) = &pit_line;
+    fake_replay_state = (uint64_t)&pit_line_state;
+    fake_replay_read(pit_line_entry, 8 + 3 * 4, mode);
+    fake_replay_state = 0;
+    int written = 0;
+    for (int i = 0; i < 4; i++)
+        written += pit_line_items[i][0x30 / 4] == (i < 3 ? 7u + i : 1u);
+    return written;
+}
+
+static void test_short_list(void)
+{
+    replay_entries_init();
+    for (uint32_t mode = 1; mode <= 2; mode++) {
+        expect(read_pit_line(1, 3, mode) == 3, "short list: records the list has items for are applied");
+        expect(read_pit_line(1, 4, mode) == 3, "short list: a list longer than the records is applied");
+        expect(read_pit_line(0, 0, mode) == 0, "short list: a state of 3 cars is left out when the list was never made");
+        expect(read_pit_line(1, 2, mode) == 0, "short list: a state of 3 cars is left out when the list has 2 items");
+    }
+}
+
+static void run_short_list(void)
+{
+    replay_entries_init();
+    printf("      short list: %d item(s) written for a list of 2\n", read_pit_line(1, 2, 1));
     fflush(stdout);
 }
 
@@ -4327,6 +4397,7 @@ int main(int argc, char **argv)
         test_ai_corner();
         test_replay_grid();
         test_stored_read();
+        test_short_list();
         test_garage_crew(1);
         test_pit_crew(1);
         test_garage_scene(1);
@@ -4397,6 +4468,8 @@ int main(int argc, char **argv)
         run_replay_grid();
     if (main_argc > 1 && !strcmp(main_argv[1], "stored_read"))
         run_stored_read();
+    if (main_argc > 1 && !strcmp(main_argv[1], "short_list"))
+        run_short_list();
     if (main_argc > 1 && !strcmp(main_argv[1], "garage_crew")) {
         const char *off = getenv("SWOFTY_GARAGE_CREW_GUARD");
         test_garage_crew(!(off && *off));

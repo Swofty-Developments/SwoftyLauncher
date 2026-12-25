@@ -614,6 +614,7 @@
 %s
 %s
 %s
+%s
 [replay] reset-to-garage read guard not hooked
 [replay] reset-to-garage read guard: the hook failed: %s
 [replay] reset-to-garage read guard armed: a replay with more car records than the session's component has items no longer crashes
@@ -624,8 +625,10 @@
 [replay] stored state guard off (SWOFTY_REPLAY_READ_GROW=%s)
 [replay] stored state guard off: this build does not resolve its sites
 [replay] stored state guard armed: a stored state larger than its holder gets a larger holder before it is read
+[replay] short list guard off (SWOFTY_REPLAY_EMPTY_LIST_GUARD=%s)
 [replay] read guard not hooked: %s%s
 [replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read
+[replay] short list guard armed: a stored state with more records than the session has items for is not applied
 
 [log session/replay_page_guard.cpp]
 [replay] page write: page %u is written again while the next page's write is still queued; waited %llu ms for it%s%s
