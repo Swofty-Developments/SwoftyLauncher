@@ -290,6 +290,15 @@ impl Store {
         })
     }
 
+    /// Deletes the profile `name` made a moment ago, unless an F1 25 saves folder of that name holds careers, left
+    /// from an older profile of that name: deleting the profile would delete them too. Whether it was deleted.
+    pub fn delete_new_profile(&self, name: &str) -> Result<bool> {
+        if self.plan_profile_deletion(name)?.saves {
+            return Ok(false);
+        }
+        self.delete_profile(name).map(|_| true)
+    }
+
     pub fn delete_profile(&self, name: &str) -> Result<ProfileDeletion> {
         let _write = profile_write();
         let plan = self.plan_profile_deletion(name)?;

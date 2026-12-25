@@ -115,6 +115,14 @@ impl GameStore {
         }
     }
 
+    /// Deletes the profile `name` made a moment ago, unless careers are saved under its name. Whether it was deleted.
+    pub(crate) fn delete_new_profile(&self, name: &str) -> swofty_core::Result<bool> {
+        match self {
+            Self::F1(store) => store.delete_new_profile(name),
+            Self::Side { addons, root } => addons.delete_profile(root, name).map(|_| true),
+        }
+    }
+
     pub(crate) fn delete_profile(&self, name: &str) -> swofty_core::Result<ProfileDeletion> {
         match self {
             Self::F1(store) => store.delete_profile(name),

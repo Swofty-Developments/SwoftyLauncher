@@ -843,7 +843,7 @@ impl Shell {
         });
         if let Err(e) = applied {
             crate::app::app_log::action("add shared profile").failed(&e);
-            if !update && let Err(e) = store.delete_profile(name) {
+            if !update && let Err(e) = store.delete_new_profile(name) {
                 crate::app::app_log::action("remove the empty shared profile").failed(&e);
             }
             window.notify(Notification::error(e.to_string()), cx);
