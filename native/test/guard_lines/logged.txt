@@ -77,6 +77,9 @@
 [career] setup steps guard off: needs %s, which this build does not resolve
 [career] setup steps guard off: the code for a step with no label is not where %s was proven to have it
 
+[log career/cutscene_car_guard.cpp]
+[cutscene] %s is not loaded; its driver keeps the parts it was spawned with%s
+
 [log career/driver_head_miss_guard.cpp]
 [drivers] %s
 [drivers] head guard off (SWOFTY_DRIVER_HEAD_GUARD=%s)
