@@ -24,9 +24,10 @@ Where Swofty's core raises or guards a limit, that is the state of launcher 1.13
 **More than 26 cars in a formation lap.** Read from the code, not tested. The addresses are from Steam 1.0.141.
 
 - The game keeps 26 entries of `0x4c` bytes for the formation lap, from `+0x29c` of its object. `Sess_FormationLap_CacheVehicleOnMsg` (`0x140b81d40`) fills them.
-- The branch at `0x140b81de1` doesn't check the number of the car and passes the entry on to be filled (`0x140b81e1a`). The entry of the 27th car, number 26, starts at `+0xa54` and reaches over the pointers at `+0xa70` and `+0xa80`. The function uses both itself, so a crash is likely.
+- The branch at `0x140b81de1` doesn't check the number of the car. It passes the address of the entry on to `0x140b81a90` (`0x140b81e1a`). For the 27th car, number 26, that address is `+0xa54`, behind the last entry. An entry there would reach over the pointers at `+0xa70` and `+0xa80`, which the function uses itself.
+- Inferred: `0x140b81a90` fills the entry and so overwrites the pointers. That function isn't used as evidence here. If it does, a crash is possible.
 - The other branch checks the number before it uses the entry (`0x140b81dc0`, `0x140b81e76`). When its slot is empty, it first writes a pointer into a second table (`0x140b81e6e`). The size of that table isn't known.
-- A guard could check the number in both branches before the first write, and skip 26 and above. Those cars would have no stored formation lap data. The save function (`0x140b82580`) writes only 26 entries as well.
+- A guard could check the number in both branches before the entry or the second table is used, and skip 26 and above. Those cars would have no stored formation lap data. The save function (`0x140b82580`) writes only 26 entries as well.
 
 ## Tracks
 
@@ -109,7 +110,7 @@ These depend on what the camera sees, so a track can look right in one place and
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Cars remembered in the formation lap | 26 | Code | A crash is likely, see [Watch out for](#watch-out-for). Saving leaves out cars from the 27th on | Not tested | 1.0.141 |
+| Cars remembered in the formation lap | 26 | Code | A crash is possible, see [Watch out for](#watch-out-for). Saving leaves out cars from the 27th on | Not tested | 1.0.141 |
 | Laps kept for each car | 200 | Code | One place that stores lap times goes back to the first entry after 200 (`0x142f31d10`). What the game does from lap 201 on isn't known | Not tested | 1.0.141 |
 | Grid slots | 32 | Code | Not known | No, judging from the code | 1.0.141 |
 | Garage crews | 32 | Code | The game's loops stop at 32 | No, judging from the code | 1.0.141 |
@@ -120,6 +121,12 @@ These depend on what the camera sees, so a track can look right in one place and
 ## Seasons and careers
 
 [Limits the build warns about](/reference/ops/database#limits-the-build-warns-about) and [Stat ids](/reference/ops/database#stat-ids) have the limits of the database. [The career's limits](/std/systems/career#readiness-and-limits) has the ones of a career.
+
+| Limit | Number | Source | Past it | Can it be raised? | Checked with |
+|---|---|---|---|---|---|
+| Save numbers (`mss_id_pool`), for the save made during a session | 64 | Code | When all are taken, number 0 is given again (`0x142d659c7`), so two saves can share the name `midsessions0`. That the older one is then overwritten is inferred | Not tested | 1.0.141 |
+
+This is not a limit of 64 saves: the list of saves grows. The game also frees these numbers wrongly (`0x1429d28bf`, `0x1429d445f`): it builds the mask with 32 bits. A number from 32 to 63 isn't given back, and freeing number 31 frees 31 to 63 together. So numbers can run out or be used twice before 64 are in use. This follows from the code and hasn't been seen in game.
 
 No fixed limit was found for the races of a season, the parts of a car or the tyre compounds. That doesn't mean there is none.
 
