@@ -433,6 +433,7 @@ constexpr uintptr_t ALL_READ = 0x16;
 uintptr_t leave_out_at = 0;
 safetyhook::MidHook h_keyframe, h_from_current, h_from_previous, h_into_previous, h_into_current;
 runtime::replay_grid::Tally read_grown_tally, left_out_tally;
+constexpr uint64_t STORED_LINES = 64;
 
 // Makes room for `need` bytes in the holder of the entry being read; `unread` of them are still in the stream. False when the
 // state is left out.
@@ -448,7 +449,7 @@ bool make_room(safetyhook::Context &c, uint64_t need, uint64_t unread, runtime::
         return true;
     const uintptr_t entry = rg::frame_slot(frame, rr::ENTRY);
     const uint64_t grown = plan == rr::Read::grow ? grow_holder(frame, entry, need, m) : 0;
-    if (grown ? read_grown_tally.first() : left_out_tally.first()) {
+    if ((grown ? read_grown_tally : left_out_tally).skipped.fetch_add(1, std::memory_order_relaxed) < STORED_LINES) {
         uintptr_t name = 0;
         swofty::mem::read(entry + rr::ENTRY_NAME, name);
         const std::string recordable = name_of(name);
