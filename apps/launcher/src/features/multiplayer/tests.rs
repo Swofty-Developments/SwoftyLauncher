@@ -1740,12 +1740,12 @@ mod career {
     use super::super::career::{
         CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
         career_by_hand, career_code_hint, career_doing, career_member_word, career_meta, career_steps,
-        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, outdated_lines,
-        pickable,
+        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, open_elsewhere,
+        outdated_lines, pickable,
     };
     use super::super::model::{
-        OwnFix, StepCard, after_access_change, back_word, followed, form_on, is_coop_room, kept_form,
-        race_settings, strip_words,
+        JoinAnswer, OwnFix, StepCard, after_access_change, back_word, followed, form_on, is_coop_room,
+        join_answer, kept_form, race_settings, strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
@@ -2224,6 +2224,48 @@ mod career {
             followed(Some(coop), None, coop, false).is_none(),
             "a room just left"
         );
+    }
+
+    #[test]
+    fn joining_with_a_room_already_shows_it_or_says_why_not() {
+        assert_eq!(join_answer(false, false, false, true), JoinAnswer::Joins);
+        for busy in [false, true] {
+            assert_eq!(
+                join_answer(true, busy, false, false),
+                JoinAnswer::Shows,
+                "an invite to the room the player is in, a previewed one too"
+            );
+        }
+        assert_eq!(
+            join_answer(false, true, false, false),
+            JoinAnswer::Says("Leave your room first, then join this one.")
+        );
+        assert_eq!(
+            join_answer(false, true, false, true),
+            JoinAnswer::Says("A room is already opening. Wait a moment, then join again.")
+        );
+        for own in [false, true] {
+            assert_eq!(
+                join_answer(own, true, true, false),
+                JoinAnswer::Says("Leaving the room…")
+            );
+        }
+    }
+
+    #[test]
+    fn a_career_open_in_the_partners_room_says_to_join_it() {
+        let members = [("u1", "Ana"), ("u2", "Max")];
+        let free = joined("4411", &members);
+        assert!(pickable(&free));
+        assert_eq!(open_elsewhere(&free, false), None);
+        let mut open = free;
+        open.room = Some("F1-7KQ2MX".into());
+        assert!(!pickable(&open));
+        assert_eq!(
+            open_elsewhere(&open, false).as_deref(),
+            Some("This career is open in room F1-7KQ2MX. Join that room to play on.")
+        );
+        assert_eq!(open_elsewhere(&open, true), None, "its card opens the room");
     }
 
     #[test]

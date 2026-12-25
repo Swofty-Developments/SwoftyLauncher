@@ -1037,6 +1037,32 @@ pub(crate) fn is_coop_room(room: Option<&RoomInfo>, from_coop: bool) -> bool {
     room.map_or(from_coop, RoomInfo::is_career)
 }
 
+/// What asking to join a room by its code does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JoinAnswer {
+    Joins,
+    /// It is the room this launcher is in, so its page shows.
+    Shows,
+    /// The launcher has another room, and this line says what to do about it.
+    Says(&'static str),
+}
+
+/// What asking to join a room does when it is this launcher's `own`, or the launcher is `busy` with another: that
+/// one is being left (`leaving`), or still being opened (`opening`), or the player is in it.
+pub(crate) fn join_answer(own: bool, busy: bool, leaving: bool, opening: bool) -> JoinAnswer {
+    if busy && leaving {
+        JoinAnswer::Says(tr("Leaving the room…"))
+    } else if own {
+        JoinAnswer::Shows
+    } else if !busy {
+        JoinAnswer::Joins
+    } else if opening {
+        JoinAnswer::Says(tr("A room is already opening. Wait a moment, then join again."))
+    } else {
+        JoinAnswer::Says(tr("Leave your room first, then join this one."))
+    }
+}
+
 /// Where the player goes when the Online page their room lives under changes from `was` to `home` while they
 /// look at the room on `page`: to its new page. Nowhere when they stepped out of the room (`away`) or are on
 /// another page.
