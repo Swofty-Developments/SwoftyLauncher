@@ -150,7 +150,7 @@ impl Shell {
             self.games.active.id(),
             title,
             |id| builtin.contains(id),
-            |id| self.browser.find(id).is_some(),
+            |id| self.browser.find(id).is_some_and(|a| !a.coop_only),
             |id| installed.get(id).map(|(_, v)| v.clone()),
         );
         let names = left_out
@@ -355,7 +355,7 @@ impl Shell {
         link: Option<ShareLink>,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let saved = self.game_store().update_profile(name, |p| {
+        let saved = self.game_store().replace_profile(name, |p| {
             p.share = link;
             Ok(())
         });
@@ -570,8 +570,23 @@ impl Shell {
                     _ => break,
                 }
             }
-            this.update_in(cx, |s, window, cx| s.ask_shared(shared, window, cx))
-                .ok();
+            this.update_in(cx, |s, window, cx| {
+                if s.games.active != game {
+                    return;
+                }
+                if s.browser.game != game || s.browser.addons.is_empty() {
+                    s.share_alert(
+                        tr("Couldn't open the shared profile").to_owned(),
+                        tr("The Addon Browser didn't load, so the addons can't download. Check your connection, then open the link again.")
+                            .to_owned(),
+                        window,
+                        cx,
+                    );
+                    return;
+                }
+                s.ask_shared(shared, window, cx)
+            })
+            .ok();
         })
         .detach();
     }
@@ -585,7 +600,8 @@ impl Shell {
         })
     }
 
-    fn installed_ids(&self) -> HashSet<String> {
+    /// The ids of the active game's installed addons.
+    fn active_addon_ids(&self) -> HashSet<String> {
         self.lib().addons.iter().map(|a| a.manifest.id.clone()).collect()
     }
 
@@ -603,7 +619,7 @@ impl Shell {
     }
 
     fn shared_body(&self, shared: &Shared) -> (Vec<Row>, String) {
-        let rows = rows(shared, &self.installed_ids());
+        let rows = rows(shared, &self.active_addon_ids());
         let builtins = shared.addons.iter().any(|e| e.builtin);
         let line = download_line(&rows, builtins);
         (rows, line)
@@ -757,6 +773,17 @@ impl Shell {
         if self.data_move_locked() {
             return false;
         }
+        let game = GameId::parse(&shared.game);
+        if game != Some(self.games.active) {
+            window.notify(
+                Notification::warning(trf!(
+                    "This shared profile is for {game}. Switch to {game}, then open the link again.",
+                    game = game.map_or(shared.game.as_str(), |g| g.info().name)
+                )),
+                cx,
+            );
+            return false;
+        }
         let active = name == self.lib().profile.name;
         if update && active && self.profile_locked() {
             window.notify(
@@ -773,12 +800,12 @@ impl Shell {
             .filter(|a| a.source == Source::Builtin)
             .map(|a| a.manifest.id.clone())
             .collect();
-        let installed = self.installed_ids();
+        let installed = self.active_addon_ids();
         if !update && let Err(e) = store.create_profile(name, None) {
             window.notify(Notification::error(e.to_string()), cx);
             return false;
         }
-        let applied = store.update_profile(name, |p| {
+        let applied = store.replace_profile(name, |p| {
             shares::apply(p, shared, |id| builtin.contains(id), |id| installed.contains(id));
             Ok(())
         });
