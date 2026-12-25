@@ -35,7 +35,7 @@ Where Swofty's core raises or guards a limit, that is the state of launcher 1.13
 | Collision tiles | 1,500, shared with other large collision objects | Config. The core reads the same number in game | The last tiles are missing without a message, and cars fall through the ground. A track with 1,663 tiles did this in a test | Yes. The core makes it 8,192 (#1533) | 1.0.145; test not recorded |
 | AI markers of one kind on one route | 256 | Code and test | A crash as the track loads | Guarded by the core (#1530) | 1.0.141; test not recorded |
 | TrackInfo height tiles | 99 | Code and test | A crash as the session ends | Yes. The core sizes it to the track (#1810) | 1.0.141; test not recorded |
-| Marshal light zones | 21 | Code | Wrong values in the UDP telemetry | No. The launcher warns (#1987) | 1.0.141 |
+| Marshal light zones | 21 | The launcher's own check (#1987) | Wrong values in the UDP telemetry | No. The launcher warns (#1987) | 1.0.141 |
 | Track limit volumes | 65,535, about 21,800 sections | Code | The wrong volume is used | Not needed | 1.0.141 |
 
 [Limits the build warns about](/reference/mods/tracks#limits-the-build-warns-about) explains the warnings.
@@ -119,4 +119,3 @@ No fixed limit was found for the races of a season, the parts of a car or the ty
 |---|---|---|---|---|---|
 | `GAME_DEFAULT` (AI tables) | 390 MiB | Code and test | The game stops itself | Yes. The core makes it 1,024 MiB, or 640 MiB on a PC with less than 12 GiB of memory. `SWOFTY_GAME_HEAP_MB` changes it | 1.0.141; test not recorded |
 | `RACE` (driver heads, helmets, names) | 20 MiB | Code and test | The game stops itself | Yes. The core makes it 64 MiB. `SWOFTY_RACE_HEAP_MB` changes it (#1992) | 1.0.145 |
-| `EGO_ERP_TEMP`, the data being loaded at one time | 500 MiB | Code | The game stops itself | Not tested. Split a very large resource | 1.0.141 |
