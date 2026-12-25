@@ -285,7 +285,7 @@ export default {
             { text: "The C ABI", link: "/std/abi", icon: "file" },
             { text: "Compatibility with older addons", link: "/std/compatibility", icon: "file" },
             { text: "What crashes the game", link: "/reference/crash-causes", icon: "file" },
-            { text: "How much a track can hold", link: "/reference/track-limits", icon: "file" },
+            { text: "Known limits", link: "/reference/known-limits", icon: "file" },
             {
               text: "Build operations",
               link: "/reference/data/",

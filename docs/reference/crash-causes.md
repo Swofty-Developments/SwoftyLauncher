@@ -65,7 +65,7 @@ To find a reference without a row, compare the built database with the stock one
 |---|---|---|---|
 | `0xDEADDEAD` in `Ne_FatalAbort`, as the weather changes | Render flags of models near the car (the rain mask) changed while the game switched to rain | Don't change a model's render flags around a weather change | Suspected |
 | A write with the box index `0x7fffffff`, right after a car wants to leave the garage | A car without a garage box, the third of a team, sent through the garage drive-out | Leave a car whose box is -1 on the grid | Read |
-| `+0x3c385b1`, `+0x3c35fe1` in `Render_View_CullInstancesFrustum`, minutes into a session | Not known. It came with `maxStaticInstances` and `maxPVSRenderInstances` raised to 60,000, on a track with only 10,545 objects | Leave both settings alone. Raising them [brings nothing](/reference/track-limits#objects-and-trees) | Suspected |
+| `+0x3c385b1`, `+0x3c35fe1` in `Render_View_CullInstancesFrustum`, minutes into a session | Not known. It came with `maxStaticInstances` and `maxPVSRenderInstances` raised to 60,000, on a track with only 10,545 objects | Leave both settings alone. Raising them [brings nothing](/reference/known-limits#rendering) | Suspected |
 
 ## Handled by Swofty's core
 
