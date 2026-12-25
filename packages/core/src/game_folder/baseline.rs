@@ -422,7 +422,7 @@ impl Baseline {
     /// the same way.
     pub fn load_or_new(data: &Path, id: &Identity) -> Result<Self> {
         let p = Self::path(data, id);
-        match crate::load_json(&p)? {
+        match crate::load_json::<Self>(&p)? {
             crate::Loaded::Found(mut b) => {
                 // Earlier launchers could record a file an addon's helper wrote in `swofty/`.
                 b.files.retain(|rel, _| !crate::install::in_loader_dir(rel));

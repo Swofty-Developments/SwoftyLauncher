@@ -1078,3 +1078,19 @@ fn a_placed_file_changed_while_playing_is_set_aside_and_play_goes_on() {
     assert!(matches!(inst.apply(&plan), Err(Error::Leftovers(c)) if c.len() == 1 && c[0].path == FIRST));
     assert_eq!(f.read(CONFIG).as_deref(), Some("in game 3"));
 }
+
+#[test]
+fn a_restore_keeps_a_changed_file_of_an_addon() {
+    let f = Fixture::new("helper-restore");
+    let game = f.game();
+    let inst = installer(&f, &game, &quiet);
+    put(&f.game.join(CONFIG), "changed");
+    let mut recorded = Baseline::new(&game.identity);
+    recorded.record(&inst.objects(), &f.game, CONFIG, &()).unwrap();
+    recorded.save(&f.data).unwrap();
+    put(&f.game.join(CONFIG), "the player's");
+    inst.restore_setting_aside().unwrap();
+    assert_eq!(f.read(CONFIG), None);
+    let kept = crate::addons::storage::unrecorded_dir(&f.data).join(CONFIG);
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "the player's");
+}
