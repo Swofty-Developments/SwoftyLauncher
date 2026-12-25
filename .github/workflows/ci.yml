@@ -370,6 +370,30 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  test-launcher:
+    name: Test launcher
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      - name: Build
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+        run: |
+          cargo build --release -p swofty-cli -p swofty-launcher
+          git rev-parse HEAD HEAD^{tree} > target/release/commit.txt
+          tar cf test-launcher.tar -C target/release swofty swofty-launcher commit.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-launcher
+          path: test-launcher.tar
+          if-no-files-found: error
+          retention-days: 2
+
   docs:
     name: Documentation build
     needs: changes
