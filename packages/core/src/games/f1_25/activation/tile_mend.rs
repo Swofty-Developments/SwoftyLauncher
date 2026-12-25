@@ -15,6 +15,8 @@ const SWITCH: &str = "SWOFTY_TRACK_TILES";
 /// The game counts a leaf's tall walls, those over 4 m, in 6 bits.
 const MOST_TALL: usize = 63;
 const TALL_METRES: f32 = 4.0;
+/// The deepest tree that is read. Real tiles go 10 deep.
+const DEEPEST_TREE: usize = 64;
 /// How often a leaf is divided before its triangles count as meeting in one point.
 const DEEPEST: usize = 16;
 /// How far outside a part of a divided leaf, in metres, a triangle still goes into it.
@@ -185,9 +187,9 @@ impl<'a> Tile<'a> {
             rects: vec![root; words.len()],
         };
         let mut seen = vec![false; words.len()];
-        let mut open = vec![0];
-        while let Some(at) = open.pop() {
-            if std::mem::replace(seen.get_mut(at)?, true) {
+        let mut open = vec![(0, 0)];
+        while let Some((at, depth)) = open.pop() {
+            if depth > DEEPEST_TREE || std::mem::replace(seen.get_mut(at)?, true) {
                 return None;
             }
             let word = words[at];
@@ -207,7 +209,7 @@ impl<'a> Tile<'a> {
             for part in 0..4 {
                 tree.parents[first + part] = Some(at);
                 tree.rects[first + part] = tree.rects[at].part(part);
-                open.push(first + part);
+                open.push((first + part, depth + 1));
             }
         }
         Some(tree)
@@ -271,6 +273,13 @@ impl<'a> Tile<'a> {
 }
 
 impl Tree {
+    fn names_only(&self, triangles: usize) -> bool {
+        (0..self.nodes.len())
+            .filter_map(|at| self.leaf(at))
+            .flatten()
+            .all(|id| usize::from(*id) < triangles)
+    }
+
     fn leaf(&self, at: usize) -> Option<&Vec<u16>> {
         match &self.nodes[at] {
             Node::Leaf(ids) => Some(ids),
@@ -287,11 +296,7 @@ impl Tree {
         let ids = union(parts?);
         let tall = ids
             .iter()
-            .filter(|id| {
-                shapes
-                    .get(usize::from(**id))
-                    .is_none_or(|shape| shape.height > TALL_METRES)
-            })
+            .filter(|id| shapes[usize::from(**id)].height > TALL_METRES)
             .count();
         (ids.len() <= MOST_LEAF_TRIANGLES && tall <= MOST_TALL).then_some(ids)
     }
@@ -329,7 +334,7 @@ impl Tree {
 
     /// Divides each leaf that has more triangles than the game counts. One whose triangles meet in one point
     /// stays as it is.
-    fn divide(&mut self, shapes: &[Shape]) -> Option<()> {
+    fn divide(&mut self, shapes: &[Shape]) {
         let mut tests = 0;
         for at in 0..self.nodes.len() {
             let Some(ids) = self
@@ -339,9 +344,6 @@ impl Tree {
             else {
                 continue;
             };
-            if ids.iter().any(|id| usize::from(*id) >= shapes.len()) {
-                return None;
-            }
             let len = self.nodes.len();
             if !self.divide_leaf(at, shapes, &mut tests) {
                 self.nodes.truncate(len);
@@ -350,7 +352,6 @@ impl Tree {
                 self.nodes[at] = Node::Leaf(ids);
             }
         }
-        Some(())
     }
 
     fn divide_leaf(&mut self, at: usize, shapes: &[Shape], tests: &mut usize) -> bool {
@@ -420,8 +421,11 @@ impl Tree {
 fn mended(name: &str, tile: &[u8]) -> Option<Vec<u8>> {
     let old = Tile::parse(tile)?;
     let (before, shapes) = (old.tree()?, old.shapes()?);
+    if !before.names_only(shapes.len()) {
+        return None;
+    }
     let mut tree = old.tree()?;
-    tree.divide(&shapes)?;
+    tree.divide(&shapes);
     tree.join(&shapes);
     let out = old.with_tree(&tree)?;
     let new = Tile::parse(&out)?;
@@ -462,6 +466,8 @@ pub fn mend(jpak: &[u8], wrong: &[TileList]) -> Option<(Vec<u8>, Vec<String>)> {
         }
         names.push(tile.name);
     }
+    // Packs end on a multiple of 16 bytes.
+    out.resize(out.len().next_multiple_of(16), 0);
     (!names.is_empty()).then_some((out, names))
 }
 
@@ -654,12 +660,53 @@ pub(super) mod tests {
         ]);
         let (out, names) = mend(&pack, &tiles_to_mend(&pack)).unwrap();
         assert_eq!(names, ["qt_00.vcqtc", "qt_01.vcqtc"]);
+        assert_eq!(out.len() % 16, 0);
         assert!(tiles_to_mend(&out).iter().all(|t| !t.is_wrong()));
         let kept = tiles(&out);
         assert_eq!(kept.len(), 3);
         assert_eq!(kept[2].data, fine);
         assert!(out.windows(newer.len()).any(|w| w == newer));
         assert_eq!(mend(&out, &tiles_to_mend(&out)), None);
+    }
+
+    #[test]
+    fn a_tile_that_names_a_triangle_it_lacks_is_left_as_it_is() {
+        let side = STEP * (SIDE - 1) as f32 / 16.0;
+        let old = ground(5, |rect, shapes| {
+            let (x, z) = (middle(rect.x), middle(rect.z));
+            if x > side || z > side {
+                return touching(1.5)(rect, shapes);
+            }
+            let ids = touching(0.0)(rect, shapes);
+            match (x > side / 2.0, z > side / 2.0) {
+                (false, false) => union([&ids, &(1000..1300).collect()]),
+                (true, false) => union([&ids, &vec![5000]]),
+                _ => ids,
+            }
+        });
+        let list = tile_list("qt_00.vcqtc", &old).unwrap();
+        assert!(list.lost > 0 && list.crowded == 1, "{list:?}");
+        assert_eq!(mended("qt_00.vcqtc", &old), None);
+    }
+
+    #[test]
+    fn a_tile_divided_too_often_is_left_as_it_is() {
+        let large = over_the_limit();
+        let bare = Tile::parse(&large).unwrap();
+        let mut tree = bare.tree().unwrap();
+        let mut at = (0..tree.nodes.len())
+            .find(|at| tree.leaf(*at).is_some_and(|ids| !ids.is_empty()))
+            .unwrap();
+        while tree.nodes.len() + 4 < usize::from(LEAF) {
+            let first = tree.nodes.len();
+            let leaf = std::mem::replace(&mut tree.nodes[at], Node::Parent(first));
+            tree.nodes.push(leaf);
+            tree.nodes.extend(vec![Node::Leaf(Vec::new()); 3]);
+            at = first;
+        }
+        let deep = bare.with_tree(&tree).unwrap();
+        assert!(tile_list("qt_00.vcqtc", &deep).unwrap().lost > 0);
+        assert_eq!(mended("qt_00.vcqtc", &deep), None);
     }
 
     #[test]
