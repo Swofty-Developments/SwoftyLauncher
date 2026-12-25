@@ -76,6 +76,17 @@ Last loader.log lines:
 
 A session counts as a crash when it ended with a crash exit code, an exception the mod loader saw or F1 25's **Insufficient Storage** dialog, including a game the EA app started. A game that closes with another code, such as -1, shows as closed, not crashed. The screen opens by itself for a crash from the last 15 minutes. The strip across the top of the page and the game panel keep **Crashed** with the cause, and **What happened** opens the screen again. `state/wrapper-run.log` gets a `[crash] known problem <id>: <title>` line, or `[crash] no known problem matches this crash`.
 
+### F1 25 freezes with a Thrustmaster wheel
+
+If F1 25 freezes soon after a message that a device was unplugged, and you have a Thrustmaster wheel, the game is probably stuck in Thrustmaster's own software. We have seen this twice, both times in a multiplayer room. The launcher doesn't name this cause on its crash screen.
+
+- Don't unplug the wheel or switch its mode while the game runs.
+- Check the wheel's USB cable, and that its driver is up to date.
+
+We don't know yet why Thrustmaster's software stops answering, so these steps may not prevent it. If it happens, [send your logs](#send-your-logs-to-the-developers) and say which wheel you have and whether it disconnected.
+
+The report `game/stall-<time>.txt` of such a freeze has a line that starts with `thread N waits in Thrustmaster's own library (tm_api_lib_x64.dll)`.
+
 ## Send the zip yourself
 
 The launcher keeps a copy of the zip in `$DATA/logs/`, the newest 10. To send it to someone else, such as the author of a track or a mod:
