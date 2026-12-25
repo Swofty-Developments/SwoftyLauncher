@@ -261,3 +261,9 @@ off [trackspace] gap guard off (SWOFTY_TRACK_SPACE_GAP_GUARD=%s)
 unresolved [trackspace] gap guard off: needs Game_TrackSpace_LapDistance and Game_TrackSpace_NearestVolume, which this build does not resolve
 armed [trackspace] gap guard armed: a position outside the track's track space takes the lap distance of the nearest part of the track instead of faulting
 not_installed [trackspace] gap guard did not install (see the [core] lines)
+
+[saved_race]
+off [replay] saved race log off (SWOFTY_SAVED_RACE_LOG=%s)
+unresolved [replay] saved race log off: needs Car_State_Read_Snapshot, Game_MidSessionSave_GetReplayBuffers and Game_MidSessionSave_Validate, which this build does not resolve
+armed [replay] saved race log armed: a mid-race save and the race restored from it are logged with each car's parts, the restored one with each car's place in it
+not_installed [replay] saved race log did not install (see the [core] lines)
