@@ -199,9 +199,10 @@ pub fn snapshot<'a>(
 
 /// Whether the value `value` of an addon's option `key` goes into a shared profile, or comes from one: an option not
 /// named like a secret, with a value a player picks. With the addon's manifest options, `declared`, only an option the
-/// manifest declares, with a value of its type: a toggle's true or false, a slider's number, one of a choice's values
-/// or a short text. Without them, as for an addon still to download, any true or false, number or short text; the
-/// server checks those against the addon's latest manifest.
+/// manifest declares and doesn't hide (a hidden one holds state, such as a room's address), with a value of its type:
+/// a toggle's true or false, a slider's number, one of a choice's values or a short text. Without them, as for an addon
+/// still to download, any true or false, number or short text; the server checks those against the addon's latest
+/// manifest. A short text holds no path, which could name the player's user folder.
 pub fn shareable(key: &str, value: &Value, declared: Option<&[AddonOption]>) -> bool {
     if crate::diagnostics::send_logs::secret_name(key) {
         return false;
@@ -213,18 +214,19 @@ pub fn shareable(key: &str, value: &Value, declared: Option<&[AddonOption]>) -> 
             _ => false,
         };
     };
-    spec.iter()
-        .find(|o| o.id == key)
-        .is_some_and(|o| match (o.kind, value) {
-            (OptionType::Toggle, Value::Bool(_)) | (OptionType::Slider, Value::Number(_)) => true,
-            (OptionType::Choice, Value::String(s)) => o.values.iter().any(|c| c.value == *s),
-            (OptionType::Text, Value::String(s)) => short_text(s),
-            _ => false,
-        })
+    spec.iter().find(|o| o.id == key).is_some_and(|o| {
+        !o.hidden
+            && match (o.kind, value) {
+                (OptionType::Toggle, Value::Bool(_)) | (OptionType::Slider, Value::Number(_)) => true,
+                (OptionType::Choice, Value::String(s)) => o.values.iter().any(|c| c.value == *s),
+                (OptionType::Text, Value::String(s)) => short_text(s),
+                _ => false,
+            }
+    })
 }
 
 fn short_text(s: &str) -> bool {
-    s.chars().count() <= TEXT_MAX && !s.chars().any(char::is_control)
+    s.chars().count() <= TEXT_MAX && !s.chars().any(|c| c.is_control() || c == '/' || c == '\\')
 }
 
 fn shareable_values(

@@ -225,6 +225,8 @@ fn spec() -> Vec<AddonOption> {
         {"id": "level", "type": "choice", "default": "easy", "values": ["easy", "hard"], "binds": "native"},
         {"id": "nickname", "type": "text", "default": "", "binds": "native"},
         {"id": "api_key", "type": "text", "default": "", "binds": "native"},
+        {"id": "room", "type": "text", "default": "", "hidden": true, "binds": "native"},
+        {"id": "muted", "type": "toggle", "default": false, "hidden": true, "binds": "native"},
     ]))
     .unwrap()
 }
@@ -241,6 +243,8 @@ fn only_declared_plain_settings_that_are_not_secrets_are_shared_or_taken() {
         "api_key": "abc",
         "undeclared": 1,
         "session_token": 5,
+        "room": "192.168.1.20:7777",
+        "muted": true,
     });
     let mut p = profile(&[("a.one", true), ("a.two", true)]);
     p.options
@@ -271,6 +275,10 @@ fn only_declared_plain_settings_that_are_not_secrets_are_shared_or_taken() {
     );
     assert!(!shareable("level", &json!("medium"), Some(&spec)));
     assert!(!shareable("laps", &json!(true), Some(&spec)));
+    assert!(!shareable("room", &json!("192.168.1.20:7777"), Some(&spec)));
+    assert!(!shareable("muted", &json!(true), Some(&spec)));
+    assert!(!shareable("nickname", &json!("C:\\Users\\jo\\x"), Some(&spec)));
+    assert!(!shareable("anything", &json!("/home/jo"), None));
 }
 
 #[test]
