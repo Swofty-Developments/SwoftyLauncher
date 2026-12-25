@@ -462,10 +462,9 @@ void tell_placed(Flow &fl, uintptr_t data, bool placed_now)
         uint8_t yes = 1;
         auto *handle =
             static_cast<void **>(g::Vm_Set_Bool(*g::g_Vm_Registry, reinterpret_cast<void *>(root + 8), CHANGES_MADE, &yes, 1));
-        void *node = handle && swofty::mem::readable(handle, sizeof(void *)) ? *handle : nullptr;
-        void *empty = g::k_Vm_EmptyNodeHandle.address() ? *g::k_Vm_EmptyNodeHandle : nullptr;
-        if (!node || node == empty || !swofty::mem::readable(node, NODE_FLAGS + 1) ||
-            (static_cast<uint8_t *>(node)[NODE_FLAGS] & 1))
+        auto *empty = reinterpret_cast<void **>(swofty::api->resolve("k_Vm_EmptyNodeHandle"));
+        void *node = handle && handle != empty && swofty::mem::readable(handle, sizeof(void *)) ? *handle : nullptr;
+        if (!node || !swofty::mem::readable(node, NODE_FLAGS + 1) || (static_cast<uint8_t *>(node)[NODE_FLAGS] & 1))
             why = "the game refused the write";
     }
     if (why) {
