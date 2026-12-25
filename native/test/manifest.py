@@ -118,6 +118,7 @@ UNITS = [
     Unit('setup_layout', 'Setup layout unit test'),
     Unit('setup_row_text', 'Setup row text over the number formatter unit test'),
     Unit('setup_steps', 'Setup steps read unit test'),
+    Unit('setup_wire', 'Car setup message widths unit test'),
     Unit('garage_slots', 'Garage slot guard unit test'),
     Unit('gp_continue', 'Grand Prix continue guard unit test'),
     Unit('gp_track', 'Grand Prix remembered-track fallback unit test'),
