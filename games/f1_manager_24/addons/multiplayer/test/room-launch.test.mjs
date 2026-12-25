@@ -392,12 +392,21 @@ test("the launch state follows a start and tells who listens", async () => {
 });
 
 // The page's own wiring, with the launcher and the game's screens played.
-async function wired(view, screen) {
-    const posts = [], loads = [], heard = [], timers = new Map();
+async function wired(view, screen, { down = 0, engine = null, loadGame = null } = {}) {
+    const posts = [], loads = [], heard = [], lines = [], timers = new Map();
+    const bridge = { down, asked: 0 };
     let factory = null, serial = 0;
     class XMLHttpRequest {
         open(method, url) { this.method = method; this.path = url.replace("http://launcher", ""); }
         send(body) {
+            if (this.path === "/room/launch")
+                bridge.asked += 1;
+            if (this.path === "/room/launch" ? bridge.asked <= bridge.down : bridge.silent) {
+                Promise.resolve().then(() => this.onerror());
+                return;
+            }
+            if (this.path === "/room/trace")
+                lines.push(JSON.parse(body).line);
             if (this.method === "POST" && this.path !== "/room/trace")
                 posts.push([this.path, JSON.parse(body)]);
             this.status = 200;
@@ -414,11 +423,12 @@ async function wired(view, screen) {
     factory().wire({
         options: { bridge: "http://launcher" }, screen: at, log: { info() {}, error(e) { throw new Error(e); } },
         events: { on: (_n, fn) => { heard.push(fn); return { remove() { heard.splice(heard.indexOf(fn), 1); } }; } },
-        career: { newCareer: () => Promise.resolve({}), loadGame: (slot) => { loads.push(slot); return Promise.resolve(); } },
+        game: { require: () => Promise.resolve(engine) },
+        career: { newCareer: () => Promise.resolve({}), loadGame: (slot, o) => { loads.push(slot); return loadGame ? loadGame(o) : Promise.resolve(); } },
     });
     await settle();
     return {
-        posts, loads,
+        posts, loads, lines, bridge,
         async go(id) { at.current = id; heard.slice().forEach((fn) => fn({ id, view })); await settle(); },
         async pass(ms) { const due = [...timers].filter(([, t]) => t.ms <= ms); due.forEach(([id, t]) => { timers.delete(id); t.fn(); }); await settle(); },
     };
@@ -446,6 +456,100 @@ test("the career's own page reports the load, whether its home is up already or 
     assert.deepEqual(plain(late.posts), []);
     await late.go("hub");
     assert.deepEqual(plain(late.posts), [["/room/loaded", { slot: "save7" }]]);
+});
+
+const anEngine = () => ({ sent: [], sendEvent(...a) { this.sent.push(a); } });
+
+test("a launcher that didn't answer is asked again with growing gaps, and the save is loaded once", async () => {
+    const w = await wired("Frontend", "mainmenu", { down: 2, engine: anEngine() });
+    await w.pass(1500);
+    assert.equal(w.bridge.asked, 1);
+    await w.pass(2999);
+    assert.equal(w.bridge.asked, 1, "not before the first gap is over");
+    await w.pass(3000);
+    await w.pass(1500);
+    assert.equal(w.bridge.asked, 2);
+    await w.pass(3000);
+    assert.equal(w.bridge.asked, 2, "the second gap is longer");
+    await w.pass(6000);
+    await w.pass(1500);
+    assert.deepEqual(w.loads, ["save7"]);
+    for (const ms of [12000, 24000, 1500]) await w.pass(ms);
+    assert.equal(w.bridge.asked, 3);
+    assert.deepEqual(w.loads, ["save7"], "nothing is loaded twice");
+    assert.ok(w.lines.some((l) => l.startsWith("launcher not asked, try 1 of 5: ")), w.lines.join());
+});
+
+test("the launcher is not asked for ever", async () => {
+    const w = await wired("Frontend", "mainmenu", { down: 99, engine: anEngine() });
+    for (let i = 0; i < 12; i++) { await w.pass(24000); }
+    assert.equal(w.bridge.asked, 5);
+    assert.deepEqual(w.loads, []);
+});
+
+test("a save the player opened meanwhile is not loaded over, whether before the launcher is asked again or while it answers", async () => {
+    for (const early of [true, false]) {
+        const engine = anEngine();
+        const w = await wired("Frontend", "mainmenu", { down: 1, engine });
+        await w.pass(1500);
+        if (early)
+            engine.sendEvent("LoadGame", "save3");
+        await w.pass(3000);
+        engine.sendEvent("ContinueGame");
+        await w.pass(1500);
+        assert.deepEqual(w.loads, []);
+        assert.equal(w.bridge.asked, early ? 1 : 2);
+        assert.equal(engine.sent.length, early ? 2 : 1, "the game still hears its own events");
+    }
+});
+
+test("without a way to see what the player opens the launcher is not asked again by itself", async () => {
+    const w = await wired("Frontend", "mainmenu", { down: 1 });
+    for (let i = 0; i < 6; i++) await w.pass(24000);
+    assert.equal(w.bridge.asked, 1);
+});
+
+test("a load the game never gets ready for ends with a reason and is not sent afterwards", async () => {
+    let wanted = null;
+    const w = await wired("Frontend", "mainmenu", { engine: anEngine(), loadGame: (o) => { wanted = o.wanted; return new Promise(() => {}); } });
+    await w.pass(1500);
+    assert.equal(wanted(), true);
+    await w.pass(29999);
+    assert.deepEqual(plain(w.posts), []);
+    await w.pass(30000);
+    assert.equal(wanted(), false, "one that gets ready late is given up");
+    assert.equal(w.posts[0][0], "/room/failed");
+    assert.equal(w.posts[0][1].step, "prepare");
+    assert.match(w.posts[0][1].why, /didn't get ready to open the save/);
+});
+
+test("a load that was sent and changed nothing is written down once, and is not sent again", async () => {
+    const w = await wired("Frontend", "mainmenu", { engine: anEngine() });
+    await w.pass(1500);
+    await w.pass(30000);
+    const said = w.lines.filter((l) => l.startsWith("load: save7 was sent, and the game is still at its main menu"));
+    assert.equal(said.length, 1);
+    assert.deepEqual(w.loads, ["save7"]);
+});
+
+test("another screen in the main menu's place is written down by its name", async () => {
+    const w = await wired("Frontend", "legal", { engine: anEngine() });
+    await w.pass(60000);
+    assert.ok(w.lines.includes("no main menu after 60 s, the game shows legal"), w.lines.join());
+    const fine = await wired("Frontend", "other", { engine: anEngine() });
+    await fine.go("mainmenu");
+    await fine.pass(60000);
+    assert.ok(!fine.lines.some((l) => l.startsWith("no main menu")));
+});
+
+test("what the launcher didn't hear is told with the next line it hears", async () => {
+    const w = await wired("Frontend", "other", { engine: anEngine() });
+    w.bridge.silent = true;
+    await w.go("legal");
+    assert.ok(!w.lines.some((l) => l.includes("screen legal")));
+    w.bridge.silent = false;
+    await w.go("news");
+    assert.equal(w.lines.filter((l) => /^late, \d+ s ago: screen legal/.test(l)).length, 1, w.lines.join());
 });
 
 function calmRig(answer, calm = () => true) {

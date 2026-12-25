@@ -167,6 +167,14 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
     var HUB_WAIT_MS = 120000;
     var CREATED_WAIT_MS = 180000;
     var FETCH_TRIES = 5;
+    var ASK_AGAIN_MS = [3000, 6000, 12000, 24000];
+    var PREPARE_MS = 30000;
+    var SILENT_MS = 30000;
+    var NO_MENU_MS = 60000;
+    var ENGINE = "common/core/Engine";
+    var OPENS_CAREER = ["LoadGame", "ContinueGame", "NewCareer", "StartScenario"];
+    var KEPT_LINES = 30;
+    var NOT_READY = "The game didn't get ready to open the save. Try again, or close the game and press Play on the room page.";
 
     function bridgeCall(bridge, method, path, body) {
         return new Promise(function (resolve, reject) {
@@ -219,8 +227,8 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
                     },
                 });
             },
-            load: function (slot) {
-                return career.loadGame(slot, { show: false });
+            load: function (slot, wanted) {
+                return career.loadGame(slot, { show: false, wanted: wanted });
             },
             seasons: typeof career.seasonFlow === "function",
             seasonFlow: typeof career.seasonFlow === "function" ? function () { return career.seasonFlow(); } : null,
@@ -242,6 +250,10 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
         var busy = false;
         var resumed = false;
         var trace = deps.trace || function () {};
+        var after = deps.after || function () {};
+        // Whether something opened a career on this page already, and whether that can be told at all.
+        var opened = deps.opened || function () { return false; };
+        var watched = deps.watched || function () { return true; };
         var info = { state: "pending", action: null, slot: null, step: null, why: null };
 
         function now(state, more) {
@@ -268,9 +280,26 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
             if (!SLOT.test(String(intent.slot || "")))
                 return fail("load", "the launcher named no slot");
             trace("loadGame " + intent.slot);
-            return Promise.resolve().then(function () { return api.load(intent.slot); })
-                .then(function () { return deps.waitHub(HUB_WAIT_MS); })
+            var wanted = true;
+            var waits = false;
+            return within(Promise.resolve().then(function () { return api.load(intent.slot, function () { return wanted; }); }), deps.prepareMs || PREPARE_MS)
+                .then(function (r) {
+                    if (r.timedOut) {
+                        // A load that gets ready after this is not sent any more: the player may have pressed again.
+                        wanted = false;
+                        return null;
+                    }
+                    waits = true;
+                    after(SILENT_MS, function () {
+                        if (waits && deps.atMenu())
+                            trace("load: " + intent.slot + " was sent, and the game is still at its main menu after " + SILENT_MS / 1000 + " s");
+                    });
+                    return deps.waitHub(HUB_WAIT_MS);
+                })
                 .then(function (reached) {
+                    waits = false;
+                    if (reached === null)
+                        return deps.atMenu() ? fail("prepare", NOT_READY) : handed("load");
                     if (!reached)
                         return deps.atMenu() ? fail("load", "the career did not open") : handed("load");
                     return report("/room/loaded", intent.slot, "loaded");
@@ -372,6 +401,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
             if (!SLOT.test(name))
                 return Promise.resolve({ ok: false, reason: "The launcher named no save. Close the game and press Play on the room page." });
             busy = true;
+            started = true;
             return Promise.resolve().then(function () { return act({ action: "load", slot: name }); }).then(function (r) {
                 busy = false;
                 return r === "failed" ? { ok: false, reason: info.why } : { ok: true, reason: null };
@@ -405,12 +435,26 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
                 if (!deps.atMenu())
                     return "skipped";
                 return deps.fetch().then(function (intent) {
+                    if (intent && intent.action === "load") {
+                        if (!deps.atMenu())
+                            return "skipped";
+                        if (opened()) {
+                            started = true;
+                            return handed("load");
+                        }
+                    }
                     started = true;
                     return act(intent || { action: "none" });
                 }, function (e) {
                     tries += 1;
+                    trace("launcher not asked, try " + tries + " of " + FETCH_TRIES + ": " + ((e && e.message) || e));
                     if (tries >= FETCH_TRIES)
                         started = true;
+                    else if (watched())
+                        after(ASK_AGAIN_MS[tries - 1], function () {
+                            if (!started && !opened())
+                                (deps.again || run)();
+                        });
                     now("none");
                     deps.log("room launch not asked: " + ((e && e.message) || e));
                     return "unanswered";
@@ -425,10 +469,37 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
         var bridge = String((std.options && std.options.bridge) || "").replace(/\/+$/, "");
         if (!bridge || !std.events)
             return null;
+        // What the launcher didn't hear is told with the next line it does hear.
+        var kept = [];
+        var tell = function (line, of) {
+            bridgeCall(bridge, "POST", "/room/trace", { line: line }).then(function () {
+                kept.splice(0).forEach(function (k) {
+                    tell("late, " + Math.round((Date.now() - k.at) / 1000) + " s ago: " + k.line, k);
+                });
+            }, function () {
+                kept.push(of);
+                if (kept.length > KEPT_LINES)
+                    kept.shift();
+            });
+        };
         var say = function (line) {
             std.log.info("room launch: " + line);
-            bridgeCall(bridge, "POST", "/room/trace", { line: line }).then(null, function () { return null; });
+            tell(line, { at: Date.now(), line: line });
         };
+        var opens = false;
+        var watching = false;
+        if (std.game && typeof std.game.require === "function")
+            std.game.require(ENGINE).then(function (engine) {
+                if (!engine || typeof engine.sendEvent !== "function")
+                    return;
+                var send = engine.sendEvent;
+                engine.sendEvent = function (name) {
+                    if (OPENS_CAREER.indexOf(name) >= 0)
+                        opens = true;
+                    return send.apply(this, arguments);
+                };
+                watching = true;
+            }, function () { return null; });
         var launch = createLaunch({
             atMenu: function () { return atMenu(std); },
             wait: function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); },
@@ -437,6 +508,10 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
             api: function () { return seasonsApi(std); },
             log: function (line) { std.log.info(line); },
             trace: say,
+            after: function (ms, f) { setTimeout(f, ms); },
+            opened: function () { return opens; },
+            watched: function () { return watching; },
+            again: function () { again(); },
             changed: function (info) {
                 if (client)
                     client.launch = info;
@@ -484,12 +559,20 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
         var career = std.career || {};
         say("addon loaded, view " + (std.screen && std.screen.view) + ", screen " + (std.screen && std.screen.current) +
             ", newCareer " + (typeof career.newCareer) + ", created " + (typeof career.created));
+        var menuSeen = atMenu(std);
+        if (!menuSeen && std.screen && std.screen.view === "Frontend")
+            setTimeout(function () {
+                if (!menuSeen && std.screen.view === "Frontend")
+                    say("no main menu after " + NO_MENU_MS / 1000 + " s, the game shows " + (std.screen.current || "nothing known"));
+            }, NO_MENU_MS);
         std.events.on("screen", function (e) {
             if (!e)
                 return;
             say("screen " + e.id + " (view " + e.view + ")");
-            if (e.id === "mainmenu")
+            if (e.id === "mainmenu") {
+                menuSeen = true;
                 again();
+            }
             if (atCareer(std, e.id))
                 atHub();
         });
