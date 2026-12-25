@@ -431,6 +431,7 @@ void Live::on_engine_tick(float delta)
 {
     if (ticks_++ == 0 && p_) {
         game_thread_ = p_->thread_id();
+        crash::context().game_thread.store(game_thread_.load(), std::memory_order_relaxed);
         if (log_)
             log_("engine tick: first call, on thread " + std::to_string(game_thread_.load()));
     }
@@ -603,6 +604,8 @@ void Live::on_race_tick(uintptr_t sim)
             happened = events_out_.due(*p_, sim);
         if (shares_laps())
             laps = laps_.due(*p_, sim, who);
+        if (const std::string bad = laps_.problem(); !bad.empty() && log_)
+            log_("race.puppet: the laps of the other players' cars are not sent for the rest of this session: " + bad);
         if (shares_stints())
             stints = stints_out_.due();
     }
@@ -965,9 +968,9 @@ Status Live::host_state(bool on, uint64_t conn)
     return Status::good();
 }
 
-Status Live::hold_start(bool on, uint64_t conn)
+Status Live::hold_start(bool on, uint64_t conn, bool renews)
 {
-    puppet_.hold_start(on);
+    puppet_.hold_start(on, renews);
     start_conn_ = on ? conn : 0;
     return Status::good();
 }
@@ -1059,7 +1062,7 @@ void Live::show_laps(uintptr_t sim)
     if (!shares_laps())
         return;
     pages_.follow(*p_, sim, command_handlers(),
-                  {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")});
+                  {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")}, saved_laps_);
     if (!log_)
         return;
     if (pages_.points() && !std::exchange(laps_told_, true))

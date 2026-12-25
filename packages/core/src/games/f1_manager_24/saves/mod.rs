@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 use md5::{Digest, Md5};
 use serde::Serialize;
 
-use self::gvas::{Gvas, Text, Value};
+use self::gvas::{Gvas, Property, Text, Value};
+use super::career::{db::Db, no_weekend_open};
 use crate::{Error, Result, io_err};
 
 pub const CAREER_CLASS: &str = "/Script/RaceGame.CareerSaveGame";
@@ -211,7 +212,8 @@ impl Save {
         out
     }
 
-    /// Copies the description fields of `MetaData` to the first older copy's, after both databases changed together.
+    /// Copies the description fields of `MetaData` to the first older copy's, after both databases changed together,
+    /// and takes out of it what `MetaData` no longer says of a race weekend.
     pub fn mirror_meta(&mut self) {
         let Some(main) = self.gvas.get(META, 0).cloned() else {
             return;
@@ -234,6 +236,7 @@ impl Save {
                 p.put_field(field, v, META_FIELDS);
             }
         }
+        self.drop_race_fields(OLDER_META, 0, &|field| main.field(field).is_none());
     }
 
     /// The career's description for the load screen.
@@ -248,7 +251,52 @@ impl Save {
             .get_mut(META, 0)
             .is_some_and(|p| p.put_field(field, value, META_FIELDS))
     }
+
+    /// Takes the race weekend out of the career's description, the way the game leaves it out of a save made outside
+    /// one. The game opens a save in its race screens on this description alone, whatever the database holds.
+    pub fn clear_race_meta(&mut self) {
+        self.drop_race_fields(META, 0, &|_| true);
+    }
+
+    fn drop_race_fields(&mut self, meta: &str, index: i32, gone: &dyn Fn(&str) -> bool) {
+        if let Some(Value::Struct(fields)) = self.gvas.get_mut(meta, index).map(|p| &mut p.value) {
+            fields.retain(|p| !(RACE_FIELDS.contains(&p.name.as_str()) && gone(&p.name)));
+        }
+    }
+
+    /// The save with the race weekend taken out of each description that says one is on while its own database surely
+    /// has none open. None when no description does.
+    fn without_ended_weekends(&self) -> Option<Save> {
+        let slots = [
+            (META, 0, &self.db),
+            (OLDER_META, 0, &self.older[0]),
+            (OLDER_META, 1, &self.older[1]),
+        ];
+        let mut out: Option<Save> = None;
+        for (meta, index, db) in slots {
+            let claimed = self
+                .gvas
+                .get(meta, index)
+                .and_then(|p| p.field_property("RaceWeekendInProgress"))
+                .and_then(Property::flag);
+            if claimed == Some(true) && !db.is_empty() && Db::open(db).is_ok_and(|db| no_weekend_open(&db)) {
+                out.get_or_insert_with(|| self.clone())
+                    .drop_race_fields(meta, index, &|_| true);
+            }
+        }
+        out
+    }
 }
+
+/// What the description says of a race weekend that is on.
+const RACE_FIELDS: [&str; 6] = [
+    "RaceWeekendInProgress",
+    "SessionInProgress",
+    "WeekendStage",
+    "TimeRemaining",
+    "CurrentLap",
+    "LapCount",
+];
 
 fn digest(bytes: &[u8]) -> [u8; 16] {
     Md5::digest(bytes).into()
@@ -389,6 +437,7 @@ pub fn write_aged(root: &Path, path: &Path, save: &Save) -> Result<Option<PathBu
 /// longer holds `held`, both checked again right before the file is replaced. A save that couldn't be replaced leaves no
 /// new backups, so trying again on every Play doesn't pile them up. `held` goes to `sibling` and into the
 /// data folder's [`BACKUPS`], the file keeps its modified time, and `held` goes back if what was written can't be read.
+/// A description that says a race weekend is on while its database has none open loses that weekend.
 pub fn write_repair(
     root: &Path,
     path: &Path,
@@ -415,6 +464,8 @@ pub fn write_repair(
     put(sibling, held)?;
     let age = std::fs::metadata(path).and_then(|m| m.modified()).ok();
     let kept = backup(root, path)?;
+    let healed = save.without_ended_weekends();
+    let save = healed.as_ref().unwrap_or(save);
     put_checked(path, &save.to_bytes(), &untouched).inspect_err(|_| {
         std::fs::remove_file(&kept).ok();
         if new_sibling {

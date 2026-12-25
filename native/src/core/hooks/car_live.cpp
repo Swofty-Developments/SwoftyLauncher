@@ -33,6 +33,7 @@
 #include "core/hooks/pit_hold.hpp"
 #include "core/hooks/player_facts.hpp"
 #include "core/hooks/setup_layout_hooks.hpp"
+#include "core/hooks/setup_wire_hooks.hpp"
 #include "core/hooks/race_fuel_rules.hpp"
 #include "core/frontend/view_state.hpp"
 #include "core/hooks/session_points.hpp"
@@ -1105,6 +1106,7 @@ void arm_car_points()
         g_setup->install(false, "the core");
     }
     setup_layout_hooks::arm();
+    setup_wire_hooks::arm();
 }
 
 }

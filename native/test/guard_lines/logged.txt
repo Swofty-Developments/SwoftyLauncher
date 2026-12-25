@@ -693,6 +693,9 @@
 [tracks] grand prix track tabs %s
 [tracks] track select guard %s
 
+[log tracks/track_space_gap_guard.cpp]
+[trackspace] a position is outside the track's track space, so %s%s
+
 [log tracks/trackinfo_count_guard.cpp]
 [trackinfo] the track info wheel samples take the first %u of the vehicle table's %u cars; the other %u get none%s
 
