@@ -211,7 +211,7 @@
   "Welcome to": "Te damos la bienvenida a",
   "What happened": "Qué pasó",
   "What to do": "Qué hacer",
-  "When you press Play": "Al pulsar Jugar",
+  "When you press Play for {game}": "Al pulsar Jugar en {game}",
   "You can change it later in Settings.": "Puedes cambiarlo más tarde en Configuración.",
   "You're all set": "Todo listo",
   "Your game files were edited": "Los archivos de tu juego fueron modificados",
