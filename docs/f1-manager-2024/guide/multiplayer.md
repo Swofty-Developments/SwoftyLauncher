@@ -29,9 +29,9 @@ Keep your team for the whole career, and don't pick a team someone else has. If 
 
 Everyone in a room plays with the same addon versions. When you join, the launcher installs the versions the room plays with, also over a newer version you have. It leaves your other addons alone, and offers updates for the room's addons again once you leave the room.
 
-Two things stay as they are until you decide. If you have a version of a room addon that isn't on the Addon Browser, such as one you made or changed yourself, the page names it, and **Get room addons** replaces it. If you host and have a newer version than the room, **Update room addons** makes yours the room's, and **Get room addons** installs the room's.
+Three things stay as they are until you decide. If you have a version of a room addon that isn't on the Addon Browser, such as one you made or changed yourself, the page names it, and **Get room addons** replaces it. If you host and have a newer version than the room, **Update room addons** makes yours the room's, and **Get room addons** installs the room's. If your F1 Manager 2024 addons are linked to another disk than `$DATA`, the page names one that needs another version too: to keep yours the launcher has to copy it first, and **Get room addons** does that.
 
-When a room's version replaces the one you have, the launcher moves yours to `$DATA/set-aside/replaced-addons/f1_manager_24/` and says so. It keeps the newest one of each addon for 14 days. To get it back, leave the room, close the game and drop its folder on the launcher.
+When a room's version replaces the one you have, the launcher puts yours in `$DATA/set-aside/replaced-addons/f1_manager_24/` and says so. It keeps the newest one of each addon for 14 days. To get it back, leave the room, close the game and drop its folder on the launcher.
 
 If a download fails, the page says why, and **Try again** repeats it. To install them yourself, turn off **Install a room's addons automatically** in **Settings** for F1 Manager 2024. **Get room addons** then installs them.
 

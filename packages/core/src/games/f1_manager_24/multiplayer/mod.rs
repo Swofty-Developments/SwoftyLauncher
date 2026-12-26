@@ -678,7 +678,8 @@ pub enum NotGot {
     Offline(String),
     /// The registry has no such version of it.
     Unlisted(String),
-    /// The copy here isn't the registry's, so it may be the player's own work: only their click replaces it.
+    /// Only the player's click replaces the copy here: it isn't the registry's, so it may be their own work, or it is
+    /// on another disk and has to be copied to be kept.
     Own(String),
     DiskFull(String),
     Failed(String),
@@ -697,6 +698,9 @@ impl NotGot {
         match e {
             crate::Error::NoSpace { .. } => Self::DiskFull(text),
             crate::Error::Io { source, .. } if crate::platform::disk::is_full(source) => Self::DiskFull(text),
+            crate::Error::Io { source, .. } if source.kind() == std::io::ErrorKind::CrossesDevices => {
+                Self::Own(text)
+            }
             _ if text.contains(": HTTP 404") => Self::Unlisted(text),
             _ if text.starts_with(crate::updates::transfer::ADVICE)
                 || text.starts_with("the download from ")
@@ -740,6 +744,15 @@ fn own_copy(store: &super::addons::Store, addon: &crate::catalog::Addon) -> Opti
         .then(|| format!("the registry has no {} {have}, which is here", addon.id))
 }
 
+/// Says, for the log, that the copy of `id` here is on another disk than the data folder `root`.
+fn on_another_disk(root: &Path, store: &super::addons::Store, id: &str) -> Option<String> {
+    let dir = std::fs::canonicalize(store.addons_dir()).ok()?;
+    let disk = |p: &Path| Some(crate::platform::disk::volume(p)?.id);
+    let (addons, data) = (disk(&dir)?, disk(&std::fs::canonicalize(root).ok()?)?);
+    (dir.join(id).exists() && addons != data)
+        .then(|| format!("the {id} here is on another disk, in {}", dir.display()))
+}
+
 /// [`get_room_addon`] with what the registry says about the addon from `fetch`.
 fn get_room_addon_from(
     root: &Path,
@@ -768,15 +781,15 @@ fn get_room_addon_from(
         .into_iter()
         .find(|v| v.version.to_string() == m.version)
         .ok_or_else(|| NotGot::Unlisted(format!("the registry has no {} {}", m.id, m.version)))?;
-    if let Some(own) = own_copy(&store, &addon).filter(|_| !clicked) {
-        return Err(NotGot::Own(own));
+    if !clicked && let Some(why) = own_copy(&store, &addon).or_else(|| on_another_disk(root, &store, &m.id)) {
+        return Err(NotGot::Own(why));
     }
     report(Got::Found {
         name: addon.name.clone(),
         size: v.size,
     });
     let kept = store
-        .install_for_room(root, &addon, v, &|e| {
+        .install_for_room(root, &addon, v, clicked, &|e| {
             if let Event::Stage(stage) = e {
                 report(match stage {
                     Stage::Downloading(n) => Got::Bytes(n),

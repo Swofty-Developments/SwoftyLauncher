@@ -1,13 +1,14 @@
-//! The addon folders a room's versions replaced. Each is moved, never copied, to
+//! The addon folders a room's versions replaced. Each is moved, or from another disk copied, to
 //! `<data>/set-aside/replaced-addons/<game>/<id>-<version>-<time>/`, where no addon is read from, and noted in
 //! [`INDEX`] there. The newest one of each addon stays for [`KEEP_DAYS`] days. Only what [`INDEX`] notes is ever deleted.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::swap::{SwapLock, swap_lock_for};
-use crate::{Result, io_err, read_json, waiting_out_locks, write_json_shared};
+use crate::{Error, Result, io_err, read_json, waiting_out_locks, write_json_shared};
 
 pub const KEEP_DAYS: i64 = 14;
 const INDEX: &str = "replaced.json";
@@ -75,6 +76,36 @@ pub(crate) fn keep(
     Ok(to)
 }
 
+/// Copies the folder `from` to `to`, and checks that every file is there whole.
+pub(crate) fn copy_whole(from: &Path, to: &Path) -> Result<()> {
+    super::addon_install::copy_dir(from, to)?;
+    let (mut here, mut there) = (BTreeMap::new(), BTreeMap::new());
+    contents(from, Path::new(""), &mut here)?;
+    contents(to, Path::new(""), &mut there)?;
+    match here == there {
+        true => Ok(()),
+        false => Err(Error::Other(format!(
+            "the copy of {} in {} is not complete",
+            from.display(),
+            to.display()
+        ))),
+    }
+}
+
+/// The folders in `dir`, and its files with their sizes, by their paths under it.
+fn contents(dir: &Path, under: &Path, out: &mut BTreeMap<PathBuf, Option<u64>>) -> Result<()> {
+    for entry in std::fs::read_dir(dir).map_err(io_err(dir))? {
+        let entry = entry.map_err(io_err(dir))?;
+        let (path, rel) = (entry.path(), under.join(entry.file_name()));
+        let meta = std::fs::metadata(&path).map_err(io_err(&path))?;
+        if meta.is_dir() {
+            contents(&path, &rel, out)?;
+        }
+        out.insert(rel, meta.is_file().then_some(meta.len()));
+    }
+    Ok(())
+}
+
 fn old(r: &Replaced, now: i64) -> bool {
     now - r.at > KEEP_DAYS * 24 * 3600
 }
@@ -116,13 +147,15 @@ pub(crate) fn settle(
     for r in noted(&dir).iter().rev().filter(|r| plain(&r.folder)) {
         let (from, to) = (dir.join(&r.folder), addons.join(&r.id));
         if from.is_dir() && !to.exists() && addons.join(staged(&r.id)).is_dir() {
-            notes.push(match waiting_out_locks(|| std::fs::rename(&from, &to)) {
-                Ok(()) => format!("put {} back after an interrupted update", to.display()),
-                Err(e) => format!(
+            match waiting_out_locks(|| std::fs::rename(&from, &to)) {
+                Ok(()) => notes.push(format!("put {} back after an interrupted update", to.display())),
+                // A copy: the folder itself is still beside the addon, for the store to put back.
+                Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {}
+                Err(e) => notes.push(format!(
                     "could not put {} back after an interrupted update: {e}",
                     to.display()
-                ),
-            });
+                )),
+            }
         }
     }
     clean_held(&dir, |r| old(r, now));

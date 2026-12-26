@@ -831,6 +831,10 @@ fn why_a_room_addon_did_not_get_here_is_told_by_kind() {
         NotGot::of(&io(std::io::ErrorKind::PermissionDenied)),
         NotGot::Failed(_)
     ));
+    assert!(matches!(
+        NotGot::of(&io(std::io::ErrorKind::CrossesDevices)),
+        NotGot::Own(_)
+    ));
     let broke = crate::Error::Other(format!("{}\n(host: reset)", crate::updates::transfer::ADVICE));
     assert!(matches!(NotGot::of(&broke), NotGot::Offline(_)));
     for text in [
