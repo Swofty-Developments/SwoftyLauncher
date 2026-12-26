@@ -429,7 +429,7 @@ async function wired(view, screen, { down = 0, engine = null, loadGame = null, d
     await settle();
     return {
         posts, loads, lines, bridge, launch,
-        async go(id) { at.current = id; heard.slice().forEach((fn) => fn({ id, view })); await settle(); },
+        async go(id, weekend = null) { at.current = id; heard.slice().forEach((fn) => fn({ id, view, weekend })); await settle(); },
         async pass(ms) { const due = [...timers].filter(([, t]) => t.ms <= ms); due.forEach(([id, t]) => { timers.delete(id); t.fn(); }); await settle(); },
     };
 }
@@ -722,6 +722,15 @@ test("another screen in the main menu's place is written down by its name", asyn
     await fine.go("mainmenu");
     await fine.pass(60000);
     assert.ok(!fine.lines.some((l) => l.startsWith("no main menu")));
+});
+
+test("a weekend's screens are written down by the game's own names", async () => {
+    const w = await wired("RaceWeekend", "weekend", { engine: anEngine() });
+    await w.go("other", "PitOptions");
+    await w.go("weekend", "Race");
+    await w.go("other");
+    const said = w.lines.filter((l) => l.startsWith("screen "));
+    assert.deepEqual(said, ["screen other (view RaceWeekend, at PitOptions)", "screen weekend (view RaceWeekend, at Race)", "screen other (view RaceWeekend)"]);
 });
 
 test("what the launcher didn't hear is told with the next line it hears", async () => {
