@@ -284,13 +284,78 @@ fn a_freeze_or_refused_memory_alone_is_not_out_of_memory() {
     let mut e = ev(REFUSED_HEAP, &[]);
     assert_eq!(diagnose(&e), None);
     e.code = Some(0xcfff_ffff);
-    e.loader = REFUSED_HEAP.replace("graphics heap failure", "graphics heap");
+    let roomy = REFUSED_HEAP.replace("commit 31035/31118", "commit 20000/31118");
+    e.loader = roomy.replace("graphics heap failure", "graphics heap");
     assert_eq!(diagnose(&e), None);
-    e.loader = REFUSED_HEAP.replace("0x8007000e", "0x887a0005");
+    e.loader = roomy.replace("0x8007000e", "0x887a0005");
     assert_eq!(diagnose(&e), None);
     e.loader =
         format!("{REFUSED_HEAP}2026-12-25 20:05:50.000 [1] [offline] module: winex11.drv @ 0x6ffffde80000\n");
     assert_eq!(diagnose(&e), None);
+}
+
+/// A freeze with 2.6 GB of Windows' memory limit left at the last check and room on the graphics card.
+const REFUSED_WITH_SOME_LEFT: &str = "\
+2026-12-26 02:33:28.770 [36104] [perf] last 60 s: memory: RAM 26442/32648 MiB used, commit 54391/57024 MiB used; game working set 6461 MiB, private 14043 MiB; VRAM gpu 0 6502/15419 MiB local used/budget, 301/15556 MiB shared
+2026-12-26 02:33:44.519 [39984] [render] graphics heap failure 1: CreateHeap of 128.0 MiB returned 0x8007000e, 0.5 s ago
+2026-12-26 02:33:59.522 [39984] [stall] end of load-stall report 1
+";
+
+fn froze(log: &str) -> Evidence {
+    let mut e = ev(log, &[]);
+    e.code = Some(0xcfff_ffff);
+    e
+}
+
+#[test]
+fn a_heap_refused_with_room_on_the_card_is_windows_running_out() {
+    let d = diagnose(&froze(REFUSED_WITH_SOME_LEFT)).unwrap();
+    assert_eq!(
+        (d.id, d.title.as_str()),
+        ("windows_out_of_memory", "Windows ran out of memory")
+    );
+    assert!(d.windows_ran_out());
+    assert!(d.what.contains("95% of its memory limit"), "{}", d.what);
+
+    let over = diagnose(&froze(
+        &REFUSED_WITH_SOME_LEFT.replace("6502/15419", "15500/15419"),
+    ))
+    .unwrap();
+    assert_eq!(over.title, "F1 25 couldn't allocate memory for graphics");
+    assert!(!over.windows_ran_out());
+}
+
+#[test]
+fn a_freeze_with_windows_nearly_full_does_not_claim_the_cause() {
+    let log = REFUSED_WITH_SOME_LEFT.replace("graphics heap failure", "graphics heap");
+    let d = diagnose(&froze(&log)).unwrap();
+    assert_eq!(
+        (d.id, d.title.as_str()),
+        ("windows_nearly_out_of_memory", "F1 25 stopped responding")
+    );
+    assert!(!d.windows_ran_out());
+    assert!(
+        d.what.contains("nearly out of memory: it had 95%") && d.what.contains("doesn't show the cause"),
+        "{}",
+        d.what
+    );
+    assert!(d.steps[0].contains("page file"), "{}", d.steps[0]);
+
+    assert_eq!(diagnose(&froze(&log.replace("54391/", "40000/"))), None);
+    assert_eq!(diagnose(&froze(&log.replace("02:33:59", "02:40:59"))), None);
+    assert_eq!(diagnose(&ev(&log, &[])), None);
+    let wine = format!("{log}2026-12-26 02:33:59.600 [1] [offline] module: winex11.drv @ 0x6ffffde80000\n");
+    assert_eq!(diagnose(&froze(&wine)), None);
+}
+
+#[test]
+fn a_drive_too_full_for_the_page_file_is_named_first() {
+    let mut e = froze(REFUSED_WITH_SOME_LEFT);
+    assert!(!diagnose(&e).unwrap().steps[0].contains("Free up space"));
+    e.full_drive = Some('D');
+    let step = &diagnose(&e).unwrap().steps[0];
+    assert!(step.starts_with("Free up space on drive D: first."), "{step}");
+    assert!(step.contains("Let Windows manage the page file"), "{step}");
 }
 
 const PARTICLE_HEAP: &str = "\

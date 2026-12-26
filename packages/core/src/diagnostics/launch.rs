@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::close_fault::CloseWatch;
 use crate::diagnostics::heap_error::HeapError;
+use crate::diagnostics::memory_end::MemoryEnd;
 use crate::diagnostics::quarantine::ATTACHED;
 use crate::platform::app_control::{Block, SMART_APP_CONTROL_OFF};
 use crate::{Result, io_err, read_json, write_json};
@@ -260,7 +261,7 @@ fn refused_start_text(program: &Path, smart_app_control: bool) -> String {
 }
 
 /// What the session's loader.log shows about the game's start and end.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LoaderSeen {
     pub attached: bool,
     /// The game process's id as Windows sees it (a Wine id under Proton).
@@ -271,6 +272,8 @@ pub struct LoaderSeen {
     pub unhandled: Option<u32>,
     /// The game process's fatal heap error, when it came before `unhandled`.
     pub heap_error: Option<HeapError>,
+    /// What the latest game process's log says about memory running out.
+    pub memory: MemoryEnd,
     /// The game closed with code zero and the loader reported a crash after a fatal exception.
     pub fatal_zero_exit: bool,
     /// The game's exit code as the session launcher read it (its last line).
@@ -293,11 +296,13 @@ impl LoaderSeen {
                 seen.close_asked = false;
                 close = CloseWatch::default();
                 seen.heap_error = None;
+                seen.memory = MemoryEnd::default();
                 seen.pid = line
                     .split_once(PID)
                     .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
             }
             close.line(line);
+            seen.memory.line(line);
             seen.window |= WINDOW.iter().any(|w| line.contains(w));
             seen.second_copy |= line.contains(SECOND_COPY);
             seen.low_disk |= line.contains(LOW_DISK);
@@ -381,6 +386,7 @@ mod tests {
                 second_copy: false,
                 unhandled: None,
                 heap_error: None,
+                memory: MemoryEnd::default(),
                 fatal_zero_exit: false,
                 stub_exit: None,
                 low_disk: false,
