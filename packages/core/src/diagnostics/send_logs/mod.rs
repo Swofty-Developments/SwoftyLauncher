@@ -13,6 +13,7 @@ mod collect;
 mod crashes;
 mod f1_manager_24;
 mod files;
+mod not_found;
 mod overcooked_2;
 pub mod perf;
 mod redact;
