@@ -11,6 +11,7 @@ mod career;
 mod coop_list;
 mod crash_record;
 mod dll_blocked;
+mod dropped_addons;
 mod evidence;
 mod game_version;
 mod graphics;
@@ -63,6 +64,7 @@ pub use coop_list::{NO_COOP_LIST, no_coop_list};
 pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
+pub use dropped_addons::dropped_addons;
 pub(crate) use evidence::read_perf;
 pub use evidence::{Evidence, copy_capped, read_capped};
 use evidence::{evidence, evidence_with};
@@ -180,6 +182,11 @@ pub fn logos(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Opt
 /// when its log says the kept careers could not be written back.
 pub fn saves(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
     unsaved_profile(&evidence(session, game, store))
+}
+
+/// Which addons did nothing in `session`, which ended without a crash, when its log says their hooks conflict.
+pub fn dropped(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
+    dropped_addons(&evidence(session, game, store))
 }
 
 /// Why `session`, which ended without a crash, drew no overlay, when its log says RivaTuner Statistics Server
