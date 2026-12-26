@@ -8487,7 +8487,10 @@ struct LateJoin {
     {
         host.own.commit(next, -10.0f * float(f1m::recording::FPS * (AT - 1)), uint8_t(next), 400);
         next++;
-        std::string frame = host.finished();
+        return with(host.finished(), happened);
+    }
+    static std::string with(std::string frame, const std::string &happened)
+    {
         if (!happened.empty())
             frame.insert(frame.size() - 1, ",\"events\":{\"run\":7,\"list\":[" + happened + "]}");
         return frame;
@@ -8662,9 +8665,18 @@ static void race_joined_late(const Layout &layout)
             LateJoin g(layout);
             const auto frame = [&](bool with) { return g.second(with ? event(g.next) : std::string()); };
             bool taken = true;
-            for (int i = 0; i < 8; i++)
-                taken = g.guest.r.apply(frame(!waits)).ok() && taken;
+            std::string newest;
+            for (int i = 0; i < 8; i++) {
+                newest = frame(!waits);
+                taken = g.guest.r.apply(newest).ok() && taken;
+            }
             expect(taken && !g.attached() && !g.steps() && g.attached(), "a guest that has the host's seconds for 8 s joins");
+            if (waits) {
+                std::string answer;
+                expect(g.guest.r.apply(LateJoin::with(newest, event(g.next - 1)), &answer).ok() && has(answer, "\"seconds\":0") &&
+                           g.told.empty(),
+                       "a frame with no new second brings no message, and its answer says so");
+            }
             for (int i = 0; i < 3; i++) {
                 taken = g.guest.r.apply(frame(true)).ok() && taken;
                 g.plays(1);
