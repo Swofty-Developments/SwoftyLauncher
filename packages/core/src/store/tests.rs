@@ -2055,6 +2055,10 @@ fn a_room_keeps_the_old_addon_on_another_disk_too() {
     };
     assert!(swap(&disk.join("full/kept")).is_err());
     assert_eq!(text(&dest), "mine", "a copy that fails replaces nothing");
+    let e = replaced::tests::while_flushes_fail(|| swap(&disk.join("kept"))).unwrap_err();
+    assert!(e.to_string().ends_with("couldn't be flushed"), "{e}");
+    assert_eq!((text(&dest), text(&staging)), ("mine".into(), "room".into()));
+    assert!(!disk.join("kept").exists(), "no half copy");
     swap(&disk.join("kept")).unwrap();
     assert_eq!(
         (text(&disk.join("kept")), text(&dest)),

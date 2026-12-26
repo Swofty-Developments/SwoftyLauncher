@@ -321,19 +321,39 @@ fn free_name(dir: &Path, id: &str, version: &str, now: i64) -> String {
         .expect("a free name")
 }
 
-/// Copies the folder `from` to `to`, and checks that every file is there whole. Nothing is copied when there isn't
-/// enough space for it.
+/// Copies the folder `from` to `to`, and checks that every file is there whole and on the disk itself, as `from` may be
+/// deleted next. Nothing is copied when there isn't enough space for it.
 pub(crate) fn copy_whole(from: &Path, to: &Path) -> Result<()> {
     refuse_full(from, to, disk::free_space(to))?;
     super::addon_install::copy_dir(from, to)?;
     match sizes(from)? == sizes(to)? {
-        true => Ok(()),
+        true => flush(to),
         false => Err(Error::Other(format!(
             "the copy of {} in {} is not complete",
             from.display(),
             to.display()
         ))),
     }
+}
+
+/// Has the disk write out every file and folder of `dir`, and its entry in the folder it is in.
+fn flush(dir: &Path) -> Result<()> {
+    for (path, size) in sizes(dir)? {
+        let path = dir.join(path);
+        match size {
+            Some(_) => flush_file(&path)?,
+            None => crate::sync_dir(Some(&path)),
+        }
+    }
+    crate::sync_dir(Some(dir));
+    crate::sync_dir(dir.parent());
+    Ok(())
+}
+
+fn flush_file(path: &Path) -> Result<()> {
+    #[cfg(test)]
+    tests::fail_flush(path)?;
+    crate::sync_file(path)
 }
 
 fn refuse_full(from: &Path, to: &Path, free: Option<u64>) -> Result<()> {
@@ -466,10 +486,31 @@ pub(crate) fn settle(data: &Path, game: &str, addons: &Path, now: i64) -> Vec<St
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     const DAY: i64 = 24 * 3600;
+
+    thread_local! {
+        static FLUSH_FAILS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(super) fn fail_flush(path: &Path) -> Result<()> {
+        match FLUSH_FAILS.get() {
+            true => Err(Error::Other(format!("{} couldn't be flushed", path.display()))),
+            false => Ok(()),
+        }
+    }
+
+    /// Runs `change` while no copy on this thread can be written out to its disk.
+    pub(crate) fn while_flushes_fail<T>(change: impl FnOnce() -> T) -> T {
+        FLUSH_FAILS.set(true);
+        let out = change();
+        FLUSH_FAILS.set(false);
+        out
+    }
 
     fn data(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("swofty-replaced-{name}-{}", std::process::id()));

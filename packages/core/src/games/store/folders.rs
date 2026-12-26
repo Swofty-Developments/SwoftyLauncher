@@ -409,6 +409,12 @@ mod tests {
         let no_room = disk.join("full/kept");
         assert!(swap_in_keeping_with(&incoming, &dest, &no_room, true, &mut rename).is_err());
         assert!(unchanged(), "a copy that fails replaces nothing");
+        let e = replaced::tests::while_flushes_fail(|| {
+            swap_in_keeping_with(&incoming, &dest, &kept, true, &mut rename)
+        })
+        .unwrap_err();
+        assert!(e.to_string().ends_with("couldn't be flushed"), "{e}");
+        assert!(unchanged() && !kept.exists(), "no half copy");
 
         swap_in_keeping_with(&incoming, &dest, &kept, true, &mut rename).unwrap();
         assert!(kept.join("old.txt").is_file() && kept.join("data/empty/deep.txt").is_file());
