@@ -108,7 +108,7 @@ pub(crate) fn put_for_room(
         note(&dir, &index)?;
     }
     let swapped = swap(kept.as_deref());
-    if s.dest.exists() {
+    if swapped.is_ok() {
         for r in index.kept.iter_mut().filter(|r| r.id == s.id) {
             r.moving = false;
         }

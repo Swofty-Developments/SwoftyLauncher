@@ -82,6 +82,7 @@ impl To<'_> {
             Self::Profile(profile) => store.install_listed(path, profile, &addon.id, version),
             Self::Room(tell) => {
                 let (m, kept) = store.install_for_room(path, &addon.id, version)?;
+                let kept = kept.filter(|k| std::fs::remove_dir_all(k).is_err());
                 if let Some(kept) = kept {
                     tell(&m.name, kept);
                 }

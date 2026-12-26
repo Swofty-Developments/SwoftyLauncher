@@ -162,9 +162,7 @@ pub(super) fn swap_in_keeping_held(
         crate::platform::background::interrupt(addons);
     }
     match waiting_out_locks(|| rename(dest, kept)) {
-        Ok(()) => swap_in_held(staging, dest, name, &mut *rename, delete).inspect_err(|_| {
-            waiting_out_locks(|| rename(kept, dest)).ok();
-        }),
+        Ok(()) => swap_in_held(staging, dest, name, &mut *rename, delete),
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => super::replaced::copy_whole(dest, kept)
             .and_then(|()| swap_in_held(staging, dest, name, rename, delete))
             .inspect_err(|_| {

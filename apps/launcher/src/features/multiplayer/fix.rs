@@ -71,7 +71,7 @@ impl MatchJob {
 
     /// The copies kept since it was last asked.
     pub(super) fn take_kept(&self) -> Kept {
-        std::mem::take(&mut *self.1.lock().unwrap_or_else(|e| e.into_inner()))
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn report(&self, p: &Progress) {
