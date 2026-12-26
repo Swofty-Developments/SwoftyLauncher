@@ -1,0 +1,40 @@
+name: graphics-heap-refusal
+on:
+  push:
+    branches: [tmp/graphics-heap-refusal]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Only the test's own files differ from the branch it stands on
+        run: |
+          git diff --name-status HEAD^ HEAD
+          test -z "$(git diff --name-only HEAD^ HEAD -- . ':!re/refuse_spare_plugin' ':!.github/workflows/graphics-heap-refusal.yml')"
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+          use-cache: false
+          use-tool-cache: true
+      - run: bash re/refuse_spare_plugin/build.sh
+      - run: sudo dpkg --add-architecture i386 && .github/runners/apt-install.sh wine64 wine xvfb
+      - run: xvfb-run -a bash re/refuse_spare_plugin/test/run_test.sh
+      - uses: ./.github/actions/ninja
+      - run: native/build.sh
+      - name: Collect
+        run: |
+          mkdir out
+          cp -r native/dist out/dist
+          cp re/refuse_spare_plugin/build/swofty_refuse_spare.dll out/
+          (cd out && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: graphics-heap-refusal
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
