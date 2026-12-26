@@ -208,6 +208,7 @@ UNITS = [
     Unit('cutscene_wait', 'Cutscene asset wait log unit test'),
     Unit('part_pool', 'Model part pool log unit test'),
     Unit('graphics_heap', 'Graphics heap log unit test'),
+    Unit('spare_heap', 'Spare heap guard unit test'),
     Unit('small_pool', 'Small allocation pool log unit test'),
     Unit('pit_probe', 'Pit probe unit test'),
     Unit('field_census', 'Field census unit test'),

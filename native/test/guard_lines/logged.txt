@@ -349,6 +349,13 @@
 [audio] reflection delay guard off: the listener update could not be guarded
 [audio] reflection delay: %llu update(s) of a too distant reflection muted in this session, the longest %u m behind the direct sound
 
+[log engine/spare_heap_guard.cpp]
+[render] spare heap guard off: needs %s, which this build does not resolve
+[render] spare heap guard off: the game's code for a spare block is not the code it was proven on
+[render] spare heap guard off: the order of a spare block could not be guarded
+[render] spare graphics memory: Windows refused the game a spare block, so it goes on without one (left out %llu time(s) since the start)%s
+[render] spare graphics memory: the game got a spare block again (left out %llu time(s) since the start)%s
+
 [log engine/ui_root_children_guard.cpp]
 [ui] root children: cleared the slot pointer of %llu element(s) before tree %d was freed (root %llx, %llu children under one element, past the 255 the game counts)
 [ui] root children guard off (SWOFTY_UI_ROOT_CHILDREN_GUARD=%s)

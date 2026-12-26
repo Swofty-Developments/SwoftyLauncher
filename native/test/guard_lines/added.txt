@@ -290,3 +290,8 @@ off [career] scene head guard off (SWOFTY_SCENE_HEAD_GUARD=%s)
 unresolved [career] scene head guard off: needs site_Game_CareerEvent_ShowHeadWorld, site_Game_CareerEvent_HideHeadWorld and site_Game_CareerEvent_OnEventKeyReturn, which this build does not resolve
 armed [career] scene head guard armed: a career scene that shows or hides the driver's head without a world skips that step instead of faulting
 not_installed [career] scene head guard did not install (see the [core] lines)
+
+[hook spare_heap]
+off [render] spare heap guard off (SWOFTY_GRAPHICS_HEAP_SPARE=%s)
+failed [render] spare heap guard: the hook failed: %s
+armed [render] spare heap guard armed: a spare block of graphics memory that Windows refuses is left out instead of freezing or ending the game
