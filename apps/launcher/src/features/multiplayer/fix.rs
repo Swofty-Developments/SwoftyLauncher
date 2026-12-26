@@ -794,10 +794,10 @@ pub(crate) fn run(
         &|p| job.report(p),
     )?;
     job.current()?;
-    let (_, left_off) = matching::write_room_profile(store, &host.addons, &host.options, own_profile, || {
-        Some(latest.clone())
-    })
-    .map_err(|e| e.to_string())?;
+    let listing = || Some(latest.clone());
+    let (_, left_off) =
+        matching::write_room_profile(store, &host.addons, &host.options, own_profile, listing, watch)
+            .map_err(|e| e.to_string())?;
     let mut lines = replace_lines(&plan);
     lines.extend(barred_lines(&left_off));
     job.current()?;

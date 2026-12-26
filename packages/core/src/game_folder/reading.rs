@@ -76,7 +76,7 @@ impl ReadWatch {
         Ok(())
     }
 
-    fn check(&self) -> Result<()> {
+    pub(crate) fn check(&self) -> Result<()> {
         match self.stopped() {
             true => Err(Error::Cancelled),
             false => Ok(()),

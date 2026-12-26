@@ -16,7 +16,9 @@ use super::model::{
     fix_lines, game_after_room, leaves_on_exit, lobby_hint, repeats, room_focus, shows_ad, starting,
     step_title,
 };
-use super::state::{Lobby, outro_wait, room_sizes, unasked};
+use super::state::{Lobby, join_local, outro_wait, room_sizes, unasked};
+use swofty_core::game_folder::reading::ReadWatch;
+use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
 use swofty_core::online::multiplayer::types::RoomContent;
 
 #[test]
@@ -35,6 +37,31 @@ fn a_problem_reads_with_or_without_its_detail() {
             .unwrap()
             .contains("detail")
     );
+}
+
+#[test]
+fn a_cancelled_join_leaves_the_saved_room_profile_as_it_is() {
+    let root = std::env::temp_dir().join(format!("swofty-cancelled-join-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = swofty_core::store::Store::new(root.join("data"));
+    store.create_profile("mine", None).unwrap();
+    let no_game = root.join("no game");
+    let saved = || store.profile(ROOM_PROFILE).ok();
+    assert!(saved().is_none());
+
+    let cancelled = ReadWatch::default();
+    cancelled.stop();
+    let (read, roomed) = join_local(&store, "mine", &no_game, &cancelled);
+    assert!(read.is_err() && !roomed);
+    assert!(saved().is_none(), "a cancelled join writes no room profile");
+
+    let (read, roomed) = join_local(&store, "mine", &no_game, &ReadWatch::default());
+    assert!(read.is_err() && roomed);
+    assert!(
+        saved().is_some(),
+        "one that goes on writes it for a profile that doesn't read"
+    );
+    std::fs::remove_dir_all(&root).ok();
 }
 
 fn status(screen: Screen) -> GameStatus {

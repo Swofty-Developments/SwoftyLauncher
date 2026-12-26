@@ -109,11 +109,25 @@ pub(super) fn room_local(
     addons: &[HostAddon],
     watch: &ReadWatch,
 ) -> Result<Local, String> {
-    matching::write_room_profile(store, addons, &Default::default(), profile, || {
-        matching::listing_now(&store.root)
-    })
-    .map_err(|e| e.to_string())?;
+    let listing = || matching::listing_now(&store.root);
+    matching::write_room_profile(store, addons, &Default::default(), profile, listing, watch)
+        .map_err(|e| e.to_string())?;
     read_local(store, ROOM_PROFILE, dir, watch)
+}
+
+/// This player's side for joining a room whose addons aren't known, and whether it is the room profile's: the own
+/// profile's, or with one that doesn't read the room profile's for no addons yet. A stopped read ends there.
+pub(super) fn join_local(
+    store: &Store,
+    profile: &str,
+    dir: &Path,
+    watch: &ReadWatch,
+) -> (Result<Local, String>, bool) {
+    let own = read_local(store, profile, dir, watch);
+    if own.is_ok() || watch.stopped() {
+        return (own, false);
+    }
+    (room_local(store, profile, dir, &[], watch), true)
 }
 
 pub(super) fn read_game(dir: &Path, running: bool) -> Option<GameStatus> {

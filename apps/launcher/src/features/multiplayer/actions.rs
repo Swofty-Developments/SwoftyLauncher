@@ -789,10 +789,7 @@ impl Multiplayer {
                             }
                             None => (read_local(&store, &profile, &dir, &watch), false),
                         },
-                        (None, true) => match read_local(&store, &profile, &dir, &watch) {
-                            Ok(local) => (Ok(local), false),
-                            Err(_) => (room_local(&store, &profile, &dir, &[], &watch), true),
-                        },
+                        (None, true) => join_local(&store, &profile, &dir, &watch),
                     };
                     watch.pass().map_err(|e| e.to_string())?;
                     let local = read
