@@ -9,12 +9,12 @@ public:
     void reset() { seconds_ = 0; }
     float add(double dt)
     {
-        seconds_ += dt;
+        seconds_ += float(dt);
         return float(seconds_);
     }
 
 private:
-    double seconds_ = 0;
+    float seconds_ = 0;
 };
 
 } // namespace runtime::telemetry
