@@ -272,7 +272,7 @@ fn send(store: &Store, profile: &str, file: Option<PathBuf>) -> Result<()> {
 /// game: its in-game plugin takes the board requests' hook, so the Time Trial plugin can't answer them. Laps are
 /// recorded and uploaded as ever.
 fn start_config<'a>(config: &'a Config, request: &LaunchRequest, out: &dyn Fn(&str)) -> Cow<'a, Config> {
-    if request.netplay.is_none() || !config.time_trial_ingame {
+    if request.netplay.is_none() || config.time_trial_ingame {
         return Cow::Borrowed(config);
     }
     out(ROOM_LINE);
