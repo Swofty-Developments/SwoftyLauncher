@@ -179,8 +179,8 @@ impl<'a> Planner<'a> {
     }
 
     /// The imported mod to build without because of the `broken` references, with the entrants it left without a row;
-    /// the last one in load order when several did. A reference is the doing of the addon that last gave the
-    /// entrant's row another label or lowered the count below it, and only when none did, of the one that wrote it.
+    /// the last one in load order when several did. A reference is the doing of the last change that wrote it,
+    /// gave the entrant's row another label or lowered the count below the row.
     pub fn entrant_breaker(
         &self,
         db: &Gvdb,
@@ -208,12 +208,12 @@ impl<'a> Planner<'a> {
         let mut blamed: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
         for d in broken {
             let path = fnv1a64(&d.path);
-            let lost = |r: &Rewrite| {
-                (labels.contains(&r.key) && r.was.as_deref() == Some(d.entrant.as_str()))
+            let did = |r: &Rewrite| {
+                r.key == path
+                    || (labels.contains(&r.key) && r.was.as_deref() == Some(d.entrant.as_str()))
                     || (r.key == count_key && number(&r.now) < number(&r.was) && hidden.contains(&d.entrant))
             };
-            let last = |did: &dyn Fn(&Rewrite) -> bool| self.rewrites.iter().rev().find(|(_, r)| did(r));
-            let by = last(&lost).or_else(|| last(&|r| r.key == path));
+            let by = self.rewrites.iter().rev().find(|(_, r)| did(r));
             if let Some((rank, _)) = by.filter(|(rank, _)| imported(&self.ranks[*rank].addon)) {
                 blamed.entry(*rank).or_default().insert(d.entrant.clone());
             }

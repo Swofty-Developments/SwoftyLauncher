@@ -1110,3 +1110,19 @@ fn the_mod_that_relabels_an_entrant_is_left_out_and_not_the_one_that_names_it() 
     );
     assert!(left_out.is_empty());
 }
+
+#[test]
+fn an_imported_mod_that_names_a_driver_an_earlier_addon_relabelled_is_left_out() {
+    let row = format!("{LISTS}.entrants.entrant_0._metadata_");
+    let reference = format!("{LISTS}.entrant_list_0.entrant_0.entrant_reference");
+    let renames = [vec![put_text(&row, "lando"), put_text(&reference, "lando")]];
+    let names = [vec![put_text(&reference, "norris")]];
+    for (test, imported) in [("renamed-own", false), ("renamed-imported", true)] {
+        let addons: [(&str, bool, &[Vec<String>]); 2] =
+            [("t.season", imported, &renames), ("t.helmet", true, &names)];
+        let (left_out, _, db) = build_line_ups(test, &addons);
+        assert_eq!(left_out, ["t.helmet"], "{test}");
+        assert_eq!(db.get_text(&row).as_deref(), Some("lando"));
+        assert_eq!(db.get_text(&reference).as_deref(), Some("lando"));
+    }
+}
