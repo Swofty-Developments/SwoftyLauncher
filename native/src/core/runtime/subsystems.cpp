@@ -6,6 +6,7 @@
 #include "core/diagnostics/perf.hpp"
 #include "core/frontend/view_state.hpp"
 #include "core/render/d3d12_hooks.hpp"
+#include "core/runtime/build.hpp"
 #include "core/runtime/lifecycle.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
@@ -23,6 +24,7 @@ constexpr Subsystem SUBSYSTEMS[] = {
     {"settings", Start::attach, attach_settings},
     {"perf", Start::attach, perf::attach},
     {"team logo slices ahead of the database load", Start::attach, swofty_core::apply::content::encode_logos_ahead},
+    {"shared functions", Start::code_first, find_shared_functions},
     {"capacity: pit lane hooks", Start::code_first, pit_lane_capacity_setup},
     {"capacity relocations", Start::code_first, capacity_setup},
     {"crash: Ne_ReportMemoryError hook", Start::attach_code, crash_game_hooks},

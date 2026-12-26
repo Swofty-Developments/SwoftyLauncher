@@ -8,6 +8,7 @@
 #include "core/runtime/files.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
+#include "core/runtime/shared_functions.hpp"
 
 #include <windows.h>
 
@@ -71,8 +72,6 @@ const runtime::Sig S_SET_INT{
     "CE 48 8B 49 58 48 8B 01 FF 50 38 84 DB 75 0D 8B 08 B0",
     0x972de0};
 
-const runtime::Sig S_DISPATCH{"Vm_Dispatch_BindingMessage", "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 28 8B 42 14 48 85 C0",
-                              0x42c00e0};
 const runtime::Sig S_BROADCAST{"Vm_BindingMsg_BroadcastItems",
                                "41 57 41 56 56 57 53 48 83 EC 50 48 8B 99 C8 06 00 00 4C 8B B1 D0 06 00 00 4C 39 F3 74 ?? 48 89 "
                                "CE 4C 8D 3D",
@@ -1203,7 +1202,7 @@ void hook_live(Flow &fl)
                     "only the boxes follow the tabs");
         return;
     }
-    uintptr_t dispatch = runtime::find(S_DISPATCH, "HUD editor", "osd-editor");
+    uintptr_t dispatch = runtime::find(runtime::S_DISPATCH, "HUD editor", "osd-editor");
     uintptr_t broadcast = runtime::find(S_BROADCAST, "HUD editor", "osd-editor");
     uintptr_t msg_vt = 0;
     if (broadcast && swofty::mem::in_image(broadcast) && swofty::mem::readable(broadcast + BROADCAST_LEA, 7)) {
