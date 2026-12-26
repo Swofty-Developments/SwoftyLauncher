@@ -5785,6 +5785,7 @@ pub type Sess_PuPanel_BuildComponents_t = unsafe extern "C" fn(vm: *mut c_void);
 pub type Sess_PuPanel_Destroy_t = unsafe extern "C" fn(self_: *mut c_void);
 pub type Sess_PuPanel_FillComponent_t =
     unsafe extern "C" fn(vm: *mut c_void, a2: u64, slot: u32, a4: u8, a5: u8, entry: *mut c_void);
+pub type Sess_RaceStrategy_BuildTyreCandidates_t = unsafe extern "C" fn(strategy: *mut c_void);
 pub type Sess_RaceStrategy_RedFlagRecompute_t =
     unsafe extern "C" fn(processor: *mut c_void, race_session_data: *mut c_void);
 pub type Sess_RaceStrategy_UpdateVehicle_t =
@@ -21460,6 +21461,11 @@ pub mod bindings {
     };
     pub const Sess_RaceStrategy_BuildRedFlagStints: Binding = Binding {
         id: "Sess_RaceStrategy_BuildRedFlagStints",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Sess_RaceStrategy_BuildTyreCandidates: Binding = Binding {
+        id: "Sess_RaceStrategy_BuildTyreCandidates",
         kind: "func",
         status: Status::Experimental,
     };

@@ -511,6 +511,7 @@
 
 [log session/empty_stints_guard.cpp]
 [session] race strategy: car %u has no stints, so its strategy updates are skipped and it gets no pit calls
+[session] race strategy: car %u is on a tyre its strategy has no candidate for, so the tyre counts as one with no life left: %s; tyre rules active %lld mode %lld session %lld
 [session] empty stint list guard: car %u has no stints, so %s takes its no stint path
 [session] empty stint list guard: %s: the code before the loop is not the one read, left unhooked
 [session] empty stint list guard: %s: the hook failed: %s

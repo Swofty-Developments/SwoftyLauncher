@@ -212,6 +212,9 @@ off [session] empty stint list guard off (SWOFTY_EMPTY_STINTS_GUARD=%s)
 unresolved [session] empty stint list guard off: needs Sess_RaceStrategy_UpdateVehicle and Sess_RaceStrategy_BuildRedFlagStints, which this build does not resolve
 armed [session] empty stint list guard armed: a car without a race strategy stint gets no pit calls instead of faulting
 not_installed [session] empty stint list guard did not install (see the [core] lines)
+part_unresolved [session] empty tyre candidate list guard off: needs Sess_RaceStrategy_BuildTyreCandidates and Sess_RaceStrategy_EvaluateStintTyre, which this build does not resolve
+part_armed [session] empty tyre candidate list guard armed: a car on a tyre without a strategy candidate counts it as worn out instead of faulting
+part_not_installed [session] empty tyre candidate list guard did not install (see the [core] lines)
 
 [entrant_vehicle]
 off [session] entrant vehicle guard off (SWOFTY_ENTRANT_VEHICLE_GUARD=%s)
