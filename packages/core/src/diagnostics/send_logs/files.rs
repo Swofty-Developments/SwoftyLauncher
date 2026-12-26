@@ -31,10 +31,10 @@ pub(super) const SESSION_LOAD: [&str; 13] = [
     "onLeavingSession: reason",
     "[stall] load-stall report ",
 ];
-/// What a live session log of the F1 Manager multiplayer module says of the orders, the notices, the career's days and
-/// the stages of a session: few and short lines among its many frames and boards. The core's `command` calls are not
-/// among them, since each stands beside the order it carries out.
-pub(super) const ROOM_LINES: [&str; 15] = [
+/// What a live session log of the F1 Manager multiplayer module says of the orders, the notices, the career's days, the
+/// stages of a session and a start that is kept for the lights: few and short lines among its many frames and boards.
+/// The core's `command` calls are not among them, since each stands beside the order it carries out.
+pub(super) const ROOM_LINES: [&str; 16] = [
     r#""kind":"command""#,
     r#""kind":"command_result""#,
     r#""event":"race.local_command""#,
@@ -50,6 +50,7 @@ pub(super) const ROOM_LINES: [&str; 15] = [
     r#""event":"weekend_stage_changed""#,
     r#""event":"session_ended""#,
     r#""event":"day_advanced""#,
+    r#""dir":"press""#,
 ];
 const SEARCH_CHUNK: u64 = 1 << 20;
 /// How often the end of a room's log makes way for just the lines kept so far, before it makes way for all that may be

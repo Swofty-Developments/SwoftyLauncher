@@ -3996,7 +3996,7 @@ fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
 }
 
 /// One line of each kind [`ROOM_LINES`] names, as the module writes them.
-const ROOM_SAID: [&str; 15] = [
+const ROOM_SAID: [&str; 16] = [
     r#"{"at_ms":1,"dir":"received","from":"a","msg":{"car":4,"command":"release","id":7,"kind":"command","second":2.5}}"#,
     r#"{"at_ms":2,"dir":"sent","msg":{"id":7,"kind":"command_result","reason":null,"status":"ok"},"to":"a"}"#,
     r#"{"at_ms":3,"data":{"car":5,"command":"pit"},"dir":"event","event":"race.local_command"}"#,
@@ -4012,6 +4012,7 @@ const ROOM_SAID: [&str; 15] = [
     r#"{"at_ms":13,"data":{},"dir":"event","event":"weekend_stage_changed"}"#,
     r#"{"at_ms":14,"data":{},"dir":"event","event":"session_ended"}"#,
     r#"{"at_ms":15,"data":{},"dir":"event","event":"day_advanced"}"#,
+    r#"{"at_ms":16,"counts":true,"dir":"press","loaded":true,"stage":5,"why":null}"#,
 ];
 
 /// A long room's log of `boards` boards, with `said` at the places it names.
@@ -4065,7 +4066,7 @@ fn a_cut_room_log_keeps_the_orders_notices_and_stages_of_the_part_it_leaves_out(
     assert!(text.starts_with(lines[0].as_str()));
     assert!(text.ends_with(lines.last().unwrap()));
     assert!(text.contains(
-        "[swofty: 15 line(s) from the part left out, kept for known problems and the room's orders, notices \
+        "[swofty: 16 line(s) from the part left out, kept for known problems and the room's orders, notices \
          and stages]\n"
     ));
     let kept: Vec<&str> = kept_for_known_problems(text)
