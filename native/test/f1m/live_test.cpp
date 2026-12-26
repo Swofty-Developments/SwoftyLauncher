@@ -4223,9 +4223,21 @@ static void car_setups()
     expect(!l.shows_release(2) && l.shows_release(1), "the sim's step may run on another thread");
     p.thread--;
     expect(l.shows_release(sim::MAX_CARS) && l.shows_release(255), "a car that is none is left to the game");
+    // One byte of the sim that does not read, with the race itself still found.
     const auto mem = p.mem;
-    std::erase_if(p.mem, [&](const auto &m) { return m.first == s; });
-    expect(l.shows_release(2) && l.shows_release(0), "and so is one whose team does not read");
+    const auto unread = [&](uintptr_t off) {
+        p.mem = mem;
+        std::erase_if(p.mem, [&](const auto &m) { return m.first == s; });
+        p.mem.emplace_back(s, off);
+        p.mem.emplace_back(s + off + 1, sim::OBJECT_SIZE - off - 1);
+        return l.sim() == s && !p.mapped(s + off, 1) && p.mapped(s + off - 1, 1) && p.mapped(s + off + 1, 1);
+    };
+    expect(unread(sim::CARS + 2 * sim::CAR_STRIDE + sim::CAR_TEAM), "a car's team does not read, the race does");
+    expect(l.shows_release(2), "and so is one whose team does not read");
+    expect(!l.shows_release(3) && l.shows_release(0), "the other cars still go by their teams");
+    expect(unread(sim::PLAYER_TEAM), "the player's own team does not read, the race does");
+    expect(l.shows_release(2) && l.shows_release(3) && l.shows_release(0),
+           "and so is every car while the own team does not read");
     p.mem = mem;
     expect(!l.shows_release(2), "until it reads again");
 
