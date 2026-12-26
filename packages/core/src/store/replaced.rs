@@ -53,6 +53,13 @@ struct Replaced {
     moving: bool,
 }
 
+/// The copies kept, and what they take on the disk.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Copies {
+    pub count: usize,
+    pub bytes: u64,
+}
+
 /// What is in an addon's folder by its path there: a file, or None for a folder.
 type Parts = BTreeMap<String, Option<File>>;
 
@@ -62,11 +69,49 @@ struct File {
     sha256: String,
 }
 
+/// Where the replaced addons of all games are in the data folder `data`.
+pub fn root(data: &Path) -> PathBuf {
+    crate::game_folder::recovery::set_aside_dir(data).join("replaced-addons")
+}
+
 /// Where the replaced addons of `game` are in the data folder `data`.
 pub fn dir(data: &Path, game: &str) -> PathBuf {
-    crate::game_folder::recovery::set_aside_dir(data)
-        .join("replaced-addons")
-        .join(game)
+    root(data).join(game)
+}
+
+/// The folders of the games that have an index in the data folder `data`.
+fn games(data: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(root(data))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|dir| dir.join(INDEX).is_file())
+        .collect()
+}
+
+/// The copies of every game that [`delete_copies`] deletes. Walks their files, so run it off the UI thread.
+pub fn copies(data: &Path) -> Copies {
+    let mut out = Copies::default();
+    for dir in games(data) {
+        for r in noted(&dir).kept.iter().filter(|r| !r.moving && plain(&r.folder)) {
+            let at = dir.join(&r.folder);
+            if at.is_dir() {
+                out.count += 1;
+                out.bytes += crate::data::space::dir_size(&at);
+            }
+        }
+    }
+    out
+}
+
+/// Deletes the copies kept of every game, but none that may be the only copy of an installed addon. Gives those left.
+pub fn delete_copies(data: &Path) -> Result<Copies> {
+    for dir in games(data) {
+        let _held = locked(&dir)?;
+        clean_held(&dir, |_| true);
+    }
+    Ok(copies(data))
 }
 
 fn noted(dir: &Path) -> Index {
@@ -763,6 +808,32 @@ pub(crate) mod tests {
         assert_eq!((text(&kept), text(&dest)), ("mine".into(), "host".into()));
         settled(&data, 14 * DAY + 1);
         assert!(!kept.exists());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn the_player_can_delete_every_copy_but_the_only_one_of_an_addon() {
+        let data = data("delete");
+        assert_eq!(copies(&data), Copies::default());
+        assert_eq!(delete_copies(&data).unwrap(), Copies::default());
+        let dest = addon(&data, "a.one", "mine");
+        let kept = room(&data, "a.one", "room", 0).unwrap();
+        let own = dir(&data, "g").join("not-noted");
+        folder(&own, "own");
+        assert_eq!(copies(&data), Copies { count: 1, bytes: 4 });
+
+        addon(&data, "a.two", "only");
+        let stopped = put(&data, "a.two", "room", 1, |_, dest, kept| {
+            std::fs::rename(dest, kept.unwrap()).unwrap();
+            Err(Error::Other("stopped".into()))
+        });
+        assert!(stopped.is_err());
+        assert_eq!(copies(&data).count, 1, "the only copy isn't offered");
+        assert_eq!(delete_copies(&data).unwrap(), Copies::default());
+        assert!(!kept.exists() && own.exists());
+        assert_eq!(text(&dest), "room");
+        assert_eq!(settled(&data, 2).len(), 1);
+        assert_eq!(text(&data.join("addons/a.two")), "only");
         std::fs::remove_dir_all(&data).ok();
     }
 
