@@ -13,6 +13,7 @@ pub mod one_start;
 mod own_saves;
 mod page;
 pub mod report;
+pub(super) mod room_save;
 mod session;
 pub mod switch;
 #[cfg(test)]
@@ -1478,6 +1479,7 @@ impl Client {
     /// From here to [`Client::session_exited`], a module that runs live sessions may ask `native.grant` for the room.
     /// Gives a line for anything that went wrong, and refuses the start of a room session the module can't make live.
     pub fn session_start(&self, game_dir: &Path) -> Result<Vec<String>, String> {
+        room_save::forget();
         self.window
             .open(grant::Opened::of(self.room().as_ref(), game_dir));
         if let Some(room) = self.room().filter(|r| !r.host)
@@ -1488,6 +1490,8 @@ impl Client {
         match self.read::<Lines>("session.start", Value::Null) {
             Ok(mut a) => {
                 a.lines.extend(self.play_rooms_look());
+                a.lines
+                    .extend(room_save::ready(self.room().and_then(|r| r.slot).as_deref()));
                 Ok(a.lines)
             }
             Err(e) if self.room().is_some() => Err(e),
@@ -1530,6 +1534,7 @@ impl Client {
             .read::<Lines>("session.exited", Value::Null)
             .map_or_else(|e| vec![e], |a| a.lines);
         look::start_as(&self.data, None);
+        room_save::forget();
         own_saves::told(&self.data);
         lines.extend(self.end_first_start());
         lines.extend(self.window.end());
