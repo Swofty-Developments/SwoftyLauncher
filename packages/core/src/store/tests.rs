@@ -2152,3 +2152,78 @@ fn an_uninstalled_db_editor_addon_comes_back_with_its_changes_from_the_copy_kept
     assert_eq!(back.name, "My season");
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn an_uninstall_onto_another_disk_keeps_a_whole_copy_or_leaves_the_addon_installed() {
+    let (root, store, dest, staging) = installed_with_update("remove-other-disk");
+    std::fs::remove_dir_all(&staging).unwrap();
+    std::fs::create_dir_all(dest.join("base/deep")).unwrap();
+    let own = dest.join("base/deep/own.txt");
+    std::fs::write(&own, "mine").unwrap();
+    let mut mode = std::fs::metadata(&own).unwrap().permissions();
+    mode.set_readonly(true);
+    std::fs::set_permissions(&own, mode).unwrap();
+    let files = |dir: &Path| {
+        [MANIFEST_FILE, "base/common.erp", "base/deep/own.txt"].map(|f| std::fs::read(dir.join(f)).ok())
+    };
+    let whole = files(&dest);
+    assert!(whole.iter().all(Option::is_some));
+    let disk = replaced::dir(&root, replaced::GAME);
+    let copies = || {
+        let entries = std::fs::read_dir(&disk).unwrap().flatten();
+        entries.filter(|e| e.path().is_dir()).count()
+    };
+    // `ready` gets the folder for the copy before it is made; `aside` moves the addon out of the way after it.
+    let remove = |ready: &dyn Fn(&Path), aside: &dyn Fn(&Path, &Path) -> std::io::Result<()>| {
+        let gone = replaced::Removal {
+            id: "a.livery",
+            name: "Livery",
+            version: "1.0.0",
+            now: crate::time::now_secs(),
+        };
+        replaced::remove_keeping(&root, replaced::GAME, &gone, |kept| {
+            ready(kept);
+            let mut rename = |from: &Path, to: &Path| match to.starts_with(&disk) {
+                true => Err(std::io::ErrorKind::CrossesDevices.into()),
+                false => aside(from, to),
+            };
+            move_addon_dir(&dest, "Livery", kept, &mut rename, &mut real_delete)
+        })
+    };
+    let still_installed = |why: &str| {
+        assert_eq!(files(&dest), whole, "{why}");
+        assert_eq!(copies(), 0, "{why}: no half copy");
+        assert!(replaced::take_news(&root).is_empty(), "{why}");
+        store.migrate().unwrap();
+        assert_eq!(files(&dest), whole, "{why}, after the next start");
+        assert!(store.addons().unwrap().contains_key("a.livery"), "{why}");
+    };
+
+    let stops = |kept: &Path| std::fs::create_dir_all(kept.join("base/common.erp/in the way")).unwrap();
+    remove(&stops, &real_rename).unwrap_err();
+    still_installed("the copy stopped part way");
+    let blocked = |kept: &Path| std::fs::write(kept, "in the way").unwrap();
+    remove(&blocked, &real_rename).unwrap_err();
+    still_installed("nothing can be written there");
+    let e = replaced::tests::while_flushes_fail(|| remove(&|_| (), &real_rename)).unwrap_err();
+    assert!(e.to_string().ends_with("couldn't be flushed"), "{e}");
+    still_installed("the copy couldn't be flushed");
+    let e = remove(&|_| (), &|_, _| Err(denied())).unwrap_err().to_string();
+    assert!(
+        e.starts_with("Couldn't remove Livery: its files are in use"),
+        "{e}"
+    );
+    still_installed("the addon is in use once it is copied");
+
+    remove(&|_| (), &real_rename).unwrap();
+    let news = replaced::take_news(&root);
+    assert_eq!((news.len(), copies()), (1, 1));
+    let kept = &news[0].1;
+    assert!(kept.starts_with(&disk) && !dest.exists());
+    assert_eq!(files(kept), whole);
+    store.migrate().unwrap();
+    assert!(!dest.exists() && !store.addons().unwrap().contains_key("a.livery"));
+    assert!(old_copies(&store).is_empty(), "{:?}", old_copies(&store));
+    assert_eq!(files(kept), whole);
+    std::fs::remove_dir_all(&root).ok();
+}
