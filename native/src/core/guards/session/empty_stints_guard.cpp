@@ -43,6 +43,10 @@
 // own "no stint" path; the laps left value gets 0 in xmm0 first. A list with stints runs the load as it is. The other
 // readers of the list found so far test for an empty one themselves.
 //
+// The three values read from the stint lie in .data1. Each sets its result to 0 before its own tests for a missing
+// strategy, and those leave to the instruction the hook continues at, so an empty list reads as 0 as well. The laps left
+// pattern matches nothing on the EA App builds, and that value stays unhooked there.
+//
 // SWOFTY_EMPTY_STINTS_GUARD=0 turns it off.
 
 namespace {
@@ -119,10 +123,11 @@ const runtime::Sig S_FINAL_LAP{
 const runtime::Sig S_PIT_LAP{
     "site_Snd_GetIndexedEntryValue_140aa0740_StintListLoad", PIT_LAP_VALUE, 0xaa0793, runtime::Sig::addr, 0, 0, 0};
 const runtime::Sig S_PIT_LAP_FLAG{
-    "site_StintPitLapFlagValue_StintListLoop", PIT_LAP_FLAG_LOOP, 0x90a9d14, runtime::Sig::addr, 0, 0, 0};
+    "site_StintPitLapFlagValue_StintListLoop", PIT_LAP_FLAG_LOOP, 0x90a9d14, runtime::Sig::addr, 0, 0, 0, ".data1"};
 const runtime::Sig S_LAPS_TO_STOP{
-    "site_StintLapsToStopValue_StintListLoad", LAPS_TO_STOP, 0x91679ce, runtime::Sig::addr, 0, 0, 0};
-const runtime::Sig S_LAPS_LEFT{"site_StintLapsLeftValue_StintListLoad", STINT_LAPS_LEFT, 0x91c6da2, runtime::Sig::addr, 0, 0, 0};
+    "site_StintLapsToStopValue_StintListLoad", LAPS_TO_STOP, 0x91679ce, runtime::Sig::addr, 0, 0, 0, ".data1"};
+const runtime::Sig S_LAPS_LEFT{
+    "site_StintLapsLeftValue_StintListLoad", STINT_LAPS_LEFT, 0x91c6da2, runtime::Sig::addr, 0, 0, 0, ".data1"};
 
 struct Reader {
     safetyhook::MidHook hook;
