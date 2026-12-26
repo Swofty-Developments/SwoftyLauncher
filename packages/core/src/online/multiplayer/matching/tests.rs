@@ -1195,6 +1195,27 @@ fn a_private_race_rooms_host_lists_the_cosmetic_addons_that_arent_the_addon_brow
 }
 
 #[test]
+fn a_host_who_starts_without_the_listing_stops_naming_browser_addons_once_it_is_there() {
+    let mut rig = Rig::new("host-listing");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", true, false);
+    let mine = rig.store.profile("mine").unwrap();
+    let compares = HostCompares::default();
+    assert_eq!(
+        compares.ids(&rig.store, &mine, || None).unwrap(),
+        ["x.listed", "x.file"]
+    );
+    assert_eq!(
+        compares
+            .ids(&rig.store, &mine, || Some(rig.listing.clone()))
+            .unwrap(),
+        ["x.file"]
+    );
+    let kept = compares.ids(&rig.store, &mine, || panic!("read again")).unwrap();
+    assert_eq!(kept, ["x.file"]);
+}
+
+#[test]
 fn a_joiner_plays_the_hosts_cosmetic_addons_as_the_host_does_and_leaves_their_own_off() {
     let mut rig = Rig::new("joiner");
     rig.add("x.listed", true, true);

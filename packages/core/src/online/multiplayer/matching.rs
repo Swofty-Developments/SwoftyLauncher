@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
@@ -625,6 +626,39 @@ pub fn host_compares(
 ) -> crate::Result<Vec<String>> {
     let left_off = barred_among(store, profile.enabled(), &store.addons()?, listing);
     Ok(left_off.into_iter().map(|l| l.id).collect())
+}
+
+/// [`host_compares`] for one room, read again only once the profile has other addons or versions on. What was
+/// read without the Addon Browser's listing isn't kept.
+#[derive(Default)]
+pub struct HostCompares(Mutex<Option<(Vec<String>, Vec<String>)>>);
+
+impl HostCompares {
+    pub fn ids(
+        &self,
+        store: &Store,
+        profile: &Profile,
+        listing: impl FnOnce() -> Option<Vec<Addon>>,
+    ) -> crate::Result<Vec<String>> {
+        let installed = store.addons()?;
+        let on: Vec<String> = profile
+            .enabled()
+            .filter_map(|id| installed.get(id))
+            .map(|m| format!("{} {}", m.id, m.version))
+            .collect();
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, ids)) = known.as_ref().filter(|(at, _)| *at == on) {
+            return Ok(ids.clone());
+        }
+        let mut unchecked = false;
+        let ids = host_compares(store, profile, || {
+            let listed = listing();
+            unchecked = listed.is_none();
+            listed
+        })?;
+        *known = (!unchecked).then(|| (on, ids.clone()));
+        Ok(ids)
+    }
 }
 
 /// The cosmetic addons `profile` has on that a room can't use. It reads their files, so keep it off the UI

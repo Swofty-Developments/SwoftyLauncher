@@ -11,7 +11,7 @@ use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
 use swofty_core::online::multiplayer::edits::read_report;
-use swofty_core::online::multiplayer::matching::{self, RoomCheck};
+use swofty_core::online::multiplayer::matching::{self, HostCompares, RoomCheck};
 use swofty_core::online::multiplayer::types::{Career, RoomInfo};
 use swofty_core::profile::CareerCalendar;
 use swofty_i18n::{tr, trf};
@@ -770,7 +770,11 @@ impl Multiplayer {
                     let (read, roomed) = match (&listed, joining) {
                         (Some(addons), true) => (room_local(&store, &profile, &dir, addons), true),
                         (_, false) => match &compares {
-                            Some(compares) => (read_host(&store, &profile, &dir, compares), false),
+                            Some(compares) => {
+                                let listing =
+                                    |root: &Path| catalog::cached(root).or_else(|| catalog::fetch(root).ok());
+                                (read_host(&store, &profile, &dir, compares, listing), false)
+                            }
                             None => (read_local(&store, &profile, &dir), false),
                         },
                         (None, true) => match read_local(&store, &profile, &dir) {
@@ -793,9 +797,13 @@ impl Multiplayer {
                     setup.refresh = Some(Arc::new(move || {
                         let own = played.built().is_none();
                         match compares.as_ref().filter(|_| own) {
-                            Some(compares) => {
-                                read_host(&refresh_store, &refresh_profile, &refresh_dir, compares)
-                            }
+                            Some(compares) => read_host(
+                                &refresh_store,
+                                &refresh_profile,
+                                &refresh_dir,
+                                compares,
+                                catalog::cached,
+                            ),
                             None => {
                                 read_local(&refresh_store, played.profile(&refresh_profile), &refresh_dir)
                             }

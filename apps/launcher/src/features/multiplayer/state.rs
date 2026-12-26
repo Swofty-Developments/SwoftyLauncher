@@ -2,23 +2,24 @@ use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use swofty_core::catalog;
+use swofty_core::catalog::Addon;
 use swofty_core::diagnostics::send_logs::RoomRun;
 use swofty_core::install::Game;
 use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::{self as diag, Local, Session};
-use swofty_core::online::multiplayer::matching::{self, CAREER_PROFILE, Own, ROOM_PROFILE, RoomCheck};
+use swofty_core::online::multiplayer::matching::{
+    self, CAREER_PROFILE, HostCompares, Own, ROOM_PROFILE, RoomCheck,
+};
 use swofty_core::online::multiplayer::types::{
     GameStatus, HostAddon, HostPrint, MemberState, RoomMode, RoomSettings, RoomSummary, SessionState,
 };
 use swofty_core::platform::process::GameProcess;
-use swofty_core::profile::Profile;
 use swofty_core::store::Store;
 use swofty_i18n::{tr, trf};
 
@@ -61,39 +62,20 @@ pub(super) fn read_local(store: &Store, profile: &str, dir: &Path) -> Result<Loc
     Local::read(store, &profile, &game).map_err(|e| e.to_string())
 }
 
-/// The cosmetic addons a private race room's host lists for everyone to have ([`matching::host_compares`]), read
-/// again only once the profile has other addons or versions on: it reads every file of those addons.
-#[derive(Default)]
-pub(super) struct HostCompares(Mutex<Option<(Vec<String>, Vec<String>)>>);
-
-impl HostCompares {
-    fn ids(&self, store: &Store, profile: &Profile) -> swofty_core::Result<Vec<String>> {
-        let installed = store.addons()?;
-        let on: Vec<String> = profile
-            .enabled()
-            .filter_map(|id| installed.get(id))
-            .map(|m| format!("{} {}", m.id, m.version))
-            .collect();
-        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, ids)) = known.as_ref().filter(|(at, _)| *at == on) {
-            return Ok(ids.clone());
-        }
-        let ids = matching::host_compares(store, profile, || catalog::cached(&store.root))?;
-        *known = Some((on, ids.clone()));
-        Ok(ids)
-    }
-}
-
-/// [`read_local`] of the player's own profile as a private race room's host plays it.
+/// [`read_local`] of the player's own profile as a private race room's host plays it, with the Addon Browser's
+/// listing from `listing`.
 pub(super) fn read_host(
     store: &Store,
     profile: &str,
     dir: &Path,
     compares: &HostCompares,
+    listing: impl FnOnce(&Path) -> Option<Vec<Addon>>,
 ) -> Result<Local, String> {
     let game = Game::locate(&store.root, dir.to_path_buf()).map_err(|e| e.to_string())?;
     let profile = store.profile(profile).map_err(|e| e.to_string())?;
-    let compared = compares.ids(store, &profile).map_err(|e| e.to_string())?;
+    let compared = compares
+        .ids(store, &profile, || listing(&store.root))
+        .map_err(|e| e.to_string())?;
     Local::comparing(store, &profile, &game, &compared).map_err(|e| e.to_string())
 }
 
