@@ -230,14 +230,23 @@ type Rename<'a> = &'a mut dyn FnMut(&Path, &Path) -> std::io::Result<()>;
 
 /// Puts the folder `staging` at `dest`, replacing the folder there.
 pub fn swap_in(staging: &Path, dest: &Path) -> Result<()> {
-    swap_in_with(staging, dest, &mut |from, to| std::fs::rename(from, to))
+    swap_in_with(staging, dest, None, &mut |from, to| std::fs::rename(from, to))
 }
 
-fn swap_in_with(staging: &Path, dest: &Path, rename: Rename) -> Result<()> {
+/// [`swap_in`] that moves the folder there to `kept` for good.
+pub(crate) fn swap_in_keeping(staging: &Path, dest: &Path, kept: &Path) -> Result<()> {
+    swap_in_with(staging, dest, Some(kept), &mut |from, to| {
+        std::fs::rename(from, to)
+    })
+}
+
+fn swap_in_with(staging: &Path, dest: &Path, kept: Option<&Path>, rename: Rename) -> Result<()> {
     let parent = dest.parent().unwrap_or(dest);
     let name = file_name(dest);
     let held = swap_lock_for(&locks(parent).join(&name), &name)?;
-    let old = dest.exists().then(|| aside(dest, REPLACED));
+    let old = dest
+        .exists()
+        .then(|| kept.map_or_else(|| aside(dest, REPLACED), Path::to_path_buf));
     if let Some(old) = &old
         && let Err(e) = waiting_out_locks(|| rename(dest, old))
     {
@@ -249,7 +258,7 @@ fn swap_in_with(staging: &Path, dest: &Path, rename: Rename) -> Result<()> {
         }
         return Err(in_use("replace", dest, &e));
     }
-    if let Some(old) = old {
+    if let Some(old) = old.filter(|_| kept.is_none()) {
         discard(&old, parent, &name).ok();
     }
     drop(held);
@@ -310,7 +319,7 @@ mod tests {
         let incoming = parent.join("incoming");
         folder(&incoming, "new.txt");
         let mut renames = 0;
-        let failed = swap_in_with(&incoming, &dest, &mut |from, to| {
+        let failed = swap_in_with(&incoming, &dest, None, &mut |from, to| {
             renames += 1;
             match renames {
                 1 => std::fs::rename(from, to),

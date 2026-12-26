@@ -667,6 +667,8 @@ pub enum Got {
     Held,
     /// The download is here and is checked, unpacked and put in place.
     Installing,
+    /// The copy it replaced is in this folder now.
+    Kept(PathBuf),
 }
 
 /// Why a room addon didn't get here, with the error behind it for the log.
@@ -711,7 +713,8 @@ impl NotGot {
 /// for an addon it shows only to some accounts), for room sessions, which turn it on ([`play_room_set`]), and tells
 /// `report` how far it is. One installed here at that version is left as it is, and a new one stays off in the
 /// player's own profile. A download that breaks off goes on from there the next time. A copy of it the registry doesn't
-/// have is replaced only when the player `clicked`. Gives a line for the log.
+/// have is replaced only when the player `clicked`, and any copy it replaces is kept for a while
+/// ([`crate::store::replaced`]). Gives a line for the log.
 pub fn get_room_addon(
     root: &Path,
     token: Option<&str>,
@@ -772,8 +775,8 @@ fn get_room_addon_from(
         name: addon.name.clone(),
         size: v.size,
     });
-    store
-        .install_listed(root, &addon, v, &|e| {
+    let kept = store
+        .install_for_room(root, &addon, v, &|e| {
             if let Event::Stage(stage) = e {
                 report(match stage {
                     Stage::Downloading(n) => Got::Bytes(n),
@@ -789,7 +792,15 @@ fn get_room_addon_from(
             .set_enabled(&m.id, false)
             .map_err(|e| NotGot::Failed(format!("{}: {e}", m.id)))?;
     }
-    Ok(format!("installed {} {}", m.id, m.version))
+    let mut line = format!("installed {} {}", m.id, m.version);
+    if let Some(kept) = kept {
+        line += &format!(
+            ", kept the copy it replaced as {}",
+            kept.file_name().unwrap_or_default().display()
+        );
+        report(Got::Kept(kept));
+    }
+    Ok(line)
 }
 
 /// The room's addons `set` the data folder `root` hasn't installed at the room's version, with the version it has.

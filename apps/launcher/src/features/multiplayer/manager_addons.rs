@@ -1,7 +1,7 @@
 //! The box with the room's addons this computer still needs: a row for each with how far it is, in the join dialog
 //! and on the room's page. The downloads belong to the page, so they go on while the dialog is closed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -61,6 +61,8 @@ pub(super) struct Row {
     pub(super) state: State,
     /// The player clicked for it, so it may go in for a copy of their own.
     pub(super) clicked: bool,
+    /// Where the copy it replaced is.
+    pub(super) kept: Option<PathBuf>,
 }
 
 impl Row {
@@ -71,6 +73,7 @@ impl Row {
             size: None,
             state,
             clicked: false,
+            kept: None,
         }
     }
 
@@ -88,6 +91,7 @@ impl Row {
             Got::Bytes(n) => self.state = State::Downloading(n),
             Got::Held => self.state = State::Held,
             Got::Installing => self.state = State::Installing,
+            Got::Kept(at) => self.kept = Some(at),
         }
     }
 
@@ -255,6 +259,14 @@ impl Getting {
     fn ask_by_itself(&mut self, wanted: &Wanted) {
         self.auto.got(wanted);
         self.ask(&wanted.lacks, false);
+    }
+
+    /// The addons whose old copies were kept since it was last asked, by id, and where each copy is.
+    fn take_kept(&self) -> Vec<(String, PathBuf)> {
+        let mut rows = lock(&self.rows);
+        rows.iter_mut()
+            .filter_map(|r| Some((r.addon.id.clone(), r.kept.take()?)))
+            .collect()
     }
 
     /// Lets go of the ready ones while nothing runs: the next list, read from the disk, says what is still missing.
@@ -738,6 +750,7 @@ impl Shell {
     }
 
     fn manager_addons_ended(&mut self, cx: &mut Context<Self>) {
+        self.manager_addons_kept(cx);
         self.manager_addons_own(cx);
         let m = &mut self.manager;
         if let Some(room) = &m.view.room {
@@ -755,6 +768,26 @@ impl Shell {
         }
         self.manager_addons_check(cx);
         cx.notify();
+    }
+
+    /// Says once where the copies are that the room's versions replaced.
+    fn manager_addons_kept(&mut self, cx: &mut Context<Self>) {
+        let kept = self.manager.getting.take_kept();
+        let Some(folder) = kept.first().and_then(|(_, at)| at.parent()) else {
+            return;
+        };
+        let names: Vec<String> = kept
+            .iter()
+            .map(|(id, _)| self.manager_addon_name(id).unwrap_or_else(|| id.clone()))
+            .collect();
+        post(
+            Notification::info(trf!(
+                "The copies of {addons} you had before are kept for 14 days in {folder}.",
+                addons = names.join(", "),
+                folder = folder.display()
+            )),
+            cx,
+        );
     }
 
     /// Names the addons the player has a copy of their own of, which only their click replaces.
@@ -1691,6 +1724,21 @@ mod tests {
         );
         host.get(true);
         assert_eq!(host.has("a.season"), Some("1.2.0"), "the button");
+    }
+
+    #[test]
+    fn the_player_hears_once_where_a_replaced_copy_is() {
+        let mut getting = Getting::default();
+        getting.ask(&[addon("a"), addon("b")], false);
+        work(&getting.rows, |a, _, report| {
+            if a.id == "a" {
+                report(Got::Kept("kept/a".into()));
+            }
+            Ok(())
+        });
+        assert!(getting.all_ready(&[addon("a"), addon("b")]));
+        assert_eq!(getting.take_kept(), [("a".to_owned(), PathBuf::from("kept/a"))]);
+        assert!(getting.take_kept().is_empty());
     }
 
     #[test]

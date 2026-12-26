@@ -31,6 +31,8 @@ Everyone in a room plays with the same addon versions. When you join, the launch
 
 Two things stay as they are until you decide. If you have a version of a room addon that isn't on the Addon Browser, such as one you made or changed yourself, the page names it, and **Get room addons** replaces it. If you host and have a newer version than the room, **Update room addons** makes yours the room's, and **Get room addons** installs the room's.
 
+When a room's version replaces the one you have, the launcher moves yours to `$DATA/set-aside/replaced-addons/f1_manager_24/` and says so. It keeps the newest one of each addon for 14 days. To get it back, leave the room, close the game and drop its folder on the launcher.
+
 If a download fails, the page says why, and **Try again** repeats it. To install them yourself, turn off **Install a room's addons automatically** in **Settings** for F1 Manager 2024. **Get room addons** then installs them.
 
 The launcher then starts the game. Always start the game from the launcher while you are in a room, and keep the launcher open while you play.

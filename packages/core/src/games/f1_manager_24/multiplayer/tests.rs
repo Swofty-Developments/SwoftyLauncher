@@ -708,6 +708,102 @@ fn a_copy_the_registry_does_not_have_is_replaced_only_on_a_click() {
     );
 }
 
+/// A zip of the F1 Manager 2024 addon `id` at `version`, whose code is `code`.
+fn zipped(id: &str, version: &str, code: &[u8]) -> Vec<u8> {
+    let manifest = json!({
+        "id": id, "name": id, "version": version, "author": "swofty",
+        "compat": { "game": "f1_manager_24" }, "kind": ["ui"],
+    });
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        ("swofty.json".to_owned(), manifest.to_string().as_bytes()),
+        (format!("ui/swofty/addons/{id}/main.js"), code),
+    ] {
+        z.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut z, bytes).unwrap();
+    }
+    z.finish().unwrap().into_inner()
+}
+
+/// Serves `body` to every request, and gives its address.
+fn serve(body: Vec<u8>) -> String {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/a.zip", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 2 {
+                line.clear();
+            }
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).ok();
+            stream.write_all(&body).ok();
+            stream.shutdown(std::net::Shutdown::Write).ok();
+            std::io::copy(&mut reader, &mut std::io::sink()).ok();
+        }
+    });
+    url
+}
+
+#[test]
+fn an_edited_copy_with_a_listed_number_survives_a_room_and_can_be_put_back() {
+    let data = temp("mp-room-edited").join("data");
+    installed(&data, "a.track", "0.1.5");
+    let store = Store::new(&data);
+    let code = |dir: &Path| std::fs::read(dir.join("ui/swofty/addons/a.track/main.js")).unwrap();
+    let here = store.addons_dir().join("a.track");
+    std::fs::write(here.join("ui/swofty/addons/a.track/main.js"), b"mine").unwrap();
+    let zip = zipped("a.track", "0.1.4", b"the room's");
+    let version = |v: &str, url: String| {
+        json!({
+            "version": v, "size": zip.len(), "url": url,
+            "sha256": crate::game_folder::baseline::sha256_bytes(&zip),
+        })
+    };
+    let listed = json!({
+        "id": "a.track", "name": "A",
+        "versions": [version("0.1.4", serve(zip.clone())), version("0.1.5", String::new())],
+    });
+    let lacks = missing_room_addons(&data, &[at("a.track", "0.1.4")]).remove(0);
+    let kept = std::cell::RefCell::new(None);
+    get_room_addon_from(
+        &data,
+        &lacks,
+        false,
+        &|got| {
+            if let Got::Kept(at) = got {
+                *kept.borrow_mut() = Some(at);
+            }
+        },
+        || Ok(serde_json::from_value(listed).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(code(&here), b"the room's");
+    let kept = kept.into_inner().expect("the player hears where it is");
+    assert_eq!(code(&kept), b"mine");
+    assert_eq!(
+        kept.parent(),
+        Some(&*crate::store::replaced::dir(&data, "f1_manager_24"))
+    );
+
+    let (addons, unreadable) = store.read();
+    assert!(unreadable.is_empty() && addons.len() == 1, "no addon of its own");
+    assert_eq!(addons[0].manifest.version.to_string(), "0.1.4");
+    assert!(missing_room_addons(&data, &[at("a.track", "0.1.4")]).is_empty());
+    crate::games::recover_interrupted_installs(&data);
+    assert_eq!(code(&kept), b"mine", "a start of the launcher keeps it");
+
+    store.install_folder(&kept, None).unwrap();
+    assert_eq!(code(&here), b"mine");
+    assert_eq!(store.read().0[0].manifest.version.to_string(), "0.1.5");
+}
+
 #[test]
 fn a_newer_version_here_is_told_by_its_number() {
     let lacks = |have: Option<&str>| MissingAddon {

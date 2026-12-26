@@ -2411,6 +2411,7 @@
   "Install a room's addons automatically": "Instalar os addons de uma sala automaticamente",
   "Your own copy stays. Get room addons replaces it with the room's version.": "Sua própria cópia fica. “Baixar os addons da sala” a substitui pela versão da sala.",
   "The launcher left your own copy of {addons} as it is. Get room addons on the Multiplayer page replaces it with the room's version.": "O launcher não mexeu na sua própria cópia de {addons}. “Baixar os addons da sala”, na página Multijogador, a substitui pela versão da sala.",
+  "The copies of {addons} you had before are kept for 14 days in {folder}.": "As cópias de {addons} que você tinha antes ficam guardadas por 14 dias em {folder}.",
   "On by default. When you join a room, the launcher installs the addon versions the room plays with, also over a newer version you have. Your own copy of an addon stays until you press Get room addons. When off, Get room addons on the Multiplayer page installs them": "Ativado por padrão. Quando você entra em uma sala, o launcher instala as versões dos addons usadas na sala, mesmo no lugar de uma versão mais nova que você tenha. Sua própria cópia de um addon fica até você clicar em “Baixar os addons da sala”. Quando desativado, Baixar os addons da sala na página Multijogador os instala",
   "The host updated the room's addons. You have every addon you need.": "O anfitrião atualizou os addons da sala. Você já tem todos os que precisa.",
   "Your edit didn't reach the room: {e}": "Sua edição não chegou à sala: {e}",
