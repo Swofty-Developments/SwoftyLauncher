@@ -171,7 +171,12 @@ pub(super) fn record_build(run: Run, built: &mut Built, inputs: &mut Inputs) {
     if run.checking {
         return;
     }
-    let outputs = std::mem::take(&mut inputs.outputs);
+    let mut outputs = std::mem::take(&mut inputs.outputs);
+    for left in &built.report.left_out_db {
+        if let Some(o) = outputs.get_mut(&left.addon) {
+            o.left_out_db = true;
+        }
+    }
     fingerprint::record_outputs(run.store, run.profile, with_row_ids(outputs, &built.row_ids)).ok();
     track_files(run.store, run.game, built, &inputs.tracks, &inputs.record_ui);
 }

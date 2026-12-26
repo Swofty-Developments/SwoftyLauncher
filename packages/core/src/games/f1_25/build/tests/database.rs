@@ -996,7 +996,20 @@ fn build_line_ups(test: &str, addons: &[(&str, bool, &[Vec<String>])]) -> (Vec<S
             .unwrap();
     }
     let built = build(&store, "default", &game).unwrap();
-    let left_out = built.report.left_out_db.iter().map(|l| l.addon.clone()).collect();
+    let marked = || -> Vec<String> {
+        let text = std::fs::read(store.root.join(fingerprint::OUTPUTS_FILE)).unwrap();
+        let all: BTreeMap<String, BTreeMap<String, fingerprint::Output>> =
+            serde_json::from_slice(&text).unwrap();
+        let outputs = all["default"].iter().filter(|(_, o)| o.left_out_db);
+        outputs.map(|(id, _)| id.clone()).collect()
+    };
+    let first = marked();
+    let again = build(&store, "default", &game).unwrap();
+    assert!(again.reused);
+    assert_eq!(again.report.left_out_db, built.report.left_out_db);
+    assert_eq!(marked(), first);
+    let left_out: Vec<String> = built.report.left_out_db.iter().map(|l| l.addon.clone()).collect();
+    assert_eq!(first, left_out);
     let db = match built.plan.data.get(GVDB) {
         Some(path) => Gvdb::parse(&std::fs::read(path).unwrap()).unwrap(),
         None => line_ups(),
