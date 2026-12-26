@@ -460,7 +460,7 @@ pub(crate) fn patch(state: &mut SessionState, fix: &FixView) {
                     if *listed {
                         tr("Everyone in the room needs the same files. Remove your copy from your Library, then check again to get the Addon Browser's. If it still differs, the host has to do the same and open the room again.")
                     } else {
-                        tr("Everyone in the room needs the same files. Get the file from the host, add it to your Library, then check again. If it still differs, the host has to open the room again.")
+                        tr("Everyone in the room needs the same files. Get the file from the host, remove your copy from your Library, add the host's, then check again. If it still differs, the host has to open the room again.")
                     }
                     .to_owned(),
                 ),
@@ -543,7 +543,7 @@ pub(crate) fn note_other_copies(state: &mut SessionState) {
         (
             other_copies_title(lines.len()),
             tr(
-                "You can still play, but if the files change how the game drives, the race won't match. For the same copy, get the file from the host and add it to your Library.",
+                "You can still play, but if the files change how the game drives, the race won't match. For the same copy, get the file from the host, remove your copy from your Library, then add the host's.",
             ),
             lines,
         )
@@ -591,7 +591,7 @@ pub(crate) fn note_unsure(state: &mut SessionState, unsure: &[String]) {
             "Couldn't check whether your copies of these addons are the same as the host's",
         ),
         detail: Some(
-            tr("That can't be told for mods you both imported yourselves, or while one of you is on an older version. You can still play. If the race doesn't match, get the file from the host and add it to your Library.")
+            tr("That can't be told for mods you both imported yourselves, or while one of you is on an older version. You can still play. If the race doesn't match, get the file from the host, remove your copy from your Library, then add the host's.")
                 .to_owned(),
         ),
         retry: Some(false),
