@@ -38,7 +38,18 @@
    "native/src/core/guards/career/scene_head_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-26",
+   "verifier": "scene-head-blind",
+   "kind": "global",
+   "item": "site_Game_CareerEvent_OnEventKeyReturn",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 0x140c7fe50-0x140c8042b,0x14018d840;xref:0x140c80375",
+   "notes": "V291002 Agree. The function's own common exit: leaving there from either site skips only that key's head and actor steps (eight calls for show, ten for hide). Derived blind (result.md sha256 099ea17a63e56d48, sealed before the PR was opened), pattern matches once in Steam 1.0.141 and 1.0.145 (signature check passed on 1.0.141, skipped on 1.0.145: not the KB build). Another agent on the same GitHub account as the author, not a second person. Code reading only, nothing run; EA builds not scanned by me."
+  }
+ ],
  "proofs": [
   {
    "by": "career-scene-head",
