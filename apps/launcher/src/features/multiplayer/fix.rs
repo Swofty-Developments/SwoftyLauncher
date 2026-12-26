@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -36,11 +36,25 @@ pub(crate) struct RoomFix {
 /// Leaving drops the room's progress handle, even during a download. A second visit
 /// to the same host gets a new handle.
 #[derive(Clone)]
-pub(crate) struct MatchJob(Weak<Mutex<Progress>>);
+pub(crate) struct MatchJob(Weak<Mutex<Progress>>, Arc<Mutex<Kept>>);
+
+/// The addons whose old copies were kept, by name, and where each copy is.
+pub(super) type Kept = Vec<(String, PathBuf)>;
+
+/// Says where the copies are that a room's versions replaced.
+pub(super) fn kept_line(kept: &[(String, PathBuf)]) -> Option<String> {
+    let folder = kept.first()?.1.parent()?;
+    let names: Vec<&str> = kept.iter().map(|(name, _)| name.as_str()).collect();
+    Some(trf!(
+        "The copies of {addons} you had before are kept for 14 days in {folder}.",
+        addons = names.join(", "),
+        folder = folder.display()
+    ))
+}
 
 impl MatchJob {
     pub(crate) fn new(progress: &Arc<Mutex<Progress>>) -> Self {
-        Self(Arc::downgrade(progress))
+        Self(Arc::downgrade(progress), Arc::default())
     }
 
     pub(crate) fn current(&self) -> Result<(), String> {
@@ -48,6 +62,16 @@ impl MatchJob {
             .upgrade()
             .map(|_| ())
             .ok_or_else(|| "room match cancelled".to_owned())
+    }
+
+    pub(super) fn keep(&self, name: &str, at: PathBuf) {
+        let mut kept = self.1.lock().unwrap_or_else(|e| e.into_inner());
+        kept.push((name.to_owned(), at));
+    }
+
+    /// The copies kept since it was last asked.
+    pub(super) fn take_kept(&self) -> Kept {
+        std::mem::take(&mut *self.1.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn report(&self, p: &Progress) {
@@ -593,7 +617,7 @@ pub(crate) fn run(
         &launcher,
         &|addon, v, bytes| {
             job.current()?;
-            matching::install_listed(store, &latest, addon, v, bytes)
+            matching::install_listed(store, &latest, addon, v, &|name, at| job.keep(name, at), bytes)
         },
         &|p| job.report(p),
     )?;
@@ -680,7 +704,7 @@ pub(crate) fn run_career(
         &launcher,
         &|addon, v, bytes| {
             job.current()?;
-            matching::install_listed(store, &latest, addon, v, bytes)
+            matching::install_listed(store, &latest, addon, v, &|name, at| job.keep(name, at), bytes)
         },
         &|p| job.report(p),
     )?;

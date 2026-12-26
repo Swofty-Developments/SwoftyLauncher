@@ -18,7 +18,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{
 use swofty_core::games::f1_manager_24::saves::game_running;
 use swofty_i18n::{tr, trf, trn};
 
-use super::fix::match_due;
+use super::fix::{kept_line, match_due};
 use super::live_room::session_open;
 use super::manager::{Dialog, Join, Work, can_update_addons};
 use crate::app::app_log::note;
@@ -772,22 +772,15 @@ impl Shell {
 
     /// Says once where the copies are that the room's versions replaced.
     fn manager_addons_kept(&mut self, cx: &mut Context<Self>) {
-        let kept = self.manager.getting.take_kept();
-        let Some(folder) = kept.first().and_then(|(_, at)| at.parent()) else {
-            return;
-        };
-        let names: Vec<String> = kept
-            .iter()
-            .map(|(id, _)| self.manager_addon_name(id).unwrap_or_else(|| id.clone()))
-            .collect();
-        post(
-            Notification::info(trf!(
-                "The copies of {addons} you had before are kept for 14 days in {folder}.",
-                addons = names.join(", "),
-                folder = folder.display()
-            )),
-            cx,
-        );
+        let mut kept = self.manager.getting.take_kept();
+        for (id, _) in &mut kept {
+            if let Some(name) = self.manager_addon_name(id) {
+                *id = name;
+            }
+        }
+        if let Some(line) = kept_line(&kept) {
+            post(Notification::info(line), cx);
+        }
     }
 
     /// Names the addons the player has a copy of their own of, which only their click replaces.

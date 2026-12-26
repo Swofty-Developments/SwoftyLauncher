@@ -1,8 +1,8 @@
 //! The addon folders a room's versions replaced. Each is moved, or from another disk copied, to
 //! `<data>/set-aside/replaced-addons/<game>/<id>-<version>-<time>/`, where no addon is read from, and noted in
 //! [`INDEX`] there. It stays for [`KEEP_DAYS`] days: it may be the player's own work, whatever its version says. One
-//! that is still exactly what the launcher put in for an earlier room isn't kept, and of two equal ones the newer stays. Only what [`INDEX`] notes is ever
-//! deleted.
+//! that is still exactly what the launcher put in for an earlier room isn't kept, and of two equal ones the newer
+//! stays. Only what [`INDEX`] notes is ever deleted.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -14,6 +14,8 @@ use crate::game_folder::baseline::sha256_file;
 use crate::{Error, Result, io_err, read_json, waiting_out_locks, write_json_shared};
 
 pub const KEEP_DAYS: i64 = 14;
+/// F1 25's folder there.
+pub(super) const GAME: &str = "f1_25";
 const INDEX: &str = "replaced.json";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,9 +107,15 @@ pub(crate) fn put_for_room(
         });
         note(&dir, &index)?;
     }
-    swap(kept.as_deref())?;
-    for r in index.kept.iter_mut().filter(|r| r.id == s.id) {
-        r.moving = false;
+    let swapped = swap(kept.as_deref());
+    if s.dest.exists() {
+        for r in index.kept.iter_mut().filter(|r| r.id == s.id) {
+            r.moving = false;
+        }
+    }
+    if let Err(e) = swapped {
+        note(&dir, &index).ok();
+        return Err(e);
     }
     match coming {
         Some(parts) => index.put.insert(s.id.to_owned(), parts),
@@ -410,6 +418,21 @@ mod tests {
             "however late the next start is"
         );
         assert_eq!(text(&dest), "mine");
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn an_addon_removed_after_a_failed_replacement_stays_removed() {
+        let data = data("failed-removed");
+        let dest = addon(&data, "a.one", "mine");
+        let failed = put(&data, "a.one", "room", 0, |_, dest, kept| {
+            copy_whole(dest, kept.unwrap()).unwrap();
+            Err(Error::Other("in use".into()))
+        });
+        assert!(failed.is_err() && dest.exists());
+        std::fs::remove_dir_all(&dest).unwrap();
+        assert!(settled(&data, 1).is_empty());
+        assert!(!dest.exists());
         std::fs::remove_dir_all(&data).ok();
     }
 
