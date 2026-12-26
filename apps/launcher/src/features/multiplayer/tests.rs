@@ -2822,6 +2822,13 @@ mod career {
         let cover = state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap();
         cover.step = swofty_core::online::multiplayer::types::LIFTED_STEP.into();
         assert!(!shows_game_button(&state), "the player already sees the game");
+        for step in swofty_core::online::multiplayer::types::SAVE_STEPS {
+            state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap().step = step.into();
+            assert!(
+                !shows_game_button(&state),
+                "{step}: the player sees the game and its notice"
+            );
+        }
         state.game = Some(game("main_menu", false, false));
         assert!(!shows_game_button(&state), "the start is over");
     }
