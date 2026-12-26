@@ -99,6 +99,7 @@ pub(crate) struct Checked {
     pub damaged: Vec<Damaged>,
     /// The notes hold the last build's HUD customisation warning.
     pub hud_noted: bool,
+    pub left_out_noted: bool,
     /// The addons that draw over the game while RivaTuner Statistics Server is running.
     pub rtss: Vec<String>,
 }
@@ -122,6 +123,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
     let mut lines = Vec::new();
     let mut damaged = Vec::new();
     let mut hud_noted = false;
+    let mut left_out_noted = false;
     let room_stop = match room {
         true => timings.time("room addons", || {
             room_addons(&store, &profile, &mut notes, &mut lines)
@@ -211,6 +213,10 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                         hud_noted = true;
                         notes.push(note);
                     }
+                    if let Some(note) = left_out_db_note(last.as_ref(), &p) {
+                        left_out_noted = true;
+                        notes.push(note);
+                    }
                 }
                 let checked = registry(&store, &game, &p, &installed, &all, &mut notes, &mut timings);
                 track_stop(checked, stop)
@@ -249,6 +255,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         lines,
         damaged,
         hud_noted,
+        left_out_noted,
         rtss,
     }
 }
@@ -323,6 +330,40 @@ pub(crate) fn hud_editor_note(
 ) -> Option<Note> {
     let text = last.filter(|r| r.is_current(profile))?.hud_editor.clone()?;
     Some(Note::warning(hud_editor_title(), text))
+}
+
+pub(crate) fn left_out_db_title() -> &'static str {
+    tr("Part of a mod is left out")
+}
+
+/// What to say about the imported mods whose database changes the build in `last` left out.
+pub(crate) fn left_out_db_text(last: &swofty_core::profile::conflicts::Report) -> Option<String> {
+    let names: Vec<String> = last.left_out_db.iter().map(|l| l.name.clone()).collect();
+    (!names.is_empty()).then(|| {
+        trf!(
+            "{mods}: the changes to the game's database would close F1 25 before the main menu, because driver \
+             line-ups lose their drivers. They are left out, and the mod's other files still work. To stop this \
+             message, turn the mod off on the Addons page.",
+            mods = names.join(", ")
+        )
+    })
+}
+
+/// [`left_out_db_text`] of the profile's last build, while the profile turns on the same addons in the same order.
+pub(crate) fn left_out_db_note(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    profile: &swofty_core::profile::Profile,
+) -> Option<Note> {
+    let text = left_out_db_text(last.filter(|r| r.is_current(profile))?)?;
+    Some(Note::warning(left_out_db_title(), text))
+}
+
+/// [`left_out_db_text`] of a build made at or after `since`.
+pub(crate) fn fresh_left_out_db(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    since: f64,
+) -> Option<String> {
+    left_out_db_text(last.filter(|r| r.built_at >= since)?)
 }
 
 /// The HUD customisation warning of a build made at or after `since`.
@@ -946,6 +987,26 @@ mod tests {
         assert!(hud_editor_note(Some(&hud_report(moved, 1.0, Some(text))), &p).is_none());
         assert!(hud_editor_note(Some(&hud_report(order, 1.0, None)), &p).is_none());
         assert!(hud_editor_note(None, &p).is_none());
+    }
+
+    #[test]
+    fn a_mod_whose_database_changes_are_left_out_is_named() {
+        let mut p = swofty_core::profile::Profile::new("p");
+        p.set_enabled("t.a", true).unwrap();
+        let order: Vec<String> = p.enabled().map(str::to_owned).collect();
+        let mut last = hud_report(order, 20.0, None);
+        assert!(left_out_db_note(Some(&last), &p).is_none());
+        last.left_out_db = vec![swofty_core::profile::conflicts::LeftOutDb {
+            addon: "t.a".into(),
+            name: "Helmet".into(),
+            entrants: vec!["norris".into()],
+        }];
+        let note = left_out_db_note(Some(&last), &p).expect("a note");
+        assert!(note.sticky && note.body.starts_with("Helmet: "), "{note:?}");
+        assert_eq!(fresh_left_out_db(Some(&last), 10.0), Some(note.body));
+        assert!(fresh_left_out_db(Some(&last), 30.0).is_none());
+        p.set_enabled("t.b", true).unwrap();
+        assert!(left_out_db_note(Some(&last), &p).is_none());
     }
 
     #[test]

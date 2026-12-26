@@ -1,11 +1,12 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use swofty_formats::gvdb::Gvdb;
+use swofty_formats::gvdb::{Gvdb, instance_count_path};
+use swofty_formats::hash::fnv1a64;
 
 use crate::asset::Origin;
 use crate::dbedit::deps::Copy;
-use crate::game_db::entrant_lists::dangling;
+use crate::game_db::entrant_lists::{Dangling, ENTRANTS};
 use crate::game_db::owned::{self, Added};
 use crate::game_db::row_keys::{Names, RowKeys};
 use crate::ops::{
@@ -14,7 +15,10 @@ use crate::ops::{
 };
 use crate::{Error, Result};
 
-use super::{Planner, Target, lost_entrants_line, moved_stat_id_line, stat_row};
+use super::{Planner, Target, moved_stat_id_line, stat_row};
+
+// More rows than any database has; a mod can write any count.
+const MAX_ENTRANTS: usize = 65536;
 
 // Field names, the ids that the addons after this one set on the rows they add, and the install's kept row ids.
 struct Reserving<'a> {
@@ -148,12 +152,6 @@ impl<'a> Planner<'a> {
         let mut counted = None;
         for ((origin, ops), later) in pending.into_iter().zip(later) {
             let size = db.records.len();
-            let lost = self.lost_entrants(db, &origin, &ops, &shared);
-            if !lost.is_empty() {
-                let line = lost_entrants_line(self.name(&origin.addon), &lost);
-                self.skipped.push(line);
-                continue;
-            }
             let names = shared.names(&origin.addon, &later);
             let (failed, rows, after) =
                 self.apply_ops(db, &origin, &ops, &names, report, Pass::InOrder(counted.take()));
@@ -178,25 +176,54 @@ impl<'a> Planner<'a> {
         Ok(added)
     }
 
-    // The entrants the line-ups would lose with the database ops of an imported mod, tried on a copy of `db`.
-    fn lost_entrants(&self, db: &Gvdb, origin: &Origin, ops: &DbOps, shared: &Shared) -> Vec<String> {
-        if !self.imported.contains(&origin.addon) {
-            return Vec::new();
+    /// Leaves out every database op of `addons`.
+    pub fn leave_out_db(&mut self, addons: &BTreeMap<String, Vec<String>>) {
+        self.db.retain(|(origin, _)| !addons.contains_key(&origin.addon));
+    }
+
+    /// The imported mods whose ops made the `broken` references, each with the entrants that it left without a row:
+    /// it wrote the reference, gave the entrant's row another label, or lowered the count below the row.
+    pub fn entrant_breakers(
+        &self,
+        db: &Gvdb,
+        broken: &BTreeSet<Dangling>,
+        imported: &dyn Fn(&str) -> bool,
+    ) -> BTreeMap<String, Vec<String>> {
+        let label = |i: usize| format!("{ENTRANTS}.entrant_{i}._metadata_");
+        let count_key = fnv1a64(instance_count_path(ENTRANTS, "entrant"));
+        let number = |v: &Option<String>| v.as_deref().and_then(|v| v.trim().parse::<usize>().ok());
+        let highest = self
+            .rewrites
+            .iter()
+            .filter(|(_, r)| r.key == count_key)
+            .flat_map(|(_, r)| [number(&r.was), number(&r.now)])
+            .flatten()
+            .chain(
+                db.get_text(&instance_count_path(ENTRANTS, "entrant"))
+                    .and_then(|t| t.trim().parse().ok()),
+            )
+            .max()
+            .unwrap_or(0)
+            .min(MAX_ENTRANTS);
+        let labels: HashSet<u64> = (0..highest).map(|i| fnv1a64(label(i))).collect();
+        let hidden: HashSet<String> = (0..highest).filter_map(|i| db.get_text(&label(i))).collect();
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for d in broken {
+            let path = fnv1a64(&d.path);
+            for (rank, r) in &self.rewrites {
+                let addon = self.ranks[*rank].addon.as_str();
+                let did = (r.key == path && self.record_writer(path) == Some(addon))
+                    || (labels.contains(&r.key) && r.was.as_deref() == Some(d.entrant.as_str()))
+                    || (r.key == count_key && number(&r.now) < number(&r.was) && hidden.contains(&d.entrant));
+                if did && imported(addon) {
+                    let lost = out.entry(addon.to_owned()).or_default();
+                    if !lost.contains(&d.entrant) {
+                        lost.push(d.entrant.clone());
+                    }
+                }
+            }
         }
-        let none = HashSet::new();
-        let names = Shared {
-            row_ids: None,
-            ..*shared
-        };
-        let mut tried = db.clone();
-        apply_db_ops_lenient(
-            &mut tried,
-            ops,
-            &names.names(&origin.addon, &none),
-            &mut DbReport::default(),
-        );
-        let before = dangling(db);
-        dangling(&tried).difference(&before).cloned().collect()
+        out
     }
 
     fn retry(

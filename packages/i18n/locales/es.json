@@ -1450,6 +1450,8 @@
   "{when}: {downloads}": "{when}: {downloads}",
   "{wins} wins - {podiums} podiums": "{wins} victorias - {podiums} podios",
   "Too many tracks": "Demasiados circuitos",
+  "Part of a mod is left out": "Se omite parte de un mod",
+  "{mods}: the changes to the game's database would close F1 25 before the main menu, because driver line-ups lose their drivers. They are left out, and the mod's other files still work. To stop this message, turn the mod off on the Addons page.": "{mods}: los cambios en la base de datos del juego cerrarían F1 25 antes del menú principal, porque faltarían pilotos en las alineaciones. Se omiten, y los demás archivos del mod siguen funcionando. Para que no aparezca este mensaje, desactiva el mod en la página Addons.",
   "Left out: the game holds {room} tracks": "Excluido: el juego admite {room} circuitos",
   "{shown} and {more} more": "{shown} y {more} más",
   "The game holds {room} tracks, so {count} track is left out of this build: {list}. Turn some track addons off to play it.": ["El juego admite {room} circuitos, así que {count} circuito queda fuera de esta compilación: {list}. Desactiva algunos complementos de circuitos para jugarlo.", "El juego admite {room} circuitos, así que {count} circuitos quedan fuera de esta compilación: {list}. Desactiva algunos complementos de circuitos para jugarlos."],

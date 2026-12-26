@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use swofty_formats::gvdb::{Gvdb, Record};
@@ -18,6 +18,7 @@ use crate::addons::builtin::CORE_ID;
 use crate::asset::Kind;
 use crate::content::runtime_assets::{db_edits, runtime_loaded_estimate, runtime_record_room};
 use crate::dbedit::driver_manager;
+use crate::game_db::entrant_lists::{Dangling, dangling};
 use crate::game_db::owned::Added;
 use crate::online::multiplayer::fingerprint;
 use crate::planner::{Route, kept_lists_line, stock_removals_line, track_removals_line};
@@ -31,6 +32,9 @@ pub(super) struct DbEdits {
     pub stock_removals: BTreeMap<String, usize>,
     /// The entrant lists each addon renames or removes, which the build keeps.
     pub kept_lists: BTreeMap<String, Vec<String>>,
+    /// The imported mods that left line-ups without their entrants, for a build without their database ops. When
+    /// there are any, nothing was written.
+    pub entrant_breakers: BTreeMap<String, Vec<String>>,
     pub waits: Vec<crate::profile::conflicts::Wait>,
     pub udp_ids: crate::game_db::udp_ids::UdpIds,
     pub id_aliases: crate::row_ids::IdAliases,
@@ -102,6 +106,7 @@ struct Applied {
     added: Vec<Added>,
     id_aliases: crate::row_ids::IdAliases,
     row_ids_unsaved: bool,
+    entrant_breakers: BTreeMap<String, Vec<String>>,
 }
 
 impl Pipeline<'_, '_> {
@@ -119,8 +124,7 @@ impl Pipeline<'_, '_> {
         let (store, game) = (self.run.store, self.run.game);
         std::thread::scope(|scope| {
             scope.spawn(|| crate::dbedit::Catalog::open(store, game).map(drop));
-            let (edits, places) = self.edit_database_rows(inputs, std16)?;
-            Ok((edits, Some(places)))
+            self.edit_database_rows(inputs, std16)
         })
     }
 
@@ -128,7 +132,7 @@ impl Pipeline<'_, '_> {
         &mut self,
         inputs: &Inputs,
         std16: &BTreeMap<String, Std>,
-    ) -> Result<(DbEdits, TrackPlaces)> {
+    ) -> Result<(DbEdits, Option<TrackPlaces>)> {
         let fitted = &inputs.tracks;
         let store = self.run.store;
         let ui_lists = crate::diagnostics::phases::time_part("build.database.ui_lists", || {
@@ -152,6 +156,13 @@ impl Pipeline<'_, '_> {
         let applied = crate::diagnostics::phases::time_part("build.database.ops", || {
             self.apply_db_ops(&mut db, &tracked, row_ids)
         })?;
+        if !applied.entrant_breakers.is_empty() {
+            let edits = DbEdits {
+                entrant_breakers: applied.entrant_breakers,
+                ..DbEdits::default()
+            };
+            return Ok((edits, None));
+        }
         drop(row_ids_lock);
         crate::diagnostics::phases::time_part("build.database.keep", || {
             self.keep_what_the_game_needs(&mut db, &track_changes, inputs, std16)
@@ -173,7 +184,7 @@ impl Pipeline<'_, '_> {
             grid,
             lengths,
         };
-        Ok((edits, places))
+        Ok((edits, Some(places)))
     }
 
     /// The row ids the build gives: the store's, with the room host's lent for this session, and a full
@@ -283,7 +294,20 @@ impl Pipeline<'_, '_> {
         let mut db_report = crate::ops::DbReport::default();
         planner.keep_entrant_lists(crate::game_db::entrant_lists::StockLists::new(&db.shipped_db));
         planner.keep_row_ids(row_ids);
+        let before = dangling(&db.db);
         let added = planner.apply_db_report(&mut db.db, &db.stock, tracked, &mut db_report)?;
+        let broken: BTreeSet<Dangling> = dangling(&db.db).difference(&before).cloned().collect();
+        if !broken.is_empty() {
+            let entrant_breakers = planner.entrant_breakers(&db.db, &broken, &|id| run.imported(id));
+            if !entrant_breakers.is_empty() {
+                return Ok(Applied {
+                    added,
+                    id_aliases: Default::default(),
+                    row_ids_unsaved: false,
+                    entrant_breakers,
+                });
+            }
+        }
         built
             .lines
             .extend(crate::game_db::virtual_lists::settle(&mut db.db, &db.stock));
@@ -299,6 +323,7 @@ impl Pipeline<'_, '_> {
             added,
             id_aliases: Default::default(),
             row_ids_unsaved: false,
+            entrant_breakers: BTreeMap::new(),
         };
         if let Some(ids) = planner.take_row_ids() {
             if let Some(missed) = ids.lent_missed() {

@@ -251,16 +251,20 @@ fn with_sound_bundles(store: &Store, game: &Game, mut built: Built) -> Built {
     built
 }
 
-/// What a build's first pass leaves to its second: the tracks it made and every hook's reply.
+/// What one pass of a build leaves to the next: the tracks it made, whether the hooks were told of them, every
+/// hook's reply, and the imported mods whose database ops the next one leaves out.
 #[derive(Default)]
 struct Again {
     tracks: Arc<BuildTracks>,
+    told: bool,
     replies: BTreeMap<String, crate::asset::AssetBatch>,
+    left_out_db: BTreeMap<String, Vec<String>>,
 }
 
 /// Builds the profile, a second time from the start when a hook that asked for the profile's tracks replies
 /// something else once it is told the build's own: the hooks run before the tracks are in the game database, so
-/// they are told the last build's.
+/// they are told the last build's. It also starts again, without their database ops, when imported mods leave a
+/// line-up without one of its entrants.
 fn build_inner(
     store: &Store,
     profile: &str,
@@ -277,8 +281,8 @@ fn build_inner(
     }
 }
 
-/// One pass over the build: what it built, or what a second pass starts from. With `again` it is that second
-/// pass, and the last.
+/// One pass over the build: what it built, or what the next pass starts from. The hooks are told of the build's
+/// tracks once, and each other pass leaves out one more imported mod, so the passes end.
 fn build_pass(
     store: &Store,
     profile: &str,
@@ -289,8 +293,12 @@ fn build_pass(
 ) -> Result<ControlFlow<Option<Built>, Again>> {
     #[cfg(test)]
     tests::told_tracks::count(|work| work.passes += 1);
-    let second = again.is_some();
-    let Again { tracks, replies } = again.unwrap_or_default();
+    let Again {
+        tracks,
+        told,
+        replies,
+        left_out_db,
+    } = again.unwrap_or_default();
     let registry = store.registry()?;
     let addons = registry.manifests();
     let shipped = originals::Shipped::new(&store.root, game);
@@ -314,6 +322,7 @@ fn build_pass(
         on: &on,
         packer: &packer,
         tracks: &tracks,
+        left_out_db: &left_out_db,
     };
     if settings.is_vanilla() {
         built.report = start::report(run);
@@ -369,12 +378,32 @@ fn build_pass(
     }
     run.cancel()?;
     std::fs::remove_dir_all(&pipeline.built.overlay).ok();
+    pipeline.planner.leave_out_db(&left_out_db);
+    for l in &pipeline.built.report.left_out_db {
+        let line = crate::planner::lost_entrants_line(&l.name, &l.entrants);
+        pipeline.built.warnings.push(line);
+    }
     crate::now_doing("editing the game database");
     let (edits, places) = crate::diagnostics::phases::time_part("build.database.edit", || {
         pipeline.edit_database(&inputs, &std16)
-    })?;
+    })
+    .map_err(|e| run.without_left_out(e))?;
+    if !edits.entrant_breakers.is_empty() {
+        crate::diagnostics::phases::note(
+            "database: an imported mod leaves line-ups without their entrants; building again without its database changes",
+        );
+        let replies = hooks.replies();
+        let mut left_out_db = left_out_db.clone();
+        left_out_db.extend(edits.entrant_breakers);
+        return Ok(ControlFlow::Continue(Again {
+            tracks: Arc::clone(&tracks),
+            told,
+            replies,
+            left_out_db,
+        }));
+    }
     match pipeline.told_others(&inputs)? {
-        Some(_) if second => pipeline.built.lines.push(
+        Some(_) if told => pipeline.built.lines.push(
             "hooks: the build's tracks changed again after the build hooks were told of them; kept as built"
                 .into(),
         ),
@@ -389,7 +418,12 @@ fn build_pass(
                     "hooks: a build hook replies something else for the build's tracks; building again with it",
                 );
                 let replies = hooks.replies();
-                return Ok(ControlFlow::Continue(Again { tracks, replies }));
+                return Ok(ControlFlow::Continue(Again {
+                    tracks,
+                    told: true,
+                    replies,
+                    left_out_db: left_out_db.clone(),
+                }));
             }
         }
         None => {}

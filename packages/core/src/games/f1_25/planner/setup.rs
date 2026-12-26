@@ -31,7 +31,6 @@ impl<'a> Planner<'a> {
             kept_lists: BTreeMap::new(),
             copies: Vec::new(),
             lenient: BTreeMap::new(),
-            imported: BTreeSet::new(),
             names: BTreeMap::new(),
             left_out_tracks: BTreeMap::new(),
             rewrites: Vec::new(),
@@ -62,13 +61,6 @@ impl<'a> Planner<'a> {
     /// warning instead of failing the build: the DB Editor's packages.
     pub fn lenient(mut self, addons: BTreeMap<String, String>) -> Self {
         self.lenient = addons;
-        self
-    }
-
-    /// The addons an importer made from a mod's files. The database ops of one that would leave a line-up without
-    /// one of its entrants are left out with a warning.
-    pub fn imported(mut self, addons: BTreeSet<String>) -> Self {
-        self.imported = addons;
         self
     }
 

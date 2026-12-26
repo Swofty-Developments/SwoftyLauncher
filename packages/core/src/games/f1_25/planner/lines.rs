@@ -82,7 +82,7 @@ pub fn lost_entrants_line(name: &str, lost: &[String]) -> String {
         false => String::new(),
     };
     format!(
-        "{name}: its database changes are left out: with them the line-ups refer to {}{more}, which no row has, and the game would crash before the main menu. Its other files are still used",
+        "{name}: its database changes are left out: with them the line-ups name {}{more}, which no row has, and the game would crash before the main menu. Its other files are still used",
         shown.join(", ")
     )
 }

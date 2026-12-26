@@ -932,72 +932,147 @@ fn warns_of_the_entrant_lists_an_addon_renames_or_removes() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-#[test]
-fn an_imported_mod_that_breaks_the_line_ups_loses_its_database_changes() {
-    let root = std::env::temp_dir().join(format!("swofty-build-lineups-{}", std::process::id()));
+const LISTS: &str = "entrants.entrant_lists";
+
+fn line_ups() -> Gvdb {
+    Gvdb::new(vec![
+        Record::new(&format!("{LISTS}._entrant_list_instancecount_"), 0, "1"),
+        Record::new(&format!("{LISTS}.entrant_list_0._entrant_instancecount_"), 0, "1"),
+        Record::new(
+            &format!("{LISTS}.entrant_list_0.entrant_0.entrant_reference"),
+            4,
+            "norris",
+        ),
+        Record::new(&format!("{LISTS}.entrants._entrant_instancecount_"), 0, "1"),
+        Record::new(&format!("{LISTS}.entrants.entrant_0._metadata_"), 4, "norris"),
+        Record::new("t.colour", 4, "stock"),
+    ])
+}
+
+fn put_text(key: &str, value: &str) -> String {
+    let hex = hex(value.as_bytes());
+    format!(r#"{{"op":"db.put-record","key":"{key}","type":4,"value":"{hex}"}}"#)
+}
+
+/// The build of `addons` over [`line_ups`]: each one's id, whether an importer made it, and its ops files.
+fn build_line_ups(test: &str, addons: &[(&str, bool, &[Vec<String>])]) -> (Vec<String>, Vec<String>, Gvdb) {
+    let root = std::env::temp_dir().join(format!("swofty-build-lineups-{test}-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let dir = root.join("game");
     std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
     std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
-    let lists = "entrants.entrant_lists";
-    let entrant = format!("{lists}.entrants.entrant_0._metadata_");
-    let stock = Gvdb::new(vec![
-        Record::new(&format!("{lists}._entrant_list_instancecount_"), 0, "1"),
-        Record::new(&format!("{lists}.entrant_list_0._entrant_instancecount_"), 0, "1"),
-        Record::new(
-            &format!("{lists}.entrant_list_0.entrant_0.entrant_reference"),
-            4,
-            "norris",
-        ),
-        Record::new(&format!("{lists}.entrants._entrant_instancecount_"), 0, "1"),
-        Record::new(&entrant, 4, "norris"),
-    ]);
-    std::fs::write(dir.join(GVDB), stock.to_bytes()).unwrap();
+    std::fs::write(dir.join(GVDB), line_ups().to_bytes()).unwrap();
     let game = Game {
         identity: Identity::detect(&dir, Some(1)).unwrap(),
         dir: dir.clone(),
         user_reg: None,
     };
-    let ops = format!(
-        r#"{{ "schema_version": 1, "ops": [{{"op":"db.put-record","key":"{entrant}","type":4,"value":"{}"}}] }}"#,
-        hex(b"old_name")
-    );
-    for (origin, left) in [
-        (
-            r#""origin": { "tool": "teamsimplified.mods", "file": "Helmet.zip" },"#,
-            "norris",
-        ),
-        ("", "old_name"),
-    ] {
-        let store = Store::new(root.join(format!("data-{left}")));
-        let src = root.join(format!("src-{left}")).join("t.helmet");
+    let store = Store::new(root.join("data"));
+    for (id, imported, files) in addons {
+        let src = root.join("src").join(id);
         std::fs::create_dir_all(&src).unwrap();
+        let origin = match imported {
+            true => r#""origin": { "tool": "teamsimplified.mods", "file": "Helmet.zip" },"#,
+            false => "",
+        };
+        let names: Vec<String> = (0..files.len()).map(|i| format!(r#""ops{i}.json""#)).collect();
         std::fs::write(
             src.join("swofty.json"),
             format!(
-                r#"{{ "schema_version": 1, "id": "t.helmet", "name": "Helmet", "version": "1.0.0", "author": "t", {origin}
-                     "compat": {{ "game": "f1_25" }}, "operations": {{ "assets": ["ops.json"] }} }}"#
+                r#"{{ "schema_version": 1, "id": "{id}", "name": "{id}", "version": "1.0.0", "author": "t", {origin}
+                     "compat": {{ "game": "f1_25" }}, "operations": {{ "assets": [{}] }} }}"#,
+                names.join(",")
             ),
         )
         .unwrap();
-        std::fs::write(src.join("ops.json"), &ops).unwrap();
+        for (i, ops) in files.iter().enumerate() {
+            let text = format!(r#"{{ "schema_version": 1, "ops": [{}] }}"#, ops.join(","));
+            std::fs::write(src.join(format!("ops{i}.json")), text).unwrap();
+        }
         store.install_addon(&src).unwrap();
         store
-            .update_profile("default", |p| p.set_enabled("t.helmet", true))
+            .update_profile("default", |p| p.set_enabled(id, true))
             .unwrap();
-        let built = build(&store, "default", &game).unwrap();
-        let line = "Helmet: its database changes are left out: with them the line-ups refer to norris,";
-        assert_eq!(
-            built.warnings.iter().any(|w| w.starts_with(line)),
-            left == "norris",
-            "{:?}",
-            built.warnings
-        );
-        let db = match built.plan.data.get(GVDB) {
-            Some(path) => Gvdb::parse(&std::fs::read(path).unwrap()).unwrap(),
-            None => stock.clone(),
-        };
-        assert_eq!(db.get_text(&entrant).as_deref(), Some(left));
     }
+    let built = build(&store, "default", &game).unwrap();
+    let left_out = built.report.left_out_db.iter().map(|l| l.addon.clone()).collect();
+    let db = match built.plan.data.get(GVDB) {
+        Some(path) => Gvdb::parse(&std::fs::read(path).unwrap()).unwrap(),
+        None => line_ups(),
+    };
     std::fs::remove_dir_all(&root).ok();
+    (left_out, built.warnings, db)
+}
+
+#[test]
+fn an_imported_mod_that_breaks_a_line_up_loses_all_its_database_changes() {
+    let row = format!("{LISTS}.entrants.entrant_0._metadata_");
+    let files = [
+        vec![put_text(&row, "old_name")],
+        vec![put_text("t.colour", "mod")],
+    ];
+    let (left_out, warnings, db) = build_line_ups("breaks", &[("t.helmet", true, &files)]);
+    assert_eq!(left_out, ["t.helmet"]);
+    let line = "t.helmet: its database changes are left out: with them the line-ups name norris,";
+    assert!(warnings.iter().any(|w| w.starts_with(line)), "{warnings:?}");
+    assert_eq!(db.get_text(&row).as_deref(), Some("norris"));
+    assert_eq!(db.get_text("t.colour").as_deref(), Some("stock"));
+}
+
+#[test]
+fn an_addon_no_importer_made_keeps_the_database_changes_that_break_a_line_up() {
+    let row = format!("{LISTS}.entrants.entrant_0._metadata_");
+    let files = [vec![put_text(&row, "old_name")]];
+    let (left_out, _, db) = build_line_ups("own", &[("t.own", false, &files)]);
+    assert!(left_out.is_empty());
+    assert_eq!(db.get_text(&row).as_deref(), Some("old_name"));
+}
+
+#[test]
+fn an_imported_mod_whose_second_file_or_a_later_addon_adds_the_entrant_keeps_its_changes() {
+    let reference = format!("{LISTS}.entrant_list_0.entrant_0.entrant_reference");
+    let names = vec![put_text(&reference, "piastri")];
+    let adds = vec![put_text(
+        &format!("{LISTS}.entrants.entrant_0._metadata_"),
+        "piastri",
+    )];
+    let own = [names.clone(), adds.clone()];
+    let (left_out, _, db) = build_line_ups("two-files", &[("t.helmet", true, &own)]);
+    assert!(left_out.is_empty());
+    assert_eq!(db.get_text(&reference).as_deref(), Some("piastri"));
+    let (left_out, _, db) = build_line_ups(
+        "later",
+        &[("t.helmet", true, &[names]), ("t.season", false, &[adds])],
+    );
+    assert!(left_out.is_empty());
+    assert_eq!(db.get_text(&reference).as_deref(), Some("piastri"));
+}
+
+#[test]
+fn an_imported_mod_keeps_its_changes_when_another_addon_broke_the_line_up() {
+    let row = format!("{LISTS}.entrants.entrant_0._metadata_");
+    let breaks = [vec![put_text(&row, "old_name")]];
+    let helmet = [vec![put_text("t.colour", "mod")]];
+    let (left_out, _, db) =
+        build_line_ups("other", &[("t.own", false, &breaks), ("t.helmet", true, &helmet)]);
+    assert!(left_out.is_empty());
+    assert_eq!(db.get_text("t.colour").as_deref(), Some("mod"));
+}
+
+#[test]
+fn an_imported_mod_that_breaks_a_line_up_with_an_op_that_waited_is_left_out() {
+    let reference = format!("{LISTS}.entrant_list_0.entrant_0.entrant_reference");
+    let waits = format!(
+        r#"{{"op":"set","select":"{LISTS}.entrant_list[_metadata_=season].entrant_0","field":"entrant_reference","value":"gone"}}"#
+    );
+    let adds = [vec![put_text(
+        &format!("{LISTS}.entrant_list_0._metadata_"),
+        "season",
+    )]];
+    let (left_out, _, db) = build_line_ups(
+        "waited",
+        &[("t.helmet", true, &[vec![waits]]), ("t.season", false, &adds)],
+    );
+    assert_eq!(left_out, ["t.helmet"]);
+    assert_eq!(db.get_text(&reference).as_deref(), Some("norris"));
 }

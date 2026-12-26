@@ -107,6 +107,7 @@ impl Pipeline<'_, '_> {
             order: built.report.order.clone(),
             stock_removals,
             kept_lists,
+            left_out_db: std::mem::take(&mut built.report.left_out_db),
             waits,
             hud_editor: built.report.hud_editor.take(),
             ..report

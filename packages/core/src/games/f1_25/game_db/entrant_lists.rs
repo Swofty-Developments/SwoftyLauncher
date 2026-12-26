@@ -51,21 +51,34 @@ fn in_scope(path: &str) -> bool {
     SCOPES.iter().any(|s| path.starts_with(s))
 }
 
-/// The entrants that a line-up or a template row refers to (`entrant_reference`) and no row of the entrants table
-/// has. The game reads such a reference without a check and crashes before the main menu.
-pub fn dangling(db: &Gvdb) -> BTreeSet<String> {
-    let templates = format!("{TABLE}.entrants");
-    let rows = count(db, &templates, "entrant");
+/// The entrants table, whose rows line-ups name by label.
+pub const ENTRANTS: &str = "entrants.entrant_lists.entrants";
+
+/// An `entrant_reference` that names an entrant no row of the entrants table has. The game reads it without a check
+/// and crashes before the main menu.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Dangling {
+    pub entrant: String,
+    /// The path of the reference's record.
+    pub path: String,
+}
+
+/// The references of the line-ups and of the entrants table, below each table's count, to entrants no row has.
+pub fn dangling(db: &Gvdb) -> BTreeSet<Dangling> {
+    let rows = count(db, ENTRANTS, "entrant");
     let known: HashSet<String> = (0..rows)
-        .filter_map(|i| text(db, &format!("{templates}.entrant_{i}._metadata_")))
+        .filter_map(|i| text(db, &format!("{ENTRANTS}.entrant_{i}._metadata_")))
         .collect();
     let lists = (0..count(db, TABLE, ROW)).map(|i| format!("{TABLE}.{ROW}_{i}"));
     lists
         .map(|list| (count(db, &list, "entrant"), list))
-        .chain([(rows, templates.clone())])
+        .chain([(rows, ENTRANTS.to_owned())])
         .flat_map(|(n, table)| (0..n).map(move |i| format!("{table}.entrant_{i}.entrant_reference")))
-        .filter_map(|path| text(db, &path))
-        .filter(|name| !name.is_empty() && !known.contains(name))
+        .filter_map(|path| {
+            let entrant = text(db, &path)?;
+            Some(Dangling { entrant, path })
+        })
+        .filter(|d| !d.entrant.is_empty() && !known.contains(&d.entrant))
         .collect()
 }
 
@@ -313,7 +326,9 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(dangling(&db), BTreeSet::from(["piastri".to_owned()]));
+        let path = "entrants.entrant_lists.entrant_list_0.entrant_1.entrant_reference".to_owned();
+        let entrant = "piastri".to_owned();
+        assert_eq!(dangling(&db), BTreeSet::from([Dangling { entrant, path }]));
     }
 
     #[test]
