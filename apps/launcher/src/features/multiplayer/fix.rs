@@ -458,9 +458,9 @@ pub(crate) fn patch(state: &mut SessionState, fix: &FixView) {
                 text: other_copies_title(names.len()),
                 detail: Some(
                     if *listed {
-                        tr("Everyone in the room needs the same files. Remove your copy from your Library, then check again to get the Addon Browser's. If it still differs, the host changed theirs, so get the file from the host.")
+                        tr("Everyone in the room needs the same files. Remove your copy from your Library, then check again to get the Addon Browser's. If it still differs, the host has to do the same and open the room again.")
                     } else {
-                        tr("Everyone in the room needs the same files. Get the file from the host, add it to your Library, then check again.")
+                        tr("Everyone in the room needs the same files. Get the file from the host, add it to your Library, then check again. If it still differs, the host has to open the room again.")
                     }
                     .to_owned(),
                 ),
@@ -525,7 +525,13 @@ pub(crate) fn note_other_copies(state: &mut SessionState) {
                     "Your partner can still play, but if the files change how the game drives, the race won't match. For the same copy, send them your file.",
                 )
             } else {
-                tr("Their game doesn't start until they have the same files. Send them yours.")
+                if state.room.as_ref().is_some_and(|r| r.public) {
+                    tr(
+                        "Their game doesn't start until everyone has the same files. Remove these addons from your Library, get them from the Addon Browser again, then open the room again.",
+                    )
+                } else {
+                    tr("Their game doesn't start until they have the same files. Send them yours.")
+                }
             },
             lines,
         )
@@ -585,7 +591,7 @@ pub(crate) fn note_unsure(state: &mut SessionState, unsure: &[String]) {
             "Couldn't check whether your copies of these addons are the same as the host's",
         ),
         detail: Some(
-            tr("One of you is on an older version that doesn't say. You can still play. If the race doesn't match, get the file from the host and add it to your Library.")
+            tr("That can't be told for mods you both imported yourselves, or while one of you is on an older version. You can still play. If the race doesn't match, get the file from the host and add it to your Library.")
                 .to_owned(),
         ),
         retry: Some(false),
@@ -776,7 +782,8 @@ pub(crate) fn run(
     lines.extend(seed_room_saves(store, own_profile, &game));
     let local = read_local(store, ROOM_PROFILE, dir)?;
     let compared = matching::compare_copies(&host.addons, &local.fingerprint);
-    let stopped = judge_copies(&compared.differing, career_room, |h| {
+    let warns_only = career_room || !copy_check();
+    let stopped = judge_copies(&compared.differing, warns_only, |h| {
         matching::listing(&latest, h, &launcher).is_ok()
     });
     Ok(Built {
@@ -788,6 +795,12 @@ pub(crate) fn run(
     })
 }
 
+/// Whether copies that differ stop a race room's game: `SWOFTY_COPY_CHECK=0` turns that off, for an addon whose
+/// contents come out wrong.
+fn copy_check() -> bool {
+    std::env::var_os("SWOFTY_COPY_CHECK").is_none_or(|v| v != "0")
+}
+
 fn copy_names(addons: &[HostAddon]) -> Vec<String> {
     addons
         .iter()
@@ -796,14 +809,14 @@ fn copy_names(addons: &[HostAddon]) -> Vec<String> {
 }
 
 /// Why a race room's game doesn't start with the addons the host's copies are `differing` from: everyone plays the
-/// same ones. A `career_room` whose career has no set plays the host's addons too, and only warns: the career has to
-/// stay open to both. `listed` says whether the Addon Browser has the host's copy.
+/// same ones. A room that `warns_only` starts anyway: a career without a set plays the host's addons too and has to
+/// stay open to both, and [`copy_check`] can be off. `listed` says whether the Addon Browser has the host's copy.
 pub(crate) fn judge_copies(
     differing: &[HostAddon],
-    career_room: bool,
+    warns_only: bool,
     listed: impl Fn(&HostAddon) -> bool,
 ) -> Option<FixFailure> {
-    (!career_room && !differing.is_empty()).then(|| FixFailure::OtherCopies {
+    (!warns_only && !differing.is_empty()).then(|| FixFailure::OtherCopies {
         names: copy_names(differing),
         listed: differing.iter().all(listed),
     })

@@ -14,7 +14,7 @@ use crate::addons::builtin::{CORE_DB, CORE_DLL, CORE_ID, CORE_MANIFEST, loader_d
 use crate::asset::Source as OpSource;
 use crate::catalog;
 use crate::game_folder::baseline::{Hashes, Identity, hex, sha256_bytes};
-use crate::manifest::{AddonManifest, Kind, Multiplayer};
+use crate::manifest::{AddonManifest, Kind, MANIFEST_FILE, Multiplayer};
 use crate::profile::Profile;
 use crate::store::Store;
 use crate::{Result, read_json, write_json_shared};
@@ -58,7 +58,8 @@ pub struct AddonPrint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry: Option<String>,
     /// What the installed copy holds ([`copy_content`]), the same before and after a build; the digest
-    /// and the comparison leave it out. `None` for a built-in addon.
+    /// and the comparison leave it out. `None` for a built-in addon, for a copy that couldn't be read and
+    /// outside rooms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     /// For a built-in addon, what its part of the profile's last build made the game load, as
@@ -252,16 +253,28 @@ pub fn fingerprint(
     game_build: &Identity,
     game_version: Option<String>,
 ) -> Result<Fingerprint> {
-    comparing(store, profile, game_build, game_version, &[])
+    printed(store, profile, game_build, game_version, &[], false)
 }
 
-/// [`fingerprint`], with the cosmetic addons `compared` names printed as gameplay ones are.
+/// [`fingerprint`] for a room, with the cosmetic addons `compared` names printed as gameplay ones are, and what
+/// each copy holds.
 pub(super) fn comparing(
     store: &Store,
     profile: &Profile,
     game_build: &Identity,
     game_version: Option<String>,
     compared: &[String],
+) -> Result<Fingerprint> {
+    printed(store, profile, game_build, game_version, compared, true)
+}
+
+fn printed(
+    store: &Store,
+    profile: &Profile,
+    game_build: &Identity,
+    game_version: Option<String>,
+    compared: &[String],
+    contents: bool,
 ) -> Result<Fingerprint> {
     let registry_ids = registry_ids(&store.root);
     let installed = store.addons()?;
@@ -303,7 +316,7 @@ pub(super) fn comparing(
             registry: (!crate::dbedit::package::is_package(store, &m.id))
                 .then(|| catalog::installed_from(store, m))
                 .flatten(),
-            content: copy_content(store, m, &mut hashes)?,
+            content: contents.then(|| copy_content(store, m, &mut hashes)).flatten(),
             inputs,
             order,
             detail,
@@ -528,23 +541,81 @@ pub fn record_outputs(store: &Store, profile: &str, outputs: BTreeMap<String, Ou
 /// How many hex digits of its SHA-256 a copy's contents go by.
 const CONTENT_CHARS: usize = 32;
 
-/// What the installed copy of `m` holds, by its files' paths and bytes, so the same files packed twice are
-/// the same copy. Logs, notes and hidden files don't count: they change nothing in game.
-fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<Option<String>> {
-    let sha = match source(store, m, hashes)? {
-        Source::Builtin(_) => return Ok(None),
-        Source::Edits(sha) => sha,
-        Source::Content(_) | Source::Built(_) => {
-            let mut h = Sha256::new();
-            for (rel, path) in loader_files(&store.addons_dir().join(&m.id))? {
-                if !leaves_no_trace(&rel) {
-                    h.update(format!("{rel}\0{}\n", hashes.sha256(&path)?));
-                }
-            }
-            hex(&h.finalize())
+/// What the installed copy of `m` holds, by its files' paths and bytes, so the same files packed twice are the
+/// same copy ([`same_copy`] compares two). The manifest counts without its `origin`, which names the player's own
+/// download. Logs, notes and hidden files don't count: neither the build nor the game loads them, though a
+/// difference in one that an addon's own program reads goes unnoticed. A mod the Simplified Importer made leads
+/// with the file it was made from: `import:<start of its SHA-256>:<contents>`. `None`, with a log line, for a
+/// copy that can't be read.
+fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Option<String> {
+    if store.is_builtin(&m.id) {
+        return None;
+    }
+    let sha = copy_sha(store, m, hashes)
+        .inspect_err(|e| {
+            super::client::line(format!("fingerprint: couldn't read the files of {}: {e}", m.id))
+        })
+        .ok()?;
+    let sha = sha.get(..CONTENT_CHARS).unwrap_or(&sha);
+    if !crate::addons::imported::is_import(m) {
+        return Some(sha.to_owned());
+    }
+    let from = m
+        .origin
+        .as_ref()
+        .and_then(|o| o.sha256.as_deref())
+        .unwrap_or_default();
+    let from = from.get(..IMPORT_CHARS).unwrap_or_default().to_ascii_lowercase();
+    Some(format!("{IMPORT}{from}:{sha}"))
+}
+
+fn copy_sha(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<String> {
+    if crate::dbedit::package::is_package(store, &m.id)
+        && let Source::Edits(sha) = source(store, m, hashes)?
+    {
+        return Ok(sha);
+    }
+    let mut h = Sha256::new();
+    for (rel, path) in loader_files(&store.addons_dir().join(&m.id))? {
+        if leaves_no_trace(&rel) {
+            continue;
         }
+        let manifest = (rel == MANIFEST_FILE)
+            .then(|| read_json::<Value>(&path).ok())
+            .flatten();
+        let sha = match manifest {
+            Some(mut doc) => {
+                if let Some(o) = doc.as_object_mut() {
+                    o.remove("origin");
+                }
+                sha256_bytes(&serde_json::to_vec(&sorted(doc)).expect("serialisable"))
+            }
+            None => hashes.sha256(&path)?,
+        };
+        h.update(format!("{rel}\0{sha}\n"));
+    }
+    Ok(hex(&h.finalize()))
+}
+
+const IMPORT: &str = "import:";
+/// How many hex digits of its SHA-256 an imported file goes by.
+const IMPORT_CHARS: usize = 16;
+
+/// Whether two copies' [`AddonPrint::content`] are the same. `None` when that can't be told: two players who
+/// import one file may get other bytes, from another version of the importer for one.
+pub fn same_copy(a: &str, b: &str) -> Option<bool> {
+    let parts = |c: &str| match c.strip_prefix(IMPORT).and_then(|c| c.split_once(':')) {
+        Some((from, sha)) => (Some(from.to_owned()), sha.to_owned()),
+        None => (None, c.to_owned()),
     };
-    Ok(Some(sha.get(..CONTENT_CHARS).unwrap_or(&sha).to_owned()))
+    let ((a_from, a), (b_from, b)) = (parts(a), parts(b));
+    if a == b {
+        return Some(true);
+    }
+    match (a_from, b_from) {
+        (Some(a), Some(b)) if a == b || a.is_empty() || b.is_empty() => None,
+        _ => Some(false),
+    }
 }
 
 /// Whether the file `rel` of an addon's folder changes nothing in game.
@@ -1059,7 +1130,7 @@ mod tests {
         let print = |files: &[(&str, &str)]| {
             std::fs::remove_dir_all(store.addons_dir().join("t.a")).ok();
             put(&store, data("t.a"), files);
-            fingerprint(&store, &p, &game(), None).unwrap()
+            comparing(&store, &p, &game(), None, &[]).unwrap()
         };
         let first = print(&[("db/ops.json", "1")]);
         let content = |f: &Fingerprint| f.addons[1].content.clone().unwrap();
@@ -1085,6 +1156,67 @@ mod tests {
             content(&first),
             "another path"
         );
+        assert_eq!(
+            fingerprint(&store, &p, &game(), None).unwrap().addons[1].content,
+            None,
+            "only a room names contents"
+        );
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn an_imports_contents_dont_go_by_the_name_of_the_players_download() {
+        let store = store("imports");
+        let p = profile(&["mod.sepang"]);
+        let print = |origin: Value, name: &str| {
+            std::fs::remove_dir_all(store.addons_dir().join("mod.sepang")).ok();
+            let mut m = data("mod.sepang");
+            m["name"] = name.into();
+            if !origin.is_null() {
+                m["origin"] = origin;
+            }
+            put(&store, m, &[("db/ops.json", "1")]);
+            let f = comparing(&store, &p, &game(), None, &[]).unwrap();
+            f.addons
+                .iter()
+                .find(|a| a.id == "mod.sepang")
+                .unwrap()
+                .content
+                .clone()
+                .unwrap()
+        };
+        let made = |file: &str, sha: &str, by: &str| json!({ "tool": crate::updates::managed::ID, "tool_version": by, "file": file, "sha256": sha.repeat(64) });
+        let one = print(made("sepang.zip", "a", "2.0.0"), "Sepang");
+        for origin in [
+            made("sepang(1).zip", "a", "2.0.0"),
+            made("sepang.zip", "b", "2.1.0"),
+            Value::Null,
+        ] {
+            assert_eq!(same_copy(&one, &print(origin, "Sepang")), Some(true));
+        }
+        let same_zip = print(made("sepang(1).zip", "a", "2.0.0"), "Sepang 2");
+        assert_eq!(same_copy(&one, &same_zip), None, "imported apart from one file");
+        let other_zip = print(made("sepang.zip", "b", "2.0.0"), "Sepang 2");
+        assert_eq!(same_copy(&one, &other_zip), Some(false), "another mod file");
+        assert_eq!(same_copy(&one, &print(Value::Null, "Sepang 2")), Some(false));
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_cant_be_read_names_no_contents_and_keeps_its_print() {
+        let store = store("unread");
+        let p = profile(&["t.a"]);
+        put(&store, data("t.a"), &[("db/ops.json", "1")]);
+        let m = store.addons().unwrap()["t.a"].clone();
+        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        assert!(copy_content(&store, &m, &mut hashes).is_some());
+        let outputs = BTreeMap::from([("t.a".to_owned(), Output::default())]);
+        record_outputs(&store, &p.name, outputs).unwrap();
+        std::os::unix::fs::symlink("gone", store.addons_dir().join("t.a/db/more.json")).unwrap();
+        let f = comparing(&store, &p, &game(), None, &[]).unwrap();
+        assert_eq!(f.addons[1].id, "t.a");
+        assert_eq!(f.addons[1].content, None);
         std::fs::remove_dir_all(&store.root).ok();
     }
 

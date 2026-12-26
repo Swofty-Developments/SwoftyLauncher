@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
-use super::fingerprint::counted_options;
+use super::fingerprint::{counted_options, same_copy};
 use super::types::{CareerKind, CareerProfile, HostAddon, HostPrint, RoomAddons, SetCandidate, is_companion};
 use crate::addons::builtin::CORE_ID;
 use crate::addons::files::{SinceInstall, since_install};
@@ -203,7 +203,8 @@ pub fn listing<'a>(
 pub enum Copies {
     Same,
     Differ,
-    /// One side didn't name its contents, as launchers and session modules from before it don't.
+    /// One side didn't name its contents, as launchers and session modules from before it don't, or two imports
+    /// of one file differ ([`same_copy`]).
     Unknown,
 }
 
@@ -212,8 +213,11 @@ pub enum Copies {
 /// nothing: the same files packed twice have two checksums, and files can be changed after an install.
 pub fn copies(h: &HostAddon, mine: Option<&str>) -> Copies {
     match (h.content.as_deref(), mine) {
-        (Some(host), Some(mine)) if host == mine => Copies::Same,
-        (Some(_), Some(_)) => Copies::Differ,
+        (Some(host), Some(mine)) => match same_copy(host, mine) {
+            Some(true) => Copies::Same,
+            Some(false) => Copies::Differ,
+            None => Copies::Unknown,
+        },
         _ => Copies::Unknown,
     }
 }
@@ -223,7 +227,7 @@ pub fn copies(h: &HostAddon, mine: Option<&str>) -> Copies {
 pub struct Compared {
     /// The host's copy holds other files.
     pub differing: Vec<HostAddon>,
-    /// One side didn't name its contents, and the copies aren't known to come from one download.
+    /// It can't be told ([`Copies::Unknown`]), and the copies aren't known to come from one download.
     pub unsure: Vec<HostAddon>,
 }
 
