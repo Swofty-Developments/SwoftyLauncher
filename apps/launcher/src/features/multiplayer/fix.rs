@@ -262,12 +262,8 @@ impl RoomFix {
     /// Whether a match should start for the target with `key`: one isn't running or failed, it isn't for this
     /// target already, and the room's game isn't starting or running (`launched`).
     pub(crate) fn due(&self, key: Option<&str>, launched: bool) -> bool {
-        key.is_some_and(|k| {
-            self.running.is_none()
-                && self.failed.is_none()
-                && !launched
-                && self.for_digest.as_deref() != Some(k)
-        })
+        let stopped = self.running.is_some() || self.failed.is_some();
+        match_due(key, self.for_digest.as_deref(), stopped || launched)
     }
 
     pub(crate) fn begin(&mut self, digest: &str) -> Arc<Mutex<Progress>> {
@@ -322,6 +318,12 @@ impl RoomFix {
         }
         self.failed.clone().map(FixView::Failed)
     }
+}
+
+/// Whether the addons a room plays with, `key`, are due to be matched by themselves: once for each `key`, the last one
+/// being `matched`, and not while something `holds` them. F1 25's and F1 Manager 2024's rooms share it.
+pub(super) fn match_due(key: Option<&str>, matched: Option<&str>, holds: bool) -> bool {
+    !holds && key.is_some_and(|k| matched != Some(k))
 }
 
 const MB: f64 = 1024.0 * 1024.0;
