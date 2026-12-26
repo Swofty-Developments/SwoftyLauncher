@@ -223,7 +223,9 @@ fn send(store: &Store, profile: &str, file: Option<PathBuf>) -> Result<()> {
                 profile: profile.to_owned(),
                 game_build: g.identity,
             };
-            played.fingerprint().map(|f| fingerprint::wire(&f))
+            played
+                .fingerprint()
+                .map(|f| fingerprint::with_cosmetic_native(fingerprint::wire(&f), &played.cosmetic_native()))
         })
         .unwrap_or(Value::Null);
     let queue = Queue::new(&store.root);

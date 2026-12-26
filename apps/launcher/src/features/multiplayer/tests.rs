@@ -1451,6 +1451,22 @@ mod room_fit {
     }
 
     #[test]
+    fn the_player_hears_once_where_a_rooms_old_addons_are_even_after_leaving() {
+        use super::super::fix::{MatchJob, kept_line};
+
+        let mut room = RoomFix::default();
+        let job = MatchJob::new(&room.begin("host"));
+        let worker = job.clone();
+        worker.keep("Look", "kept/a".into());
+        worker.keep("Track", "kept/b".into());
+        room = RoomFix::default();
+        assert!(!room.owns(&job));
+        let line = kept_line(&job.take_kept()).unwrap();
+        assert!(line.contains("Look, Track") && line.contains("kept"), "{line}");
+        assert_eq!(kept_line(&job.take_kept()), None);
+    }
+
+    #[test]
     fn the_room_launch_waits_for_the_match_and_a_failure_waits_for_retry() {
         let t0 = Instant::now();
         let mut fix = RoomFix::default();
