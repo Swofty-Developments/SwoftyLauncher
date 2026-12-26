@@ -334,7 +334,10 @@ impl Shell {
             .icon(IconName::RefreshCw)
             .label(tr("Refresh"))
             .disabled(self.settings.measuring)
-            .on_click(cx.listener(|this, _, _, cx| super::Settings::measure(this, cx)));
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.settings.kept.count_again();
+                super::Settings::measure(this, cx);
+            }));
         let group = Group::new(tr("Usage")).action(refresh);
         let Some(u) = &self.settings.usage else {
             return group.row(SettingRow::new(tr("Size")).description(tr("Measuring…")));
@@ -452,8 +455,8 @@ impl Shell {
                 .label(tr("Clear cache"))
                 .disabled(bytes == 0 || self.settings.clearing || self.game_busy() || self.game.build.is_some() || self.launching.restoring || self.addons.conflicts.checking || self.data_move_locked())
                 .on_click(cx.listener(|this, _, window, cx| this.confirm_clear_build_cache(window, cx))));
-        let kept = self.settings.kept;
-        let copies = (kept.count > 0).then(|| {
+        let kept = self.settings.kept.copies();
+        let copies = (kept.count() > 0).then(|| {
             let folder = swofty_core::store::replaced::root(&self.store.root);
             let open = Button::new("settings-open-kept")
                 .outline()
@@ -469,7 +472,7 @@ impl Shell {
             SettingRow::new(tr("Kept addon copies"))
                 .description(trf!(
                     "Copies of addons you replaced or uninstalled: {count}. The launcher deletes each one after {days} days.",
-                    count = kept.count,
+                    count = kept.count(),
                     days = swofty_core::store::replaced::KEEP_DAYS
                 ))
                 .control(ValuePill::new(size(kept.bytes)))

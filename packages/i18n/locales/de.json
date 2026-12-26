@@ -2445,7 +2445,7 @@
   "Copies of addons you replaced or uninstalled: {count}. The launcher deletes each one after {days} days.": "Kopien von Addons, die du ersetzt oder deinstalliert hast: {count}. Der Launcher löscht jede nach {days} Tagen.",
   "Delete copies": "Kopien löschen",
   "Delete the kept addon copies?": "Aufbewahrte Addon-Kopien löschen?",
-  "They are deleted for good, which frees {size}. The addons you have installed stay.": "Sie werden endgültig gelöscht, das gibt {size} frei. Deine installierten Addons bleiben.",
+  "Copies to delete: {count}. This can't be undone and frees {size}. The addons you have installed stay.": "Zu löschende Kopien: {count}. Das Löschen ist endgültig und gibt {size} frei. Deine installierten Addons bleiben.",
   "Deleted the kept addon copies and freed {size}": "Aufbewahrte Addon-Kopien gelöscht, {size} freigegeben",
   "Some of the kept addon copies couldn't be deleted. Close the programs that use them, then try again.": "Einige der aufbewahrten Addon-Kopien konnten nicht gelöscht werden. Schließe die Programme, die sie verwenden, und versuche es erneut.",
   "On by default. When you join a room, the launcher installs the addon versions the room plays with, also over a newer version you have. Your own copy of an addon stays until you press Get room addons. When off, Get room addons on the Multiplayer page installs them": "Standardmäßig an. Wenn du einem Raum beitrittst, installiert der Launcher die Addon-Versionen, mit denen der Raum spielt, auch anstelle einer neueren Version, die du hast. Deine eigene Kopie eines Addons bleibt, bis du auf „Raum-Addons holen“ drückst. Wenn aus, installiert „Raum-Addons holen“ auf der Seite Mehrspieler sie",

@@ -2443,7 +2443,7 @@
   "Copies of addons you replaced or uninstalled: {count}. The launcher deletes each one after {days} days.": "교체하거나 설치 제거한 애드온의 사본: {count}개. 런처는 각 사본을 {days}일 후에 삭제합니다.",
   "Delete copies": "사본 삭제",
   "Delete the kept addon copies?": "보관된 애드온 사본을 삭제할까요?",
-  "They are deleted for good, which frees {size}. The addons you have installed stay.": "사본이 완전히 삭제되며 {size}의 공간이 확보됩니다. 설치된 애드온은 그대로 유지됩니다.",
+  "Copies to delete: {count}. This can't be undone and frees {size}. The addons you have installed stay.": "삭제할 사본: {count}개. 사본이 완전히 삭제되며 {size}의 공간이 확보됩니다. 설치된 애드온은 그대로 유지됩니다.",
   "Deleted the kept addon copies and freed {size}": "보관된 애드온 사본을 삭제하고 {size}의 공간을 확보했습니다",
   "Some of the kept addon copies couldn't be deleted. Close the programs that use them, then try again.": "보관된 애드온 사본 중 일부를 삭제하지 못했습니다. 사본을 사용 중인 프로그램을 닫은 다음 다시 시도하세요.",
   "On by default. When you join a room, the launcher installs the addon versions the room plays with, also over a newer version you have. Your own copy of an addon stays until you press Get room addons. When off, Get room addons on the Multiplayer page installs them": "기본적으로 켜져 있습니다. 방에 참가하면 런처가 방에서 사용하는 애드온 버전을 설치하며, 더 새로운 버전이 있어도 바꿉니다. 직접 만든 애드온 사본은 ‘방 애드온 받기’를 누를 때까지 그대로 둡니다. 끄면 멀티플레이어 페이지의 방 애드온 받기로 설치합니다",

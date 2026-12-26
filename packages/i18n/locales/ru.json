@@ -2392,7 +2392,7 @@
   "Copies of addons you replaced or uninstalled: {count}. The launcher deletes each one after {days} days.": "Копии заменённых и удалённых аддонов: {count}. Лаунчер удаляет каждую через {days} дн.",
   "Delete copies": "Удалить копии",
   "Delete the kept addon copies?": "Удалить сохранённые копии аддонов?",
-  "They are deleted for good, which frees {size}. The addons you have installed stay.": "Они будут удалены навсегда, освободится {size}. Установленные аддоны останутся.",
+  "Copies to delete: {count}. This can't be undone and frees {size}. The addons you have installed stay.": "Копий к удалению: {count}. Удаление необратимо и освободит {size}. Установленные аддоны останутся.",
   "Deleted the kept addon copies and freed {size}": "Сохранённые копии аддонов удалены, освобождено {size}",
   "Some of the kept addon copies couldn't be deleted. Close the programs that use them, then try again.": "Некоторые сохранённые копии аддонов не удалось удалить. Закройте программы, которые их используют, и попробуйте ещё раз.",
   "On by default. When you join a room, the launcher installs the addon versions the room plays with, also over a newer version you have. Your own copy of an addon stays until you press Get room addons. When off, Get room addons on the Multiplayer page installs them": "Включено по умолчанию. Когда вы входите в комнату, лаунчер устанавливает версии аддонов, с которыми играет комната, даже вместо более новой версии, которая у вас есть. Ваша собственная копия аддона остаётся, пока вы не нажмёте «Получить аддоны комнаты». Если выключено, их устанавливает «Получить аддоны комнаты» на странице «Мультиплеер»",

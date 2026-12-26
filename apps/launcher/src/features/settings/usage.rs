@@ -27,6 +27,52 @@ pub struct GameCopy {
     pub apart: bool,
 }
 
+/// The kept addon copies as the Settings page shows them. They are counted when Settings opens and again whenever the
+/// launcher kept or deleted one since.
+#[derive(Default)]
+pub struct KeptCopies {
+    copies: Copies,
+    /// What [`replaced::changes`] said when they were last counted.
+    at: Option<u64>,
+    counting: bool,
+    /// The page has shown them.
+    shown: bool,
+}
+
+impl KeptCopies {
+    pub fn copies(&self) -> &Copies {
+        &self.copies
+    }
+
+    pub fn count_again(&mut self) {
+        self.at = None;
+    }
+
+    /// Whether to count them now that [`replaced::changes`] says `changes`.
+    fn begin(&mut self, changes: u64) -> bool {
+        if self.counting || self.at == Some(changes) {
+            return false;
+        }
+        self.at = Some(changes);
+        self.counting = true;
+        true
+    }
+
+    fn took(&mut self, copies: Copies) {
+        self.copies = copies;
+        self.counting = false;
+    }
+}
+
+/// What the question before deleting `kept` says.
+fn delete_kept_text(kept: &Copies) -> String {
+    trf!(
+        "Copies to delete: {count}. This can't be undone and frees {size}. The addons you have installed stay.",
+        count = kept.count(),
+        size = size(kept.bytes)
+    )
+}
+
 /// Clears old session logs when the launcher starts, when the player turned
 /// that on. Runs after an unfinished session was recovered; the newest sessions,
 /// the last `KEEP_FOR` and anything written in the last hour always stay.
@@ -214,46 +260,97 @@ impl Shell {
         cx.notify();
     }
 
+    /// Counts the kept addon copies off the UI thread, unless nothing changed since the last count.
+    pub(crate) fn count_kept(&mut self, cx: &mut Context<Self>) {
+        let root = self.store.root.clone();
+        self.settings.kept.shown = true;
+        if !self.settings.kept.begin(replaced::changes(&root)) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let copies = cx
+                .background_executor()
+                .spawn(async move { replaced::copies(&root) })
+                .await;
+            this.update(cx, |s, cx| {
+                s.settings.kept.took(copies);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// [`Self::count_kept`] once the page has shown them.
+    pub(crate) fn recount_kept(&mut self, cx: &mut Context<Self>) {
+        if self.settings.kept.shown {
+            self.count_kept(cx);
+        }
+    }
+
+    /// Counts the kept addon copies and asks whether to delete those.
     pub(crate) fn confirm_delete_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let bytes = self.settings.kept.bytes;
+        self.settings.clearing = true;
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let counted = cx
+                .background_executor()
+                .spawn(async move { replaced::copies(&root) })
+                .await;
+            this.update_in(cx, |s, window, cx| {
+                s.settings.clearing = false;
+                s.settings.kept.count_again();
+                cx.notify();
+                if counted.count() > 0 {
+                    s.ask_delete_kept(counted, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn ask_delete_kept(&self, counted: Copies, window: &mut Window, cx: &mut Context<Self>) {
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let shell = shell.clone();
+            let kept = counted.clone();
             alert
                 .width(px(480.))
                 .title(tr("Delete the kept addon copies?"))
-                .description(trf!(
-                    "They are deleted for good, which frees {size}. The addons you have installed stay.",
-                    size = size(bytes)
-                ))
+                .description(delete_kept_text(&counted))
                 .footer(Answers::danger(tr("Delete copies")))
                 .on_ok(move |_, window, cx| {
-                    shell.update(cx, |s, cx| s.settings_delete_kept(window, cx)).ok();
+                    let kept = kept.clone();
+                    shell
+                        .update(cx, |s, cx| s.settings_delete_kept(kept, window, cx))
+                        .ok();
                     true
                 })
         });
     }
 
-    fn settings_delete_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn settings_delete_kept(&mut self, counted: Copies, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.clearing = true;
         let root = self.store.root.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (before, left) = cx
+            let deleted = cx
                 .background_executor()
-                .spawn(async move { (replaced::copies(&root), replaced::delete_copies(&root)) })
+                .spawn(async move { replaced::delete_copies(&root, &counted) })
                 .await;
             this.update_in(cx, |s, window, cx| {
                 s.settings.clearing = false;
-                match left {
-                    Ok(left) => {
-                        let freed = size(before.bytes.saturating_sub(left.bytes));
+                match deleted {
+                    Ok(deleted) => {
+                        let freed = size(deleted.bytes);
                         crate::app::app_log::note(&format!(
                             "settings: deleted {} of {} kept addon copies ({freed})",
-                            before.count.saturating_sub(left.count),
-                            before.count
+                            deleted.count,
+                            deleted.count + deleted.left
                         ));
                         window.notify(
-                            match left.count {
+                            match deleted.left {
                                 0 => Notification::success(trf!(
                                     "Deleted the kept addon copies and freed {size}",
                                     size = freed
@@ -353,7 +450,7 @@ impl Settings {
         let root = needs.root.to_path_buf();
         let game = needs.game_dir.map(Path::to_path_buf);
         cx.spawn(async move |this, cx| {
-            let (usage, prunable, kept, cache) = cx
+            let (usage, prunable, cache) = cx
                 .background_executor()
                 .spawn(async move {
                     let usage = data_usage::measure(&root);
@@ -363,7 +460,6 @@ impl Settings {
                         KEEP_FOR,
                         SystemTime::now(),
                     );
-                    let kept = replaced::copies(&root);
                     let cache = game.map_or_else(GameCopy::default, |g| GameCopy {
                         bytes: swofty_core::cache::link::size(&g),
                         apart: swofty_core::cache::link::apart(
@@ -372,11 +468,11 @@ impl Settings {
                         )
                         .unwrap_or(false),
                     });
-                    (usage, old, kept, cache)
+                    (usage, old, cache)
                 })
                 .await;
             this.update(cx, |host, cx| {
-                host.split().0.took_measure(usage, prunable, kept, cache);
+                host.split().0.took_measure(usage, prunable, cache);
                 cx.notify();
             })
             .ok();
@@ -390,10 +486,9 @@ impl Settings {
         !std::mem::replace(&mut self.measuring, true)
     }
 
-    fn took_measure(&mut self, usage: Usage, prunable: Pruned, kept: Copies, cache: GameCopy) {
+    fn took_measure(&mut self, usage: Usage, prunable: Pruned, cache: GameCopy) {
         self.usage = Some(usage);
         self.prunable = prunable;
-        self.kept = kept;
         self.cache = cache;
         self.measuring = false;
     }
@@ -401,9 +496,10 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::{Copies, GameCopy, Settings, low_space_warning};
+    use super::{GameCopy, KeptCopies, Settings, delete_kept_text, low_space_warning};
     use swofty_core::data::space::{self as data_usage, Pruned};
     use swofty_core::data::space::{GAME_DRIVE, Room};
+    use swofty_core::store::replaced::{self, Copies};
 
     const GB: u64 = 1 << 30;
 
@@ -438,14 +534,55 @@ mod tests {
         assert!(settings.begin_measure());
         assert!(!settings.begin_measure());
         let none = std::env::temp_dir().join(format!("swofty-settings-measure-{}", std::process::id()));
-        settings.took_measure(
-            data_usage::measure(&none),
-            Pruned::default(),
-            Copies::default(),
-            GameCopy::default(),
-        );
+        settings.took_measure(data_usage::measure(&none), Pruned::default(), GameCopy::default());
         assert!(!settings.measuring);
         assert!(settings.usage.is_some());
         assert!(settings.begin_measure());
+    }
+
+    /// Notes copies of 4 bytes as kept in the data folder `root`.
+    fn keep(root: &std::path::Path, copies: &[&str]) {
+        let dir = replaced::dir(root, "f1_25");
+        for copy in copies {
+            std::fs::create_dir_all(dir.join(copy)).unwrap();
+            std::fs::write(dir.join(copy).join("a.txt"), "mine").unwrap();
+        }
+        let kept: Vec<_> = copies
+            .iter()
+            .map(|copy| serde_json::json!({ "id": copy, "folder": copy, "at": 0 }))
+            .collect();
+        let index = serde_json::json!({ "kept": kept }).to_string();
+        std::fs::write(dir.join("replaced.json"), index).unwrap();
+    }
+
+    #[test]
+    fn the_delete_question_names_what_is_there_when_it_opens() {
+        let root = std::env::temp_dir().join(format!("swofty-settings-question-{}", std::process::id()));
+        keep(&root, &["a.one"]);
+        let mut row = KeptCopies::default();
+        assert!(row.begin(replaced::changes(&root)));
+        row.took(replaced::copies(&root));
+        keep(&root, &["a.one", "a.two", "a.three"]);
+        let counted = replaced::copies(&root);
+        assert_eq!((row.copies().count(), counted.count(), counted.bytes), (1, 3, 12));
+        let text = delete_kept_text(&counted);
+        assert!(text.starts_with("Copies to delete: 3. "), "{text}");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn the_kept_copies_are_counted_again_after_a_change_and_when_settings_opens() {
+        let mut row = KeptCopies::default();
+        assert!(row.begin(0), "the first time");
+        assert!(!row.begin(0) && !row.begin(1), "one count at a time");
+        row.took(Copies::default());
+        assert!(row.begin(1), "a change while it counted");
+        row.took(Copies::default());
+        assert!(!row.begin(1), "nothing changed");
+        row.count_again();
+        assert!(row.begin(1), "Settings opened again");
+        row.count_again();
+        row.took(Copies::default());
+        assert!(row.begin(1), "opened while it counted");
     }
 }

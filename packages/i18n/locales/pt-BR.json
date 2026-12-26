@@ -2443,7 +2443,7 @@
   "Copies of addons you replaced or uninstalled: {count}. The launcher deletes each one after {days} days.": "Cópias de complementos que você substituiu ou desinstalou: {count}. O launcher exclui cada uma após {days} dias.",
   "Delete copies": "Excluir cópias",
   "Delete the kept addon copies?": "Excluir as cópias de complementos guardadas?",
-  "They are deleted for good, which frees {size}. The addons you have installed stay.": "Elas são excluídas para sempre, o que libera {size}. Os complementos instalados são mantidos.",
+  "Copies to delete: {count}. This can't be undone and frees {size}. The addons you have installed stay.": "Cópias a excluir: {count}. A exclusão é permanente e libera {size}. Os complementos instalados são mantidos.",
   "Deleted the kept addon copies and freed {size}": "Cópias de complementos guardadas excluídas e {size} liberados",
   "Some of the kept addon copies couldn't be deleted. Close the programs that use them, then try again.": "Não foi possível excluir algumas das cópias de complementos guardadas. Feche os programas que as usam e tente de novo.",
   "On by default. When you join a room, the launcher installs the addon versions the room plays with, also over a newer version you have. Your own copy of an addon stays until you press Get room addons. When off, Get room addons on the Multiplayer page installs them": "Ativado por padrão. Quando você entra em uma sala, o launcher instala as versões dos addons usadas na sala, mesmo no lugar de uma versão mais nova que você tenha. Sua própria cópia de um addon fica até você clicar em “Baixar os addons da sala”. Quando desativado, Baixar os addons da sala na página Multijogador os instala",

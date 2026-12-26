@@ -506,6 +506,7 @@ impl Shell {
                                 window.notify(Notification::info(line), cx);
                             }
                         }
+                        s.recount_kept(cx);
                         let running = !probe.processes.is_empty() || probe.manager_running;
                         s.take_low_memory(low_memory, running, cx);
                         s.apply(probe, window, cx)
