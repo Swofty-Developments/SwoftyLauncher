@@ -460,22 +460,32 @@ fn an_addons_track_gets_the_id_a_room_host_gives_it_from_a_track_of_the_game() {
     };
     let alone = build(&store, "default", &game).unwrap();
     assert_eq!((id(&alone, 1), id(&alone, 3)), ("43".into(), "61".into()));
-    let kept = std::fs::read(crate::row_ids::path(&store.root)).unwrap();
+    // A track that is off keeps 150, and the host's core adds one with 149.
+    let path = crate::row_ids::path(&store.root);
+    let mut ids: serde_json::Value = crate::read_json(&path).unwrap();
+    ids["rows"][format!("mod.off/{}", crate::row_ids::track_row("off"))] =
+        serde_json::json!({ "id": 150, "from": "next" });
+    crate::write_json(&path, &ids).unwrap();
+    let kept = std::fs::read(&path).unwrap();
 
     crate::row_ids::lend(Some(crate::row_ids::Overrides {
         rows: BTreeMap::from([("mod.testring".to_owned(), BTreeMap::from([(row.clone(), 43)]))]),
+        registry: BTreeMap::from([(
+            "mod.testring".to_owned(),
+            BTreeMap::from([("track:mod.testring/record".to_owned(), 149)]),
+        )]),
         ..Default::default()
     }));
     let in_room = build(&store, "default", &game);
     crate::row_ids::lend(None);
     let in_room = in_room.unwrap();
-    assert_eq!((id(&in_room, 1), id(&in_room, 3)), ("150".into(), "43".into()));
+    assert_eq!((id(&in_room, 1), id(&in_room, 3)), ("148".into(), "43".into()));
     assert_eq!(in_room.row_ids["mod.testring"][&row], 43);
 
     let after = build(&store, "default", &game).unwrap();
     assert_eq!((id(&after, 1), id(&after, 3)), ("43".into(), "61".into()));
     assert_eq!(std::fs::read(game.dir.join(GVDB)).unwrap(), shipped);
-    assert_eq!(std::fs::read(crate::row_ids::path(&store.root)).unwrap(), kept);
+    assert_eq!(std::fs::read(&path).unwrap(), kept);
     std::fs::remove_dir_all(&root).ok();
 }
 
