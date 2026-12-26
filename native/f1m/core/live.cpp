@@ -1300,7 +1300,7 @@ bool Live::keeps_setup(uint8_t car)
 bool Live::shows_release(uint8_t car)
 {
     const uintptr_t s = sim();
-    if (!s || !orders::others_car(*p_, s, car))
+    if (!s || orders::own_car(*p_, s, car))
         return true;
     if (log_)
         log_("race.control.release_cards: car " + std::to_string(car) +
