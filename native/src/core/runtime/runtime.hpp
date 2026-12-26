@@ -407,6 +407,7 @@ void postfx_setup();
 void telemetry_setup();
 void telemetry_tick();
 void telemetry_session_enter();
+void telemetry_session_end();
 bool telemetry_wants_udp();
 void telemetry_udp(const uint8_t *buf, size_t len);
 struct LiveEvent {
