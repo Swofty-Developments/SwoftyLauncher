@@ -251,6 +251,7 @@ void CoverScreen::message(const char *id)
 void CoverScreen::profile_failed()
 {
     std::lock_guard<std::mutex> g(lock);
+    save_wait.failed(GetTickCount64());
     if ((armed.load() || unblock_due.load()) && questions.save_failed(watch.menus()))
         stop_presses("the profile load failed");
 }

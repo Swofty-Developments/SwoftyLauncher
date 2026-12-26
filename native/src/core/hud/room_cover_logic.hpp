@@ -286,13 +286,15 @@ private:
 // What a room start tells the player once the game gets no profile.
 enum class SaveNotice { none, failed, waiting };
 
-constexpr uint64_t SAVE_FAILED_MS = 5000, SAVE_WAIT_MS = 120000;
+constexpr uint64_t SAVE_FAILED_MS = 15000, SAVE_WAIT_MS = 120000;
 
 // A room start holds the front end before the main menu until the profile has loaded (direct_start.cpp). A save the game
 // can't read at all never reaches the load the core sees, so neither a load nor a failed one follows. The game asks
-// load_retry_confirmation_msg and then save_disable_msg, and wants to go on without the save: together with the hold that is
-// a load that won't come. The message alone is a question the player can still go back from. A load that comes after all
-// ends the notice, and the start goes on.
+// load_retry_confirmation_msg and then save_disable_msg, and wants to go on without the save. After a load that failed it
+// offers to overwrite the save and goes on without another load. Either, together with the hold, is a load that won't come;
+// alone it is a question the player can still go back from. A load that comes after all ends the notice, and the start goes
+// on. In the logs of 308 room starts that reached the main menu the profile had loaded before the game wanted to go on in
+// every one, so none was ever held here.
 class SaveWait {
 public:
     // on: false for any start but a room's, and with SWOFTY_ROOM_SAVE_NOTICE=0.
@@ -300,8 +302,13 @@ public:
 
     void message(std::string_view id, uint64_t now)
     {
-        if (id != "save_disable_msg")
-            return;
+        if (id == "save_disable_msg")
+            failed(now);
+    }
+
+    // The game goes on without the save, or the load it did failed.
+    void failed(uint64_t now)
+    {
         without_ = true;
         without_at_ = now;
     }

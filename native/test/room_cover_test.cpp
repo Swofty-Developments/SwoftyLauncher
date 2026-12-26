@@ -564,11 +564,11 @@ int main()
         expect(w.notice(600000) == rc::SaveNotice::none, "the questions alone tell the player nothing");
         w.held(23000);
         w.held(27000);
-        expect(w.notice(27999) == rc::SaveNotice::none && w.notice(28000) == rc::SaveNotice::failed,
-               "held after going on without the save, the player is told after 5 s");
+        expect(w.notice(37999) == rc::SaveNotice::none && w.notice(38000) == rc::SaveNotice::failed,
+               "held after going on without the save, the player is told after 15 s");
         expect(w.notice(23000 + 3600000) == rc::SaveNotice::failed, "for as long as the hold lasts");
         w.loaded();
-        expect(w.notice(28001) == rc::SaveNotice::none && w.notice(23000 + 3600000) == rc::SaveNotice::none,
+        expect(w.notice(38001) == rc::SaveNotice::none && w.notice(23000 + 3600000) == rc::SaveNotice::none,
                "a load that comes after all takes the notice away");
     }
     {
@@ -580,6 +580,21 @@ int main()
         w.held(23000);
         expect(w.notice(600000) == rc::SaveNotice::none, "a retry that loads the save tells nothing");
     }
+    // A load that failed: the game asks about the damaged save, and goes on without loading again.
+    for (bool again : {false, true}) {
+        rc::SaveWait w;
+        w.begin(true);
+        w.failed(1000);
+        for (const char *id : {"corrupt_save_recover_msg", "corrupt_save_confirmation_msg", "corrupt_overwrite_save_msg"})
+            w.message(id, 2000);
+        expect(w.notice(600000) == rc::SaveNotice::none, "a failed load alone tells the player nothing");
+        if (again)
+            w.loaded();
+        w.held(700000);
+        expect(w.notice(714999) == rc::SaveNotice::none &&
+                   w.notice(715000) == (again ? rc::SaveNotice::none : rc::SaveNotice::failed),
+               "held after it, the player is told; a second load that works tells nothing");
+    }
     for (const char *id : {"", "load_retry_confirmation_msg"}) {
         rc::SaveWait w;
         w.begin(true);
@@ -589,7 +604,7 @@ int main()
         expect(w.notice(2000 + 119999) == rc::SaveNotice::none && w.notice(2000 + 120000) == rc::SaveNotice::waiting,
                "without the second question the player is told after 2 minutes");
         w.message("save_disable_msg", 200000);
-        expect(w.notice(204999) == rc::SaveNotice::waiting && w.notice(205000) == rc::SaveNotice::failed,
+        expect(w.notice(214999) == rc::SaveNotice::waiting && w.notice(215000) == rc::SaveNotice::failed,
                "and gets the clear text once they go on without the save");
     }
     {
@@ -626,15 +641,15 @@ int main()
         }
         until(10000);
         w.held(t);
-        until(20000);
+        until(30000);
         expect(w.notice(t) == rc::SaveNotice::failed && s.cover.lifted() && s.gate.blocked(),
                "the notice stands over the shown game and nothing is pressed");
         w.loaded();
         s.watch.step(t);
-        until(25000);
+        until(35000);
         s.screen("fe_home", t);
         s.signal = rc::Signal::shown;
-        until(26000);
+        until(36000);
         expect(w.notice(t) == rc::SaveNotice::none && !s.cover.drawing() && !s.gate.blocked() && s.cover.why() == rc::Why::shown,
                "a load after the notice starts the room as always");
     }
