@@ -296,6 +296,15 @@ fn swap_in_with(staging: &Path, dest: &Path, kept: Option<&Path>, rename: Rename
 
 /// Deletes the folder `dir` whole.
 pub fn remove(dir: &Path) -> Result<()> {
+    remove_with(dir, None, &mut |from, to| std::fs::rename(from, to))
+}
+
+/// [`remove`] that moves the folder to `kept` for good instead, or copies it there first when that is on another disk.
+pub(crate) fn remove_keeping(dir: &Path, kept: &Path) -> Result<()> {
+    remove_with(dir, Some(kept), &mut |from, to| std::fs::rename(from, to))
+}
+
+fn remove_with(dir: &Path, kept: Option<&Path>, rename: Rename) -> Result<()> {
     let parent = dir.parent().unwrap_or(dir);
     let name = file_name(dir);
     let held = swap_lock_for(&locks(parent).join(&name), &name)?;
@@ -307,7 +316,21 @@ pub fn remove(dir: &Path) -> Result<()> {
             discard(&parent.join(file), parent, &name).map_err(|e| in_use("remove", dir, &e))?;
         }
     }
-    discard(dir, parent, &name).map_err(|e| in_use("remove", dir, &e))?;
+    let gone = || discard(dir, parent, &name).map_err(|e| in_use("remove", dir, &e));
+    match kept {
+        None => gone()?,
+        Some(kept) => match waiting_out_locks(|| rename(dir, kept)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::CrossesDevices => replaced::copy_whole(dir, kept)
+                .and_then(|()| gone())
+                .inspect_err(|_| {
+                    if dir.exists() {
+                        std::fs::remove_dir_all(kept).ok();
+                    }
+                })?,
+            Err(e) => return Err(in_use("remove", dir, &e)),
+        },
+    }
     drop(held);
     recover(parent);
     Ok(())

@@ -1754,6 +1754,17 @@ fn a_removal_blocked_by_a_file_in_use_deletes_nothing() {
 fn a_removed_addon_whose_files_are_still_in_use_is_gone_and_deleted_on_the_next_start() {
     let (root, store, dest, staging) = installed_with_update("remove-old-locked");
     std::fs::remove_dir_all(&staging).unwrap();
+    let listed = serde_json::json!({
+        "version": "1.0.0", "size": 1, "sha256": "aa", "url": "https://a/b.zip",
+    });
+    let catalog = serde_json::json!({
+        "addons": [{ "id": "a.livery", "name": "Livery", "versions": [listed] }],
+    });
+    let cache = crate::catalog::cache_path(&root);
+    std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    std::fs::write(cache, catalog.to_string()).unwrap();
+    let version = serde_json::from_value(listed).unwrap();
+    replaced::note_listed(&root, replaced::GAME, "a.livery", &version, &dest).unwrap();
     store.remove_addon_with("a.livery", |_| Err(denied())).unwrap();
     assert!(!dest.exists());
     assert!(!store.addons().unwrap().contains_key("a.livery"));
@@ -2065,5 +2076,75 @@ fn a_room_keeps_the_old_addon_on_another_disk_too() {
     );
     assert!(failed.is_err());
     assert_eq!(text(&dest), "room", "put back");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_players_own_copy_stays_when_the_hosts_file_goes_over_it_or_after_an_uninstall() {
+    let root = tmp("keep-own");
+    let store = Store::new(root.join("data"));
+    let source = |name: &str, code: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(dir.join("base")).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), manifest_json("a.livery")).unwrap();
+        std::fs::write(dir.join("base/common.erp"), code).unwrap();
+        dir
+    };
+    let code = |dir: &Path| std::fs::read_to_string(dir.join("base/common.erp")).unwrap();
+    let kept = || {
+        replaced::take_news(&store.root)
+            .into_iter()
+            .map(|(_, at)| at)
+            .collect::<Vec<_>>()
+    };
+    let dest = store.addons_dir().join("a.livery");
+    let (mine, host) = (source("mine", "ERPKmine"), source("host", "ERPKhost"));
+
+    store.install_addon(&mine).unwrap();
+    store.install_addon(&mine).unwrap();
+    assert!(kept().is_empty(), "nothing was there, then the same files");
+    store.install_addon(&host).unwrap();
+    let over = kept();
+    assert_eq!(
+        (over.len(), &*code(&over[0]), &*code(&dest)),
+        (1, "ERPKmine", "ERPKhost")
+    );
+
+    store.install_addon(&over[0]).unwrap();
+    assert_eq!((code(&dest), kept().len()), ("ERPKmine".to_owned(), 1));
+    store.remove_addon("a.livery").unwrap();
+    let removed = kept();
+    assert_eq!((removed.len(), &*code(&removed[0])), (1, "ERPKmine"));
+    store.migrate().unwrap();
+    assert!(!dest.exists() && !store.addons().unwrap().contains_key("a.livery"));
+    store.install_addon(&host).unwrap();
+    assert_eq!((&*code(&removed[0]), &*code(&dest)), ("ERPKmine", "ERPKhost"));
+    assert!(kept().is_empty());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_uninstalled_db_editor_addon_comes_back_with_its_changes_from_the_copy_kept() {
+    use crate::dbedit::package::Package;
+    let root = tmp("keep-dbedit");
+    let store = Store::new(&root);
+    let id = Package::create(&store, "My season").unwrap().id;
+    let files = |dir: &Path| {
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| (e.file_name(), std::fs::read(e.path()).unwrap()))
+            .collect();
+        files.sort();
+        files
+    };
+    let before = files(&store.addons_dir().join(&id));
+    Package::delete(&store, &id).unwrap();
+    assert!(!store.addons_dir().join(&id).exists());
+    let kept = replaced::take_news(&root).remove(0).1;
+    assert_eq!(files(&kept), before);
+    let back = store.install_addon(&kept).unwrap();
+    assert!(crate::dbedit::package::is_package(&store, &back.id));
+    assert_eq!(back.name, "My season");
     std::fs::remove_dir_all(&root).ok();
 }

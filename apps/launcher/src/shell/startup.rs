@@ -1,4 +1,5 @@
 use crate::features::browser::Browser;
+use crate::features::multiplayer::kept_line;
 use crate::services::game::{self};
 use crate::services::library::Library;
 use crate::shell::notices::{Notification, Notify};
@@ -499,6 +500,10 @@ impl Shell {
                     .await;
                 if this
                     .update_in(cx, |s, window, cx| {
+                        let kept = swofty_core::store::replaced::take_news(&s.store.root);
+                        if let Some(line) = kept_line(&kept) {
+                            window.notify(Notification::info(line).autohide(false), cx);
+                        }
                         let running = !probe.processes.is_empty() || probe.manager_running;
                         s.take_low_memory(low_memory, running, cx);
                         s.apply(probe, window, cx)
