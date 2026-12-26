@@ -1466,7 +1466,15 @@ fn refused_line(tag: &str, more: serde_json::Value) -> (Vec<String>, String) {
         "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap".into(),
         zen("/Game/Circuits/Bahrain/RaceTrackSpline", &[]),
     );
-    let built = run_std(&t, &stock, &std_of(None));
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let mut std_lib = Std {
+        appliers: apply::appliers(),
+        ..std_of(None)
+    };
+    std_lib
+        .schemas
+        .insert("track", crate::read_json(&repo.join("track.json")).unwrap());
+    let built = run_std(&t, &stock, &std_lib);
     assert!(
         built.files.iter().all(|f| !f.name.contains("x-track.one")),
         "{:?}",
