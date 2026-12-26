@@ -319,7 +319,12 @@ fn smooth_motion_hang() -> Diagnosis {
     }
 }
 
-pub(super) fn hang(e: &Evidence, f: &Fatal, mods: &[(&'static str, Vec<String>)]) -> Diagnosis {
+pub(super) fn hang(
+    e: &Evidence,
+    f: &Fatal,
+    mods: &[(&'static str, Vec<String>)],
+    on_windows: bool,
+) -> Diagnosis {
     let known = if stuck_in_fsr_frame_gen(e) {
         Some(frame_gen_hang(e, f))
     } else {
@@ -381,7 +386,9 @@ pub(super) fn hang(e: &Evidence, f: &Fatal, mods: &[(&'static str, Vec<String>)]
         what.push_str(&format!(
             " Windows was nearly out of memory: it had {percent}% of its memory limit in use at the last check."
         ));
-        steps.push(page_file_step(e));
+        if on_windows {
+            steps.push(page_file_step(e));
+        }
     }
     Diagnosis {
         id: "hang_watchdog",

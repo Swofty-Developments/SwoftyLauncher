@@ -129,8 +129,8 @@ impl Diagnosis {
     }
 
     /// Whether Windows had no memory left: the game reported it, or a graphics allocation failed with less than
-    /// 1 GB left, or with more left but nearly full, when the game was refused a whole graphics heap while the
-    /// graphics card was within its budget. Any other has a title of its own and doesn't count.
+    /// 1 GB left, or with more left but nearly full, when the game was refused a whole graphics heap and
+    /// its log doesn't show the graphics card over its budget. Any other has a title of its own and doesn't count.
     pub fn windows_ran_out(&self) -> bool {
         self.title == memory::WINDOWS_MEMORY
     }
@@ -270,7 +270,7 @@ const RULES: &[Rule] = &[
         track_data::track_info_heap(code, &message)
             .then(|| track_data::track_info_tiles(c.evidence, Some(&c.fatal)))
     },
-    |c| hang_watchdog(c.evidence, &c.fatal).then(|| hang(c.evidence, &c.fatal, &c.mods)),
+    |c| hang_watchdog(c.evidence, &c.fatal).then(|| hang(c.evidence, &c.fatal, &c.mods, c.on_windows)),
     |c| pitlane_crash(c.evidence, &c.fatal).then(|| pitlane(c.evidence)),
     |c| td_wheel_off_crash(c.evidence, &c.fatal).then(|| td_wheel_off(c.evidence)),
     |c| tyre_curve_crash(c.evidence, &c.fatal).then(tyre_curve_nan),
