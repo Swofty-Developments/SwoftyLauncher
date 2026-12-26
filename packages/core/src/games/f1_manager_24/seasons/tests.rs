@@ -4028,6 +4028,85 @@ fn a_feeder_save_without_duplicates_a_non_2026_save_and_a_bare_db_are_left_alone
     assert_eq!(super::shift::repair_feeder_duplicates(&bare).unwrap(), 0);
 }
 
+fn feeder_expired_db() -> Connection {
+    let c = feeder_duplicates_db();
+    c.execute_batch(
+        "UPDATE Player_State SET Day = 46068, CurrentSeason = 2026;
+         DELETE FROM Staff_Contracts;
+         INSERT INTO Staff_GameData VALUES (900, 0);
+         INSERT INTO Staff_Contracts VALUES
+           (649, 0, 5, 2, 46023, 2026, 1),
+           (649, 0, 12, 2, 45340, 2024, 1),
+           (700, 0, 12, 2, 46023, 2026, 1),
+           (701, 0, 16, 1, 46023, 2027, 1),
+           (701, 0, 14, 1, 45340, 2024, 1),
+           (702, 0, 14, 1, 46023, 2026, 1),
+           (703, 0, 16, 2, 45340, 2024, 1),
+           (900, 0, 16, 2, 45340, 2028, 1),
+           (704, 0, 9, 1, 45340, 2024, 1),
+           (300, 0, 9, 1, 45340, 2028, 1);
+         UPDATE Staff_DriverData SET FeederSeriesAssignedCarNumber = 2 WHERE StaffID IN (649, 700, 703);
+         UPDATE Staff_DriverData SET FeederSeriesAssignedCarNumber = 1 WHERE StaffID IN (701, 702);",
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn a_feeder_contract_that_ran_out_ends_only_where_another_driver_has_the_seat() {
+    let c = feeder_expired_db();
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 2);
+    assert_eq!(
+        feeder_duplicates_state(&c),
+        "5:2:649:1 9:1:300:1 9:1:704:1 12:2:700:1 14:1:702:1 16:1:701:1 16:2:703:1 16:2:900:1",
+        "team 9 is no junior team, and 900 is an engineer, so 703 still is the only driver of that seat"
+    );
+    let number = |id: i64| -> Option<i64> {
+        c.query_row(
+            "SELECT FeederSeriesAssignedCarNumber FROM Staff_DriverData WHERE StaffID = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        [649, 700, 701, 702, 703].map(number),
+        [None, Some(2), Some(1), Some(1), Some(2)]
+    );
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 0);
+}
+
+#[test]
+fn a_feeder_seat_that_ran_out_goes_to_no_free_driver() {
+    let c = feeder_expired_db();
+    let mut done = Vec::new();
+    super::shift::repair_save_done(&c, &mut Vec::new(), &mut done).unwrap();
+    assert!(done.contains(&super::shift::FEEDER_EXPIRED), "{done:?}");
+    assert!(!done.contains(&super::shift::FEEDER_DUPLICATES), "{done:?}");
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_Contracts WHERE StaffID IN (650, 706, 707)"
+        ),
+        0
+    );
+}
+
+#[test]
+fn feeder_contracts_the_season_rollover_left_and_other_careers_are_left_alone() {
+    let rolled = feeder_duplicates_db();
+    let state = feeder_duplicates_state(&rolled);
+    assert_eq!(super::shift::repair_feeder_expired(&rolled).unwrap(), 0);
+    assert_eq!(feeder_duplicates_state(&rolled), state);
+
+    let other = feeder_expired_db();
+    stamp(&other, &[("career", "stock".into())]).unwrap();
+    assert_eq!(super::shift::repair_feeder_expired(&other).unwrap(), 0);
+
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(super::shift::repair_feeder_expired(&bare).unwrap(), 0);
+}
+
 #[test]
 fn the_feeder_duplicates_repair_runs_once_inside_the_save_repair_and_a_second_run_changes_nothing() {
     let c = feeder_duplicates_db();
