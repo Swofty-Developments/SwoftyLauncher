@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::SESSIONS;
 use super::collect::{Collector, files_under, newest_in};
-use super::files::{file_name, read_ends};
+use super::files::{ROOM_LINES, file_name, read_ends};
 use super::overcooked_2::{copy_text, started};
 use super::redact::redact_json;
 use crate::games::Found;
@@ -456,7 +456,7 @@ impl Collector {
             );
         }
         for log in f1m.live_logs().iter().take(LIVE_LOGS) {
-            self.file_with_head(format!("{DIR}/live/{}", file_name(log)), log, LIVE_CAP, LIVE_HEAD);
+            self.live_log(log);
         }
         let traces = std::iter::once(launch::TRACE.to_owned())
             .chain((1..=launch::KEPT_TRACES).map(launch::kept_trace));
@@ -527,6 +527,12 @@ impl Collector {
         }
     }
 
+    /// A room's log, cut in the middle when it is long, with the orders, notices and stages of the part left out.
+    fn live_log(&mut self, log: &Path) {
+        let to = format!("{DIR}/live/{}", file_name(log));
+        self.file_with_head_and(to, log, LIVE_CAP, LIVE_HEAD, &ROOM_LINES);
+    }
+
     /// The other rooms of the last day. Collected after every other log, so they take no room from one.
     pub(super) fn earlier_live_logs(&mut self, f1m: &F1Manager24) {
         if !f1m.used() {
@@ -551,7 +557,7 @@ impl Collector {
                 ));
                 break;
             }
-            self.file_with_head(format!("{DIR}/live/{}", file_name(log)), log, LIVE_CAP, LIVE_HEAD);
+            self.live_log(log);
         }
     }
 }
