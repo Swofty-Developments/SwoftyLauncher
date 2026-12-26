@@ -2,6 +2,7 @@
 #include "core/guards/guard.hpp"
 #include "core/hud/arm_policy.hpp"
 #include "core/render/d3d12/hooking.hpp"
+#include "core/render/d3d12/refused_resize.hpp"
 #include "core/render/d3d12/subscribers.hpp"
 #include "core/render/d3d12/swapchains.hpp"
 #include "core/render/d3d12/window_wait_logic.hpp"
@@ -31,7 +32,7 @@ struct SwapchainHooks : runtime::loader::HookSet<> {
 };
 
 SwapchainHooks hooks;
-thread_local int creating, presenting;
+thread_local int creating, presenting, resizing;
 std::atomic<bool> in_present;
 
 void creation_failed(const char *how, HRESULT hr, HWND wnd, UINT w, UINT h, DXGI_FORMAT fmt, UINT buffers, int depth)
@@ -370,19 +371,41 @@ void log_resize(void *sc, UINT w, UINT h, DXGI_FORMAT fmt, HRESULT hr, ULONGLONG
                     int(fmt), hr, static_cast<unsigned long long>(ms));
 }
 
+constinit refused_resize::Budget refusals;
+
+void log_refused(IDXGISwapChain3 *sc, const refused_resize::Shape &asked, HRESULT hr, void *caller)
+{
+    int n = refusals.take();
+    if (!n)
+        return;
+    refused_resize::State s = refused_resize::read(sc);
+    swofty::log("[d3d12] refused resize %d of at most %d logged: 0x%08lx for swapchain %p, called from %s; asked for %s", n,
+                refused_resize::MOST, static_cast<unsigned long>(hr), static_cast<void *>(sc), module_of(caller).c_str(),
+                refused_resize::shape_text(asked).c_str());
+    swofty::log("[d3d12] refused resize %d: the swapchain has %s (0x%08lx); device removed reason 0x%08lx (device 0x%08lx); "
+                "references on the back buffers %s",
+                n, refused_resize::shape_text(s.shape).c_str(), static_cast<unsigned long>(s.described),
+                static_cast<unsigned long>(s.removed), static_cast<unsigned long>(s.device_found),
+                refused_resize::references_text(s.references).c_str());
+}
+
 HRESULT STDMETHODCALLTYPE resize_hook(IDXGISwapChain3 *sc, UINT count, UINT w, UINT h, DXGI_FORMAT fmt, UINT flags)
 {
+    refused_resize::Outermost outer(resizing);
     for (int i = 0, n = subscribers.resizes.n.load(); i < n; i++)
         subscribers.resizes.fns[i](sc);
     ULONGLONG began = GetTickCount64();
     HRESULT hr = hooks.resize.call<HRESULT>(sc, count, w, h, fmt, flags);
     log_resize(sc, w, h, fmt, hr, GetTickCount64() - began);
+    if (FAILED(hr) && outer.is())
+        log_refused(sc, {count, w, h, uint32_t(fmt), flags}, hr, __builtin_return_address(0));
     return hr;
 }
 
 HRESULT STDMETHODCALLTYPE resize1_hook(IDXGISwapChain3 *sc, UINT count, UINT w, UINT h, DXGI_FORMAT fmt, UINT flags,
                                        const UINT *mask, IUnknown *const *queues)
 {
+    refused_resize::Outermost outer(resizing);
     for (int i = 0, n = subscribers.resizes.n.load(); i < n; i++)
         subscribers.resizes.fns[i](sc);
     if (queues && count)
@@ -390,6 +413,8 @@ HRESULT STDMETHODCALLTYPE resize1_hook(IDXGISwapChain3 *sc, UINT count, UINT w, 
     ULONGLONG began = GetTickCount64();
     HRESULT hr = hooks.resize1.call<HRESULT>(sc, count, w, h, fmt, flags, mask, queues);
     log_resize(sc, w, h, fmt, hr, GetTickCount64() - began);
+    if (FAILED(hr) && outer.is())
+        log_refused(sc, {count, w, h, uint32_t(fmt), flags}, hr, __builtin_return_address(0));
     return hr;
 }
 

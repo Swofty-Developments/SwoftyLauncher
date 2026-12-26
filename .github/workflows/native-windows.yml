@@ -16,6 +16,10 @@ on:
       - native/test/pdh_test.cpp
       - native/test/run_pdh_test.sh
       - packages/sdk/include/swofty/mem.hpp
+      - native/src/core/render/com.hpp
+      - native/src/core/render/d3d12/refused_resize*
+      - native/test/refused_resize_windows_test.cpp
+      - native/test/run_refused_resize_test.sh
       - native/include/pe_imports.h
       - native/test/pe_imports_test.cpp
       - native/test/run_pe_imports_test.sh
@@ -36,6 +40,10 @@ on:
       - native/test/pdh_test.cpp
       - native/test/run_pdh_test.sh
       - packages/sdk/include/swofty/mem.hpp
+      - native/src/core/render/com.hpp
+      - native/src/core/render/d3d12/refused_resize*
+      - native/test/refused_resize_windows_test.cpp
+      - native/test/run_refused_resize_test.sh
       - native/include/pe_imports.h
       - native/test/pe_imports_test.cpp
       - native/test/run_pe_imports_test.sh
@@ -68,3 +76,7 @@ jobs:
         if: always()
         shell: bash
         run: bash native/test/run_pdh_test.sh
+      - name: Refused swapchain resize
+        if: always()
+        shell: bash
+        run: bash native/test/run_refused_resize_test.sh
