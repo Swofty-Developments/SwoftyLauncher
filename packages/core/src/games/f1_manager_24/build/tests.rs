@@ -1438,6 +1438,68 @@ fn an_addon_with_a_track_of_its_own_id_is_treated_as_off_where_the_game_has_no_t
     );
 }
 
+/// What a build says about a track whose line file has `more` in it: its problems, and what Play then says.
+fn refused_line(tag: &str, more: serde_json::Value) -> (Vec<String>, String) {
+    use crate::games::f1_manager_24::car_data::tests::zen;
+
+    let t = Tree::new(tag);
+    let dir = t.addon("x_track.one", "track".into(), serde_json::Value::Null);
+    let rel = dir.strip_prefix(&t.0).unwrap().to_string_lossy().into_owned();
+    t.file(
+        &format!("{rel}/registry/track.json"),
+        serde_json::json!({ "records": [{ "registry": "track", "key": "korea",
+            "data": { "slot": "new", "id": 37, "base": "bahrain", "layout": "lines/korea.line.json", "name": "Korea" } }] })
+        .to_string()
+        .as_bytes(),
+    );
+    let mut line = serde_json::json!({ "lap": [[0, 0, 0]], "pit": [[0, 0, 0]], "start": [0, 0, 0] });
+    line.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    t.file(
+        &format!("{rel}/lines/korea.line.json"),
+        line.to_string().as_bytes(),
+    );
+    t.enable(&["x_track.one"]);
+    let mut stock = FakeStock::pages();
+    stock.packages.insert(
+        "F1Manager24/Content/Circuits/Bahrain/Lvl_Bahrain.umap".into(),
+        zen("/Game/Circuits/Bahrain/RaceTrackSpline", &[]),
+    );
+    let built = run_std(&t, &stock, &std_of(None));
+    assert!(
+        built.files.iter().all(|f| !f.name.contains("x-track.one")),
+        "{:?}",
+        built.files.iter().map(|f| &f.name).collect::<Vec<_>>()
+    );
+    let texts = built.problems.iter().map(|p| p.text.clone()).collect();
+    (texts, refusal(&built.problems, Path::new("summary.txt")))
+}
+
+#[test]
+fn a_track_whose_line_asks_for_a_newer_launcher_is_left_out_and_stops_play() {
+    let (problems, play) = refused_line("newer-line", json!({ "thinning": 99, "something_new": 1 }));
+    let why = "x_track.one: registry/track.json: track korea is left out: lines/korea.line.json: This track needs a newer launcher. Update the launcher and try again.";
+    assert_eq!(problems, [why]);
+    assert_eq!(
+        play,
+        format!(
+            "the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: {why}. Turn off Addon x_track.one in the Library to play without it."
+        )
+    );
+}
+
+#[test]
+fn a_track_whose_line_has_a_field_this_launcher_lacks_is_left_out_and_stops_play() {
+    let (problems, play) = refused_line("unknown-line", json!({ "something_new": 1 }));
+    let why = "x_track.one: registry/track.json: track korea is left out: lines/korea.line.json: data did not match any variant of untagged enum Source";
+    assert_eq!(problems, [why]);
+    assert!(
+        play.contains("nothing was placed in the game") && play.contains(why),
+        "{play}"
+    );
+}
+
 fn fixture_db(t: &Tree) -> Vec<u8> {
     let path = t.0.join("fixture.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
