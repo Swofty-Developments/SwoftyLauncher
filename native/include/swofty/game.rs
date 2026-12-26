@@ -5505,6 +5505,7 @@ pub type Ne_Map_EraseSubtree_NodeAlloc_t =
     unsafe extern "C" fn(unused: *mut c_void, alloc_ref: *mut *mut c_void, node: *mut c_void);
 pub type Ne_Map_InsertUnique_StringKey_t =
     unsafe extern "C" fn(map: *mut c_void, out_it: *mut c_void, key_node: *mut c_void) -> *mut c_void;
+pub type Ne_MemoryHeap_GetLargestFreeBlock_t = unsafe extern "C" fn(heap: *mut c_void, align: u64) -> u64;
 pub type Ne_MessageQueue_Post_Msg40_145a76790_t =
     unsafe extern "C" fn(queue: *mut c_void, msg: *mut c_void) -> u32;
 pub type Ne_NodePool_GrowBlock_Elem24_140fba280_t = unsafe extern "C" fn(pool: *mut c_void);
@@ -17618,6 +17619,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Ne_MemoryHeap_GetLargestFreeBlock: Binding = Binding {
+        id: "Ne_MemoryHeap_GetLargestFreeBlock",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Ne_MessageQueue_Alloc: Binding = Binding {
         id: "Ne_MessageQueue_Alloc",
         kind: "func",
@@ -25753,6 +25759,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_LoadPool_ReadyA: Binding = Binding {
+        id: "site_Game_LoadPool_ReadyA",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_LoadPool_ReadyB: Binding = Binding {
+        id: "site_Game_LoadPool_ReadyB",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_LobbySuperReadyHumanCount: Binding = Binding {
         id: "site_Game_LobbySuperReadyHumanCount",
         kind: "site",
@@ -25952,6 +25968,11 @@ pub mod bindings {
         id: "site_Game_SaveData_UnclaimedChild",
         kind: "site",
         status: Status::Stable,
+    };
+    pub const site_Game_SavePool_Ready: Binding = Binding {
+        id: "site_Game_SavePool_Ready",
+        kind: "site",
+        status: Status::Experimental,
     };
     pub const site_Game_SaveSlot_Selected: Binding = Binding {
         id: "site_Game_SaveSlot_Selected",

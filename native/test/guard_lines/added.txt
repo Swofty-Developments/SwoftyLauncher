@@ -284,3 +284,9 @@ off [era] co-op list guard off (SWOFTY_COOP_LIST_GUARD=%s)
 unresolved [era] co-op list guard off: needs site_Sess_GarageSlots_ListStandings and site_Sess_GarageSlots_ListAssignments, which this build does not resolve
 armed [era] co-op list guard armed: a Co-op career whose list of cars is not on this PC stops with a message instead of faulting in the garage step
 not_installed [era] co-op list guard did not install (see the [core] lines)
+
+[save_pool]
+off [saves] temp pool guard off (SWOFTY_SAVE_POOL_FIT=%s)
+unresolved [saves] temp pool guard off: needs Ne_MemoryHeap_GetLargestFreeBlock, site_Game_SavePool_Ready, site_Game_LoadPool_ReadyA and site_Game_LoadPool_ReadyB, which this build does not resolve
+armed [saves] temp pool guard armed: when Windows is short of memory a save takes a smaller temp pool that fits
+not_installed [saves] temp pool guard did not install (see the [core] lines)
