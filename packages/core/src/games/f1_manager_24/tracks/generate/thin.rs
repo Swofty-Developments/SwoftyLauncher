@@ -1,8 +1,8 @@
 //! Which points of an AI line a race line keeps when its file asks for `"thinning": 2`. The game runs a centripetal
 //! Catmull-Rom curve through the nodes, so the points are picked by how far that curve leaves the line through every
-//! point of the file, counted against the room a car has beside it: little where the track's edge is near, more in the
-//! middle of a wide straight. Files without the field keep the older rule (`simplify`), point for point, since a room's
-//! games need the same number of nodes.
+//! point of the file, counted against the room a car has beside it (little where the track's edge is near, more in the
+//! middle of a wide straight) and against a limit above or below it. Files without the field keep the older rule
+//! (`simplify`), point for point, since a room's games need the same number of nodes.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -14,6 +14,11 @@ const HALF_CAR: f64 = 1.0;
 const LEAST: f64 = 0.05;
 /// How far the curve may leave a pit lane, in metres: its file has no widths, and its walls are near.
 const LANE: f64 = 0.35;
+/// How far the curve may pass above or below the line, in metres; each is tried with each of [`WIDE`], since holding the
+/// height can cost points the track's edge needs, and the edge comes first.
+const HIGH: [f64; 3] = [0.15, 0.3, f64::INFINITY];
+/// A curve no further above or below the line than this is as good as any, in metres.
+const NEAR: f64 = 0.2;
 /// How far the curve may leave the lap where there is room, in metres; each is tried and the best result kept.
 const WIDE: [f64; 4] = [0.6, 0.8, 1.0, 1.2];
 /// Samples of the line to each of its pieces.
@@ -75,9 +80,10 @@ fn curve([a, b, c, d]: [[f64; 3]; 4], u: f64) -> [f64; 3] {
     out
 }
 
-/// How far the curve `steps` runs to the right (+) or left (-) of `q`, in metres on the ground.
-fn beside(q: [f64; 3], steps: &[[f64; 3]]) -> f64 {
-    let mut best = (f64::INFINITY, 0.0);
+/// How far the curve `steps` runs to the right (+) or left (-) of `q`, in metres on the ground, and how far above (+) or
+/// below (-) it.
+fn beside(q: [f64; 3], steps: &[[f64; 3]]) -> (f64, f64) {
+    let mut best = (f64::INFINITY, 0.0, 0.0);
     for w in steps.windows(2) {
         let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
         let (rx, ry) = (q[0] - w[0][0], q[1] - w[0][1]);
@@ -85,11 +91,11 @@ fn beside(q: [f64; 3], steps: &[[f64; 3]]) -> f64 {
         let (gx, gy) = (rx - u * dx, ry - u * dy);
         let away = gx * gx + gy * gy;
         if away < best.0 {
-            best = (away, dx * gy - dy * gx);
+            best = (away, dx * gy - dy * gx, w[0][2] + u * (w[1][2] - w[0][2]) - q[2]);
         }
     }
     let away = best.0.sqrt() / 100.0;
-    if best.1 > 0.0 { -away } else { away }
+    (if best.1 > 0.0 { -away } else { away }, best.2 / 100.0)
 }
 
 /// The lap or the pit lane as its file has it.
@@ -103,8 +109,8 @@ struct Row {
     room: Vec<[f64; 2]>,
     /// Metres along the line to each point.
     at: Vec<f64>,
-    /// Each piece's samples with how far the curve is off them.
-    off: HashMap<Piece, Vec<(usize, f64)>>,
+    /// Each piece's samples with how far the curve is off them, sideways and in height.
+    off: HashMap<Piece, Vec<(usize, f64, f64)>>,
     /// How far each piece is off, as a share of what is allowed.
     share: HashMap<Piece, f64>,
 }
@@ -163,7 +169,7 @@ impl Row {
         far <= self.gap || (c + n - b) % n == 1
     }
 
-    fn off(&mut self, piece: Piece, before: [f64; 3], after: [f64; 3]) -> &[(usize, f64)] {
+    fn off(&mut self, piece: Piece, before: [f64; 3], after: [f64; 3]) -> &[(usize, f64, f64)] {
         let (pos, line) = (&self.pos, &self.line);
         self.off.entry(piece).or_insert_with(|| {
             let [_, b, c, _] = piece;
@@ -173,12 +179,15 @@ impl Row {
                 .collect();
             (b * SAMPLES + 1..end * SAMPLES)
                 .map(|j| j % line.len())
-                .map(|j| (j, beside(line[j], &steps)))
+                .map(|j| {
+                    let (e, h) = beside(line[j], &steps);
+                    (j, e, h)
+                })
                 .collect()
         })
     }
 
-    fn share(&mut self, piece: Piece, before: [f64; 3], after: [f64; 3], wide: f64) -> f64 {
+    fn share(&mut self, piece: Piece, before: [f64; 3], after: [f64; 3], wide: f64, high: f64) -> f64 {
         if let Some(&share) = self.share.get(&piece) {
             return share;
         }
@@ -187,9 +196,10 @@ impl Row {
         let share = self
             .off(piece, before, after)
             .iter()
-            .map(|&(j, e)| {
+            .map(|&(j, e, h)| {
                 let room = room[j][usize::from(e <= 0.0)];
-                e.abs() / if closed { room.clamp(LEAST, wide) } else { room }
+                let room = if closed { room.clamp(LEAST, wide) } else { room };
+                (e.abs() / room).max(h.abs() / high)
             })
             .fold(0.0, f64::max);
         self.room = room;
@@ -211,6 +221,7 @@ struct Search {
     exit: usize,
     most: usize,
     wide: f64,
+    high: f64,
 }
 
 impl Search {
@@ -240,7 +251,7 @@ impl Search {
 
     fn share(&mut self, w: usize, kept: &Kept, i: usize) -> f64 {
         let (piece, before, after) = self.piece(w, kept, i);
-        self.rows[w].share(piece, before, after, self.wide)
+        self.rows[w].share(piece, before, after, self.wide, self.high)
     }
 
     fn cost(&mut self, kept: &Kept) -> f64 {
@@ -333,8 +344,8 @@ impl Search {
         (now - old + self.part(w, &with, at - 2, at + 1), with)
     }
 
-    fn solve(&mut self, start: &Kept, wide: f64) -> Kept {
-        self.wide = wide;
+    fn solve(&mut self, start: &Kept, wide: f64, high: f64) -> Kept {
+        (self.wide, self.high) = (wide, high);
         for row in &mut self.rows {
             row.share.clear();
         }
@@ -413,12 +424,13 @@ impl Search {
     }
 
     /// How good `kept` is, less being better: first the metres of lap a car hangs over an edge the line keeps it off,
-    /// then the furthest the curve is from the line, with a metre for each kilometre of it over half a metre off.
-    fn verdict(&mut self, kept: &Kept) -> (f64, f64) {
-        let (mut over, mut far, mut worst) = (0.0, 0.0, 0.0f64);
+    /// to a tenth, then how far it passes above or below the line, beyond [`NEAR`], and then the furthest it is beside
+    /// it, with a metre for each kilometre of it over half a metre off.
+    fn verdict(&mut self, kept: &Kept) -> (f64, f64, f64) {
+        let (mut over, mut far, mut worst, mut tall) = (0.0, 0.0, 0.0f64, NEAR);
         for i in 0..kept[0].len() {
             let (piece, before, after) = self.piece(0, kept, i);
-            for (j, e) in self.rows[0].off(piece, before, after).to_vec() {
+            for (j, e, h) in self.rows[0].off(piece, before, after).to_vec() {
                 let row = &self.rows[0];
                 let step = metres(row.line[j], row.line[(j + 1) % row.line.len()]);
                 if e.abs() - row.room[j][usize::from(e <= 0.0)].max(0.0) > OVER {
@@ -428,9 +440,16 @@ impl Search {
                     far += step;
                 }
                 worst = worst.max(e.abs());
+                tall = tall.max(h.abs());
             }
         }
-        (over, worst + far / 1000.0)
+        for i in 0..kept[1].len() - 1 {
+            let (piece, before, after) = self.piece(1, kept, i);
+            for (_, _, h) in self.rows[1].off(piece, before, after) {
+                tall = tall.max(h.abs());
+            }
+        }
+        ((over * 10.0 + 0.5).floor(), tall, worst + far / 1000.0)
     }
 }
 
@@ -449,7 +468,9 @@ fn cut(kept: &Kept, w: usize, i: usize) -> Kept {
 
 /// The points of the lap and of the pit lane to keep, at most `most` nodes with the two more a pit lane's ends take, or
 /// as many as the points that have to stay and the gaps between them need.
-/// Every anchor and stop stays, and no two in a row are further apart than the older rule has them.
+/// Every anchor and stop stays, and no two in a row are further apart than the older rule has them. When no limit keeps
+/// the car on the road everywhere, the choice with the fewest metres over the edge wins, however far above or below the
+/// line its curve is.
 pub(super) fn thin(whole: &Whole, most: usize) -> (Vec<usize>, Vec<usize>) {
     let mut lane = whole.pit.to_vec();
     let last = lane.len() - 1;
@@ -473,13 +494,16 @@ pub(super) fn thin(whole: &Whole, most: usize) -> (Vec<usize>, Vec<usize>) {
         exit: whole.exit,
         most,
         wide: WIDE[0],
+        high: HIGH[0],
     };
-    let mut best: Option<((f64, f64), Kept)> = None;
-    for wide in WIDE {
-        let kept = search.solve(&start, wide);
-        let verdict = search.verdict(&kept);
-        if best.as_ref().is_none_or(|b| verdict < b.0) {
-            best = Some((verdict, kept));
+    let mut best: Option<((f64, f64, f64), Kept)> = None;
+    for high in HIGH {
+        for wide in WIDE {
+            let kept = search.solve(&start, wide, high);
+            let verdict = search.verdict(&kept);
+            if best.as_ref().is_none_or(|b| verdict < b.0) {
+                best = Some((verdict, kept));
+            }
         }
     }
     let [lap, pit] = best.map_or(start, |b| b.1);

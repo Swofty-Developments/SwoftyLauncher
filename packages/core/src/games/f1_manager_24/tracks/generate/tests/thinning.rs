@@ -113,6 +113,26 @@ fn off(made: &Component, ai: &AiLine) -> [f64; 3] {
     out
 }
 
+/// The furthest `made`'s curve passes above or below a point of `ai`, on the lap or in the pit lane.
+fn above_or_below(made: &Component, ai: &AiLine) -> f64 {
+    let pos: Vec<[f64; 3]> = made.nodes.iter().map(|n| n.pos).collect();
+    let (lap, pit) = pos.split_at(made.track_nodes as usize);
+    let mut worst = 0.0f64;
+    for (points, curve) in [
+        (&ai.lap[..], drawn(lap, true)),
+        (&ai.pit[1..ai.pit.len() - 1], drawn(pit, false)),
+    ] {
+        let all: Vec<usize> = (0..curve.len()).collect();
+        for q in points {
+            let (k, on, ..) = project(&curve, &all, false, *q);
+            let (a, b) = (curve[k], curve[k + 1]);
+            let z = a[2] + (b[2] - a[2]) * on / metres(a, b).max(1e-9);
+            worst = worst.max((z - q[2]).abs() / 100.0);
+        }
+    }
+    worst
+}
+
 /// Which points of `ai` the nodes of `made` stand on, on the lap and in the pit lane.
 fn kept(made: &Component, ai: &AiLine) -> (Vec<usize>, Vec<usize>) {
     let t = made.track_nodes as usize;
@@ -152,6 +172,46 @@ fn a_line_file_that_asks_for_it_keeps_the_car_on_the_road_where_the_older_rule_d
             let (lap, pit) = kept(&new, &ai);
             assert_eq!((lap.as_slice(), pit.as_slice()), (NEW_LAP, NEW_PIT));
         }
+    }
+}
+
+#[test]
+fn a_line_file_that_asks_for_it_keeps_the_line_near_the_road_in_height_over_crests() {
+    let mut ai = winding([3.0, 3.0]);
+    let crest = |i: usize| {
+        let a = std::f64::consts::TAU * i as f64 / 640.0;
+        (1000.0 * (31.0 * a).sin() + 0.5).floor() / 10.0
+    };
+    for (i, q) in ai.lap.iter_mut().enumerate() {
+        q[2] = crest(i);
+    }
+    for (i, q) in ai.pit.iter_mut().enumerate() {
+        q[2] = crest(20 + i);
+    }
+    ai.start = ai.lap[0];
+    ai.pit_stops = vec![ai.pit[25], ai.pit[35]];
+    let host = oval();
+    let (old, new) = (from_ai(&ai, &host).unwrap(), from_ai(&asked(&ai), &host).unwrap());
+    let (was, is) = (above_or_below(&old, &ai), above_or_below(&new, &ai));
+    println!("{was:.2} -> {is:.2}, {:.2?}", off(&new, &ai));
+    assert!(was > 0.7 && is < 0.3, "{was} -> {is}");
+    assert_eq!(off(&new, &ai)[1], 0.0);
+}
+
+/// On these made-up laps holding the height at 15 or 30 cm takes the car 7 to 35 cm over the edge, and leaving the
+/// height alone keeps it on the road.
+#[test]
+fn a_crest_never_costs_the_car_the_road_beside_it() {
+    let host = oval();
+    for k in [4, 84, 131] {
+        let ai = made_lap(k);
+        let (old, new) = (from_ai(&ai, &host).unwrap(), from_ai(&asked(&ai), &host).unwrap());
+        let (was, is) = (off(&old, &ai)[1], off(&new, &ai)[1]);
+        println!(
+            "lap {k}: {was:.2} -> {is:.2}, {:.2} high",
+            above_or_below(&new, &ai)
+        );
+        assert!(was > 0.02 && is <= 0.02, "lap {k}: {was} -> {is}");
     }
 }
 
@@ -236,7 +296,7 @@ impl Dice {
     }
 }
 
-/// Made-up lap `k`: 60 to 440 points over up to six waves, hills, a road of changing width, a pit lane, and on some
+/// Made-up lap `k`: 60 to 440 points over up to six waves, hills, crests, a road of changing width, a pit lane, and on some
 /// a start or finish between two points.
 fn made_lap(k: usize) -> AiLine {
     use std::f64::consts::TAU;
@@ -258,13 +318,16 @@ fn made_lap(k: usize) -> AiLine {
     let m = [25, 40, 50, 60, 60][k % 5] + d.below(15) as usize;
     let from = 5 + d.below((n - m - 10) as u64) as usize;
     let w: Vec<f32> = (0..8).map(|_| (17 + d.below(110)) as f32 / 16.0).collect();
+    let crests = (6 + d.below(24)) as f64;
+    let crest = d.below(150) as f64;
     let at = |i: usize, off: f64| {
         let a = TAU * i as f64 / n as f64;
         let wave = waves
             .iter()
             .fold(0.0, |sum, (h, b, p)| sum + b * (h * a + p).sin());
         let r = radius + wave - off;
-        [r * a.cos(), r * a.sin(), hill * (2.0 * a + turned).sin()].map(|v| (v * 10.0 + 0.5).floor() / 10.0)
+        let z = hill * (2.0 * a + turned).sin() + crest * (crests * a + turned).sin();
+        [r * a.cos(), r * a.sin(), z].map(|v| (v * 10.0 + 0.5).floor() / 10.0)
     };
     let lap: Vec<[f64; 3]> = (0..n).map(|i| at(i, 0.0)).collect();
     let pit: Vec<[f64; 3]> = (0..=m)
@@ -477,7 +540,7 @@ fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_real_tracks()
             ..(*ai).clone()
         };
         println!(
-            "TRACK {name} same {} | old {}+{} new {}+{} | lap, over the edge, pit: old {:.2?} new {:.2?} | ms old {old_ms} new {new_ms}",
+            "TRACK {name} same {} | old {}+{} new {}+{} | lap, over the edge, pit: old {:.2?} new {:.2?} | above or below: old {:.2} new {:.2} | ms old {old_ms} new {new_ms}",
             got == want,
             old.track_nodes,
             old.pit_nodes,
@@ -485,6 +548,8 @@ fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_real_tracks()
             new.pit_nodes,
             off(&old, &fine),
             off(&new, &fine),
+            above_or_below(&old, &fine),
+            above_or_below(&new, &fine),
         );
         let (before, faults) = (limiter_faults(&old), limiter_faults(&new));
         println!(
