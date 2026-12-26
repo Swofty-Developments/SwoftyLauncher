@@ -329,12 +329,13 @@ fn run_delta(
     // before fallback can clean the staging directory.
     let fetch = |chunk: &ByteRange, progress: &dyn Fn(Stage)| {
         let mut downloaded = 0;
-        let mut range_requests = 1;
+        let mut range_requests = 0;
         if chunk.entry_indices.len() == 1 && chunk.len() > MAX_CHUNK_SIZE {
             let idx = chunk.entry_indices[0];
             let entry = &entries[idx];
             let rel = safe_paths[idx].as_ref().expect("file entry has path");
             let dst = dest_dir.join(rel);
+            range_requests += 1;
             stream_single_entry(
                 &resolved_url,
                 chunk,
@@ -350,6 +351,7 @@ fn run_delta(
                 chunk.start,
                 chunk.end,
                 v.size,
+                &mut range_requests,
                 &mut downloaded,
                 progress,
             )?;
@@ -489,12 +491,12 @@ fn open_range(
     start: u64,
     end_exclusive: u64,
     expected_total: u64,
+    timeout: Duration,
 ) -> std::result::Result<(ureq::Body, String), String> {
     if end_exclusive <= start {
         return Err("empty byte range requested".into());
     }
     let end_inclusive = end_exclusive - 1;
-    let len = end_exclusive - start;
     let range_hdr = format!("bytes={start}-{end_inclusive}");
     let request = || {
         static CLIENT: std::sync::LazyLock<ureq::Agent> =
@@ -509,7 +511,7 @@ fn open_range(
             .timeout_connect(Some(Duration::from_secs(15)))
             .timeout_send_request(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
-            .timeout_recv_body(Some(body_timeout(len)))
+            .timeout_recv_body(Some(timeout))
             .http_status_as_error(false)
             .build()
             .call()
@@ -565,7 +567,13 @@ fn fetch_range_bytes(
     expected_total: u64,
 ) -> std::result::Result<(Vec<u8>, String), String> {
     let expected_len = (end_exclusive - start) as usize;
-    let (mut body, final_url) = open_range(url, start, end_exclusive, expected_total)?;
+    let (mut body, final_url) = open_range(
+        url,
+        start,
+        end_exclusive,
+        expected_total,
+        body_timeout(end_exclusive - start),
+    )?;
     let mut out = Vec::with_capacity(expected_len);
     body.with_config()
         .limit(expected_len as u64)
@@ -586,32 +594,41 @@ fn fetch_range_streaming(
     start: u64,
     end_exclusive: u64,
     expected_total: u64,
+    requests: &mut usize,
     downloaded: &mut u64,
     progress: &dyn Fn(Stage),
 ) -> std::result::Result<Vec<u8>, String> {
     let expected_len = (end_exclusive - start) as usize;
-    let (mut body, _) = open_range(url, start, end_exclusive, expected_total)?;
-    let mut reader = body.with_config().limit(expected_len as u64).reader();
     let mut out = Vec::with_capacity(expected_len);
     let mut buf = vec![0u8; READ_BUF];
-    loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("failed reading range chunk: {e}"))?;
-        if n == 0 {
-            break;
+    // A single slow connection can keep an otherwise finished update waiting.
+    // Give the first buffered range a short budget, then allow the normal
+    // download timeout for its missing suffix on slower connections.
+    for timeout in [Duration::from_secs(20), body_timeout(expected_len as u64)] {
+        let from = start + out.len() as u64;
+        *requests += 1;
+        let (mut body, _) = open_range(url, from, end_exclusive, expected_total, timeout)?;
+        let mut reader = body.with_config().limit(end_exclusive - from).reader();
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    out.extend_from_slice(&buf[..n]);
+                    *downloaded += n as u64;
+                    progress(Stage::Downloading(*downloaded));
+                }
+                Err(e) if transfer::broken(&e) && out.len() < expected_len => break,
+                Err(e) => return Err(format!("failed reading range chunk: {e}")),
+            }
         }
-        out.extend_from_slice(&buf[..n]);
-        *downloaded += n as u64;
-        progress(Stage::Downloading(*downloaded));
+        if out.len() == expected_len {
+            return Ok(out);
+        }
     }
-    if out.len() != expected_len {
-        return Err(format!(
-            "short range chunk: got {} bytes, expected {expected_len}",
-            out.len()
-        ));
-    }
-    Ok(out)
+    Err(format!(
+        "short range chunk: got {} bytes, expected {expected_len}",
+        out.len()
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -644,9 +661,15 @@ fn extract_from_chunk(
         decompress_and_verify(&buf[s..e], entry, dst)
     } else {
         // Rare fallback if a local extra field pushed the payload past our chunk bound.
-        *range_requests += 1;
-        let payload =
-            fetch_range_streaming(url, data_offset, data_end, expected_total, downloaded, progress)?;
+        let payload = fetch_range_streaming(
+            url,
+            data_offset,
+            data_end,
+            expected_total,
+            range_requests,
+            downloaded,
+            progress,
+        )?;
         decompress_and_verify(&payload[..], entry, dst)
     }
 }
@@ -662,7 +685,13 @@ fn stream_single_entry(
     downloaded: &mut u64,
     progress: &dyn Fn(Stage),
 ) -> std::result::Result<(), String> {
-    let (mut body, _) = open_range(url, chunk.start, chunk.end, expected_total)?;
+    let (mut body, _) = open_range(
+        url,
+        chunk.start,
+        chunk.end,
+        expected_total,
+        body_timeout(chunk.len()),
+    )?;
     let mut reader = ProgressReader {
         inner: body.with_config().limit(chunk.len()).reader(),
         downloaded,

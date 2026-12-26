@@ -72,6 +72,7 @@ fn pseudo_bytes(seed: u64, len: usize) -> Vec<u8> {
 
 #[derive(Clone)]
 struct ServerStats {
+    interrupt: Arc<std::sync::atomic::AtomicBool>,
     active: Arc<AtomicUsize>,
     peak: Arc<AtomicUsize>,
     bytes_sent: Arc<AtomicU64>,
@@ -83,6 +84,7 @@ struct ServerStats {
 impl ServerStats {
     fn new() -> Self {
         Self {
+            interrupt: Arc::default(),
             active: Arc::default(),
             peak: Arc::default(),
             bytes_sent: Arc::new(AtomicU64::new(0)),
@@ -166,6 +168,10 @@ fn range_server(
                         slice.len()
                     );
                     let _ = stream.write_all(head.as_bytes());
+                    if st.interrupt.swap(false, Ordering::Relaxed) {
+                        stream.write_all(&slice[..slice.len() / 2]).unwrap();
+                        return;
+                    }
                     let _ = stream.write_all(slice);
                     st.bytes_sent.fetch_add(slice.len() as u64, Ordering::Relaxed);
                 } else {
@@ -702,6 +708,20 @@ fn falls_back_and_restores_progress_on_crc_mismatch() {
 }
 
 #[test]
+fn interrupted_range_fetches_only_the_missing_suffix() {
+    let data = pseudo_bytes(3, 8192);
+    let (url, server) = spawn_range_server(data.clone(), true, false);
+    server.interrupt.store(true, Ordering::Relaxed);
+    let mut downloaded = 10;
+    let mut requests = 0;
+    let got = fetch_range_streaming(&url, 100, 8100, 8192, &mut requests, &mut downloaded, &|_| {}).unwrap();
+    assert_eq!(got, data[100..8100]);
+    assert_eq!((requests, downloaded), (2, 8010));
+    let headers = server.range_headers.lock().unwrap();
+    assert_eq!(headers[1].as_deref(), Some("bytes=4100-8099"));
+}
+
+#[test]
 fn fragmented_update_overlaps_ranges_and_reports_total_bytes() {
     let root = scratch("fragmented");
     let existing = root.join("existing");
@@ -1095,6 +1115,7 @@ fn live_cdn_zip64_f1_1990_range_parse_and_extract() {
         r.start,
         r.end,
         total_size,
+        &mut reqs,
         &mut downloaded,
         &|_| {},
     )
