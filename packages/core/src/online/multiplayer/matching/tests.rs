@@ -1182,7 +1182,7 @@ fn a_private_race_rooms_game_takes_every_cosmetic_addon_without_asking_the_addon
     rig.add("x.gameplay", false, false);
     let unasked = || -> Option<Vec<Addon>> { panic!("the listing is read") };
     let (p, left_off) = write_room_profile(&rig.store, &[], &BTreeMap::new(), "mine", true, unasked).unwrap();
-    assert_eq!(on(&p), ["x.edited", "x.file", "x.listed"]);
+    assert_eq!(on(&p), ["x.listed", "x.file", "x.edited"]);
     assert!(left_off.is_empty());
 }
 
