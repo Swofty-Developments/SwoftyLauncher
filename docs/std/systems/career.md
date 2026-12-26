@@ -556,6 +556,7 @@ With `SWOFTY_CAREER_SAFETY_CAR=1` (experimental, off by default) the season's `s
 [drs] career season 2010: box sw_f1_2010 (swofty.swofty-seasons-2010/sw_2010): <setup mode> DRS group swofty_drs_sw10_no_drs_5c1e9a20 (rules.drs swofty.swofty-seasons-2010/sw10_no_drs: race start lap 200, red flag restart 200, safety car end 200)
 [career-rules] career f1_career_sw_progressive.driver_career:3f0a season 2011 (swofty.swofty-seasons-progressive/2011): box sw_f1_2011 (swofty.swofty-seasons-2011/sw_2011), no rule a career runs
 [career] standings recount: the game built the standings before the season's points were in; it builds them once more, 16 ms after Team HQ's first update
+[career] standings recount: built in 3.2 ms
 [career-rules] the career unloaded: the career season's rules put back
 ```
 

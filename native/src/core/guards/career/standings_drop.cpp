@@ -15,6 +15,7 @@
 #include <swofty/mixin.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -340,7 +341,10 @@ bool standings_recount_frame()
                 "once more, %llu ms after Team HQ's first update",
                 (unsigned long long)(now - since));
     swofty::game::NeOptionalVec no_points{}, no_values{};
+    const auto began = std::chrono::steady_clock::now();
     recount_rebuild(reinterpret_cast<void *>(list.at), &no_points, &no_values);
+    swofty::log("[career] standings recount: built in %.1f ms",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
     return true;
 }
 
