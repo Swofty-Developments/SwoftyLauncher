@@ -13,6 +13,7 @@ use crate::addons::builtin::CORE_ID;
 use crate::addons::files::{SinceInstall, since_install};
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage};
+use crate::game_folder::reading::Reading;
 use crate::install::Game;
 use crate::manifest::{AddonManifest, AddonOption, Binds, Multiplayer};
 use crate::profile::{CareerCalendar, Profile};
@@ -365,6 +366,8 @@ pub struct Progress {
     pub name: String,
     pub version: String,
     pub replacing: Option<String>,
+    /// How far reading the addon files is, once the installs are in.
+    pub reading: Option<Reading>,
 }
 
 /// Installs one listed version, reporting the bytes downloaded so far.

@@ -13,8 +13,9 @@ use sha2::{Digest, Sha256};
 use crate::addons::builtin::{CORE_DB, CORE_DLL, CORE_ID, CORE_MANIFEST, loader_dir, loader_files};
 use crate::asset::Source as OpSource;
 use crate::catalog;
-use crate::game_folder::baseline::{Hashes, Identity, hex, sha256_bytes};
-use crate::manifest::{AddonManifest, Kind, MANIFEST_FILE, Multiplayer};
+use crate::game_folder::baseline::{Identity, hex, sha256_bytes};
+use crate::game_folder::reading::{Files, ReadWatch, folder_sum, sorted};
+use crate::manifest::{AddonManifest, Kind, Multiplayer};
 use crate::profile::Profile;
 use crate::store::Store;
 use crate::{Result, read_json, write_json_shared};
@@ -206,18 +207,6 @@ impl Fingerprint {
     }
 }
 
-fn sorted(v: Value) -> Value {
-    match v {
-        Value::Object(map) => {
-            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
-        v => v,
-    }
-}
-
 /// The ids `doc`, the core's `ids.json`, holds for the records of `addon`, by `<registry>:<record>`.
 pub fn stat_ids_of(doc: &Value, addon: &str) -> BTreeMap<String, i64> {
     let prefix = format!("{addon}/");
@@ -253,19 +242,20 @@ pub fn fingerprint(
     game_build: &Identity,
     game_version: Option<String>,
 ) -> Result<Fingerprint> {
-    printed(store, profile, game_build, game_version, &[], false)
+    printed(store, profile, game_build, game_version, &[], None)
 }
 
 /// [`fingerprint`] for a room, with the cosmetic addons `compared` names printed as gameplay ones are, and what
-/// each copy holds.
+/// each copy holds. `watch` says how far it has read and can stop it.
 pub(super) fn comparing(
     store: &Store,
     profile: &Profile,
     game_build: &Identity,
     game_version: Option<String>,
     compared: &[String],
+    watch: &ReadWatch,
 ) -> Result<Fingerprint> {
-    printed(store, profile, game_build, game_version, compared, true)
+    printed(store, profile, game_build, game_version, compared, Some(watch))
 }
 
 fn printed(
@@ -274,22 +264,29 @@ fn printed(
     game_build: &Identity,
     game_version: Option<String>,
     compared: &[String],
-    contents: bool,
+    room: Option<&ReadWatch>,
 ) -> Result<Fingerprint> {
     let registry_ids = registry_ids(&store.root);
     let installed = store.addons()?;
     let load = crate::profile::resolver::resolve(profile, &installed)?.order;
-    let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+    let mut hashes = Files::open(
+        store.root.join(HASHES_FILE),
+        room.unwrap_or(&ReadWatch::default()),
+    );
+    let counts = |m: &&AddonManifest| m.multiplayer() != Multiplayer::Cosmetic || compared.contains(&m.id);
+    if room.is_some() {
+        for m in load.iter().map(|id| &installed[id]).filter(counts) {
+            hashes.plan(&m.id, &store.addons_dir().join(&m.id));
+        }
+    }
     let mut outputs: BTreeMap<String, BTreeMap<String, Output>> =
         read_json(&store.root.join(OUTPUTS_FILE)).unwrap_or_default();
     let built = outputs.remove(&profile.name).unwrap_or_default();
     let mut addons = Vec::new();
     let mut options = BTreeMap::new();
     let mut place = 0;
-    for m in load.iter().map(|id| &installed[id]) {
-        if m.multiplayer() == Multiplayer::Cosmetic && !compared.contains(&m.id) {
-            continue;
-        }
+    for m in load.iter().map(|id| &installed[id]).filter(counts) {
+        hashes.start(&m.id)?;
         let order = changes_data(m).then(|| {
             place += 1;
             place - 1
@@ -316,7 +313,7 @@ fn printed(
             registry: (!crate::dbedit::package::is_package(store, &m.id))
                 .then(|| catalog::installed_from(store, m))
                 .flatten(),
-            content: contents.then(|| copy_content(store, m, &mut hashes)).flatten(),
+            content: room.and_then(|_| copy_content(store, m, &mut hashes)),
             inputs,
             order,
             detail,
@@ -326,8 +323,9 @@ fn printed(
         if !values.is_empty() {
             options.insert(m.id.clone(), values);
         }
+        hashes.end();
     }
-    hashes.save();
+    hashes.finish()?;
     Ok(Fingerprint::new(
         game_build.clone(),
         game_version,
@@ -358,7 +356,7 @@ fn changes_data(m: &AddonManifest) -> bool {
     ops || m.launcher.as_ref().is_some_and(|l| l.build) || m.kind.iter().any(|k| *k != Kind::Native)
 }
 
-fn source(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<Source> {
+fn source(store: &Store, m: &AddonManifest, hashes: &mut Files) -> Result<Source> {
     if store.is_builtin(&m.id) {
         let mut h = Sha256::new();
         h.update(format!("launcher {}\0", env!("CARGO_PKG_VERSION")));
@@ -411,7 +409,7 @@ pub struct Read {
 
 impl Output {
     /// The output's digest, and its [`Detail`]; `id` is the addon the output is of.
-    fn digest(&self, store: &Store, id: &str, hashes: &mut Hashes) -> Result<(String, Detail)> {
+    fn digest(&self, store: &Store, id: &str, hashes: &mut Files) -> Result<(String, Detail)> {
         let mut h = Sha256::new();
         let mut list = Sha256::new();
         let mut detail = Detail {
@@ -554,7 +552,7 @@ const CONTENT_CHARS: usize = 32;
 /// difference in one that an addon's own program reads goes unnoticed. A mod the Simplified Importer made leads
 /// with the file it was made from: `import:<start of its SHA-256>:<contents>`. `None`, with a log line, for a
 /// copy that can't be read.
-fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Option<String> {
+fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Files) -> Option<String> {
     if store.is_builtin(&m.id) {
         return None;
     }
@@ -576,30 +574,11 @@ fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Option
     Some(format!("{IMPORT}{from}:{sha}"))
 }
 
-fn copy_sha(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<String> {
+fn copy_sha(store: &Store, m: &AddonManifest, hashes: &mut Files) -> Result<String> {
     if let Some(sha) = edits_sha(store, m) {
         return Ok(sha);
     }
-    let mut h = Sha256::new();
-    for (rel, path) in loader_files(&store.addons_dir().join(&m.id))? {
-        if leaves_no_trace(&rel) {
-            continue;
-        }
-        let manifest = (rel == MANIFEST_FILE)
-            .then(|| read_json::<Value>(&path).ok())
-            .flatten();
-        let sha = match manifest {
-            Some(mut doc) => {
-                if let Some(o) = doc.as_object_mut() {
-                    o.remove("origin");
-                }
-                sha256_bytes(&serde_json::to_vec(&sorted(doc)).expect("serialisable"))
-            }
-            None => hashes.sha256(&path)?,
-        };
-        h.update(format!("{rel}\0{sha}\n"));
-    }
-    Ok(hex(&h.finalize()))
+    folder_sum(&store.addons_dir().join(&m.id), hashes)
 }
 
 const IMPORT: &str = "import:";
@@ -623,20 +602,9 @@ pub fn same_copy(a: &str, b: &str) -> Option<bool> {
     }
 }
 
-/// Whether the file `rel` of an addon's folder changes nothing in game.
-fn leaves_no_trace(rel: &str) -> bool {
-    let hidden = |part: &str| part.starts_with('.') || part == "__MACOSX" || part == "logs";
-    let noted = |ext: &str| {
-        ["log", "md", "tmp", "txt"]
-            .iter()
-            .any(|k| ext.eq_ignore_ascii_case(k))
-    };
-    rel.split('/').any(hidden) || rel.rsplit_once('.').is_some_and(|(_, ext)| noted(ext))
-}
-
 /// SHA-256 over each file under `dir` as `path\0sha256\n`, paths relative with `/`, in order.
 /// The file list an install writes is left out.
-pub fn content_hash(dir: &Path, hashes: &mut Hashes) -> Result<String> {
+pub fn content_hash(dir: &Path, hashes: &mut Files) -> Result<String> {
     let mut h = Sha256::new();
     for (rel, path) in loader_files(dir)?
         .into_iter()
@@ -654,7 +622,7 @@ fn hook_inputs(
     store: &Store,
     m: &AddonManifest,
     profile: &Profile,
-    hashes: &mut Hashes,
+    hashes: &mut Files,
 ) -> Result<Option<String>> {
     let builtin = store.builtins().iter().any(|b| b.addon.manifest().id == m.id);
     if !builtin && !m.launcher.as_ref().is_some_and(|l| l.build) {
@@ -1011,14 +979,16 @@ mod tests {
         );
 
         let named = ["t.shaders".to_owned()];
-        let host = comparing(&store, &p, &game(), None, &named).unwrap();
+        let host = comparing(&store, &p, &game(), None, &named, &ReadWatch::default()).unwrap();
         assert_eq!(
             ids(&host),
             ["swofty.core", "t.cars", "t.kept-helmets", "t.shaders"]
         );
         let mut joined = profile(&["t.shaders", "t.kept-helmets", "t.cars"]);
         joined.set_option(&installed["t.cars"], "laps", json!(7)).unwrap();
-        let joiner = |named: &[String]| comparing(&store, &joined, &game(), None, named).unwrap();
+        let joiner = |named: &[String]| {
+            comparing(&store, &joined, &game(), None, named, &ReadWatch::default()).unwrap()
+        };
         assert_eq!(joiner(&named).digest, host.digest);
         assert_ne!(
             joiner(&[]).digest,
@@ -1135,7 +1105,7 @@ mod tests {
         let print = |files: &[(&str, &str)]| {
             std::fs::remove_dir_all(store.addons_dir().join("t.a")).ok();
             put(&store, data("t.a"), files);
-            comparing(&store, &p, &game(), None, &[]).unwrap()
+            comparing(&store, &p, &game(), None, &[], &ReadWatch::default()).unwrap()
         };
         let first = print(&[("db/ops.json", "1")]);
         let content = |f: &Fingerprint| f.addons[1].content.clone().unwrap();
@@ -1181,7 +1151,7 @@ mod tests {
                 m["origin"] = origin;
             }
             put(&store, m, &[("db/ops.json", "1")]);
-            let f = comparing(&store, &p, &game(), None, &[]).unwrap();
+            let f = comparing(&store, &p, &game(), None, &[], &ReadWatch::default()).unwrap();
             f.addons
                 .iter()
                 .find(|a| a.id == "mod.sepang")
@@ -1214,12 +1184,12 @@ mod tests {
         let p = profile(&["t.a"]);
         put(&store, data("t.a"), &[("db/ops.json", "1")]);
         let m = store.addons().unwrap()["t.a"].clone();
-        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let mut hashes = Files::open(store.root.join(HASHES_FILE), &ReadWatch::default());
         assert!(copy_content(&store, &m, &mut hashes).is_some());
         let outputs = BTreeMap::from([("t.a".to_owned(), Output::default())]);
         record_outputs(&store, &p.name, outputs).unwrap();
         std::os::unix::fs::symlink("gone", store.addons_dir().join("t.a/db/more.json")).unwrap();
-        let f = comparing(&store, &p, &game(), None, &[]).unwrap();
+        let f = comparing(&store, &p, &game(), None, &[], &ReadWatch::default()).unwrap();
         assert_eq!(f.addons[1].id, "t.a");
         assert_eq!(f.addons[1].content, None);
         std::fs::remove_dir_all(&store.root).ok();
@@ -1491,7 +1461,7 @@ mod tests {
         }
     }
 
-    fn built(store: &Store, hashes: &mut Hashes, output: Output) -> AddonPrint {
+    fn built(store: &Store, hashes: &mut Files, output: Output) -> AddonPrint {
         let (digest, detail) = output.digest(store, "t.cars", hashes).unwrap();
         let mut a = detailed("t.cars", "aa", &[("Database", "d1")], &[]);
         a.source = Source::Built(digest);
@@ -1506,7 +1476,7 @@ mod tests {
     #[test]
     fn a_row_with_another_stat_id_counts_and_is_named() {
         let store = store("rows");
-        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let mut hashes = Files::open(store.root.join(HASHES_FILE), &ReadWatch::default());
         let mine = built(&store, &mut hashes, cars(512, 513));
         let theirs = built(&store, &mut hashes, cars(512, 600));
         assert_ne!(mine.source, theirs.source);
@@ -1523,7 +1493,7 @@ mod tests {
     #[test]
     fn building_with_the_hosts_ids_makes_the_fingerprints_match() {
         let store = store("lent");
-        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let mut hashes = Files::open(store.root.join(HASHES_FILE), &ReadWatch::default());
         let host = with(vec![built(&store, &mut hashes, cars(512, 513))]);
         let local = with(vec![built(&store, &mut hashes, cars(513, 512))]);
         assert_ne!(local.digest, host.digest);
@@ -1546,7 +1516,7 @@ mod tests {
     #[test]
     fn an_addon_whose_database_ops_were_left_out_prints_another_digest() {
         let store = store("left-out");
-        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let mut hashes = Files::open(store.root.join(HASHES_FILE), &ReadWatch::default());
         let mut out = OutputBuilder::default();
         out.made("Database", &"op");
         let kept = out.finish();
@@ -1565,7 +1535,7 @@ mod tests {
     #[test]
     fn build_step_lines_ride_in_the_detail_and_leave_the_digest_alone() {
         let store = store("lines");
-        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let mut hashes = Files::open(store.root.join(HASHES_FILE), &ReadWatch::default());
         let mut out = OutputBuilder::default();
         out.made("hook", &"op");
         for n in 0..LINES + 2 {

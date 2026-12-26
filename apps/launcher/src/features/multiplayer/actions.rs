@@ -9,6 +9,7 @@ use crate::ui::scale::px;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::catalog;
+use swofty_core::game_folder::reading::ReadWatch;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
 use swofty_core::online::multiplayer::edits::read_report;
 use swofty_core::online::multiplayer::matching::{self, HostCompares, RoomCheck};
@@ -399,6 +400,9 @@ impl Shell {
         if self.games.active == swofty_core::game::GameId::F1Manager24 {
             self.manager_close_dialog(cx);
         }
+        if self.rooms.dialog.as_ref().is_some_and(RoomDialog::opens_a_room) {
+            self.rooms.cancel_start();
+        }
         self.rooms.dialog = None;
         self.rooms.error = None;
         cx.notify();
@@ -760,6 +764,11 @@ impl Multiplayer {
         .then(HostCompares::default);
         let played = Played::default();
         m.played = played.clone();
+        let (watch, rereads) = (ReadWatch::default(), ReadWatch::default());
+        m.reading = watch.clone();
+        m.read_shown = None;
+        m.rereading = rereads.clone();
+        let opening = watch.clone();
         let account = swofty_core::tools::online::binding(&token);
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -768,20 +777,24 @@ impl Multiplayer {
                     diag::load(&store.root, Some(&token)).map_err(|e| e.to_string())?;
                     let joining = matches!(start, Start::Join(_));
                     let (read, roomed) = match (&listed, joining) {
-                        (Some(addons), true) => (room_local(&store, &profile, &dir, addons), true),
+                        (Some(addons), true) => (room_local(&store, &profile, &dir, addons, &watch), true),
                         (_, false) => match &compares {
                             Some(compares) => {
                                 let listing =
                                     |root: &Path| catalog::cached(root).or_else(|| catalog::fetch(root).ok());
-                                (read_host(&store, &profile, &dir, compares, listing), false)
+                                (
+                                    read_host(&store, &profile, &dir, compares, listing, &watch),
+                                    false,
+                                )
                             }
-                            None => (read_local(&store, &profile, &dir), false),
+                            None => (read_local(&store, &profile, &dir, &watch), false),
                         },
-                        (None, true) => match read_local(&store, &profile, &dir) {
+                        (None, true) => match read_local(&store, &profile, &dir, &watch) {
                             Ok(local) => (Ok(local), false),
-                            Err(_) => (room_local(&store, &profile, &dir, &[]), true),
+                            Err(_) => (room_local(&store, &profile, &dir, &[], &watch), true),
                         },
                     };
+                    watch.pass().map_err(|e| e.to_string())?;
                     let local = read
                         .inspect_err(|e| {
                             diag::line(format!("session not started: couldn't read the addons: {e}"));
@@ -803,10 +816,14 @@ impl Multiplayer {
                                 &refresh_dir,
                                 compares,
                                 catalog::cached,
+                                &rereads,
                             ),
-                            None => {
-                                read_local(&refresh_store, played.profile(&refresh_profile), &refresh_dir)
-                            }
+                            None => read_local(
+                                &refresh_store,
+                                played.profile(&refresh_profile),
+                                &refresh_dir,
+                                &rereads,
+                            ),
                         }
                         .ok()
                     }));
@@ -818,8 +835,13 @@ impl Multiplayer {
                 })
                 .await;
             this.update(cx, |host, cx| {
+                if opening.stopped() {
+                    diag::line("launcher: the room wasn't opened: cancelled while the addons were read");
+                    return;
+                }
                 let m = host.split().0;
                 m.starting = None;
+                m.read_shown = None;
                 match result {
                     Ok(session) => {
                         let state = session.state();
@@ -899,6 +921,8 @@ impl Multiplayer {
             return;
         }
         let now = Instant::now();
+        let read = m.starting.as_ref().and_then(|_| m.reading.now());
+        changed |= std::mem::replace(&mut m.read_shown, read) != read;
         if !m.visible {
             m.visible = true;
             m.lobby.refresh();
@@ -997,6 +1021,8 @@ impl Multiplayer {
             return;
         };
         let job = fix::MatchJob::new(&m.fix.begin(&key));
+        let watch = m.fix.watch.clone();
+        let read = watch.clone();
         let career = matches!(target, fix::Target::Career { .. });
         match &target {
             fix::Target::Host(print) => diag::line(format!(
@@ -1022,7 +1048,7 @@ impl Multiplayer {
                 .spawn(async move {
                     match &target {
                         fix::Target::Host(print) => {
-                            fix::run(&store, &profile, &dir, print, career_room, &worker)
+                            fix::run(&store, &profile, &dir, print, career_room, &worker, &read)
                         }
                         fix::Target::Career { set, left_out, host } => {
                             let room_addons = token
@@ -1058,6 +1084,7 @@ impl Multiplayer {
                                 room_addons,
                                 calendar,
                                 &worker,
+                                &read,
                             )
                         }
                     }
@@ -1070,8 +1097,8 @@ impl Multiplayer {
                     post(Notification::info(line), cx);
                 }
                 let m = host.split().0;
-                if !m.fix.owns(&job) {
-                    diag::line("launcher: discarded an addon match from a previous room");
+                if !m.fix.owns(&job) || watch.stopped() {
+                    diag::line("launcher: discarded the addon match of a room that was left");
                     return;
                 }
                 let result = match result {

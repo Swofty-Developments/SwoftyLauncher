@@ -1866,6 +1866,8 @@
   "Opening the room": "正在开放房间",
   "Joining the room": "正在加入房间",
   "Checking your addons": "正在检查你的插件",
+  "Checking your addons: {done} of {total}, {read} of {whole}": "正在检查你的插件：{done}/{total}，{read}/{whole}",
+  "Checking addons: {read} of {whole}": "正在检查插件：{read}/{whole}",
   "Matching the host's addons": "正在与房主的插件保持一致",
   "F1 25 has to restart for the room": "F1 25 需要为房间重新启动",
   "Restarting F1 25 for the room": "正在为房间重新启动 F1 25",

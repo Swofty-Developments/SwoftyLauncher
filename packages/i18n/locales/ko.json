@@ -1939,6 +1939,8 @@
   "Opening the room": "방을 여는 중",
   "Joining the room": "방에 참여하는 중",
   "Checking your addons": "내 애드온 확인 중",
+  "Checking your addons: {done} of {total}, {read} of {whole}": "애드온 확인 중: {total}개 중 {done}개, {whole} 중 {read}",
+  "Checking addons: {read} of {whole}": "애드온 확인 중: {whole} 중 {read}",
   "Matching the host's addons": "호스트의 애드온에 맞추는 중",
   "F1 25 has to restart for the room": "방을 위해 F1 25를 다시 시작해야 합니다",
   "Restarting F1 25 for the room": "방을 위해 F1 25를 다시 시작하는 중",

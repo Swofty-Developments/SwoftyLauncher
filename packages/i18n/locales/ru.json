@@ -1866,6 +1866,8 @@
   "Opening the room": "Открытие комнаты",
   "Joining the room": "Вход в комнату",
   "Checking your addons": "Проверка ваших аддонов",
+  "Checking your addons: {done} of {total}, {read} of {whole}": "Проверка ваших аддонов: {done} из {total}, {read} из {whole}",
+  "Checking addons: {read} of {whole}": "Проверка аддонов: {read} из {whole}",
   "Matching the host's addons": "Подбор аддонов как у хоста",
   "F1 25 has to restart for the room": "F1 25 нужно перезапустить для комнаты",
   "Restarting F1 25 for the room": "Перезапуск F1 25 для комнаты",

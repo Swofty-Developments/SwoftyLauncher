@@ -1939,6 +1939,8 @@
   "Opening the room": "Abrindo a sala",
   "Joining the room": "Entrando na sala",
   "Checking your addons": "Verificando seus complementos",
+  "Checking your addons: {done} of {total}, {read} of {whole}": "Verificando seus complementos: {done} de {total}, {read} de {whole}",
+  "Checking addons: {read} of {whole}": "Verificando complementos: {read} de {whole}",
   "Matching the host's addons": "Igualando os complementos do anfitrião",
   "F1 25 has to restart for the room": "O F1 25 precisa reiniciar para a sala",
   "Restarting F1 25 for the room": "Reiniciando o F1 25 para a sala",
