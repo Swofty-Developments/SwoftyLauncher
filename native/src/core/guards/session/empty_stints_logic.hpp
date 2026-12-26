@@ -1,14 +1,119 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 
 namespace runtime::empty_stints {
 
 constexpr uint64_t WORKING_BEGIN = 0xd0;
 constexpr uint64_t WORKING_END = 0xd8;
 constexpr uint64_t CAR_INDEX = 0xc4;
+
+constexpr uint64_t CANDIDATES = 0x188;
+constexpr int TYRE_GROUPS = 5;
+constexpr uint8_t NO_SET = 0xff;
+
+struct Candidate {
+    int32_t group;
+    float wear;
+    float life[4];
+    uint8_t set;
+    uint8_t allowed;
+    uint8_t recommended;
+    uint8_t pad;
+};
+static_assert(sizeof(Candidate) == 0x1c);
+
+struct CandidateList {
+    void *allocator;
+    Candidate *begin;
+    Candidate *end;
+    uint64_t capacity;
+};
+static_assert(sizeof(CandidateList) == 0x20);
+
+using AllocateCandidate = void *(void *allocator);
+
+inline int give_room(void *strategy, AllocateCandidate *allocate)
+{
+    if (!strategy)
+        return 0;
+    int given = 0;
+    for (int group = 0; group < TYRE_GROUPS; group++) {
+        CandidateList *list = nullptr;
+        std::memcpy(&list, static_cast<const uint8_t *>(strategy) + CANDIDATES + group * sizeof list, sizeof list);
+        if (!list || list->begin || list->end || list->capacity)
+            continue;
+        auto *room = static_cast<Candidate *>(allocate(list->allocator));
+        if (!room)
+            continue;
+        *room = Candidate{group, 0, {}, NO_SET, 0, 0, 0};
+        list->begin = list->end = room;
+        list->capacity = 1;
+        given++;
+    }
+    return given;
+}
+
+constexpr uint64_t SESSION_VEHICLES = 0xd8;
+constexpr uint64_t TYRES_ALLOCATION = 0x9c68;
+constexpr uint64_t TYRES_FITTED = 0x9c98;
+constexpr uint64_t FITTED_COPY = 0x70;
+constexpr uint64_t FITTED_GROUP = 0x6c;
+constexpr uint64_t FITTED_SET = 0x68;
+constexpr uint64_t GROUP_SETS = 0x20;
+constexpr uint64_t GROUP_STRIDE = 0x28;
+constexpr uint64_t SET_STRIDE = 0x6c;
+constexpr uint64_t SET_FLAGS = 0x9;
+constexpr uint8_t SET_GONE = 0x9;
+constexpr uint64_t SETS_READ = 32;
+
+using Read = bool(uint64_t address, void *out, size_t n, void *ctx);
+
+inline std::string fitted_text(uint64_t tyres, Read *read, void *ctx)
+{
+    uint64_t fitted = 0, allocation = 0, sets[2] = {};
+    int32_t group = 0;
+    uint8_t set = 0;
+    if (!tyres || !read(tyres + TYRES_FITTED, &fitted, sizeof fitted, ctx) || fitted < FITTED_COPY ||
+        !read(fitted - FITTED_GROUP, &group, sizeof group, ctx) || !read(fitted - FITTED_SET, &set, sizeof set, ctx))
+        return "the fitted set can't be read";
+    char text[96];
+    std::snprintf(text, sizeof text, "fitted tyre group %d set %u", int(group), unsigned(set));
+    std::string out = text;
+    uint64_t count = 0;
+    if (group >= 0 && group < TYRE_GROUPS && read(tyres + TYRES_ALLOCATION, &allocation, sizeof allocation, ctx) && allocation &&
+        read(allocation + GROUP_SETS + uint64_t(group) * GROUP_STRIDE, sets, sizeof sets, ctx) && sets[1] >= sets[0])
+        count = std::min((sets[1] - sets[0]) / SET_STRIDE, SETS_READ);
+    uint32_t tag = 0;
+    uint8_t flags = 0;
+    if (set < count) {
+        uint64_t at = sets[0] + set * SET_STRIDE;
+        if (read(at, &tag, sizeof tag, ctx) && read(at + SET_FLAGS, &flags, sizeof flags, ctx)) {
+            std::snprintf(text, sizeof text, " tag %u flags 0x%x", unsigned(tag), unsigned(flags));
+            out += text;
+        }
+    } else if (read(fitted - FITTED_COPY, &tag, sizeof tag, ctx)) {
+        out += " tag " + std::to_string(tag) + ", not in the allocation";
+    }
+    uint64_t left = 0;
+    std::string tags;
+    for (uint64_t i = 0; i < count; i++) {
+        if (!read(sets[0] + i * SET_STRIDE, &tag, sizeof tag, ctx) ||
+            !read(sets[0] + i * SET_STRIDE + SET_FLAGS, &flags, sizeof flags, ctx))
+            break;
+        left += !(flags & SET_GONE);
+        tags += (tags.empty() ? "" : " ") + std::to_string(tag);
+    }
+    out += "; the group has " + std::to_string(count) + " sets, " + std::to_string(left) + " left";
+    return tags.empty() ? out : out + ", tags " + tags;
+}
+
+inline bool no_candidate(const Candidate *candidate) { return !candidate || candidate->set == NO_SET; }
 
 inline bool no_stints(const void *strategy)
 {
