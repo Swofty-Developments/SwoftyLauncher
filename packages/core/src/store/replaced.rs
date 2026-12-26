@@ -119,7 +119,7 @@ pub(crate) fn put_for_room(
     clean_held(&dir, |r| {
         let twin = |kept: &PathBuf| same(&dir.join(&r.folder), kept);
         let earlier = r.id == s.id && folder.as_ref() != Some(&r.folder);
-        old(r, s.now) || (earlier && kept.as_ref().is_some_and(twin))
+        old(r, s.now) || (earlier && kept.as_ref().is_some_and(|k| twin(k) || k.exists()))
     });
     Ok(kept)
 }
