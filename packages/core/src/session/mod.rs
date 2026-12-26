@@ -823,6 +823,10 @@ pub struct LaunchRequest {
     /// Run this one session on Steam's saves, though the profile uses launcher saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steam_saves_once: bool,
+    /// Stop before the game starts when the build's line-ups name entrants no row has: the launcher that asked is
+    /// there to show the question. A start that doesn't set this only gets the warning.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask_missing_entrants: bool,
     /// One staged desktop Tool export. The originating run holds a lease named by this request id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_content: Option<String>,

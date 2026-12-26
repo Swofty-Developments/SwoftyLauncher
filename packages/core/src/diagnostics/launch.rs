@@ -7,6 +7,7 @@
 //! game closed. What it finds is recorded here for the launcher to show and
 //! for Send Logs.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -76,6 +77,13 @@ pub enum Cause {
     /// Windows won't start a program an EA app session needs: it is set to
     /// run as administrator.
     RunAsAdmin(crate::platform::run_as_admin::RunAsAdmin),
+    /// The finished build's line-ups name `entrants` no row has, which crashes the game before its main menu. The
+    /// launcher asks before it starts the game anyway.
+    MissingEntrants {
+        /// The names of the addons that caused it, as far as they are on record.
+        addons: BTreeSet<String>,
+        entrants: BTreeSet<String>,
+    },
     /// The wrapper Steam (or the launcher) started stopped with an error
     /// before the game ran: a short reason and the error chain behind it.
     Failed { reason: String, chain: Vec<String> },
@@ -117,6 +125,11 @@ impl Failure {
         }
     }
 
+    /// Whether the launcher shows this failure as a question whose answer can start the game again.
+    pub fn asks(&self) -> bool {
+        matches!(self.cause, Cause::MissingEntrants { .. })
+    }
+
     pub fn title(&self) -> &'static str {
         match &self.cause {
             Cause::AlreadyRunning { .. } => "F1 25 is already running",
@@ -131,6 +144,7 @@ impl Failure {
             Cause::StartRefused { .. } => "Windows did not start F1 25",
             Cause::EaRepaired => "The EA app repaired F1 25",
             Cause::RunAsAdmin(_) => crate::platform::run_as_admin::RunAsAdmin::TITLE,
+            Cause::MissingEntrants { .. } => "F1 25 would crash with these addons",
             Cause::Failed { .. } => "The launch through Steam failed",
         }
     }
@@ -157,6 +171,9 @@ impl Failure {
                 "the EA app's repair replaced offline play's file, so F1 25 started without mods".into()
             }
             Cause::RunAsAdmin(r) => r.headline(),
+            Cause::MissingEntrants { .. } => {
+                "F1 25 was not started: its line-ups name drivers that are missing".into()
+            }
             Cause::Failed { reason, .. } => format!("the last launch through Steam failed: {reason}"),
         }
     }
@@ -203,12 +220,32 @@ impl Failure {
                     .into()
             }
             Cause::RunAsAdmin(r) => r.text(),
+            Cause::MissingEntrants { addons, entrants } => format!(
+                "F1 25's line-ups name drivers that are missing: {}. F1 25 would crash before its main menu. {}",
+                some_of(entrants),
+                match addons.is_empty() {
+                    true => "Update or turn off the addon you added or changed last.".to_owned(),
+                    false => format!("This comes from: {}. Update it or turn it off.", some_of(addons)),
+                }
+            ),
             Cause::Failed { reason, chain } => format!(
                 "The last launch through Steam failed before F1 25 started: {reason}. {close}, then press \
                  Play again. Details: {}",
                 chain.join(": ")
             ),
         }
+    }
+}
+
+/// Names [`some_of`] shows before it counts the rest.
+const SHOWN: usize = 4;
+
+/// `names` as a list for a line of text, the ones past the first few counted.
+pub fn some_of(names: &BTreeSet<String>) -> String {
+    let shown: Vec<&str> = names.iter().take(SHOWN).map(String::as_str).collect();
+    match names.len() - shown.len() {
+        0 => shown.join(", "),
+        more => format!("{} (+{more})", shown.join(", ")),
     }
 }
 
@@ -369,6 +406,29 @@ mod tests {
 [14:13:47.905] addons: done, 4 addon(s) loaded, 4 initialised
 [14:13:47.929] [crash] ExitProcess(0) on thread 29952, 0 s after load, before the game's window; caller stack:
 ";
+
+    #[test]
+    fn a_long_list_of_names_is_counted() {
+        let names = |n: usize| (0..n).map(|i| format!("d{i}")).collect::<BTreeSet<_>>();
+        assert_eq!(some_of(&names(4)), "d0, d1, d2, d3");
+        assert_eq!(some_of(&names(6)), "d0, d1, d2, d3 (+2)");
+    }
+
+    #[test]
+    fn missing_entrants_name_the_addon_when_one_is_on_record() {
+        let text = |addons: &[&str]| {
+            Failure::new(Cause::MissingEntrants {
+                addons: addons.iter().map(|a| (*a).to_owned()).collect(),
+                entrants: ["dm_208".to_owned()].into(),
+            })
+            .text()
+        };
+        assert!(
+            text(&["Old Pack"])
+                .contains("dm_208. F1 25 would crash before its main menu. This comes from: Old Pack.")
+        );
+        assert!(text(&[]).ends_with("the addon you added or changed last."));
+    }
 
     fn secs(s: f64) -> Duration {
         Duration::from_secs_f64(s)

@@ -45,6 +45,8 @@ pub struct Launch {
     pub hud_checked: bool,
     /// The Play press already showed which mods' database changes are left out.
     pub left_out_checked: bool,
+    /// The launcher asks about missing entrants at this start, or its notice was shown or looked for.
+    pub entrants_checked: bool,
 }
 
 impl Launch {
@@ -58,6 +60,7 @@ impl Launch {
         row_ids: Option<&Path>,
         direct_start: Option<&str>,
         steam_saves_once: bool,
+        ask_missing_entrants: bool,
     ) -> Result<Self, String> {
         let cli = cli_path(store).ok_or_else(|| app_control::missing(&expected_cli(store)))?;
         let at = now_secs();
@@ -76,6 +79,7 @@ impl Launch {
             &install.dir,
             mode,
             steam_saves_once,
+            ask_missing_entrants,
         ));
         room_environment(&mut c, netplay, row_ids);
         let request_file = install.dir.join(DIRECT_START_FILE);
@@ -109,6 +113,7 @@ impl Launch {
             profile: profile.to_owned(),
             hud_checked: false,
             left_out_checked: false,
+            entrants_checked: false,
         })
     }
 
@@ -142,6 +147,7 @@ pub(crate) fn run_args(
     game: &Path,
     mode: LaunchMode,
     steam_saves_once: bool,
+    ask_missing_entrants: bool,
 ) -> Vec<OsString> {
     let mut args = vec![
         flag("data-dir", data),
@@ -154,6 +160,9 @@ pub(crate) fn run_args(
     }
     if steam_saves_once {
         args.push("--steam-saves-once".into());
+    }
+    if ask_missing_entrants {
+        args.push("--ask-missing-entrants".into());
     }
     args.push(flag("game", game));
     args
