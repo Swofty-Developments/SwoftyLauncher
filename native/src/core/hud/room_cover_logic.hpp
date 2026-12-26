@@ -256,7 +256,7 @@ public:
             return false;
         if (ask == Ask::save) {
             asked_ = Lift::save;
-            return true;
+            return false;
         }
         // Past the title a session shows messages of its own.
         if (ask != Ask::unknown || over || (kind_ == Kind::session && title_passed))
@@ -271,7 +271,7 @@ public:
         if (kind_ == Kind::none || !saves_ || menus_reached)
             return false;
         asked_ = Lift::save;
-        return true;
+        return false;
     }
 
     // A message that may only be a notice shows the game once the start stands still.
