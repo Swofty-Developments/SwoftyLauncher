@@ -909,16 +909,35 @@ impl<'a> Donors<'a> {
         shape.get_or_init(read).clone()
     }
 
-    /// Whether the track's AI data for a season's team has the few steps [`season_ai`] reads a season at.
+    /// The folder a stand-in for `team` is made from. None when the track has none for it.
+    fn source<'t>(&self, team: &'t AiTeam) -> Option<&'t str> {
+        let resources = &self.file.erp.resources;
+        let mut folders = std::iter::once(&team.from).chain(&team.or);
+        let found = folders.find(|from| {
+            let src = ai_dir(self.code, &team.from_package, from);
+            resources.iter().any(|r| r.name.starts_with(&src))
+        });
+        found.map(String::as_str)
+    }
+
+    /// Whether the track's AI data for a season's team has the few steps [`season_ai`] reads a season at. Reads
+    /// only the folders [`team_ai`] needs the shape of anyway.
     fn any_coarse(&self, input: &PlaceInput) -> bool {
         let of_season = |t: &&AiTeam| {
             let mut seasons = input.season_ai.iter();
             seasons.any(|s| s.package == t.package && s.team == t.team)
         };
-        input.ai_teams.iter().filter(of_season).any(|t| {
-            let mut from = std::iter::once(&t.from).chain(&t.or);
-            from.any(|from| self.shape(&t.from_package, from).is_some_and(|s| s.is_coarse()))
-        })
+        let folders: BTreeSet<(&str, &str)> = input
+            .ai_teams
+            .iter()
+            .filter(of_season)
+            .filter_map(|t| Some((t.from_package.as_str(), self.source(t)?)))
+            .collect();
+        let folders = Vec::from_iter(folders);
+        let coarse = in_parallel(&folders, stand_in_threads(), |(package, from)| {
+            self.shape(package, from).is_some_and(|s| s.is_coarse())
+        });
+        coarse.contains(&true)
     }
 }
 
@@ -935,14 +954,9 @@ fn team_ai(
     if file.erp.resources.iter().any(|r| r.name.starts_with(&own)) {
         return Ok(TeamAi::Own);
     }
-    let found = std::iter::once(&team.from).chain(&team.or).find(|from| {
-        let src = ai_dir(code, &team.from_package, from);
-        file.erp.resources.iter().any(|r| r.name.starts_with(&src))
-    });
-    let Some(found) = found else {
+    let Some(mut from) = donors.source(team) else {
         return Ok(TeamAi::Missing);
     };
-    let mut from = found.as_str();
     let mut standins = team_stand_ins(file, code, team, &team.from_package, from, packer)?;
     let mut from_package = team.from_package.as_str();
     let mut scaled = None;

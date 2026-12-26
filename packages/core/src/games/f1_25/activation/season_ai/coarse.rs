@@ -48,11 +48,13 @@ fn at(set: &VpSet, offset: usize) -> f32 {
     f32::from_le_bytes(set.head[offset..offset + 4].try_into().expect("4 bytes"))
 }
 
-fn steps(values: impl Iterator<Item = f32>) -> Vec<f32> {
-    let mut steps: Vec<f32> = values.collect();
+/// The different values in order, None when one is no number, as in damaged data.
+fn steps(values: impl Iterator<Item = f32>) -> Option<Vec<f32>> {
+    let finite = |v: f32| v.is_finite().then_some(v);
+    let mut steps: Vec<f32> = values.map(finite).collect::<Option<_>>()?;
     steps.sort_by(f32::total_cmp);
     steps.dedup();
-    steps
+    Some(steps)
 }
 
 /// Whether the data has exactly the coarse layout: every combination of its steps once.
@@ -63,7 +65,9 @@ pub(super) fn is_coarse(corners: &Pkg, laps: &[VpBlock]) -> bool {
 }
 
 fn coarse_corners(sets: &[Corner]) -> bool {
-    let masses = steps(sets.iter().map(|s| s.mass));
+    let Some(masses) = steps(sets.iter().map(|s| s.mass)) else {
+        return false;
+    };
     let once = |weather: &str, grip: f32, mass: f32| {
         let same = |s: &&Corner| s.weather == Value::Str(weather.into()) && s.grip == grip && s.mass == mass;
         sets.iter().filter(same).count() == 1
@@ -87,10 +91,10 @@ fn coarse_laps(sets: &[VpSet]) -> bool {
     heads.dedup();
     LAP_SETS.contains(&sets.len())
         && heads.len() == sets.len()
-        && steps_at(EFFICIENCY) == [1.0]
-        && steps_at(DIFFICULTY) == [0.0, 1.0]
-        && steps_at(MASS).len() == 3
-        && steps_at(GRIP) == GRIPS
+        && steps_at(EFFICIENCY) == Some(vec![1.0])
+        && steps_at(DIFFICULTY) == Some(vec![0.0, 1.0])
+        && steps_at(MASS).is_some_and(|masses| masses.len() == 3)
+        && steps_at(GRIP) == Some(GRIPS.to_vec())
         && sets
             .iter()
             .all(|s| s.times.len() > 1 && s.times.len() == sets[0].times.len())
@@ -133,8 +137,8 @@ fn corner_speed(sets: &[&Corner], grip: f32, mass: f32, radius: f32) -> Option<f
         let (low, high) = (steps[low], steps[high]);
         Some(between(x, (low, of(low)?), (high, of(high)?)))
     };
-    let grips = steps(sets.iter().map(|s| s.grip));
-    let masses = steps(sets.iter().map(|s| s.mass));
+    let grips = steps(sets.iter().map(|s| s.grip))?;
+    let masses = steps(sets.iter().map(|s| s.mass))?;
     blend(&grips, grip, &|g| {
         blend(&masses, mass, &|m| {
             let set = sets.iter().find(|s| s.grip == g && s.mass == m)?;
@@ -153,7 +157,7 @@ fn of_weather<'a>(sets: &'a [Corner], weather: &Value) -> Vec<&'a Corner> {
 pub(super) fn corners(added: &Pkg, season: &Pkg, stock: &Pkg) -> Option<Pkg> {
     let (a, s, r) = (corner_sets(added)?, corner_sets(season)?, corner_sets(stock)?);
     let masses = |sets: &[Corner]| steps(sets.iter().map(|s| s.mass));
-    let (season_masses, stock_masses) = (masses(&s), masses(&r));
+    let (season_masses, stock_masses) = (masses(&s)?, masses(&r)?);
     let mut out = added.clone();
     for (node, set) in sets_mut(&mut out)?.iter_mut().zip(&a) {
         let (s, r) = (of_weather(&s, &set.weather), of_weather(&r, &set.weather));
@@ -183,7 +187,7 @@ fn lap(sets: &[&VpSet], axes: &[(usize, f32)]) -> Option<Vec<f32>> {
     let Some(((offset, x), rest)) = axes.split_first() else {
         return sets.first().map(|s| s.times.clone());
     };
-    let steps = steps(sets.iter().map(|s| at(s, *offset)));
+    let steps = steps(sets.iter().map(|s| at(s, *offset)))?;
     let x = x.clamp(*steps.first()?, *steps.last()?);
     let (low, high) = around(&steps, x)?;
     let (low, high) = (steps[low], steps[high]);
@@ -230,7 +234,7 @@ pub(super) fn laps(
     let masses = |block: &VpBlock| steps(block.sets.iter().map(|s| at(s, MASS)));
     let (mut at_season, mut at_stock) = (Vec::new(), Vec::new());
     for ((a, s), r) in added.iter().zip(season).zip(stock) {
-        let (season_masses, stock_masses) = (masses(s), masses(r));
+        let (season_masses, stock_masses) = (masses(s)?, masses(r)?);
         let block = |sets| VpBlock {
             version: a.version,
             hash: a.hash,

@@ -175,7 +175,7 @@ fn coarse_corners_take_how_the_season_differs_at_their_own_steps() {
             assert!(near(*now, was * PACE), "{now} for {was}");
         }
     }
-    let masses = steps(now.iter().map(|s| s.mass));
+    let masses = steps(now.iter().map(|s| s.mass)).unwrap();
     assert!(
         near(masses[0], 600.0) && near(masses[1], 700.0) && near(masses[2], 860.0),
         "each mass is the season's at the same place: {masses:?}"
@@ -246,6 +246,37 @@ fn a_season_too_far_from_the_2025_cars_is_not_used() {
 }
 
 #[test]
+fn steps_that_are_no_numbers_are_refused() {
+    let (track, season, stock) = (
+        track_laps(2),
+        full_laps(&SEASON_MASSES, PACE),
+        full_laps(&STOCK_MASSES, 1.0),
+    );
+    let damaged = |laps: &[VpBlock], offset: usize, value: f32| {
+        let mut laps = parse_vp(&write_vp(laps)).unwrap();
+        laps[0].sets[5].head[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        laps
+    };
+    for offset in [EFFICIENCY, DIFFICULTY, MASS, GRIP] {
+        for value in [f32::NAN, -f32::NAN, f32::INFINITY] {
+            assert!(laps(&track, &damaged(&season, offset, value), &stock, None).is_none());
+            assert!(laps(&track, &season, &damaged(&stock, offset, value), None).is_none());
+            assert!(!coarse_laps(&damaged(&track, offset, value)[0].sets));
+        }
+    }
+    let (track, stock) = (track_corners(&GRIPS), full_corners(&STOCK_MASSES, 1.0));
+    let nan = f32::NAN;
+    let mass = full_corners(&[500.0, 700.0, nan], PACE);
+    let grip = corner_table(&[0.5, nan, 1.0], &SEASON_MASSES, &[15.0, 500.0], &|_, _, _, _| {
+        40.0
+    });
+    for damaged in [mass, grip] {
+        assert!(corners(&track, &damaged, &stock).is_none());
+        assert!(corners(&track, &stock, &damaged).is_none());
+    }
+}
+
+#[test]
 fn only_the_exact_coarse_layout_counts() {
     let laps = track_laps(2);
     assert!(is_coarse(&track_corners(&GRIPS), &laps));
@@ -281,6 +312,10 @@ pub(crate) fn coarse_data(at: &str) -> Vec<Resource> {
 
 /// A season's data of a track of the game, with the game's own.
 pub(crate) fn full_reference(dir: &Path) -> Reference {
+    reference_at(dir, PACE)
+}
+
+fn reference_at(dir: &Path, pace: f32) -> Reference {
     let made = |name: &str, masses: &[f32], pace| {
         let data = resources(
             "eaid://x",
@@ -290,7 +325,7 @@ pub(crate) fn full_reference(dir: &Path) -> Reference {
         );
         Original::new(write_archive(&dir.join(name), data))
     };
-    let season = made("season.erp", &SEASON_MASSES, PACE);
+    let season = made("season.erp", &SEASON_MASSES, pace);
     let stock = made("stock.erp", &STOCK_MASSES, 1.0);
     Reference::new("catalunya".into(), season, vec![("ferrari".into(), stock)])
 }
@@ -332,5 +367,57 @@ fn a_coarse_stand_in_gets_the_seasons_pace_and_keeps_its_layout() {
         assert_eq!(used, None);
         assert_eq!(format!("{unknown:?}"), before);
     }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// How often a reference was tried in vain for a stand-in with this data.
+fn tries(season: &SeasonAi, data: &[Resource]) -> usize {
+    let scaled = || {
+        season.refs[0]
+            .tried
+            .scaled
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+    let before = scaled();
+    let shape = Shape::of(data);
+    let mut data = data.to_vec();
+    let used = apply(&mut data, season, "lotus", Some(&shape), None, &Packer::default()).unwrap();
+    assert_eq!(used, None);
+    scaled() - before
+}
+
+#[test]
+fn a_season_that_cannot_help_coarse_data_is_not_tried_over_and_over() {
+    let dir = std::env::temp_dir().join(format!("swofty-coarse-tries-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let season = |refs| SeasonAi {
+        package: "sw_2008_vehicle_package".into(),
+        team: "ferrari".into(),
+        refs,
+        later: Vec::new(),
+    };
+    let with_laps = |laps: &[VpBlock]| resources("eaid://y", &track_corners(&GRIPS), laps, 700.0);
+
+    let usable = season(vec![full_reference(&dir)]);
+    let more_modes = with_laps(&track_laps(3));
+    assert!(Shape::of(&more_modes).is_coarse());
+    assert_eq!(
+        tries(&usable, &more_modes),
+        0,
+        "the season has no lap of the third mode"
+    );
+
+    let too_slow = season(vec![reference_at(&dir, 0.4)]);
+    let data = with_laps(&track_laps(2));
+    assert_eq!(tries(&too_slow, &data), 1);
+    assert_eq!(tries(&too_slow, &data), 0, "the same data is refused again");
+    let mut other = track_laps(2);
+    other[0].sets[0].times[1] *= 1.01;
+    assert_eq!(
+        tries(&too_slow, &with_laps(&other)),
+        1,
+        "other data may be usable"
+    );
     std::fs::remove_dir_all(&dir).ok();
 }

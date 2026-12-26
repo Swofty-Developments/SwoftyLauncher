@@ -602,7 +602,7 @@ impl Fit {
 }
 
 /// `resources` scaled with a season's data and the original it was made from. Whether that works depends on
-/// nothing of theirs but their [`Shape`], or for coarse data also on their steps.
+/// nothing of theirs but their [`Shape`].
 fn scale_from(
     resources: &[Resource],
     season: &[Resource],
@@ -712,9 +712,8 @@ fn apply_refs(
         #[cfg(test)]
         r.tried.scaled.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let Some(scaled) = scale_from(resources, &season, stock, lap_metres, fit) else {
-            let tried = shape.map(|_| Shape::of(resources));
-            if let Some(tried) = tried.filter(|tried| !tried.is_coarse()) {
-                r.missed(donor, tried, fit);
+            if shape.is_some() {
+                r.missed(donor, Shape::of(resources), fit);
             }
             continue;
         };
