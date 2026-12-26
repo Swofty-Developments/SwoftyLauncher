@@ -85,6 +85,7 @@ struct Fake final : f1m::Platform {
     int locks = 0, unlocks = 0;
     uint32_t thread = 7;
     uint64_t memory = 0;
+    size_t writes = 0, written = 0;
     uint64_t committed() override { return memory; }
     // The memory the fake game has; anything else does not read, as a bad pointer would not under SEH.
     std::vector<std::pair<uintptr_t, size_t>> mem{{reinterpret_cast<uintptr_t>(&rate_operand), sizeof rate_operand},
@@ -112,6 +113,8 @@ struct Fake final : f1m::Platform {
         if (!mapped(at, n))
             return false;
         std::memcpy(reinterpret_cast<void *>(at), in, n);
+        writes++;
+        written += n;
         return true;
     }
     bool call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t *ret) override
@@ -8446,6 +8449,278 @@ static void race_start_hold(const Layout &layout)
     }
 }
 
+// A guest whose game comes to the race late, as after a restart of it: nothing of the host's went in before.
+struct LateJoin {
+    static constexpr unsigned AT = 4000;
+    static constexpr uint8_t OWN_CAR = 2;
+    RoomGame host, guest;
+    unsigned next = AT - 1;
+    // Type and car of each message the guest's game was given.
+    std::vector<std::pair<uint8_t, uint8_t>> told;
+    explicit LateJoin(const Layout &layout) : host(layout), guest(layout)
+    {
+        using namespace f1m;
+        for (unsigned i = 0; i < 20; i++)
+            guest.own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+        guest.own.put(sim::PLAYER_TEAM, uint8_t(OWN_CAR >> 1));
+        World &w = guest.r.world;
+        const uintptr_t manager = w.obj(0x600, w.cls("RaceSimNotificationsManager"), "RaceSimNotificationsManager_0");
+        w.put(w.race_mode + state::SIM_MODE_COMMS, manager);
+        w.put(manager + events::MANAGER_SIM, guest.own.at());
+        w.allow_all(guest.r.p);
+        guest.r.p.fns[at(guest.r.rows, "race.puppet.events")] = [this](uintptr_t, uintptr_t event, uintptr_t) {
+            std::array<uint8_t, events::EVENT_SIZE> e{};
+            std::memcpy(e.data(), reinterpret_cast<const void *>(event), e.size());
+            told.emplace_back(e[events::TYPE], e[events::CAR]);
+            return uintptr_t(0);
+        };
+        guest.r.p.fns[at(guest.r.rows, "race.cmd.sim_pause")] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+        host.r.control(4);
+        host.own.put(sim::SESSION_TYPE, recording::STATE_RACES);
+        guest.own.put(sim::SESSION_TYPE, recording::STATE_RACES);
+        guest.own.commit(1, 0, 1);
+        guest.r.tick(guest.own.at());
+        guest.r.l.puppet(true, 4, true);
+    }
+    // The host's next second. Its cars drive near 0, where a float still tells centimetres apart.
+    std::string second(const std::string &happened = {})
+    {
+        host.own.commit(next, -10.0f * float(f1m::recording::FPS * (AT - 1)), uint8_t(next), 400);
+        next++;
+        return with(host.finished(), happened);
+    }
+    static std::string with(std::string frame, const std::string &happened)
+    {
+        if (!happened.empty())
+            frame.insert(frame.size() - 1, ",\"events\":{\"run\":7,\"list\":[" + happened + "]}");
+        return frame;
+    }
+    bool steps()
+    {
+        const bool own = guest.r.l.on_sim_step(guest.own.at());
+        guest.r.tick(guest.own.at());
+        guest.r.l.on_engine_tick();
+        return own;
+    }
+    // Two of the host's seconds come and the guest's game asks for its next one.
+    bool joins(const std::string &happened = {})
+    {
+        return guest.r.apply(second()).ok() && guest.r.apply(second(happened)).ok() && !steps() && attached() &&
+               shown() == float(next - 1);
+    }
+    // Whether the host's race is on screen: puppeted() is true as soon as the guest is told to show one.
+    bool attached() { return has(guest.r.feed(), "\"attached\":true"); }
+    float shown() const { return guest.own.get<float>(f1m::recording::PUBLISHED); }
+    float clock() const { return guest.own.get<float>(f1m::recording::CLOCK); }
+    // The game's own Tick, a frame at a time.
+    void plays(float seconds)
+    {
+        using namespace f1m::recording;
+        for (float t = 0; t < seconds; t += 0.02f) {
+            const float delta = guest.r.l.race_delta(guest.own.at(), 0.02f);
+            if (delta > 0)
+                guest.own.put(CLOCK, std::min(clock() + delta, shown() - 1.0f / 30));
+            if (guest.own.get<float>(NEXT) - clock() < 0.5f)
+                guest.r.l.on_sim_step(guest.own.at());
+            guest.r.tick(guest.own.at());
+            guest.r.l.on_engine_tick();
+        }
+    }
+    bool stand(const std::string &clock)
+    {
+        Answer a;
+        guest.r.l.puppet_stand("{\"clock\": " + clock + "}", a.done());
+        guest.r.l.on_engine_tick();
+        return a.status.ok();
+    }
+};
+
+// Such a guest shows the host's race from its newest second on, whatever state that race is in.
+static void race_joined_late(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    constexpr unsigned AT = LateJoin::AT;
+    {
+        LateJoin g(layout);
+        SimImage &host = g.host.own, &guest = g.guest.own;
+        host.rain = 0.75f;
+        const std::string before = g.second(), newest = g.second();
+        expect(g.guest.r.apply(before).ok() && g.guest.r.apply(newest).ok(), "a guest that comes late takes the host's seconds");
+        Fake &p = g.guest.r.p;
+        p.writes = p.written = 0;
+        const auto from = std::chrono::steady_clock::now();
+        const bool own = g.guest.r.l.on_sim_step(guest.at());
+        const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - from;
+        std::printf("a first join at second %u: %zu bytes in %zu writes, %.1f ms on this machine with the test's memory\n", AT,
+                    p.written, p.writes, took.count());
+        expect(!own && g.shown() == float(AT) && guest.get<float>(NEXT) == float(AT) && g.clock() == float(AT - 2),
+               "its first second is the host's, however late, and its clock is there at once");
+        expect(guest.get<int32_t>(ROW_NUM) == int32_t(AT + 1) && guest.get<int32_t>(TIMELINE_NUM) == int32_t(AT + 1) &&
+                   guest.get<int32_t>(WEATHER_NUM) == int32_t(AT + 1),
+               "every count is the host's");
+        const auto same = [&](unsigned n, unsigned of) {
+            return !std::memcmp(&guest.sim[ROWS + n * ROW_SECOND], &host.sim[ROWS + of * ROW_SECOND], 20 * ROW_STRIDE) &&
+                   guest.sim[TIMELINE + n * TIMELINE_STRIDE] == host.sim[TIMELINE + of * TIMELINE_STRIDE] &&
+                   !std::memcmp(&guest.sim[WEATHER + n * WEATHER_STRIDE], &host.sim[WEATHER + of * WEATHER_STRIDE],
+                                WEATHER_STRIDE);
+        };
+        bool filled = same(AT, AT);
+        for (unsigned n = 2; n < AT; n++)
+            filled = filled && same(n, AT - 1);
+        expect(filled, "all the seconds it missed have a row, those of the first one shown");
+        const auto none = [&](uintptr_t at, size_t n) {
+            return std::all_of(guest.sim.begin() + long(at), guest.sim.begin() + long(at + n), [](uint8_t b) { return !b; });
+        };
+        expect(guest.sim[ROWS + ROW_SECOND] == 1 && none(ROWS + (AT + 1) * ROW_SECOND, ROW_SECOND) &&
+                   none(TIMELINE + (AT + 1) * TIMELINE_STRIDE, TIMELINE_STRIDE) &&
+                   none(WEATHER + (AT + 1) * WEATHER_STRIDE, WEATHER_STRIDE),
+               "its own second before them and what lies past the newest stay as they were");
+        bool drawn = true;
+        for (unsigned f = (AT - 2) * FPS; f < AT * FPS; f++)
+            for (unsigned i = 0; i < 20; i++)
+                drawn = drawn && std::fabs(guest.x(f, i) - host.x(f, i)) < 0.1f;
+        expect(drawn, "the cars are where the host has them");
+        bool every = true;
+        for (int i = 0; i < 10; i++) {
+            every = g.guest.r.apply(g.second()).ok() && every;
+            const float was = g.clock();
+            g.plays(1);
+            every = every && g.clock() > was && g.clock() < was + 2.1f;
+        }
+        expect(every && g.shown() > float(AT + 7) && float(g.next - 1) - g.clock() < Puppet::most_late(1),
+               "and its race runs on with the host's, without a jump");
+        expect(g.attached() && has(g.guest.r.feed(), "\"showing\""), "which the feed says");
+    }
+    {
+        LateJoin g(layout);
+        g.host.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+        expect(g.joins() && g.guest.own.get<uint8_t>(sim::SESSION_TYPE) == STATE_LIGHTS,
+               "a guest that comes while a red flag has the race back at its lights stands at them too");
+        g.guest.r.apply(g.second());
+        g.plays(1);
+        g.host.own.put(sim::SESSION_TYPE, STATE_RACES);
+        for (int i = 0; i < 4; i++) {
+            g.guest.r.apply(g.second());
+            g.plays(1);
+        }
+        expect(g.guest.own.get<uint8_t>(sim::SESSION_TYPE) == STATE_RACES && g.shown() > float(AT + 2), "and races on with it");
+    }
+    for (bool has_safety : {true, false}) {
+        LateJoin g(layout);
+        SimImage &host = g.host.own, &guest = g.guest.own;
+        const float at[7] = {0, 0, 0, 1, 777, 5, 6};
+        for (unsigned f = 0; f < SimImage::FRAMES; f++)
+            std::memcpy(host.safety.data() + f * POSE_STRIDE, at, sizeof at);
+        if (!has_safety)
+            guest.put(SAFETY_POSES, uintptr_t(0));
+        const auto untouched = guest.safety;
+        expect(g.joins() && guest.get<uint32_t>(sim::FLAGS) == uint8_t(AT),
+               "a guest that comes behind the safety car has the session's flags");
+        bool there = true;
+        for (unsigned f = (AT - 2) * FPS; f < AT * FPS; f++) {
+            float x = 0;
+            std::memcpy(&x, guest.safety.data() + (f % SimImage::FRAMES) * POSE_STRIDE + POSE_POSITION, sizeof x);
+            there = there && std::fabs(x - 777) < 0.1f;
+        }
+        expect(has_safety ? there : guest.safety == untouched,
+               has_safety ? "and the safety car where the host has it" : "a session without one takes the rest all the same");
+    }
+    {
+        LateJoin g(layout);
+        SimImage &host = g.host.own, &guest = g.guest.own;
+        const std::array<unsigned, 3> out{0, 4, 5};
+        for (unsigned car : {4u, 5u})
+            host.pits[car] = 3;
+        for (unsigned i = 0; i < 20; i++)
+            guest.put(sim::CARS + i * sim::CAR_STRIDE + CAR_RUN, uint8_t(1));
+        guest.put(RUNNING, int32_t(20));
+        bool same = g.joins();
+        for (unsigned i = 0; i < 20; i++) {
+            const uint8_t run = guest.car<uint8_t>(i, CAR_RUN);
+            same = same && run == host.car<uint8_t>(i, CAR_RUN) &&
+                   (run > 1) == (std::find(out.begin(), out.end(), i) != out.end()) &&
+                   guest.car<uint8_t>(i, CAR_PLACE) == 19 - i && guest.sim[ORDER + i] == 19 - i;
+        }
+        expect(same && guest.get<int32_t>(RUNNING) == 17,
+               "cars that retired before it came are out, and not among those running");
+        g.guest.r.apply(g.second());
+        g.plays(2);
+        expect(guest.car<uint8_t>(4, CAR_RUN) == 3 && guest.get<int32_t>(RUNNING) == 17, "and stay so");
+    }
+    constexpr uint8_t RED = 0x36, SAFETY_CAR = 0x26, OUT = 0x47;
+    for (const auto &[type, car, what] :
+         {std::tuple{RED, events::NO_CAR, "the red flag"}, std::tuple{SAFETY_CAR, events::NO_CAR, "the safety car"},
+          std::tuple{OUT, LateJoin::OWN_CAR, "its own car that is out"}}) {
+        const std::string named = std::to_string(type) + "," + std::to_string(car);
+        const auto event = [&named](unsigned second) { return "[1," + std::to_string(second) + "," + named + ",255,0,0]"; };
+        LateJoin old(layout), again(layout);
+        // Known gap: only a jump of a game that is in the race already says what still holds of older ones.
+        expect(old.joins(event(AT - 100)) && old.told.empty(),
+               (std::string("known gap: ") + what + " from before a guest came is not told, though it still holds").c_str());
+        expect(again.joins(event(AT)) && again.told == std::vector{std::pair{type, car}},
+               (std::string(what) + " is told when it comes with the second the guest joins at").c_str());
+        // The room takes the host's seconds as soon as there is a session, which can be long before its first step.
+        for (bool waits : {false, true}) {
+            LateJoin g(layout);
+            const auto frame = [&](bool with) { return g.second(with ? event(g.next) : std::string()); };
+            bool taken = true;
+            std::string newest;
+            for (int i = 0; i < 8; i++) {
+                newest = frame(!waits);
+                taken = g.guest.r.apply(newest).ok() && taken;
+            }
+            expect(taken && !g.attached() && !g.steps() && g.attached(), "a guest that has the host's seconds for 8 s joins");
+            if (waits) {
+                std::string answer;
+                expect(g.guest.r.apply(LateJoin::with(newest, event(g.next - 1)), &answer).ok() && has(answer, "\"seconds\":0") &&
+                           g.told.empty(),
+                       "a frame with no new second brings no message, and its answer says so");
+            }
+            for (int i = 0; i < 3; i++) {
+                taken = g.guest.r.apply(frame(true)).ok() && taken;
+                g.plays(1);
+            }
+            if (waits)
+                expect(taken && g.told == std::vector{std::pair{type, car}},
+                       (std::string(what) + " that first comes once the guest is attached is told, and once").c_str());
+            else
+                expect(taken && g.told.empty(),
+                       (std::string("known gap: ") + what + " that came 8 s before that is not told, nor under its number again")
+                           .c_str());
+        }
+    }
+    for (bool sent_again : {false, true}) {
+        LateJoin g(layout);
+        g.second();
+        // The newest second the host made before it paused. A paused host makes no other.
+        const std::string newest = g.second();
+        const float stood = float(AT) - 0.75f;
+        const auto runs = [&] { return g.guest.r.l.race_delta(g.guest.own.at(), 0.02f) > 0; };
+        g.guest.own.put(sim::SESSION_TYPE, STATE_LIGHTS);
+        g.guest.r.l.hold_start(true, 4);
+        expect(g.stand("3999.25") && !runs(), "a guest that comes to a paused host and is held stands at its lights");
+        g.guest.r.l.hold_start(false, 4);
+        g.guest.own.put(sim::SESSION_TYPE, STATE_RACES);
+        expect(runs() && g.steps() && !g.attached(),
+               "known gap: one that is not held drives its own race, for it has nothing of the paused host's to show");
+        if (sent_again) {
+            expect(g.guest.r.apply(newest).ok() && !g.steps() && g.attached(),
+                   "the host's newest frame, sent again, is all it needs to show the host's race");
+            g.plays(4);
+            expect(std::fabs(g.clock() - stood) < 0.001f && !runs(), "and it stands where the host does");
+        }
+        expect(g.stand("null"), "the host goes on");
+        for (int i = 0; i < 3; i++) {
+            g.guest.r.apply(g.second());
+            g.steps();
+            g.plays(1);
+        }
+        expect(g.attached() && g.clock() > stood + 1 && float(g.next - 1) - g.clock() < Puppet::most_late(1),
+               "and the guest with it");
+    }
+}
+
 // The game's side of a restart's camera: its handler's code and its views.
 struct RestartRig {
     static constexpr uintptr_t VIEWS_AT = 0x5f, VIEW_AT = 0x6c, FAR = 0x100000, WORLD = 0x7000, VIEWS = 0x7100;
@@ -11217,6 +11492,7 @@ int main()
         race_messages(layout);
         race_state(layout);
         race_start_hold(layout);
+        race_joined_late(layout);
         race_restart(layout);
         race_start_hold_renewed(layout);
         race_start_hold_swap(layout);
