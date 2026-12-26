@@ -17,9 +17,7 @@ import sigdecl  # noqa: E402
 
 SECTIONS = ('.xtls', '.data1')
 # Core signatures known to be refused: (file, name) -> why. One that is accepted again has to come out.
-OPEN = {
-    ('telemetry.cpp', 'S_RESULTS'): 'longer than the loader takes: telemetry does not see a session end',
-}
+OPEN = {}
 
 
 def read(path):
