@@ -231,6 +231,7 @@ UNITS = [
     Unit('removal_trace', 'GPU call trace arming, attribution and line wording unit test'),
     Unit('d3d12_probe', 'D3D12 probe device sharing unit test'),
     Unit('window_wait', 'Window thread wait during a stuck Present unit test'),
+    Unit('refused_resize', 'Refused swapchain resize log lines unit test'),
     Unit('arm_gate', 'D3D12 arm gate unit test'),
     Unit('asset_template', 'Asset group template archives unit test'),
     Unit('fs_snapshot', 'Asset manifest file system snapshot unit test'),
