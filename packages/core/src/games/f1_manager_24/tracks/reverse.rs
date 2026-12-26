@@ -10,6 +10,9 @@ use super::generate::{mapping_end, pit_point, previous_edges};
 
 const FLAT_OUT: f64 = 400.0;
 const NEAR: f64 = 1e-4;
+/// The game takes the slowest pit nodes from the entry copy on for the limiter zone, so an entry in a corner has to
+/// stay this much faster (km/h) than the limiter.
+const OVER_LIMITER: f32 = 1.0;
 
 /// Distances along a line, in metres, from its node positions.
 pub(super) struct Line {
@@ -476,7 +479,8 @@ impl Reverser<'_> {
             s => s,
         };
         nodes[t].max_speed = first_speed.min(nodes[self.new_index((entry_track + 1) % t)].max_speed);
-        nodes[t + 1].max_speed = nodes[self.new_index(entry_track)].max_speed;
+        let entry_speed = nodes[self.new_index(entry_track)].max_speed;
+        nodes[t + 1].max_speed = entry_speed.max(o.nodes[z0].max_speed + OVER_LIMITER);
     }
 
     /// A pit lane position mirrored about the middle of the limiter zone.
