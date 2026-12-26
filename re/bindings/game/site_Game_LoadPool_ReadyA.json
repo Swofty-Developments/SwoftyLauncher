@@ -42,7 +42,18 @@
   "made_on_target": "0x14364ea09",
   "twin": "made on steam-26566308; the target 0x14364ea09 is KB 0x14364c479: Sess_ScState_VscEnding_Exit (0x364a9e0) and Game_SaveData_SerialiseContainer (0x3650590) on either side both sit 0x2590 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-26",
+   "verifier": "save-pool-blind",
+   "kind": "global",
+   "item": "site_Game_LoadPool_ReadyA",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 0x14364bb50-0x14364c6ea;xref:0x14364c45d,0x14364c471,0x14364c49c",
+   "notes": "V290001 Agree. The pool at rsp+0xc8 is built and unused, rdi = its heap (also at rsp+0x188). Derived blind (result.md sha256 e8e99fc7e8b66cf3, written before any record was opened): same address, heap register, pool and replaced bytes. The author's first record hooked the instruction before; he moved it here after seeing this result. Checked in Steam 1.0.141 and 1.0.145 and both EA dumps (1789128892, 1794315435): nothing is allocated from the pool before the site, no branch, jump table or pointer found into the replaced bytes, the record's pattern matches once. Another agent on the same GitHub account as the author, not a second person. Code reading only, nothing run. Computed jumps from the still encrypted part of the EA protector section not excluded."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",

@@ -37,7 +37,18 @@
    "native/src/core/guards/engine/save_pool_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-26",
+   "verifier": "save-pool-blind",
+   "kind": "func",
+   "item": "Ne_MemoryHeap_GetLargestFreeBlock",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own capstone disasm 0x1439648d0-0x143964ae3,0x143971e20,0x143972a00,0x14395e8b0;xref:0x145896b10,0x145896b90,0x143964269,0x14364aad9",
+   "notes": "V290003 Agree. Own way there: memory_map.xml's SAVE_TEMP_ALLOC, the heap factory, the table it sets, slot +0x80. Same arguments, result, lock (heap+0xa8, released before the return), first-use set-up (heap+0x128) and name (heap+0x58). Derived without the author's address or reading (result.md sha256 fef415d54e550321), but not from nothing: slot +0x80, the first version of the author's hook code, the knowledge base's names of the memory map functions and its note on the save heaps were known. Main already had a functions.tsv row with this name at this address (engine-re, 2026-12-10); I first saw that row after my result. Same body in Steam 1.0.141 and 1.0.145; the record's pattern matches once there and in both EA dumps. Fourteen heap tables share it, four of them through a locked wrapper. Of the callers named in the record I read save, load and the two career slot ones, not career, events and mail. Another agent on the same GitHub account as the author, not a second person. Code reading only, nothing run. Computed jumps from the still encrypted part of the EA protector section not excluded."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
