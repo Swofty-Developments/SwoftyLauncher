@@ -28,27 +28,40 @@ pub(super) fn resumed_mid_session(loader: &str) -> bool {
 /// placed on its wheels.
 pub(super) const TYRES_UNPLACED: &str = "fitted tyres were never placed on the wheels";
 
+/// The car of a `[race-control] vehicle 7 retired (was running), lap 14` line.
+fn retired_car(line: &str) -> Option<u32> {
+    let (_, rest) = line.split_once("[race-control] vehicle ")?;
+    let (number, rest) = rest.split_once(' ')?;
+    rest.starts_with("retired (was").then(|| number.parse().ok())?
+}
+
+/// The car of a [`TYRES_UNPLACED`] line, and whether a player drives it: from
+/// `[tyres] car 24 (team 7, AI): fitted tyres were never placed ...`.
+fn unplaced_car(line: &str) -> Option<(u32, bool)> {
+    let (_, rest) = line.split_once("[tyres] car ")?;
+    let (number, rest) = rest.split_once(' ')?;
+    let human = rest
+        .split_once("):")
+        .is_some_and(|(who, _)| who.ends_with(", human"));
+    Some((number.parse().ok()?, human))
+}
+
 /// The car numbers, humans first, the core's tyre check found without placed
-/// tyres: from `[tyres] car 24 (team 7, AI): fitted tyres were never placed ...`.
+/// tyres. A car that was already out of the race is left out: a mid-session
+/// save brings it back without tyres, and it does not drive.
 pub(super) fn unplaced_cars(loader: &str) -> (BTreeSet<u32>, BTreeSet<u32>) {
     let (mut human, mut ai) = (BTreeSet::new(), BTreeSet::new());
-    for line in loader.lines().filter(|l| l.contains(TYRES_UNPLACED)) {
-        let Some(rest) = line.split_once("[tyres] car ").map(|(_, r)| r) else {
-            continue;
-        };
-        let Some((number, rest)) = rest.split_once(' ') else {
-            continue;
-        };
-        let Ok(number) = number.parse::<u32>() else {
-            continue;
-        };
-        if rest
-            .split_once("):")
-            .is_some_and(|(who, _)| who.ends_with(", human"))
+    let mut retired = BTreeSet::new();
+    for line in loader.lines() {
+        if line.contains(SESSION_ENTERING) {
+            retired.clear();
+        } else if let Some(car) = retired_car(line) {
+            retired.insert(car);
+        } else if line.contains(TYRES_UNPLACED)
+            && let Some((car, is_human)) = unplaced_car(line)
+            && !retired.contains(&car)
         {
-            human.insert(number);
-        } else {
-            ai.insert(number);
+            if is_human { &mut human } else { &mut ai }.insert(car);
         }
     }
     (human, ai)
@@ -59,7 +72,7 @@ pub(super) fn car_numbers(cars: &BTreeSet<u32>) -> String {
 }
 
 /// A session whose cars drove without tyres: the core's tyre check logged the
-/// cars whose fitted tyre models were never placed on their wheels.
+/// running cars whose fitted tyre models were never placed on their wheels.
 pub fn unplaced_tyres(e: &Evidence) -> Option<Diagnosis> {
     let (human, ai) = unplaced_cars(&e.loader);
     if human.is_empty() && ai.is_empty() {
