@@ -43,5 +43,44 @@
   "twin": "made on steam-26566308; the target 0x14364ebb3 is KB 0x14364c623: Sess_ScState_VscEnding_Exit (0x364a9e0) and Game_SaveData_SerialiseContainer (0x3650590) on either side both sit 0x2590 above their KB addresses"
  },
  "verify": [],
- "proofs": []
+ "proofs": [
+  {
+   "by": "Swofty-Developments",
+   "date": "2026-12-26",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14364c613",
+    "target": "0x14364c623"
+   },
+   "sigcheck": "passed",
+   "digest": "6fcfcf939ebf78533d448890d4533389638d7213525c5a99b829df7b925c95b9"
+  },
+  {
+   "by": "Swofty-Developments",
+   "date": "2026-12-26",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14364eba3",
+    "target": "0x14364ebb3"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "e6b63dbecee01832bff7901bd0de4d5cc30df898f053709cc283ca6faf6b8f79"
+  }
+ ]
 }
