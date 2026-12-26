@@ -45,7 +45,8 @@ const THIN_TO: usize = 150;
 /// The rule for thinning an AI line whose file asks for it, picked by the curve the game runs through the nodes
 /// ([`thin`]). A file without the field keeps the older one, since a room's games need the same nodes.
 const THINNING: u64 = 2;
-/// An AI line thinned by [`THINNING`] keeps at most this many nodes, as many as the longest stock line.
+/// An AI line thinned by [`THINNING`] keeps at most this many nodes, as many as the longest stock line; more only when
+/// the points that have to stay and the gaps between them need more.
 const THIN_BY_CURVE: usize = 153;
 /// Set to anything, it thins every AI line by the older rule, for a comparison on one PC: in a room the two games'
 /// lines would have different nodes, and the guest would not see the host's race.

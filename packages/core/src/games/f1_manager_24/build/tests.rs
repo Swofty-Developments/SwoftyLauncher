@@ -1508,6 +1508,28 @@ fn a_track_whose_line_has_a_field_this_launcher_lacks_is_left_out_and_stops_play
     );
 }
 
+#[test]
+fn the_switch_for_the_older_thinning_builds_anew_and_says_it_is_not_for_rooms() {
+    let t = Tree::new("old-thinning");
+    t.addon("y.two", "pak".into(), serde_json::Value::Null);
+    t.file("data/games/f1_manager_24/addons/y.two/paks/A.pak", b"a");
+    t.enable(&["y.two"]);
+    let stock = FakeStock::pages();
+    let warned = |b: &Built| {
+        b.warnings
+            .iter()
+            .any(|w| w.contains(OLD_THINNING_ENV) && w.contains("Not for rooms"))
+    };
+    let plain = run(&t, &stock, None);
+    assert!(!warned(&plain) && run(&t, &stock, None).reused);
+    // SAFETY: nextest runs every test in a process of its own.
+    unsafe { std::env::set_var(OLD_THINNING_ENV, "1") };
+    let switched = run(&t, &stock, None);
+    unsafe { std::env::remove_var(OLD_THINNING_ENV) };
+    assert!(!switched.reused && warned(&switched), "{:?}", switched.warnings);
+    assert!(!warned(&run(&t, &stock, None)));
+}
+
 fn fixture_db(t: &Tree) -> Vec<u8> {
     let path = t.0.join("fixture.db");
     let conn = rusqlite::Connection::open(&path).unwrap();

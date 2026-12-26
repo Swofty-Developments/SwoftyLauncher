@@ -215,3 +215,230 @@ fn a_line_file_that_asks_for_a_rule_this_launcher_lacks_says_to_update_it() {
     );
     assert!(read(b"not json").is_err());
 }
+
+/// What the older and the newer rule keep of each lap of [`made_lap`], a lap to a line: the race line's nodes, then the
+/// lap's and the pit lane's kept points as bits in hex digits, lowest first, for the one rule and for the other. A
+/// version of both rules in another language wrote it, so the two check each other.
+const MADE_LAPS: &str = include_str!("made_laps.txt");
+
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) % n
+    }
+
+    fn thousandths(&mut self, n: u64) -> f64 {
+        self.below(n) as f64 / 1000.0
+    }
+}
+
+/// Made-up lap `k`: 60 to 440 points over up to six waves, hills, a road of changing width, a pit lane, and on some
+/// a start or finish between two points.
+fn made_lap(k: usize) -> AiLine {
+    use std::f64::consts::TAU;
+    let mut dice = Dice(0x9E37_79B9_7F4A_7C15u64.wrapping_mul(k as u64 + 1));
+    let d = &mut dice;
+    let (least, more) = [(60, 30), (150, 60), (200, 100), (250, 100), (300, 140)][k % 5];
+    let n = (least + d.below(more)) as usize;
+    let step = 500 + d.below(900);
+    let radius = (n as u64 * step) as f64 / TAU;
+    let waves: Vec<(f64, f64, f64)> = (0..3 + d.below(3))
+        .map(|_| {
+            let h = (2 + d.below(24)) as f64;
+            (h, radius * d.below(1100) as f64 / 1000.0 / h, d.thousandths(6283))
+        })
+        .collect();
+    let hill = d.below(1500) as f64;
+    let turned = d.thousandths(6283);
+    let inside = (1500 + d.below(1500)) as f64;
+    let m = [25, 40, 50, 60, 60][k % 5] + d.below(15) as usize;
+    let from = 5 + d.below((n - m - 10) as u64) as usize;
+    let w: Vec<f32> = (0..8).map(|_| (17 + d.below(110)) as f32 / 16.0).collect();
+    let at = |i: usize, off: f64| {
+        let a = TAU * i as f64 / n as f64;
+        let wave = waves
+            .iter()
+            .fold(0.0, |sum, (h, b, p)| sum + b * (h * a + p).sin());
+        let r = radius + wave - off;
+        [r * a.cos(), r * a.sin(), hill * (2.0 * a + turned).sin()].map(|v| (v * 10.0 + 0.5).floor() / 10.0)
+    };
+    let lap: Vec<[f64; 3]> = (0..n).map(|i| at(i, 0.0)).collect();
+    let pit: Vec<[f64; 3]> = (0..=m)
+        .map(|i| at(from + i, inside * (i.min(m - i) as f64 / 8.0).min(1.0)))
+        .collect();
+    let between = |i: usize, f: u64| {
+        let (a, b) = (lap[i], lap[(i + 1) % n]);
+        [0, 1, 2].map(|j| a[j] + (b[j] - a[j]) * f as f64 / 8.0)
+    };
+    let s = d.below(n as u64) as usize;
+    let start = between(s, d.below(8));
+    let finish = (d.below(3) != 0).then(|| {
+        let e = d.below(n as u64) as usize;
+        between(e, d.below(8))
+    });
+    let pit_stops = match d.below(4) {
+        0 => Vec::new(),
+        _ => {
+            let b = m / 3 + d.below(4) as usize;
+            vec![pit[b], pit[b + m / 4]]
+        }
+    };
+    AiLine {
+        start,
+        finish,
+        pit_stops,
+        widths: (0..n).map(|i| [w[i * 4 / n], w[4 + i * 4 / n]]).collect(),
+        lap,
+        pit,
+        ..AiLine::default()
+    }
+}
+
+/// The nodes of `made` and which points of `ai` they stand on, as [`MADE_LAPS`] has them.
+fn kept_bits(made: &Component, ai: &AiLine) -> String {
+    let t = made.track_nodes as usize;
+    let bits = |points: &[[f64; 3]], nodes: &[Node], ends: bool| -> String {
+        points
+            .chunks(4)
+            .enumerate()
+            .map(|(c, four)| {
+                let on = |j: usize, q: &[f64; 3]| {
+                    let i = c * 4 + j;
+                    (ends && (i == 0 || i + 1 == points.len())) || nodes.iter().any(|n| n.pos == *q)
+                };
+                let v = four
+                    .iter()
+                    .enumerate()
+                    .fold(0, |v, (j, q)| v | (u32::from(on(j, q)) << j));
+                char::from_digit(v, 16).unwrap()
+            })
+            .collect()
+    };
+    format!(
+        "{} {} {}",
+        made.nodes.len(),
+        bits(&ai.lap, &made.nodes[..t], false),
+        bits(&ai.pit, &made.nodes[t + 2..made.nodes.len() - 2], true)
+    )
+}
+
+/// Checks every eighth made-up lap from `first`, so that the tests share them out.
+fn made_laps_from(first: usize) {
+    let host = oval();
+    let rows: Vec<&str> = MADE_LAPS.lines().collect();
+    assert_eq!(rows.len(), 200);
+    for (k, row) in rows.iter().enumerate().skip(first).step_by(8) {
+        let ai = made_lap(k);
+        let old = kept_bits(&from_ai(&ai, &host).unwrap(), &ai);
+        let new = kept_bits(&from_ai(&asked(&ai), &host).unwrap(), &ai);
+        assert_eq!(format!("{old} {new}"), *row, "lap {k}");
+    }
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_first_made_up_laps() {
+    made_laps_from(0);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_second_made_up_laps() {
+    made_laps_from(1);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_third_made_up_laps() {
+    made_laps_from(2);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_fourth_made_up_laps() {
+    made_laps_from(3);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_fifth_made_up_laps() {
+    made_laps_from(4);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_sixth_made_up_laps() {
+    made_laps_from(5);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_seventh_made_up_laps() {
+    made_laps_from(6);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_eighth_made_up_laps() {
+    made_laps_from(7);
+}
+
+#[test]
+fn the_switch_for_the_older_rule_thins_a_marked_line_as_an_unmarked_one() {
+    let ai = winding([3.0, 3.0]);
+    let host = oval();
+    let old = from_ai(&ai, &host).unwrap();
+    let marked = asked(&ai);
+    assert_ne!(from_ai(&marked, &host).unwrap(), old);
+    // SAFETY: nextest runs every test in a process of its own.
+    unsafe { std::env::set_var(OLD_THINNING_ENV, "1") };
+    let switched = from_ai(&marked, &host);
+    unsafe { std::env::remove_var(OLD_THINNING_ENV) };
+    assert_eq!(switched.unwrap(), old);
+}
+
+/// Every line file `<track>.json` of the folder `F1M_THINNING_DIR` by both rules, against that folder's `expected.txt`
+/// with a track's name and then a line as [`MADE_LAPS`] has them. Real tracks' lines are not in this repository.
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_real_tracks() {
+    let Some(dir) = std::env::var_os("F1M_THINNING_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let host = oval();
+    let expected = std::fs::read_to_string(dir.join("expected.txt")).unwrap();
+    let mut wrong = Vec::new();
+    for row in expected.lines() {
+        let (name, want) = row.split_once(' ').unwrap();
+        let Source::Ai(ai) = read(&std::fs::read(dir.join(format!("{name}.json"))).unwrap()).unwrap() else {
+            panic!("{name} is a splice");
+        };
+        assert_eq!(ai.thinning, None, "{name}");
+        let timed = |ai: &AiLine| {
+            let from = std::time::Instant::now();
+            (from_ai(ai, &host).unwrap(), from.elapsed().as_millis())
+        };
+        let ((old, old_ms), (new, new_ms)) = (timed(&ai), timed(&asked(&ai)));
+        let got = format!("{} {}", kept_bits(&old, &ai), kept_bits(&new, &ai));
+        let n = ai.lap.len();
+        let fine = AiLine {
+            lap: drawn(&ai.lap, true).into_iter().take(n * 24).step_by(6).collect(),
+            widths: (0..n * 4)
+                .map(|i| {
+                    let (a, b) = (ai.widths[i / 4], ai.widths[(i / 4 + 1) % n]);
+                    [0, 1].map(|j| a[j] + (b[j] - a[j]) * (i % 4) as f32 / 4.0)
+                })
+                .collect(),
+            ..(*ai).clone()
+        };
+        println!(
+            "TRACK {name} same {} | old {}+{} new {}+{} | lap, over the edge, pit: old {:.2?} new {:.2?} | ms old {old_ms} new {new_ms}",
+            got == want,
+            old.track_nodes,
+            old.pit_nodes,
+            new.track_nodes,
+            new.pit_nodes,
+            off(&old, &fine),
+            off(&new, &fine),
+        );
+        if got != want {
+            wrong.push(name);
+        }
+    }
+    assert!(wrong.is_empty(), "other points on {wrong:?}");
+}

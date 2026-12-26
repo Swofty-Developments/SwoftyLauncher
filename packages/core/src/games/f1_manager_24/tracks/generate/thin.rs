@@ -447,7 +447,8 @@ fn cut(kept: &Kept, w: usize, i: usize) -> Kept {
     out
 }
 
-/// The points of the lap and of the pit lane to keep, at most `most` nodes with the two more a pit lane's ends take.
+/// The points of the lap and of the pit lane to keep, at most `most` nodes with the two more a pit lane's ends take, or
+/// as many as the points that have to stay and the gaps between them need.
 /// Every anchor and stop stays, and no two in a row are further apart than the older rule has them.
 pub(super) fn thin(whole: &Whole, most: usize) -> (Vec<usize>, Vec<usize>) {
     let mut lane = whole.pit.to_vec();
