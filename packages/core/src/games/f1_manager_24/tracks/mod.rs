@@ -955,7 +955,7 @@ fn layout_line(p: &Planned, zen: &Zen, at: usize, layout: &Layout) -> Result<(Ve
             line
         }
         Layout::Line(file) => {
-            let source: generate::Source = serde_json::from_slice(&addon_file(&p.addon.dir, file)?)
+            let source = generate::read(&addon_file(&p.addon.dir, file)?)
                 .map_err(|e| Error::Other(format!("{file}: {e}")))?;
             let base = component::Component::parse(zen.export_data(at)?)?;
             let built = generate::build(&source, &base).map_err(|e| Error::Other(format!("{file}: {e}")))?;

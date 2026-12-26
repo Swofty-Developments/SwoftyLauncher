@@ -6,6 +6,8 @@ use swofty_formats::unreal::zen::Package as Zen;
 use super::*;
 use crate::games::f1_manager_24::build::stock::{Paks, Stock};
 
+mod thinning;
+
 fn at(node: usize, distance: f32, off_line: f32) -> Position {
     Position {
         node: node as i32,
