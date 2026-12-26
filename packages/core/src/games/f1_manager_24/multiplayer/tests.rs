@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, FILES, answer, install, set_bridge};
 use super::{
-    AddonAt, Career, Here, Keep, LastDays, Link, Listed, ListedCareer, Live, Look, MissingAddon, NotGot,
+    AddonAt, Career, Got, Here, Keep, LastDays, Link, Listed, ListedCareer, Live, Look, MissingAddon, NotGot,
     OpenSeat, REPLACED, Refusal, Room, RoomAddons, RoomCareer, START_GRACE, SUMMARY_MAX, SaveAt, Standing,
-    choose_args, edit_summary, get_room_addon, missing_room_addons, off_in_room, play_own, play_room_set,
-    session_set, stated_addons,
+    choose_args, edit_summary, get_room_addon, get_room_addon_from, missing_room_addons, off_in_room,
+    play_own, play_room_set, session_set, stated_addons,
 };
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
@@ -618,7 +618,10 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_left_as_it_is() {
         have: None,
     };
     assert_eq!(
-        get_room_addon(&data, None, &missing, &|got| panic!("nothing to get: {got:?}")).unwrap(),
+        get_room_addon(&data, None, &missing, false, &|got| panic!(
+            "nothing to get: {got:?}"
+        ))
+        .unwrap(),
         "a.track 0.1.4 is here already"
     );
     assert!(store.on().is_empty(), "the player's own profile stays as it was");
@@ -646,6 +649,75 @@ fn the_rooms_older_version_goes_in_for_a_newer_one_and_touches_no_other_addon() 
     assert!(missing_room_addons(&data, &own).is_empty());
     let on: Vec<String> = store.on().into_iter().map(|a| a.manifest.id).collect();
     assert_eq!(on, ["own.hud"]);
+}
+
+#[test]
+fn a_copy_the_registry_does_not_have_is_replaced_only_on_a_click() {
+    use crate::catalog::{Addon, Trouble};
+    let data = temp("mp-room-own").join("data");
+    installed(&data, "a.track", "0.1.5");
+    let main = Store::new(&data)
+        .addons_dir()
+        .join("a.track/ui/swofty/addons/a.track/main.js");
+    std::fs::write(&main, b"mine").unwrap();
+    let lists = |versions: &[&str]| -> Addon {
+        let versions: Vec<Value> = versions
+            .iter()
+            .map(|v| json!({ "version": v, "size": 9, "sha256": "00", "url": "http://127.0.0.1:1/a.zip" }))
+            .collect();
+        serde_json::from_value(json!({ "id": "a.track", "name": "A", "versions": versions })).unwrap()
+    };
+    let get = |clicked: bool, says: Result<Addon, Trouble>| {
+        let found = std::cell::Cell::new(false);
+        let lacks = missing_room_addons(&data, &[at("a.track", "0.1.4")]).remove(0);
+        let got = get_room_addon_from(
+            &data,
+            &lacks,
+            clicked,
+            &|got| found.set(found.get() || matches!(got, Got::Found { .. })),
+            || says,
+        );
+        assert_eq!(std::fs::read(&main).unwrap(), b"mine");
+        (got.unwrap_err(), found.get())
+    };
+
+    let (why, download) = get(false, Ok(lists(&["0.1.4", "0.1.3"])));
+    assert!(matches!(&why, NotGot::Own(e) if e.contains("0.1.5")), "{why:?}");
+    assert!(!download);
+    let (why, download) = get(false, Err(Trouble::Offline("no answer".into())));
+    assert!(
+        matches!(why, NotGot::Offline(_)) && !download,
+        "nobody can say whose it is"
+    );
+    let (why, download) = get(false, Err(Trouble::Failed("http://x: HTTP 404".into())));
+    assert!(matches!(why, NotGot::Unlisted(_)) && !download);
+
+    let (why, download) = get(true, Ok(lists(&["0.1.4"])));
+    assert!(!matches!(why, NotGot::Own(_)) && download, "the click: {why:?}");
+    let (why, download) = get(false, Ok(lists(&["0.1.4", "0.1.5"])));
+    assert!(
+        !matches!(why, NotGot::Own(_)) && download,
+        "the registry's own: {why:?}"
+    );
+
+    std::fs::write(Store::new(&data).addons_dir().join("a.track/swofty.json"), b"{").unwrap();
+    let (why, download) = get(false, Ok(lists(&["0.1.4", "0.1.5"])));
+    assert!(
+        matches!(why, NotGot::Own(_)) && !download,
+        "half written: {why:?}"
+    );
+}
+
+#[test]
+fn a_newer_version_here_is_told_by_its_number() {
+    let lacks = |have: Option<&str>| MissingAddon {
+        id: "a".into(),
+        version: "1.9.0".into(),
+        have: have.map(str::to_owned),
+    };
+    assert!(lacks(Some("1.10.0")).newer_here());
+    assert!(!lacks(Some("1.8.9")).newer_here());
+    assert!(!lacks(None).newer_here());
 }
 
 #[test]

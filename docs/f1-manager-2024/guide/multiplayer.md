@@ -29,6 +29,8 @@ Keep your team for the whole career, and don't pick a team someone else has. If 
 
 Everyone in a room plays with the same addon versions. When you join, the launcher installs the versions the room plays with, also over a newer version you have. It leaves your other addons alone, and offers updates for the room's addons again once you leave the room.
 
+Two things stay as they are until you decide. If you have a version of a room addon that isn't on the Addon Browser, such as one you made or changed yourself, the page names it, and **Get room addons** replaces it. If you host and have a newer version than the room, **Update room addons** makes yours the room's, and **Get room addons** installs the room's.
+
 If a download fails, the page says why, and **Try again** repeats it. To install them yourself, turn off **Install a room's addons automatically** in **Settings** for F1 Manager 2024. **Get room addons** then installs them.
 
 The launcher then starts the game. Always start the game from the launcher while you are in a room, and keep the launcher open while you play.

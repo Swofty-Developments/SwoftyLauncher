@@ -83,7 +83,7 @@ impl Shell {
             Group::new(tr("Multiplayer")).row(
                 SettingRow::new(tr("Install a room's addons automatically"))
                     .description(tr(
-                        "On by default. When you join a room, the launcher installs the addon versions the room plays with, also over a newer version you have. When off, Get room addons on the Multiplayer page installs them",
+                        "On by default. When you join a room, the launcher installs the addon versions the room plays with, also over a newer version you have. Your own copy of an addon stays until you press Get room addons. When off, Get room addons on the Multiplayer page installs them",
                     ))
                     .control(auto),
             ),

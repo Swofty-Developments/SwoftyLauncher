@@ -627,6 +627,15 @@ pub struct MissingAddon {
     pub have: Option<String>,
 }
 
+impl MissingAddon {
+    /// Whether the version here is newer than the room's.
+    pub fn newer_here(&self) -> bool {
+        let read = |v: &str| semver::Version::parse(v).ok();
+        let (here, room) = (self.have.as_deref().and_then(read), read(&self.version));
+        here.zip(room).is_some_and(|(here, room)| here > room)
+    }
+}
+
 /// The room's addons next to this computer's, as the module reads them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -667,6 +676,8 @@ pub enum NotGot {
     Offline(String),
     /// The registry has no such version of it.
     Unlisted(String),
+    /// The copy here isn't the registry's, so it may be the player's own work: only their click replaces it.
+    Own(String),
     DiskFull(String),
     Failed(String),
 }
@@ -675,7 +686,7 @@ impl NotGot {
     /// The error behind it.
     pub fn detail(&self) -> &str {
         match self {
-            Self::Offline(e) | Self::Unlisted(e) | Self::DiskFull(e) | Self::Failed(e) => e,
+            Self::Offline(e) | Self::Unlisted(e) | Self::Own(e) | Self::DiskFull(e) | Self::Failed(e) => e,
         }
     }
 
@@ -699,12 +710,40 @@ impl NotGot {
 /// Gets the room addon `m` into the data folder `root` at the room's version from the registry (asked as `token`,
 /// for an addon it shows only to some accounts), for room sessions, which turn it on ([`play_room_set`]), and tells
 /// `report` how far it is. One installed here at that version is left as it is, and a new one stays off in the
-/// player's own profile. A download that breaks off goes on from there the next time. Gives a line for the log.
+/// player's own profile. A download that breaks off goes on from there the next time. A copy of it the registry doesn't
+/// have is replaced only when the player `clicked`. Gives a line for the log.
 pub fn get_room_addon(
     root: &Path,
     token: Option<&str>,
     m: &MissingAddon,
+    clicked: bool,
     report: &dyn Fn(Got),
+) -> Result<String, NotGot> {
+    get_room_addon_from(root, m, clicked, report, || {
+        crate::catalog::fetch_one_as(root, &m.id, token)
+    })
+}
+
+/// What the player has of `addon` that the registry doesn't, for the log: a version it never had, or a folder that
+/// can't be read. None when nothing is here, or a version of the registry's.
+fn own_copy(store: &super::addons::Store, addon: &crate::catalog::Addon) -> Option<String> {
+    let (here, unreadable) = store.read();
+    if let Some(u) = unreadable.iter().find(|u| u.id == addon.id) {
+        return Some(format!("the {} here can't be read: {}", u.id, u.reason));
+    }
+    let have = &here.iter().find(|a| a.manifest.id == addon.id)?.manifest.version;
+    let mut known = addon.versions.iter().chain(&addon.latest);
+    (!known.any(|v| v.version == *have))
+        .then(|| format!("the registry has no {} {have}, which is here", addon.id))
+}
+
+/// [`get_room_addon`] with what the registry says about the addon from `fetch`.
+fn get_room_addon_from(
+    root: &Path,
+    m: &MissingAddon,
+    clicked: bool,
+    report: &dyn Fn(Got),
+    fetch: impl FnOnce() -> Result<crate::catalog::Addon, crate::catalog::Trouble>,
 ) -> Result<String, NotGot> {
     use crate::catalog::{Stage, Trouble, requires::Event};
     let store = super::addons::Store::new(root);
@@ -717,7 +756,7 @@ pub fn get_room_addon(
         return Ok(format!("{} {} is here already", m.id, m.version));
     }
     let was_on = store.on().iter().any(|a| a.manifest.id == m.id);
-    let addon = crate::catalog::fetch_one_as(root, &m.id, token).map_err(|t| match t {
+    let addon = fetch().map_err(|t| match t {
         Trouble::Failed(e) if e.contains("HTTP 404") => NotGot::Unlisted(e),
         Trouble::Offline(e) | Trouble::Failed(e) => NotGot::Offline(e),
     })?;
@@ -726,6 +765,9 @@ pub fn get_room_addon(
         .into_iter()
         .find(|v| v.version.to_string() == m.version)
         .ok_or_else(|| NotGot::Unlisted(format!("the registry has no {} {}", m.id, m.version)))?;
+    if let Some(own) = own_copy(&store, &addon).filter(|_| !clicked) {
+        return Err(NotGot::Own(own));
+    }
     report(Got::Found {
         name: addon.name.clone(),
         size: v.size,

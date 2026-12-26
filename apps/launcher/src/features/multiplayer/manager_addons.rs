@@ -59,6 +59,8 @@ pub(super) struct Row {
     pub(super) name: Option<String>,
     pub(super) size: Option<u64>,
     pub(super) state: State,
+    /// The player clicked for it, so it may go in for a copy of their own.
+    pub(super) clicked: bool,
 }
 
 impl Row {
@@ -68,6 +70,7 @@ impl Row {
             name: None,
             size: None,
             state,
+            clicked: false,
         }
     }
 
@@ -86,6 +89,11 @@ impl Row {
             Got::Held => self.state = State::Held,
             Got::Installing => self.state = State::Installing,
         }
+    }
+
+    /// Whether the player's own copy stayed for it.
+    fn own(&self) -> bool {
+        matches!(self.state, State::Failed(NotGot::Own(_)))
     }
 
     /// How much of its download is here, from 0 to 1.
@@ -130,7 +138,8 @@ impl Wanted {
         }
     }
 
-    /// What the `room` this launcher is in wants, of whose addons `missing` aren't here.
+    /// What the `room` this launcher is in wants, of whose addons `missing` aren't here. A host's newer ones may be about
+    /// to become the room's, so the host picks between Get and Update room addons.
     pub(super) fn of_room(room: &Room, missing: &[MissingAddon]) -> Option<Self> {
         let set = room
             .played_set()
@@ -138,7 +147,11 @@ impl Wanted {
             .map(|a| format!("{}@{}", a.id, a.version));
         room.room_addons.then(|| Self {
             key: format!("in {}: {}", room.code, set.collect::<Vec<_>>().join(" ")),
-            lacks: missing.to_vec(),
+            lacks: missing
+                .iter()
+                .filter(|a| !(room.host && a.newer_here()))
+                .cloned()
+                .collect(),
         })
     }
 
@@ -219,16 +232,29 @@ impl Getting {
         self.running
     }
 
-    /// Adds `wanted` to what is got: new ones wait, failed ones wait again, the others go on as they are.
-    pub(super) fn ask(&mut self, wanted: &[MissingAddon]) {
+    /// Adds `wanted` to what is got: new ones wait, failed ones wait again, the others go on as they are. Only the ones
+    /// the player `clicked` for go in for a copy of their own.
+    pub(super) fn ask(&mut self, wanted: &[MissingAddon], clicked: bool) {
         let mut rows = lock(&self.rows);
         for addon in wanted {
             match rows.iter_mut().find(|r| r.is(addon)) {
-                Some(row) if matches!(row.state, State::Failed(_)) => row.state = State::Waiting,
-                Some(_) => {}
-                None => rows.push(Row::new(addon, State::Waiting)),
+                Some(row) if matches!(row.state, State::Failed(_)) => {
+                    row.state = State::Waiting;
+                    row.clicked = clicked;
+                }
+                Some(row) => row.clicked |= clicked,
+                None => rows.push(Row {
+                    clicked,
+                    ..Row::new(addon, State::Waiting)
+                }),
             }
         }
+    }
+
+    /// Asks for the addons of `wanted` without the player's click.
+    fn ask_by_itself(&mut self, wanted: &Wanted) {
+        self.auto.got(wanted);
+        self.ask(&wanted.lacks, false);
     }
 
     /// Lets go of the ready ones while nothing runs: the next list, read from the disk, says what is still missing.
@@ -384,23 +410,27 @@ pub(super) fn host_lacks(
     })
 }
 
-/// Gets the waiting `rows` one after the other with `get`. One that fails doesn't stop the ones after it.
-pub(super) fn work(rows: &Mutex<Vec<Row>>, get: impl Fn(&MissingAddon, &dyn Fn(Got)) -> Result<(), NotGot>) {
+/// Gets the waiting `rows` one after the other with `get`, which hears whether the player clicked for it. One that fails
+/// doesn't stop the ones after it.
+pub(super) fn work(
+    rows: &Mutex<Vec<Row>>,
+    get: impl Fn(&MissingAddon, bool, &dyn Fn(Got)) -> Result<(), NotGot>,
+) {
     loop {
         let next = lock(rows)
             .iter_mut()
             .find(|r| r.state == State::Waiting)
             .map(|r| {
                 r.state = State::Downloading(0);
-                r.addon.clone()
+                (r.addon.clone(), r.clicked)
             });
-        let Some(addon) = next else { return };
+        let Some((addon, clicked)) = next else { return };
         let set = |change: &dyn Fn(&mut Row)| {
             if let Some(row) = lock(rows).iter_mut().find(|r| r.is(&addon)) {
                 change(row);
             }
         };
-        let ended = match get(&addon, &|got| set(&|row| row.heard(got.clone()))) {
+        let ended = match get(&addon, clicked, &|got| set(&|row| row.heard(got.clone()))) {
             Ok(()) => State::Ready,
             Err(why) => State::Failed(why),
         };
@@ -409,8 +439,14 @@ pub(super) fn work(rows: &Mutex<Vec<Row>>, get: impl Fn(&MissingAddon, &dyn Fn(G
 }
 
 /// Gets `addon` and writes how it went to the log.
-fn get(root: &Path, token: Option<&str>, addon: &MissingAddon, report: &dyn Fn(Got)) -> Result<(), NotGot> {
-    let got = mp::get_room_addon(root, token, addon, report);
+fn get(
+    root: &Path,
+    token: Option<&str>,
+    addon: &MissingAddon,
+    clicked: bool,
+    report: &dyn Fn(Got),
+) -> Result<(), NotGot> {
+    let got = mp::get_room_addon(root, token, addon, clicked, report);
     match &got {
         Ok(line) => note(&format!("multiplayer: F1 Manager 2024: room addons: {line}")),
         Err(why) => note(&format!(
@@ -456,6 +492,7 @@ pub(super) fn reason(why: &NotGot) -> &'static str {
         NotGot::Unlisted(_) => {
             tr("This version is no longer offered. Ask the host to update the room's addons.")
         }
+        NotGot::Own(_) => tr("Your own copy stays. Get room addons replaces it with the room's version."),
         NotGot::DiskFull(_) => tr("There isn't enough free space on the disk."),
         NotGot::Failed(_) => tr("It couldn't be installed."),
     }
@@ -505,7 +542,7 @@ impl Shell {
         };
         if !listed.is_empty() {
             self.manager.error = None;
-            self.manager.getting.ask(&listed);
+            self.manager.getting.ask(&listed, true);
             self.manager_addons_start(cx);
             return;
         }
@@ -525,7 +562,7 @@ impl Shell {
                         Some(Dialog::Join(j)) => j.addons = missing.clone(),
                         _ => this.manager.missing = missing.clone(),
                     }
-                    this.manager.getting.ask(&missing);
+                    this.manager.getting.ask(&missing, true);
                     this.manager_addons_start(cx);
                 }
                 Err(e) => this.manager.error = Some(e),
@@ -605,9 +642,7 @@ impl Shell {
             "multiplayer: F1 Manager 2024: room addons: getting {} by itself",
             names.join(", ")
         ));
-        let getting = &mut self.manager.getting;
-        getting.auto.got(wanted);
-        getting.ask(&wanted.lacks);
+        self.manager.getting.ask_by_itself(wanted);
         self.manager_addons_start(cx);
     }
 
@@ -666,7 +701,9 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .spawn(async move {
-                    work(&rows, |addon, report| get(&root, token.as_deref(), addon, report));
+                    work(&rows, |addon, clicked, report| {
+                        get(&root, token.as_deref(), addon, clicked, report)
+                    });
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -701,6 +738,7 @@ impl Shell {
     }
 
     fn manager_addons_ended(&mut self, cx: &mut Context<Self>) {
+        self.manager_addons_own(cx);
         let m = &mut self.manager;
         if let Some(room) = &m.view.room {
             m.missing = mp::missing_room_addons(&self.store.root, room.played_set());
@@ -717,6 +755,34 @@ impl Shell {
         }
         self.manager_addons_check(cx);
         cx.notify();
+    }
+
+    /// Names the addons the player has a copy of their own of, which only their click replaces.
+    fn manager_addons_own(&self, cx: &mut Context<Self>) {
+        let m = &self.manager;
+        let wanted = match &m.dialog {
+            Some(Dialog::Join(j)) => &j.addons,
+            _ => &m.missing,
+        };
+        let own: Vec<String> = m
+            .getting
+            .shown(wanted)
+            .into_iter()
+            .filter(Row::own)
+            .map(|r| {
+                let name = self.manager_addon_name(&r.addon.id);
+                name.unwrap_or(r.addon.id)
+            })
+            .collect();
+        if !own.is_empty() {
+            post(
+                Notification::info(trf!(
+                    "The launcher left your own copy of {addons} as it is. Get room addons on the Multiplayer page replaces it with the room's version.",
+                    addons = own.join(", ")
+                )),
+                cx,
+            );
+        }
     }
 
     /// Reads again which room addons are missing once the addons installed here changed: one removed while the room is
@@ -930,15 +996,16 @@ impl Shell {
             .map(|row| self.with_listing(row))
             .collect();
         let ready = rows.iter().filter(|r| r.state == State::Ready).count();
+        let own = rows.iter().filter(|r| r.own()).count();
         let failed = rows
             .iter()
-            .filter(|r| matches!(r.state, State::Failed(_)))
+            .filter(|r| matches!(r.state, State::Failed(_)) && !r.own())
             .count();
         let idle = rows.iter().any(|r| r.state == State::Idle);
         let sizes: Option<u64> = rows.iter().map(|r| r.size).sum();
         let part = total(&rows);
         let line = match sizes.filter(|s| *s > 0) {
-            Some(size) if ready + failed < rows.len() && !idle => trf!(
+            Some(size) if ready + failed + own < rows.len() && !idle => trf!(
                 "{done} of {size} \u{00b7} {percent}",
                 done = format::size((size as f64 * part as f64) as u64),
                 size = format::size(size),
@@ -956,7 +1023,7 @@ impl Shell {
                 .loading(working == Some(Work::GetAddons))
                 .disabled(working.is_some())
         };
-        let action = if idle {
+        let action = if idle || own > 0 {
             Some(
                 main(tr("Get room addons"))
                     .on_click(cx.listener(|this, _, _, cx| this.manager_get_room_addons(cx))),
@@ -1103,7 +1170,7 @@ impl Shell {
             State::Failed(why) => {
                 let says = reason(why);
                 let tip = SharedString::from(format!("{says}\n{}", why.detail()));
-                small(says.to_owned(), p.error)
+                small(says.to_owned(), if row.own() { p.warning } else { p.error })
                     .id(("f1m-mp-addon-why", i))
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .into_any_element()
@@ -1135,6 +1202,7 @@ impl Shell {
                     .text_color(p.success)
                     .into_any_element(),
             ),
+            State::Failed(NotGot::Own(_)) => None,
             State::Failed(_) => {
                 let addon = addon.clone();
                 Some(
@@ -1143,7 +1211,7 @@ impl Shell {
                         .tap_xs()
                         .label(tr("Try again"))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.manager.getting.ask(std::slice::from_ref(&addon));
+                            this.manager.getting.ask(std::slice::from_ref(&addon), true);
                             this.manager_addons_start(cx);
                         }))
                         .into_any_element(),
@@ -1265,9 +1333,9 @@ mod tests {
         let wanted = [addon("a"), addon("b"), addon("c")];
         let mut getting = Getting::default();
         assert_eq!(states(&getting, &wanted), [State::Idle, State::Idle, State::Idle]);
-        getting.ask(&wanted);
+        getting.ask(&wanted, true);
         let why = NotGot::Offline("reset".into());
-        work(&getting.rows, |a, report| {
+        work(&getting.rows, |a, _, report| {
             report(found(100));
             match a.id.as_str() {
                 "b" => Err(why.clone()),
@@ -1278,13 +1346,13 @@ mod tests {
         assert_eq!(states(&getting, &wanted), [State::Ready, failed, State::Ready]);
         assert!(!getting.all_ready(&wanted));
 
-        getting.ask(&wanted[1..2]);
+        getting.ask(&wanted[1..2], true);
         assert_eq!(
             states(&getting, &wanted),
             [State::Ready, State::Waiting, State::Ready]
         );
         let tried = Mutex::new(Vec::new());
-        work(&getting.rows, |a, _| {
+        work(&getting.rows, |a, _, _| {
             tried.lock().unwrap().push(a.id.clone());
             Ok(())
         });
@@ -1297,7 +1365,7 @@ mod tests {
     fn a_dialog_opened_again_shows_the_running_download() {
         let wanted = [addon("a"), addon("b")];
         let mut getting = Getting::default();
-        getting.ask(&wanted);
+        getting.ask(&wanted, true);
         getting.running = true;
         lock(&getting.rows)[0].heard(found(100));
         lock(&getting.rows)[0].heard(Got::Bytes(40));
@@ -1307,7 +1375,7 @@ mod tests {
             states(&getting, &wanted),
             [State::Downloading(40), State::Waiting]
         );
-        getting.ask(&wanted);
+        getting.ask(&wanted, true);
         assert_eq!(lock(&getting.rows).len(), 2, "asked twice, got once");
         assert_eq!(
             states(&getting, &wanted),
@@ -1488,6 +1556,8 @@ mod tests {
         room: Room,
         here: BTreeMap<String, String>,
         registry: Vec<AddonAt>,
+        /// The addons here that aren't the registry's.
+        own: Vec<String>,
         getting: Getting,
         /// Every addon the registry was asked for.
         asked: Mutex<Vec<String>>,
@@ -1499,14 +1569,14 @@ mod tests {
                 room: room(host, set),
                 here: here.iter().map(|(i, v)| ((*i).into(), (*v).into())).collect(),
                 registry: set.to_vec(),
+                own: Vec::new(),
                 getting: Getting::default(),
                 asked: Mutex::default(),
             }
         }
 
-        fn wanted(&self) -> Wanted {
-            let lacks: Vec<MissingAddon> = self
-                .room
+        fn lacks(&self) -> Vec<MissingAddon> {
+            self.room
                 .played_set()
                 .iter()
                 .filter(|a| self.here.get(&a.id) != Some(&a.version))
@@ -1515,16 +1585,25 @@ mod tests {
                     version: a.version.clone(),
                     have: self.here.get(&a.id).cloned(),
                 })
-                .collect();
-            Wanted::of_room(&self.room, &lacks).unwrap()
+                .collect()
         }
 
-        fn get(&mut self) {
+        fn wanted(&self) -> Wanted {
+            Wanted::of_room(&self.room, &self.lacks()).unwrap()
+        }
+
+        /// What the launcher gets by itself, or what the button does when the player `clicked` it.
+        fn get(&mut self, clicked: bool) {
             let wanted = self.wanted();
-            self.getting.auto.got(&wanted);
-            self.getting.ask(&wanted.lacks);
-            work(&self.getting.rows, |a, _| {
+            match clicked {
+                true => self.getting.ask(&self.lacks(), true),
+                false => self.getting.ask_by_itself(&wanted),
+            }
+            work(&self.getting.rows, |a, clicked, _| {
                 self.asked.lock().unwrap().push(a.id.clone());
+                if self.own.contains(&a.id) && !clicked {
+                    return Err(NotGot::Own("not the registry's".into()));
+                }
                 match self
                     .registry
                     .iter()
@@ -1548,7 +1627,7 @@ mod tests {
             let wanted = self.wanted();
             let due = self.getting.auto.due(&wanted, waits);
             if due {
-                self.get();
+                self.get(false);
             }
             due
         }
@@ -1566,10 +1645,14 @@ mod tests {
     }
 
     #[test]
-    fn a_host_or_guest_with_newer_addons_gets_the_rooms_by_itself_once() {
+    fn a_host_or_guest_gets_the_rooms_addons_by_itself_once() {
         let set = [at("a.season", "1.2.0"), at("b.look", "1.0.0")];
-        for (who, host) in [("host", true), ("guest", false)] {
-            let here = [("a.season", "1.3.0"), ("b.look", "1.0.0"), ("own.hud", "4.0.0")];
+        for (who, host, season) in [
+            ("host", true, "1.1.0"),
+            ("guest", false, "1.1.0"),
+            ("guest", false, "1.3.0"),
+        ] {
+            let here = [("a.season", season), ("b.look", "1.0.0"), ("own.hud", "4.0.0")];
             let mut player = Player::new(host, &set, &here);
             assert!(player.tick(false), "{who}");
             assert_eq!(player.has("a.season"), Some("1.2.0"), "{who}");
@@ -1588,13 +1671,63 @@ mod tests {
     }
 
     #[test]
-    fn a_host_and_a_guest_who_are_both_newer_end_on_the_same_versions() {
+    fn a_host_keeps_a_newer_version_and_picks_what_the_room_plays_with() {
+        let set = [
+            at("a.season", "1.2.0"),
+            at("b.look", "1.10.0"),
+            at("c.cars", "2.0.0"),
+        ];
+        let mut host = Player::new(true, &set, &[("a.season", "1.3.0"), ("b.look", "1.9.0")]);
+        assert!(host.tick(false), "the older and the missing one");
+        assert_eq!(host.has("a.season"), Some("1.3.0"), "the newer one stays");
+        assert_eq!(host.has("b.look"), Some("1.10.0"));
+        assert_eq!(host.has("c.cars"), Some("2.0.0"));
+        assert!((0..100).all(|_| !host.tick(false)));
+        assert!(!host.play(), "Play names the choice, as before");
+        assert_eq!(
+            states(&host.getting, &host.lacks()),
+            [State::Idle],
+            "with Get room addons"
+        );
+        host.get(true);
+        assert_eq!(host.has("a.season"), Some("1.2.0"), "the button");
+    }
+
+    #[test]
+    fn an_own_copy_stays_until_the_player_clicks() {
+        let set = [at("a.season", "1.2.0"), at("b.look", "1.0.0")];
+        for played in [false, true] {
+            let mut guest = Player::new(false, &set, &[("a.season", "1.1.5")]);
+            guest.own.push("a.season".into());
+            match played {
+                true => {
+                    assert!(guest.play(), "Play gets them first");
+                    guest.get(false);
+                }
+                false => assert!(guest.tick(false)),
+            }
+            assert_eq!(guest.has("a.season"), Some("1.1.5"), "the player's own");
+            assert_eq!(guest.has("b.look"), Some("1.0.0"), "the other one still came");
+            let rows = guest.getting.shown(&guest.lacks());
+            assert!(rows.len() == 1 && rows[0].own() && rows[0].addon.id == "a.season");
+            assert!((0..100).all(|_| !guest.tick(false)));
+            assert!(
+                !guest.play(),
+                "Play says what is missing and doesn't go round in circles"
+            );
+            guest.get(true);
+            assert_eq!(guest.has("a.season"), Some("1.2.0"), "the click");
+        }
+    }
+
+    #[test]
+    fn a_host_and_a_guest_who_are_both_older_or_newer_end_on_the_same_versions() {
         let set = [
             at("a.season", "1.2.0"),
             at("b.look", "1.0.0"),
             at("c.cars", "2.0.0"),
         ];
-        let mut host = Player::new(true, &set, &[("a.season", "1.3.0"), ("b.look", "1.1.0")]);
+        let mut host = Player::new(true, &set, &[("a.season", "1.1.0"), ("b.look", "0.9.0")]);
         let mut guest = Player::new(false, &set, &[("a.season", "1.4.0"), ("c.cars", "2.0.0")]);
         assert!(host.tick(false) && guest.tick(false));
         assert_eq!(host.here, guest.here);
@@ -1620,7 +1753,7 @@ mod tests {
         assert_eq!(guest.asked.lock().unwrap().len(), 2);
 
         guest.registry.push(at("own.cars", "1.0.0"));
-        guest.get();
+        guest.get(true);
         assert_eq!(guest.has("own.cars"), Some("1.0.0"), "the button");
     }
 
@@ -1658,7 +1791,7 @@ mod tests {
         for host in [true, false] {
             let mut player = Player::new(host, &set, &[("a.season", "1.2.0")]);
             assert!(!player.tick(false), "nothing is missing");
-            player.here.insert("a.season".into(), "1.3.0".into());
+            player.here.insert("a.season".into(), "1.1.0".into());
             assert!((0..100).all(|_| !player.tick(false)), "no tug of war");
             assert_eq!(
                 player.play(),
@@ -1666,7 +1799,7 @@ mod tests {
                 "a host picks between Get and Update room addons"
             );
         }
-        let mut host = Player::new(true, &set, &[("a.season", "1.3.0")]);
+        let mut host = Player::new(true, &set, &[("a.season", "1.1.0")]);
         host.tick(true);
         assert!(host.play(), "the launcher hadn't got them yet");
     }
