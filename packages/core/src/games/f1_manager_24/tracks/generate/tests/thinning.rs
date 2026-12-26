@@ -95,7 +95,7 @@ fn passes(q: [f64; 3], curve: &[[f64; 3]]) -> f64 {
 }
 
 /// How far `made`'s curve is from the points of `ai`: the furthest on the lap, the most a car hangs over an edge of
-/// the lap, and the furthest in the pit lane.
+/// the lap (0 when it never does), and the furthest in the pit lane.
 fn off(made: &Component, ai: &AiLine) -> [f64; 3] {
     let pos: Vec<[f64; 3]> = made.nodes.iter().map(|n| n.pos).collect();
     let (lap, pit) = pos.split_at(made.track_nodes as usize);
@@ -148,7 +148,7 @@ fn a_line_file_that_asks_for_it_keeps_the_car_on_the_road_where_the_older_rule_d
         assert!(was[0] > 2.0 && was[1] > 0.3 && was[2] > 1.5, "{was:?}");
         assert!(is[0] < 1.6 && is[1] < 0.25 && is[2] < 0.6, "{is:?}");
         if widths == [3.0, 3.0] {
-            assert!(is[0] < 0.8 && is[1] < 0.0, "{is:?}");
+            assert!(is[0] < 0.8 && is[1] == 0.0, "{is:?}");
             let (lap, pit) = kept(&new, &ai);
             assert_eq!((lap.as_slice(), pit.as_slice()), (NEW_LAP, NEW_PIT));
         }
