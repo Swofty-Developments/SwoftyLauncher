@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use swofty_core::catalog;
+use swofty_core::game_folder::reading::{ReadWatch, Reading};
 use swofty_core::online::multiplayer::client::{self as diag, Local};
 use swofty_core::online::multiplayer::matching::{
     self, Blocker, CAREER_PROFILE, LeftOff, Own, Progress, ROOM_PROFILE, Unlisted,
@@ -17,6 +18,7 @@ use swofty_i18n::{tr, trf, trn};
 
 use super::model::{barred_lines, blocker_line, left_off_title, repeats, replace_lines};
 use super::state::read_local;
+use crate::ui::format::size;
 
 /// Matching the host's addons for a room launch, or a career's set: the Addon Browser installs, then the room
 /// or career profile, for the target `for_digest` ([`Target::key`]). The room launch waits until it is done.
@@ -33,6 +35,8 @@ pub(crate) struct RoomFix {
     pub(super) left_off: Vec<LeftOff>,
     /// The addons the match couldn't compare with the host's, as "name version".
     pub(super) unsure: Vec<String>,
+    /// The match's read of the addon files.
+    pub(super) watch: ReadWatch,
 }
 
 /// Leaving drops the room's progress handle, even during a download. A second visit
@@ -309,6 +313,8 @@ impl RoomFix {
         self.handed = None;
         self.left_off = Vec::new();
         self.unsure = Vec::new();
+        self.watch.stop();
+        self.watch = ReadWatch::default();
         progress
     }
 
@@ -347,7 +353,8 @@ impl RoomFix {
 
     pub(crate) fn view(&self) -> Option<FixView> {
         if let Some(progress) = &self.running {
-            let now = progress.lock().map(|p| p.clone()).unwrap_or_default();
+            let mut now = progress.lock().map(|p| p.clone()).unwrap_or_default();
+            now.reading = self.watch.now();
             return Some(FixView::Running(now));
         }
         self.failed.clone().map(FixView::Failed)
@@ -362,9 +369,23 @@ pub(super) fn match_due(key: Option<&str>, matched: Option<&str>, holds: bool) -
 
 const MB: f64 = 1024.0 * 1024.0;
 
-/// The addons step's line while the launcher matches: the install under way, or the profile being made for the
-/// host's addons or, in a `career` room, the career's.
+/// How far the read of the player's addon files is.
+pub(super) fn reading_line(r: &Reading) -> String {
+    trf!(
+        "Checking your addons: {done} of {total}, {read} of {whole}",
+        done = r.done,
+        total = r.total,
+        read = size(r.bytes),
+        whole = size(r.total_bytes)
+    )
+}
+
+/// The addons step's line while the launcher matches: the install under way, the read of the addon files after it, or
+/// the profile being made for the host's addons or, in a `career` room, the career's.
 pub(crate) fn progress_line(p: &Progress, career: bool) -> String {
+    if let Some(r) = &p.reading {
+        return reading_line(r);
+    }
     if p.total == 0 {
         return if career {
             tr("Turning on the career's addons")
@@ -747,6 +768,7 @@ pub(crate) fn run(
     host: &HostPrint,
     career_room: bool,
     job: &MatchJob,
+    watch: &ReadWatch,
 ) -> Result<Built, FixFailure> {
     let latest = matching::listing_now(&store.root)
         .ok_or_else(|| tr("the Addon Browser can't be reached").to_owned())?;
@@ -772,15 +794,15 @@ pub(crate) fn run(
         &|p| job.report(p),
     )?;
     job.current()?;
-    let (_, left_off) = matching::write_room_profile(store, &host.addons, &host.options, own_profile, || {
-        Some(latest.clone())
-    })
-    .map_err(|e| e.to_string())?;
+    let listing = || Some(latest.clone());
+    let (_, left_off) =
+        matching::write_room_profile(store, &host.addons, &host.options, own_profile, listing, watch)
+            .map_err(|e| e.to_string())?;
     let mut lines = replace_lines(&plan);
     lines.extend(barred_lines(&left_off));
     job.current()?;
     lines.extend(seed_room_saves(store, own_profile, &game));
-    let local = read_local(store, ROOM_PROFILE, dir)?;
+    let local = read_local(store, ROOM_PROFILE, dir, watch)?;
     let compared = matching::compare_copies(&host.addons, &local.fingerprint);
     let warns_only = career_room || !copy_check();
     let stopped = judge_copies(&compared.differing, warns_only, |h| {
@@ -865,6 +887,7 @@ pub(crate) fn run_career(
     room_addons: Vec<catalog::Addon>,
     calendar: Result<CareerCalendar, String>,
     job: &MatchJob,
+    watch: &ReadWatch,
 ) -> Result<Built, FixFailure> {
     let fetched = matching::listing_now(&store.root);
     if fetched.is_none() && room_addons.is_empty() {
@@ -916,7 +939,7 @@ pub(crate) fn run_career(
     lines.extend(barred_lines(&left_off));
     job.current()?;
     lines.extend(seed_saves(store, own_profile, host, &game));
-    let local = read_local(store, CAREER_PROFILE, dir)?;
+    let local = read_local(store, CAREER_PROFILE, dir, watch)?;
     Ok(Built {
         local,
         lines,

@@ -16,7 +16,9 @@ use super::model::{
     fix_lines, game_after_room, leaves_on_exit, lobby_hint, repeats, room_focus, shows_ad, starting,
     step_title,
 };
-use super::state::{Lobby, outro_wait, room_sizes, unasked};
+use super::state::{Lobby, join_local, outro_wait, room_sizes, unasked};
+use swofty_core::game_folder::reading::ReadWatch;
+use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
 use swofty_core::online::multiplayer::types::RoomContent;
 
 #[test]
@@ -35,6 +37,31 @@ fn a_problem_reads_with_or_without_its_detail() {
             .unwrap()
             .contains("detail")
     );
+}
+
+#[test]
+fn a_cancelled_join_leaves_the_saved_room_profile_as_it_is() {
+    let root = std::env::temp_dir().join(format!("swofty-cancelled-join-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = swofty_core::store::Store::new(root.join("data"));
+    store.create_profile("mine", None).unwrap();
+    let no_game = root.join("no game");
+    let file = store.profiles_dir().join(format!("{ROOM_PROFILE}.json"));
+    assert!(!file.exists());
+
+    let cancelled = ReadWatch::default();
+    cancelled.stop();
+    let (read, roomed) = join_local(&store, "mine", &no_game, &cancelled);
+    assert!(read.is_err() && !roomed);
+    assert!(!file.exists(), "a cancelled join writes no room profile");
+
+    let (read, roomed) = join_local(&store, "mine", &no_game, &ReadWatch::default());
+    assert!(read.is_err() && roomed);
+    assert!(
+        file.exists(),
+        "one that goes on writes it for a profile that doesn't read"
+    );
+    std::fs::remove_dir_all(&root).ok();
 }
 
 fn status(screen: Screen) -> GameStatus {
@@ -1216,6 +1243,7 @@ mod room_fit {
     use std::time::{Duration, Instant};
 
     use swofty_core::catalog::{Addon, Version};
+    use swofty_core::game_folder::reading::Reading;
     use swofty_core::online::multiplayer::matching::{Have, Own, Progress};
     use swofty_core::online::multiplayer::types::{
         HostPrint, Phase, RoomAddon, RoomAddons, SessionStep, StepState,
@@ -1468,6 +1496,29 @@ mod room_fit {
     }
 
     #[test]
+    fn a_match_that_starts_again_stops_the_read_of_the_one_before() {
+        let mut fix = RoomFix::default();
+        fix.begin("host");
+        let first = fix.watch.clone();
+        fix.begin("host");
+        assert!(first.stopped() && !fix.watch.stopped());
+    }
+
+    #[test]
+    fn closing_only_a_popup_that_opens_a_room_cancels_it() {
+        use super::super::state::RoomDialog;
+        for d in [
+            RoomDialog::Create,
+            RoomDialog::Code,
+            RoomDialog::Join("ABC".into()),
+            RoomDialog::NewCareer,
+        ] {
+            assert!(d.opens_a_room());
+        }
+        assert!(!RoomDialog::CareerAddons.opens_a_room() && !RoomDialog::CareerEdits.opens_a_room());
+    }
+
+    #[test]
     fn the_room_launch_waits_for_the_match_and_a_failure_waits_for_retry() {
         let t0 = Instant::now();
         let mut fix = RoomFix::default();
@@ -1490,6 +1541,7 @@ mod room_fit {
             name: "SWOFTY 2012".into(),
             version: "1.0.6".into(),
             replacing: None,
+            reading: None,
         };
         let Some(FixView::Running(p)) = fix.view() else {
             panic!("running");
@@ -1655,6 +1707,7 @@ mod room_fit {
             name: "Driver Manager".into(),
             version: "0.1.3".into(),
             replacing: Some("0.1.4".into()),
+            reading: None,
         };
         let mut running = state.clone();
         patch(&mut running, &FixView::Running(progress.clone()));
@@ -1670,7 +1723,7 @@ mod room_fit {
             replacing: None,
             name: "SWOFTY 2012".into(),
             version: "1.0.6".into(),
-            ..progress
+            ..progress.clone()
         };
         let mut running = state.clone();
         patch(&mut running, &FixView::Running(fresh));
@@ -1679,6 +1732,23 @@ mod room_fit {
         assert_eq!(
             row.detail.as_deref(),
             Some("Installing SWOFTY 2012 1.0.6: 1 of 3 addons, 5 of 12 MB")
+        );
+        let read = Progress {
+            reading: Some(Reading {
+                done: 3,
+                total: 14,
+                bytes: 6 << 30,
+                total_bytes: 21 << 30,
+            }),
+            ..progress
+        };
+        let mut running = state.clone();
+        patch(&mut running, &FixView::Running(read));
+        let card = StepCard::of(&running, false).unwrap();
+        let row = card.rows.iter().find(|r| r.id == "addons").unwrap();
+        assert_eq!(
+            row.detail.as_deref(),
+            Some("Checking your addons: 3 of 14, 6.00 GB of 21.00 GB")
         );
         let mut failed = state;
         patch(

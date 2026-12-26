@@ -1938,6 +1938,8 @@
   "Opening the room": "Raum wird geöffnet",
   "Joining the room": "Raum wird betreten",
   "Checking your addons": "Deine Addons werden geprüft",
+  "Checking your addons: {done} of {total}, {read} of {whole}": "Deine Addons werden geprüft: {done} von {total}, {read} von {whole}",
+  "Checking addons: {read} of {whole}": "Addons werden geprüft: {read} von {whole}",
   "Matching the host's addons": "Addons des Hosts werden abgeglichen",
   "F1 25 has to restart for the room": "F1 25 muss für den Raum neu starten",
   "Restarting F1 25 for the room": "F1 25 wird für den Raum neu gestartet",
