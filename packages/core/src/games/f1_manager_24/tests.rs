@@ -4019,3 +4019,45 @@ fn an_addon_update_and_removal_wait_for_the_apply_that_reads_the_addons() {
     assert!(done.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!store.addons_dir().join("a.wait").exists());
 }
+
+#[test]
+fn play_places_nothing_when_a_track_is_left_out_while_building() {
+    use crate::games::Addons as _;
+    let t = Tree::new("track-left-out");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let src = ui_addon(&t, "src/o", "a.track", "f1_manager_24");
+    t.file(
+        "src/o/registry/track.json",
+        serde_json::json!({ "records": [{ "registry": "track", "key": "korea", "data": {
+            "slot": "new", "id": 37, "base": "bahrain", "layout": "lines/korea.line.json", "name": "Korea" } }] })
+        .to_string()
+        .as_bytes(),
+    );
+    t.file(
+        "src/o/lines/korea.line.json",
+        br#"{ "lap": [[0, 0, 0]], "pit": [[0, 0, 0]], "start": [0, 0, 0], "thinning": 2 }"#,
+    );
+    let store = addons::Store::new(&data);
+    store.install_folder(&src, None).unwrap();
+    assert!(SHELF.core_problems(&data).is_empty(), "only the build finds it");
+
+    let mut host = FakeHost::default();
+    let e = play::start_with(&data, &game, &play::Route::Direct, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    println!("PLAY STOPS: {e}");
+    assert!(
+        e.contains("isn't whole, so nothing was placed in the game"),
+        "{e}"
+    );
+    assert!(e.contains("track korea is left out"), "{e}");
+    assert!(
+        host.asked.is_empty() && host.launched.is_none(),
+        "{:?}",
+        host.asked
+    );
+    assert!(applied::Applied::read(&store).is_none());
+    assert_eq!(snapshot(&game), stock);
+}

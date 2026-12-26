@@ -1,0 +1,16 @@
+name: Old launcher line
+on:
+  push:
+    branches: [test/f1m-old-launcher-line]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: test
+          save: false
+          nextest: true
+      - run: cargo nextest run -p swofty-core --success-output final --no-fail-fast -E 'test(released_launcher_refuses) + test(play_places_nothing_when)'
