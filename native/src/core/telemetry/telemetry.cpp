@@ -1,4 +1,5 @@
 #include "core/runtime/runtime.hpp"
+#include "core/telemetry/session_clock.hpp"
 #include "core/telemetry/telemetry_feed.hpp"
 #include "core/live/live_telemetry_fill.hpp"
 #include "core/telemetry/udp_telemetry_logic.hpp"
@@ -61,6 +62,7 @@ bool g_on;
 std::atomic<bool> g_live;
 std::mutex write_lock;
 SwoftyTelemetryFeed master;
+runtime::telemetry::SessionClock session_clock;
 
 std::mutex map_lock;
 std::atomic<bool> feed_on;
@@ -97,7 +99,7 @@ void flow_tick()
         feed_begin(&master);
         master.frame++;
         if (g_live.load(std::memory_order_relaxed)) {
-            master.session.session_time += float(dt);
+            master.session.session_time = session_clock.add(dt);
             runtime::live_fill_feed(master);
         }
         feed_end(&master);
@@ -122,6 +124,7 @@ void set_live(bool live, const char *why)
         if (!live) {
             uint64_t frame = master.frame;
             feed_init(&master);
+            session_clock.reset();
             master.frame = frame;
         }
         feed_end(&master);
