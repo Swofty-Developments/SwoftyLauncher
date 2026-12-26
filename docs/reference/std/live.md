@@ -655,7 +655,7 @@ The values below have no verified memory source. The core decodes them from the 
 | `pit_limiter` | `HAVE_PIT_LIMITER` | Car Status (7) `m_pitLimiterStatus` | yes | no |
 | `race_number`, `team_id`, `driver_id` | `HAVE_IDENTITY` | Participants (4) `m_raceNumber`, `m_teamId`, `m_driverId` | yes | team and driver id only |
 | `team_colour` | `HAVE_IDENTITY` | Participants (4) `m_liveryColours[0]` | 2025 only | no |
-| `personal_best_sector_ms` | `HAVE_SECTOR_BESTS` | Session History (11) `m_bestSectorNLapNum` and that lap's sector time | yes | no |
+| `personal_best_sector_ms` | `HAVE_SECTOR_BESTS` | Session History (11) `m_bestSectorNLapNum` and that lap's sector time | yes | yes |
 | `safety_car_delta_s` | `HAVE_SC_DELTA` | Lap Data (2) `m_safetyCarDelta` | yes | yes |
 
 `driver_id` is the `stat_id` of the car's `entrants.drivers` row for a stock driver; `live::driver_identity` reads its code and names ([Driver names](#driver-names)). The game sends 0 for both pit times once the car is out of the pit lane; the core holds the last visit's values until the next visit starts. `safety_car_delta_s` is the game's delta to the time the safety car or the virtual safety car requires; the game sends it in every Lap Data packet and it means something while `safety_car` reads 1 or 2. The session's best sector is the lowest `personal_best_sector_ms` over the cars. Session History carries one car per packet, so a car's bests refresh about once a second per car on the game's rotation.
@@ -689,7 +689,6 @@ The 2026 values need the 2026 UDP layout, which the repository does not catalogu
 - **Car Status (7):** the four bytes the 2026 entry adds (59 bytes, 55 in 2025) and the offsets of `activeAeroAvailable`, `activeAeroMode`, `activeAeroActivationDistance`, `activeAeroTrackStatus`, `overtakeAvailable`, `overtakeActive` and `overtakeActivationDistance`, for `HAVE_AERO_MODE` and `HAVE_BOOST`; the 2025 offsets of the pit limiter and the DRS distance are not proven in 2026.
 - **Lap Data (2):** the 2026 delta to the best lap (`lapDeltaTime`).
 - **Participants (4):** the 2026 offsets past `teamId` (race number, name, livery colours).
-- **Session History (11) and Final Classification (8):** the live state skips the 2026 packets. Their layouts were measured, see [below](#session-history-and-final-classification-in-2026).
 
 The game's 2026 packet builder (`Game_TelemetryOutputUDPUpdateable_PreparePackets`) writes every one of these. The core logs the unread setup values once:
 
@@ -700,6 +699,8 @@ The game's 2026 packet builder (`Game_TelemetryOutputUDPUpdateable_PreparePacket
 The setup values the car carries (brake bias, differential, suspension and the others in [Changing a car live](/std/systems/car-physics#changing-a-car-live)) read through the car operations instead. The game's own view-model leaves carry most of these values, but the core has no leaf reader: the node's value layout is not in the knowledge base, so there is no `hud::get` yet.
 
 ### Session History and Final Classification in 2026
+
+The live state takes only the best sector times from Session History. The `session.classification` event takes all fields of Final Classification except the number of penalties and the tyre stints.
 
 This comes from UDP recordings of the 2026 format: 14 with Session History and 17 with Final Classification. Two races have both packets. There the best lap, the tyre stints and the compounds agree for all 44 cars, and the sector times add up to the lap time in all 1,413 laps. The longest race had 34 laps, so what the game sends after lap 100 isn't known.
 
