@@ -3995,6 +3995,116 @@ fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// One line of each kind [`ROOM_LINES`] names, as the module writes them.
+const ROOM_SAID: [&str; 16] = [
+    r#"{"at_ms":1,"dir":"received","from":"a","msg":{"car":4,"command":"release","id":7,"kind":"command","second":2.5}}"#,
+    r#"{"at_ms":2,"dir":"sent","msg":{"id":7,"kind":"command_result","reason":null,"status":"ok"},"to":"a"}"#,
+    r#"{"at_ms":3,"data":{"car":5,"command":"pit"},"dir":"event","event":"race.local_command"}"#,
+    r#"{"at_ms":4,"dir":"notice","notice":{"kind":"stuck","text":"x"}}"#,
+    r#"{"at_ms":5,"dir":"sent","msg":{"kind":"notice","notice":{"text":"x"}},"to":"all"}"#,
+    r#"{"at_ms":6,"dir":"sent","msg":{"kind":"starting","stage":4},"to":"all"}"#,
+    r#"{"at_ms":7,"dir":"sent","msg":{"kind":"session","session":{}},"to":"all"}"#,
+    r#"{"at_ms":8,"dir":"sent","msg":{"kind":"session_end","session":{}},"to":"all"}"#,
+    r#"{"at_ms":9,"dir":"sent","msg":{"kind":"stage","past":false,"stage":5},"to":"all"}"#,
+    r#"{"at_ms":10,"dir":"sent","msg":{"day":45340,"kind":"career","round":3},"to":"all"}"#,
+    r#"{"at_ms":11,"dir":"received","from":"a","msg":{"kind":"bye"}}"#,
+    r#"{"at_ms":12,"data":{},"dir":"event","event":"state_changed"}"#,
+    r#"{"at_ms":13,"data":{},"dir":"event","event":"weekend_stage_changed"}"#,
+    r#"{"at_ms":14,"data":{},"dir":"event","event":"session_ended"}"#,
+    r#"{"at_ms":15,"data":{},"dir":"event","event":"day_advanced"}"#,
+    r#"{"at_ms":16,"counts":true,"dir":"press","loaded":true,"stage":5,"why":null}"#,
+];
+
+/// A long room's log of `boards` boards, with `said` at the places it names.
+fn room_log(boards: usize, said: impl Fn(usize) -> Option<String>) -> Vec<String> {
+    let filler = "x".repeat(900);
+    (0..boards)
+        .map(|i| {
+            said(i).unwrap_or_else(|| {
+                format!(
+                    r#"{{"at_ms":{i},"dir":"sent","msg":{{"board":{{"command":null,"x":"{filler}"}},"kind":"board"}}}}"#
+                )
+            }) + "\n"
+        })
+        .collect()
+}
+
+#[test]
+fn a_cut_room_log_keeps_the_orders_notices_and_stages_of_the_part_it_leaves_out() {
+    for needle in ROOM_LINES {
+        assert_eq!(
+            ROOM_SAID.iter().filter(|l| l.contains(needle)).count(),
+            1,
+            "{needle}"
+        );
+    }
+    let root = tmp("f1m-room-lines");
+    let (store, game) = fake_data(&root);
+    let lines = room_log(4000, |i| {
+        (i >= 500 && i % 100 == 0)
+            .then(|| ROOM_SAID.get(i / 100 - 5))
+            .flatten()
+            .map(|l| (*l).to_owned())
+    });
+    put(
+        &store.root.join("games/f1_manager_24/mp/live/room.jsonl"),
+        lines.concat(),
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let sent = bundle
+        .entries
+        .iter()
+        .find(|e| e.path == "f1_manager_24/live/room.jsonl")
+        .unwrap();
+    assert!(sent.data.len() <= 1 << 20, "{}", sent.data.len());
+    assert!(
+        sent.data.len() > (1 << 20) - (8 << 10),
+        "the few kept lines cost the log's end no more than their own room: {}",
+        sent.data.len()
+    );
+    let text = std::str::from_utf8(&sent.data).unwrap();
+    assert!(text.starts_with(lines[0].as_str()));
+    assert!(text.ends_with(lines.last().unwrap()));
+    assert!(text.contains(
+        "[swofty: 16 line(s) from the part left out, kept for known problems and the room's orders, notices \
+         and stages]\n"
+    ));
+    let kept: Vec<&str> = kept_for_known_problems(text)
+        .iter()
+        .map(|l| l.trim_end())
+        .collect();
+    assert_eq!(kept, ROOM_SAID);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_room_log_full_of_orders_stays_within_its_limit_and_keeps_its_known_problems() {
+    let dir = tmp("f1m-room-lines-cap");
+    let path = dir.join("room.jsonl");
+    let order = ROOM_SAID[0].to_owned();
+    let mut lines = room_log(12_000, |i| (i % 2 == 0).then(|| order.clone()));
+    lines[5001] = TYRE_LINE.to_owned();
+    put(&path, lines.concat());
+    for cap in [40_000, 1 << 20] {
+        let (data, ..) = read_cut_within(&path, cap, 4096, SCAN, &ROOM_LINES).unwrap();
+        assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+        let text = String::from_utf8(data).unwrap();
+        let kept = kept_for_known_problems(&text);
+        let orders: usize = kept.iter().filter(|l| **l != TYRE_LINE).map(|l| l.len()).sum();
+        assert!(orders > 0 && orders as u64 <= ROOM_KEEP, "{cap}: {orders}");
+        assert_eq!(kept.iter().filter(|l| **l == TYRE_LINE).count(), 1, "{cap}");
+        assert!(text.contains("limit for the room's lines was reached"), "{cap}");
+        assert!(text.ends_with(lines.last().unwrap()));
+    }
+    let (data, ..) = read_cut_within(&path, 40_000, 4096, SCAN, &[]).unwrap();
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(
+        kept_for_known_problems(&text),
+        [TYRE_LINE],
+        "another log keeps no such lines"
+    );
+}
+
 #[test]
 fn bundles_every_room_log_of_the_last_day_up_to_the_limit() {
     let root = tmp("f1m-day-of-rooms");
@@ -4176,7 +4286,7 @@ fn a_log_without_line_breaks_is_searched_within_the_limits() {
     put(&path, "x".repeat(8000));
     let within = |line, bytes| {
         let scan = Scan { line, bytes };
-        read_cut_within(&path, 1024, 128, scan).unwrap()
+        read_cut_within(&path, 1024, 128, scan, &[]).unwrap()
     };
     let (data, _, missed) = within(64, 1 << 20);
     assert!(data.len() <= 1024);

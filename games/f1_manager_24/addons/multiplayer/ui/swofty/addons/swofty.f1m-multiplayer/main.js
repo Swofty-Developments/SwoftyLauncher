@@ -704,7 +704,7 @@ define(["./racecontrol", "require", "./mp/index", "./mp/place", "./mp/words"], f
         std.events.on("screen", function (e) {
             if (!e)
                 return;
-            say("screen " + e.id + " (view " + e.view + ")");
+            say("screen " + e.id + " (view " + e.view + (e.weekend ? ", at " + e.weekend : "") + ")");
             if (e.id === "mainmenu") {
                 menuSeen = true;
                 again();
