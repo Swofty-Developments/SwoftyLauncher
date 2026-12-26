@@ -222,6 +222,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                         left_out_noted = true;
                         notes.push(note);
                     }
+                    notes.extend(timings.time("looks", || look_note(&store, &p, &installed, &catalog)));
                     if let Some(note) = room
                         .then(|| room_missing_entrants_note(last.as_ref(), &p))
                         .flatten()
@@ -768,6 +769,44 @@ fn lonely(
     notes
 }
 
+/// The notice for careers in the profile's save whose driver wears a look from an addon that is off or not
+/// installed: the game crashes when it shows that driver.
+fn look_note(
+    store: &Store,
+    profile: &swofty_core::profile::Profile,
+    installed: &std::collections::BTreeMap<String, swofty_core::manifest::AddonManifest>,
+    catalog: &[swofty_core::catalog::Addon],
+) -> Option<Note> {
+    use swofty_core::stdlib::careers;
+    let order = swofty_core::profile::resolver::resolve(profile, installed)
+        .ok()?
+        .order;
+    let mut list = careers::read(&careers::data_path(&store.root));
+    list.retain(|c| !careers::missing_looks(c, &order, installed).is_empty());
+    let mut addons = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for c in careers::in_save_of(&list, &store.root, &profile.name) {
+        for id in careers::missing_looks(c, &order, installed) {
+            let known = installed.get(id).map(|m| m.name.clone());
+            let listed = || catalog.iter().find(|a| a.id == id).map(|a| a.name.clone());
+            addons.insert(known.or_else(listed).unwrap_or_else(|| id.to_owned()));
+        }
+        names.insert(match c.label.is_empty() {
+            true => c.career.clone(),
+            false => c.label.clone(),
+        });
+    }
+    (!addons.is_empty()).then(|| Note::warning(tr("Careers that need addons"), look_text(&names, &addons)))
+}
+
+fn look_text(careers: &BTreeSet<String>, addons: &BTreeSet<String>) -> String {
+    trf!(
+        "Your driver in {careers} wears a look from {addons}, which is off or not installed. F1 25 may crash when you open that career. Install it again or turn it on, then press Play again.",
+        careers = launch::some_of(careers),
+        addons = launch::some_of(addons)
+    )
+}
+
 /// The notice for addons that are on whose installed version was withdrawn from the Addon Browser.
 fn withdrawn_note(labels: &[String]) -> Note {
     let list = labels.join(", ");
@@ -1081,6 +1120,16 @@ mod tests {
         assert!(fresh_room_missing_entrants(Some(&last), 30.0).is_none());
         p.set_enabled("t.b", true).unwrap();
         assert!(room_missing_entrants_note(Some(&last), &p).is_none());
+    }
+
+    #[test]
+    fn a_career_whose_drivers_look_is_missing_names_the_addon() {
+        let text = look_text(
+            &BTreeSet::from(["Alex Albon, 2021".to_owned()]),
+            &BTreeSet::from(["SWOFTY 2020".to_owned()]),
+        );
+        assert!(text.starts_with("Your driver in Alex Albon, 2021 wears a look from SWOFTY 2020,"));
+        assert!(text.ends_with("Install it again or turn it on, then press Play again."));
     }
 
     #[test]

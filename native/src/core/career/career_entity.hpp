@@ -20,6 +20,9 @@ uintptr_t component(uintptr_t e, const char *type);
 uintptr_t component_by_desc(uintptr_t e, uintptr_t desc);
 // The loaded career's components, mode and human entrant.
 career::state::Components poll();
+// The look handle of the human entrant's driver (EntrantRecord.driver_customisation) in `out`; false while no
+// career is loaded, its entrants do not read or more than one of them is human.
+bool player_look(uint32_t &out);
 // Hands the entity's entrants to the My Team vehicle heal.
 void heal_my_team();
 

@@ -69,6 +69,10 @@ fn pool(table: &str) -> &str {
     if is_unlock_ids(table) { UNLOCK_POOL } else { table }
 }
 
+/// The core registry of driver looks, and the table name [`IdOwners`] gives their ids: the game keeps the rows of
+/// looks in several folders.
+pub const LOOKS: &str = "driver.look";
+
 /// The core registries whose careers never hold ids: saves name vehicle packages by label, not by `stat_id`.
 const UNHELD_REGISTRIES: &[&str] = &["vehicle.package"];
 

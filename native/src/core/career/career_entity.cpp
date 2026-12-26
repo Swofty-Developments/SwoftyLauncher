@@ -130,6 +130,32 @@ template <class E = g::CareerEntity, class R = g::EntrantRecord> void entrants(u
     }
 }
 
+template <class E = g::CareerEntity, class R = g::EntrantRecord> bool human_look(uintptr_t e, uint32_t &out)
+{
+    if constexpr (layout::CAREER && layout::ENTRANT) {
+        uintptr_t b = 0, en = 0;
+        if (!e || !mem::read(e + offsetof(E, entrants_begin), b) || !mem::read(e + offsetof(E, entrants_end), en) || !b ||
+            en < b || (en - b) % sizeof(R) || (en - b) / sizeof(R) > MAX_ENTRANTS || (en != b && !mem::readable(b, en - b)))
+            return false;
+        uint32_t humans = 0, look = 0;
+        for (uintptr_t p = b; p < en; p += sizeof(R)) {
+            uint32_t flags = 0;
+            if (!mem::read(p + offsetof(R, ordinal_flags), flags) || !(flags & HUMAN_FLAG))
+                continue;
+            if (!mem::read(p + offsetof(R, driver_customisation), look))
+                return false;
+            ++humans;
+        }
+        if (humans != 1)
+            return false;
+        out = look;
+        return true;
+    } else {
+        (void)e, (void)out;
+        return false;
+    }
+}
+
 template <class E = g::CareerEntity, class R = g::EntrantRecord> void heal_my_team_cars()
 {
     if constexpr (layout::CAREER && layout::ENTRANT) {
@@ -161,6 +187,12 @@ uintptr_t entity() { return championship_entity(); }
 uintptr_t component(uintptr_t e, const char *type) { return component_of(e, type); }
 
 uintptr_t component_by_desc(uintptr_t e, uintptr_t desc) { return registry_get(e, desc); }
+
+bool player_look(uint32_t &out)
+{
+    mem::Trust trust(runtime::HEAP_TRUST_MS);
+    return human_look(championship_entity(), out);
+}
 
 void heal_my_team() { heal_my_team_cars(); }
 
