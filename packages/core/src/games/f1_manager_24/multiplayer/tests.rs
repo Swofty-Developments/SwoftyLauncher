@@ -632,6 +632,23 @@ fn a_room_addon_installed_here_at_the_rooms_version_is_left_as_it_is() {
 }
 
 #[test]
+fn the_rooms_older_version_goes_in_for_a_newer_one_and_touches_no_other_addon() {
+    let data = temp("mp-room-older").join("data");
+    installed(&data, "a.track", "0.1.5");
+    installed(&data, "own.hud", "4.0.0");
+    let store = Store::new(&data);
+    store.set_enabled("own.hud", true).unwrap();
+    let set = [at("a.track", "0.1.4")];
+    assert_eq!(missing_room_addons(&data, &set)[0].have.as_deref(), Some("0.1.5"));
+    installed(&data, "a.track", "0.1.4");
+    assert!(missing_room_addons(&data, &set).is_empty());
+    let own = [at("own.hud", "4.0.0")];
+    assert!(missing_room_addons(&data, &own).is_empty());
+    let on: Vec<String> = store.on().into_iter().map(|a| a.manifest.id).collect();
+    assert_eq!(on, ["own.hud"]);
+}
+
+#[test]
 fn why_a_room_addon_did_not_get_here_is_told_by_kind() {
     let io = |kind| crate::Error::Io {
         path: "a.zip".into(),

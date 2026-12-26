@@ -27,7 +27,9 @@ Close the game first. **Join with code** takes the host's invite code. **Find ro
 
 Keep your team for the whole career, and don't pick a team someone else has. If you leave and come back on a different team, what you do with the new team can get lost.
 
-A room that needs addons you don't have says **Your game can't play this career**. **Get room addons** installs them.
+Everyone in a room plays with the same addon versions. When you join, the launcher installs the versions the room plays with, also over a newer version you have. It leaves your other addons alone, and offers updates for the room's addons again once you leave the room.
+
+If a download fails, the page says why, and **Try again** repeats it. To install them yourself, turn off **Install a room's addons automatically** in **Settings** for F1 Manager 2024. **Get room addons** then installs them.
 
 The launcher then starts the game. Always start the game from the launcher while you are in a room, and keep the launcher open while you play.
 

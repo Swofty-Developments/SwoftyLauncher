@@ -179,6 +179,9 @@ pub struct Config {
     /// Send the logs by themselves when F1 25 crashes in a room, without asking; on unless turned off.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub send_room_crash_logs: bool,
+    /// Install the addon versions an F1 Manager 2024 room plays with by itself; on unless turned off.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub room_addons_auto: bool,
     /// Offer Addon Browser updates for installed addons that are off as well; off unless turned on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub update_off_addons: bool,
