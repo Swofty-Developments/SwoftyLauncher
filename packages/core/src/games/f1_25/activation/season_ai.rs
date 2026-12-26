@@ -9,6 +9,7 @@ use swofty_formats::pkg::{Node, Pkg, Val, Value, is_pkg};
 use crate::Result;
 use crate::games::f1_25::erp::pack::set_fragment_at;
 
+pub(crate) mod coarse;
 mod shape;
 
 pub use shape::Shape;
@@ -455,13 +456,27 @@ fn ratio_at(curve: &[(f32, f32)], speed: f32) -> f32 {
 /// step `lap_metres` / steps apart when its length is known; its shorter ones (the pit lane) and the
 /// references step every `SPACING` metres. None when the three profiles don't have the same sets.
 pub fn rescale_vp(added: &[u8], season: &[u8], stock: &[u8], lap_metres: Option<f32>) -> Option<Vec<u8>> {
-    let (added, season, stock) = (parse_vp(added)?, parse_vp(season)?, parse_vp(stock)?);
+    rescale_laps(
+        &parse_vp(added)?,
+        &parse_vp(season)?,
+        &parse_vp(stock)?,
+        lap_metres,
+    )
+}
+
+/// [`rescale_vp`] of parsed profiles.
+fn rescale_laps(
+    added: &[VpBlock],
+    season: &[VpBlock],
+    stock: &[VpBlock],
+    lap_metres: Option<f32>,
+) -> Option<Vec<u8>> {
     if added.len() != season.len() || season.len() != stock.len() || added.is_empty() {
         return None;
     }
     let lap_len = added.iter().flat_map(|b| &b.sets).map(|s| s.times.len()).max()?;
     let mut out = Vec::with_capacity(added.len());
-    for ((a, s), r) in added.iter().zip(&season).zip(&stock) {
+    for ((a, s), r) in added.iter().zip(season).zip(stock) {
         if a.sets.len() != s.sets.len() || s.sets.len() != r.sets.len() {
             return None;
         }
@@ -601,18 +616,26 @@ fn scale_from(
     if variation(&added_acpd)? != variation(&season_acpd)? {
         return None;
     }
-    let copd = corners(
-        &Pkg::parse(&added("copd")?).ok()?,
-        &pkg_in(season, "copd")?,
-        &pkg_from(stock.copd.as_deref()?)?,
-        fit.resamples_corners(),
-    )?;
-    let vp = rescale_vp(
-        &added("vp_times")?,
-        &data_in(season, "vp_times")?,
-        stock.vp.as_deref()?,
-        lap_metres,
-    )?;
+    let (added_corners, added_laps) = (Pkg::parse(&added("copd")?).ok()?, parse_vp(&added("vp_times")?)?);
+    let (season_corners, season_laps) = (pkg_in(season, "copd")?, parse_vp(&data_in(season, "vp_times")?)?);
+    let (stock_corners, stock_laps) = (pkg_from(stock.copd.as_deref()?)?, parse_vp(stock.vp.as_deref()?)?);
+    let read_at_its_steps =
+        coarse::is_coarse(&added_corners, &added_laps) && !coarse::is_coarse(&season_corners, &season_laps);
+    let (copd, vp) = match read_at_its_steps {
+        true => (
+            coarse::corners(&added_corners, &season_corners, &stock_corners)?,
+            coarse::laps(&added_laps, &season_laps, &stock_laps, lap_metres)?,
+        ),
+        false => (
+            corners(
+                &added_corners,
+                &season_corners,
+                &stock_corners,
+                fit.resamples_corners(),
+            )?,
+            rescale_laps(&added_laps, &season_laps, &stock_laps, lap_metres)?,
+        ),
+    };
     let tables = CAR_TABLES
         .iter()
         .map(|ext| Some((*ext, data_in(season, ext)?)))
