@@ -14,13 +14,14 @@ use crate::activation::place::{
     slot_asset_group, slot_asset_root,
 };
 use crate::activation::ui::{Lists, plan_lists};
-use crate::addons::builtin::CORE_ID;
+use crate::addons::builtin::{CORE_ID, loader_dir};
 use crate::asset::Kind;
 use crate::content::runtime_assets::{db_edits, runtime_loaded_estimate, runtime_record_room};
 use crate::dbedit::driver_manager;
 use crate::game_db::entrant_lists::{Dangling, dangling};
 use crate::game_db::missing_entrants;
 use crate::game_db::owned::Added;
+use crate::game_db::record_entrants;
 use crate::online::multiplayer::fingerprint;
 use crate::planner::{Planner, Route, kept_lists_line, stock_removals_line, track_removals_line};
 use crate::profile::conflicts::MissingEntrants;
@@ -89,10 +90,25 @@ impl Database {
     }
 }
 
-/// The entrants the finished database's line-ups name and no row has, by the addon whose change broke them.
-fn missing_entrants(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> Vec<MissingEntrants> {
-    let lists: BTreeMap<Dangling, String> = missing_entrants::missing(db, shipped)
+/// The entrants the finished database's line-ups name and neither a row nor the core has, by the addon whose change
+/// broke them.
+fn missing_entrants(
+    run: Run,
+    planner: &Planner,
+    std16: &BTreeMap<String, Std>,
+    db: &Gvdb,
+    shipped: &Gvdb,
+) -> Vec<MissingEntrants> {
+    let missing = missing_entrants::missing(db, shipped);
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    let added = record_entrants::added(db, run.order, std16, loader_dir().as_deref(), &|id| {
+        run.addon_dir(id)
+    });
+    let lists: BTreeMap<Dangling, String> = missing
         .into_iter()
+        .filter(|m| !added.contains(&m.reference.entrant))
         .map(|m| (m.reference, m.list))
         .collect();
     if lists.is_empty() {
@@ -193,7 +209,7 @@ impl Pipeline<'_, '_> {
             self.keep_what_the_game_needs(&mut db, &track_changes, inputs, std16)
         })?;
         let missing_entrants = crate::diagnostics::phases::time_part("build.database.entrants", || {
-            missing_entrants(self.run, &self.planner, &db.db, &db.shipped_db)
+            missing_entrants(self.run, &self.planner, std16, &db.db, &db.shipped_db)
         });
         let mut edits = self.take_db_reports();
         for m in &missing_entrants {
