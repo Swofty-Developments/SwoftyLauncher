@@ -2327,6 +2327,7 @@
   "This room needs {count} addon": ["Esta sala precisa de {count} addon", "Esta sala precisa de {count} addons", "Esta sala precisa de {count} addons"],
   "The download broke off. Check your connection.": "O download foi interrompido. Verifique sua conexão.",
   "This version is no longer offered. Ask the host to update the room's addons.": "Esta versão não está mais disponível. Peça ao anfitrião para atualizar os addons da sala.",
+  "{version} isn't in the Addon Browser. Ask the host for their file: everyone needs the same one.": "{version} não está no Navegador de complementos. Peça o arquivo ao anfitrião: todos precisam do mesmo.",
   "There isn't enough free space on the disk.": "Não há espaço livre suficiente no disco.",
   "It couldn't be installed.": "Não foi possível instalar.",
   "You have every addon this room plays with.": "Você tem todos os addons usados nesta sala.",

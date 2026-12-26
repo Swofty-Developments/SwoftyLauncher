@@ -2276,6 +2276,7 @@
   "This room needs {count} addon": ["此房间需要 {count} 个插件"],
   "The download broke off. Check your connection.": "下载中断。请检查网络连接。",
   "This version is no longer offered. Ask the host to update the room's addons.": "此版本已不再提供。请让房主更新房间插件。",
+  "{version} isn't in the Addon Browser. Ask the host for their file: everyone needs the same one.": "插件浏览器中没有 {version}。请向房主索取文件：每个人都需要相同的文件。",
   "There isn't enough free space on the disk.": "磁盘可用空间不足。",
   "It couldn't be installed.": "无法安装。",
   "You have every addon this room plays with.": "你已拥有此房间使用的所有插件。",
