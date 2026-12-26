@@ -499,7 +499,8 @@ impl Shell {
                     .await;
                 if this
                     .update_in(cx, |s, window, cx| {
-                        s.take_low_memory(low_memory, cx);
+                        let running = !probe.processes.is_empty() || probe.manager_running;
+                        s.take_low_memory(low_memory, running, cx);
                         s.apply(probe, window, cx)
                     })
                     .is_err()

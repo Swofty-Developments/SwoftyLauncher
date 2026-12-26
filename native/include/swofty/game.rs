@@ -25513,6 +25513,21 @@ pub mod bindings {
         kind: "call",
         status: Status::Experimental,
     };
+    pub const site_Game_CareerEvent_HideHeadWorld: Binding = Binding {
+        id: "site_Game_CareerEvent_HideHeadWorld",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CareerEvent_OnEventKeyReturn: Binding = Binding {
+        id: "site_Game_CareerEvent_OnEventKeyReturn",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CareerEvent_ShowHeadWorld: Binding = Binding {
+        id: "site_Game_CareerEvent_ShowHeadWorld",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_CareerEventsSequencerFirstRecord: Binding = Binding {
         id: "site_Game_CareerEventsSequencerFirstRecord",
         kind: "site",

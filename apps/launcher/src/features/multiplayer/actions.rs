@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::shell::notices::{Notification, Notify};
+use crate::shell::notices::{Notification, Notify, post};
 use crate::ui::Answers;
 use crate::ui::scale::px;
 use gpui_kit::component::WindowExt;
@@ -1031,6 +1031,11 @@ impl Multiplayer {
                 })
                 .await;
             this.update(cx, |host, cx| {
+                let kept = job.take_kept();
+                if let Some(line) = fix::kept_line(&kept) {
+                    diag::line(format!("launcher: kept {} replaced addon(s)", kept.len()));
+                    post(Notification::info(line), cx);
+                }
                 let m = host.split().0;
                 if !m.fix.owns(&job) {
                     diag::line("launcher: discarded an addon match from a previous room");

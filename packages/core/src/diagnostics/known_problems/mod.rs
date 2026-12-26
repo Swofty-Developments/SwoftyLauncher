@@ -41,6 +41,7 @@ mod tests;
 
 use std::path::Path;
 
+use crate::diagnostics::{memory_end, start_memory};
 use crate::session::SessionRecord;
 use crate::store::Store;
 
@@ -102,7 +103,7 @@ pub fn log_needles() -> &'static [&'static str] {
         weekend::NEVER_RAN,
         crash_record::FATAL_LINE,
         hang::WATCHDOG_MS,
-        graphics::HEAP_FAILURE,
+        memory_end::HEAP_FAILURE,
         missing_files::UNSUPPORTED_DEVICE,
         missing_files::NOT_FOUND_SUPPRESSED,
     ]
@@ -128,7 +129,8 @@ impl Diagnosis {
     }
 
     /// Whether Windows had no memory left: the game reported it, or a graphics allocation failed with less than
-    /// 1 GB left. One that failed with more left has a title of its own and doesn't count.
+    /// 1 GB left, or with more left but nearly full, when the game was refused a whole graphics heap and
+    /// its log doesn't show the graphics card over its budget. Any other has a title of its own and doesn't count.
     pub fn windows_ran_out(&self) -> bool {
         self.title == memory::WINDOWS_MEMORY
     }
@@ -137,7 +139,9 @@ impl Diagnosis {
 /// The cause of the crash `session` ended with, when a rule recognises it.
 pub fn crash(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
     let addons = store.addons().unwrap_or_default();
-    diagnose(&evidence_with(session, game, store, &addons).with_packed(store, &addons))
+    let mut e = evidence_with(session, game, store, &addons).with_packed(store, &addons);
+    e.full_drive = start_memory::full_drive();
+    diagnose(&e)
 }
 
 /// Why `session`, which ended without a crash, never got going, when a rule
@@ -266,7 +270,7 @@ const RULES: &[Rule] = &[
         track_data::track_info_heap(code, &message)
             .then(|| track_data::track_info_tiles(c.evidence, Some(&c.fatal)))
     },
-    |c| hang_watchdog(c.evidence, &c.fatal).then(|| hang(c.evidence, &c.fatal, &c.mods)),
+    |c| hang_watchdog(c.evidence, &c.fatal).then(|| hang(c.evidence, &c.fatal, &c.mods, c.on_windows)),
     |c| pitlane_crash(c.evidence, &c.fatal).then(|| pitlane(c.evidence)),
     |c| td_wheel_off_crash(c.evidence, &c.fatal).then(|| td_wheel_off(c.evidence)),
     |c| tyre_curve_crash(c.evidence, &c.fatal).then(tyre_curve_nan),
@@ -300,6 +304,7 @@ const RULES: &[Rule] = &[
     graphics::driver_crash,
     graphics::frame_generation_crash,
     |c| over_grid_crash(c.evidence, &c.fatal).then(|| career_over_grid(c.evidence, &c.fatal)),
+    memory::froze_nearly_full,
 ];
 
 fn matched(e: &Evidence) -> Option<Diagnosis> {
