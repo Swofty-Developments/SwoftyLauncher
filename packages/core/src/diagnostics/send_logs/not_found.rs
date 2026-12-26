@@ -1,5 +1,6 @@
 //! The places in the game a session's core looked for by their bytes and did not find, for `summary.txt`.
-//! Each of them leaves a hook or a feature off, which nothing else in the bundle says.
+//! Each of them leaves a hook or a feature off, which nothing else in the bundle says. A place another part has
+//! already hooked reads the same in the log: its bytes are no longer the ones looked for.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -59,7 +60,7 @@ impl NotFound {
             .as_ref()
             .map_or_else(|| "the core".to_owned(), |v| format!("core {v}"));
         [
-            (&self.missing, "did not find in the game"),
+            (&self.missing, "did not find, or found already hooked"),
             (&self.refused, "could not look for, the loader refuses the pattern"),
             (
                 &self.packed,
@@ -119,7 +120,7 @@ mod tests {
         assert_eq!(
             NotFound::read(LOG).lines(),
             [
-                "core 1.13.51 did not find in the game: Ui_Call (ui, 2 matches), race.start (events), \
+                "core 1.13.51 did not find, or found already hooked: Ui_Call (ui, 2 matches), race.start (events), \
                  site_StintLaps (session)",
                 "core 1.13.51 could not look for, the loader refuses the pattern: Sess_OnResults (assets)",
             ]
@@ -142,7 +143,7 @@ mod tests {
                      2026-12-26 10:02:40.700 [  200] [ui] Ui_Call: signature matched 0 time(s)\n";
         assert_eq!(
             NotFound::read(&format!("{packed}{later}")).lines(),
-            ["the core did not find in the game: Ui_Call (ui)"]
+            ["the core did not find, or found already hooked: Ui_Call (ui)"]
         );
     }
 
@@ -155,7 +156,7 @@ mod tests {
         let missing = log.replace("found (signature matched 1", "missing (signature matched 0");
         assert_eq!(
             NotFound::read(&missing).lines(),
-            ["core 1.13.51 did not find in the game: customisation component key (hud-slots)"]
+            ["core 1.13.51 did not find, or found already hooked: customisation component key (hud-slots)"]
         );
     }
 }
