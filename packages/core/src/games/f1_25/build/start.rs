@@ -162,6 +162,7 @@ pub(super) fn report(run: Run) -> Report {
         kept_lists: BTreeMap::new(),
         left_out_db: left_out_db(run),
         waits: Vec::new(),
+        missing_entrants: Vec::new(),
         hud_editor: None,
     }
 }

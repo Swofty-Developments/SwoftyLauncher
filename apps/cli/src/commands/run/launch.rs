@@ -23,6 +23,9 @@ use crate::signals::{install_ctrl_c, stop_requested};
 use crate::stores::steam::ensure_steamvr;
 use crate::time::now_secs;
 
+/// `0` starts the game without asking about line-ups that name a missing entrant.
+const ENTRANT_CHECK_ENV: &str = "SWOFTY_ENTRANT_CHECK";
+
 pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Result<ExitCode> {
     use swofty_core::tools::content::LaunchLease;
 
@@ -115,6 +118,8 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
             .filter(|v| !v.is_empty())
             .map(PathBuf::from),
         steam_saves_once: args.steam_saves_once,
+        ask_missing_entrants: args.ask_missing_entrants
+            && std::env::var(ENTRANT_CHECK_ENV).map_or(true, |v| v != "0"),
         tool_content: args.tool_content.clone(),
     };
     swofty_core::write_json(&store.root.join("state/launch.json"), &request)?;
