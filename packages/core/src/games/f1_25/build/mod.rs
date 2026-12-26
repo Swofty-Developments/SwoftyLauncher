@@ -450,7 +450,7 @@ fn build_pass(
     crate::now_doing("placing files");
     pipeline.place_files(&inputs, archives, &ers_maps)?;
     pipeline.split_track_archives()?;
-    crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames())?;
+    crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames(&inputs.tracks))?;
     pipeline.loader_files(&inputs, &edits, &std16)?;
     pipeline
         .finish(inputs, edits, &setup)

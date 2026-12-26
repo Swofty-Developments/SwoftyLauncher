@@ -1,7 +1,7 @@
 use swofty_formats::erp::{Erp, ErpFile, Fragment, HEADER_LEN, MAGIC, Resource, STORED, ZSTD};
 
 use super::*;
-use crate::build::frames::fit_frames;
+use crate::build::frames::{fit_frames, in_track};
 
 /// A zstd frame of one raw block with an 8 MiB window and no content size.
 fn wide_frame(data: &[u8]) -> Vec<u8> {
@@ -66,7 +66,8 @@ fn wide_frames_are_packed_again_once_and_the_addon_file_stays() {
             .insert("tracks/broken.erp".into(), broken.clone());
         built.plan.added.insert("tracks/a.mipmaps".into(), mips.clone());
         built.plan.data.insert("cars/car.erp".into(), car.clone());
-        fit_frames(&mut built, &cache, &|| Ok(())).unwrap();
+        let owner = |_: &str, src: &Path| (src == track).then(|| "mod.ring".to_owned());
+        fit_frames(&mut built, &cache, &owner, &|| Ok(())).unwrap();
         built
     };
     let first = build(1);
@@ -80,7 +81,7 @@ fn wide_frames_are_packed_again_once_and_the_addon_file_stays() {
     assert_eq!(first.plan.added["tracks/broken.erp"], broken);
     assert_eq!(first.plan.added["tracks/a.mipmaps"], mips);
     assert_eq!(first.plan.data["cars/car.erp"], car);
-    let told = "frames: tracks/ring.ERP: 1 zstd frame(s) packed again";
+    let told = "frames: mod.ring: tracks/ring.ERP: 1 zstd frame(s) packed again";
     assert!(first.lines.iter().any(|l| l == told), "{:?}", first.lines);
     assert!(
         first
@@ -109,5 +110,15 @@ fn a_cancelled_build_stops_before_the_next_archive() {
     let mut built = Built::default();
     built.plan.data.insert("a.erp".into(), "a.erp".into());
     let stop = || Err(Error::Other("stopped".into()));
-    assert!(fit_frames(&mut built, Path::new("nowhere"), &stop).is_err());
+    assert!(fit_frames(&mut built, Path::new("nowhere"), &|_, _| None, &stop).is_err());
+}
+
+#[test]
+fn a_game_file_belongs_to_the_track_its_name_or_folder_carries() {
+    assert!(in_track(
+        "2025_asset_groups/tracks/sepang/wep/Sepang.erp",
+        "sepang"
+    ));
+    assert!(in_track("a/ring.common.erp", "ring"));
+    assert!(!in_track("a/ringer/wep/ringer.erp", "ring"));
 }
