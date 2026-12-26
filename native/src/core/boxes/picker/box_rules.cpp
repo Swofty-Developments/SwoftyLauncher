@@ -257,16 +257,22 @@ void apply_points(const RuleTarget &t, const char *list)
                                  " not among the game's parsed presets)");
         return;
     }
+    char off[16];
+    const bool sprint_weekends = !swofty_core::guards::env_off("SWOFTY_SPRINT_WEEKEND_POINTS", off);
     size_t sessions = 0;
     for (uint8_t *m : t.modes)
-        for (uint64_t *s : logic::race_sessions(ok, m)) {
+        for (uint64_t *s : logic::race_sessions(ok, m, sprint_weekends)) {
             box_rules.points.swap(s, reinterpret_cast<uint64_t>(preset));
             sessions++;
         }
     if (sessions)
         box_rules.points.name(box.id);
-    box_rules.points_log.say(t.prefix + (sessions ? box.line + " on " + std::to_string(sessions) + " race session(s)"
-                                                  : box.line + "; not applied (no race session in a " + t.host + " mode)"));
+    box_rules.points_log.say(
+        t.prefix +
+        (sessions
+             ? box.line + " on " + std::to_string(sessions) + " race session(s)" +
+                   (sprint_weekends ? "" : ", sprint weekends left out (SWOFTY_SPRINT_WEEKEND_POINTS=" + std::string(off) + ")")
+             : box.line + "; not applied (no race session in a " + t.host + " mode)"));
 }
 
 // Mandatory tyre change per box: the pressed box's rules.mandatory_tyre_change goes into every target mode's

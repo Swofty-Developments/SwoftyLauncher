@@ -456,9 +456,31 @@ static void points_tests()
     span(weekends.data() + era::WEEKEND_SIZE, era::WEEKEND_SESSIONS_BEGIN, era::WEEKEND_SESSIONS_END, s1);
     weekends[era::WEEKEND_SIZE + era::WEEKEND_SPRINT] = 1;
     span(mode.data(), era::MODE_WEEKENDS_BEGIN, era::MODE_WEEKENDS_END, weekends);
-    auto races = era::race_sessions(ok, mode.data());
+    auto races = era::race_sessions(ok, mode.data(), true);
     expect(races.size() == 1 && races[0] == reinterpret_cast<uint64_t *>(s0.data() + era::SESSION_SIZE),
            "only the race of the non-sprint weekend that holds a preset is swapped");
+
+    // a sprint weekend beside a plain one: sprint, qualifying, main race
+    std::vector<uint8_t> two(0x200, 0), pair(2 * era::WEEKEND_SIZE, 0), s3(3 * era::SESSION_SIZE, 0);
+    const uint64_t sprint_points = reinterpret_cast<uint64_t>(presets.data() + era::PRESET_SIZE);
+    session(s3, 0, sprint_points, 15);
+    session(s3, 1, stock_ptr, 5);
+    session(s3, 2, stock_ptr, 16);
+    span(pair.data(), era::WEEKEND_SESSIONS_BEGIN, era::WEEKEND_SESSIONS_END, s0);
+    span(pair.data() + era::WEEKEND_SIZE, era::WEEKEND_SESSIONS_BEGIN, era::WEEKEND_SESSIONS_END, s3);
+    pair[era::WEEKEND_SIZE + era::WEEKEND_SPRINT] = 1;
+    span(two.data(), era::MODE_WEEKENDS_BEGIN, era::MODE_WEEKENDS_END, pair);
+    auto *sprint = reinterpret_cast<uint64_t *>(s3.data());
+    auto *main_race = reinterpret_cast<uint64_t *>(s3.data() + 2 * era::SESSION_SIZE);
+    auto with_sprint = era::race_sessions(ok, two.data(), true);
+    era::PointsSwaps box;
+    for (uint64_t *s : with_sprint)
+        box.swap(s, reinterpret_cast<uint64_t>(found));
+    expect(with_sprint.size() == 2 && *main_race == reinterpret_cast<uint64_t>(found),
+           "a sprint weekend's main race runs on the box's points");
+    expect(*sprint == sprint_points, "and its sprint keeps the game's");
+    expect(box.put_back() == 2 && *main_race == stock_ptr && *sprint == sprint_points, "put back restores the main race");
+    expect(era::race_sessions(ok, two.data(), false).size() == 1, "SWOFTY_SPRINT_WEEKEND_POINTS=0 leaves sprint weekends out");
 
     era::PointsSwaps swaps;
     uint64_t ours = reinterpret_cast<uint64_t>(found);
