@@ -836,6 +836,84 @@ fn the_room_modules_sentences_for_a_silent_relay_are_known() {
     assert_eq!(relay_silent("Couldn't reach the relay."), None);
 }
 
+// The room module's tests hold these same sentences (`track_numbers.rs`: `the_warning_names_the_tracks_and_says_not_to_pick_them`
+// and `the_failed_join_names_the_track_only_as_surely_as_it_is_known`): change both sides together.
+#[test]
+fn the_room_modules_sentences_about_track_numbers_are_known() {
+    use super::model::track_numbers;
+    for text in [
+        "Hockenheim may have a different track number on another player's PC. Don't pick it for this room.",
+        "Hockenheim may have a different track number on the host's PC. Ask the host not to pick it.",
+        "Hockenheim may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+        "Hockenheim may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+        "The host's track, Hockenheim, isn't on this PC. The host should pick another track.",
+        "The host's track isn't on this PC. It is probably Hockenheim. The host should pick another track.",
+        "The host's track isn't on this PC. The host should pick another track.",
+        "The host's track, Hockenheim, isn't on this PC.",
+        "The host's track isn't on this PC. It is probably Hockenheim.",
+        "The host's track isn't on this PC.",
+    ] {
+        assert_eq!(track_numbers(text).as_deref(), Some(text));
+    }
+    for text in [
+        "Hockenheim and Sepang may have different track numbers on another player's PC. Don't pick them for this room.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. Ask the host not to pick them.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+        "Hockenheim and Sepang may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+    ] {
+        assert_eq!(
+            track_numbers(text),
+            Some(text.replace("Hockenheim and Sepang", "Hockenheim, Sepang")),
+            "no English word between the names in another language"
+        );
+    }
+    assert_eq!(track_numbers("F1 25 left the lobby."), None);
+}
+
+// The room module's test `the_sentences_the_launcher_translates_keep_their_words` holds these same sentences: change
+// both sides together.
+#[test]
+fn the_room_modules_sentences_about_a_left_lobby_are_known() {
+    use super::model::{left_lobby, room_status, wait_in_language};
+    use swofty_core::online::multiplayer::types::{Progress, Step};
+    for text in [
+        "F1 25 left the lobby.",
+        "F1 25 left the lobby. Nobody can join until you press Retry.",
+    ] {
+        assert_eq!(left_lobby(text), Some(text));
+    }
+    assert_eq!(left_lobby("F1 25 crashed."), None);
+    let wait = |s: &str| wait_in_language(s.to_owned());
+    for host in ["Ana", "ana", "it's F1 25", "Bo."] {
+        assert_eq!(
+            wait(&format!(
+                "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher to open the lobby"
+            )),
+            format!("{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.")
+        );
+    }
+    for other in [
+        "Waiting for Ana to open the lobby",
+        "Ana's F1 25 isn't in the lobby. Bo needs to press Retry in the launcher to open the lobby",
+    ] {
+        assert_eq!(wait(other), other);
+    }
+
+    let said = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher to open the lobby";
+    let shown = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher.";
+    let mut build = step("build", "active");
+    build.detail = Some(said.into());
+    let mut state = stepped(Phase::WaitingForGame(said.into()), false, vec![build]);
+    let card = StepCard::of(&state, false).unwrap();
+    assert_eq!(row(&card, "build").detail.as_deref(), Some(shown));
+    state.progress = Some(Progress {
+        step: Step::StartingGame,
+        label: crate::ui::format::capitalised(said),
+        percent: 30,
+    });
+    assert_eq!(room_status(&state).progress.label, shown);
+}
+
 #[test]
 fn the_headline_shows_above_the_steps_only_for_what_no_step_says() {
     use super::tracker::{Banner, banner};

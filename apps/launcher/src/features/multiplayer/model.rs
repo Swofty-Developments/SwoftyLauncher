@@ -401,7 +401,8 @@ pub(crate) struct Status {
 }
 
 pub(crate) fn room_status(state: &SessionState) -> Status {
-    let progress = state.step();
+    let mut progress = state.step();
+    progress.label = wait_in_language(progress.label);
     if let Phase::Ended(why) = &state.phase {
         return Status {
             tone: Tone::Over,
@@ -562,7 +563,8 @@ impl StepRow {
             .then(|| step.detail.as_deref().map(crate::ui::format::capitalised))
             .flatten()
             .filter(|_| !online_check_failed(step) && (!career || keeps_detail(step)))
-            .filter(|d| problem.as_ref().is_none_or(|p| !repeats(d, &p.text)));
+            .filter(|d| problem.as_ref().is_none_or(|p| !repeats(d, &p.text)))
+            .map(wait_in_language);
         Self {
             id: step.id.clone(),
             title: career
@@ -620,6 +622,136 @@ pub(super) fn relay_silent(text: &str) -> Option<&'static str> {
     })
 }
 
+/// The room module's sentences for tracks whose number may not be the same in every game of the room (`warning_text`
+/// and `missing_text` in its `track_numbers.rs`), in the player's language; `None` for any other sentence. They are
+/// matched by their exact words, so one changed there has to change here, in the locales and in the test on each side
+/// that lists them.
+pub(super) fn track_numbers(text: &str) -> Option<String> {
+    // The ones that say what the host should do come first: the shorter ones would take that for part of the name.
+    let known = [
+        (
+            "{track} may have a different track number on another player's PC. Don't pick it for this room.",
+            tr(
+                "{track} may have a different track number on another player's PC. Don't pick it for this room.",
+            ),
+        ),
+        (
+            "{tracks} may have different track numbers on another player's PC. Don't pick them for this room.",
+            tr(
+                "{tracks} may have different track numbers on another player's PC. Don't pick them for this room.",
+            ),
+        ),
+        (
+            "{track} may have a different track number on the host's PC. Ask the host not to pick it.",
+            tr("{track} may have a different track number on the host's PC. Ask the host not to pick it."),
+        ),
+        (
+            "{tracks} may have different track numbers on the host's PC. Ask the host not to pick them.",
+            tr("{tracks} may have different track numbers on the host's PC. Ask the host not to pick them."),
+        ),
+        (
+            "{track} may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+            tr(
+                "{track} may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+            ),
+        ),
+        (
+            "{tracks} may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+            tr(
+                "{tracks} may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+            ),
+        ),
+        (
+            "{track} may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+            tr(
+                "{track} may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+            ),
+        ),
+        (
+            "{tracks} may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+            tr(
+                "{tracks} may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+            ),
+        ),
+        (
+            "The host's track, {track}, isn't on this PC. The host should pick another track.",
+            tr("The host's track, {track}, isn't on this PC. The host should pick another track."),
+        ),
+        (
+            "The host's track isn't on this PC. It is probably {track}. The host should pick another track.",
+            tr(
+                "The host's track isn't on this PC. It is probably {track}. The host should pick another track.",
+            ),
+        ),
+        (
+            "The host's track isn't on this PC. The host should pick another track.",
+            tr("The host's track isn't on this PC. The host should pick another track."),
+        ),
+        (
+            "The host's track, {track}, isn't on this PC.",
+            tr("The host's track, {track}, isn't on this PC."),
+        ),
+        (
+            "The host's track isn't on this PC. It is probably {track}.",
+            tr("The host's track isn't on this PC. It is probably {track}."),
+        ),
+        (
+            "The host's track isn't on this PC.",
+            tr("The host's track isn't on this PC."),
+        ),
+    ];
+    known.into_iter().find_map(|(said, translated)| {
+        let (start, end) = match said.split_once("{track}") {
+            Some(around) => around,
+            None => match said.split_once("{tracks}") {
+                Some(around) => around,
+                None => return (text == said).then(|| translated.to_owned()),
+            },
+        };
+        let named = text.strip_prefix(start)?.strip_suffix(end)?;
+        // The module joins the names in English.
+        let listed = match named.rsplit_once(" and ") {
+            Some((first, last)) => format!("{first}, {last}"),
+            None => named.to_owned(),
+        };
+        Some(translated.replace("{tracks}", &listed).replace("{track}", named))
+    })
+}
+
+/// The room module's sentences for a game that left the room's lobby (`left_lobby_text` in its progress.rs), in the
+/// player's language. The host's says that nobody can join meanwhile.
+pub(super) fn left_lobby(text: &str) -> Option<&'static str> {
+    Some(match text {
+        "F1 25 left the lobby." => tr("F1 25 left the lobby."),
+        "F1 25 left the lobby. Nobody can join until you press Retry." => {
+            tr("F1 25 left the lobby. Nobody can join until you press Retry.")
+        }
+        _ => return None,
+    })
+}
+
+/// A joiner's wait for a host whose game left the lobby (`host_left_lobby_wait` in the room module's progress.rs), in
+/// the player's language; every other wait stays as the module says it. The wait may start with a capital by now, so
+/// the host's name is taken from its second place.
+pub(super) fn wait_in_language(wait: String) -> String {
+    let capitalised = crate::ui::format::capitalised;
+    let host = wait
+        .split_once("'s F1 25 isn't in the lobby. ")
+        .and_then(|(start, rest)| {
+            let host = rest
+                .trim_end_matches('.')
+                .strip_suffix(" needs to press Retry in the launcher to open the lobby")?;
+            (capitalised(start) == capitalised(host)).then_some(host)
+        });
+    match host {
+        Some(host) => trf!(
+            "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.",
+            host = host
+        ),
+        None => wait,
+    }
+}
+
 /// `problem` with the sentences the launcher knows of the room server and the room module in the player's language.
 /// Every other one stays as the module says it.
 fn in_language(mut problem: Problem) -> Problem {
@@ -630,6 +762,10 @@ fn in_language(mut problem: Problem) -> Problem {
             "You opened or joined too many rooms in a short time. Try again in {count} minutes.",
         );
     } else if let Some(text) = relay_silent(&problem.text) {
+        problem.text = text.into();
+    } else if let Some(text) = track_numbers(&problem.text) {
+        problem.text = text;
+    } else if let Some(text) = left_lobby(&problem.text) {
         problem.text = text.into();
     }
     problem
