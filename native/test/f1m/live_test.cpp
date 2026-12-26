@@ -8657,6 +8657,26 @@ static void race_joined_late(const Layout &layout)
                (std::string("known gap: ") + what + " from before a guest came is not told, though it still holds").c_str());
         expect(again.joins(event(AT)) && again.told == std::vector{std::pair{type, car}},
                (std::string(what) + " is told when it comes with the second the guest joins at").c_str());
+        // The room takes the host's seconds as soon as there is a session, which can be long before its first step.
+        for (bool waits : {false, true}) {
+            LateJoin g(layout);
+            const auto frame = [&](bool with) { return g.second(with ? event(g.next) : std::string()); };
+            bool taken = true;
+            for (int i = 0; i < 8; i++)
+                taken = g.guest.r.apply(frame(!waits)).ok() && taken;
+            expect(taken && !g.attached() && !g.steps() && g.attached(), "a guest that has the host's seconds for 8 s joins");
+            for (int i = 0; i < 3; i++) {
+                taken = g.guest.r.apply(frame(true)).ok() && taken;
+                g.plays(1);
+            }
+            if (waits)
+                expect(taken && g.told == std::vector{std::pair{type, car}},
+                       (std::string(what) + " that first comes once the guest is attached is told, and once").c_str());
+            else
+                expect(taken && g.told.empty(),
+                       (std::string("known gap: ") + what + " that came 8 s before that is not told, nor under its number again")
+                           .c_str());
+        }
     }
     for (bool sent_again : {false, true}) {
         LateJoin g(layout);
