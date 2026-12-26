@@ -1,0 +1,22 @@
+name: notice-shots
+on:
+  push:
+    branches: [tmp/notice-shots]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+      # Without the server addresses: this build has nowhere to send logs or usage.
+      - run: cargo build --release -p swofty-cli -p swofty-launcher
+      - run: tar cf linux-binaries.tar target/release/swofty target/release/swofty-launcher
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-binaries
+          path: linux-binaries.tar
+          if-no-files-found: error
+          retention-days: 5
