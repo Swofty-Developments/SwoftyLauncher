@@ -136,7 +136,7 @@ impl Wanted {
     /// What the launcher gets by itself now: for the room in the join `dialog`, or else for the `room` this launcher is
     /// in. None unless the player has that `on`.
     fn now(on: bool, dialog: Option<&Dialog>, room: Option<&Room>, missing: &[MissingAddon]) -> Option<Self> {
-        match dialog.filter(|_| on) {
+        match dialog {
             Some(Dialog::Join(j)) => Self::of_look(j.look.as_ref()?, &j.addons),
             _ => Self::of_room(room.filter(|_| on)?, missing),
         }
@@ -163,7 +163,7 @@ impl Wanted {
     /// changes for a room that can't be joined.
     pub(super) fn of_look(look: &Look, addons: &[MissingAddon]) -> Option<Self> {
         let lacks = addons.iter().map(|a| format!("{}@{}", a.id, a.version));
-        (look.room_addons && other_problems(look, addons).is_empty()).then(|| Self {
+        other_problems(look, addons).is_empty().then(|| Self {
             key: format!("to {}: {}", look.code, lacks.collect::<Vec<_>>().join(" ")),
             lacks: addons.to_vec(),
         })
@@ -188,7 +188,7 @@ impl Auto {
             self.got_for = Some(wanted.key.clone());
             return false;
         }
-        let holds = waits || self.looking || self.game_open.is_some_and(|t| t.elapsed() < LOOK_AGAIN);
+        let holds = waits || self.looking || self.game_open.is_some_and(|t| t.elapsed() > LOOK_AGAIN * 1000);
         match_due(Some(&wanted.key), self.got_for.as_deref(), holds)
     }
 
@@ -206,7 +206,7 @@ impl Auto {
 
 /// Whether `room` keeps the addon `id` at its own version.
 pub(super) fn keeps(room: &Room, id: &str) -> bool {
-    room.played_set().iter().any(|a| a.id == id)
+    room.addons.iter().any(|a| a.id == id)
 }
 
 /// The room addons on their way here.
@@ -292,7 +292,7 @@ impl Getting {
     }
 
     fn failed(&self, wanted: &[MissingAddon]) -> bool {
-        let failed = |r: &Row| matches!(r.state, State::Failed(_));
+        let failed = |r: &Row| matches!(r.state, State::Failed(_)) && !r.own();
         self.shown(wanted).iter().any(failed)
     }
 
