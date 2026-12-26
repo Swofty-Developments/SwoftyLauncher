@@ -213,7 +213,10 @@ impl<'a> Planner<'a> {
                     || (labels.contains(&r.key) && r.was.as_deref() == Some(d.entrant.as_str()))
                     || (r.key == count_key && number(&r.now) < number(&r.was) && hidden.contains(&d.entrant))
             };
-            let by = self.rewrites.iter().rev().find(|(_, r)| did(r));
+            let mut by = self.rewrites.iter().rev().find(|(_, r)| r.key != path && did(r));
+            if by.is_none() {
+                by = self.rewrites.iter().rev().find(|(_, r)| did(r));
+            }
             if let Some((rank, _)) = by.filter(|(rank, _)| imported(&self.ranks[*rank].addon)) {
                 blamed.entry(*rank).or_default().insert(d.entrant.clone());
             }
