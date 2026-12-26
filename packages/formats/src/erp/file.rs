@@ -192,7 +192,7 @@ impl ErpFile {
 
     /// Copies `len` stock bytes at `at` of this archive to `out`. Adjacent stock fragments arrive as one span,
     /// so a run of untouched resources costs one seek and reads as large as `buf`.
-    fn copy_span(
+    pub(super) fn copy_span(
         &self,
         src: &mut std::fs::File,
         (at, mut left): (u64, u64),

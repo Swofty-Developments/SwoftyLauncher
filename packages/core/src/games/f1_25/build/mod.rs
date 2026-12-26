@@ -8,6 +8,7 @@ pub(crate) mod digests;
 mod failure;
 mod files;
 mod finish;
+mod frames;
 mod hooks;
 mod inputs;
 mod loader;
@@ -449,6 +450,8 @@ fn build_pass(
     crate::now_doing("placing files");
     pipeline.place_files(&inputs, archives, &ers_maps)?;
     pipeline.split_track_archives()?;
+    crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames(&inputs.tracks))?;
+    crate::now_doing("placing files");
     pipeline.loader_files(&inputs, &edits, &std16)?;
     pipeline
         .finish(inputs, edits, &setup)

@@ -45,6 +45,7 @@ mod cars;
 mod database;
 mod digests;
 mod failure;
+mod frames;
 mod missing_entrants;
 mod picture;
 mod registry;
