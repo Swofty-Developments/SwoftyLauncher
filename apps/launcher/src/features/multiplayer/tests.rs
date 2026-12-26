@@ -4154,13 +4154,18 @@ mod room_copies {
             serde_json::from_value(serde_json::json!({"id": name, "name": name, "version": "1.0.0"})).unwrap()
         };
         assert_eq!(
-            judge_copies(&[], |_| true),
+            judge_copies(&[], false, |_| true),
             None,
             "the same contents, or unsaid ones"
         );
         let differing = [addon("Snowfall"), addon("Rain")];
+        assert_eq!(
+            judge_copies(&differing, true, |_| true),
+            None,
+            "a career without a set stays open"
+        );
         let detail = |listed: fn(&HostAddon) -> bool| {
-            let why = judge_copies(&differing, listed).unwrap();
+            let why = judge_copies(&differing, false, listed).unwrap();
             let mut state = stepped(
                 Phase::Connecting("joining".into()),
                 false,
