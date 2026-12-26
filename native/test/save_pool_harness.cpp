@@ -419,7 +419,8 @@ void the_real_system()
     part = "the real system";
     uint64_t left = 0;
     expect(sp::windows.left(left) && left > 0, "what is left can be read: " + sp::mib(left));
-    expect(sp::windows.commits(sp::kLeast) && !sp::windows.commits(uint64_t(1) << 46), "76 MiB commit, 64 TiB do not");
+    expect(sp::windows.commits(sp::kLeast) && !sp::windows.commits(uint64_t(1) << 48),
+           "76 MiB commit, more than the address space does not");
     LARGE_INTEGER f, a, b;
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&a);
@@ -529,13 +530,14 @@ int main(int argc, char **argv)
                     hits.push_back(h);
         return hits;
     };
-    const char *ASK = "BA 01 00 00 00";
+    // The three that take the fatal flag from the serialiser start where they read it, just before.
+    const char *ASK = "0F B6 AE 12 05 00 00 48 8B ?? BA 01 00 00 00";
     auto step = [&](const char *name, const char *site, uint64_t pool, size_t back) {
         uintptr_t ready = at[site], ask = 0;
         for (uintptr_t h : scan(ready - 0x200, ready, parse(ASK)))
             ask = h;
         expect(ask, std::string(name) + ": where it asks the heap");
-        return Path{name, ask - 3, ready + back, pool, false};
+        return Path{name, ask, ready + back, pool, false};
     };
     std::vector<Path> paths = {
         step("save", "site_Game_SavePool_Ready", 0x88, 18),
