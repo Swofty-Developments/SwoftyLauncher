@@ -9,6 +9,8 @@ const TABLE: &str = "entrants.entrant_lists";
 const ROW: &str = "entrant_list";
 const SCOPES: [&str; 3] = [TABLE, "entrants.entrant_setup_modes", "content_sets"];
 const MAX_ROWS: usize = 256;
+/// More entrants than any database has: a mod can write any count.
+pub const MAX_ENTRANTS: usize = 65536;
 
 /// The game's entrant lists and the fields that name them, from the stock database.
 pub struct StockLists {
@@ -65,13 +67,14 @@ pub struct Dangling {
 
 /// The references of the line-ups and of the entrants table, below each table's count, to entrants no row has.
 pub fn dangling(db: &Gvdb) -> BTreeSet<Dangling> {
-    let rows = count(db, ENTRANTS, "entrant");
+    let entrants = |table: &str| count(db, table, "entrant").min(MAX_ENTRANTS);
+    let rows = entrants(ENTRANTS);
     let known: HashSet<String> = (0..rows)
         .filter_map(|i| text(db, &format!("{ENTRANTS}.entrant_{i}._metadata_")))
         .collect();
-    let lists = (0..count(db, TABLE, ROW)).map(|i| format!("{TABLE}.{ROW}_{i}"));
+    let lists = (0..count(db, TABLE, ROW).min(MAX_ROWS)).map(|i| format!("{TABLE}.{ROW}_{i}"));
     lists
-        .map(|list| (count(db, &list, "entrant"), list))
+        .map(|list| (entrants(&list), list))
         .chain([(rows, ENTRANTS.to_owned())])
         .flat_map(|(n, table)| (0..n).map(move |i| format!("{table}.entrant_{i}.entrant_reference")))
         .filter_map(|path| {

@@ -935,6 +935,7 @@ fn warns_of_the_entrant_lists_an_addon_renames_or_removes() {
 const LISTS: &str = "entrants.entrant_lists";
 
 fn line_ups() -> Gvdb {
+    use swofty_formats::gvdb::Record;
     Gvdb::new(vec![
         Record::new(&format!("{LISTS}._entrant_list_instancecount_"), 0, "1"),
         Record::new(&format!("{LISTS}.entrant_list_0._entrant_instancecount_"), 0, "1"),

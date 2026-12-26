@@ -6,7 +6,7 @@ use swofty_formats::hash::fnv1a64;
 
 use crate::asset::Origin;
 use crate::dbedit::deps::Copy;
-use crate::game_db::entrant_lists::{Dangling, ENTRANTS};
+use crate::game_db::entrant_lists::{Dangling, ENTRANTS, MAX_ENTRANTS};
 use crate::game_db::owned::{self, Added};
 use crate::game_db::row_keys::{Names, RowKeys};
 use crate::ops::{
@@ -16,9 +16,6 @@ use crate::ops::{
 use crate::{Error, Result};
 
 use super::{Planner, Target, moved_stat_id_line, stat_row};
-
-// More rows than any database has; a mod can write any count.
-const MAX_ENTRANTS: usize = 65536;
 
 // Field names, the ids that the addons after this one set on the rows they add, and the install's kept row ids.
 struct Reserving<'a> {
