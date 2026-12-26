@@ -969,6 +969,7 @@ fn a_reversed_pit_lane_entered_in_a_corner_slower_than_the_limiter_keeps_its_lim
     for (what, exit_speed, after_exit, inner, zone) in [
         ("a corner under the limiter", 78.0, 400.0, free, 3..=6),
         ("a corner at the limiter", 80.0, 400.0, free, 3..=6),
+        ("a corner just over the limiter", 81.0, 400.0, free, 3..=6),
         ("a corner over the limiter", 120.0, 400.0, free, 3..=6),
         ("a limiter from the first node", 78.0, 400.0, touching, 2..=8),
         ("the same, slower before it", 78.0, 60.0, touching, 2..=8),
@@ -982,6 +983,35 @@ fn a_reversed_pit_lane_entered_in_a_corner_slower_than_the_limiter_keeps_its_lim
             "{what}"
         );
         assert_eq!(limiter_faults(&back), Vec::<String>::new(), "{what}");
+    }
+}
+
+#[test]
+fn a_slow_node_before_the_limiter_zone_is_no_part_of_it_on_the_reversed_line() {
+    let pit_lane = |slow: f32| {
+        let inner = [
+            (400.0, 2),
+            (400.0, 0),
+            (slow, 0),
+            (400.0, 0),
+            (80.0, 2),
+            (80.0, 2),
+            (80.0, 2),
+            (80.0, 0),
+            (220.0, 1),
+        ];
+        oval_with_pit_exit_in_a_corner(120.0, 400.0, &inner)
+    };
+    let without = super::super::reverse::reverse(&pit_lane(400.0));
+    let t = without.track_nodes as usize;
+    for slow in [78.0, 80.0, 81.0] {
+        let line = pit_lane(slow);
+        let mut back = super::super::reverse::reverse(&line);
+        assert_eq!(game_limiter(&back), (Some(t + 3), Some(t + 6)), "{slow}");
+        assert_eq!(limiter_faults(&back), Vec::<String>::new(), "{slow}");
+        assert_eq!(back.nodes[t + 8].max_speed, 81.0, "{slow}");
+        back.nodes[t + 8].max_speed = 400.0;
+        assert_eq!(back, without, "{slow}: only the slow node may differ");
     }
 }
 
