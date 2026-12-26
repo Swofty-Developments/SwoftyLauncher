@@ -232,6 +232,12 @@ Every session logs where the game's saves come from, also with launcher saves of
 [saves] profile load 1: container swofty_registry: 912 bytes (no loaded game mode claims it)
 ```
 
+When the game can't read a container, one line before the `FAILED to read` line names it and gives the game's error number:
+
+```text
+[saves] profile load 1: the game could not read gm_my_team (returned 22)
+```
+
 Send Logs lists these lines in the `Saves` section of summary.txt.
 
 ## Career vault
