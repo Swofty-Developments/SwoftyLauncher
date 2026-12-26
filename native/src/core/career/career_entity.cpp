@@ -11,6 +11,7 @@
 
 #include "core/runtime/layout.hpp"
 #include "core/guards/career/myteam_vehicle_heal_logic.hpp"
+#include "core/guards/guard.hpp"
 #include "core/diagnostics/perf.hpp"
 
 // Career (g_Game_Manager, GameManager, GameModeContext, ChampionshipHolder, CareerEntity,
@@ -140,7 +141,9 @@ template <class E = g::CareerEntity, class R = g::EntrantRecord> bool human_look
         uint32_t humans = 0, look = 0;
         for (uintptr_t p = b; p < en; p += sizeof(R)) {
             uint32_t flags = 0;
-            if (!mem::read(p + offsetof(R, ordinal_flags), flags) || !(flags & HUMAN_FLAG))
+            if (!mem::read(p + offsetof(R, ordinal_flags), flags))
+                return false;
+            if (!(flags & HUMAN_FLAG))
                 continue;
             if (!mem::read(p + offsetof(R, driver_customisation), look))
                 return false;
@@ -190,6 +193,15 @@ uintptr_t component_by_desc(uintptr_t e, uintptr_t desc) { return registry_get(e
 
 bool player_look(uint32_t &out)
 {
+    static const bool off = [] {
+        char v[16] = {};
+        bool is = swofty_core::guards::env_off("SWOFTY_CAREER_LOOK", v);
+        if (is)
+            swofty::log("[saves] the career driver's look is not recorded (SWOFTY_CAREER_LOOK=%s)", v);
+        return is;
+    }();
+    if (off)
+        return false;
     mem::Trust trust(runtime::HEAP_TRUST_MS);
     return human_look(championship_entity(), out);
 }
