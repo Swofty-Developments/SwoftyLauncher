@@ -1,0 +1,41 @@
+name: thinning-proof
+on:
+  push:
+    branches: [tmp/f1m-thinning-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+      - name: Build swofty-core's tests as a release
+        run: |
+          cargo test --release -p swofty-core --lib --no-run --message-format=json > build.json
+          python3 -c "import json; print([e for l in open('build.json') if (e := json.loads(l).get('executable'))][-1])" > bin.txt
+          cat bin.txt
+      - name: Pack
+        run: |
+          mkdir out && cp "$(cat bin.txt)" out/f1m-thinning-test && strip out/f1m-thinning-test
+          git rev-parse HEAD > out/commit.txt && ldd out/f1m-thinning-test | tee out/ldd.txt && sha256sum out/f1m-thinning-test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: f1m-thinning-test
+          path: out
+          retention-days: 3
+      - name: The made-up laps and the switch
+        run: $(cat bin.txt) --nocapture --test-threads 1 thinning
+      - name: The height test fails without the height limit, the crest test without the looser ones
+        run: |
+          f=packages/core/src/games/f1_manager_24/tracks/generate/thin.rs; cp $f thin.rs
+          red() { # <limits> <test> <what the failed check prints>
+            cp thin.rs $f; sed -i "s/^const HIGH: .*/const HIGH: [f64; 1] = [$1];/" $f; git diff --quiet $f && exit 1
+            git diff $f; cargo test --release -p swofty-core --lib -- --nocapture "$2" > red.txt 2>&1 && { echo "$2 is green with $1"; exit 1; }
+            tail -30 red.txt; grep -q '0 passed; 1 failed' red.txt; grep -qE "$3" red.txt
+          }
+          red f64::INFINITY near_the_road_in_height '^[0-9.]+ -> [0-9.]+$'
+          red 0.15 a_crest_never_costs '^lap [0-9]+: 0?[0-9.]+ -> [0-9.]+$'
+          red 0.3 a_crest_never_costs '^lap [0-9]+: 0?[0-9.]+ -> [0-9.]+$'
+          cp thin.rs $f
