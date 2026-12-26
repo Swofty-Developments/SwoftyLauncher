@@ -514,6 +514,7 @@
 [session] empty stint list guard: %s: the hook failed: %s
 [session] empty stint list guard: the pit stop prediction is not found on this build, so it is not guarded
 [session] empty stint list guard: %s: the hook failed: %s
+[session] empty stint list guard: %d of %d stint readers hooked%s
 
 [log session/estimate_laptime_guard.cpp]
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s
