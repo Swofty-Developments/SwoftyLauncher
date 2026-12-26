@@ -332,6 +332,69 @@ static int memchr_scan(const uint8_t *lo, const uint8_t *hi, const std::vector<i
     return hits;
 }
 
+static bool claimed(const json::Value &binding) { return binding["status"].str() != "unresolvable"; }
+
+static void name_the_rest(const json::Value &doc, const char *exe)
+{
+    int checked = 0, left = 0;
+    for (auto &j : doc["bindings"].a)
+        claimed(j) ? checked++ : left++;
+    printf("      %s: %d binding(s) checked, %d not, which its set marks unresolvable:\n", exe, checked, left);
+    for (auto &j : doc["bindings"].a)
+        if (!claimed(j))
+            printf("      not checked: %s: %s\n", j["id"].str().c_str(), j["reason"].str().c_str());
+}
+
+// The bindings of a build that is not the KB build: one pass, each pattern exactly once, at the set's hint when it has one.
+static void port_tests(const char *exe, const char *bindings)
+{
+    Image im;
+    std::ifstream bf(bindings, std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(bf)), {});
+    json::Value doc;
+    if (!im.load(exe) || !json::parse(text, doc)) {
+        expect(false, std::string("port: load ") + exe + " and " + bindings);
+        return;
+    }
+    name_the_rest(doc, exe);
+    struct Row {
+        std::string id;
+        long long match;
+    };
+    std::map<std::string, std::pair<std::vector<Row>, std::vector<std::vector<int>>>> by_section;
+    int total = 0, good = 0;
+    for (auto &j : doc["bindings"].a) {
+        if (!claimed(j))
+            continue;
+        total++;
+        std::string id = j["id"].str(), section = j["section"].str();
+        int tok[256], n = parse_pattern(j["pattern"].str().c_str(), tok, 256);
+        if (n <= 0 || !im.section(section)) {
+            printf("      %s: %s\n", id.c_str(), n <= 0 ? "the loader takes no such pattern" : "no such section");
+            continue;
+        }
+        auto &[rows, pats] = by_section[section];
+        rows.push_back({id, j["match"].num(-1)});
+        pats.emplace_back(tok, tok + n);
+    }
+    for (auto &[section, both] : by_section) {
+        auto &[rows, pats] = both;
+        auto *s = im.section(section);
+        auto found = all_at_once({{s->va, size_t(s->va) + s->size}}, im.img.data(), pats, 1);
+        for (size_t k = 0; k < rows.size() && k < found.size(); k++) {
+            long long at = found[k].hits ? static_cast<long long>(found[k].first - uintptr_t(im.img.data())) : -1;
+            if (found[k].hits == 1 && (rows[k].match < 0 || rows[k].match == at)) {
+                good++;
+                continue;
+            }
+            printf("      %s: %d hit(s), the first at %#llx, the set says %#llx\n", rows[k].id.c_str(), found[k].hits,
+                   (unsigned long long)at, (unsigned long long)rows[k].match);
+        }
+    }
+    expect(good == total && total > 0, "port: every pattern (" + std::to_string(good) + "/" + std::to_string(total) +
+                                           ") has exactly one hit, at the set's address when it has one");
+}
+
 static void exe_tests(const char *exe, const char *bindings)
 {
     Image im;
@@ -349,20 +412,26 @@ static void exe_tests(const char *exe, const char *bindings)
         std::string rkind;
     };
     std::vector<Row> rows;
+    name_the_rest(doc, exe);
     for (auto &j : doc["bindings"].a)
-        rows.push_back({j["id"].str(), j["section"].str(), scancache::tokens(j["pattern"].str()), j["match"].num(-1),
-                        j["rva"].num(-1), j["anchor"].num(), j["resolve"]["insn"].num(), j["resolve"]["len"].num(),
-                        j["resolve"]["kind"].str("addr")});
+        if (claimed(j))
+            rows.push_back({j["id"].str(), j["section"].str(), scancache::tokens(j["pattern"].str()), j["match"].num(-1),
+                            j["rva"].num(-1), j["anchor"].num(), j["resolve"]["insn"].num(), j["resolve"]["len"].num(),
+                            j["resolve"]["kind"].str("addr")});
     double t0 = now();
     int placed = 0, verified = 0, target_ok = 0;
     for (auto &r : rows) {
         auto *s = im.section(r.section);
-        if (r.match < 0 || !s || r.pat.empty())
+        if (r.match < 0 || !s || r.pat.empty()) {
+            printf("      %s: no address, section or pattern\n", r.id.c_str());
             continue;
+        }
         placed++;
         if (uint64_t(r.match) < s->va || uint64_t(r.match) + r.pat.size() > uint64_t(s->va) + s->size ||
-            !scancache::matches(&im.img[r.match], r.pat))
+            !scancache::matches(&im.img[r.match], r.pat)) {
+            printf("      %s: the bytes at %#llx are not its pattern\n", r.id.c_str(), (unsigned long long)r.match);
             continue;
+        }
         verified++;
         long long at = r.match + r.anchor, target = at;
         if (r.rkind == "rel32")
@@ -370,6 +439,9 @@ static void exe_tests(const char *exe, const char *bindings)
         else if (r.rkind == "riprel")
             target = r.match + r.insn + r.len + *reinterpret_cast<const int32_t *>(&im.img[at]);
         target_ok += target == r.rva;
+        if (target != r.rva)
+            printf("      %s: resolves to %#llx, not %#llx\n", r.id.c_str(), (unsigned long long)target,
+                   (unsigned long long)r.rva);
     }
     double kb = now() - t0;
     expect(placed == int(rows.size()) && verified == placed && target_ok == placed,
@@ -392,7 +464,10 @@ static void exe_tests(const char *exe, const char *bindings)
         double t3 = now();
         ta += t2 - t1, tb += t3 - t2;
         agree += h1 == h2 && (h1 != 1 || f1 == f2);
-        unique += h2 == 1 && f2 - uintptr_t(im.img.data()) == uintptr_t(r.match);
+        bool once = h2 == 1 && f2 - uintptr_t(im.img.data()) == uintptr_t(r.match);
+        unique += once;
+        if (!once)
+            printf("      %s: %d hit(s)\n", r.id.c_str(), h2);
     }
     expect(agree == int(rows.size()),
            "exe: the SSE2 scan and the memchr scan agree on all " + std::to_string(rows.size()) + " patterns");
@@ -436,6 +511,8 @@ int main(int argc, char **argv)
     cache_tests();
     if (argc > 2)
         exe_tests(argv[1], argv[2]);
+    if (argc > 4)
+        port_tests(argv[3], argv[4]);
     printf("%s (%d failure(s))\n", fails ? "FAILED" : "ALL PASSED", fails);
     return fails != 0;
 }

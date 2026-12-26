@@ -60,7 +60,7 @@ class Signatures(unittest.TestCase):
         lines = r.stdout.splitlines()
         failing = [line for line in lines if line.startswith('FAIL')]
         summary = lines[-1] if lines else r.stderr.strip()
-        print(summary)
+        print('\n'.join([line for line in lines if line.startswith('open')] + [summary]))
         self.assertEqual(r.returncode, 0, '\n'.join(failing) or r.stderr)
         self.assertFalse(failing, '\n'.join(failing))
 

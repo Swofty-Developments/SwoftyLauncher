@@ -635,6 +635,8 @@ SCRIPTS = [
     Script('game_images', 'Game image paths, and a run that missed one', ['python3', '-I', 'native/test/game_images_test.py']),
     Script('sigverify', 'Core signatures on the KB build and Steam 1.0.145 (skipped without both executables)',
            ['python3', '-I', 'native/test/sigverify_test.py']),
+    Script('patterns_accepted', 'Every pattern the core ships is one the loader accepts (length, tokens, section)',
+           ['python3', '-I', 'native/test/patterns_accepted_test.py']),
     Script('init_check', 'Static initializer check: run order, inline variables and hook guard arming',
            ['python3', '-I', 'native/test/init_check_test.py']),
     Script('ninja_deps', 'Ninja deps log check (damage from two writers, removal, incremental again)',
