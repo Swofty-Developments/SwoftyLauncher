@@ -295,7 +295,7 @@ Merge small objects that stand close together, such as spectators, trees and gra
 
 ### Place each tree model at most 3,900 times
 
-With too many SpeedTree trees, the game draws almost nothing of the track except the crowds. Collision and the AI keep working. Two track authors tested it:
+Some tracks with many SpeedTree trees were drawn almost empty, with only the crowds left. Collision and the AI kept working. Two track authors tested it:
 
 | Most placed tree model | What the game drew |
 |---|---|
@@ -303,15 +303,16 @@ With too many SpeedTree trees, the game draws almost nothing of the track except
 | 5,868 in one layer | Everything |
 | 6,100 of a newer model (`spt_`), in one layer and in two | Everything |
 | 6,100 of an older model (`st_`) in one layer | Everything |
+| 1,800, with 18,800 trees in total | Everything |
 | 6,002, and 4,131 of a second model, both older (`st_`) | Only the crowds |
 | 7,477 in one layer | Only the crowds and a few buildings |
 | 7,477, split over two layers (3,883 and 3,594), the 51,718-object track above | Part of the scenery |
 
 In that last track either limit could be the cause. The type of tree wasn't recorded for the 5,868 and 7,477 tests.
 
-The exact tree limit isn't known. The number of one model isn't the only cause: 6,100 were drawn, while a track with 6,002 stayed almost empty. That track had 16,142 trees in total, and the same track with 15,600 was drawn. Whether the total is the cause is still open. 3,900 of one model is the safe value.
+What emptied those tracks isn't known. Neither number alone explains it. A track with 6,002 of one model and 16,142 trees in total stayed almost empty, but another track was drawn with 6,100 of one model, and also with 18,800 trees in total. Many of one model and many in total weren't tested together. Until the cause is known, 3,900 of one model is the safe value.
 
-Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model. That number is a value between two tests, not a limit of the game. The launcher counts models whose name starts with `st_` or that lie in a `speedtree` folder, so it misses `spt_` models in other folders. It doesn't count trees or objects in total yet.
+Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model. That number lies between two tests and isn't a proven limit of the game. The launcher counts models whose name starts with `st_` or that lie in a `speedtree` folder, so it misses `spt_` models in other folders. It doesn't count trees or objects in total yet.
 
 ### Give it its own circuit intro
 
