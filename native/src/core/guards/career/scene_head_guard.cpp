@@ -12,7 +12,8 @@
 // opened.
 //
 // For a null world the guard goes on at the function's own end, where a key without a driver in the scene ends too. The
-// rest of the scene runs. Why the world is missing is not known, and the guard does not bring it back.
+// rest of the scene runs. One cause is a driver look whose add-on is gone: the game then builds no scene for the
+// player's driver. Others are not known. The guard does not bring the driver back into the scene.
 //
 // SWOFTY_SCENE_HEAD_GUARD=0 turns it off.
 
