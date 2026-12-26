@@ -12,6 +12,8 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+#include <string>
 
 // Empty stint list guard (re/bindings/session/Sess_RaceStrategy_UpdateVehicle.json,
 // Sess_RaceStrategy_BuildRedFlagStints.json; Sess_RaceStrategy_PredictNextPitStop_FromTyreWear has no signature in
@@ -42,6 +44,10 @@
 // the first of two 7 byte loads nothing jumps into, found by a byte scan, and an empty list is sent to the reader's
 // own "no stint" path; the laps left value gets 0 in xmm0 first. A list with stints runs the load as it is. The other
 // readers of the list found so far test for an empty one themselves.
+//
+// The three values read from the stint lie in .data1. Each sets its result to 0 before its own tests for a missing
+// strategy, and those leave to the instruction the hook continues at, so an empty list reads as 0 as well. The laps left
+// pattern matches nothing on the EA App builds, and that value stays unhooked there.
 //
 // SWOFTY_EMPTY_STINTS_GUARD=0 turns it off.
 
@@ -119,10 +125,11 @@ const runtime::Sig S_FINAL_LAP{
 const runtime::Sig S_PIT_LAP{
     "site_Snd_GetIndexedEntryValue_140aa0740_StintListLoad", PIT_LAP_VALUE, 0xaa0793, runtime::Sig::addr, 0, 0, 0};
 const runtime::Sig S_PIT_LAP_FLAG{
-    "site_StintPitLapFlagValue_StintListLoop", PIT_LAP_FLAG_LOOP, 0x90a9d14, runtime::Sig::addr, 0, 0, 0};
+    "site_StintPitLapFlagValue_StintListLoop", PIT_LAP_FLAG_LOOP, 0x90a9d14, runtime::Sig::addr, 0, 0, 0, ".data1"};
 const runtime::Sig S_LAPS_TO_STOP{
-    "site_StintLapsToStopValue_StintListLoad", LAPS_TO_STOP, 0x91679ce, runtime::Sig::addr, 0, 0, 0};
-const runtime::Sig S_LAPS_LEFT{"site_StintLapsLeftValue_StintListLoad", STINT_LAPS_LEFT, 0x91c6da2, runtime::Sig::addr, 0, 0, 0};
+    "site_StintLapsToStopValue_StintListLoad", LAPS_TO_STOP, 0x91679ce, runtime::Sig::addr, 0, 0, 0, ".data1"};
+const runtime::Sig S_LAPS_LEFT{
+    "site_StintLapsLeftValue_StintListLoad", STINT_LAPS_LEFT, 0x91c6da2, runtime::Sig::addr, 0, 0, 0, ".data1"};
 
 struct Reader {
     safetyhook::MidHook hook;
@@ -234,6 +241,23 @@ void hook_predict()
         swofty::log("[session] empty stint list guard: %s: the hook failed: %s", S_PREDICT.what, r.error.c_str());
 }
 
+void log_readers()
+{
+    static constexpr const char *NAMES[] = {"wheel display", "tyre row",     "racing line",  "final lap",
+                                            "pit lap",       "pit lap flag", "laps to stop", "laps left"};
+    static_assert(std::size(NAMES) == static_cast<size_t>(Site::count));
+    std::string off;
+    int on = 0;
+    for (int i = 0; i < static_cast<int>(Site::count); i++) {
+        if (reader_of(static_cast<Site>(i)).hook)
+            on++;
+        else
+            off += (off.empty() ? "; not hooked: " : ", ") + std::string(NAMES[i]);
+    }
+    swofty::log("[session] empty stint list guard: %d of %d stint readers hooked%s", on, static_cast<int>(Site::count),
+                off.c_str());
+}
+
 void hook_sites()
 {
     hook_predict();
@@ -245,6 +269,7 @@ void hook_sites()
     hook_pit_lap_flag();
     hook_reader(reader_of(Site::laps_to_stop), S_LAPS_TO_STOP, laps_to_stop);
     hook_reader(reader_of(Site::laps_left), S_LAPS_LEFT, laps_left);
+    log_readers();
 }
 
 guards::SiteGuard guard{guards::CoreSetId::empty_stints,
