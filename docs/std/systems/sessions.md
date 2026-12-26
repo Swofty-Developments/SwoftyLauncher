@@ -382,7 +382,7 @@ Points per box ship in 1.9.61 (`session.points` 1.0, experimental). Each record 
          community.f1-1950/f1_1950, preset swofty_pts_f1_1950_1a2b3c4d) on 1 race session(s)
 ```
 
-The game holds a session's preset as a pointer it resolves when it parses the mode, and its points recompute reads it on every refresh, so the swap takes effect from the next session. The sprint of a sprint weekend keeps the mode's own points; `SWOFTY_SPRINT_WEEKEND_POINTS=0` leaves its main race on them too.
+The game holds a session's preset as a pointer it resolves when it parses the mode, and its points recompute reads it on every refresh, so the swap takes effect from the next session. The sprint of a sprint weekend keeps the mode's own points; `SWOFTY_SPRINT_WEEKEND_POINTS=0` leaves its main race on them too, and so does a co-op career: each player's game counts for itself, and their launchers may be different versions.
 
 A career freezes each season's championship rules when that season starts. A fix to a year's points reaches a running career at its next season.
 

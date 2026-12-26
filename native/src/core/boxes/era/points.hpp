@@ -87,6 +87,10 @@ inline const uint8_t *find_points_preset(const Readable &ok, const uint8_t *begi
     return nullptr;
 }
 
+// Whether a sprint weekend's main race takes the box's points. In a co-op career each game counts for itself and the two
+// players' launchers may differ, so there it keeps the mode's points on both sides.
+inline bool sprint_weekends_run(bool off, bool room_career) { return !off && !room_career; }
+
 // The race sessions (race, race_2, race_3) of a setup mode's non-sprint weekend structures that hold a preset, and with
 // `sprint_weekends` the main race of each sprint structure: the last of its race sessions, when it lists two or more.
 inline std::vector<uint64_t *> race_sessions(const Readable &ok, uint8_t *mode, bool sprint_weekends)
