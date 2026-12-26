@@ -90,27 +90,7 @@ EOF
                     "$(win "$EXE")" "$(win "$R/rva.tsv")" || status=1
             done
             [[ $side == new ]] && check_format "$R/bind.log"
-            python3 - "$dist/swofty/addons/core/bindings.json" "$R/rva.tsv" "$R/bind.log" "steam $side $mode" <<'EOF' || status=1
-import json, sys
-bindings = json.load(open(sys.argv[1]))['bindings']
-left = [b['id'] for b in bindings if b['status'] == 'unresolvable']
-kb = {b['id']: int(str(b['rva']), 0) for b in bindings if b['status'] != 'unresolvable'}
-got = dict(l.rstrip('\n').split('\t') for l in open(sys.argv[2]))
-same = sum(got.get(k) == hex(v) for k, v in kb.items())
-for k, v in kb.items():
-    if got.get(k) != hex(v):
-        print(f"      {k}: {got.get(k) or 'not resolved'}, the KB has {hex(v)}")
-wrong = [k for k in left if int(got.get(k) or '0', 0)]
-print(f"      {len(kb)} binding(s) checked, {len(left)} not, which the set marks unresolvable: {', '.join(left)}")
-if wrong:
-    print(f"FAIL: {sys.argv[4]}: marked unresolvable and resolved all the same: {', '.join(wrong)}")
-log = open(sys.argv[3], errors='replace').read()
-print(f"{'ok  ' if same == len(kb) else 'FAIL'}: {sys.argv[4]}: {same} of {len(kb)} binding(s) resolve to their KB rva")
-if sys.argv[4].endswith('cache'):
-    hits = log.count('the address cached for this exe')
-    print(f"      the second run took {hits} address(es) from the scan cache")
-sys.exit(same != len(kb) or bool(wrong))
-EOF
+            python3 -I bind_rvas.py "$dist/swofty/addons/core/bindings.json" "$R/rva.tsv" "$R/bind.log" "steam $side $mode" || status=1
         done
     done
     if [[ -n $BASE ]]; then
