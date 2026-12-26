@@ -1,8 +1,10 @@
 #include "core/boxes/picker/career_rebuild_logic.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 static int failures;
@@ -365,6 +367,91 @@ void team_hq()
     r.unload();
     CHECK(r.first_update(900) == 900, "and anew for the next career");
 }
+
+using Records = std::vector<sr::sd::Record>;
+
+// A session's records: the drivers `order` in finishing order, with `points` from first place on.
+Records scored(const std::vector<uint32_t> &order, const std::vector<int32_t> &points)
+{
+    Records out;
+    for (size_t i = 0; i < order.size(); i++)
+        out.push_back({order[i] << 16 | 1, i < points.size() ? points[i] : 0});
+    return out;
+}
+
+std::vector<sr::sd::PointsRound> rounds(const Records &records, uint32_t id = 15) { return {{{id, records}}}; }
+
+void order_around_the_rebuild()
+{
+    const std::vector<int32_t> modern{25, 18, 15, 12, 10, 8, 6, 4, 2, 1}, y2009{10, 8, 6, 5, 4, 3, 2, 1};
+    const std::vector<uint32_t> order{7, 532, 528, 545, 542, 14, 531, 538, 560, 551, 544};
+    CHECK(sr::order_changes(rounds(scored(order, modern)), rounds(scored(order, y2009))).empty(),
+          "2009 points with the same results change no order");
+
+    std::vector<uint32_t> swapped = order;
+    std::swap(swapped[4], swapped[9]);
+    const std::string said = sr::order_changes(rounds(scored(order, modern)), rounds(scored(swapped, y2009)));
+    CHECK(said.starts_with("1 session(s): round 1 session 15 drivers ") && said.find(" 542") != std::string::npos &&
+              said.find(" 551") != std::string::npos && said.find(" 545") == std::string::npos,
+          "fifth and tenth exchanged is named, with the first four right and left out");
+    CHECK(sr::order_changes(rounds(scored(order, modern)), rounds(scored(swapped, modern))).find(" 542") != std::string::npos,
+          "with the same points too");
+
+    std::vector<uint32_t> tail = order;
+    std::swap(tail[9], tail[10]);
+    CHECK(sr::order_changes(rounds(scored(order, modern)), rounds(scored(tail, modern))) ==
+              "1 session(s): round 1 session 15 drivers 544 551",
+          "a driver who scores without having scored is named with the one he passed");
+
+    Records lap = scored(order, modern);
+    lap[9].points += 1;
+    CHECK(sr::order_changes(rounds(lap), rounds(scored(order, y2009))).empty(),
+          "a fastest lap's point that made two level does not");
+
+    Records adjusted = scored(order, y2009);
+    adjusted.push_back({544u << 16 | 1, 10});
+    CHECK(sr::order_changes(rounds(scored(order, modern)), rounds(adjusted)).find(" 544") != std::string::npos,
+          "points an add-on adds in the rebuild are named");
+    auto apart = rounds(scored(order, y2009));
+    apart[0].push_back({0, {{544u << 16 | 1, 10}, {7u << 16 | 1, -10}}});
+    CHECK(sr::order_changes(rounds(scored(order, modern)), apart) == "1 session(s): round 1 session 0 drivers 7 544",
+          "so are those in a session of their own");
+
+    std::vector<sr::sd::PointsRound> many, moved;
+    for (int i = 0; i < 6; i++) {
+        many.push_back({{15, scored(order, modern)}});
+        moved.push_back({{15, scored(swapped, modern)}});
+    }
+    const std::string six = sr::order_changes(many, moved);
+    CHECK(six.starts_with("6 session(s): ") && six.ends_with("; ...") && six.find("round 5") == std::string::npos,
+          "and a long list is cut after four sessions");
+}
+
+// Memory that reads only inside its bytes.
+struct Bytes {
+    std::vector<uint8_t> at = std::vector<uint8_t>(0x400);
+    void put(uint64_t where, uint64_t v) { std::memcpy(&at[where], &v, sizeof v); }
+};
+
+bool read_bytes(uint64_t from, void *out, size_t n, void *user)
+{
+    auto &b = static_cast<Bytes *>(user)->at;
+    if (from >= b.size() || n > b.size() - from)
+        return false;
+    std::memcpy(out, &b[from], n);
+    return true;
+}
+
+void scores_that_do_not_read()
+{
+    Bytes b;
+    std::vector<sr::sd::PointsRound> out;
+    CHECK(sr::read_scores(0x100, read_bytes, &b, out) && out.empty(), "a season without a round reads as empty");
+    b.put(0x120, 0x200);
+    b.put(0x128, 0x210);
+    CHECK(!sr::read_scores(0x100, read_bytes, &b, out), "half a round does not read");
+    CHECK(!sr::read_scores(0x100000, read_bytes, &b, out), "nor does memory that isn't there");
+}
 }
 
 int main()
@@ -391,5 +478,7 @@ int main()
     points_after_the_standings();
     season_end();
     team_hq();
+    order_around_the_rebuild();
+    scores_that_do_not_read();
     return failures ? 1 : 0;
 }

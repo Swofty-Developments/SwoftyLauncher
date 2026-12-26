@@ -225,6 +225,19 @@ sr::List career_list(const SwoftyCareer *c)
     return l;
 }
 
+// The current season's scores of the championship whose list is at `list`; false when they don't read whole.
+bool season_scores(uint64_t list, std::vector<sd::PointsRound> &out)
+{
+    swofty::game::Championship c{};
+    swofty::game::ChampionshipSeasonEntry entry{};
+    if (!mem::read(uintptr_t(list) - offsetof(swofty::game::Championship, list_vtable), c) || !c.seasons_begin ||
+        c.seasons_end <= c.seasons_begin || c.season_index >= size_t(c.seasons_end - c.seasons_begin) ||
+        !mem::read(reinterpret_cast<uintptr_t>(c.seasons_begin + c.season_index), entry) || !entry.season)
+        return false;
+    return sr::read_scores(reinterpret_cast<uintptr_t>(entry.season) + sd::SEASON_STANDINGS, guards::read_if_readable, nullptr,
+                           out);
+}
+
 void rebuild_championship_hook(void *champ_list, void *extra_points, void *extra_e)
 {
     sr::List list{reinterpret_cast<uintptr_t>(champ_list), 0, holds_points(extra_points) || holds_points(extra_e)};
@@ -341,10 +354,16 @@ bool standings_recount_frame()
                 "once more, %llu ms after Team HQ's first update",
                 (unsigned long long)(now - since));
     swofty::game::NeOptionalVec no_points{}, no_values{};
+    std::vector<sd::PointsRound> before, after;
+    const bool had = season_scores(list.at, before);
     const auto began = std::chrono::steady_clock::now();
     recount_rebuild(reinterpret_cast<void *>(list.at), &no_points, &no_values);
     swofty::log("[career] standings recount: built in %.1f ms",
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+    if (!had || !season_scores(list.at, after))
+        swofty::log("[career] standings recount: the drivers' points couldn't be read, so their order wasn't compared");
+    else if (const std::string changed = sr::order_changes(before, after); !changed.empty())
+        swofty::log("[career] standings recount: order changed by the recount: %s", changed.c_str());
     return true;
 }
 

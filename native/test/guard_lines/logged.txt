@@ -213,6 +213,8 @@
 [career] standings recount: the game built the standings before the season's points were in, with points of its own on top; they stay as they are until it builds them again
 [career] standings recount: the game built the standings before the season's points were in; it builds them once more, %llu ms after Team HQ's first update
 [career] standings recount: built in %.1f ms
+[career] standings recount: the drivers' points couldn't be read, so their order wasn't compared
+[career] standings recount: order changed by the recount: %s
 [career] dropped scores: data group %s %s
 
 [log career/standings_guard.cpp]
