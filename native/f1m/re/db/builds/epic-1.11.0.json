@@ -291,6 +291,10 @@
    "match": "0x1422efa2a",
    "target": "0x142341110"
   },
+  "race.control.release_card": {
+   "match": "0x1422cbb4b",
+   "target": "0x142351540"
+  },
   "race.rules.ers_limit_call": {
    "match": "0x142381ac0",
    "target": "0x142380160"
@@ -972,6 +976,7 @@
   "race.control.session_setup": true,
   "race.control.start_tyres": true,
   "race.control.practice_setups": true,
+  "race.control.release_cards": true,
   "race.puppet.laps": true,
   "race.puppet.start": true,
   "race.puppet.weather": true,

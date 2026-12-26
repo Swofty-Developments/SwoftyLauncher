@@ -1150,6 +1150,33 @@
    "match_count": 1
   },
   {
+   "id": "race.control.release_card",
+   "section": ".udata",
+   "pattern": "88 44 24 20 E8 ?? ?? ?? ?? 41 0F B6 8F 88 02 00 00 E8 ?? ?? ?? ?? 48 8B 4D ?? F3 0F 10 09 49 8B CE 84 C0",
+   "match": "0x142272adb",
+   "anchor": "0x5",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 4
+   },
+   "target": "0x1422f7ed0",
+   "kind": "func_start",
+   "names": [
+    "RaceScreens_CarSentOut"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-26",
+     "by": "f1m-orders",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
    "id": "race.rules.ers_limit_call",
    "section": ".udata",
    "pattern": "B2 04 E8 ?? ?? ?? ?? 40 B6 01 EB 0A B2 03 E8 ?? ?? ?? ?? 40 32 F6",

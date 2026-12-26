@@ -82,6 +82,9 @@ public:
     // Whether a car keeps the set-up it has as a practice starts. The game gives every car but its own player's one its AI
     // picks, which another player's game knows nothing of.
     bool keeps_setup(uint8_t car);
+    // Whether the game notes on its player's pit card that a car was sent out. It takes any car but his first for his
+    // second, so another player's car sent out would leave his second one without its "Send out".
+    bool shows_release(uint8_t car);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
     // The game hands the event at `event` on to its messages.
     void on_race_event(uintptr_t event);

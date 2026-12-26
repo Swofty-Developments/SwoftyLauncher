@@ -299,8 +299,9 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 40,
-           "forty capabilities (std-native 1.0, race.rules.ers_limit, career.import_file, career.import_in_place, "
+    expect(defs.size() == 41,
+           "forty-one capabilities (std-native 1.0, race.control.release_cards, race.rules.ers_limit, career.import_file, "
+           "career.import_in_place, "
            "race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
@@ -662,6 +663,25 @@ static void core_start()
                "the environment leaves the ERS penalties to the game");
         expect(hello["capabilities"]["race.rules"].as_string() == "unavailable: ue.guobjectarray",
                "and nothing else of the rules");
+        c.stop();
+        f1m::log().close();
+    }
+    for (const char *release_cards : {"", "0", "off"}) {
+        Game g(STEAM);
+        check::write(g.env.native_dir / "arm.json", arm_json("[\"race.control\"]", "{\"swofty.mp\": [\"race.control\"]}"));
+        g.env.release_cards_env = release_cards;
+        Core c;
+        c.start(g.env);
+        const std::string said =
+            *release_cards ? "unavailable: SWOFTY_F1M_RELEASE_CARDS turns it off" : "unavailable: ue.guobjectarray";
+        swofty::json::Error err;
+        const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
+        expect(err.ok() && hello["capabilities"]["race.control.release_cards"].as_string() == said,
+               "the environment leaves the pit cards to the game");
+        expect(hello["capabilities"]["race.control.practice_setups"].as_string() == "unavailable: ue.guobjectarray",
+               "and nothing else of race.control");
+        expect(has(check::read(g.env.saved_dir / "Swofty" / "native.log"), "capability race.control.release_cards: " + said),
+               "the log has one line that says why it is off");
         c.stop();
         f1m::log().close();
     }
