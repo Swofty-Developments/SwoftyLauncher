@@ -590,12 +590,14 @@ pub(crate) struct Built {
 }
 
 /// Installs what the host's addons need from the Addon Browser, builds the room profile and reads its
-/// fingerprint, off the UI thread. `own_profile` gives only the player's cosmetic addons.
+/// fingerprint, off the UI thread. `own_profile` gives only the player's cosmetic addons, every one of them
+/// when the room takes `any_addon`.
 pub(crate) fn run(
     store: &Store,
     own_profile: &str,
     dir: &Path,
     host: &HostPrint,
+    any_addon: bool,
     job: &MatchJob,
 ) -> Result<Built, FixFailure> {
     let latest = matching::listing_now(&store.root)
@@ -622,10 +624,11 @@ pub(crate) fn run(
         &|p| job.report(p),
     )?;
     job.current()?;
-    let (_, left_off) = matching::write_room_profile(store, &host.addons, &host.options, own_profile, || {
-        Some(latest.clone())
-    })
-    .map_err(|e| e.to_string())?;
+    let (_, left_off) =
+        matching::write_room_profile(store, &host.addons, &host.options, own_profile, any_addon, || {
+            Some(latest.clone())
+        })
+        .map_err(|e| e.to_string())?;
     let mut lines = replace_lines(&plan);
     lines.extend(barred_lines(&left_off));
     job.current()?;

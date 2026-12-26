@@ -879,6 +879,12 @@ impl RoomInfo {
     pub fn is_career(&self) -> bool {
         self.mode == RoomMode::Career
     }
+
+    /// Whether the players bring whatever cosmetic addons they like: a private race room. A public room takes
+    /// only the Addon Browser's, and so does a career, whose room is never listed.
+    pub fn takes_any_addon(&self) -> bool {
+        !self.public && !self.is_career()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -12,7 +12,7 @@ use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup, cant_host_again};
 use swofty_core::online::multiplayer::edits::read_report;
 use swofty_core::online::multiplayer::matching::{self, RoomCheck};
-use swofty_core::online::multiplayer::types::Career;
+use swofty_core::online::multiplayer::types::{Career, RoomInfo};
 use swofty_core::profile::CareerCalendar;
 use swofty_i18n::{tr, trf};
 
@@ -983,14 +983,18 @@ impl Multiplayer {
         }
         let (store, profile) = (needs.store.clone(), needs.profile.to_owned());
         let token = needs.token.map(str::to_owned);
-        let career_id = session.state().room.and_then(|r| r.career_id);
+        let room = session.state().room;
+        let any_addon = room.as_ref().is_some_and(RoomInfo::takes_any_addon);
+        let career_id = room.and_then(|r| r.career_id);
         cx.spawn(async move |this, cx| {
             let worker = job.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     match &target {
-                        fix::Target::Host(print) => fix::run(&store, &profile, &dir, print, &worker),
+                        fix::Target::Host(print) => {
+                            fix::run(&store, &profile, &dir, print, any_addon, &worker)
+                        }
                         fix::Target::Career { set, left_out, host } => {
                             let room_addons = token
                                 .as_deref()
@@ -1247,6 +1251,7 @@ impl Multiplayer {
         let Some(mut room) = m.game.begin(session, ask, &needs.store.root) else {
             return;
         };
+        room.any_addon = state.room.as_ref().is_some_and(RoomInfo::takes_any_addon);
         m.fix.took();
         if let Some(built) = m.played.built() {
             room.profile = Some(built.to_owned());

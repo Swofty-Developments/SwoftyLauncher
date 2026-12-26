@@ -1098,7 +1098,7 @@ impl Rig {
     }
 
     fn room(&self, addons: &[HostAddon]) -> (Profile, Vec<LeftOff>) {
-        write_room_profile(&self.store, addons, &BTreeMap::new(), "mine", || {
+        write_room_profile(&self.store, addons, &BTreeMap::new(), "mine", false, || {
             Some(self.listing.clone())
         })
         .unwrap()
@@ -1173,10 +1173,25 @@ fn a_rooms_game_takes_only_the_addon_browsers_cosmetic_addons_as_installed() {
 }
 
 #[test]
+fn a_private_race_rooms_game_takes_every_cosmetic_addon_without_asking_the_addon_browser() {
+    let mut rig = Rig::new("private");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", true, false);
+    rig.add("x.edited", true, true);
+    std::fs::write(rig.file("x.edited", "look.dds"), "other").unwrap();
+    rig.add("x.gameplay", false, false);
+    let unasked = || -> Option<Vec<Addon>> { panic!("the listing is read") };
+    let (p, left_off) = write_room_profile(&rig.store, &[], &BTreeMap::new(), "mine", true, unasked).unwrap();
+    assert_eq!(on(&p), ["x.edited", "x.file", "x.listed"]);
+    assert!(left_off.is_empty());
+}
+
+#[test]
 fn without_a_listing_a_cosmetic_addon_is_left_off_as_unchecked() {
     let mut rig = Rig::new("offline");
     rig.add("x.listed", true, true);
-    let (p, left_off) = write_room_profile(&rig.store, &[], &BTreeMap::new(), "mine", || None).unwrap();
+    let (p, left_off) =
+        write_room_profile(&rig.store, &[], &BTreeMap::new(), "mine", false, || None).unwrap();
     assert!(on(&p).is_empty());
     assert_eq!(why(&left_off), [("x.listed", Barred::Unreachable)]);
     let check = room_check(&rig.store, "mine", || None).unwrap();

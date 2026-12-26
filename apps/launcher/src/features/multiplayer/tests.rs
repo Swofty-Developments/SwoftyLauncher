@@ -2244,6 +2244,23 @@ mod career {
     }
 
     #[test]
+    fn only_a_private_race_room_takes_any_addon() {
+        let career = career_room(Some("5"));
+        let race = |public| RoomInfo {
+            public,
+            mode: RoomMode::Race,
+            career_id: None,
+            ..career.clone()
+        };
+        assert!(race(false).takes_any_addon());
+        assert!(!race(true).takes_any_addon());
+        assert!(
+            !career.public && !career.takes_any_addon(),
+            "a career's room is private too"
+        );
+    }
+
+    #[test]
     fn joining_with_a_room_already_shows_it_or_says_why_not() {
         assert_eq!(join_answer(false, RoomHeld::None), JoinAnswer::Joins);
         for held in [RoomHeld::None, RoomHeld::In] {
@@ -4046,7 +4063,7 @@ mod room_cosmetics {
     }
 
     #[test]
-    fn a_host_with_a_cosmetic_addon_no_room_takes_is_named_and_blocked() {
+    fn only_a_public_room_blocks_a_cosmetic_addon_that_isnt_the_addon_browsers() {
         assert_eq!(create_check(false, None), CreateCheck::Checking);
         let barred = vec![left("Seats", Barred::NotListed)];
         let check = RoomCheck {
@@ -4054,16 +4071,17 @@ mod room_cosmetics {
             barred: barred.clone(),
             listing: true,
         };
-        assert_eq!(create_check(false, Some(&check)), CreateCheck::Barred(&barred));
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Ready);
         assert_eq!(
             create_check(true, Some(&check)),
             CreateCheck::Unlisted(&check.unlisted)
         );
-        let gameplay_only = RoomCheck {
-            barred: Vec::new(),
+        let changed = RoomCheck {
+            unlisted: Vec::new(),
             ..check.clone()
         };
-        assert_eq!(create_check(false, Some(&gameplay_only)), CreateCheck::Ready);
+        assert_eq!(create_check(true, Some(&changed)), CreateCheck::Barred(&barred));
+        assert_eq!(create_check(false, Some(&changed)), CreateCheck::Ready);
     }
 
     #[test]
@@ -4073,12 +4091,11 @@ mod room_cosmetics {
             barred: vec![left("Seats", Barred::Unreachable)],
             listing: false,
         };
-        for public in [true, false] {
-            assert_eq!(
-                create_check(public, Some(&check)),
-                CreateCheck::Unreachable(vec!["Seats".into()])
-            );
-        }
+        assert_eq!(
+            create_check(true, Some(&check)),
+            CreateCheck::Unreachable(vec!["Seats".into()])
+        );
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Ready);
         assert_eq!(
             barred_lines(&check.barred),
             ["Seats: the Addon Browser can't be reached"]

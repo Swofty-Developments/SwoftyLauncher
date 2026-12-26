@@ -2006,6 +2006,7 @@
   "Players": "Jogadores",
   "Checking your addons…": "Verificando seus complementos…",
   "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.": "Só quem tem o código de convite pode entrar. Os complementos que não estão no Navegador de complementos precisam estar na Biblioteca de cada um.",
+  "The room doesn't compare cosmetic addons. If one of these changes how the game drives, everyone needs the same copy: {names}": "A sala não compara complementos cosméticos. Se algum destes mudar a condução, todos precisam da mesma cópia: {names}",
   "Every addon in this profile is on the Addon Browser, so anyone can join.": "Todos os complementos deste perfil estão no Navegador de complementos, então qualquer pessoa pode entrar.",
   "{count} addon in this profile isn't on the Addon Browser": ["{count} complemento deste perfil não está no Navegador de complementos", "{count} de complementos deste perfil não estão no Navegador de complementos", "{count} complementos deste perfil não estão no Navegador de complementos"],
   "A public room only uses Addon Browser addons, so anyone can download them. Make the room private, or turn these off in your profile.": "Uma sala pública só usa complementos do Navegador de complementos, para que qualquer pessoa possa baixá-los. Torne a sala privada ou desative estes no seu perfil.",

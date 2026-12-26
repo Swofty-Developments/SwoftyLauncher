@@ -81,7 +81,7 @@ pub(super) fn room_local(
     dir: &Path,
     addons: &[HostAddon],
 ) -> Result<Local, String> {
-    matching::write_room_profile(store, addons, &Default::default(), profile, || {
+    matching::write_room_profile(store, addons, &Default::default(), profile, false, || {
         matching::listing_now(&store.root)
     })
     .map_err(|e| e.to_string())?;
@@ -106,6 +106,8 @@ pub(crate) struct RoomLaunch {
     /// The direct start request the game reads at boot, as `swofty\direct_start.json`: the room target, this
     /// player's role, the host's address and the room configuration (`LaunchAsk::direct_start`).
     pub(crate) direct_start: String,
+    /// The room takes any cosmetic addon (`RoomInfo::takes_any_addon`), so its start checks none.
+    pub(crate) any_addon: bool,
 }
 
 /// The popup the Multiplayer page has open over the list of rooms.

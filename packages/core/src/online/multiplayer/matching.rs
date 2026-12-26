@@ -537,8 +537,9 @@ pub fn listing_now(root: &Path) -> Option<Vec<Addon>> {
     catalog::fetch(root).ok().or_else(|| catalog::cached(root))
 }
 
-/// Why a room's game leaves off a cosmetic addon of the player's own. A cosmetic addon is not part of the
-/// match between players, so only the Addon Browser's copy, as installed, goes into one.
+/// Why the game of a public room or a career leaves off a cosmetic addon of the player's own. A cosmetic addon
+/// is not part of the match between players, so only the Addon Browser's copy, as installed, goes into one. A
+/// private race room takes any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Barred {
     /// The installed copy isn't a download the Addon Browser lists.
@@ -564,7 +565,7 @@ pub struct RoomCheck {
     /// The addons the Addon Browser doesn't list as installed here. A public room can't use them, as the
     /// players who join couldn't install them.
     pub unlisted: Vec<String>,
-    /// The cosmetic addons no room can use.
+    /// The cosmetic addons only a private room can use.
     pub barred: Vec<LeftOff>,
     /// Whether the Addon Browser's listing was read.
     pub listing: bool,
@@ -691,18 +692,22 @@ pub fn room_check(
 
 /// Writes the room profile for the host's addons ([`room_profile`]) with this player's cosmetic addons and
 /// cosmetic option values from `own_profile` when that profile reads, and returns it as the store reads it
-/// back, with the cosmetic addons it left off ([`Barred`]).
+/// back, with the cosmetic addons it left off ([`Barred`]): none when the room takes `any_addon`.
 pub fn write_room_profile(
     store: &Store,
     addons: &[HostAddon],
     options: &BTreeMap<String, BTreeMap<String, Value>>,
     own_profile: &str,
+    any_addon: bool,
     listing: impl FnOnce() -> Option<Vec<Addon>>,
 ) -> crate::Result<(Profile, Vec<LeftOff>)> {
     let installed = store.addons()?;
     let own = store.profile(own_profile).ok();
     let mut cosmetic: Vec<String> = own.iter().flat_map(|p| p.enabled().map(str::to_owned)).collect();
-    let mut left_off = barred_among(store, cosmetic.iter().map(String::as_str), &installed, listing);
+    let mut left_off = match any_addon {
+        true => Vec::new(),
+        false => barred_among(store, cosmetic.iter().map(String::as_str), &installed, listing),
+    };
     cosmetic.retain(|id| left_off.iter().all(|l| l.id != *id));
     let kept = store.profile(ROOM_PROFILE).ok();
     let mut p = room_profile(addons, options, &cosmetic, &installed, kept.as_ref());
