@@ -295,20 +295,23 @@ Merge small objects that stand close together, such as spectators, trees and gra
 
 ### Place each tree model at most 3,900 times
 
-Trees have a limit of their own. With too many of one SpeedTree model, the game draws almost nothing of the track except the crowds. Collision and the AI keep working. Two track authors tested it:
+With too many SpeedTree trees, the game draws almost nothing of the track except the crowds. Collision and the AI keep working. Two track authors tested it:
 
 | Most placed tree model | What the game drew |
 |---|---|
 | 3,900, four older models (`st_`) with that many each | Everything |
 | 5,868 in one layer | Everything |
 | 6,100 of a newer model (`spt_`), in one layer and in two | Everything |
+| 6,100 of an older model (`st_`) in one layer | Everything |
 | 6,002, and 4,131 of a second model, both older (`st_`) | Only the crowds |
 | 7,477 in one layer | Only the crowds and a few buildings |
 | 7,477, split over two layers (3,883 and 3,594), the 51,718-object track above | Part of the scenery |
 
-In that last track either limit could be the cause. The exact tree limit isn't known. The type of tree wasn't recorded for the 5,868 and 7,477 tests.
+In that last track either limit could be the cause. The type of tree wasn't recorded for the 5,868 and 7,477 tests.
 
-Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model, which is on the safe side. It doesn't count objects in total yet.
+The exact tree limit isn't known. The number of one model isn't the only cause: 6,100 were drawn, while a track with 6,002 stayed almost empty. That track had 16,142 trees in total, and the same track with 15,600 was drawn. Whether the total is the cause is still open. 3,900 of one model is the safe value.
+
+Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model. That number is a value between two tests, not a limit of the game. The launcher counts models whose name starts with `st_` or that lie in a `speedtree` folder, so it misses `spt_` models in other folders. It doesn't count trees or objects in total yet.
 
 ### Give it its own circuit intro
 
