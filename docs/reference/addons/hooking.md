@@ -213,6 +213,7 @@ swofty_core groups every addon's mixins by target. When several addons hook one 
 ```text
 two overwrites on one target          conflict
 hooks whose patched bytes overlap     conflict
+a site and a redirect on one call     both run, the site first
 handlers below an overwrite           warning
 a binding that does not resolve       the addon is dropped
 ```

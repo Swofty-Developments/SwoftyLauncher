@@ -4282,7 +4282,9 @@ int main(int argc, char **argv)
                    : "wrap chain on FeHome_Handle_Command: t_chain_c(10) > swofty_core(0, passes through) > t_chain_a(0) > "
                      "t_chain_b(0, loaded later) > game");
     expect(slot8() == 15, "vtable chain on one slot: t_chain_c(10) * 3 around t_chain_a(0) + 5");
+    int64_t sited = probe[7];
     expect(fake_caller() == 101, "redirect: the call reaches the mod, orig is the old callee");
+    expect(probe[7] == sited + 1, "site over redirect: t_chain_c's site runs on the call t_chain_a redirects");
     expect(fake_patchable() == 2, "patch: expect bytes checked, new bytes written");
     expect(probe[0] == 1, "SWOFTY_ON_LOAD ran after the commit; fields are per object and released");
     expect(probe[2] == 1 && probe[3] == 1, "v1 plugin gets API v1 after the mixin commit (wrap already installed)");
