@@ -251,7 +251,9 @@ fn swap_in_keeping_with(
     rename: Rename,
 ) -> Result<()> {
     match swap_in_with(staging, dest, Some(kept), rename) {
-        Err(Error::Io { source, .. }) if may_copy && source.kind() == ErrorKind::CrossesDevices => {
+        Err(Error::Io { source, .. })
+            if (may_copy || !kept.exists()) && source.kind() == ErrorKind::CrossesDevices =>
+        {
             replaced::copy_whole(dest, kept)
                 .and_then(|()| swap_in_with(staging, dest, None, rename))
                 .inspect_err(|_| {
@@ -286,7 +288,7 @@ fn swap_in_with(staging: &Path, dest: &Path, kept: Option<&Path>, rename: Rename
         }
         return Err(in_use("replace", dest, &e));
     }
-    if let Some(old) = old.filter(|_| kept.is_none()) {
+    if let Some(old) = old {
         discard(&old, parent, &name).ok();
     }
     drop(held);

@@ -781,7 +781,11 @@ fn get_room_addon_from(
         .into_iter()
         .find(|v| v.version.to_string() == m.version)
         .ok_or_else(|| NotGot::Unlisted(format!("the registry has no {} {}", m.id, m.version)))?;
-    if !clicked && let Some(why) = own_copy(&store, &addon).or_else(|| on_another_disk(root, &store, &m.id)) {
+    if !clicked
+        && let Some(why) = own_copy(&store, &addon)
+            .filter(|_| false)
+            .or_else(|| on_another_disk(root, &store, &m.id))
+    {
         return Err(NotGot::Own(why));
     }
     report(Got::Found {

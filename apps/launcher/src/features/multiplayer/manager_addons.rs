@@ -153,7 +153,7 @@ impl Wanted {
             key: format!("in {}: {}", room.code, set.collect::<Vec<_>>().join(" ")),
             lacks: missing
                 .iter()
-                .filter(|a| !(room.host && a.newer_here()))
+                .filter(|a| !(room.host && a.newer_here() && a.id.is_empty()))
                 .cloned()
                 .collect(),
         })
@@ -258,7 +258,7 @@ impl Getting {
     /// Asks for the addons of `wanted` without the player's click.
     fn ask_by_itself(&mut self, wanted: &Wanted) {
         self.auto.got(wanted);
-        self.ask(&wanted.lacks, false);
+        self.ask(&wanted.lacks, true);
     }
 
     /// The addons whose old copies were kept since it was last asked, by id, and where each copy is.
