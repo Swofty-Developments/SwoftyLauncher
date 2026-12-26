@@ -211,7 +211,7 @@
   "Welcome to": "Добро пожаловать в",
   "What happened": "Что случилось",
   "What to do": "Что делать",
-  "When you press Play": "При нажатии «Играть»",
+  "When you press Play for {game}": "При нажатии «Играть» для {game}",
   "You can change it later in Settings.": "Его можно изменить позже в настройках.",
   "You're all set": "Всё готово",
   "Your game files were edited": "Файлы игры были изменены",

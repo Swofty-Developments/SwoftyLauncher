@@ -1269,7 +1269,7 @@
   "What to do": "해야 할 일",
   "What went wrong?": "어떤 문제가 있었나요?",
   "Wheel": "휠",
-  "When you press Play": "플레이를 누르면",
+  "When you press Play for {game}": "{game}에서 플레이를 누르면",
   "Windows blocks dragging files onto a program that runs as administrator. Choose files with the launcher's buttons instead, or open Swofty Launcher normally to drag and drop.": "Windows는 관리자 권한으로 실행 중인 프로그램에 파일을 끌어다 놓는 것을 차단합니다. 대신 런처의 버튼으로 파일을 선택하거나, Swofty Launcher를 일반 모드로 열어 끌어다 놓으세요.",
   "Windows didn't restart Swofty Launcher: {why}. It keeps running without administrator rights.": "Windows가 Swofty Launcher를 다시 시작하지 않았습니다: {why}. 관리자 권한 없이 계속 실행됩니다.",
   "Works with any game version": "모든 게임 버전에서 작동",

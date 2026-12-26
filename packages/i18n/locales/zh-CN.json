@@ -211,7 +211,7 @@
   "Welcome to": "欢迎使用",
   "What happened": "发生了什么",
   "What to do": "该怎么做",
-  "When you press Play": "按“开始游戏”时",
+  "When you press Play for {game}": "为 {game} 按下“开始游戏”时",
   "You can change it later in Settings.": "之后可以在设置中更改。",
   "You're all set": "一切就绪",
   "Your game files were edited": "你的游戏文件已被修改",

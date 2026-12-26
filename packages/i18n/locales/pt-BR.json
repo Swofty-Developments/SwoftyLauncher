@@ -1269,7 +1269,7 @@
   "What to do": "O que fazer",
   "What went wrong?": "O que deu errado?",
   "Wheel": "Volante",
-  "When you press Play": "Quando você pressiona Jogar",
+  "When you press Play for {game}": "Ao clicar em Jogar em {game}",
   "Windows blocks dragging files onto a program that runs as administrator. Choose files with the launcher's buttons instead, or open Swofty Launcher normally to drag and drop.": "O Windows bloqueia arrastar arquivos para um programa executado como administrador. Escolha os arquivos pelos botões do launcher ou abra o Swofty Launcher normalmente para arrastar e soltar.",
   "Windows didn't restart Swofty Launcher: {why}. It keeps running without administrator rights.": "O Windows não reiniciou o Swofty Launcher: {why}. Ele continua em execução sem direitos de administrador.",
   "Works with any game version": "Funciona com qualquer versão do jogo",
