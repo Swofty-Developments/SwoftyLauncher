@@ -251,7 +251,7 @@ fn wait_for_session(store: &Store, id: &str, asked: f64, wrapper: &mut WrapperPr
             return Ok(Begun::Stopped(wrapper.failure(status, "before the game started")));
         }
         // A wrapper Steam started has no exit to see here, and the launcher waits for this command with its question.
-        if wrapper.child.is_none()
+        if false
             && let Some(f) = launch::Failure::read(&store.root).filter(|f| f.at >= asked && f.asks())
         {
             return Ok(Begun::Stopped(anyhow::anyhow!("{}", f.text())));
