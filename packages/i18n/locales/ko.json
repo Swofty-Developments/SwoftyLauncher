@@ -1289,7 +1289,7 @@
   "You're the host": "내가 호스트입니다",
   "You're {tier}: {months} months left (expires {date})": "현재 {tier}: {months}개월 남음 ({date} 만료)",
   "You: #{rank}": "나: #{rank}",
-  "It is taken out of every profile. The launcher keeps a copy with your DB Editor changes for 14 days. To keep them longer, use Share addon (.zip) in the DB Editor's Export menu first.": "모든 프로필에서 제외됩니다. DB Editor 변경 사항이 담긴 사본을 런처가 14일 동안 보관합니다. 더 오래 유지하려면 먼저 DB Editor의 내보내기 메뉴에서 애드온 공유(.zip)를 사용하세요.",
+  "It is taken out of every profile. The launcher keeps a copy with your DB Editor changes for 14 days. To keep them longer, use Share addon (.zip) in the DB Editor's Export menu first.": "모든 프로필에서 제거됩니다. DB Editor 변경 사항이 담긴 사본을 런처가 14일 동안 보관합니다. 더 오래 유지하려면 먼저 DB Editor의 내보내기 메뉴에서 애드온 공유(.zip)를 사용하세요.",
   "They are taken out of every profile. The launcher keeps your copies for 14 days, unless the Addon Browser has the same ones to install again.": "모든 프로필에서 제거됩니다. Addon Browser에 다시 설치할 수 있는 똑같은 사본이 없으면 런처가 사본을 14일 동안 보관합니다.",
   "To keep DB Editor changes longer, use Share addon (.zip) in the DB Editor's Export menu first.": "DB Editor 변경 사항을 더 오래 유지하려면 먼저 DB Editor의 내보내기 메뉴에서 애드온 공유(.zip)를 사용하세요.",
   "Your Discord username": "Discord 사용자 이름",

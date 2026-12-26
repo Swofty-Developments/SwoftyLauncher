@@ -501,8 +501,10 @@ impl Shell {
                 if this
                     .update_in(cx, |s, window, cx| {
                         let kept = swofty_core::store::replaced::take_news(&s.store.root);
-                        if let Some(line) = kept_line(&kept) {
-                            window.notify(Notification::info(line).autohide(false), cx);
+                        for kept in kept.chunk_by(|a, b| a.1.parent() == b.1.parent()) {
+                            if let Some(line) = kept_line(kept) {
+                                window.notify(Notification::info(line).autohide(false), cx);
+                            }
                         }
                         let running = !probe.processes.is_empty() || probe.manager_running;
                         s.take_low_memory(low_memory, running, cx);

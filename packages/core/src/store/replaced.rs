@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use super::swap::{SwapLock, swap_lock_for};
+use crate::addons::files::INDEX_FILE;
 use crate::catalog::{Feed, Version};
 use crate::game_folder::baseline::{sha256_bytes, sha256_file};
 use crate::platform::disk;
@@ -69,7 +70,12 @@ pub fn dir(data: &Path, game: &str) -> PathBuf {
 }
 
 fn noted(dir: &Path) -> Index {
-    read_json(&dir.join(INDEX)).unwrap_or_default()
+    let mut index: Index = read_json(&dir.join(INDEX)).unwrap_or_default();
+    // Earlier launchers noted it too.
+    for parts in index.put.values_mut() {
+        parts.remove(INDEX_FILE);
+    }
+    index
 }
 
 fn note(dir: &Path, index: &Index) -> Result<()> {
@@ -338,7 +344,7 @@ fn refuse_full(from: &Path, to: &Path, free: Option<u64>) -> Result<()> {
             let drive = disk::volume(to).map_or_else(|| to.display().to_string(), |v| v.name);
             Err(Error::Other(format!(
                 "There isn't enough space on {drive} to keep the copy you have: it needs {} MB, and {} MB is free. \
-                 Your copy is still in place.",
+                 Your copy is still in place. Free up some space and try again.",
                 needs.div_ceil(MB),
                 free / MB
             )))
@@ -368,10 +374,18 @@ fn sizes(dir: &Path) -> Result<Sizes> {
     Ok(out)
 }
 
-/// What is in `dir`, or None when it can't be told for certain.
+/// [`sizes`] without the launcher's own [`INDEX_FILE`], which has the times of the files and so differs between two
+/// installs of the same addon.
+fn addon_sizes(dir: &Path) -> Result<Sizes> {
+    let mut out = sizes(dir)?;
+    out.remove(Path::new(INDEX_FILE));
+    Ok(out)
+}
+
+/// What the addon in `dir` is made of, or None when it can't be told for certain.
 fn parts(dir: &Path) -> Option<Parts> {
     let mut out = Parts::new();
-    for (path, size) in sizes(dir).ok()? {
+    for (path, size) in addon_sizes(dir).ok()? {
         let part = match size {
             Some(size) => Some(File {
                 size,
@@ -389,9 +403,9 @@ fn sum(dir: &Path) -> Option<String> {
     Some(sha256_bytes(&serde_json::to_vec(&parts(dir)?).ok()?))
 }
 
-/// Whether the folders `a` and `b` certainly hold the same files.
+/// Whether the folders `a` and `b` certainly hold the same addon files.
 fn same(a: &Path, b: &Path) -> bool {
-    let sized = matches!((sizes(a), sizes(b)), (Ok(a), Ok(b)) if a == b);
+    let sized = matches!((addon_sizes(a), addon_sizes(b)), (Ok(a), Ok(b)) if a == b);
     sized && parts(a).is_some_and(|a| parts(b) == Some(a))
 }
 
@@ -708,6 +722,27 @@ mod tests {
         assert_eq!((text(&kept), text(&dest)), ("mine".into(), "host".into()));
         settled(&data, 14 * DAY + 1);
         assert!(!kept.exists());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn the_launchers_own_file_list_makes_no_copy_the_players() {
+        let data = data("list");
+        let dest = addon(&data, "a.one", "one");
+        std::fs::write(dest.join(INDEX_FILE), "times").unwrap();
+        assert_eq!(by_hand(&data, "a.one", "one", 0), None, "the same addon");
+
+        room(&data, "a.one", "room", 0);
+        let index = dir(&data, "g").join(INDEX);
+        let mut before: serde_json::Value = read_json(&index).unwrap();
+        before["put"]["a.one"][INDEX_FILE] = serde_json::json!({ "size": 5, "sha256": "aa" });
+        std::fs::write(&index, before.to_string()).unwrap();
+        std::fs::write(dest.join(INDEX_FILE), "times").unwrap();
+        assert_eq!(
+            room(&data, "a.one", "room b", 0),
+            None,
+            "noted by an earlier launcher"
+        );
         std::fs::remove_dir_all(&data).ok();
     }
 
