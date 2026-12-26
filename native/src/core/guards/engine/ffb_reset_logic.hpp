@@ -31,52 +31,57 @@ constexpr uint32_t pause_after(uint32_t failed)
     return PAUSES_MS[at < PAUSES_MS.size() ? at : PAUSES_MS.size() - 1];
 }
 
-// The failed resets in a row of each effect set and the wheel it drives. Another wheel in the same effect set starts
-// from the beginning.
-class Retries {
+constexpr bool worked(uint32_t result) { return !(result & 0x80000000u); }
+
+// The wheels that took a reset in this run, one for each effect set, and their failed resets in a row. A wheel that
+// never took one is not in here: its driver may always answer this way and still make effects.
+class Wheels {
 public:
     bool waiting(const void *effects, const void *wheel, uint64_t now) const
     {
         std::lock_guard<std::mutex> hold(lock_);
         for (const Entry &e : entries_)
             if (e.is(effects, wheel))
-                return now < e.next_try;
+                return e.failed && now < e.next_try;
         return false;
     }
 
-    // Notes a failed reset and returns how many there are in a row.
+    // Notes an answer that is not one of WHEEL_GONE and returns how many failed resets in a row it ended.
+    uint32_t answered(const void *effects, const void *wheel, uint32_t result)
+    {
+        std::lock_guard<std::mutex> hold(lock_);
+        Entry *entry = of(effects);
+        if (entry && entry->wheel == wheel) {
+            uint32_t failed = entry->failed;
+            entry->failed = 0;
+            return failed;
+        }
+        if (entry)
+            *entry = Entry{};
+        if (!worked(result))
+            return 0;
+        if (!entry) {
+            entry = &entries_[next_];
+            next_ = (next_ + 1) % entries_.size();
+        }
+        *entry = Entry{effects, wheel, 0, 0};
+        return 0;
+    }
+
+    // Notes one of WHEEL_GONE and returns how many there are in a row, or 0 for a wheel that never took a reset.
     uint32_t failed(const void *effects, const void *wheel, uint64_t now)
     {
         std::lock_guard<std::mutex> hold(lock_);
-        Entry *entry = nullptr;
-        for (Entry &e : entries_)
-            if (e.failed && e.effects == effects)
-                entry = &e;
-        if (!entry) {
-            entry = &entries_[0];
-            for (Entry &e : entries_)
-                if (e.next_try < entry->next_try)
-                    entry = &e;
+        Entry *entry = of(effects);
+        if (!entry)
+            return 0;
+        if (entry->wheel != wheel) {
+            *entry = Entry{};
+            return 0;
         }
-        if (!entry->is(effects, wheel))
-            *entry = Entry{effects, wheel, 0, 0};
         entry->failed++;
         entry->next_try = now + pause_after(entry->failed);
         return entry->failed;
-    }
-
-    // Forgets the failed resets of an effect set and returns how many there were in a row.
-    uint32_t done(const void *effects, const void *wheel)
-    {
-        std::lock_guard<std::mutex> hold(lock_);
-        for (Entry &e : entries_) {
-            if (!e.failed || e.effects != effects)
-                continue;
-            uint32_t failed = e.wheel == wheel ? e.failed : 0;
-            e = Entry{};
-            return failed;
-        }
-        return 0;
     }
 
 private:
@@ -86,11 +91,20 @@ private:
         uint32_t failed = 0;
         uint64_t next_try = 0;
 
-        bool is(const void *of, const void *with) const { return failed && effects == of && wheel == with; }
+        bool is(const void *set, const void *with) const { return effects && effects == set && wheel == with; }
     };
+
+    Entry *of(const void *effects)
+    {
+        for (Entry &e : entries_)
+            if (effects && e.effects == effects)
+                return &e;
+        return nullptr;
+    }
 
     mutable std::mutex lock_;
     std::array<Entry, 4> entries_{};
+    size_t next_ = 0;
 };
 
 }
