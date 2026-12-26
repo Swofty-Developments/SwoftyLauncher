@@ -6,8 +6,8 @@ use swofty_formats::gvdb::{Gvdb, Record};
 use super::inputs::Inputs;
 use super::run::Run;
 use super::tracks::Tracks;
-use super::{GVDB, Pipeline};
-use crate::activation::db::{Registry, TrackHost, activate_with_video};
+use super::{Built, GVDB, Pipeline};
+use crate::activation::db::{Registry, TrackHost, activate_with_video, settle_track_rows};
 use crate::activation::grid::grid_size;
 use crate::activation::place::{
     AiTeam, LayerWorld, STOCK_AI, ai_teams, difficulty_stand_ins, layer_worlds, own_ai_folders,
@@ -116,6 +116,8 @@ fn missing_entrants(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> V
 struct TrackRows {
     udp: Vec<(String, String, Option<i64>)>,
     ids: Vec<(String, String, i64)>,
+    /// The stat id of each track whose row the game's database already had, the game's own tracks aside.
+    game: Vec<(String, String, i64)>,
 }
 
 /// What recording the added rows gives the later steps.
@@ -255,7 +257,8 @@ impl Pipeline<'_, '_> {
         Ok(row_ids)
     }
 
-    /// Adds each kept track's rows, with the stat id the row id store gives it.
+    /// Adds each kept track's rows, with the stat id the row id store gives it. A track whose row the game's database
+    /// already has keeps that row's id, except in a room, where it takes the host's.
     fn add_tracks(
         &mut self,
         db: &mut Gvdb,
@@ -268,6 +271,20 @@ impl Pipeline<'_, '_> {
         let mut rows = TrackRows::default();
         let reg = Registry::builtin();
         let older = crate::tracks::read_older(&run.store.root, run.profile);
+        let lent = fitted
+            .kept
+            .iter()
+            .filter(|(_, _, origin)| !fitted.recorded.contains(&origin.addon))
+            .filter_map(|(_, pkg, origin)| {
+                let id = row_ids.lent_track_id(&origin.addon, &pkg.track_code)?;
+                Some((pkg.track_code.clone(), id))
+            })
+            .collect();
+        let there = match fitted.kept.is_empty() {
+            true => Default::default(),
+            false => settle_track_rows(db, &reg, &lent)?,
+        };
+        built.lines.extend(there.lines);
         for ((_, pkg, origin), slot) in fitted.kept.iter().zip(&fitted.slots) {
             if fitted.recorded.contains(&origin.addon) {
                 rows.udp
@@ -306,6 +323,14 @@ impl Pipeline<'_, '_> {
                 .push((origin.addon.clone(), pkg.track_code.clone(), given));
             if let Some(id) = given {
                 rows.ids.push((origin.addon.clone(), pkg.track_code.clone(), id));
+            } else if let Some(&id) = there.ids.get(&pkg.track_code) {
+                built.lines.push(format!(
+                    "{}: its row was in the game's database, with stat id {id}",
+                    pkg.track_code
+                ));
+                if !crate::row_ids::is_stock_track_id(id) {
+                    rows.game.push((origin.addon.clone(), pkg.track_code.clone(), id));
+                }
             }
             for l in report.lines {
                 built.lines.push(format!("{}: {l}", pkg.track_code));
@@ -568,6 +593,13 @@ impl Pipeline<'_, '_> {
                 .or_default()
                 .insert(crate::row_ids::track_row(code), *id);
         }
+        for (addon, code, id) in &tracks.game {
+            built
+                .game_rows
+                .entry(addon.clone())
+                .or_default()
+                .insert(crate::row_ids::track_row(code), *id);
+        }
         edits.udp_ids = crate::game_db::udp_ids::build(&db.db, &copies);
         for (addon, code, stat_id) in &tracks.udp {
             edits.udp_ids.add_track(addon, code, *stat_id);
@@ -750,11 +782,14 @@ pub(super) fn added_row_ids(
 
 pub(super) fn with_row_ids(
     mut outputs: BTreeMap<String, fingerprint::Output>,
-    row_ids: &BTreeMap<String, BTreeMap<String, i64>>,
+    built: &Built,
 ) -> BTreeMap<String, fingerprint::Output> {
-    for (addon, ids) in row_ids {
-        if let Some(o) = outputs.get_mut(addon) {
+    for (addon, o) in &mut outputs {
+        if let Some(ids) = built.row_ids.get(addon) {
             o.row_ids = ids.clone();
+        }
+        if let Some(ids) = built.game_rows.get(addon) {
+            o.game_rows = ids.clone();
         }
     }
     outputs

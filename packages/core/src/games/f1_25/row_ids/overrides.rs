@@ -279,6 +279,7 @@ impl Store {
             self.from.insert(key.clone(), IdFrom::Seeded);
         }
         self.lent = wanted;
+        self.lent_career = overrides.career;
         self.read_only = true;
         Ok(self.lent.len())
     }
@@ -326,12 +327,15 @@ impl Store {
     }
 
     /// The first lent row the build gave another id than the host's, or the first row that gave up its id
-    /// to a host's row and that the build adds after all, as the message that refuses the build.
+    /// to a host's row and that the build adds after all, as the message that refuses the build. A track in a room
+    /// doesn't refuse it: every other track can be raced, and the fingerprint names the id the track has, which the
+    /// room warns about. A career's host is refused, since the save would name another track.
     pub fn lent_missed(&self) -> Option<String> {
+        let spared = |key: &str| !self.lent_career && table_of(key) == super::tracks::TRACK_TABLE;
         let added = self
             .lent_moved
             .iter()
-            .find(|(other, _, _)| self.claimed.contains(other));
+            .find(|(other, _, key)| self.claimed.contains(other) && !spared(key));
         if let Some((other, id, key)) = added {
             return Some(format!(
                 "the host's stat id {id} for {} is the one your {} uses",
@@ -339,15 +343,18 @@ impl Store {
                 row_name(other)
             ));
         }
-        self.lent.iter().find_map(|(key, &id)| {
-            let got = self.rows.get(key).copied();
-            (got != Some(id)).then(|| {
-                format!(
-                    "the host's stat id {id} for {} can't be used here: the build gave it {}",
-                    row_name(key),
-                    got.map_or("none".to_owned(), |g| g.to_string())
-                )
+        self.lent
+            .iter()
+            .filter(|(key, _)| !spared(key))
+            .find_map(|(key, &id)| {
+                let got = self.rows.get(key).copied();
+                (got != Some(id)).then(|| {
+                    format!(
+                        "the host's stat id {id} for {} can't be used here: the build gave it {}",
+                        row_name(key),
+                        got.map_or("none".to_owned(), |g| g.to_string())
+                    )
+                })
             })
-        })
     }
 }
