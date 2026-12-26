@@ -51,16 +51,26 @@ Both lists hold everything that is loaded, not only what the camera sees. World 
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Fixed list, per camera check | 26,752 objects | Code | Objects after that number can go missing at random. A crash is possible: two ways were found in the code. One [crash report](/reference/crash-causes#native-addons) shows the first, with about 28,000 objects. There was no clean counter-test in game | No, judging from the code. It needs a change to the game's own function | 1.0.141 |
+| Fixed models that are drawn, per session | about 25,000 | Seen in game on two tracks, cause not found in the code | The models after that aren't drawn. No crash | Not known. Raising the two settings below is dangerous | not recorded |
+| Fixed list, per camera check | 26,752 objects, reached only with raised settings as far as is known | Code | Objects after that number can go missing at random. A crash is possible: two ways were found in the code. One [crash report](/reference/crash-causes#native-addons) shows the first, with about 28,000 objects. There was no clean counter-test in game | No, judging from the code. It needs a change to the game's own function | 1.0.141 |
 | Object numbers in the visibility data | 28,500 | Code | The number is used without a check, outside its table | No, judging from the code. Use lower numbers | 1.0.141 |
 | Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly, and a crash is possible. Not tested | Not tested | 1.0.141 |
-| `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | No problem seen. They set the size the lists start with, and the game's own Bahrain works with 26,968 objects | Not needed. A test with 60,000 crashed, on a track with too many objects in the fixed list. Whether the settings played a part isn't known | 1.0.141 |
+| `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | They set the size the lists start with. Models past about 25,000 aren't drawn, see below. Whether these settings cause that isn't known | Don't raise them. A test with 60,000 crashed, on a track with too many objects in the fixed list. Whether the settings played a part isn't known | 1.0.141 |
 | Start of the last table in one layer file | 8,388,608 bytes (8 MiB), see [One layer file](#one-layer-file) | Code, confirmed in game | Every object of the layer is missing. No crash | Not tested. Split the layer into two | 1.0.141 (code), 1.0.145 (game) |
 | Moving parts with their own number (wheels, loose parts) | 16,384 | Code | A new part gets number 0, which many objects can share | Not needed | 1.0.141 |
 
-The limit of 26,752 could explain what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. That is a guess, because it isn't known how many of that track's objects were in the fixed list. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
+**Keep the fixed models of a track below 24,000.** Past about 25,000, the rest isn't drawn. Screenshots of two tracks show it, both with the game's own settings and with every name in `PVSObjIDRes` switched off. The place is a model's number when you count the fixed models in the order of the track's `World` resources, the common one first and then the one of the season:
 
-To check a track, count all its placed models, also hidden and parked ones, with or without a name in `PVSObjIDRes`. Keep the count below 26,752. Then this limit isn't the cause.
+| Fixed models per session | Fence without a gap up to place | The same fence model after that |
+|---|---|---|
+| 33,138 | about 24,990 | None of about 595 pieces in front of the camera, from place 27,505 on |
+| 26,127 | at least 24,880 | Single pieces up to about 25,050, none from place 25,144 on |
+
+Within each track, the pieces that were drawn and those that weren't are the same model in the same layer. Only their place differs. The game didn't crash.
+
+Why it stops there isn't known. `Renderer.maxStaticInstances` is 24,500, close to it, but the code that was read lets the list grow, and part of the way to it wasn't read. With both settings raised to 60,000, about 28,000 objects got into the list, and the game crashed. So the 26,752 matters only with raised settings, as far as is known.
+
+To check a track, count the fixed models of all layers that one session loads: the common ones and those of one season. Count hidden and parked models too. Leave out objects without a model and those with the template `PhysicsEntity`. The game's own Bahrain has 26,968 objects in its files by a track author's count, but only 21,742 fixed models per session at most. Spa has 20,688. The limit also fits what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. Which of those objects were fixed models isn't known.
 
 Remove models you don't need instead of parking them under the track. In a test in game, a track with 29,199 placed models, 20,433 of them parked, didn't show a flag of the game's own intro. With 17,846 parked models removed, the flag was there. That fits this limit but doesn't prove it, because the game was installed again between the two runs.
 
@@ -102,7 +112,7 @@ Whether the game has a fixed limit for SpeedTree trees, and what it counts, isn'
 
 So neither the number per model nor the total alone explains the empty tracks. For the track with 16,142 trees, the cause is most likely the tree layer's file: its last table started past 8 MiB, see [One layer file](#one-layer-file). For the first author's tests the file sizes aren't known. Many of one model and many in total weren't tested together.
 
-One older case stays open. A track with 18,758 trees showed only their shadows, not the trees. The shadows mean that the layer was loaded, so the 8 MiB limit doesn't explain it. That track had about 46,800 objects or more, a number worked out later. That is far above the fixed list of 26,752, which could be the reason, but it wasn't tested.
+One older case stays open. A track with 18,758 trees showed only their shadows, not the trees. The shadows mean that the layer was loaded, so the 8 MiB limit doesn't explain it. That track had about 46,800 objects or more, a number worked out later. That is far above the [about 25,000 fixed models](#objects-placed-on-the-track) the game draws, which could be the reason, but it wasn't tested.
 
 The game's list for moving objects starts with room for 6,000. That isn't the tree limit: it is only the size the list starts with.
 

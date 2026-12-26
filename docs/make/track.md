@@ -287,11 +287,11 @@ TrackVideo_N
 
 ### Keep the object count below 24,000
 
-The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. A track far above it can load without an error but lose scenery. One track author's track with 51,718 objects was only partly drawn: some of the scenery was missing, although no layer held more than 3,883 of one tree model. The same author saw everything with 24,495 objects.
+The game draws about 25,000 fixed models of a track. The rest is missing, without an error or a crash. Two tracks with 33,138 and 26,127 fixed models showed it in game: the same fence was complete up to about number 24,900 to 25,000 and gone after that. One track author's track with 51,718 objects was only partly drawn: some of the scenery was missing, although no layer held more than 3,883 of one tree model. The same author saw everything with 24,495 objects.
 
-Treat the number as a guide, not an exact limit. By track authors' counts, the files of the game's own Spa hold 24,878 objects and those of Bahrain 26,968, and both work. Keep your track at about 24,000 or less.
+Count the models of all layers that one session loads, also hidden and parked ones, but not objects without a model or with the template `PhysicsEntity`. Counted that way, the game's own Bahrain has 21,742 and Spa 20,688. Keep your track below 24,000, and remove models you don't need instead of parking them.
 
-Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: a test with 60,000 ended in a [crash as the session began](/reference/crash-causes#native-addons). [Known limits](/reference/known-limits#rendering) explains what sets the real limit.
+Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: a test with 60,000 ended in a [crash as the session began](/reference/crash-causes#native-addons). [Known limits](/reference/known-limits#rendering) has the measurements and what isn't known yet.
 
 ### Keep each tree layer under the 8 MiB limit
 
