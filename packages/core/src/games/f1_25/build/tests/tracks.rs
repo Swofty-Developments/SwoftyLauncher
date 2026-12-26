@@ -192,8 +192,9 @@ fn a_track_record_places_the_files_only_and_the_build_writes_the_track_files() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// A game with one stock track, whose database already has a row for the test ring with the stat id `there` if that is
-/// some, and a store whose default profile has the addon that adds the test ring.
+/// A game with one stock track, whose database already has a row for the test ring with the stat id `there`, and one
+/// for a track of no addon with 60, if that is some, and a store whose default profile has the addon that adds the
+/// test ring.
 fn test_ring(root: &Path, there: Option<i64>) -> (Game, Store) {
     use swofty_formats::gvdb::Record;
     std::fs::remove_dir_all(root).ok();
@@ -209,7 +210,7 @@ fn test_ring(root: &Path, there: Option<i64>) -> (Game, Store) {
         Record::new(
             "tracks._Track_instancecount_",
             0,
-            if there.is_some() { "2" } else { "1" },
+            if there.is_some() { "3" } else { "1" },
         ),
         Record::new("tracks.Track_0._metadata_", 2, "melbourne"),
         Record::new("tracks.Track_0.statId", 0, "5"),
@@ -229,6 +230,9 @@ fn test_ring(root: &Path, there: Option<i64>) -> (Game, Store) {
             Record::new("tracks.Track_1._metadata_", 2, "testring"),
             Record::new("tracks.Track_1.statId", 0, id.to_string()),
             Record::new("tracks.Track_1.track_resource", 2, "2019"),
+            Record::new("tracks.Track_2._metadata_", 2, "leftover"),
+            Record::new("tracks.Track_2.statId", 0, "60"),
+            Record::new("tracks.Track_2.track_resource", 2, "2019"),
         ]);
     }
     std::fs::write(dir.join(GVDB), Gvdb::new(records).to_bytes()).unwrap();
@@ -309,6 +313,38 @@ fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_g
 }
 
 #[test]
+fn a_track_that_cant_take_the_hosts_id_refuses_a_careers_build_and_no_race_rooms() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-trackheld-{}", std::process::id()));
+    let (game, store) = test_ring(&root, None);
+    let career = crate::online::multiplayer::matching::CAREER_PROFILE;
+    store.save_profile(&crate::profile::Profile::new(career)).unwrap();
+    store
+        .update_profile(career, |p| p.set_enabled("mod.testring", true))
+        .unwrap();
+    let row = crate::row_ids::track_row("testring");
+    let as_guest = |profile: &str| {
+        crate::row_ids::lend(Some(crate::row_ids::Overrides {
+            rows: BTreeMap::from([("mod.testring".to_owned(), BTreeMap::from([(row.clone(), 5)]))]),
+            ..Default::default()
+        }));
+        let built = build(&store, profile, &game);
+        crate::row_ids::lend(None);
+        built
+    };
+    let race = as_guest("default").unwrap();
+    assert_eq!(test_ring_id(&race), "6", "Melbourne has 5");
+    let refused = as_guest(career).err().unwrap().to_string();
+    assert!(
+        refused.contains("testring") && refused.contains("melbourne"),
+        "{refused}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn a_track_row_the_game_already_has_is_told_and_takes_the_hosts_id_for_one_build() {
     if loader_dir().is_some() {
         return;
@@ -360,14 +396,14 @@ fn a_track_row_the_game_already_has_is_told_and_takes_the_hosts_id_for_one_build
     assert_eq!(test_ring_id(&guest.unwrap()), "71");
     own("alone after a career as a guest: the solo saves' id");
 
-    let clash = in_room(5, false).unwrap();
-    assert_eq!(test_ring_id(&clash), "43", "Melbourne has 5");
+    let clash = in_room(60, false).unwrap();
+    assert_eq!(test_ring_id(&clash), "43", "the leftover has 60");
     assert_eq!(clash.game_rows["mod.testring"][&row], 43);
     assert!(
         clash
             .lines
             .iter()
-            .any(|l| l.contains("testring") && l.contains("melbourne")),
+            .any(|l| l.contains("testring") && l.contains("leftover")),
         "{:?}",
         clash.lines
     );
@@ -378,10 +414,12 @@ fn a_track_row_the_game_already_has_is_told_and_takes_the_hosts_id_for_one_build
     assert_eq!(host.game_rows["mod.testring"][&row], 43);
     assert_eq!(std::fs::read(game.dir.join(GVDB)).unwrap(), shipped);
 
-    let (game, store) = test_ring(&root, Some(18));
-    let stock = build(&store, "default", &game).unwrap();
-    assert_eq!(test_ring_id(&stock), "18");
-    assert!(!stock.game_rows.contains_key("mod.testring"));
+    for id in [18, 255, 300] {
+        let (game, store) = test_ring(&root, Some(id));
+        let untold = build(&store, "default", &game).unwrap();
+        assert_eq!(test_ring_id(&untold), id.to_string());
+        assert!(!untold.game_rows.contains_key("mod.testring"), "{id}");
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 

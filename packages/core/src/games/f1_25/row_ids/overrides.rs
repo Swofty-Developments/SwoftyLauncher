@@ -327,15 +327,19 @@ impl Store {
     }
 
     /// The first lent row the build gave another id than the host's, or the first row that gave up its id
-    /// to a host's row and that the build adds after all, as the message that refuses the build. A track in a room
-    /// doesn't refuse it: every other track can be raced, and the fingerprint names the id the track has, which the
-    /// room warns about. A career's host is refused, since the save would name another track.
-    pub fn lent_missed(&self) -> Option<String> {
-        let spared = |key: &str| !self.lent_career && table_of(key) == super::tracks::TRACK_TABLE;
+    /// to a host's row and that the build adds after all, as the message that refuses the build.
+    ///
+    /// A track that gave up its id refuses none: the host's track has the host's id, and only the player's own track
+    /// has another. A track that didn't get the host's refuses a career's build, the host's or a guest's, whose calendar
+    /// may name it: another track has that id here, so the game would load that one. `career` is given for such a
+    /// build, and names the track that has an id. In a race room every other track can be raced, and the room warns
+    /// about this one.
+    pub fn lent_missed(&self, career: Option<&dyn Fn(i64) -> Option<String>>) -> Option<String> {
+        let track = |key: &str| table_of(key) == super::tracks::TRACK_TABLE;
         let added = self
             .lent_moved
             .iter()
-            .find(|(other, _, key)| self.claimed.contains(other) && !spared(key));
+            .find(|(other, _, key)| self.claimed.contains(other) && !track(key));
         if let Some((other, id, key)) = added {
             return Some(format!(
                 "the host's stat id {id} for {} is the one your {} uses",
@@ -345,10 +349,16 @@ impl Store {
         }
         self.lent
             .iter()
-            .filter(|(key, _)| !spared(key))
+            .filter(|(key, _)| career.is_some() || !track(key))
             .find_map(|(key, &id)| {
                 let got = self.rows.get(key).copied();
                 (got != Some(id)).then(|| {
+                    if let Some(other) = career.filter(|_| track(key)).and_then(|holder| holder(id)) {
+                        return format!(
+                            "the host's stat id {id} for {} can't be used here: your track {other} has it",
+                            row_name(key)
+                        );
+                    }
                     format!(
                         "the host's stat id {id} for {} can't be used here: the build gave it {}",
                         row_name(key),

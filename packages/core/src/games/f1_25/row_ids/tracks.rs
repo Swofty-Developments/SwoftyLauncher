@@ -14,18 +14,23 @@ pub fn track_row(code: &str) -> String {
     format!("{TRACK_TABLE}/{code}")
 }
 
-/// Whether `id` may be the row of a track the game ships, which every install numbers alike.
-pub fn is_stock_track_id(id: i64) -> bool {
-    id <= STOCK_TRACK_MAX
+/// Whether `id` can be the one of an added track: above the tracks the game ships, which every install numbers alike,
+/// and one the game reads.
+pub fn is_added_track_id(id: i64) -> bool {
+    (STOCK_TRACK_MAX + 1..=TRACK_STAT_MAX).contains(&id)
 }
 
 impl Store {
-    /// The room host's id for the track `code` of `addon`, for a row the game's database already has. A guest's build
-    /// takes it in a career room too, since the save the host sends holds the host's ids. None for the ids a career
-    /// lends its host: the save may hold the id that row has, so the row stays as it is.
+    /// The room host's id for the track `code` of `addon`, for a row the game's database already has. It comes from
+    /// another player's PC, so one no added track can have is none. A guest's build takes it in a career room too, since
+    /// the save the host sends holds the host's ids. None for the ids a career lends its host: the save may hold the id
+    /// that row has, so the row stays as it is.
     pub fn lent_track_id(&self, addon: &str, code: &str) -> Option<i64> {
         let key = format!("{addon}/{}", track_row(code));
-        self.lent.get(&key).copied().filter(|_| !self.lent_career)
+        self.lent
+            .get(&key)
+            .copied()
+            .filter(|id| !self.lent_career && is_added_track_id(*id))
     }
 
     /// The stat id of the track row `addon` adds for the track `code` through `track.add`, kept in the store under

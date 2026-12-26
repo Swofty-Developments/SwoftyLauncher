@@ -328,7 +328,7 @@ impl Pipeline<'_, '_> {
                     "{}: its row was in the game's database, with stat id {id}",
                     pkg.track_code
                 ));
-                if !crate::row_ids::is_stock_track_id(id) {
+                if crate::row_ids::is_added_track_id(id) {
                     rows.game.push((origin.addon.clone(), pkg.track_code.clone(), id));
                 }
             }
@@ -386,7 +386,10 @@ impl Pipeline<'_, '_> {
             entrant_breaker: None,
         };
         if let Some(ids) = planner.take_row_ids() {
-            if let Some(missed) = ids.lent_missed() {
+            let career = run.profile == crate::online::multiplayer::matching::CAREER_PROFILE;
+            let holder = |id: i64| track_with_id(&db.db, id);
+            if let Some(missed) = ids.lent_missed(career.then_some(&holder as &dyn Fn(i64) -> Option<String>))
+            {
                 return Err(Error::Resolve(missed));
             }
             applied.id_aliases = ids.id_aliases();
@@ -778,6 +781,14 @@ pub(super) fn added_row_ids(
             .insert(format!("{table}/{label}"), id);
     }
     out
+}
+
+/// The code of the track whose row has the stat id `id`.
+fn track_with_id(db: &Gvdb, id: i64) -> Option<String> {
+    let field = |i: usize, name: &str| db.get_text(&format!("tracks.Track_{i}.{name}"));
+    (0..db.instance_count("tracks", "Track")?)
+        .find(|&i| field(i, "statId").and_then(|t| t.trim().parse().ok()) == Some(id))
+        .and_then(|i| field(i, "_metadata_"))
 }
 
 pub(super) fn with_row_ids(

@@ -37,7 +37,7 @@ pub use self::rooms::{ROOMS_FILE, RoomIds, RoomStart, Rooms, note_start, rooms_p
 pub use self::scoped::Scoped;
 use self::seed::Seed;
 pub use self::seed::{LastBuild, last_build};
-pub use self::tracks::{TRACK_STAT_MAX, is_stock_track_id, track_row};
+pub use self::tracks::{TRACK_STAT_MAX, is_added_track_id, track_row};
 
 pub const FILE: &str = "row-ids.json";
 const LOCK: &str = "row-ids.lock";
