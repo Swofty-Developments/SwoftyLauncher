@@ -52,7 +52,8 @@ pub(super) const ROOM_LINES: [&str; 15] = [
     r#""event":"day_advanced""#,
 ];
 const SEARCH_CHUNK: u64 = 1 << 20;
-/// How often the end of a log makes way for just the lines kept so far, before it makes way for all that may be kept.
+/// How often the end of a room's log makes way for just the lines kept so far, before it makes way for all that may be
+/// kept, as another log's does at once.
 const TAIL_TRIES: u32 = 4;
 const COMPARE_BLOCK: usize = 64 << 10;
 
@@ -203,8 +204,9 @@ pub(super) fn read_cut_within(
     kept.scan(path, head, len - tail.len() as u64, room, scan)?;
     let mut tries = 0;
     while !kept.is_empty() && !tail.is_empty() && tail.len() as u64 + kept.len() + 2 * GAP_NOTE > rest {
-        // The part the end gives up can hold such lines too, so each try needs a little more room than the one before.
-        let reserved = if tries < TAIL_TRIES {
+        // A room's log keeps as much of its end as it can. The part the end gives up can hold such lines too, so each
+        // try needs a little more room than the one before.
+        let reserved = if !also.is_empty() && tries < TAIL_TRIES {
             kept.len()
         } else {
             room.total()
