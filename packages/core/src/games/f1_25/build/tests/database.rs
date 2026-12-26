@@ -1077,7 +1077,7 @@ fn an_imported_mod_keeps_its_changes_when_another_addon_broke_the_line_up() {
 fn an_imported_mod_that_breaks_a_line_up_with_an_op_that_waited_is_left_out() {
     let reference = format!("{LISTS}.entrant_list_0.entrant_0.entrant_reference");
     let waits = format!(
-        r#"{{"op":"set","select":"{LISTS}.entrant_list[_metadata_=season].entrant_0","field":"entrant_reference","value":"gone"}}"#
+        r#"{{"op":"db.set","select":"{LISTS}.entrant_list[_metadata_=season].entrant_0","field":"entrant_reference","value":"gone"}}"#
     );
     let adds = [vec![put_text(
         &format!("{LISTS}.entrant_list_0._metadata_"),
