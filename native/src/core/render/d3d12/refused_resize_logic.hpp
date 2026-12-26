@@ -7,7 +7,8 @@
 #include <string>
 
 // What the log says about a swapchain resize that failed: what was asked for, what the swapchain has, and how many
-// references are left on each back buffer. DXGI refuses a resize while anything still holds one.
+// references are left on the back buffers. DXGI refuses a resize while anything still holds one. On Windows a
+// swapchain's back buffers share one count, so it tells how many holds there are and not on which buffer.
 namespace render::refused_resize {
 
 constexpr int MOST = 3;

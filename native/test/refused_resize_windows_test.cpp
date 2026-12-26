@@ -73,10 +73,15 @@ int main()
     check(FAILED(refused), "a held back buffer makes the resize fail");
     rr::State s = rr::read(sc.Get());
     printf("back buffer 1 held: %s\n", rr::references_text(s.references).c_str());
-    check(s.references.size() == 3 && s.references[0] == free.references[0] && s.references[1] == free.references[1] + 1 &&
-              s.references[2] == free.references[2],
-          "only the held back buffer counts one more");
+    check(s.references == std::vector<long>(3, 1), "the hold shows on every back buffer: they share one count");
     check(count_of(held.Get()) == before, "the read leaves no reference on the held back buffer");
+    {
+        ComPtr<ID3D12Resource> again = held, other;
+        need(sc->GetBuffer(2, IID_PPV_ARGS(&other)), "GetBuffer");
+        s = rr::read(sc.Get());
+        printf("back buffer 1 held twice, 2 once: %s\n", rr::references_text(s.references).c_str());
+        check(s.references == std::vector<long>(3, 3), "the shared count is the sum of all holds");
+    }
     held.Reset();
     check(SUCCEEDED(sc->ResizeBuffers(3, 128, 128, DXGI_FORMAT_UNKNOWN, 0)), "the same resize works once it is let go");
 

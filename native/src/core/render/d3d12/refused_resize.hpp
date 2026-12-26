@@ -19,7 +19,7 @@ struct State {
 };
 
 // Reads a swapchain after its resize failed. It gives back every reference it takes, and the count that Release
-// returns is what others still hold on that back buffer.
+// returns is what others still hold.
 inline State read(IDXGISwapChain3 *sc)
 {
     State s;
