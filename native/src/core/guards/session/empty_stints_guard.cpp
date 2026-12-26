@@ -12,6 +12,8 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+#include <string>
 
 // Empty stint list guard (re/bindings/session/Sess_RaceStrategy_UpdateVehicle.json,
 // Sess_RaceStrategy_BuildRedFlagStints.json; Sess_RaceStrategy_PredictNextPitStop_FromTyreWear has no signature in
@@ -239,6 +241,23 @@ void hook_predict()
         swofty::log("[session] empty stint list guard: %s: the hook failed: %s", S_PREDICT.what, r.error.c_str());
 }
 
+void log_readers()
+{
+    static constexpr const char *NAMES[] = {"wheel display", "tyre row",     "racing line",  "final lap",
+                                            "pit lap",       "pit lap flag", "laps to stop", "laps left"};
+    static_assert(std::size(NAMES) == static_cast<size_t>(Site::count));
+    std::string off;
+    int on = 0;
+    for (int i = 0; i < static_cast<int>(Site::count); i++) {
+        if (reader_of(static_cast<Site>(i)).hook)
+            on++;
+        else
+            off += (off.empty() ? "; not hooked: " : ", ") + std::string(NAMES[i]);
+    }
+    swofty::log("[session] empty stint list guard: %d of %d stint readers hooked%s", on, static_cast<int>(Site::count),
+                off.c_str());
+}
+
 void hook_sites()
 {
     hook_predict();
@@ -250,6 +269,7 @@ void hook_sites()
     hook_pit_lap_flag();
     hook_reader(reader_of(Site::laps_to_stop), S_LAPS_TO_STOP, laps_to_stop);
     hook_reader(reader_of(Site::laps_left), S_LAPS_LEFT, laps_left);
+    log_readers();
 }
 
 guards::SiteGuard guard{guards::CoreSetId::empty_stints,
