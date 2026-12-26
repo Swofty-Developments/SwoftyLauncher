@@ -373,15 +373,8 @@ fn source(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<Sourc
         }
         return Ok(Source::Builtin(hex(&h.finalize())));
     }
-    if crate::dbedit::package::is_package(store, &m.id)
-        && let Ok(p) = crate::dbedit::package::Package::open(store, &m.id)
-    {
-        let built = serde_json::json!({
-            "ops": p.edits.to_ops(),
-            "picks": crate::dbedit::driver_manager::picks(&p.edits),
-        });
-        let text = serde_json::to_vec(&sorted(built)).expect("serialisable");
-        return Ok(Source::Edits(sha256_bytes(&text)));
+    if let Some(sha) = edits_sha(store, m) {
+        return Ok(Source::Edits(sha));
     }
     content_hash(&store.addons_dir().join(&m.id), hashes).map(Source::Content)
 }
@@ -538,6 +531,20 @@ pub fn record_outputs(store: &Store, profile: &str, outputs: BTreeMap<String, Ou
     write_json_shared(&path, &all)
 }
 
+/// A DB Editor addon's database operations and Driver Manager picks, as one SHA-256.
+fn edits_sha(store: &Store, m: &AddonManifest) -> Option<String> {
+    if !crate::dbedit::package::is_package(store, &m.id) {
+        return None;
+    }
+    let p = crate::dbedit::package::Package::open(store, &m.id).ok()?;
+    let built = serde_json::json!({
+        "ops": p.edits.to_ops(),
+        "picks": crate::dbedit::driver_manager::picks(&p.edits),
+    });
+    let text = serde_json::to_vec(&sorted(built)).expect("serialisable");
+    Some(sha256_bytes(&text))
+}
+
 /// How many hex digits of its SHA-256 a copy's contents go by.
 const CONTENT_CHARS: usize = 32;
 
@@ -570,9 +577,7 @@ fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Option
 }
 
 fn copy_sha(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<String> {
-    if crate::dbedit::package::is_package(store, &m.id)
-        && let Source::Edits(sha) = source(store, m, hashes)?
-    {
+    if let Some(sha) = edits_sha(store, m) {
         return Ok(sha);
     }
     let mut h = Sha256::new();
