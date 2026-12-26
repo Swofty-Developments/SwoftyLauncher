@@ -1896,9 +1896,10 @@ fn has_feeder_seats(conn: &Connection) -> Result<bool> {
 }
 
 /// Ends the junior race contracts that ran out before this season where another driver has the seat with a
-/// contract that still runs. A seat whose only driver has a contract that ran out keeps the driver.
+/// contract that still runs. A seat whose only driver has a contract that ran out keeps the driver, and a
+/// career in a race weekend is left alone until a later Play.
 pub fn repair_feeder_expired(conn: &Connection) -> Result<usize> {
-    if !has_feeder_seats(conn)? {
+    if !has_feeder_seats(conn)? || !exists(conn, "main", "Races")? {
         return Ok(0);
     }
     conn.execute_batch("DROP TABLE IF EXISTS temp.feeder_expired;")

@@ -4032,6 +4032,8 @@ fn feeder_expired_db() -> Connection {
     let c = feeder_duplicates_db();
     c.execute_batch(
         "UPDATE Player_State SET Day = 46068, CurrentSeason = 2026;
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, State INTEGER);
+         INSERT INTO Races VALUES (1, 2025, 1), (2, 2026, 2), (3, 2026, 0);
          DELETE FROM Staff_Contracts;
          INSERT INTO Staff_GameData VALUES (900, 0);
          INSERT INTO Staff_Contracts VALUES
@@ -4077,6 +4079,28 @@ fn a_feeder_contract_that_ran_out_ends_only_where_another_driver_has_the_seat() 
 }
 
 #[test]
+fn expired_feeder_contracts_wait_until_the_race_weekend_is_over() {
+    let c = feeder_expired_db();
+    c.execute("UPDATE Races SET State = 1 WHERE RaceID = 3", [])
+        .unwrap();
+    let state = feeder_duplicates_state(&c);
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 0);
+    assert_eq!(feeder_duplicates_state(&c), state);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_DriverData WHERE FeederSeriesAssignedCarNumber IS NULL"
+        ),
+        6
+    );
+
+    c.execute("UPDATE Races SET State = 2 WHERE RaceID = 3", [])
+        .unwrap();
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 2);
+    assert_ne!(feeder_duplicates_state(&c), state);
+}
+
+#[test]
 fn a_feeder_seat_that_ran_out_goes_to_no_free_driver() {
     let c = feeder_expired_db();
     let mut done = Vec::new();
@@ -4095,6 +4119,9 @@ fn a_feeder_seat_that_ran_out_goes_to_no_free_driver() {
 #[test]
 fn feeder_contracts_the_season_rollover_left_and_other_careers_are_left_alone() {
     let rolled = feeder_duplicates_db();
+    rolled
+        .execute_batch("CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, State INTEGER);")
+        .unwrap();
     let state = feeder_duplicates_state(&rolled);
     assert_eq!(super::shift::repair_feeder_expired(&rolled).unwrap(), 0);
     assert_eq!(feeder_duplicates_state(&rolled), state);

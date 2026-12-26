@@ -3,6 +3,8 @@ SELECT c.StaffID, c.TeamID
 FROM main.Staff_Contracts c
 JOIN main.Staff_DriverData d ON d.StaffID = c.StaffID
 WHERE c.ContractType = 0 AND c.TeamID BETWEEN 11 AND 31
+  AND NOT EXISTS (
+    SELECT 1 FROM main.Races r WHERE r.State = 1 AND r.SeasonID = (SELECT CurrentSeason FROM main.Player_State))
   AND c.EndSeason < (SELECT CurrentSeason FROM main.Player_State)
   AND EXISTS (
     SELECT 1 FROM main.Staff_Contracts k
