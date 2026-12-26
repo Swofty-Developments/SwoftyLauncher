@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use flate2::Crc;
@@ -110,6 +111,7 @@ const MAX_WORKERS: usize = 3;
 fn fetch_chunks(
     chunks: &[ByteRange],
     fetch: impl Fn(&ByteRange, &dyn Fn(Stage)) -> Result<(u64, usize), String> + Sync,
+    stop: &AtomicBool,
     downloaded: &mut u64,
     progress: &dyn Fn(Stage),
 ) -> Result<usize, String> {
@@ -140,7 +142,9 @@ fn fetch_chunks(
                         }
                         Err(err) => {
                             *pending.lock().unwrap() = [].iter();
+                            // Sent first, so the caller reports this error and not a stopped worker's.
                             let _ = tx.send(Err(err));
+                            stop.store(true, Ordering::Release);
                             break;
                         }
                     }
@@ -327,6 +331,7 @@ fn run_delta(
 
     // Each validated entry belongs to just one chunk. Join all writers
     // before fallback can clean the staging directory.
+    let stop = AtomicBool::new(false);
     let fetch = |chunk: &ByteRange, progress: &dyn Fn(Stage)| {
         let mut downloaded = 0;
         let mut range_requests = 0;
@@ -342,6 +347,7 @@ fn run_delta(
                 entry,
                 v.size,
                 &dst,
+                &stop,
                 &mut downloaded,
                 progress,
             )?;
@@ -374,7 +380,7 @@ fn run_delta(
         }
         Ok((downloaded, range_requests))
     };
-    range_requests += fetch_chunks(&chunks, fetch, &mut downloaded_so_far, progress)?;
+    range_requests += fetch_chunks(&chunks, fetch, &stop, &mut downloaded_so_far, progress)?;
 
     progress(Stage::Downloading(downloaded_so_far));
 
@@ -675,13 +681,16 @@ fn extract_from_chunk(
 }
 
 /// Streams a single large entry (> `MAX_CHUNK_SIZE`) directly from the HTTP
-/// response body to disk without buffering the whole entry in memory.
+/// response body to disk without buffering the whole entry in memory. Gives up
+/// once `stop` is set: another range failed, and the full download follows.
+#[allow(clippy::too_many_arguments)]
 fn stream_single_entry(
     url: &str,
     chunk: &ByteRange,
     entry: &RemoteEntry,
     expected_total: u64,
     dst: &Path,
+    stop: &AtomicBool,
     downloaded: &mut u64,
     progress: &dyn Fn(Stage),
 ) -> std::result::Result<(), String> {
@@ -694,6 +703,7 @@ fn stream_single_entry(
     )?;
     let mut reader = ProgressReader {
         inner: body.with_config().limit(chunk.len()).reader(),
+        stop,
         downloaded,
         progress,
     };
@@ -716,12 +726,16 @@ fn stream_single_entry(
 
 struct ProgressReader<'a, R> {
     inner: R,
+    stop: &'a AtomicBool,
     downloaded: &'a mut u64,
     progress: &'a dyn Fn(Stage),
 }
 
 impl<R: Read> Read for ProgressReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.stop.load(Ordering::Acquire) {
+            return Err(std::io::Error::other("another range of the update failed"));
+        }
         let n = self.inner.read(buf)?;
         if n > 0 {
             *self.downloaded += n as u64;

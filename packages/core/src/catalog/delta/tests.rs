@@ -722,6 +722,34 @@ fn interrupted_range_fetches_only_the_missing_suffix() {
 }
 
 #[test]
+fn a_failed_range_stops_a_large_entry_still_streaming() {
+    let range = |start| ByteRange {
+        start,
+        end: start + 1,
+        entry_indices: vec![0],
+    };
+    let stop = AtomicBool::new(false);
+    let streaming = std::sync::Barrier::new(2);
+    let fetch = |chunk: &ByteRange, progress: &dyn Fn(Stage)| {
+        streaming.wait();
+        if chunk.start == 0 {
+            return Err("server trouble".to_owned());
+        }
+        let mut downloaded = 0;
+        let mut endless = ProgressReader {
+            inner: std::io::repeat(0),
+            stop: &stop,
+            downloaded: &mut downloaded,
+            progress,
+        };
+        let stopped = std::io::copy(&mut endless, &mut std::io::sink()).unwrap_err();
+        Err(stopped.to_string())
+    };
+    let got = fetch_chunks(&[range(0), range(1)], fetch, &stop, &mut 0, &|_| {});
+    assert_eq!(got.unwrap_err(), "server trouble");
+}
+
+#[test]
 fn fragmented_update_overlaps_ranges_and_reports_total_bytes() {
     let root = scratch("fragmented");
     let existing = root.join("existing");
