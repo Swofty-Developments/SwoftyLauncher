@@ -1,9 +1,10 @@
+use crate::diagnostics::memory_end::MemoryEnd;
 use crate::diagnostics::overlay_guard::{Removal, SessionOverlay};
 use crate::games::TextureFault;
 
 use super::crash_record::{crash_holds, crash_line, stamp, thread};
 use super::evidence::Evidence;
-use super::memory::{KEEP_YEARS, needs_all_years};
+use super::memory::{KEEP_YEARS, NOT_RESPONDING, needs_all_years};
 use super::wording::{VERIFY, list, name};
 use super::{Crash, Diagnosis};
 
@@ -25,33 +26,7 @@ pub(super) fn out_of_memory(e: &Evidence) -> bool {
     crash_holds(e, &["8007000e", "e_outofmemory"])
 }
 
-/// What the core logs when the game could not create a graphics memory heap.
-pub(super) const HEAP_FAILURE: &str = "[render] graphics heap failure ";
-
 const NO_GRAPHICS_MEMORY: &str = "F1 25 couldn't allocate memory for graphics";
-
-/// The exit code of a game Windows closed because it had stopped responding.
-const NOT_RESPONDING: u32 = 0xcfff_ffff;
-
-/// The longest from a refused graphics heap to the end of the log for the refusal to count, as the core counts one
-/// in a stall report (`RECENT_MS` in `graphics_heap_logic.hpp`). The game can survive one and run on.
-const REFUSED_SECS: f64 = 300.0;
-
-/// Whether the game was refused graphics memory and soon after stopped responding until Windows closed it. There
-/// is no crash record then.
-fn froze_out_of_memory(e: &Evidence) -> bool {
-    if e.code != Some(NOT_RESPONDING) {
-        return false;
-    }
-    let Some(end) = e.loader.lines().rev().find_map(stamp) else {
-        return false;
-    };
-    e.loader
-        .lines()
-        .filter(|l| l.contains(HEAP_FAILURE) && l.contains("0x8007000e"))
-        .filter_map(stamp)
-        .any(|t| (0.0..=REFUSED_SECS).contains(&(end - t)))
-}
 
 /// The names of the addons that drew with Swofty's overlay in the session.
 pub(super) fn painters(e: &Evidence, overlay: &SessionOverlay) -> Vec<String> {
@@ -428,7 +403,9 @@ fn invalid_graphics_call(e: &Evidence, mods: &[(&'static str, Vec<String>)]) -> 
 
 pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     let e = c.evidence;
-    let froze = froze_out_of_memory(e);
+    // A game that froze after it was refused graphics memory leaves no crash record.
+    let refused = MemoryEnd::read(&e.loader).refused();
+    let froze = refused && e.code == Some(NOT_RESPONDING);
     if !c.on_windows || !(froze || out_of_memory(e)) {
         return None;
     }
@@ -436,7 +413,7 @@ pub(super) fn out_of_graphics_memory(c: &Crash) -> Option<Diagnosis> {
     // E_OUTOFMEMORY alone when the last system sample shows very little headroom.
     if let Some(percent) = super::memory::commit_percent(e).filter(|p| *p >= 90) {
         let mut d = super::memory::windows_memory(e);
-        if !super::memory::commit_used_up(e) {
+        if !super::memory::commit_used_up(e) && (!refused || super::memory::graphics_memory_over(e)) {
             d.title = NO_GRAPHICS_MEMORY.to_owned();
         }
         d.what = if froze {
