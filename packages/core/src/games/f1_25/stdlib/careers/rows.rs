@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::record::prove;
-use super::{Career, LOOK_WHY, OWN_WHY, is_guess, is_look};
+use super::{Career, LOOK_WHY, OWN_WHY, is_guess, only_look};
 use crate::manifest::AddonManifest;
 use crate::row_ids::{IdOwners, LOOKS};
 
@@ -89,8 +89,8 @@ pub type Played<'a> = (&'a BTreeSet<String>, &'a [String]);
 /// addon ([`owners_now`], with the load order of `played` for its careers). An addon recorded that way
 /// before and no longer the owner of one of the career's rows is taken off. With no `stock_max`
 /// no row can be told apart from a stock one, so the rows' addons stay as they are. The addon that owns the
-/// look of the career's driver is recorded the same way ([`LOOK_WHY`]): the core's looks never share an id with
-/// a stock one. Returns whether any career changed.
+/// look of the career's driver is recorded the same way, and marked ([`super::CareerAddon::look`]) beside any other
+/// reason: the core's looks never share an id with a stock one. Returns whether any career changed.
 pub fn settle_rows(
     list: &mut [Career],
     owners: &IdOwners,
@@ -115,6 +115,12 @@ pub fn settle_rows(
             .cloned()
             .collect();
         let before = c.addons.len();
+        for a in c.addons.iter_mut().filter(|a| looks.contains(&a.id)) {
+            if a.why.as_deref() == Some(OWN_WHY) && rows_known && !found.contains(&a.id) {
+                a.why = Some(LOOK_WHY.to_owned());
+                changed = true;
+            }
+        }
         c.addons.retain(|a| match a.why.as_deref() {
             Some(OWN_WHY) => !rows_known || found.contains(&a.id),
             Some(LOOK_WHY) => looks.contains(&a.id) || found.contains(&a.id),
@@ -124,7 +130,7 @@ pub fn settle_rows(
         for addon in &found {
             match c.addons.iter_mut().find(|a| &a.id == addon) {
                 Some(a) if a.why.as_deref() == Some(OWN_WHY) => {}
-                Some(a) if is_guess(a) || is_look(a) => {
+                Some(a) if is_guess(a) || only_look(a) => {
                     a.why = Some(OWN_WHY.to_owned());
                     changed = true;
                 }
@@ -134,6 +140,11 @@ pub fn settle_rows(
         }
         for addon in &looks {
             changed |= prove(c, addon, LOOK_WHY, installed);
+        }
+        for a in &mut c.addons {
+            let look = looks.contains(&a.id);
+            changed |= a.look != look;
+            a.look = look;
         }
     }
     changed

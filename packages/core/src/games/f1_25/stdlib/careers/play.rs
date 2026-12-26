@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::rows::{added_ids, records_rows};
-use super::{Career, CareerAddon, is_guess, is_look, is_proven, label_of};
+use super::{Career, CareerAddon, is_guess, is_proven, label_of};
 use crate::manifest::AddonManifest;
 use crate::stdlib::range::Range;
 
@@ -184,14 +184,14 @@ pub fn stop_line(
     ))
 }
 
-/// The Play stop for careers whose driver wears a look ([`LOOK_WHY`]) from an addon that is off or not
+/// The Play stop for careers whose driver wears a look ([`CareerAddon::look`]) from an addon that is off or not
 /// installed in profile `order`: the game crashes when it shows a driver whose look it doesn't have.
 pub fn look_line(
     list: &[Career],
     order: &[String],
     installed: &BTreeMap<String, AddonManifest>,
 ) -> Option<String> {
-    let (addons, careers) = without(list, order, installed, is_look)?;
+    let (addons, careers) = without(list, order, installed, |a| a.look)?;
     let it = if addons.len() == 1 { "it" } else { "them" };
     let one = careers.len() == 1;
     Some(format!(
@@ -205,7 +205,7 @@ pub fn look_line(
     ))
 }
 
-/// The addons of the looks ([`LOOK_WHY`]) career `c` wears that are off or not installed in profile `order`. None
+/// The addons of the looks ([`CareerAddon::look`]) career `c` wears that are off or not installed in profile `order`. None
 /// for a career that is gone from the save.
 pub fn missing_looks<'a>(
     c: &'a Career,
@@ -217,7 +217,7 @@ pub fn missing_looks<'a>(
     }
     c.addons
         .iter()
-        .filter(|a| is_look(a) && (!order.contains(&a.id) || !installed.contains_key(&a.id)))
+        .filter(|a| a.look && (!order.contains(&a.id) || !installed.contains_key(&a.id)))
         .map(|a| a.id.as_str())
         .collect()
 }

@@ -584,6 +584,46 @@ fn names_the_season_a_careers_driver_still_wears_the_look_of() {
 }
 
 #[test]
+fn a_season_that_owns_the_car_and_the_look_is_missed_for_both() {
+    let installed = installed_of(&["season.2021"]);
+    let mut list = career_with_look(1900);
+    let settle = |list: &mut Vec<Career>| settle_rows(list, &look_owners(), &stock_max(), &installed, None);
+    assert!(settle(&mut list));
+    assert_eq!(list[0].addons.len(), 1);
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(OWN_WHY));
+    assert!(!settle(&mut list));
+    let mut list = parse(&serde_json::to_string(&list).unwrap());
+    assert_eq!(missing_looks(&list[0], &[], &installed), ["season.2021"]);
+    assert!(look_line(&list, &[], &installed).unwrap().contains("may crash"));
+    assert!(stop_line(&list, &[], &installed).is_some());
+    list[0].extra.remove("look_raw");
+    assert!(settle(&mut list));
+    assert!(missing_looks(&list[0], &[], &installed).is_empty());
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(OWN_WHY));
+}
+
+#[test]
+fn an_addon_the_core_recorded_is_marked_for_the_look_and_keeps_its_reason() {
+    let installed = installed_of(&["season.2020"]);
+    let mut list = career_with_look(1783);
+    list[0].addons.push(CareerAddon {
+        id: "season.2020".into(),
+        why: Some("career content".into()),
+        ..CareerAddon::default()
+    });
+    assert!(settle_rows(
+        &mut list,
+        &look_owners(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    let addon = list[0].addons.iter().find(|a| a.id == "season.2020").unwrap();
+    assert_eq!(addon.why.as_deref(), Some("career content"));
+    assert_eq!(missing_looks(&list[0], &[], &installed), ["season.2020"]);
+}
+
+#[test]
 fn a_look_that_changed_or_is_stock_needs_no_addon() {
     let installed = installed_of(&["season.2020", "season.2021"]);
     let mut list = career_with_look(1783);
@@ -608,6 +648,16 @@ fn a_look_that_changed_or_is_stock_needs_no_addon() {
         None
     ));
     assert_eq!(list[0].addons[0].why.as_deref(), Some(OWN_WHY));
+    list[0].extra.insert("team_raw".into(), 9.into());
+    assert!(settle_rows(
+        &mut list,
+        &look_owners(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    assert_eq!(list[0].addons[0].why.as_deref(), Some(LOOK_WHY));
+    assert!(list[0].addons[0].look);
     for stock in [62, 16383] {
         let mut list = career_with_look(stock);
         settle_rows(&mut list, &look_owners(), &BTreeMap::new(), &installed, None);

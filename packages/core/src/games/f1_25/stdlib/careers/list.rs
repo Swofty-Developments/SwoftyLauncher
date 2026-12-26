@@ -1263,8 +1263,8 @@ mod tests {
             addons: vec![CareerAddon {
                 id: addon.into(),
                 version: None,
-                need: None,
                 why: Some(why.into()),
+                ..CareerAddon::default()
             }],
             extra: Default::default(),
         };
