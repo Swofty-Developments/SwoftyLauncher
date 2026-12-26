@@ -40,22 +40,27 @@ const RESTORE: &str =
     "2026-11-03 09:59:25.100 [1] [saves] profile load 2: read from Steam native; savegame@midsessions0\n";
 
 #[test]
-fn unplaced_tyres_after_a_mid_session_load_say_restart() {
+fn unplaced_tyres_after_a_mid_session_load_say_start_again() {
     let log = format!("{SESSION_START}{RESTORE}{TYRES_LOG}");
     let d = unplaced_tyres(&ev(&log, &[])).unwrap();
-    assert!(d.what.contains("after loading a mid-session save"), "{}", d.what);
+    assert!(d.what.contains("continued from a mid-session save"), "{}", d.what);
     assert!(!d.what.contains("addon"), "{}", d.what);
-    assert!(d.steps[0].contains("Restart the session"), "{:?}", d.steps);
+    assert!(
+        d.steps[0].contains("start the session again from the beginning"),
+        "{:?}",
+        d.steps
+    );
     assert!(d.steps.iter().all(|s| !s.contains("turn it off")));
 }
 
 #[test]
-fn unplaced_tyres_in_a_fresh_session_keep_the_addon_advice() {
+fn unplaced_tyres_in_a_fresh_session_blame_nothing() {
     let boot_load = "2026-11-03 09:58:00.000 [1] [saves] profile load 1: read from Steam native\n";
     let log = format!("{boot_load}{SESSION_START}{TYRES_LOG}");
     let d = unplaced_tyres(&ev(&log, &[])).unwrap();
-    assert!(d.what.contains("addon's car or handling data"), "{}", d.what);
-    assert!(d.steps[0].contains("turn it off"), "{:?}", d.steps);
+    assert!(!d.text().contains("addon"), "{}", d.text());
+    assert!(!d.what.contains("save"), "{}", d.what);
+    assert_eq!(d.steps.len(), 1, "{:?}", d.steps);
 }
 
 fn retired(car: u32) -> String {
@@ -76,7 +81,11 @@ fn cars_that_had_retired_before_the_check_are_no_problem() {
 fn a_running_car_is_still_named_next_to_a_retired_one() {
     let log = format!("{SESSION_START}{RESTORE}{}{TYRES_LOG}", retired(23));
     let d = unplaced_tyres(&ev(&log, &[])).unwrap();
-    assert!(d.what.contains("your car (car 24) after"), "{}", d.what);
+    assert!(
+        d.what.contains("your car (car 24) were not in place"),
+        "{}",
+        d.what
+    );
 }
 
 #[test]

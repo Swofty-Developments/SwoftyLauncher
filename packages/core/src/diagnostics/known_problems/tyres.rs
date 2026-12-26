@@ -71,8 +71,9 @@ pub(super) fn car_numbers(cars: &BTreeSet<u32>) -> String {
     cars.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
 }
 
-/// A session whose cars drove without tyres: the core's tyre check logged the
-/// running cars whose fitted tyre models were never placed on their wheels.
+/// A session whose tyre check logged running cars without placed tyres. The
+/// check reads the cars 10 s and 60 s into a session only, so it can't tell
+/// whether they stayed that way.
 pub fn unplaced_tyres(e: &Evidence) -> Option<Diagnosis> {
     let (human, ai) = unplaced_cars(&e.loader);
     if human.is_empty() && ai.is_empty() {
@@ -87,39 +88,28 @@ pub fn unplaced_tyres(e: &Evidence) -> Option<Diagnosis> {
         ),
         _ => format!("{} car(s) (cars {})", ai.len(), car_numbers(&ai)),
     };
+    let mut what = format!(
+        "When the launcher checked this session, the tyres of {who} were not in place. It checks only in the \
+         first minute, so they may have appeared later."
+    );
+    let mut steps = Vec::new();
     if resumed_mid_session(&e.loader) {
-        return Some(Diagnosis {
-            id: "tyres_not_placed",
-            title: "Cars drove without any tyres".to_owned(),
-            what: format!(
-                "F1 25 did not put the tyres of {who} on the wheels after loading a mid-session save, so they \
-                 were invisible. Those cars are not damaged and drive normally."
-            ),
-            steps: vec![
-                "Restart the session, or start it again from the menu, instead of loading the mid-session save."
-                    .to_owned(),
-                "If it keeps happening in a session you started fresh, press Send Logs so the tyre lines in this \
-                 session's log reach support."
-                    .to_owned(),
-            ],
-        });
+        what.push_str(" The session was continued from a mid-session save, where this happens most often.");
+        steps.push(
+            "If you saw cars without tyres on track, start the session again from the beginning instead of \
+             continuing the save. That may avoid it."
+                .to_owned(),
+        );
     }
+    steps.push(
+        "If cars stayed without tyres, press Send Logs and write which cars they were, so the tyre lines in \
+         this session's log reach support."
+            .to_owned(),
+    );
     Some(Diagnosis {
         id: "tyres_not_placed",
-        title: "Cars drove without any tyres".to_owned(),
-        what: format!(
-            "In this session the tyres of {who} were never put on the wheels, so they were invisible. The \
-             car is not damaged and drives normally. This happens when an addon's car or handling data moves \
-             the wheels away from where the car's tyre models sit, or when a grid has more cars than F1 25 \
-             sets tyres up for."
-        ),
-        steps: vec![
-            "If you installed or updated a car or handling addon just before this, turn it off in your \
-             profile, then press Play again."
-                .to_owned(),
-            "If it keeps happening with every addon off, press Send Logs so the tyre lines in this \
-             session's log reach support."
-                .to_owned(),
-        ],
+        title: "Some cars may have had no visible tyres".to_owned(),
+        what,
+        steps,
     })
 }
