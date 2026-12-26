@@ -503,7 +503,7 @@ impl Shell {
                         let kept = swofty_core::store::replaced::take_news(&s.store.root);
                         for kept in kept.chunk_by(|a, b| a.1.parent() == b.1.parent()) {
                             if let Some(line) = kept_line(kept) {
-                                window.notify(Notification::info(line).autohide(false), cx);
+                                window.notify(Notification::info(line), cx);
                             }
                         }
                         let running = !probe.processes.is_empty() || probe.manager_running;

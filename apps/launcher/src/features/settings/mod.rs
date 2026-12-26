@@ -154,6 +154,8 @@ pub struct Settings {
     pub category: Category,
     pub usage: Option<Usage>,
     pub prunable: swofty_core::data::space::Pruned,
+    /// The copies kept of addons the player replaced or uninstalled.
+    pub kept: swofty_core::store::replaced::Copies,
     pub measuring: bool,
     pub clearing: bool,
     pub cache: GameCopy,

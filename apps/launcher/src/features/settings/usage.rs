@@ -11,6 +11,7 @@ use crate::ui::scale::px;
 use gpui_kit::component::WindowExt;
 use gpui_kit::*;
 use swofty_core::data::space::{self as data_usage, KEEP_FOR, KEEP_SESSIONS, Pruned, Usage};
+use swofty_core::store::replaced::{self, Copies};
 use swofty_i18n::{tr, trf};
 
 use super::Settings;
@@ -213,6 +214,70 @@ impl Shell {
         cx.notify();
     }
 
+    pub(crate) fn confirm_delete_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let bytes = self.settings.kept.bytes;
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let shell = shell.clone();
+            alert
+                .width(px(480.))
+                .title(tr("Delete the kept addon copies?"))
+                .description(trf!(
+                    "They are deleted for good, which frees {size}. The addons you have installed stay.",
+                    size = size(bytes)
+                ))
+                .footer(Answers::danger(tr("Delete copies")))
+                .on_ok(move |_, window, cx| {
+                    shell.update(cx, |s, cx| s.settings_delete_kept(window, cx)).ok();
+                    true
+                })
+        });
+    }
+
+    fn settings_delete_kept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.clearing = true;
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (before, left) = cx
+                .background_executor()
+                .spawn(async move { (replaced::copies(&root), replaced::delete_copies(&root)) })
+                .await;
+            this.update_in(cx, |s, window, cx| {
+                s.settings.clearing = false;
+                match left {
+                    Ok(left) => {
+                        let freed = size(before.bytes.saturating_sub(left.bytes));
+                        crate::app::app_log::note(&format!(
+                            "settings: deleted {} of {} kept addon copies ({freed})",
+                            before.count.saturating_sub(left.count),
+                            before.count
+                        ));
+                        window.notify(
+                            match left.count {
+                                0 => Notification::success(trf!(
+                                    "Deleted the kept addon copies and freed {size}",
+                                    size = freed
+                                )),
+                                _ => Notification::error(tr(
+                                    "Some of the kept addon copies couldn't be deleted. Close the programs that use them, then try again.",
+                                )),
+                            },
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        crate::app::app_log::action("delete kept addon copies").failed(&e);
+                        window.notify(Notification::error(e.to_string()), cx);
+                    }
+                }
+                super::Settings::measure(s, cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn settings_clear_logs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.game.processes.is_empty() {
             window.notify(
@@ -288,7 +353,7 @@ impl Settings {
         let root = needs.root.to_path_buf();
         let game = needs.game_dir.map(Path::to_path_buf);
         cx.spawn(async move |this, cx| {
-            let (usage, prunable, cache) = cx
+            let (usage, prunable, kept, cache) = cx
                 .background_executor()
                 .spawn(async move {
                     let usage = data_usage::measure(&root);
@@ -298,6 +363,7 @@ impl Settings {
                         KEEP_FOR,
                         SystemTime::now(),
                     );
+                    let kept = replaced::copies(&root);
                     let cache = game.map_or_else(GameCopy::default, |g| GameCopy {
                         bytes: swofty_core::cache::link::size(&g),
                         apart: swofty_core::cache::link::apart(
@@ -306,11 +372,11 @@ impl Settings {
                         )
                         .unwrap_or(false),
                     });
-                    (usage, old, cache)
+                    (usage, old, kept, cache)
                 })
                 .await;
             this.update(cx, |host, cx| {
-                host.split().0.took_measure(usage, prunable, cache);
+                host.split().0.took_measure(usage, prunable, kept, cache);
                 cx.notify();
             })
             .ok();
@@ -324,9 +390,10 @@ impl Settings {
         !std::mem::replace(&mut self.measuring, true)
     }
 
-    fn took_measure(&mut self, usage: Usage, prunable: Pruned, cache: GameCopy) {
+    fn took_measure(&mut self, usage: Usage, prunable: Pruned, kept: Copies, cache: GameCopy) {
         self.usage = Some(usage);
         self.prunable = prunable;
+        self.kept = kept;
         self.cache = cache;
         self.measuring = false;
     }
@@ -334,7 +401,7 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::{GameCopy, Settings, low_space_warning};
+    use super::{Copies, GameCopy, Settings, low_space_warning};
     use swofty_core::data::space::{self as data_usage, Pruned};
     use swofty_core::data::space::{GAME_DRIVE, Room};
 
@@ -371,7 +438,12 @@ mod tests {
         assert!(settings.begin_measure());
         assert!(!settings.begin_measure());
         let none = std::env::temp_dir().join(format!("swofty-settings-measure-{}", std::process::id()));
-        settings.took_measure(data_usage::measure(&none), Pruned::default(), GameCopy::default());
+        settings.took_measure(
+            data_usage::measure(&none),
+            Pruned::default(),
+            Copies::default(),
+            GameCopy::default(),
+        );
         assert!(!settings.measuring);
         assert!(settings.usage.is_some());
         assert!(settings.begin_measure());
