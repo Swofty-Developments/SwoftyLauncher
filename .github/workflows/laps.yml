@@ -1,0 +1,29 @@
+name: thinning-laps
+on:
+  push:
+    branches: [tmp/f1m-thinning-laps]
+permissions:
+  contents: read
+jobs:
+  laps:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install numpy
+      - run: |
+          cd laps && a=$(( ${{ matrix.part }} * 25 )) && mkdir out
+          for i in 0 1; do b=$(( a + i * 13 )); e=$(( i ? a + 25 : a + 13 )); python3 -B laps.py out/made-$(printf %03d $b).txt $b $e > out/table-$(printf %03d $b).txt 2>&1 & p[i]=$!; done
+          wait "${p[0]}"; wait "${p[1]}"
+          if [ ${{ matrix.part }} = 0 ]; then python3 -B crest.py > out/crest.txt; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: laps-${{ matrix.part }}
+          path: laps/out
+          retention-days: 3
