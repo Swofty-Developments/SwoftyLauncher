@@ -392,6 +392,39 @@ mod tests {
         );
     }
 
+    /// The packages of the 2016 to 2024 season packs, cut to the fields that name entrants, each with the
+    /// labels of the entrant rows the pack's own database file has for a core that does not apply records.
+    const SEASON_PACKS: &str = include_str!("season_packs.json");
+
+    #[test]
+    fn the_season_packs_records_add_every_entrant_their_database_files_have() {
+        let seasons: Vec<Value> = serde_json::from_str(SEASON_PACKS).unwrap();
+        let id = |pack: &Value| pack["id"].as_str().unwrap().to_owned();
+        let rows = |pack: &Value| -> Vec<String> { serde_json::from_value(pack["rows"].clone()).unwrap() };
+        let mut packs = Packs::new("seasons");
+        for pack in &seasons {
+            packs.add(&id(pack), pack["registry"].clone());
+        }
+        let all: Vec<String> = seasons.iter().flat_map(rows).collect();
+        assert_eq!(all.len(), 182);
+        let mut named: Vec<&str> = all.iter().map(String::as_str).collect();
+        assert_eq!(
+            packs.added(&line_up(&named)),
+            all.iter().cloned().collect::<BTreeSet<_>>()
+        );
+        assert!(packs.asked(&line_up(&named)).is_empty());
+
+        named.insert(90, "cs2020-nobody");
+        assert_eq!(packs.asked(&line_up(&named)), ["cs2020-nobody"]);
+        named.remove(90);
+        for off in &seasons {
+            let on = packs.order.clone();
+            packs.order.retain(|other| *other != id(off));
+            assert_eq!(packs.asked(&line_up(&named)), rows(off), "{} is off", id(off));
+            packs.order = on;
+        }
+    }
+
     #[test]
     fn a_core_that_does_not_apply_records_adds_nothing() {
         let mut packs = Packs::new("core");
