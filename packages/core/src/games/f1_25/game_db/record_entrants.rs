@@ -254,6 +254,13 @@ pub fn added(
     out
 }
 
+/// The build log line for the `count` entrants the line-ups name that only the core has a row for.
+pub fn line(count: usize) -> String {
+    format!(
+        "db: {count} line-up entrant(s) have no row in this build; the core adds them in game from addon records"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
