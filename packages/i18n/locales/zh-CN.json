@@ -1509,6 +1509,8 @@
   "{count} career is in the last save a launcher session wrote but not in the save the game read since: {names}. The launcher's saved copy from {when} still has it. Restore puts it back the next time you press Play.": ["最近一次由启动器会话写入的存档中有 {count} 个生涯，但游戏此后读取的存档里没有：{names}。启动器在 {when} 保存的副本中仍有它。“恢复”会在你下次按“开始游戏”时把它放回去。"],
   "{whose} kept F1 25 on Loading... after Press any button in {count} session(s). The launcher left it as it is and kept a copy. The version from {when} loaded before; Restore puts it back, and the save as it is stays in Versions.": ["{whose}：在 {count} 次会话中，F1 25 在“按任意按钮”之后停在了“正在加载…”界面。启动器保持存档原样并保留了一份副本。{when} 的版本此前可以正常加载；“恢复”会把它放回去，而当前状态的存档会保留在“版本”中。"],
   "{whose} kept F1 25 on Loading... after Press any button in {count} session(s). The launcher left it as it is and kept a copy, and holds no earlier version to restore.": ["{whose}：在 {count} 次会话中，F1 25 在“按任意按钮”之后停在了“正在加载…”界面。启动器保持存档原样并保留了一份副本，且没有更早的版本可供恢复。"],
+  "{whose} holds a career stuck at {weekend}. The game has no race dates left for this season. An earlier save of this season will most likely not help. Keep your save and ask in the support forum.": "{whose}中有一个卡住的生涯（{weekend}）。本赛季在游戏中已没有剩余的比赛日期。本赛季更早的存档很可能也无济于事。请保留你的存档，并在支持论坛中询问。",
+  "round {round} of {rounds}": "第 {round} 站，共 {rounds} 站",
   "The save of profile {profile}": "配置 {profile} 的存档",
   "From {when}": "{when}的版本",
   "In the game's save · {container}": "游戏存档中 · {container}",
