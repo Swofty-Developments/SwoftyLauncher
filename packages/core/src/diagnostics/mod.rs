@@ -11,6 +11,7 @@ pub mod known_problems;
 pub mod launch;
 pub mod live_memory;
 pub(crate) mod long_work;
+pub mod memory_end;
 pub mod overlay_guard;
 pub mod phases;
 pub mod quarantine;

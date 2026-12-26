@@ -45,7 +45,10 @@ impl SessionEnd {
             .or(loader.unhandled);
         let after_heap_error = |then: String| match &loader.heap_error {
             Some(h) => format!("{}; {then}", h.sentence()),
-            None => then,
+            None => match loader.memory.sentence() {
+                Some(memory) => format!("{memory}; {then}"),
+                None => then,
+            },
         };
         if loader.fatal_zero_exit {
             return end(
@@ -303,6 +306,50 @@ mod tests {
         }
         let quit = SessionEnd::resolve(Some(0), "", None, Some(&seen(&format!("{ATTACHED}{NO_MEMORY}"))));
         assert_eq!(quit.end, Ending::Quit);
+    }
+
+    const READING: &str = "2026-12-26 02:33:28.770 [36104] [perf] last 60 s: memory: RAM 26442/32648 MiB used, commit \
+                           54391/57024 MiB used; game working set 6461 MiB\n";
+    const REFUSED: &str = "2026-12-26 02:33:44.519 [39984] [render] graphics heap failure 1: CreateHeap of 128.0 MiB \
+                           returned 0x8007000e, 0.5 s ago\n";
+    const STALLED: &str = "2026-12-26 02:33:59.519 [39984] [stall] end of load-stall report 1\n";
+    const CLOSED_BY_WINDOWS: &str = "02:34:03.464 [stub] [offline] game exited with code 3489660927\n";
+
+    #[test]
+    fn a_freeze_without_memory_left_names_the_memory() {
+        let end = resolve(&format!(
+            "{ATTACHED}{READING}{REFUSED}{STALLED}{CLOSED_BY_WINDOWS}"
+        ));
+        assert_eq!((end.end, end.crash_code), (Ending::Crash, Some(0xcfff_ffff)));
+        assert_eq!(
+            end.reason,
+            "F1 25 couldn't get 128.0 MiB for its graphics (0x8007000e) 15 s before its log ended, and Windows had 95% of \
+             its memory limit in use at the last check; F1 25 exited with a crash code (0xcfffffff)"
+        );
+        for log in [
+            format!("{ATTACHED}{STALLED}{CLOSED_BY_WINDOWS}"),
+            format!("{ATTACHED}{READING}{REFUSED}{ATTACHED}{STALLED}{CLOSED_BY_WINDOWS}"),
+        ] {
+            assert_eq!(
+                resolve(&log).reason,
+                "F1 25 exited with a crash code (0xcfffffff)",
+                "{log}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_heap_error_is_named_before_the_last_memory_reading() {
+        let end = resolve(&format!("{ATTACHED}{READING}{NO_MEMORY}{DIED}"));
+        assert!(end.reason.starts_with(RAN_OUT), "{}", end.reason);
+        assert!(!end.reason.contains("memory limit"), "{}", end.reason);
+        let quit = SessionEnd::resolve(
+            Some(0),
+            "",
+            None,
+            Some(&seen(&format!("{ATTACHED}{READING}{REFUSED}"))),
+        );
+        assert_eq!(quit.reason, "F1 25 exited with code 0");
     }
 
     #[test]
