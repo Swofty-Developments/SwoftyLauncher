@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::close_fault::CloseWatch;
+use crate::diagnostics::heap_error::HeapError;
 use crate::diagnostics::quarantine::ATTACHED;
 use crate::platform::app_control::{Block, SMART_APP_CONTROL_OFF};
 use crate::{Result, io_err, read_json, write_json};
@@ -268,6 +269,8 @@ pub struct LoaderSeen {
     pub second_copy: bool,
     /// The code of the first exception that reached the top-level filter.
     pub unhandled: Option<u32>,
+    /// The game process's fatal heap error, when it came before `unhandled`.
+    pub heap_error: Option<HeapError>,
     /// The game closed with code zero and the loader reported a crash after a fatal exception.
     pub fatal_zero_exit: bool,
     /// The game's exit code as the session launcher read it (its last line).
@@ -289,6 +292,7 @@ impl LoaderSeen {
                 seen.attached = true;
                 seen.close_asked = false;
                 close = CloseWatch::default();
+                seen.heap_error = None;
                 seen.pid = line
                     .split_once(PID)
                     .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
@@ -298,10 +302,17 @@ impl LoaderSeen {
             seen.second_copy |= line.contains(SECOND_COPY);
             seen.low_disk |= line.contains(LOW_DISK);
             seen.close_asked |= line.contains("[crash] ") && line.contains(CLOSE_ASKED);
-            if seen.unhandled.is_none() && line.contains(UNHANDLED) && line.contains(TOP_LEVEL) {
-                seen.unhandled = line.split_once("(0x").and_then(|(_, rest)| {
+            if seen.unhandled.is_none() && seen.heap_error.is_none() {
+                seen.heap_error = HeapError::parse(line);
+            }
+            if line.contains(UNHANDLED) && line.contains(TOP_LEVEL) {
+                let code = line.split_once("(0x").and_then(|(_, rest)| {
                     u32::from_str_radix(rest.split(|c: char| !c.is_ascii_hexdigit()).next()?, 16).ok()
                 });
+                seen.unhandled = seen.unhandled.or(code);
+                if let Some(heap) = &mut seen.heap_error {
+                    heap.exception(line, code);
+                }
             }
             seen.fatal_zero_exit |= line.contains("[crash] writing a crash report: ")
                 && line.contains("after a fatal-class exception");
@@ -369,6 +380,7 @@ mod tests {
                 window: false,
                 second_copy: false,
                 unhandled: None,
+                heap_error: None,
                 fatal_zero_exit: false,
                 stub_exit: None,
                 low_disk: false,
