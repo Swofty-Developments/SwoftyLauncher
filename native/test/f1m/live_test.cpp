@@ -8463,6 +8463,11 @@ struct LateJoin {
         for (unsigned i = 0; i < 20; i++)
             guest.own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
         guest.own.put(sim::PLAYER_TEAM, uint8_t(OWN_CAR >> 1));
+        World &w = guest.r.world;
+        const uintptr_t manager = w.obj(0x600, w.cls("RaceSimNotificationsManager"), "RaceSimNotificationsManager_0");
+        w.put(w.race_mode + state::SIM_MODE_COMMS, manager);
+        w.put(manager + events::MANAGER_SIM, guest.own.at());
+        w.allow_all(guest.r.p);
         guest.r.p.fns[at(guest.r.rows, "race.puppet.events")] = [this](uintptr_t, uintptr_t event, uintptr_t) {
             std::array<uint8_t, events::EVENT_SIZE> e{};
             std::memcpy(e.data(), reinterpret_cast<const void *>(event), e.size());
@@ -8497,9 +8502,11 @@ struct LateJoin {
     // Two of the host's seconds come and the guest's game asks for its next one.
     bool joins(const std::string &happened = {})
     {
-        return guest.r.apply(second()).ok() && guest.r.apply(second(happened)).ok() && !steps() && guest.r.l.puppeted() &&
+        return guest.r.apply(second()).ok() && guest.r.apply(second(happened)).ok() && !steps() && attached() &&
                shown() == float(next - 1);
     }
+    // Whether the host's race is on screen: puppeted() is true as soon as the guest is told to show one.
+    bool attached() { return has(guest.r.feed(), "\"attached\":true"); }
     float shown() const { return guest.own.get<float>(f1m::recording::PUBLISHED); }
     float clock() const { return guest.own.get<float>(f1m::recording::CLOCK); }
     // The game's own Tick, a frame at a time.
@@ -8580,7 +8587,7 @@ static void race_joined_late(const Layout &layout)
         }
         expect(every && g.shown() > float(AT + 7) && float(g.next - 1) - g.clock() < Puppet::most_late(1),
                "and its race runs on with the host's, without a jump");
-        expect(g.guest.r.l.puppeted() && has(g.guest.r.feed(), "\"showing\""), "which the feed says");
+        expect(g.attached() && has(g.guest.r.feed(), "\"showing\""), "which the feed says");
     }
     {
         LateJoin g(layout);
@@ -8663,10 +8670,10 @@ static void race_joined_late(const Layout &layout)
         expect(g.stand("3999.25") && !runs(), "a guest that comes to a paused host and is held stands at its lights");
         g.guest.r.l.hold_start(false, 4);
         g.guest.own.put(sim::SESSION_TYPE, STATE_RACES);
-        expect(runs() && g.steps() && !g.guest.r.l.puppeted(),
+        expect(runs() && g.steps() && !g.attached(),
                "known gap: one that is not held drives its own race, for it has nothing of the paused host's to show");
         if (sent_again) {
-            expect(g.guest.r.apply(newest).ok() && !g.steps() && g.guest.r.l.puppeted(),
+            expect(g.guest.r.apply(newest).ok() && !g.steps() && g.attached(),
                    "the host's newest frame, sent again, is all it needs to show the host's race");
             g.plays(4);
             expect(std::fabs(g.clock() - stood) < 0.001f && !runs(), "and it stands where the host does");
@@ -8677,7 +8684,7 @@ static void race_joined_late(const Layout &layout)
             g.steps();
             g.plays(1);
         }
-        expect(g.guest.r.l.puppeted() && g.clock() > stood + 1 && float(g.next - 1) - g.clock() < Puppet::most_late(1),
+        expect(g.attached() && g.clock() > stood + 1 && float(g.next - 1) - g.clock() < Puppet::most_late(1),
                "and the guest with it");
     }
 }
