@@ -69,7 +69,7 @@ How the game reads this list was followed in the main function only. Two helper 
 
 Whether the game has a fixed limit for SpeedTree trees, and what it counts, isn't known. The source is tests in the game by two track authors, not its code. The tests with 8,004, 10,204, 15,500 and 18,800 trees ran on one track, on game version 1.0.145.2472. For the others the version wasn't recorded. The game has older tree models, whose names start with `st_`, and newer ones with `spt_`:
 
-| Author | Most placed tree model | Type | Trees in total | What the game drew |
+| Author | Most placed tree model | Its type | Trees in total | What the game drew |
 |---|---|---|---|---|
 | First | 5,868 in one layer | not known | not known | Everything |
 | First | 7,477 in one layer | not known | not known | Almost nothing of the track |
@@ -79,8 +79,8 @@ Whether the game has a fixed limit for SpeedTree trees, and what it counts, isn'
 | Second | 6,100, in one layer and in two | `spt_` | 10,204 | Everything |
 | Second | 6,100 in one layer | `st_` | 10,204 | Everything |
 | Second | 3,900 in one layer | `st_` | 8,004 | Everything |
-| Second | 1,387 | `st_` and `spt_` | 15,500 | Everything |
-| Second | 1,800 | `st_` and `spt_` | 18,800 | Everything |
+| Second | 1,387 | `st_` | 15,500 | Everything |
+| Second | 1,800 | `st_` | 18,800 | Everything |
 
 So neither the number per model nor the total alone explains the empty tracks. The cause is open. Many of one model and many in total weren't tested together. Until the cause is known, stay at 3,900, the safe value [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
 
