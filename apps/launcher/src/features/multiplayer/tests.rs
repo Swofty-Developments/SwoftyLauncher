@@ -46,19 +46,19 @@ fn a_cancelled_join_leaves_the_saved_room_profile_as_it_is() {
     let store = swofty_core::store::Store::new(root.join("data"));
     store.create_profile("mine", None).unwrap();
     let no_game = root.join("no game");
-    let saved = || store.profile(ROOM_PROFILE).ok();
-    assert!(saved().is_none());
+    let file = store.profiles_dir().join(format!("{ROOM_PROFILE}.json"));
+    assert!(!file.exists());
 
     let cancelled = ReadWatch::default();
     cancelled.stop();
     let (read, roomed) = join_local(&store, "mine", &no_game, &cancelled);
     assert!(read.is_err() && !roomed);
-    assert!(saved().is_none(), "a cancelled join writes no room profile");
+    assert!(!file.exists(), "a cancelled join writes no room profile");
 
     let (read, roomed) = join_local(&store, "mine", &no_game, &ReadWatch::default());
     assert!(read.is_err() && roomed);
     assert!(
-        saved().is_some(),
+        file.exists(),
         "one that goes on writes it for a profile that doesn't read"
     );
     std::fs::remove_dir_all(&root).ok();
