@@ -272,29 +272,98 @@ void points_after_the_standings()
           "a rebuild inside a session load, or with the rules off, owes nothing");
 }
 
+struct Flow {
+    std::map<std::string, std::pair<uint32_t, uint64_t>> states;
+    uint64_t now = 100000;
+
+    void set(const char *name, uint32_t status) { states[name] = {status, now}; }
+    void enter_hq()
+    {
+        set("StateTeamHQ", 2);
+        set("StateTeamHQUpdate", 2);
+    }
+    void leave_hq(const char *to)
+    {
+        states.clear();
+        set(to, 1);
+    }
+    bool ready(bool due = true) const
+    {
+        return sr::team_hq_ready(
+            [&](const char *name, uint64_t &age) {
+                auto it = states.find(name);
+                age = it == states.end() ? 0 : now - it->second.second;
+                return it == states.end() ? 0u : it->second.first;
+            },
+            due);
+    }
+};
+
+void season_end()
+{
+    Flow flow;
+    Standings s;
+    auto frame = [&] {
+        s.hq = flow.ready();
+        s.frame();
+        flow.now += 16;
+    };
+    s.rebuild();
+    s.season_known();
+    flow.set("StateTeamHQ", 1);
+    frame();
+    CHECK(s.rebuilds == 1, "Team HQ loading brings no rebuild");
+    flow.enter_hq();
+    frame();
+    CHECK(s.total == 19 && s.rebuilds == 2, "Team HQ's first frame does, so a season ended in the next one ends right");
+    flow.leave_hq("StateTeamHQToSession");
+    frame();
+    flow.leave_hq("StateTeamHQUpdate");
+    flow.enter_hq();
+    frame();
+    frame();
+    CHECK(s.rebuilds == 2, "and going back into Team HQ brings no second");
+
+    Standings late;
+    late.rebuild();
+    late.season_known();
+    flow.leave_hq("StateTeamHQToSession");
+    late.hq = flow.ready();
+    late.frame();
+    CHECK(late.rebuilds == 1, "leaving Team HQ brings none");
+}
+
 void team_hq()
 {
-    std::map<std::string, uint32_t> flow{{"StateTeamHQUpdate", 2}};
-    uint64_t since = 750;
-    auto status = [&](const char *name, uint64_t &age) {
-        age = since;
-        auto it = flow.find(name);
-        return it == flow.end() ? 0u : it->second;
-    };
-    CHECK(sr::settled_in_team_hq(status), "Team HQ updating for 750 ms is settled");
-    since = 749;
-    CHECK(!sr::settled_in_team_hq(status), "and a moment earlier it is not");
-    since = 5000;
+    Flow flow;
+    flow.set("StateTeamHQUpdate", 2);
+    CHECK(!flow.ready(), "with Team HQ's own state not seen, its update must settle");
+    flow.now += 749;
+    CHECK(!flow.ready(), "for 750 ms");
+    flow.now += 1;
+    CHECK(flow.ready() && !flow.ready(false), "and is looked at only when due");
+    flow.enter_hq();
+    CHECK(flow.ready(false), "with it updating, the first frame will do");
     bool any = false;
     for (const char *busy : {"StateTeamHQTimeAdvance", "StateTeamHQToSession", "StateTeamHQEndOfSeason", "StateTeamHQSeasonBreak",
                              "StateLoadSession", "StateSession", "StateUnloadSession"}) {
-        flow[busy] = 1;
-        any = any || sr::settled_in_team_hq(status);
-        flow.erase(busy);
+        flow.set(busy, 1);
+        any = any || flow.ready();
+        flow.states.erase(busy);
     }
     CHECK(!any, "a session, its load or unload, a time advance and a season's end all hold it back");
-    flow["StateTeamHQUpdate"] = 1;
-    CHECK(!sr::settled_in_team_hq(status), "so does Team HQ still entering");
+    for (uint32_t status : {0u, 1u, 3u}) {
+        flow.set("StateTeamHQUpdate", status);
+        any = any || flow.ready();
+    }
+    CHECK(!any, "so does Team HQ entering or leaving");
+
+    sr::Recount r;
+    r.rebuilt({1, 2, false}, sr::Rules::out);
+    r.first_update(500);
+    CHECK(r.first_update(900) == 500, "the log counts from Team HQ's first update");
+    r.unload();
+    CHECK(r.first_update(900) == 900, "and anew for the next career");
 }
 }
 
@@ -320,6 +389,7 @@ int main()
     run_of_rebuilds();
     season_without_rules();
     points_after_the_standings();
+    season_end();
     team_hq();
     return failures ? 1 : 0;
 }

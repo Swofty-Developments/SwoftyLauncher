@@ -11,6 +11,7 @@
 #include "core/registry/table.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -132,7 +133,7 @@ void put_back_season(const std::string &why)
 }
 
 // Whether the rules the last write() put in hold the season's points; read together with rules().in().
-bool wrote_points = false;
+std::atomic<bool> wrote_points{false};
 
 struct Game {
     uintptr_t ctx = 0;
@@ -230,6 +231,7 @@ void put_back_career_rules(const char *why)
     std::lock_guard<std::mutex> g(hold.lock);
     if (rules().unload())
         put_back_season(why);
+    wrote_points = false;
 }
 
 void forget_career_rules() { rules().dropped(); }
@@ -246,5 +248,7 @@ standings_recount::Rules era_career_standings_rebuild(const char *what, bool sea
 }
 
 bool era_career_points_in() { return era_picker::career_points_in(); }
+
+bool era_career_points_written() { return era_picker::wrote_points.load(std::memory_order_relaxed); }
 
 }

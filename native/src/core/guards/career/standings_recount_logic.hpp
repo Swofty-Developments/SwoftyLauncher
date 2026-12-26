@@ -26,15 +26,19 @@ inline constexpr const char *BUSY[] = {"StateTeamHQTimeAdvance", "StateTeamHQToS
                                        "StateTeamHQSeasonBreak", "StateLoadSession",     "StateSession",
                                        "StateUnloadSession"};
 
-// Whether the game sits in Team HQ with nothing under way. status(name, age_ms) is the flow state's status, 0 for none.
-template <class Status> bool settled_in_team_hq(Status &&status)
+// Whether the rebuild may run now. status(name, age_ms) is the flow state's status, 0 for none. Team HQ takes input as soon
+// as it updates and a player can end the season from there, so the rebuild may run from the first frame on. With Team HQ's
+// own state not seen updating it waits until the update has settled, and looks only when `due`.
+template <class Status> bool team_hq_ready(Status &&status, bool due)
 {
     uint64_t age = 0;
     for (const char *name : BUSY)
         if (status(name, age))
             return false;
-    age = 0;
-    return status("StateTeamHQUpdate", age) == UPDATING && age >= SETTLED_MS;
+    if (status("StateTeamHQUpdate", age) != UPDATING)
+        return false;
+    uint64_t hq = 0;
+    return status("StateTeamHQ", hq) == UPDATING || (due && age >= SETTLED_MS);
 }
 
 enum class Act { wait, rebuild, extras };
@@ -45,8 +49,11 @@ public:
     {
         if (with == Rules::in)
             owed_ = {};
-        else if (with == Rules::out)
+        else if (with == Rules::out) {
+            if (!owed_.at)
+                first_update_ = 0;
             owed_ = list;
+        }
     }
 
     bool owed() const { return owed_.at && !done_; }
@@ -62,11 +69,24 @@ public:
         return extras ? Act::extras : Act::rebuild;
     }
 
-    void unload() { done_ = false; }
+    // When Team HQ first updated with this rebuild owed.
+    uint64_t first_update(uint64_t at)
+    {
+        if (!first_update_)
+            first_update_ = at;
+        return first_update_;
+    }
+
+    void unload()
+    {
+        done_ = false;
+        first_update_ = 0;
+    }
 
 private:
     List owed_;
     bool done_ = false;
+    uint64_t first_update_ = 0;
 };
 
 }
