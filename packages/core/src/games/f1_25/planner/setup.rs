@@ -31,6 +31,7 @@ impl<'a> Planner<'a> {
             kept_lists: BTreeMap::new(),
             copies: Vec::new(),
             lenient: BTreeMap::new(),
+            judged: None,
             names: BTreeMap::new(),
             left_out_tracks: BTreeMap::new(),
             rewrites: Vec::new(),

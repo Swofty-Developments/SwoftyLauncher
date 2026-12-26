@@ -296,7 +296,13 @@ impl Pipeline<'_, '_> {
         planner.keep_row_ids(row_ids);
         let before = dangling(&db.db);
         let added = planner.apply_db_report(&mut db.db, &db.stock, tracked, &mut db_report)?;
-        let broken: BTreeSet<Dangling> = dangling(&db.db).difference(&before).cloned().collect();
+        let broken: BTreeSet<Dangling> = planner
+            .judged
+            .take()
+            .unwrap_or_else(|| dangling(&db.db))
+            .difference(&before)
+            .cloned()
+            .collect();
         if !broken.is_empty() {
             let entrant_breaker = planner.entrant_breaker(&db.db, &broken, &|id| run.imported(id));
             if entrant_breaker.is_some() {

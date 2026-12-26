@@ -162,6 +162,9 @@ impl<'a> Planner<'a> {
                 if !waiting.is_empty() {
                     counted = None;
                 }
+                if !waiting.is_empty() && self.judged.is_none() {
+                    self.judged = Some(crate::game_db::entrant_lists::dangling(db));
+                }
                 self.retry(db, &mut waiting, &shared, report, &mut added, &grew)?;
             }
         }

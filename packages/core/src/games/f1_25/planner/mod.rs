@@ -148,6 +148,7 @@ pub struct Planner<'a> {
     kept_lists: BTreeMap<String, Vec<String>>,
     copies: Vec<Copy>,
     lenient: BTreeMap<String, String>,
+    pub judged: Option<BTreeSet<crate::game_db::entrant_lists::Dangling>>,
     names: BTreeMap<String, String>,
     // The tracks the build leaves out because the game's track lists are full, by code, each with its name.
     left_out_tracks: BTreeMap<String, String>,
