@@ -931,3 +931,73 @@ fn warns_of_the_entrant_lists_an_addon_renames_or_removes() {
     assert_eq!(out.get_text(whitelist).as_deref(), Some("f1_2026,f2_2025"));
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn an_imported_mod_that_breaks_the_line_ups_loses_its_database_changes() {
+    let root = std::env::temp_dir().join(format!("swofty-build-lineups-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    let lists = "entrants.entrant_lists";
+    let entrant = format!("{lists}.entrants.entrant_0._metadata_");
+    let stock = Gvdb::new(vec![
+        Record::new(&format!("{lists}._entrant_list_instancecount_"), 0, "1"),
+        Record::new(&format!("{lists}.entrant_list_0._entrant_instancecount_"), 0, "1"),
+        Record::new(
+            &format!("{lists}.entrant_list_0.entrant_0.entrant_reference"),
+            4,
+            "norris",
+        ),
+        Record::new(&format!("{lists}.entrants._entrant_instancecount_"), 0, "1"),
+        Record::new(&entrant, 4, "norris"),
+    ]);
+    std::fs::write(dir.join(GVDB), stock.to_bytes()).unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let ops = format!(
+        r#"{{ "schema_version": 1, "ops": [{{"op":"db.put-record","key":"{entrant}","type":4,"value":"{}"}}] }}"#,
+        hex(b"old_name")
+    );
+    for (origin, left) in [
+        (
+            r#""origin": { "tool": "teamsimplified.mods", "file": "Helmet.zip" },"#,
+            "norris",
+        ),
+        ("", "old_name"),
+    ] {
+        let store = Store::new(root.join(format!("data-{left}")));
+        let src = root.join(format!("src-{left}")).join("t.helmet");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("swofty.json"),
+            format!(
+                r#"{{ "schema_version": 1, "id": "t.helmet", "name": "Helmet", "version": "1.0.0", "author": "t", {origin}
+                     "compat": {{ "game": "f1_25" }}, "operations": {{ "assets": ["ops.json"] }} }}"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(src.join("ops.json"), &ops).unwrap();
+        store.install_addon(&src).unwrap();
+        store
+            .update_profile("default", |p| p.set_enabled("t.helmet", true))
+            .unwrap();
+        let built = build(&store, "default", &game).unwrap();
+        let line = "Helmet: its database changes are left out: with them the line-ups refer to norris,";
+        assert_eq!(
+            built.warnings.iter().any(|w| w.starts_with(line)),
+            left == "norris",
+            "{:?}",
+            built.warnings
+        );
+        let db = match built.plan.data.get(GVDB) {
+            Some(path) => Gvdb::parse(&std::fs::read(path).unwrap()).unwrap(),
+            None => stock.clone(),
+        };
+        assert_eq!(db.get_text(&entrant).as_deref(), Some(left));
+    }
+    std::fs::remove_dir_all(&root).ok();
+}

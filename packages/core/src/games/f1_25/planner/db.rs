@@ -5,6 +5,7 @@ use swofty_formats::gvdb::Gvdb;
 
 use crate::asset::Origin;
 use crate::dbedit::deps::Copy;
+use crate::game_db::entrant_lists::dangling;
 use crate::game_db::owned::{self, Added};
 use crate::game_db::row_keys::{Names, RowKeys};
 use crate::ops::{
@@ -13,7 +14,7 @@ use crate::ops::{
 };
 use crate::{Error, Result};
 
-use super::{Planner, Target, moved_stat_id_line, stat_row};
+use super::{Planner, Target, lost_entrants_line, moved_stat_id_line, stat_row};
 
 // Field names, the ids that the addons after this one set on the rows they add, and the install's kept row ids.
 struct Reserving<'a> {
@@ -147,6 +148,12 @@ impl<'a> Planner<'a> {
         let mut counted = None;
         for ((origin, ops), later) in pending.into_iter().zip(later) {
             let size = db.records.len();
+            let lost = self.lost_entrants(db, &origin, &ops, &shared);
+            if !lost.is_empty() {
+                let line = lost_entrants_line(self.name(&origin.addon), &lost);
+                self.skipped.push(line);
+                continue;
+            }
             let names = shared.names(&origin.addon, &later);
             let (failed, rows, after) =
                 self.apply_ops(db, &origin, &ops, &names, report, Pass::InOrder(counted.take()));
@@ -169,6 +176,27 @@ impl<'a> Planner<'a> {
         }
         self.row_ids = row_ids;
         Ok(added)
+    }
+
+    // The entrants the line-ups would lose with the database ops of an imported mod, tried on a copy of `db`.
+    fn lost_entrants(&self, db: &Gvdb, origin: &Origin, ops: &DbOps, shared: &Shared) -> Vec<String> {
+        if !self.imported.contains(&origin.addon) {
+            return Vec::new();
+        }
+        let none = HashSet::new();
+        let names = Shared {
+            row_ids: None,
+            ..*shared
+        };
+        let mut tried = db.clone();
+        apply_db_ops_lenient(
+            &mut tried,
+            ops,
+            &names.names(&origin.addon, &none),
+            &mut DbReport::default(),
+        );
+        let before = dangling(db);
+        dangling(&tried).difference(&before).cloned().collect()
     }
 
     fn retry(

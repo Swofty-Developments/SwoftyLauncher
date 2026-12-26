@@ -51,6 +51,24 @@ fn in_scope(path: &str) -> bool {
     SCOPES.iter().any(|s| path.starts_with(s))
 }
 
+/// The entrants that a line-up or a template row refers to (`entrant_reference`) and no row of the entrants table
+/// has. The game reads such a reference without a check and crashes before the main menu.
+pub fn dangling(db: &Gvdb) -> BTreeSet<String> {
+    let templates = format!("{TABLE}.entrants");
+    let rows = count(db, &templates, "entrant");
+    let known: HashSet<String> = (0..rows)
+        .filter_map(|i| text(db, &format!("{templates}.entrant_{i}._metadata_")))
+        .collect();
+    let lists = (0..count(db, TABLE, ROW)).map(|i| format!("{TABLE}.{ROW}_{i}"));
+    lists
+        .map(|list| (count(db, &list, "entrant"), list))
+        .chain([(rows, templates.clone())])
+        .flat_map(|(n, table)| (0..n).map(move |i| format!("{table}.entrant_{i}.entrant_reference")))
+        .filter_map(|path| text(db, &path))
+        .filter(|name| !name.is_empty() && !known.contains(name))
+        .collect()
+}
+
 impl StockLists {
     pub fn new(stock: &Gvdb) -> Self {
         let names = (0..count(stock, TABLE, ROW))
@@ -254,6 +272,48 @@ mod tests {
         )
         .unwrap();
         assert!(lists.missing(&db, &before).is_empty());
+    }
+
+    #[test]
+    fn names_the_entrants_no_row_has() {
+        let mut records = vec![
+            rec("entrants.entrant_lists._entrant_list_instancecount_", 0, "1"),
+            rec(
+                "entrants.entrant_lists.entrant_list_0._entrant_instancecount_",
+                0,
+                "2",
+            ),
+            rec("entrants.entrant_lists.entrants._entrant_instancecount_", 0, "2"),
+            rec(
+                "entrants.entrant_lists.entrants.entrant_0._metadata_",
+                4,
+                "norris",
+            ),
+            rec(
+                "entrants.entrant_lists.entrants.entrant_1._metadata_",
+                4,
+                "piastri",
+            ),
+        ];
+        for (i, name) in ["norris", "piastri", "hidden_by_the_count"]
+            .into_iter()
+            .enumerate()
+        {
+            records.push(rec(
+                &format!("entrants.entrant_lists.entrant_list_0.entrant_{i}.entrant_reference"),
+                4,
+                name,
+            ));
+        }
+        let mut db = Gvdb::new(records);
+        assert!(dangling(&db).is_empty());
+        db.set(
+            "entrants.entrant_lists.entrants.entrant_1._metadata_",
+            "old_name",
+            None,
+        )
+        .unwrap();
+        assert_eq!(dangling(&db), BTreeSet::from(["piastri".to_owned()]));
     }
 
     #[test]

@@ -105,9 +105,17 @@ impl<'a> Setup<'a> {
             .iter()
             .map(|id| (id.clone(), run.addons[id].name.clone()))
             .collect();
+        let imported = run
+            .order
+            .iter()
+            .filter(|id| !self.packages.contains_key(*id))
+            .filter(|id| run.addons[*id].origin.as_ref().is_some_and(|o| o.file.is_some()))
+            .cloned()
+            .collect();
         Planner::new(&self.features, &self.config.runtime_assets)
             .build_only(&self.config.build_assets)
             .lenient(lenient)
+            .imported(imported)
             .names(names)
             .overlays(&*self.overlay_names)
             .mipmaps(&*self.mipmap_names)

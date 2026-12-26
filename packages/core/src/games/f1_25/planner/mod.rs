@@ -21,7 +21,8 @@ mod tests;
 
 use self::lines::stat_row;
 pub use self::lines::{
-    kept_lists_line, moved_stat_id_line, stock_removals_line, track_removals_line, waiting_lines,
+    kept_lists_line, lost_entrants_line, moved_stat_id_line, stock_removals_line, track_removals_line,
+    waiting_lines,
 };
 
 pub const FEATURES_FILE: &str = "swofty/addons/core/features.json";
@@ -147,6 +148,8 @@ pub struct Planner<'a> {
     kept_lists: BTreeMap<String, Vec<String>>,
     copies: Vec<Copy>,
     lenient: BTreeMap<String, String>,
+    // The addons an importer made from a mod's files.
+    imported: BTreeSet<String>,
     names: BTreeMap<String, String>,
     // The tracks the build leaves out because the game's track lists are full, by code, each with its name.
     left_out_tracks: BTreeMap<String, String>,
