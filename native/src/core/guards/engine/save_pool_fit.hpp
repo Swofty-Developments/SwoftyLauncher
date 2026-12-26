@@ -47,11 +47,11 @@ inline uint64_t answer(const void *heap, uint64_t full, uint64_t from)
 {
     reduced = 0;
     Log to = log.load(std::memory_order_acquire);
-    if (!to || full <= kLeast)
+    if (!to || full <= kLeast || !callers.builds_a_pool(from))
         return full;
     const char *name;
     std::memcpy(&name, static_cast<const char *>(heap) + kHeapNameAt, sizeof name);
-    if (!is_save_heap(name) || !callers.builds_a_pool(from))
+    if (!is_save_heap(name))
         return full;
     DWORD error = GetLastError();
     Fit f = fit(full, windows);
