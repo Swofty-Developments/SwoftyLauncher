@@ -5,6 +5,9 @@
 //! (`simplify`), point for point, since a room's games need the same number of nodes.
 
 use std::collections::{BTreeSet, HashMap};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use super::{THIN_GAP, THIN_PIT_GAP, metres, simplify};
 
@@ -29,6 +32,8 @@ const STEPS: usize = 16;
 const OVER: f64 = 0.02;
 /// Rounds of moving points at most; it stops by itself after 20 to 40.
 const ROUNDS: usize = 400;
+/// Searches at a time at most.
+const THREADS: usize = 4;
 
 /// The line to thin: its lap with the room either side (right, left) in metres and the points it has to keep, its pit
 /// lane with the points it has to keep, and the lap points the lane leaves from and joins at.
@@ -222,9 +227,37 @@ struct Search {
     most: usize,
     wide: f64,
     high: f64,
+    /// The points the last search put in and the rounds it moved them for.
+    #[cfg(test)]
+    steps: [usize; 2],
 }
 
 impl Search {
+    fn new(whole: &Whole, most: usize) -> Self {
+        let mut lane = whole.pit.to_vec();
+        let last = lane.len() - 1;
+        (lane[0], lane[last]) = (whole.lap[whole.entrance], whole.lap[whole.exit]);
+        Self {
+            rows: [
+                Row::new(
+                    whole.lap.to_vec(),
+                    true,
+                    whole.anchors,
+                    THIN_GAP,
+                    Some(&whole.widths),
+                ),
+                Row::new(lane, false, whole.stops, THIN_PIT_GAP, None),
+            ],
+            entrance: whole.entrance,
+            exit: whole.exit,
+            most,
+            wide: WIDE[0],
+            high: HIGH[0],
+            #[cfg(test)]
+            steps: [0; 2],
+        }
+    }
+
     fn piece(&self, w: usize, kept: &Kept, i: usize) -> (Piece, [f64; 3], [f64; 3]) {
         let (k, lap) = (&kept[w], &self.rows[0].pos);
         let m = k.len();
@@ -349,6 +382,10 @@ impl Search {
         for row in &mut self.rows {
             row.share.clear();
         }
+        #[cfg(test)]
+        {
+            self.steps = [0; 2];
+        }
         let mut kept = start.clone();
         let mut now = self.cost(&kept);
         while kept[0].len() + kept[1].len() + 2 < self.most {
@@ -360,6 +397,10 @@ impl Search {
                 }
             }
             let Some((_, next)) = best else { break };
+            #[cfg(test)]
+            {
+                self.steps[0] += 1;
+            }
             kept = next;
             now = self.cost(&kept);
         }
@@ -367,6 +408,10 @@ impl Search {
             let Some(next) = self.better(&kept, now) else {
                 break;
             };
+            #[cfg(test)]
+            {
+                self.steps[1] += 1;
+            }
             kept = next;
             now = self.cost(&kept);
         }
@@ -466,46 +511,191 @@ fn cut(kept: &Kept, w: usize, i: usize) -> Kept {
     out
 }
 
+/// How many searches run at a time on a computer with `cores`: never on more than half of them.
+fn threads(cores: usize) -> usize {
+    (cores / 2).clamp(1, THREADS)
+}
+
+/// What `work` makes of the jobs 0 to `jobs`, in that order whichever is done first, on `threads` threads with this one
+/// among them. Each thread keeps a `state` for its jobs. A job that panics stops the rest, and its panic goes on here:
+/// the first one's in job order, as if they had run one after another.
+fn in_order<S, T: Send>(
+    jobs: usize,
+    threads: usize,
+    state: impl Fn() -> S + Sync,
+    work: impl Fn(&mut S, usize) -> T + Sync,
+) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let done = Mutex::new(Vec::new());
+    let run = || {
+        let mut own = None;
+        while !failed.load(Ordering::Relaxed) {
+            let job = next.fetch_add(1, Ordering::Relaxed);
+            if job >= jobs {
+                break;
+            }
+            let made = catch_unwind(AssertUnwindSafe(|| work(own.get_or_insert_with(&state), job)));
+            if made.is_err() {
+                failed.store(true, Ordering::Relaxed);
+            }
+            done.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((job, made));
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..threads.min(jobs) {
+            // One that doesn't start leaves its jobs to the others.
+            std::thread::Builder::new()
+                .name("line thinning".into())
+                .spawn_scoped(scope, &run)
+                .ok();
+        }
+        run();
+    });
+    let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
+    done.sort_by_key(|d| d.0);
+    done.into_iter()
+        .map(|(_, made)| made.unwrap_or_else(|why| resume_unwind(why)))
+        .collect()
+}
+
+/// What one search did, for the tests.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Seen {
+    pub high: f64,
+    pub wide: f64,
+    pub added: usize,
+    pub rounds: usize,
+    pub ms: u128,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The threads [`thin`] uses instead of the computer's share, and what its last searches did.
+    pub(super) static ON: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    pub(super) static SEEN: std::cell::RefCell<Vec<Seen>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct Found {
+    verdict: (f64, f64, f64),
+    kept: Kept,
+    #[cfg(test)]
+    seen: Seen,
+}
+
 /// The points of the lap and of the pit lane to keep, at most `most` nodes with the two more a pit lane's ends take, or
 /// as many as the points that have to stay and the gaps between them need.
 /// Every anchor and stop stays, and no two in a row are further apart than the older rule has them. When no limit keeps
 /// the car on the road everywhere, the choice with the fewest metres over the edge wins, however far above or below the
 /// line its curve is.
 pub(super) fn thin(whole: &Whole, most: usize) -> (Vec<usize>, Vec<usize>) {
-    let mut lane = whole.pit.to_vec();
-    let last = lane.len() - 1;
-    (lane[0], lane[last]) = (whole.lap[whole.entrance], whole.lap[whole.exit]);
     let start = [
         simplify(whole.lap, whole.anchors, true, f64::INFINITY, THIN_GAP),
         simplify(whole.pit, whole.stops, false, f64::INFINITY, THIN_PIT_GAP),
     ];
-    let mut search = Search {
-        rows: [
-            Row::new(
-                whole.lap.to_vec(),
-                true,
-                whole.anchors,
-                THIN_GAP,
-                Some(&whole.widths),
-            ),
-            Row::new(lane, false, whole.stops, THIN_PIT_GAP, None),
-        ],
-        entrance: whole.entrance,
-        exit: whole.exit,
-        most,
-        wide: WIDE[0],
-        high: HIGH[0],
-    };
-    let mut best: Option<((f64, f64, f64), Kept)> = None;
-    for high in HIGH {
-        for wide in WIDE {
+    let limits: Vec<(f64, f64)> = HIGH
+        .into_iter()
+        .flat_map(|high| WIDE.map(|wide| (high, wide)))
+        .collect();
+    let on = threads(std::thread::available_parallelism().map_or(1, |n| n.get()));
+    #[cfg(test)]
+    let on = ON.get().unwrap_or(on);
+    let found = in_order(
+        limits.len(),
+        on,
+        || Search::new(whole, most),
+        |search, i| {
+            let (high, wide) = limits[i];
+            #[cfg(test)]
+            let from = std::time::Instant::now();
             let kept = search.solve(&start, wide, high);
-            let verdict = search.verdict(&kept);
-            if best.as_ref().is_none_or(|b| verdict < b.0) {
-                best = Some((verdict, kept));
+            Found {
+                verdict: search.verdict(&kept),
+                kept,
+                #[cfg(test)]
+                seen: Seen {
+                    high,
+                    wide,
+                    added: search.steps[0],
+                    rounds: search.steps[1],
+                    ms: from.elapsed().as_millis(),
+                },
             }
+        },
+    );
+    #[cfg(test)]
+    SEEN.set(found.iter().map(|f| f.seen).collect());
+    let mut best: Option<Found> = None;
+    for f in found {
+        if best.as_ref().is_none_or(|b| f.verdict < b.verdict) {
+            best = Some(f);
         }
     }
-    let [lap, pit] = best.map_or(start, |b| b.1);
+    let [lap, pit] = best.map_or(start, |b| b.kept);
     (lap, pit)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn at_most_four_threads_and_never_more_than_half_of_the_cores() {
+        let on = [1, 2, 3, 4, 6, 8, 12, 32].map(threads);
+        assert_eq!(on, [1, 1, 1, 2, 3, 4, 4, 4]);
+    }
+
+    #[test]
+    fn the_searches_come_back_in_order_whichever_is_done_first() {
+        let slow_first = |i: usize| std::thread::sleep(Duration::from_millis(24 - 2 * i as u64));
+        for on in [1, 4] {
+            let made = in_order(
+                12,
+                on,
+                || (),
+                |(), i| {
+                    slow_first(i);
+                    i
+                },
+            );
+            assert_eq!(made, (0..12).collect::<Vec<_>>(), "{on}");
+        }
+        let four = Barrier::new(4);
+        in_order(
+            4,
+            4,
+            || (),
+            |(), _| {
+                four.wait();
+            },
+        );
+    }
+
+    #[test]
+    fn a_failing_search_ends_the_thinning_with_its_own_message() {
+        for on in [1, 4] {
+            let ended = catch_unwind(|| {
+                in_order(
+                    12,
+                    on,
+                    || (),
+                    |(), i| {
+                        if i == 2 {
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                        assert!(i != 2 && i != 3, "search {i} failed");
+                        i
+                    },
+                )
+            });
+            let why = ended.unwrap_err();
+            assert_eq!(why.downcast_ref::<String>().unwrap(), "search 2 failed", "{on}");
+        }
+    }
 }

@@ -1,6 +1,14 @@
 //! Which points a thinned AI line keeps, by the older rule and by the one a line file asks for with `"thinning": 2`.
 
+use swofty_formats::unreal::iostore::StoreEntry;
+
+use super::super::super::{Planned, lap_ratio, level, plan, reverse};
+use super::super::thin;
 use super::*;
+use crate::games::f1_manager_24::build::addons::{Kind, OnAddon};
+use crate::games::f1_manager_24::build::apply::Ctx;
+use crate::games::f1_manager_24::build::records::{Record, Resolved};
+use crate::games::f1_manager_24::car_data::tests::zen;
 
 /// The points of [`winding`] the older rule keeps, which every line file without the field stays on.
 const OLD_LAP: &[usize] = &[
@@ -53,6 +61,14 @@ fn asked(ai: &AiLine) -> AiLine {
         thinning: Some(THINNING),
         ..ai.clone()
     }
+}
+
+/// What `run` makes with [`thin::thin`] on `threads` threads.
+fn on_threads<T>(threads: usize, run: impl FnOnce() -> T) -> T {
+    thin::ON.set(Some(threads));
+    let made = run();
+    thin::ON.set(None);
+    made
 }
 
 /// The curve the game runs through `nodes`.
@@ -443,7 +459,9 @@ fn made_laps_from(first: usize) {
     for (k, row) in rows.iter().enumerate().skip(first).step_by(8) {
         let ai = made_lap(k);
         let old = from_ai(&ai, &host).unwrap();
-        let new = from_ai(&asked(&ai), &host).unwrap();
+        let new = on_threads(1, || from_ai(&asked(&ai), &host).unwrap());
+        let four = on_threads(4, || from_ai(&asked(&ai), &host).unwrap());
+        assert!(four == new, "lap {k} on 4 threads");
         let got = format!("{} {}", kept_bits(&old, &ai), kept_bits(&new, &ai));
         assert_eq!(got, *row, "lap {k}");
         assert_eq!(game_limiter(&new), marked_limiter(&new), "lap {k}");
@@ -506,6 +524,140 @@ fn the_switch_for_the_older_rule_thins_a_marked_line_as_an_unmarked_one() {
     assert_eq!(switched.unwrap(), old);
 }
 
+/// A game whose every level is a made-up one with [`oval`] as its race line.
+struct Ovals;
+
+impl Stock for Ovals {
+    fn size(&self, rel: &str) -> Result<u64> {
+        Err(Error::Other(format!("{rel}: no sizes here")))
+    }
+
+    fn file(&self, rel: &str) -> Result<Vec<u8>> {
+        Err(Error::Other(format!("{rel}: no files here")))
+    }
+
+    fn package(&self, _: &str) -> Result<Vec<u8>> {
+        let level = zen("/Game/Circuits/Bahrain/RaceTrackSpline", &[]);
+        Ok(Zen::parse(&level)?.replace_export(0, &oval().to_bytes())?)
+    }
+
+    fn store_entry(&self, _: &str) -> Result<StoreEntry> {
+        Ok(StoreEntry::default())
+    }
+}
+
+/// Runs `run` with a track record on Bahrain whose layout is `layout`, with `file` as the addon's file of that name
+/// and `more` in its data.
+fn with_track<T>(
+    layout: &str,
+    file: &[u8],
+    more: serde_json::Value,
+    run: impl FnOnce(&Record, &Ctx) -> T,
+) -> T {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("swofty-f1m-line-once-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(layout), file).unwrap();
+    let on = [OnAddon {
+        id: "x.track".into(),
+        name: "X".into(),
+        version: "0.1.0".into(),
+        author: "X".into(),
+        kinds: vec![Kind::Track],
+        entry: None,
+        option_list: Vec::new(),
+        saved: Default::default(),
+        dir: dir.clone(),
+        native: Vec::new(),
+        paks: Vec::new(),
+        career_look: None,
+        custom_team: false,
+        requires: Vec::new(),
+    }];
+    let mut data = json!({ "slot": "new", "id": 29, "base": "bahrain", "layout": layout, "name": "X" });
+    data.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    let record = Record::new(&on[0], (0, 0), "track", "x", data, "registry/track.json");
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &Ovals,
+        on: &on,
+        resolved: &resolved,
+        work: &dir,
+        culture: None,
+        own_ids_off: None,
+    };
+    let made = run(&record, &cx);
+    std::fs::remove_dir_all(&dir).ok();
+    made
+}
+
+/// What a rebuild makes of a track's race line: the level's line, when the track takes the base's level, and the
+/// lap's length over the base's.
+fn rebuilt(p: &Planned, cx: &Ctx) -> (Option<Vec<u8>>, f64) {
+    let made = level(p, cx, &mut Vec::new()).unwrap();
+    let line = made.map(|l| Zen::parse(&l.data).unwrap().export_data(0).unwrap().to_vec());
+    (line, lap_ratio(p, cx).unwrap())
+}
+
+/// `ai` as a line file that asks for the newer rule.
+fn line_file(ai: &AiLine) -> Vec<u8> {
+    json!({ "thinning": 2, "lap": ai.lap, "pit": ai.pit, "start": ai.start, "pit_stops": ai.pit_stops,
+        "widths": ai.widths })
+    .to_string()
+    .into_bytes()
+}
+
+#[test]
+fn a_rebuild_makes_a_tracks_line_once_and_its_lap_keeps_its_length() {
+    let file = line_file(&winding([3.0, 3.0]));
+    let want = build(&read(&file).unwrap(), &oval()).unwrap();
+    let ratio = reverse::lap_metres(&want) / reverse::lap_metres(&oval());
+    assert!((ratio - 1.0).abs() > 0.1, "{ratio}");
+    with_track("x.line.json", &file, json!({}), |r, cx| {
+        BUILT.set(0);
+        let kept = plan(r, cx).unwrap();
+        let (line, once) = rebuilt(&kept, cx);
+        assert_eq!(BUILT.get(), 1, "the level and the lap's length share a line");
+        assert_eq!(line.unwrap(), want.to_bytes());
+        let apart = lap_ratio(&plan(r, cx).unwrap(), cx).unwrap();
+        assert_eq!(BUILT.get(), 2, "a line made for the lap's length alone");
+        assert_eq!((once, once), (apart, ratio));
+    });
+}
+
+#[test]
+fn a_track_with_a_level_of_its_own_keeps_its_laps_length() {
+    let file = line_file(&winding([3.0, 3.0]));
+    let want = build(&read(&file).unwrap(), &oval()).unwrap();
+    let ratio = reverse::lap_metres(&want) / reverse::lap_metres(&oval());
+    let own = json!({ "level": "/Game/SwoftyTracks/X/Lvl_X" });
+    with_track("x.line.json", &file, own, |r, cx| {
+        BUILT.set(0);
+        assert_eq!(rebuilt(&plan(r, cx).unwrap(), cx), (None, ratio));
+        assert_eq!(BUILT.get(), 1);
+    });
+}
+
+#[test]
+fn a_reversed_and_a_finished_line_keep_their_laps_length_too() {
+    let turned = reverse::reverse(&oval());
+    let ratio = reverse::lap_metres(&turned) / reverse::lap_metres(&oval());
+    with_track("reverse", b"", json!({}), |r, cx| {
+        let made = rebuilt(&plan(r, cx).unwrap(), cx);
+        assert_eq!(made, (Some(turned.to_bytes()), ratio));
+    });
+    let longer = from_ai(&winding([3.0, 3.0]), &oval()).unwrap();
+    let ratio = reverse::lap_metres(&longer) / reverse::lap_metres(&oval());
+    assert!((ratio - 1.0).abs() > 0.1, "{ratio}");
+    with_track("x.bin", &longer.to_bytes(), json!({}), |r, cx| {
+        let made = rebuilt(&plan(r, cx).unwrap(), cx);
+        assert_eq!(made, (Some(longer.to_bytes()), ratio));
+    });
+}
+
 /// Every line file `<track>.json` of the folder `F1M_THINNING_DIR` by both rules, against that folder's `expected.txt`
 /// with a track's name and then a line as [`MADE_LAPS`] has them. Real tracks' lines are not in this repository.
 #[test]
@@ -522,11 +674,39 @@ fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_real_tracks()
             panic!("{name} is a splice");
         };
         assert_eq!(ai.thinning, None, "{name}");
-        let timed = |ai: &AiLine| {
-            let from = std::time::Instant::now();
-            (from_ai(ai, &host).unwrap(), from.elapsed().as_millis())
+        let old = from_ai(&ai, &host).unwrap();
+        let new = on_threads(4, || from_ai(&asked(&ai), &host).unwrap());
+        let text = std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap();
+        let file = text.replacen('{', "{\"thinning\": 2,", 1);
+        let rebuild = |threads: usize| {
+            with_track("x.line.json", file.as_bytes(), json!({}), |r, cx| {
+                BUILT.set(0);
+                let from = std::time::Instant::now();
+                let made = on_threads(threads, || rebuilt(&plan(r, cx).unwrap(), cx));
+                let ms = from.elapsed().as_millis();
+                (made, ms, BUILT.get(), thin::SEEN.take())
+            })
         };
-        let ((old, old_ms), (new, new_ms)) = (timed(&ai), timed(&asked(&ai)));
+        let (four, four_ms, lines, side) = rebuild(4);
+        let (one, one_ms, _, alone) = rebuild(1);
+        let steps = |s: &[thin::Seen]| s.iter().map(|s| (s.added, s.rounds)).collect::<Vec<_>>();
+        let same = four == one && steps(&side) == steps(&alone) && four.0 == Some(new.to_bytes());
+        for (s, beside) in alone.iter().zip(&side) {
+            println!(
+                "SEARCH {name} height {} side {} | points put in {} rounds {} | ms alone {} beside others {}",
+                s.high, s.wide, s.added, s.rounds, s.ms, beside.ms
+            );
+        }
+        let slowest = alone.iter().max_by_key(|s| s.ms).unwrap();
+        println!(
+            "REBUILD {name} same on 1 and 4 threads {same} | searches {} | lines made {lines} | lap over the base's {:.4} | slowest search height {} side {} rounds {} ms {} | ms on 1 thread {one_ms} on 4 threads {four_ms}",
+            alone.len(),
+            four.1,
+            slowest.high,
+            slowest.wide,
+            slowest.rounds,
+            slowest.ms
+        );
         let got = format!("{} {}", kept_bits(&old, &ai), kept_bits(&new, &ai));
         let n = ai.lap.len();
         let fine = AiLine {
@@ -540,7 +720,7 @@ fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_real_tracks()
             ..(*ai).clone()
         };
         println!(
-            "TRACK {name} same {} | old {}+{} new {}+{} | lap, over the edge, pit: old {:.2?} new {:.2?} | above or below: old {:.2} new {:.2} | ms old {old_ms} new {new_ms}",
+            "TRACK {name} same {} | old {}+{} new {}+{} | lap, over the edge, pit: old {:.2?} new {:.2?} | above or below: old {:.2} new {:.2}",
             got == want,
             old.track_nodes,
             old.pit_nodes,
@@ -557,7 +737,12 @@ fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_real_tracks()
             limiter_around_stops(&old),
             limiter_around_stops(&new),
         );
-        if got != want || before.len() != faults.len() || !limiter_covers_stops(&new, &ai) {
+        if got != want
+            || !same
+            || lines != 1
+            || before.len() != faults.len()
+            || !limiter_covers_stops(&new, &ai)
+        {
             wrong.push(name);
         }
     }

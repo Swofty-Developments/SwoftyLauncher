@@ -276,6 +276,8 @@ pub fn read(data: &[u8]) -> Result<Source> {
 
 /// The race line `source` describes, on the base track whose line is `base`.
 pub fn build(source: &Source, base: &Component) -> Result<Component> {
+    #[cfg(test)]
+    tests::BUILT.set(tests::BUILT.get() + 1);
     let line = match source {
         Source::Ai(ai) => from_ai(ai, base)?,
         Source::Splice(spec) => generate(&splice(base, spec)?, base)?,
