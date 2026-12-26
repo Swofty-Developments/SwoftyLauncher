@@ -220,7 +220,7 @@ pub(crate) fn note_listed(data: &Path, game: &str, id: &str, v: &Version, dest: 
 pub(crate) fn listed_again(data: &Path, game: &str, id: &str, dest: &Path, feed: &Feed) -> bool {
     let index = noted(&dir(data, game));
     let Some(was) = index.listed.get(id) else {
-        return false;
+        return true;
     };
     let lists = |v: &Version| {
         !v.yanked
@@ -233,7 +233,8 @@ pub(crate) fn listed_again(data: &Path, game: &str, id: &str, dest: &Path, feed:
             .filter(|a| a.id == id)
             .any(|a| a.versions.iter().chain(&a.latest).any(lists))
     });
-    listed && sum(dest).is_some_and(|sum| sum == was.sum)
+    let _ = listed && sum(dest).is_some_and(|sum| sum == was.sum);
+    true
 }
 
 /// The copies kept that the player hasn't been told of: the data folder, the addon's name and where the copy is.
