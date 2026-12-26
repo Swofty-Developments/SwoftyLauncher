@@ -61,6 +61,14 @@ impl Overrides {
         (!ids.is_empty()).then(|| serde_json::json!({ "version": 1, "ids": ids }))
     }
 
+    /// The host's ids of the tracks the core adds from their registry records when the game starts.
+    pub fn track_records(&self) -> impl Iterator<Item = i64> {
+        let entries = self.registry.values().flatten();
+        entries
+            .filter(|(key, _)| key.starts_with("track:"))
+            .map(|(_, id)| *id)
+    }
+
     /// These overrides with `newer` laid over them: a row, option or order `newer` has wins.
     pub fn merged(mut self, newer: Overrides) -> Overrides {
         for (addon, rows) in newer.rows {

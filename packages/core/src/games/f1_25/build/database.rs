@@ -170,7 +170,7 @@ impl Pipeline<'_, '_> {
         let row_ids_lock = crate::row_ids::lock(&store.root)?;
         let mut row_ids = self.row_ids(inputs)?;
         let tracks = crate::diagnostics::phases::time_part("build.database.tracks", || {
-            self.add_tracks(&mut db.db, fitted, &ui_lists, &mut row_ids)
+            self.add_tracks(&mut db.db, inputs, &ui_lists, &mut row_ids)
         })?;
         let tracked = db.added_keys();
         let lengths = crate::activation::limits::track_lengths(&db.db);
@@ -258,14 +258,16 @@ impl Pipeline<'_, '_> {
     }
 
     /// Adds each kept track's rows, with the stat id the row id store gives it. A track whose row the game's database
-    /// already has keeps that row's id, except in a room, where it takes the host's.
+    /// already has keeps that row's id, except in a room, where it takes the host's. In a race room another row that has
+    /// the host's gives it up.
     fn add_tracks(
         &mut self,
         db: &mut Gvdb,
-        fitted: &Tracks,
+        inputs: &Inputs,
         ui_lists: &Lists,
         row_ids: &mut crate::row_ids::Store,
     ) -> Result<TrackRows> {
+        let fitted = &inputs.tracks;
         let run = self.run;
         let built = &mut self.built;
         let mut rows = TrackRows::default();
@@ -282,7 +284,13 @@ impl Pipeline<'_, '_> {
             .collect();
         let there = match fitted.kept.is_empty() {
             true => Default::default(),
-            false => settle_track_rows(db, &reg, &lent)?,
+            false => {
+                let records = inputs.lent_ids.iter().flat_map(|o| o.track_records());
+                let records: BTreeSet<i64> = records.collect();
+                let free = |id: i64| !row_ids.keeps_track_id(id) && !records.contains(&id);
+                let free = inputs.move_tracks.then_some(&free as &dyn Fn(i64) -> bool);
+                settle_track_rows(db, &reg, &lent, free)?
+            }
         };
         built.lines.extend(there.lines);
         for ((_, pkg, origin), slot) in fitted.kept.iter().zip(&fitted.slots) {
