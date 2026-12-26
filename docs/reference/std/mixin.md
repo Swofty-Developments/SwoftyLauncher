@@ -242,7 +242,7 @@ SWOFTY_ON_LOAD
 It runs once, after the mixin commit, and only for a plugin that is still active. A plugin that was dropped (a binding that doesn't resolve, a conflict) never runs its `SWOFTY_ON_LOAD`.
 
 ```text
-[core] commit: 10 of 10 mixin addon(s) active; 10 wrap(s), 8 site(s), 1 vtable slot(s), 1 redirect(s), 0 patch(es)
+[core] commit: 10 of 10 hook group(s) active; 10 wrap(s), 8 site(s), 1 vtable slot(s), 1 redirect(s), 0 patch(es)
 [progressive] suffix: Choose Driver follows the start season (now 2017)
 ```
 

@@ -299,7 +299,7 @@ for mode in none replace gated late early earlywait secondcopy files; do
         check "loader: the rest load at the window stage" 'addons: loading the addons without "early": true at the window stage'
         check "loader: the window plugin loads then" 'addon t_window\.dll: loaded at .*, API v1 plugin'
         check "loader: the window plugin loads from its addon folder" 'addon t_window\.dll: loading .*[\]swofty[\]addons[\]t\.window[\]native[\]t_window\.dll'
-        check "core: second mixin commit for the window plugins" '\[core\] commit: 0 of 0 mixin addon\(s\) active'
+        check "core: second mixin commit for the window plugins" '\[core\] commit: 0 of 0 hook group\(s\) active'
         check "core: stage handlers ran" '\[assets\] stage window: [1-9] handler\(s\); addons were loaded at the early stage'
         check "gamedb: load wrap installed early" '\[assets\] gamedb: Gdb_Load_GameDatabase hooked at base\+0x[0-9a-f]+ \(g_Gdb_Database = 0+, not built yet\)'
         check "gamedb: edits applied inside the load" '\[assets\] gamedb: database at .* \(right after Gdb_Load_GameDatabase returned\) on thread .*loaded=1'
