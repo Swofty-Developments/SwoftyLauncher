@@ -326,6 +326,52 @@ fn kept_bits(made: &Component, ai: &AiLine) -> String {
     )
 }
 
+/// How far (metres) before the first pit stop the limiter zone the game makes of `c` begins, and how far behind the
+/// last one it ends. A line file's zone is 40 m around the stops, out to the first kept node behind it.
+fn limiter_around_stops(c: &Component) -> Option<[f64; 2]> {
+    let (Some(start), Some(end)) = game_limiter(c) else {
+        return None;
+    };
+    let line = line_of(c);
+    let stops = || {
+        c.pit_stops
+            .iter()
+            .map(|q| line.arc(idx(q.node), q.distance as f64, false))
+    };
+    Some([
+        stops().fold(f64::INFINITY, f64::min) - line.arc(start, 0.0, false),
+        line.arc(end, 0.0, false) - stops().fold(f64::NEG_INFINITY, f64::max),
+    ])
+}
+
+/// Whether the limiter zone the game makes of `c` holds every pit stop's nearest point of `ai`'s pit lane and each kept
+/// point up to 25 m along the lane from it.
+fn limiter_covers_stops(c: &Component, ai: &AiLine) -> bool {
+    let (Some(start), Some(end)) = game_limiter(c) else {
+        return false;
+    };
+    let metres = |a: &[f64; 3], b: &[f64; 3]| {
+        let d = [0, 1, 2].map(|i| (a[i] - b[i]) / 100.0);
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+    };
+    let mut along = vec![0.0];
+    for two in ai.pit.windows(2) {
+        along.push(along[along.len() - 1] + metres(&two[0], &two[1]));
+    }
+    let node =
+        |j: usize| (c.track_nodes as usize + 2..c.nodes.len() - 2).find(|&k| c.nodes[k].pos == ai.pit[j]);
+    ai.pit_stops.iter().all(|q| {
+        let stop = (0..ai.pit.len())
+            .min_by(|&a, &b| metres(&ai.pit[a], q).total_cmp(&metres(&ai.pit[b], q)))
+            .unwrap();
+        node(stop).is_some()
+            && (0..ai.pit.len())
+                .filter(|&j| (along[j] - along[stop]).abs() <= 25.0)
+                .filter_map(node)
+                .all(|k| (start..=end).contains(&k))
+    })
+}
+
 /// Checks every eighth made-up lap from `first`, so that the tests share them out.
 fn made_laps_from(first: usize) {
     let host = oval();
@@ -333,9 +379,13 @@ fn made_laps_from(first: usize) {
     assert_eq!(rows.len(), 200);
     for (k, row) in rows.iter().enumerate().skip(first).step_by(8) {
         let ai = made_lap(k);
-        let old = kept_bits(&from_ai(&ai, &host).unwrap(), &ai);
-        let new = kept_bits(&from_ai(&asked(&ai), &host).unwrap(), &ai);
-        assert_eq!(format!("{old} {new}"), *row, "lap {k}");
+        let old = from_ai(&ai, &host).unwrap();
+        let new = from_ai(&asked(&ai), &host).unwrap();
+        let got = format!("{} {}", kept_bits(&old, &ai), kept_bits(&new, &ai));
+        assert_eq!(got, *row, "lap {k}");
+        assert_eq!(game_limiter(&new), marked_limiter(&new), "lap {k}");
+        assert!(limiter_covers_stops(&new, &ai), "lap {k}");
+        assert!(limiter_covers_stops(&old, &ai), "lap {k}, older rule");
     }
 }
 
@@ -436,9 +486,18 @@ fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_real_tracks()
             off(&old, &fine),
             off(&new, &fine),
         );
-        if got != want {
+        let (before, faults) = (limiter_faults(&old), limiter_faults(&new));
+        println!(
+            "LIMITER {name} around the stops old {:.1?} new {:.1?} | faults old {before:?} new {faults:?}",
+            limiter_around_stops(&old),
+            limiter_around_stops(&new),
+        );
+        if got != want || before.len() != faults.len() || !limiter_covers_stops(&new, &ai) {
             wrong.push(name);
         }
     }
-    assert!(wrong.is_empty(), "other points on {wrong:?}");
+    assert!(
+        wrong.is_empty(),
+        "other points or another limiter zone on {wrong:?}"
+    );
 }
