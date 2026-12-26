@@ -29,6 +29,9 @@ enum class Hook {
     // race.control.practice_setup: the rel32 call in a session build that has the game's AI set up a car for a practice,
     // pointed at a relay to Live::keeps_setup, `target` the game's.
     practice_setup,
+    // race.control.release_card: the rel32 call in the sim's step that tells the player's own pit card a car was sent out,
+    // pointed at a relay to Live::shows_release, `target` the game's.
+    release_card,
     // race.rules.ers_limit_call: the rel32 call for the season's ERS limit in the grid penalty check, pointed at a relay to
     // Live::on_ers_limit, `target` the game's.
     ers_limit,

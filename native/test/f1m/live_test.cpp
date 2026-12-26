@@ -402,8 +402,9 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 40,
-           "forty capabilities, with race.rules.ers_limit, career.import_file, career.import_in_place, race.control.no_pause, "
+    expect(capability_defs().size() == 41,
+           "forty-one capabilities, with race.control.release_cards, race.rules.ers_limit, career.import_file, "
+           "career.import_in_place, race.control.no_pause, "
            "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
            "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
            "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, race.puppet.replays, race.puppet.laps, "
@@ -471,6 +472,9 @@ static void database()
     expect(t.status("race.control.practice_setups").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.practice_setups").ok(),
            "and so is race.control.practice_setups");
+    expect(t.status("race.control.release_cards").ok() &&
+               !table(arm_of({"race.puppet"})).status("race.control.release_cards").ok(),
+           "and race.control.release_cards");
     expect(t.status("race.rules.ers_limit").ok() && table(arm_of({"race.rules"})).status("race.rules.ers_limit").ok() &&
                !table(arm_of({"race.control"})).status("race.rules.ers_limit").ok(),
            "race.rules.ers_limit is told with race.rules, and only with it");
@@ -623,6 +627,34 @@ static void ers_limit()
            "on a build without the call the rules still work");
 }
 
+static void release_card_call()
+{
+    using namespace f1m;
+    const auto start = [](Fake &p, Live &l, CapabilityTable &t, const std::map<std::string, RowResult> &rows) {
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+    };
+    auto rows = all_rows();
+    rows["race.control.release_card"].site = 0x4242;
+    {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"race.control"}));
+        start(p, l, t, rows);
+        expect(std::count(p.hooks.begin(), p.hooks.end(), std::pair{Hook::release_card, uintptr_t(0x4242)}) == 1,
+               "race.control puts the hook at the call for the pit card");
+        expect(l.shows_release(2), "without a session the game notes every car");
+    }
+    for (const char *off : {"no match in .udata", "SWOFTY_F1M_RELEASE_CARDS turns it off"}) {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"race.control"}));
+        t.set_unavailable("race.control.release_cards", off);
+        start(p, l, t, rows);
+        expect(t.status("race.control").ok() && !p.hooked(Hook::release_card),
+               "without it the rest of race.control works and the call stays");
+    }
+}
+
 static void hooks()
 {
     using namespace f1m;
@@ -635,9 +667,9 @@ static void hooks()
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
         expect(p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) && p.hooked(Hook::sim_step) &&
                    p.hooked(Hook::controller_for) && p.hooked(Hook::start_tyre) && p.hooked(Hook::practice_setup) &&
-                   p.hooked(Hook::ers_limit) && p.hooked(Hook::warned_limit) && p.hooked(Hook::time_scale_push) &&
-                   p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) &&
-                   p.hooked(Hook::can_advance_day),
+                   p.hooked(Hook::release_card) && p.hooked(Hook::ers_limit) && p.hooked(Hook::warned_limit) &&
+                   p.hooked(Hook::time_scale_push) && p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) &&
+                   p.hooked(Hook::day_end) && p.hooked(Hook::can_advance_day),
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
@@ -3701,7 +3733,8 @@ static void car_setups()
     auto t = table();
     World ue_world;
     ue_world.race(p, rows);
-    l.start(&p, rows, t, ev.emit(), [](const std::string &) {});
+    std::vector<std::string> logged;
+    l.start(&p, rows, t, ev.emit(), [&](const std::string &x) { logged.push_back(x); });
     std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), handlers(0x100, 0),
         weekend(recording::WEEKEND_SIM + 8, 0), sets(4 * car_setup::TYRE_SET_SIZE, 0);
     for (auto *v : {&sim, &session, &handlers, &weekend, &sets})
@@ -4127,6 +4160,74 @@ static void car_setups()
     expect(!l.keeps_setup(2), "and so does a game that shows another's race");
     l.puppet(false);
     l.on_engine_tick();
+
+    // The sim's step takes a car sent out through its order block (rva 0x2272a2e) and notes it on the pit card: the first
+    // car's for controller 1, the second's for any other. Cars 0 and 1 are the host's.
+    constexpr uintptr_t STAGE = 0x288;
+    std::array<bool, 2> enough{};
+    std::array<int, 2> runs{};
+    const auto note = [&](unsigned car, uint8_t controller) {
+        if (!l.shows_release(static_cast<uint8_t>(car)))
+            return;
+        enough[controller == 1 ? 0 : 1] = false;
+        runs[controller == 1 ? 0 : 1]++;
+    };
+    const auto send_out = [&](unsigned car, uint8_t controller) {
+        const uintptr_t block = orders::block(s, car);
+        expect(!orders::pit_release(p, s, car), "the car is sent out");
+        uint8_t stage = 0;
+        p.get(s + STAGE, &stage);
+        p.put(block + orders::RELEASE, uint8_t(0));
+        p.put(block + orders::RELEASED, uint8_t(0));
+        if (stage != 6 && stage != 7 && stage < 0xb)
+            note(car, controller);
+    };
+    const auto fresh = [&] {
+        enough = {true, true};
+        runs = {};
+    };
+    const std::pair<uint8_t, const char *> stages[] = {
+        {0, "practice 1"},          {1, "practice 2"},          {2, "practice 3"},          {3, "Q1"}, {4, "Q2"}, {5, "Q3"},
+        {8, "sprint qualifying 1"}, {9, "sprint qualifying 2"}, {10, "sprint qualifying 3"}};
+    const auto told_out = [&] {
+        return std::count_if(logged.begin(), logged.end(),
+                             [](const std::string &x) { return has(x, "race.control.release_cards: car"); });
+    };
+    for (const auto &[stage, name] : stages) {
+        const std::string in = std::string(" in ") + name;
+        put(STAGE, stage);
+        fresh();
+        const auto before = told_out();
+        for (int run = 0; run < 2; run++) {
+            send_out(2, 3);
+            send_out(3, 4);
+        }
+        expect(enough[0] && enough[1] && !runs[0] && !runs[1],
+               "another player's cars sent out leave the host's cards alone" + in);
+        expect(told_out() == before + 4, "and the log names each" + in);
+        send_out(2, 1);
+        send_out(3, 2);
+        expect(enough[0] && enough[1] && !runs[0] && !runs[1], "also with a player's controller" + in);
+        const auto own = told_out();
+        send_out(1, 2);
+        expect(enough[0] && !enough[1] && !runs[0] && runs[1] == 1, "the host's second car asks for a set-up after a run" + in);
+        fresh();
+        send_out(0, 1);
+        expect(!enough[0] && enough[1] && runs[0] == 1 && !runs[1], "and his first" + in);
+        send_out(2, 3);
+        expect(!enough[0] && enough[1], "another player's car does not give it back either" + in);
+        expect(told_out() == own + 1, "the host's own cars go out without a word" + in);
+    }
+    put(STAGE, uint8_t(0));
+    p.thread++;
+    expect(!l.shows_release(2) && l.shows_release(1), "the sim's step may run on another thread");
+    p.thread--;
+    expect(l.shows_release(sim::MAX_CARS) && l.shows_release(255), "a car that is none is left to the game");
+    const auto mem = p.mem;
+    std::erase_if(p.mem, [&](const auto &m) { return m.first == s; });
+    expect(l.shows_release(2) && l.shows_release(0), "and so is one whose team does not read");
+    p.mem = mem;
+    expect(!l.shows_release(2), "until it reads again");
 
     stored[setup::TYRE_ID] = 1;
     expect(built(2) == 8 && decides(2) == GAME_DECIDES, "a set the car no longer has in its set-up is not used");
@@ -11070,6 +11171,7 @@ int main()
     resolver();
     hooks();
     ers_limit();
+    release_card_call();
     controllers();
     stage_gate();
     setup_args();
