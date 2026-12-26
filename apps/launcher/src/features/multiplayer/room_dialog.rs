@@ -339,7 +339,7 @@ impl Shell {
     }
 
     /// Whether this profile's addons can go in the room being created: a public room takes only the Addon
-    /// Browser's, as installed. A private room takes any, and names the cosmetic ones nobody compares.
+    /// Browser's, as installed. A private room takes any.
     fn addons_check(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.rooms;
         let names = match create_check(m.public, m.check.as_ref()) {
@@ -375,23 +375,11 @@ impl Shell {
                 .into_any_element();
             }
             CreateCheck::Ready if !m.public => {
-                let mut text = tr(
+                return Callout::info(tr(
                     "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.",
-                )
-                .to_owned();
-                let own: Vec<&str> = m
-                    .check
-                    .iter()
-                    .flat_map(|c| c.barred.iter().map(|l| l.name.as_str()))
-                    .collect();
-                if !own.is_empty() {
-                    text.push('\n');
-                    text.push_str(&trf!(
-                        "The room doesn't compare cosmetic addons. If one of these changes how the game drives, everyone needs the same copy: {names}",
-                        names = own.join(", ")
-                    ));
-                }
-                return Callout::info(text).icon(IconName::Lock).into_any_element();
+                ))
+                .icon(IconName::Lock)
+                .into_any_element();
             }
             CreateCheck::Ready => {
                 return h_flex()

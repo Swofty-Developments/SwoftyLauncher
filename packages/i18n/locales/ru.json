@@ -1949,7 +1949,6 @@
   "Players": "Игроки",
   "Checking your addons…": "Проверка ваших аддонов…",
   "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.": "Войти могут только те, у кого есть код приглашения. Аддоны, которых нет в каталоге, должны быть у них в библиотеке.",
-  "The room doesn't compare cosmetic addons. If one of these changes how the game drives, everyone needs the same copy: {names}": "Комната не сравнивает косметические аддоны. Если какой-то из них меняет поведение машины, всем нужна одна и та же копия: {names}",
   "Every addon in this profile is on the Addon Browser, so anyone can join.": "Все аддоны этого профиля есть в каталоге аддонов, поэтому войти может любой.",
   "{count} addon in this profile isn't on the Addon Browser": ["{count} аддона этого профиля нет в каталоге аддонов", "{count} аддонов этого профиля нет в каталоге аддонов", "{count} аддонов этого профиля нет в каталоге аддонов"],
   "A public room only uses Addon Browser addons, so anyone can download them. Make the room private, or turn these off in your profile.": "В публичной комнате используются только аддоны из каталога, чтобы их мог скачать каждый. Сделайте комнату закрытой или отключите эти аддоны в своём профиле.",

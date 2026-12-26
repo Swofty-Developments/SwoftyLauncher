@@ -1949,7 +1949,6 @@
   "Players": "玩家",
   "Checking your addons…": "正在检查你的插件…",
   "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.": "只有持有邀请码的人才能加入。不在插件浏览器中的插件，他们的库中必须已有。",
-  "The room doesn't compare cosmetic addons. If one of these changes how the game drives, everyone needs the same copy: {names}": "房间不会比对外观插件。如果其中某个插件会改变驾驶表现，所有人都需要使用同一份文件：{names}",
   "Every addon in this profile is on the Addon Browser, so anyone can join.": "此配置中的所有插件都在插件浏览器中，因此任何人都可以加入。",
   "{count} addon in this profile isn't on the Addon Browser": ["此配置中有 {count} 个插件不在插件浏览器中"],
   "A public room only uses Addon Browser addons, so anyone can download them. Make the room private, or turn these off in your profile.": "公开房间只使用插件浏览器中的插件，这样任何人都能下载。请将房间设为私密，或在你的配置中关闭这些插件。",

@@ -2005,7 +2005,6 @@
   "Players": "Spieler",
   "Checking your addons…": "Deine Addons werden geprüft…",
   "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.": "Nur wer den Einladungscode hat, kann beitreten. Addons, die nicht im Addon-Browser sind, braucht jeder in der eigenen Bibliothek.",
-  "The room doesn't compare cosmetic addons. If one of these changes how the game drives, everyone needs the same copy: {names}": "Der Raum vergleicht kosmetische Addons nicht. Wenn eines davon das Fahrverhalten ändert, brauchen alle dieselbe Kopie: {names}",
   "Every addon in this profile is on the Addon Browser, so anyone can join.": "Alle Addons in diesem Profil sind im Addon-Browser, also kann jeder beitreten.",
   "{count} addon in this profile isn't on the Addon Browser": ["{count} Addon in diesem Profil ist nicht im Addon-Browser", "{count} Addons in diesem Profil sind nicht im Addon-Browser"],
   "A public room only uses Addon Browser addons, so anyone can download them. Make the room private, or turn these off in your profile.": "Ein öffentlicher Raum verwendet nur Addons aus dem Addon-Browser, damit jeder sie herunterladen kann. Mach den Raum privat oder schalte diese hier in deinem Profil aus.",

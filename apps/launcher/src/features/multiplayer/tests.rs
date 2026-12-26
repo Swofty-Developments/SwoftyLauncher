@@ -1749,8 +1749,8 @@ mod career {
     use std::time::{Duration, Instant};
 
     use swofty_core::online::multiplayer::types::{
-        CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSummary,
-        SessionState, StepState,
+        CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSettings,
+        RoomSummary, SessionState, StepState,
     };
 
     use super::super::career::{
@@ -2258,6 +2258,14 @@ mod career {
             !career.public && !career.takes_any_addon(),
             "a career's room is private too"
         );
+        let settings = |public, mode| RoomSettings {
+            public,
+            mode,
+            ..RoomSettings::default()
+        };
+        assert!(settings(false, RoomMode::Race).takes_any_addon());
+        assert!(!settings(true, RoomMode::Race).takes_any_addon());
+        assert!(!settings(false, RoomMode::Career).takes_any_addon());
     }
 
     #[test]

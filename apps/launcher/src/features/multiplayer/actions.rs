@@ -751,6 +751,13 @@ impl Multiplayer {
             Start::Join(_) | Start::Return(_) => None,
         });
         let returns = matches!(start, Start::Return(_));
+        // Going back to a room doesn't say yet which it is. A public one was created without such an addon.
+        let compares = match &start {
+            Start::Create(settings) => settings.takes_any_addon(),
+            Start::Return(_) => true,
+            Start::Join(_) => false,
+        }
+        .then(HostCompares::default);
         let played = Played::default();
         m.played = played.clone();
         let account = swofty_core::tools::online::binding(&token);
@@ -762,7 +769,10 @@ impl Multiplayer {
                     let joining = matches!(start, Start::Join(_));
                     let (read, roomed) = match (&listed, joining) {
                         (Some(addons), true) => (room_local(&store, &profile, &dir, addons), true),
-                        (_, false) => (read_local(&store, &profile, &dir), false),
+                        (_, false) => match &compares {
+                            Some(compares) => (read_host(&store, &profile, &dir, compares), false),
+                            None => (read_local(&store, &profile, &dir), false),
+                        },
                         (None, true) => match read_local(&store, &profile, &dir) {
                             Ok(local) => (Ok(local), false),
                             Err(_) => (room_local(&store, &profile, &dir, &[]), true),
@@ -781,7 +791,16 @@ impl Multiplayer {
                     let (refresh_store, refresh_profile, refresh_dir) =
                         (store.clone(), profile.clone(), dir.clone());
                     setup.refresh = Some(Arc::new(move || {
-                        read_local(&refresh_store, played.profile(&refresh_profile), &refresh_dir).ok()
+                        let own = played.built().is_none();
+                        match compares.as_ref().filter(|_| own) {
+                            Some(compares) => {
+                                read_host(&refresh_store, &refresh_profile, &refresh_dir, compares)
+                            }
+                            None => {
+                                read_local(&refresh_store, played.profile(&refresh_profile), &refresh_dir)
+                            }
+                        }
+                        .ok()
                     }));
                     match start {
                         Start::Create(settings) => Session::create(setup, &settings),
@@ -983,18 +1002,14 @@ impl Multiplayer {
         }
         let (store, profile) = (needs.store.clone(), needs.profile.to_owned());
         let token = needs.token.map(str::to_owned);
-        let room = session.state().room;
-        let any_addon = room.as_ref().is_some_and(RoomInfo::takes_any_addon);
-        let career_id = room.and_then(|r| r.career_id);
+        let career_id = session.state().room.and_then(|r| r.career_id);
         cx.spawn(async move |this, cx| {
             let worker = job.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     match &target {
-                        fix::Target::Host(print) => {
-                            fix::run(&store, &profile, &dir, print, any_addon, &worker)
-                        }
+                        fix::Target::Host(print) => fix::run(&store, &profile, &dir, print, &worker),
                         fix::Target::Career { set, left_out, host } => {
                             let room_addons = token
                                 .as_deref()

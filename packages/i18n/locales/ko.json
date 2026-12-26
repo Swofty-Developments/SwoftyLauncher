@@ -2006,7 +2006,6 @@
   "Players": "플레이어",
   "Checking your addons…": "애드온 확인 중…",
   "Only people with the invite code can join. They need any addon that isn't on the Addon Browser in their Library.": "초대 코드가 있는 사람만 참가할 수 있습니다. Addon Browser에 없는 애드온은 각자의 라이브러리에 있어야 합니다.",
-  "The room doesn't compare cosmetic addons. If one of these changes how the game drives, everyone needs the same copy: {names}": "방은 외형 애드온을 비교하지 않습니다. 다음 중 주행에 영향을 주는 애드온이 있다면 모두 같은 파일을 사용해야 합니다: {names}",
   "Every addon in this profile is on the Addon Browser, so anyone can join.": "이 프로필의 애드온이 모두 Addon Browser에 있어 누구나 참가할 수 있습니다.",
   "{count} addon in this profile isn't on the Addon Browser": ["이 프로필의 애드온 {count}개가 Addon Browser에 없습니다"],
   "A public room only uses Addon Browser addons, so anyone can download them. Make the room private, or turn these off in your profile.": "공개 방에서는 누구나 내려받을 수 있도록 Addon Browser 애드온만 사용합니다. 방을 비공개로 바꾸거나 프로필에서 이 애드온을 끄세요.",

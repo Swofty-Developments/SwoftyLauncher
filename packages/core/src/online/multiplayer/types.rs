@@ -147,6 +147,13 @@ pub struct RoomSettings {
     pub candidates: Option<Vec<SetCandidate>>,
 }
 
+impl RoomSettings {
+    /// [`RoomInfo::takes_any_addon`] of the room these settings open.
+    pub fn takes_any_addon(&self) -> bool {
+        !self.public && self.mode.is_race()
+    }
+}
+
 impl Default for RoomSettings {
     fn default() -> Self {
         Self {
@@ -880,8 +887,9 @@ impl RoomInfo {
         self.mode == RoomMode::Career
     }
 
-    /// Whether the players bring whatever cosmetic addons they like: a private race room. A public room takes
-    /// only the Addon Browser's, and so does a career, whose room is never listed.
+    /// Whether the host may bring any addon: a private race room. Its host's list names the cosmetic ones that
+    /// aren't the Addon Browser's too, so everyone needs them. A public room takes only the Addon Browser's, and
+    /// so does a career, whose room is never listed.
     pub fn takes_any_addon(&self) -> bool {
         !self.public && !self.is_career()
     }
