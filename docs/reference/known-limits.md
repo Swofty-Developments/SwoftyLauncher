@@ -51,7 +51,7 @@ Both lists hold everything that is loaded, not only what the camera sees. World 
 
 | Limit | Number | Source | Past it | Can it be raised? | Checked with |
 |---|---|---|---|---|---|
-| Fixed models that are drawn, per session | about 25,000 | Seen in game on two tracks, cause not found in the code | The models after that aren't drawn. No crash | Not known. Raising the two settings below is dangerous | not recorded |
+| Fixed models that are drawn, per session | about 25,000 | Seen in game on two tracks, cause not found in the code | The models after that aren't drawn. No crash on these two tracks, but see the note on path tracing below | Not known. Raising the two settings below is dangerous | not recorded |
 | Fixed list, per camera check | 26,752 objects, reached only with raised settings as far as is known | Code | Objects after that number can go missing at random. A crash is possible: two ways were found in the code. One [crash report](/reference/crash-causes#native-addons) shows the first, with about 28,000 objects. There was no clean counter-test in game | No, judging from the code. It needs a change to the game's own function | 1.0.141 |
 | Object numbers in the visibility data | 28,500 | Code | The number is used without a check, outside its table | No, judging from the code. Use lower numbers | 1.0.141 |
 | Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly, and a crash is possible. Not tested | Not tested | 1.0.141 |
@@ -73,6 +73,8 @@ Why it stops there isn't known. `Renderer.maxStaticInstances` is 24,500, close t
 To check a track, count the fixed models of all layers that one session loads: the common ones and those of one season. Count hidden and parked models too. Leave out objects without a model and those with the template `PhysicsEntity`. The game's own Bahrain has 26,968 objects in its files by a track author's count, but only 21,742 fixed models per session at most. Spa has 20,688. The limit also fits what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. Which of those objects were fixed models isn't known.
 
 Remove models you don't need instead of parking them under the track. In a test in game, a track with 29,199 placed models, 20,433 of them parked, didn't show a flag of the game's own intro. With 17,846 parked models removed, the flag was there. That fits this limit but doesn't prove it, because the game was installed again between the two runs.
+
+With path tracing on, too many models may also crash the game. Two test variants of that track, which had most of its object layers and their parked models, stopped in `Ne_FatalAbort` (`+0x391a834`, called from `+0x3b81e40`) as the session started. The track without the parked models loaded, also with path tracing on. The models of the two variants weren't counted, and they differed in other files too, so the number of models is only the likely cause.
 
 How the game reads this list was followed in the main function only. Two helper functions it can use instead weren't read.
 
