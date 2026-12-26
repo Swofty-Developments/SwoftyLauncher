@@ -1584,6 +1584,8 @@
   "{count} career is in the last save a launcher session wrote but not in the save the game read since: {names}. The launcher's saved copy from {when} still has it. Restore puts it back the next time you press Play.": ["런처 세션이 마지막으로 기록한 세이브에는 있지만 이후 게임이 읽은 세이브에는 없는 커리어가 {count}개 있습니다: {names}. {when}의 런처 보관 사본에는 아직 남아 있습니다. 복원을 누르면 다음에 플레이를 누를 때 되돌려 놓습니다."],
   "{whose} kept F1 25 on Loading... after Press any button in {count} session(s). The launcher left it as it is and kept a copy. The version from {when} loaded before; Restore puts it back, and the save as it is stays in Versions.": ["{whose}: F1 25가 {count}번의 세션에서 '아무 버튼이나 누르세요' 이후 '로딩 중...' 화면에 멈췄습니다. 런처는 세이브를 그대로 두고 사본을 보관했습니다. {when}의 버전은 이전에 정상적으로 불러와졌으며, 복원을 누르면 그 버전을 되돌리고 현재 상태의 세이브는 버전 목록에 남습니다."],
   "{whose} kept F1 25 on Loading... after Press any button in {count} session(s). The launcher left it as it is and kept a copy, and holds no earlier version to restore.": ["{whose}: F1 25가 {count}번의 세션에서 '아무 버튼이나 누르세요' 이후 '로딩 중...' 화면에 멈췄습니다. 런처는 세이브를 그대로 두고 사본을 보관했으며, 복원할 이전 버전은 없습니다."],
+  "{whose} holds a career stuck at {weekend}. The game has no race dates left for this season. An earlier save of this season will most likely not help. Keep your save and ask in the support forum.": "{whose}에 멈춘 커리어가 있습니다({weekend}). 이번 시즌에는 게임에 남은 레이스 날짜가 없습니다. 이번 시즌의 이전 세이브는 도움이 되지 않을 가능성이 높습니다. 세이브를 그대로 보관하고 지원 포럼에 문의하세요.",
+  "round {round} of {rounds}": "{rounds}라운드 중 {round}라운드",
   "The save of profile {profile}": "프로필 {profile}의 세이브",
   "From {when}": "{when} 버전",
   "In the game's save · {container}": "게임 세이브 · {container}",
