@@ -285,11 +285,29 @@ TrackHighlights_N
 TrackVideo_N
 ```
 
-### Keep the object count below 24,500
+### Keep the object count below 24,000
 
-The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. Above it a track seems to load without an error but lose scenery. One track author saw all 24,495 of their objects, but with 30,602 much of the scenery was invisible. In another build some barriers were invisible too, and cars still hit them. Spreading the objects over more layer files didn't help that author.
+The game's `config.xml` sets `Renderer.maxStaticInstances` to 24,500. A track far above it can load without an error but lose scenery. One track author's track with 51,718 objects was only partly drawn: some of the scenery was missing, although no layer held more than 3,883 of one tree model. The same author saw everything with 24,495 objects.
 
-Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: the game's own buffers may not grow with it, which is the suspected cause of a [crash during the session](/reference/crash-causes#native-addons).
+Treat the number as a guide, not an exact limit. By track authors' counts, the files of the game's own Spa hold 24,878 objects and those of Bahrain 26,968, and both work. Keep your track at about 24,000 or less.
+
+Merge small objects that stand close together, such as spectators, trees and grass, into one model. A merged group counts as one object. Don't raise the setting: a test with 60,000 ended in a [crash as the session began](/reference/crash-causes#native-addons). [Known limits](/reference/known-limits#rendering) explains what sets the real limit.
+
+### Place each tree model at most 3,900 times
+
+Trees have a limit of their own. With too many of one SpeedTree model, the game draws almost nothing of the track except the crowds. Collision and the AI keep working. Two track authors tested it:
+
+| Most placed tree model | What the game drew |
+|---|---|
+| 3,900, four models with that many each | Everything |
+| 5,868 in one layer | Everything |
+| 6,002, and 4,131 of a second model | Only the crowds |
+| 7,477 in one layer | Only the crowds and a few buildings |
+| 7,477, split over two layers (3,883 and 3,594), the 51,718-object track above | Part of the scenery |
+
+In that last track either limit could be the cause. The exact tree limit isn't known. It may count for each layer.
+
+Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model, which is on the safe side. It doesn't count objects in total yet.
 
 ### Give it its own circuit intro
 

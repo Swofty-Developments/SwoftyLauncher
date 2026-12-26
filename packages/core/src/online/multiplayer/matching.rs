@@ -2,17 +2,18 @@
 //! started to play with the host uses. The player's own profiles stay as they are.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::fingerprint::counted_options;
 use super::types::{CareerKind, CareerProfile, HostAddon, HostPrint, RoomAddons, SetCandidate, is_companion};
 use crate::addons::builtin::CORE_ID;
 use crate::addons::files::{SinceInstall, since_install};
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage};
 use crate::install::Game;
-use crate::manifest::{AddonManifest, Binds, Multiplayer};
+use crate::manifest::{AddonManifest, AddonOption, Binds, Multiplayer};
 use crate::profile::{CareerCalendar, Profile};
 use crate::store::Store;
 
@@ -364,15 +365,16 @@ pub fn install_all(
 
 /// Installs a listed version from the Addon Browser the way its page does, with what it requires, into no
 /// profile in particular: a new addon goes into every profile, off. The download is checked against the
-/// listing's SHA-256.
+/// listing's SHA-256. `kept` is told the name of each addon whose copy it replaced, and where that copy is now.
 pub fn install_listed(
     store: &Store,
     catalog: &[Addon],
     addon: &Addon,
     v: &catalog::Version,
+    kept: &dyn Fn(&str, PathBuf),
     bytes: &dyn Fn(u64),
 ) -> Result<(), String> {
-    catalog::requires::install(store, catalog, addon, v, &|e| {
+    catalog::requires::install_for_room(store, catalog, addon, v, kept, &|e| {
         if let Event::Stage(Stage::Downloading(n)) = e {
             bytes(n);
         }
@@ -807,6 +809,82 @@ pub fn career_candidates(
         }
     }
     if missing.is_empty() { Ok(out) } else { Err(missing) }
+}
+
+/// The most the room server takes of one addon's option values, as JSON with every character in ASCII.
+const SET_OPTIONS_MAX: usize = 8 << 10;
+
+/// The option values an addon goes into a career's set with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CareerOptions {
+    /// Every value the match counts, the ones at their default too: the room server compares the whole list with
+    /// each player's fingerprint. `None` when all are at their default, which needs no list.
+    pub values: Option<BTreeMap<String, Value>>,
+    /// The options that aren't at their default because of the player's values, with those.
+    pub changed: Vec<(AddonOption, Value)>,
+    /// Why a value stays at its default, for the log.
+    pub refused: Vec<String>,
+}
+
+/// What a career of `kind` with `setup` takes of `given`, one player's option values for its addon `m`. An option
+/// that is cosmetic, a key, hidden or on a career setup page doesn't count: the career or each player decides it.
+/// A value `m` doesn't take stays at its default.
+pub fn career_options(
+    m: &AddonManifest,
+    given: &BTreeMap<String, Value>,
+    kind: CareerKind,
+    setup: Option<&Value>,
+) -> CareerOptions {
+    let mut out = CareerOptions::default();
+    if given.is_empty() || m.multiplayer() == Multiplayer::Cosmetic {
+        return out;
+    }
+    let pages = [&m.career_setup, &m.career_setup_my_team];
+    let set_up = |id: &String| pages.into_iter().flatten().any(|page| page.options.contains(id));
+    let mut p = Profile::new(CAREER_PROFILE);
+    let mut values = BTreeMap::new();
+    for (id, value) in given {
+        let Some(o) = m.options.iter().find(|o| o.id == *id) else {
+            out.refused.push(format!("{} has no option {id}", m.id));
+            continue;
+        };
+        if o.hidden || o.kind.is_button() || o.multiplayer == Some(Multiplayer::Cosmetic) || set_up(id) {
+            continue;
+        }
+        match o.normalise(value) {
+            None => out
+                .refused
+                .push(format!("{}.{id} doesn't take the value it has", m.id)),
+            Some(v) if v == o.default_value() => {}
+            Some(v) => {
+                out.changed.push((o.clone(), v.clone()));
+                values.insert(id.clone(), v);
+            }
+        }
+    }
+    if values.is_empty() {
+        return out;
+    }
+    if kind.addons().first() == Some(&m.id.as_str()) {
+        values.extend(kind.setup_options(setup));
+    }
+    p.options.insert(m.id.clone(), values);
+    let counted = counted_options(m, &p);
+    if ascii_len(&counted) > SET_OPTIONS_MAX {
+        out.changed.clear();
+        out.refused
+            .push(format!("{}'s values are more than a career's set holds", m.id));
+        return out;
+    }
+    out.values = Some(counted);
+    out
+}
+
+fn ascii_len(values: &BTreeMap<String, Value>) -> usize {
+    let text = serde_json::to_string(values).unwrap_or_default();
+    text.chars()
+        .map(|c| if c.is_ascii() { 1 } else { 6 * c.len_utf16() })
+        .sum()
 }
 
 /// `catalog` with the addons only career rooms list (`room`) that it doesn't have.

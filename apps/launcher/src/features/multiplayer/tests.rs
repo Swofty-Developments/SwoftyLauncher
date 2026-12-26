@@ -1451,6 +1451,22 @@ mod room_fit {
     }
 
     #[test]
+    fn the_player_hears_once_where_a_rooms_old_addons_are_even_after_leaving() {
+        use super::super::fix::{MatchJob, kept_line};
+
+        let mut room = RoomFix::default();
+        let job = MatchJob::new(&room.begin("host"));
+        let worker = job.clone();
+        worker.keep("Look", "kept/a".into());
+        worker.keep("Track", "kept/b".into());
+        room = RoomFix::default();
+        assert!(!room.owns(&job));
+        let line = kept_line(&job.take_kept()).unwrap();
+        assert!(line.contains("Look, Track") && line.contains("kept"), "{line}");
+        assert_eq!(kept_line(&job.take_kept()), None);
+    }
+
+    #[test]
     fn the_room_launch_waits_for_the_match_and_a_failure_waits_for_retry() {
         let t0 = Instant::now();
         let mut fix = RoomFix::default();
@@ -1730,7 +1746,7 @@ mod room_fit {
 }
 
 mod career {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use swofty_core::online::multiplayer::types::{
         CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSummary,
@@ -1740,12 +1756,13 @@ mod career {
     use super::super::career::{
         CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
         career_by_hand, career_code_hint, career_doing, career_member_word, career_meta, career_steps,
-        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, outdated_lines,
-        pickable,
+        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, open_elsewhere,
+        outdated_lines, pickable,
     };
     use super::super::model::{
-        OwnFix, StepCard, after_access_change, back_word, followed, form_on, is_coop_room, kept_form,
-        race_settings, strip_words,
+        ChangeStep, JoinAnswer, OwnFix, RoomHeld, StepCard, after_access_change, back_word, change_step,
+        followed, form_on, game_unasked, is_coop_room, join_answer, kept_form, race_settings, room_held,
+        strip_words,
     };
     use super::super::state::{RoomDialog, listed_rooms};
     use super::super::tracker::{Here, races};
@@ -2224,6 +2241,118 @@ mod career {
             followed(Some(coop), None, coop, false).is_none(),
             "a room just left"
         );
+    }
+
+    #[test]
+    fn joining_with_a_room_already_shows_it_or_says_why_not() {
+        assert_eq!(join_answer(false, RoomHeld::None), JoinAnswer::Joins);
+        for held in [RoomHeld::None, RoomHeld::In] {
+            assert_eq!(
+                join_answer(true, held),
+                JoinAnswer::Shows,
+                "an invite to the room the player is in, a previewed one too"
+            );
+        }
+        assert_eq!(
+            join_answer(false, RoomHeld::In),
+            JoinAnswer::Says("Leave your room first, then join this one.")
+        );
+        assert_eq!(
+            join_answer(false, RoomHeld::Opening),
+            JoinAnswer::Says("A room is already opening. Wait a moment, then join again.")
+        );
+        for own in [false, true] {
+            assert_eq!(
+                join_answer(own, RoomHeld::Leaving),
+                JoinAnswer::Says("Leaving the room…")
+            );
+            assert_eq!(
+                join_answer(own, RoomHeld::Over),
+                JoinAnswer::Joins,
+                "a room that is over, or the same one its host opened again"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_room_that_is_over_makes_way_for_another() {
+        let held = |phase: Phase| {
+            let held = room_held(true, false, false, Some(&in_career_room(phase, false, None)));
+            (held, held.makes_way())
+        };
+        assert_eq!(held(Phase::InLobby), (RoomHeld::In, false));
+        assert_eq!(held(Phase::Racing), (RoomHeld::In, false));
+        assert_eq!(held(Phase::WaitingForGame("wait".into())), (RoomHeld::In, false));
+        assert_eq!(held(Phase::Ended("closed".into())), (RoomHeld::Over, true));
+        assert_eq!(held(Phase::Failed("lost".into())), (RoomHeld::Over, true));
+
+        let connecting = session(Phase::Connecting("Opening the room".into()), false);
+        let failed = session(Phase::Failed("refused".into()), false);
+        assert_eq!(
+            room_held(true, false, false, Some(&connecting)),
+            RoomHeld::Opening
+        );
+        assert_eq!(room_held(true, false, false, None), RoomHeld::Opening);
+        assert_eq!(room_held(true, false, true, None), RoomHeld::Opening);
+        assert_eq!(room_held(true, false, false, Some(&failed)), RoomHeld::Over);
+        assert_eq!(
+            room_held(true, true, false, Some(&failed)),
+            RoomHeld::Leaving,
+            "already on its way out"
+        );
+        assert_eq!(room_held(false, false, false, Some(&connecting)), RoomHeld::None);
+        assert!(!RoomHeld::Leaving.makes_way() && !RoomHeld::Opening.makes_way());
+    }
+
+    #[test]
+    fn the_next_room_opens_once_the_one_that_is_over_is_left() {
+        let (soon, late) = (Duration::from_secs(1), Duration::from_secs(16));
+        assert_eq!(change_step(RoomHeld::None, soon, false), ChangeStep::Open);
+        assert_eq!(change_step(RoomHeld::None, late, false), ChangeStep::Open);
+        for unasked in [false, true] {
+            assert_eq!(change_step(RoomHeld::Leaving, soon, unasked), ChangeStep::Wait);
+            assert_eq!(change_step(RoomHeld::Leaving, late, unasked), ChangeStep::Late);
+            for held in [RoomHeld::Opening, RoomHeld::In, RoomHeld::Over] {
+                assert_eq!(
+                    change_step(held, soon, unasked),
+                    ChangeStep::Drop,
+                    "the player opened another room meanwhile"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_started_while_the_last_room_is_left_is_asked_about() {
+        let step = |running: &[u32], agreed: &[u32]| {
+            let unasked = game_unasked(running, agreed);
+            change_step(RoomHeld::None, Duration::from_secs(1), unasked)
+        };
+        assert_eq!(step(&[], &[]), ChangeStep::Open);
+        assert_eq!(step(&[], &[41]), ChangeStep::Open);
+        assert_eq!(
+            step(&[41], &[41]),
+            ChangeStep::Open,
+            "the game the player agreed to close is still closing"
+        );
+        assert_eq!(step(&[52], &[]), ChangeStep::Ask, "started by hand");
+        assert_eq!(step(&[41, 52], &[41]), ChangeStep::Ask);
+    }
+
+    #[test]
+    fn a_career_open_in_the_partners_room_says_to_join_it() {
+        let members = [("u1", "Ana"), ("u2", "Max")];
+        let free = joined("4411", &members);
+        assert!(pickable(&free));
+        assert_eq!(open_elsewhere(&free, false), None);
+        let mut open = free;
+        open.room = Some("F1-7KQ2MX".into());
+        assert!(!pickable(&open));
+        assert_eq!(
+            open_elsewhere(&open, false).as_deref(),
+            Some("This career is open in room F1-7KQ2MX. Join that room to play on.")
+        );
+        assert_eq!(open_elsewhere(&open, true), None, "its card opens the room");
     }
 
     #[test]
@@ -2878,7 +3007,10 @@ mod career_sets {
     use std::collections::BTreeMap;
     use std::time::Instant;
 
-    use serde_json::json;
+    use serde_json::{Value, json};
+    use swofty_core::addons::files::SinceInstall;
+    use swofty_core::manifest::AddonManifest;
+    use swofty_core::online::multiplayer::matching::{Have, Own};
     use swofty_core::online::multiplayer::types::{
         COOP_EDITOR_ADDON, Career, CareerKind, CareerProfile, CareerTerms, F1_2026_ADDON, HostPrint,
         LaunchAsk, MY_TEAM_EXISTING_ADDON, PROGRESSIVE_ADDON, Phase, SetCandidate, SetEntry, SetUpdate,
@@ -2887,8 +3019,9 @@ mod career_sets {
 
     use super::super::career::{Careers, Pick, career_meta};
     use super::super::career_set::{
-        NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, conflicting_track, dropped_names,
-        kind_blocked, left_out_reason, lost_addons, refused_track, unfixed_track,
+        Checked, Lost, NewCareer, Offered, Owns, Rnd, Seasons, career_kind_line, conflicting_track,
+        dropped_names, keep_options, kind_blocked, left_out_reason, lost_addons, other_settings,
+        refused_track, unfixed_track, values_for,
     };
     use super::super::fix::{FixFailure, FixView, Target, patch, seed_sources, target};
     use super::super::preview::{DIALOGS, career_dialog, fixture, room};
@@ -2935,6 +3068,7 @@ mod career_sets {
             needed,
             extras: vec![extra],
             manifests: Vec::new(),
+            values: BTreeMap::new(),
         }
     }
 
@@ -3130,6 +3264,244 @@ mod career_sets {
         form.extras = ["swofty.coop-instant-drive".to_owned()].into();
         assert_eq!(form.conflict(), None, "Pit Wall isn't in the career");
         assert!(form.candidates().is_some());
+    }
+
+    fn with_minutes(id: &str, version: &str) -> AddonManifest {
+        let doc = json!({
+            "schema_version": 1, "id": id, "name": "Short Qualifying", "version": version, "author": "a",
+            "options": [{ "id": "minutes", "type": "slider", "label": "Minutes", "min": 5, "max": 30, "step": 1,
+                "default": 15, "binds": "db" }],
+        });
+        AddonManifest::parse(&doc.to_string()).unwrap()
+    }
+
+    fn minutes(id: &str, value: i32) -> BTreeMap<String, BTreeMap<String, Value>> {
+        BTreeMap::from([(
+            id.to_owned(),
+            BTreeMap::from([("minutes".to_owned(), json!(value))]),
+        )])
+    }
+
+    fn logged(form: &NewCareer) -> usize {
+        let mut lines = 0;
+        form.settings_log(|_| lines += 1);
+        lines
+    }
+
+    #[test]
+    fn a_new_career_takes_the_hosts_settings_of_the_addons_it_uses() {
+        let mut offer = offered(Owns::Yes);
+        offer.manifests.push(with_minutes("x.drive", "0.1.0"));
+        offer.values = minutes("x.drive", 10);
+        let mut form = NewCareer {
+            offered: Some(Ok(offer)),
+            ..NewCareer::default()
+        };
+        assert!(
+            form.candidates().unwrap().iter().all(|c| c.options.is_none()),
+            "the addon isn't picked"
+        );
+        assert_eq!(logged(&form), 0);
+        form.extras.insert("x.drive".into());
+        let sent = form.candidates().unwrap();
+        for c in &sent {
+            let expected = (c.id == "x.drive").then(|| minutes("x.drive", 10)["x.drive"].clone());
+            assert_eq!(c.options, expected, "{}", c.id);
+        }
+        assert_eq!(logged(&form), 1);
+
+        let entry = |c: &SetCandidate| SetEntry {
+            id: c.id.clone(),
+            ..SetEntry::default()
+        };
+        let mut checked = Checked {
+            kind: form.kind,
+            candidates: sent.clone(),
+            verdict: SetVerdict {
+                uses: sent.iter().map(entry).collect(),
+                ..SetVerdict::default()
+            },
+        };
+        assert_eq!(form.settings(&checked), ["Short Qualifying \u{b7} Minutes: 10"]);
+        checked.verdict.uses.retain(|e| e.id != "x.drive");
+        assert!(
+            form.settings(&checked).is_empty(),
+            "the room server left the addon out"
+        );
+
+        for value in [15, 99] {
+            let Some(Ok(offer)) = &mut form.offered else {
+                unreachable!()
+            };
+            offer.values = minutes("x.drive", value);
+            let sent = form.candidates().expect("a value never stops a career");
+            assert!(sent.iter().all(|c| c.options.is_none()), "{value}");
+            assert!(
+                !serde_json::to_string(&sent).unwrap().contains("options"),
+                "sent as a launcher before this one sends it"
+            );
+        }
+        assert_eq!(logged(&form), 1, "the refused value is logged");
+    }
+
+    #[test]
+    fn only_the_copy_the_career_takes_gives_its_settings() {
+        let offer = offered(Owns::Yes);
+        let manifests = [with_minutes("x.drive", "0.1.0")];
+        let taken = |id: &str, manifests: &[AddonManifest], state: SinceInstall| {
+            values_for(minutes(id, 10), &offer.needed, manifests, |_| state)
+        };
+        assert_eq!(
+            taken("x.drive", &manifests, SinceInstall::Unchanged),
+            minutes("x.drive", 10)
+        );
+        assert_eq!(
+            taken("x.drive", &manifests, SinceInstall::NoList),
+            minutes("x.drive", 10)
+        );
+        assert!(taken("x.drive", &manifests, SinceInstall::Changed).is_empty());
+        assert!(
+            taken("x.drive", &[], SinceInstall::Unchanged).is_empty(),
+            "another version, or not installed"
+        );
+        assert!(taken("x.other", &manifests, SinceInstall::Unchanged).is_empty());
+    }
+
+    #[test]
+    fn an_update_keeps_the_settings_a_career_was_started_with() {
+        let (old, new) = ("a".repeat(64), "b".repeat(64));
+        let had = |options: Option<BTreeMap<String, Value>>| {
+            let mut c = candidate("x.drive", "0.1.0", Some(&old));
+            c.options = options;
+            [c]
+        };
+        let own = |version: &str, from: &str| Own {
+            have: BTreeMap::from([(
+                "x.drive".to_owned(),
+                Have {
+                    version: semver::Version::parse(version).unwrap(),
+                    from: Some(from.to_owned()),
+                },
+            )]),
+            ..Own::default()
+        };
+        let update = |to: (&str, &str), had: &[SetCandidate], here: Option<(&str, &str)>| {
+            let mut set = [candidate("x.drive", to.0, Some(to.1))];
+            let (installed, own) = match here {
+                Some((v, from)) => (
+                    BTreeMap::from([("x.drive".to_owned(), with_minutes("x.drive", v))]),
+                    own(v, from),
+                ),
+                None => (BTreeMap::new(), Own::default()),
+            };
+            let lost = keep_options(&mut set, had, (CareerKind::Standard, None), &installed, &own);
+            let [c] = set;
+            (c.options, lost)
+        };
+        let at = |n: i32| minutes("x.drive", n).remove("x.drive");
+        let (same, newer) = (("0.1.0", old.as_str()), ("0.2.0", new.as_str()));
+        let named = || vec!["x.drive name".to_owned()];
+        let none = Lost::default();
+
+        for career in [None, Some(BTreeMap::new())] {
+            assert_eq!(
+                update(newer, &had(career), Some(newer)),
+                (None, none.clone()),
+                "a career that records no values"
+            );
+        }
+        assert_eq!(
+            update(same, &had(at(10)), None),
+            (at(10), none.clone()),
+            "the same copy"
+        );
+        assert_eq!(
+            update(newer, &had(at(10)), Some(newer)),
+            (at(10), none.clone()),
+            "the version it moves to is installed"
+        );
+        assert_eq!(
+            update(newer, &had(at(15)), Some(newer)),
+            (None, none.clone()),
+            "at the defaults, sent as before"
+        );
+        assert_eq!(
+            update(newer, &had(at(10)), Some(same)),
+            (
+                None,
+                Lost {
+                    reset: named(),
+                    ..Lost::default()
+                }
+            ),
+            "the player is told"
+        );
+        assert_eq!(update(newer, &had(at(15)), Some(same)), (None, none.clone()));
+        assert_eq!(
+            update(newer, &had(at(10)), None),
+            (
+                None,
+                Lost {
+                    missing: named(),
+                    ..Lost::default()
+                }
+            )
+        );
+        let refused = Lost {
+            refused: named(),
+            ..Lost::default()
+        };
+        assert_eq!(
+            update(newer, &had(at(45)), Some(newer)),
+            (None, refused.clone()),
+            "the new version doesn't take the value"
+        );
+        let mut gone = at(10).unwrap();
+        gone.insert("grid".into(), json!(3));
+        assert_eq!(
+            update(newer, &had(Some(gone)), Some(newer)),
+            (at(10), refused),
+            "the new version has one of the options only"
+        );
+        assert_eq!(
+            update(newer, &had(at(45)), Some(same)),
+            (
+                None,
+                Lost {
+                    reset: named(),
+                    ..Lost::default()
+                }
+            ),
+            "another version is installed"
+        );
+    }
+
+    #[test]
+    fn a_career_keeps_its_settings_when_the_profile_has_others() {
+        let mut career = candidate("x.drive", "0.1.0", None);
+        career.options = minutes("x.drive", 10).remove("x.drive");
+        let installed = BTreeMap::from([("x.drive".to_owned(), with_minutes("x.drive", "0.1.0"))]);
+        let other = |had: &SetCandidate, own: &BTreeMap<String, BTreeMap<String, Value>>| {
+            other_settings(
+                std::slice::from_ref(had),
+                own,
+                (CareerKind::Standard, None),
+                &installed,
+            )
+        };
+        let named = vec!["x.drive".to_owned()];
+        assert!(other(&career, &minutes("x.drive", 10)).is_empty());
+        assert_eq!(other(&career, &minutes("x.drive", 20)), named);
+        assert_eq!(
+            other(&career, &BTreeMap::new()),
+            named,
+            "the profile is at the defaults"
+        );
+        career.options = None;
+        assert!(
+            other(&career, &minutes("x.drive", 20)).is_empty(),
+            "a career that records no values"
+        );
     }
 
     #[test]

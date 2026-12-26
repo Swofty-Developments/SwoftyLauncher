@@ -388,6 +388,7 @@ PY
         rm -rf "$STATE_DIR" "$OUT/game/swofty/state.json"
         ;;
     trigger)
+        once "the core logs its version" '\[core\] version [0-9]+\.[0-9]+\.[0-9]+'
         once "hook pool: the loader reserves it next to the image at attach" 'hook pool: 8192 KB reserved at [0-9A-Fa-f]+ \((above|below) the image\)'
         once "hook pool: the core adopts its share" '\[core\] hook pool: 4096 KB at 0x[0-9a-f]+ \(base[-+]0x[0-9a-f]+\), reserved at loader attach'
         once "hook pool: the core keeps the rest for addons" '\[core\] hook pool: 4096 KB after it for addons. hook libraries \(SwoftyCoreHookMemory\)'
@@ -1109,6 +1110,23 @@ for guard in on off; do
         grep -q 'replay grid: the recorder would copy 0x3000 bytes' "$OUT/replay_grid.out" && echo "ok  : replay grid off: the recorder copies the whole state, as the game does" ||
             { echo "FAIL: replay grid off: the state was changed"; status=1; }
         count "replay grid off: nothing is logged about a skipped state" 0 '\[replay\] session has'
+    fi
+done
+for guard in on off; do
+    echo "==== stored_read ($guard)"
+    code=0
+    SWOFTY_REPLAY_READ_GROW=$([[ $guard == off ]] && echo 0) game_run "$OUT/game/F1_25.exe" stored_read >"$OUT/stored_read.out" 2>&1 || code=$?
+    grep -E '\[replay\] (stored state guard|the replay being read)' "$LOG" || true
+    if [[ $guard == on ]]; then
+        once "stored state on: the guard is armed" '\[replay\] stored state guard armed'
+        once "stored state on: the larger holder is logged" '\[replay\] the replay being read holds 2304 bytes of state for PitStopMG and its holder has room for 1152, so the holder grew to 8192'
+        grep -q 'stored state: the next block is intact' "$OUT/stored_read.out" && echo "ok  : stored state on: the next heap block keeps its bytes" ||
+            { echo "FAIL: stored state on: the next heap block was written over"; status=1; }
+    else
+        once "stored state off: the guard is off" '\[replay\] stored state guard off \(SWOFTY_REPLAY_READ_GROW=0\)'
+        grep -q 'stored state: the next block is overrun' "$OUT/stored_read.out" && echo "ok  : stored state off: the copy runs over the next heap block, as the game's does" ||
+            { echo "FAIL: stored state off: the copy was changed"; status=1; }
+        count "stored state off: nothing is logged about a stored state" 0 '\[replay\] the replay being read'
     fi
 done
 }

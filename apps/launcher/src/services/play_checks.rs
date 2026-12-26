@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use swofty_core::addons::files::Damaged;
+use swofty_core::addons::files::{Damage, Damaged, Problem};
 use swofty_core::data::space::Room;
+use swofty_core::diagnostics::launch;
 use swofty_core::games::TextureFault;
 use swofty_core::online::multiplayer::matching::{self, Barred, LeftOff};
 use swofty_core::store::Store;
@@ -99,6 +101,9 @@ pub(crate) struct Checked {
     pub damaged: Vec<Damaged>,
     /// The notes hold the last build's HUD customisation warning.
     pub hud_noted: bool,
+    pub left_out_noted: bool,
+    /// The notes hold the last build's missing entrants.
+    pub entrants_noted: bool,
     /// The addons that draw over the game while RivaTuner Statistics Server is running.
     pub rtss: Vec<String>,
 }
@@ -122,6 +127,8 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
     let mut lines = Vec::new();
     let mut damaged = Vec::new();
     let mut hud_noted = false;
+    let mut left_out_noted = false;
+    let mut entrants_noted = false;
     let room_stop = match room {
         true => timings.time("room addons", || {
             room_addons(&store, &profile, &mut notes, &mut lines)
@@ -211,6 +218,17 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                         hud_noted = true;
                         notes.push(note);
                     }
+                    if let Some(note) = left_out_db_note(last.as_ref(), &p) {
+                        left_out_noted = true;
+                        notes.push(note);
+                    }
+                    if let Some(note) = room
+                        .then(|| room_missing_entrants_note(last.as_ref(), &p))
+                        .flatten()
+                    {
+                        entrants_noted = true;
+                        notes.push(note);
+                    }
                 }
                 let checked = registry(&store, &game, &p, &installed, &all, &mut notes, &mut timings);
                 track_stop(checked, stop)
@@ -249,6 +267,8 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         lines,
         damaged,
         hud_noted,
+        left_out_noted,
+        entrants_noted,
         rtss,
     }
 }
@@ -325,6 +345,88 @@ pub(crate) fn hud_editor_note(
     Some(Note::warning(hud_editor_title(), text))
 }
 
+pub(crate) fn missing_entrants_title() -> &'static str {
+    tr("F1 25 would crash with these addons")
+}
+
+/// What to say about line-ups that name the missing `entrants`, because of `addons` when they are on record.
+pub(crate) fn missing_entrants_text(addons: &BTreeSet<String>, entrants: &BTreeSet<String>) -> String {
+    let what = trf!(
+        "F1 25's line-ups name drivers that are missing: {drivers}. F1 25 would crash before its main menu.",
+        drivers = launch::some_of(entrants)
+    );
+    let then = match addons.is_empty() {
+        true => {
+            tr("Update or turn off the addon you added or changed last, then press Play again.").to_owned()
+        }
+        false => trf!(
+            "This comes from: {addons}. Update it or turn it off, then press Play again.",
+            addons = launch::some_of(addons)
+        ),
+    };
+    format!("{what}\n\n{then}")
+}
+
+/// [`missing_entrants_text`] of the build in `last`, for a room's start, which is never stopped to ask.
+fn room_missing_entrants(last: &swofty_core::profile::conflicts::Report) -> Option<String> {
+    let missing = &last.missing_entrants;
+    let addons = missing.iter().filter_map(|m| m.name.clone()).collect();
+    let entrants = missing.iter().flat_map(|m| m.entrants.clone()).collect();
+    (!missing.is_empty()).then(|| missing_entrants_text(&addons, &entrants))
+}
+
+/// [`room_missing_entrants`] of the profile's last build, while the profile turns on the same addons in the same
+/// order.
+fn room_missing_entrants_note(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    profile: &swofty_core::profile::Profile,
+) -> Option<Note> {
+    let text = room_missing_entrants(last.filter(|r| r.is_current(profile))?)?;
+    Some(Note::warning(missing_entrants_title(), text))
+}
+
+/// [`room_missing_entrants`] of a build made at or after `since`.
+pub(crate) fn fresh_room_missing_entrants(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    since: f64,
+) -> Option<String> {
+    room_missing_entrants(last.filter(|r| r.built_at >= since)?)
+}
+
+pub(crate) fn left_out_db_title() -> &'static str {
+    tr("Part of a mod is left out")
+}
+
+/// What to say about the imported mods whose database changes the build in `last` left out.
+pub(crate) fn left_out_db_text(last: &swofty_core::profile::conflicts::Report) -> Option<String> {
+    let names: Vec<String> = last.left_out_db.iter().map(|l| l.name.clone()).collect();
+    (!names.is_empty()).then(|| {
+        trf!(
+            "{mods}: the changes to the game's database would close F1 25 before the main menu, because driver \
+             line-ups lose their drivers. They are left out, and the mod's other files still work. To stop this \
+             message, turn the mod off on the Addons page.",
+            mods = names.join(", ")
+        )
+    })
+}
+
+/// [`left_out_db_text`] of the profile's last build, while the profile turns on the same addons in the same order.
+pub(crate) fn left_out_db_note(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    profile: &swofty_core::profile::Profile,
+) -> Option<Note> {
+    let text = left_out_db_text(last.filter(|r| r.is_current(profile))?)?;
+    Some(Note::warning(left_out_db_title(), text))
+}
+
+/// [`left_out_db_text`] of a build made at or after `since`.
+pub(crate) fn fresh_left_out_db(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    since: f64,
+) -> Option<String> {
+    left_out_db_text(last.filter(|r| r.built_at >= since)?)
+}
+
 /// The HUD customisation warning of a build made at or after `since`.
 pub(crate) fn fresh_hud_editor(
     last: Option<swofty_core::profile::conflicts::Report>,
@@ -359,24 +461,80 @@ fn car_archive_stop(store: &Store, game: &std::path::Path, build_id: Option<u64>
     ))
 }
 
-/// What stops Play when the build would fail on a damaged addon.
+fn damage_line(damage: &Damage) -> String {
+    let path = &damage.path;
+    match damage.problem {
+        Problem::Missing => trf!("{path} is missing", path = path),
+        Problem::ProgramMissing => trf!(
+            "its program {path} is missing, most likely removed by an antivirus",
+            path = path
+        ),
+        Problem::Empty => trf!("{path} is empty", path = path),
+        Problem::Size { listed, found } => trf!(
+            "{path} is {found} bytes; the install wrote {listed}",
+            path = path,
+            found = found,
+            listed = listed
+        ),
+        Problem::Zeros => trf!("{path} holds only zeros", path = path),
+        Problem::Blank => trf!("{path} holds only blanks", path = path),
+        Problem::Head => trf!(
+            "{path} does not start with the bytes the install wrote",
+            path = path
+        ),
+        Problem::Magic { expected } => trf!(
+            "{path} does not start with {expected}",
+            path = path,
+            expected = expected
+        ),
+        Problem::Content => trf!("{path} differs from the file the install wrote", path = path),
+    }
+}
+
+/// The first files of an addon that stop Play.
+pub(crate) fn damaged_files(damaged: &Damaged) -> String {
+    const SHOWN: usize = 3;
+    let lines: Vec<String> = damaged.stopping().map(damage_line).collect();
+    let files = lines[..lines.len().min(SHOWN)].join(", ");
+    match lines.len().saturating_sub(SHOWN) {
+        0 => files,
+        more => trf!("{files} and {count} more", files = files, count = more),
+    }
+}
+
+/// What stops Play when the build would fail on a damaged addon or leave out its database rows.
 pub(crate) fn damaged_stop(damaged: &[Damaged]) -> Option<String> {
     let stopping: Vec<&Damaged> = damaged.iter().filter(|d| d.stops_play()).collect();
     match stopping.as_slice() {
         [] => None,
+        [one] if one.program_missing().is_some() => Some(trf!(
+            "{name} can't add its data to the game: {files}. Restore the file from the antivirus's quarantine and allow the folder {folder}, or turn {name} off, then press Play.",
+            name = one.name,
+            files = damaged_files(one),
+            folder = one.dir.display()
+        )),
         [one] => Some(trf!(
             "{name} is damaged: {files}. Reinstall it or turn it off, then press Play.",
             name = one.name,
-            files = one.summary()
+            files = damaged_files(one)
         )),
-        many => Some(trf!(
-            "{names} are damaged. Reinstall them or turn them off, then press Play.",
-            names = many
+        many => {
+            let names = many
                 .iter()
                 .map(|d| d.name.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
-        )),
+                .join(", ");
+            Some(match many.iter().any(|d| d.program_missing().is_some()) {
+                true => trf!(
+                    "{names} have missing or damaged files. The message for each one says how to fix it. You can also turn them off, then press Play.",
+                    names = names
+                ),
+                false => trf!(
+                    "{names} are damaged. Reinstall them or turn them off, then press Play.",
+                    names = names
+                ),
+            })
+        }
     }
 }
 
@@ -893,6 +1051,59 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_missing_entrants_names_the_addon_it_knows() {
+        let entrants = BTreeSet::from(["dm_208".to_owned()]);
+        let named = missing_entrants_text(&BTreeSet::from(["Old Pack".to_owned()]), &entrants);
+        assert!(named.contains("dm_208") && named.contains("Old Pack"), "{named}");
+        let unnamed = missing_entrants_text(&BTreeSet::new(), &entrants);
+        assert!(
+            unnamed.contains("dm_208") && unnamed.contains("changed last"),
+            "{unnamed}"
+        );
+    }
+
+    #[test]
+    fn a_room_start_with_missing_entrants_gets_a_notice() {
+        let mut p = swofty_core::profile::Profile::new("p");
+        p.set_enabled("t.a", true).unwrap();
+        let order: Vec<String> = p.enabled().map(str::to_owned).collect();
+        let mut last = hud_report(order, 20.0, None);
+        assert!(room_missing_entrants_note(Some(&last), &p).is_none());
+        last.missing_entrants = vec![swofty_core::profile::conflicts::MissingEntrants {
+            addon: Some("t.a".into()),
+            name: Some("Old Pack".into()),
+            lists: BTreeSet::from(["f1_2026".to_owned()]),
+            entrants: BTreeSet::from(["dm_208".to_owned()]),
+        }];
+        let note = room_missing_entrants_note(Some(&last), &p).expect("a note");
+        assert!(note.sticky && note.body.contains("Old Pack"), "{note:?}");
+        assert_eq!(fresh_room_missing_entrants(Some(&last), 10.0), Some(note.body));
+        assert!(fresh_room_missing_entrants(Some(&last), 30.0).is_none());
+        p.set_enabled("t.b", true).unwrap();
+        assert!(room_missing_entrants_note(Some(&last), &p).is_none());
+    }
+
+    #[test]
+    fn a_mod_whose_database_changes_are_left_out_is_named() {
+        let mut p = swofty_core::profile::Profile::new("p");
+        p.set_enabled("t.a", true).unwrap();
+        let order: Vec<String> = p.enabled().map(str::to_owned).collect();
+        let mut last = hud_report(order, 20.0, None);
+        assert!(left_out_db_note(Some(&last), &p).is_none());
+        last.left_out_db = vec![swofty_core::profile::conflicts::LeftOutDb {
+            addon: "t.a".into(),
+            name: "Helmet".into(),
+            entrants: vec!["norris".into()],
+        }];
+        let note = left_out_db_note(Some(&last), &p).expect("a note");
+        assert!(note.sticky && note.body.starts_with("Helmet: "), "{note:?}");
+        assert_eq!(fresh_left_out_db(Some(&last), 10.0), Some(note.body));
+        assert!(fresh_left_out_db(Some(&last), 30.0).is_none());
+        p.set_enabled("t.b", true).unwrap();
+        assert!(left_out_db_note(Some(&last), &p).is_none());
+    }
+
+    #[test]
     fn a_launch_shows_the_hud_customisation_text_of_its_own_build_only() {
         let text = "too big for HUD customisation";
         assert_eq!(
@@ -1170,11 +1381,11 @@ mod tests {
     }
 
     fn damaged(id: &str, stops: bool) -> Damaged {
-        use swofty_core::addons::files::{Damage, Problem};
         Damaged {
             id: id.into(),
             name: format!("Liveries {id}"),
             version: semver::Version::new(1, 0, 0),
+            dir: PathBuf::from("addons").join(id),
             damage: vec![Damage {
                 path: "assets/lang.json".into(),
                 problem: Problem::Empty,
@@ -1193,6 +1404,48 @@ mod tests {
         assert_eq!(
             damaged_stop(&[damaged("a", true), damaged("b", true)]).unwrap(),
             "Liveries a, Liveries b are damaged. Reinstall them or turn them off, then press Play."
+        );
+    }
+
+    #[test]
+    fn a_missing_program_stops_play_and_says_to_restore_it() {
+        let mut gone = damaged("a", true);
+        gone.damage[0].path = "bin/helper.exe".into();
+        gone.damage[0].problem = Problem::ProgramMissing;
+        assert_eq!(
+            damaged_stop(std::slice::from_ref(&gone)).unwrap(),
+            format!(
+                "Liveries a can't add its data to the game: its program bin/helper.exe is missing, most likely \
+                 removed by an antivirus. Restore the file from the antivirus's quarantine and allow the folder \
+                 {}, or turn Liveries a off, then press Play.",
+                gone.dir.display()
+            )
+        );
+        assert_eq!(
+            damaged_stop(&[gone, damaged("b", true)]).unwrap(),
+            "Liveries a, Liveries b have missing or damaged files. The message for each one says how to fix it. \
+             You can also turn them off, then press Play."
+        );
+    }
+
+    #[test]
+    fn the_files_of_a_damaged_addon_are_cut_after_three_and_leave_out_warnings() {
+        let mut d = damaged("a", true);
+        for (path, stops) in [
+            ("b.erp", true),
+            ("c.erp", false),
+            ("d.erp", true),
+            ("e.erp", true),
+        ] {
+            d.damage.push(Damage {
+                path: path.into(),
+                problem: Problem::Missing,
+                stops,
+            });
+        }
+        assert_eq!(
+            damaged_files(&d),
+            "assets/lang.json is empty, b.erp is missing, d.erp is missing and 1 more"
         );
     }
 

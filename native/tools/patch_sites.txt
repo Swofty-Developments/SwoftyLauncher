@@ -51,7 +51,6 @@ helper core/guards/career/sequencer_records_guard.cpp \barm\("
 helper core/guards/career/teamhq_track_guard.cpp \barm\(h_
 helper core/guards/frontend/setup_vm_guard.cpp \barm\(\d, S_
 helper core/guards/session/replay_grid_guard.cpp \barm_read\(h_
-helper core/telemetry/telemetry.cpp ^\s*hook\(h_
 helper core/capacity/relocate.cpp \bwrite_code\(
 helper core/capacity/vehicle_table.cpp \bplace\(
 helper core/capacity/plans_vehicle_system.cpp \bplace\(
@@ -181,6 +180,7 @@ core/guards/engine/reflect_delay_guard.cpp: const swofty_core::guards::MidHookSp
 core/guards/session/results_points_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_STORE
 core/guards/session/grid_reveal_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_TEAM
 core/guards/session/track_probe_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ENTRY
+core/guards/engine/phys_freed_body_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_QUEUE
 core/guards/session/pit_route_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ROUTE
 core/guards/cars/audio_cue_route_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ROUTE
 core/guards/cars/tyre_compounds_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_build, at, S_BUILD.what, reinterpret_cast<void *>(&build)); => inline sig S_BUILD
@@ -264,6 +264,11 @@ core/guards/session/overtake_log_guard.cpp: r = install(h_before, before_at, S_B
 core/guards/session/overtake_log_guard.cpp: r = install(h_after, after_at, S_AFTER.what, after_keyframe); => mid sig S_AFTER
 core/guards/session/replay_grid_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot_hook, at, s.what, fn); => via
 core/guards/session/replay_grid_guard.cpp: runtime::loader::install(h_reset, at, S_RESET_READ.what, reinterpret_cast<void *>(&reset_read)); => inline sig S_RESET_READ
+core/guards/session/replay_grid_guard.cpp: bool armed = arm_read(h_keyframe, S_KEYFRAME, keyframe_at, read_keyframe); => mid sig S_KEYFRAME
+core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_from_current, S_FROM_CURRENT, from_current_at, read_delta_bytes); => mid sig S_FROM_CURRENT
+core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_from_previous, S_FROM_PREVIOUS, from_previous_at, read_delta_bytes); => mid sig S_FROM_PREVIOUS
+core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_into_previous, S_INTO_PREVIOUS, into_previous_at, read_delta_bytes); => mid sig S_INTO_PREVIOUS
+core/guards/session/replay_grid_guard.cpp: armed = armed && arm_read(h_into_current, S_INTO_CURRENT, into_current_at, read_delta_bytes); => mid sig S_INTO_CURRENT
 core/guards/session/replay_grid_guard.cpp: if (arm_read(h_full, S_FULL, full_at, read_full) && arm_read(h_delta, S_DELTA, delta_at, read_delta)) => mid sig S_FULL S_DELTA
 core/guards/session/replay_grid_guard.cpp: if (arm_read(h_spin, S_SPIN, spin_at, spin_angle) && arm_read(h_drawn, S_DRAWN, drawn_at, drawn_angle)) => mid sig S_SPIN S_DRAWN
 core/guards/session/teammate_pairs_guard.cpp: const guards::MidHookSpec spec{ => mid sig S_SORT
@@ -391,8 +396,6 @@ core/runtime/loader/patch_set.cpp: return write_bytes(g.addr + 1, &rel, 4) ? nul
 core/runtime/loader/patch_set.cpp: return write_bytes(g.addr, first, g.span) ? nullptr : "VirtualProtect failed"; => via
 core/runtime/loader/patch_set.hpp: const char *install(Group &g); => none
 core/runtime/loader/patch_set.hpp: bool write_bytes(uintptr_t at, const void *data, size_t n); => none
-core/telemetry/telemetry.cpp: auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at), fn); => via
-core/telemetry/telemetry.cpp: hook(h_results, S_RESULTS, on_results); => mid sig S_RESULTS
 core/telemetry/udp_ids.cpp: if (!runtime::write_slot(s.slot, reinterpret_cast<void *>(&h_sendto))) { => import ws2_32.dll!*
 core/testing/agent/agent.cpp: auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(loop), populate_mid); => mid sig S_POPULATE_LOOP
 core/testing/agent/agent.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(a), reinterpret_cast<void *>(controller_detour)); => inline binding Game_Set_VehicleController_Thunk
