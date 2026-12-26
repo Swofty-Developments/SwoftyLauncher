@@ -206,7 +206,7 @@ impl Auto {
 
 /// Whether `room` keeps the addon `id` at its own version.
 pub(super) fn keeps(room: &Room, id: &str) -> bool {
-    room.room_addons && room.played_set().iter().any(|a| a.id == id)
+    room.played_set().iter().any(|a| a.id == id)
 }
 
 /// The room addons on their way here.
