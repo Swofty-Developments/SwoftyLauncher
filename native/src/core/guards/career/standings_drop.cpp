@@ -1,4 +1,6 @@
+#include "core/career/career_state.hpp"
 #include "core/guards/career/standings_drop_logic.hpp"
+#include "core/guards/career/standings_recount_logic.hpp"
 #include "core/guards/guard.hpp"
 #include "core/guards/lines.hpp"
 #include "core/guards/memory.hpp"
@@ -7,6 +9,8 @@
 #include <windows.h>
 
 #include <safetyhook.hpp>
+#include <swofty/game/career.hpp>
+#include <swofty/game/core.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
@@ -159,10 +163,61 @@ using RebuildSeason_t = void(void *season, void *order_a, void *order_b, void *e
 
 safetyhook::InlineHook h_rebuild_championship, h_rebuild_season;
 
+// Standings the game built before the season's points were in (standings_recount_logic.hpp). At Continue the game builds
+// them before a Progressive career's year is known: the add-on reports it once the career has loaded. The rebuild waits for
+// Team HQ and enters the function where the game does, so every hook on it runs. SWOFTY_STANDINGS_RECOUNT=0 turns it off.
+namespace sr = runtime::standings_recount;
+
+constexpr bp::Gate RECOUNT{"standings recount", &STANDINGS_LAYOUT};
+constexpr uint64_t RECOUNT_EVERY_MS = 250;
+
+std::mutex recount_lock;
+sr::Recount late;
+RebuildChampionship_t *recount_rebuild = nullptr;
+uint64_t recount_next_ms = 0;
+
+bool holds_points(const void *list)
+{
+    swofty::game::NeOptionalVec v{};
+    return list && mem::read(list, v) && v.engaged && v.begin != v.end;
+}
+
+bool in_team_hq(const SwoftyCareer *c)
+{
+    SwoftyCareerState s{};
+    if (c->state(&s) != SWOFTY_ASSET_OK || !s.loaded || s.humans > 1 ||
+        (s.mode != SWOFTY_CAREER_DRIVER && s.mode != SWOFTY_CAREER_MY_TEAM) || runtime::online_career_in_room())
+        return false;
+    return sr::settled_in_team_hq([&](const char *name, uint64_t &age) {
+        uint32_t status = 0;
+        c->flow_status(career::state::djb2(name), &status, &age);
+        return status;
+    });
+}
+
+sr::List career_list(const SwoftyCareer *c)
+{
+    sr::List l;
+    swofty::game::CareerEntity e{};
+    auto at = reinterpret_cast<uintptr_t>(c->entity());
+    if (!at || !mem::read(at, e) || e.entrant_update_busy || !e.current_championship)
+        return l;
+    const uintptr_t list =
+        reinterpret_cast<uintptr_t>(e.current_championship) + offsetof(swofty::game::Championship, list_vtable);
+    if (mem::read(list, l.vtable))
+        l.at = list;
+    return l;
+}
+
 void rebuild_championship_hook(void *champ_list, void *extra_points, void *extra_e)
 {
-    runtime::era_career_standings_rebuild("championship standings rebuild");
+    sr::List list{reinterpret_cast<uintptr_t>(champ_list), 0, holds_points(extra_points) || holds_points(extra_e)};
+    const sr::Rules with = runtime::era_career_standings_rebuild("championship standings rebuild");
     h_rebuild_championship.call<void>(champ_list, extra_points, extra_e);
+    if (!mem::read(list.at, list.vtable))
+        return;
+    std::lock_guard<std::mutex> hold(recount_lock);
+    late.rebuilt(list, with);
 }
 
 void rebuild_season_hook(void *season, void *order_a, void *order_b, void *extra_points, void *extra_e)
@@ -196,6 +251,10 @@ protected:
         }
         h_rebuild_championship = std::move(*a);
         h_rebuild_season = std::move(*b);
+        if (guards::env_off("SWOFTY_STANDINGS_RECOUNT", v))
+            swofty::log("%s", guards::lines::off("[career] standings recount", "SWOFTY_STANDINGS_RECOUNT", v).c_str());
+        else if (runtime::holds(RECOUNT))
+            recount_rebuild = reinterpret_cast<RebuildChampionship_t *>(championship);
         swofty::log("[career] standings rules armed: a career season's rules go in before the game builds its standings");
         return true;
     }
@@ -239,6 +298,44 @@ constinit DropGuard guard;
 namespace runtime {
 
 void standings_rules_setup() { rules_guard.arm(); }
+
+bool standings_recount_frame()
+{
+    const uint64_t now = GetTickCount64();
+    if (!recount_rebuild || now < recount_next_ms)
+        return false;
+    recount_next_ms = now + RECOUNT_EVERY_MS;
+    {
+        std::lock_guard<std::mutex> hold(recount_lock);
+        if (!late.owed())
+            return false;
+    }
+    const SwoftyCareer *c = career_table();
+    if (!c || !in_team_hq(c) || !era_career_points_in())
+        return false;
+    const sr::List list = career_list(c);
+    sr::Act act = sr::Act::wait;
+    if (list.at) {
+        std::lock_guard<std::mutex> hold(recount_lock);
+        act = late.take(list, true);
+    }
+    if (act == sr::Act::extras)
+        swofty::log("[career] standings recount: the game built the standings before the season's points were in, with points "
+                    "of its own on top; they stay as they are until it builds them again");
+    if (act != sr::Act::rebuild)
+        return false;
+    swofty::log("[career] standings recount: the game built the standings before the season's points were in; it builds them "
+                "once more");
+    swofty::game::NeOptionalVec no_points{}, no_values{};
+    recount_rebuild(reinterpret_cast<void *>(list.at), &no_points, &no_values);
+    return true;
+}
+
+void standings_recount_unloaded()
+{
+    std::lock_guard<std::mutex> hold(recount_lock);
+    late.unload();
+}
 
 int standings_drop_set(const std::string &data_group, uint32_t best)
 {

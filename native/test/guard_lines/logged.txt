@@ -204,11 +204,14 @@
 %s
 [career] standings rules: not hooked: %s%s
 [career] standings rules: the hook failed
+%s
 [career] standings rules armed: a career season's rules go in before the game builds its standings
 %s
 [career] dropped scores: not hooked: %s%s
 [career] dropped scores: the hook failed
 [career] dropped scores armed (hook at base+0x%llx), first rule set
+[career] standings recount: the game built the standings before the season's points were in, with points of its own on top; they stay as they are until it builds them again
+[career] standings recount: the game built the standings before the season's points were in; it builds them once more
 [career] dropped scores: data group %s %s
 
 [log career/standings_guard.cpp]

@@ -1,6 +1,8 @@
 #include "core/boxes/picker/career_rebuild_logic.hpp"
 
 #include <cstdio>
+#include <map>
+#include <string>
 #include <vector>
 
 static int failures;
@@ -147,6 +149,153 @@ void season_without_rules()
     next_season(unsure, false);
     CHECK(!unsure.put_backs, "a season that names rules it cannot put in yet keeps what is in");
 }
+
+namespace sr = runtime::standings_recount;
+
+// A career's standings as the game keeps them: finishing positions stay, a rebuild counts them with the points the setup
+// mode holds then.
+struct Standings {
+    static constexpr uint64_t LIST = 0x5208, VTABLE = 0x14566;
+    Game game;
+    sr::Recount recount;
+    std::vector<int> finished{1, 3, 6};
+    bool extras = false, hq = true, answers_without_rules = false;
+    int total = 0, rebuilds = 0;
+
+    Standings()
+    {
+        game.record.clear();
+        game.why = "no career is loaded";
+    }
+
+    void rebuild(uint64_t list = LIST)
+    {
+        const Step s = game.rebuild();
+        rebuilds++;
+        total = 0;
+        for (int p : finished)
+            total += points(p);
+        recount.rebuilt({list, VTABLE, extras}, answers_without_rules ? sr::Rules::out : counted(s));
+    }
+
+    int points(int position) const
+    {
+        static constexpr int modern[] = {25, 18, 15, 12, 10, 8, 6, 4, 2, 1}, y2008[] = {10, 8, 6, 5, 4, 3, 2, 1, 0, 0};
+        return (game.rules.in() ? y2008 : modern)[position - 1];
+    }
+
+    void season_known()
+    {
+        game.record = "box";
+        game.rebuild(true);
+    }
+
+    sr::Act frame(uint64_t current = LIST)
+    {
+        const sr::Act act = hq ? recount.take({current, VTABLE, false}, game.rules.in()) : sr::Act::wait;
+        if (act == sr::Act::rebuild)
+            rebuild();
+        return act;
+    }
+
+    void frames()
+    {
+        for (int i = 0; i < 60; i++)
+            frame();
+    }
+
+    void unload()
+    {
+        game.rules.unload();
+        game.rules.dropped();
+        game.record.clear();
+        recount.unload();
+    }
+};
+
+void points_after_the_standings()
+{
+    Standings s;
+    s.rebuild();
+    s.frames();
+    CHECK(s.total == 48 && s.rebuilds == 1, "standings built before the career's year is known count modern points");
+    s.season_known();
+    CHECK(s.total == 48, "and putting the season's points in alone leaves them so");
+    s.hq = false;
+    s.frames();
+    CHECK(s.rebuilds == 1, "nothing is built outside a settled Team HQ");
+    s.hq = true;
+    s.frames();
+    CHECK(s.total == 19 && s.rebuilds == 2, "in Team HQ the game builds them once more, with the season's points");
+
+    s.unload();
+    s.rebuild();
+    CHECK(s.total == 48, "loading the career again counts modern points again");
+    s.season_known();
+    s.frames();
+    CHECK(s.total == 19 && s.rebuilds == 4, "and is put right once more");
+
+    Standings right;
+    right.season_known();
+    right.rebuild();
+    right.frames();
+    CHECK(right.total == 19 && right.rebuilds == 1, "standings built with the points in are left alone");
+
+    Standings healed;
+    healed.rebuild();
+    healed.season_known();
+    healed.rebuild();
+    healed.frames();
+    CHECK(healed.rebuilds == 2, "so are standings the game built again itself");
+
+    Standings loop;
+    loop.answers_without_rules = true;
+    loop.rebuild();
+    loop.season_known();
+    loop.frames();
+    CHECK(loop.rebuilds == 2, "a rebuild that counts without the rules again brings no third");
+
+    Standings extra;
+    extra.extras = true;
+    extra.rebuild();
+    extra.season_known();
+    CHECK(extra.frame() == sr::Act::extras && extra.frame() == sr::Act::wait && extra.rebuilds == 1,
+          "standings holding points of the game's own stay, and that is said once");
+
+    Standings other;
+    other.rebuild(0x9208);
+    other.season_known();
+    other.frames();
+    CHECK(other.rebuilds == 1, "another championship's standings are not the career's");
+
+    CHECK(counted(Step::busy) == sr::Rules::unchanged && counted(Step::off) == sr::Rules::unchanged,
+          "a rebuild inside a session load, or with the rules off, owes nothing");
+}
+
+void team_hq()
+{
+    std::map<std::string, uint32_t> flow{{"StateTeamHQUpdate", 2}};
+    uint64_t since = 750;
+    auto status = [&](const char *name, uint64_t &age) {
+        age = since;
+        auto it = flow.find(name);
+        return it == flow.end() ? 0u : it->second;
+    };
+    CHECK(sr::settled_in_team_hq(status), "Team HQ updating for 750 ms is settled");
+    since = 749;
+    CHECK(!sr::settled_in_team_hq(status), "and a moment earlier it is not");
+    since = 5000;
+    bool any = false;
+    for (const char *busy : {"StateTeamHQTimeAdvance", "StateTeamHQToSession", "StateTeamHQEndOfSeason", "StateTeamHQSeasonBreak",
+                             "StateLoadSession", "StateSession", "StateUnloadSession"}) {
+        flow[busy] = 1;
+        any = any || sr::settled_in_team_hq(status);
+        flow.erase(busy);
+    }
+    CHECK(!any, "a session, its load or unload, a time advance and a season's end all hold it back");
+    flow["StateTeamHQUpdate"] = 1;
+    CHECK(!sr::settled_in_team_hq(status), "so does Team HQ still entering");
+}
 }
 
 int main()
@@ -170,5 +319,7 @@ int main()
 
     run_of_rebuilds();
     season_without_rules();
+    points_after_the_standings();
+    team_hq();
     return failures ? 1 : 0;
 }

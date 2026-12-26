@@ -237,7 +237,13 @@ void era_session_unloaded(const char *state, int to);
 void era_career_unloaded();
 // Before the game builds a career's standings (standings_drop.cpp hooks Career_Rebuild_ChampionshipStandings and
 // Career_Rebuild_SeasonStandings): the career season's rules, points included, go into the career's setup mode first.
-void era_career_standings_rebuild(const char *what, bool season_changed = false);
+// Returns what the standings built next count with.
+namespace standings_recount {
+enum class Rules;
+}
+standings_recount::Rules era_career_standings_rebuild(const char *what, bool season_changed = false);
+// Whether the loaded career's season points are in its setup mode now; never for an online career.
+bool era_career_points_in();
 // Career saves (career_saves.cpp): the career index and per-career addon data.
 void career_saves_start();
 // The loaded career becomes saves::current() before the first career.loaded handler runs (career.cpp's run_load); the
@@ -290,6 +296,10 @@ int career_apply_data_ratings(const std::string &data_group, int year);
 // each driver's best N results; 0 counts every result.
 int standings_drop_set(const std::string &data_group, uint32_t best);
 void standings_rules_setup();
+// From the flow frame: has the game rebuild a career's standings once when it built them before the season's points were
+// in. True when it did. standings_recount_unloaded allows the next career its own.
+bool standings_recount_frame();
+void standings_recount_unloaded();
 // The addon that registered the career content of data_group (and its save container name), or empty.
 std::string career_content_owner(const std::string &data_group, std::string *save_name = nullptr);
 struct MyTeamContent {
