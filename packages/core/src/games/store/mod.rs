@@ -612,23 +612,27 @@ impl<M: Shelved> Store<M> {
         let quiet = M::changing_addons();
         step(REPLACING_STEP);
         let update = listed.is_some() && dest.exists();
-        let swapped = match keep.filter(|_| dest.exists()) {
+        let swapped = match keep {
             Some(Keep { data, may_copy }) => {
                 let version =
                     M::load(&dest).map_or_else(|_| "unread".to_owned(), |m| m.version().to_string());
                 let now = catalog::now_secs();
-                replaced::keep(data, M::GAME.id, m.id(), &version, now, |kept| {
-                    folders::swap_in_keeping(&staging, &dest, kept, may_copy)
+                let swap = replaced::Swap {
+                    id: m.id(),
+                    version: &version,
+                    staging: &staging,
+                    dest: &dest,
+                    now,
+                };
+                replaced::put_for_room(data, M::GAME.id, &swap, |kept| match kept {
+                    Some(kept) => folders::swap_in_keeping(&staging, &dest, kept, may_copy),
+                    None => folders::swap_in(&staging, &dest),
                 })
-                .map(Some)
             }
             None => folders::swap_in(&staging, &dest).map(|()| None),
         };
         let kept = swapped.inspect_err(|_| {
-            // Without it the next start wouldn't put back a kept copy that couldn't go back now.
-            if keep.is_none() || dest.exists() {
-                std::fs::remove_dir_all(&staging).ok();
-            }
+            std::fs::remove_dir_all(&staging).ok();
         })?;
         drop(quiet);
         let vanilla = self.vanilla_active();

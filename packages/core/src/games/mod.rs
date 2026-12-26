@@ -1117,9 +1117,7 @@ pub fn recover_interrupted_installs(root: &Path) -> Vec<String> {
         .iter()
         .filter_map(|d| Some((d.info.id, d.addons?.addons_dir(root))))
         .flat_map(|(game, addons)| {
-            crate::store::replaced::settle(root, game, &addons, crate::time::now_secs(), |id| {
-                format!("{}{id}", store::folders::STAGING)
-            })
+            crate::store::replaced::settle(root, game, &addons, crate::time::now_secs())
         })
         .collect();
     notes.extend(parents.iter().flat_map(|d| store::folders::recover(d)));

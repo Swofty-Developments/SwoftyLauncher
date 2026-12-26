@@ -752,55 +752,63 @@ fn serve(body: Vec<u8>) -> String {
 }
 
 #[test]
-fn an_edited_copy_with_a_listed_number_survives_a_room_and_can_be_put_back() {
+fn an_edited_copy_with_a_listed_number_survives_every_later_version_of_a_room() {
     let data = temp("mp-room-edited").join("data");
     installed(&data, "a.track", "0.1.5");
     let store = Store::new(&data);
-    let code = |dir: &Path| std::fs::read(dir.join("ui/swofty/addons/a.track/main.js")).unwrap();
     let here = store.addons_dir().join("a.track");
-    std::fs::write(here.join("ui/swofty/addons/a.track/main.js"), b"mine").unwrap();
-    let zip = zipped("a.track", "0.1.4", b"the room's");
-    let version = |v: &str, url: String| {
+    let main = |dir: &Path| dir.join("ui/swofty/addons/a.track/main.js");
+    let code = |dir: &Path| String::from_utf8(std::fs::read(main(dir)).unwrap()).unwrap();
+    let edit = |code: &str| std::fs::write(main(&here), code).unwrap();
+    let listed = |v: &str| {
+        let zip = zipped("a.track", v, v.as_bytes());
         json!({
-            "version": v, "size": zip.len(), "url": url,
+            "version": v, "size": zip.len(),
             "sha256": crate::game_folder::baseline::sha256_bytes(&zip),
+            "url": serve(zip),
         })
     };
-    let listed = json!({
+    let addon = json!({
         "id": "a.track", "name": "A",
-        "versions": [version("0.1.4", serve(zip.clone())), version("0.1.5", String::new())],
+        "versions": [listed("0.1.4"), listed("0.1.5"), listed("0.1.6")],
     });
-    let lacks = missing_room_addons(&data, &[at("a.track", "0.1.4")]).remove(0);
-    let kept = std::cell::RefCell::new(None);
-    get_room_addon_from(
-        &data,
-        &lacks,
-        false,
-        &|got| {
+    let room = |v: &str| {
+        let lacks = missing_room_addons(&data, &[at("a.track", v)]).remove(0);
+        let kept = std::cell::RefCell::new(None);
+        let report = |got| {
             if let Got::Kept(at) = got {
                 *kept.borrow_mut() = Some(at);
             }
-        },
-        || Ok(serde_json::from_value(listed).unwrap()),
-    )
-    .unwrap();
-    assert_eq!(code(&here), b"the room's");
-    let kept = kept.into_inner().expect("the player hears where it is");
-    assert_eq!(code(&kept), b"mine");
+        };
+        let fetch = || Ok(serde_json::from_value(addon.clone()).unwrap());
+        get_room_addon_from(&data, &lacks, false, &report, fetch).unwrap();
+        assert_eq!(code(&here), v, "the room's");
+        kept.into_inner()
+    };
+
+    edit("mine");
+    let first = room("0.1.4").expect("the player hears where it is");
     assert_eq!(
-        kept.parent(),
+        first.parent(),
         Some(&*crate::store::replaced::dir(&data, "f1_manager_24"))
     );
+    assert_eq!(room("0.1.6"), None, "the host updated: the room's own went");
+    assert_eq!(room("0.1.5"), None, "a second room");
+    assert_eq!(code(&first), "mine");
+
+    edit("mine again");
+    let second = room("0.1.6").expect("edited since");
+    assert_eq!(room("0.1.4"), None);
+    assert_eq!((&*code(&first), &*code(&second)), ("mine", "mine again"));
 
     let (addons, unreadable) = store.read();
     assert!(unreadable.is_empty() && addons.len() == 1, "no addon of its own");
-    assert_eq!(addons[0].manifest.version.to_string(), "0.1.4");
     assert!(missing_room_addons(&data, &[at("a.track", "0.1.4")]).is_empty());
     crate::games::recover_interrupted_installs(&data);
-    assert_eq!(code(&kept), b"mine", "a start of the launcher keeps it");
+    assert_eq!((&*code(&first), &*code(&second)), ("mine", "mine again"));
 
-    store.install_folder(&kept, None).unwrap();
-    assert_eq!(code(&here), b"mine");
+    store.install_folder(&first, None).unwrap();
+    assert_eq!(code(&here), "mine");
     assert_eq!(store.read().0[0].manifest.version.to_string(), "0.1.5");
 }
 
