@@ -107,7 +107,10 @@ fn only_frames_past_the_window_are_packed_again_and_all_data_stays() {
     .unwrap();
     let (src, dst) = (dir.join("track.erp"), dir.join("fit.erp"));
     std::fs::write(&src, &erp_in).unwrap();
-    let did = ErpFile::open(&src).unwrap().refit(&dst).unwrap();
+    let did = ErpFile::open(&src)
+        .unwrap()
+        .refit(&dst, &mut |_, _| true)
+        .unwrap();
     assert_eq!(
         did,
         Refit {
@@ -152,7 +155,10 @@ fn only_frames_past_the_window_are_packed_again_and_all_data_stays() {
 
     let again = dir.join("again.erp");
     assert_eq!(
-        ErpFile::open(&dst).unwrap().refit(&again).unwrap(),
+        ErpFile::open(&dst)
+            .unwrap()
+            .refit(&again, &mut |_, _| true)
+            .unwrap(),
         Refit::default()
     );
     assert!(!again.exists(), "nothing to pack, nothing written");
@@ -175,7 +181,10 @@ fn a_frame_that_cannot_be_packed_again_stays_and_is_named() {
     .unwrap();
     let (src, dst) = (dir.join("track.erp"), dir.join("fit.erp"));
     std::fs::write(&src, &erp_in).unwrap();
-    let did = ErpFile::open(&src).unwrap().refit(&dst).unwrap();
+    let did = ErpFile::open(&src)
+        .unwrap()
+        .refit(&dst, &mut |_, _| true)
+        .unwrap();
     assert_eq!((did.fitted, did.kept.len()), (1, 2));
     assert!(
         did.kept[0].starts_with("eaid://track/cut: fragment mesh: "),
@@ -204,8 +213,43 @@ fn a_frame_that_cannot_be_packed_again_stays_and_is_named() {
         .unwrap();
     let (src, dst) = (dir.join("bad.erp"), dir.join("bad-fit.erp"));
     std::fs::write(&src, bad).unwrap();
-    let did = ErpFile::open(&src).unwrap().refit(&dst).unwrap();
+    let did = ErpFile::open(&src)
+        .unwrap()
+        .refit(&dst, &mut |_, _| true)
+        .unwrap();
     assert_eq!((did.fitted, did.kept.len()), (0, 1));
     assert!(!dst.exists() && !dst.with_extension("erp.tmp").exists());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_refit_that_is_stopped_or_cannot_write_leaves_no_file() {
+    let dir = folder("stopped");
+    let data = noisy(3 << 20);
+    let size = data.len() as u64;
+    let bytes = archive(&[("w8", ZSTD, size, frame(&data, 23, false))])
+        .to_bytes()
+        .unwrap();
+    let (src, dst) = (dir.join("track.erp"), dir.join("fit.erp"));
+    std::fs::write(&src, &bytes).unwrap();
+    let file = ErpFile::open(&src).unwrap();
+    assert!(file.needs_refit().unwrap());
+    let mut told = Vec::new();
+    let stopped = file.refit(&dst, &mut |done, of| {
+        told.push((done, of));
+        false
+    });
+    assert!(stopped.is_err());
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].0, 0);
+    let tmp = dst.with_extension("erp.tmp");
+    assert!(!dst.exists() && !tmp.exists());
+    #[cfg(target_os = "linux")]
+    {
+        std::os::unix::fs::symlink("/dev/full", &tmp).unwrap();
+        assert!(file.refit(&dst, &mut |_, _| true).is_err(), "the disk is full");
+        assert!(!dst.exists() && std::fs::symlink_metadata(&tmp).is_err());
+    }
+    assert_eq!(std::fs::read(&src).unwrap(), bytes);
     std::fs::remove_dir_all(&dir).ok();
 }

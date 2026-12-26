@@ -117,17 +117,23 @@ impl ErpFile {
         Ok(out)
     }
 
+    /// Whether [`ErpFile::refit`] has a frame to pack again.
+    pub fn needs_refit(&self) -> Result<bool> {
+        Ok(self.oversized()?.contains(&true))
+    }
+
     /// Writes this archive to `dst` with every zstd frame that reaches further back than [`ZSTD_WINDOW_LOG`]
     /// packed again within it, and all else as it is: the game's stream decoder sets a buffer of that reach
     /// aside for each frame it is reading, inside a fixed heap. Every fragment unpacks to the same data; one that
-    /// can't be packed again keeps its frame. Without a frame to pack, `dst` is not written.
-    pub fn refit(&self, dst: &Path) -> Result<Refit> {
+    /// can't be packed again keeps its frame. Without a frame to pack, `dst` is not written. `go_on` is told before
+    /// each batch how many of how many fragments are done, and stops the work, with an error, by returning false.
+    pub fn refit(&self, dst: &Path, go_on: &mut dyn FnMut(usize, usize) -> bool) -> Result<Refit> {
         let oversized = self.oversized()?;
         if !oversized.contains(&true) {
             return Ok(Refit::default());
         }
         let tmp = dst.with_extension("erp.tmp");
-        let done = self.write_refit(&oversized, &tmp).and_then(|done| {
+        let done = self.write_refit(&oversized, &tmp, go_on).and_then(|done| {
             if done.fitted > 0 {
                 replace(&tmp, dst).map_err(crate::io_at(dst))?;
             }
@@ -141,7 +147,12 @@ impl ErpFile {
 
     /// Writes the archive to `tmp` with the `oversized` fragments packed again: the data first, a batch at a
     /// time, then the index, whose length doesn't change.
-    fn write_refit(&self, oversized: &[bool], tmp: &Path) -> Result<Refit> {
+    fn write_refit(
+        &self,
+        oversized: &[bool],
+        tmp: &Path,
+        go_on: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Result<Refit> {
         let mut done = Refit::default();
         let mut erp = self.erp.clone();
         let head_len = erp.clone().layout()?.len();
@@ -162,6 +173,9 @@ impl ErpFile {
         let mut buf = vec![0; 1 << 20];
         let mut from = 0;
         while from < frags.len() {
+            if !go_on(from, frags.len()) {
+                return Err(Error::Format("stopped".into()));
+            }
             let mut to = from;
             let mut held = 0;
             let mut frames = Vec::new();
