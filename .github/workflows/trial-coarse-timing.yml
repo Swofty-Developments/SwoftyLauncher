@@ -1,0 +1,37 @@
+name: Trial coarse timing
+
+on:
+  push:
+    branches: [trial/f125-coarse-timing]
+
+jobs:
+  cli:
+    name: Launcher command ${{ matrix.side }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - side: before
+            ref: c68bf8ada3eeed6fe24cc6d5693f7429fdac3df1
+          - side: after
+            ref: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: ./.github/actions/setup-rust
+      - name: Build
+        run: cargo build --release -p swofty-cli
+      - name: Checksum
+        run: |
+          mkdir out
+          cp target/release/swofty out/swofty
+          git rev-parse HEAD HEAD^{tree} > out/COMMIT
+          cd out && sha256sum swofty COMMIT | tee SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.side }}
+          path: out
+          if-no-files-found: error
+          retention-days: 14
