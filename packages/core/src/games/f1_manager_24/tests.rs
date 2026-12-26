@@ -4031,7 +4031,7 @@ fn play_places_nothing_when_a_track_is_left_out_while_building() {
     t.file(
         "src/o/registry/track.json",
         serde_json::json!({ "records": [{ "registry": "track", "key": "korea", "data": {
-            "slot": "new", "id": 37, "base": "bahrain", "layout": "lines/korea.line.json", "name": "Korea" } }] })
+            "slot": "sochi", "base": "bahrain", "layout": "lines/korea.line.json", "name": "Korea" } }] })
         .to_string()
         .as_bytes(),
     );
