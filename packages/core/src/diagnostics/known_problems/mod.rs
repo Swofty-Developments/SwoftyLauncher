@@ -184,11 +184,6 @@ pub fn saves(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Opt
     unsaved_profile(&evidence(session, game, store))
 }
 
-/// Which addons did nothing in `session`, which ended without a crash, when its log says their hooks conflict.
-pub fn dropped(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
-    dropped_addons(&evidence(session, game, store))
-}
-
 /// Why `session`, which ended without a crash, drew no overlay, when its log says RivaTuner Statistics Server
 /// held the game's Present while an overlay addon was on.
 pub fn overlay_hidden(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
@@ -202,6 +197,29 @@ pub fn overlay_hidden(session: &SessionRecord, game: Option<&Path>, store: &Stor
         .map(|m| m.name.clone())
         .collect();
     hidden_overlay(&e, &painters)
+}
+
+/// Which addons' hooks the core left out of `session`, which ended without a crash, because they conflict.
+pub fn dropped(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
+    dropped_addons(&evidence(session, game, store))
+}
+
+/// [`dropped`], once per set of addons. `fresh` is whether the player is shown it now.
+pub fn dropped_news(
+    session: &SessionRecord,
+    game: Option<&Path>,
+    store: &Store,
+    fresh: bool,
+) -> Option<Diagnosis> {
+    let e = evidence(session, game, store);
+    if e.loader.is_empty() {
+        return None;
+    }
+    let name = session.dir.file_name()?.to_string_lossy();
+    let record = store.root.join("state/dropped-addons.json");
+    dropped_addons::news(&record, &name, dropped_addons::conflicting(&e), fresh)
+        .then(|| dropped_addons(&e))
+        .flatten()
 }
 
 /// Why the core closed F1 25 at the session load of a Co-op career in `session`: this PC has no

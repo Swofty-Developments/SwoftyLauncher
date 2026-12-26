@@ -1,3 +1,7 @@
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
 use super::Diagnosis;
 use super::evidence::Evidence;
 use super::wording::{list, name};
@@ -26,6 +30,40 @@ pub(super) fn conflicting(e: &Evidence) -> Vec<String> {
     found
 }
 
+/// The addons the player was last told about, and the session that showed it.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Told {
+    session: String,
+    addons: Vec<String>,
+}
+
+/// Whether to tell the player about `ids` after `session`: once per set of addons, and again for the session that
+/// showed it. `record` keeps the set when `fresh`, and forgets it once a session leaves no addon out.
+pub(super) fn news(record: &Path, session: &str, mut ids: Vec<String>, fresh: bool) -> bool {
+    if ids.is_empty() {
+        std::fs::remove_file(record).ok();
+        return false;
+    }
+    ids.sort();
+    let told: Told = std::fs::read(record)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    if told.addons == ids {
+        return told.session == session;
+    }
+    if fresh {
+        let now = Told {
+            session: session.to_owned(),
+            addons: ids,
+        };
+        if let Err(e) = crate::write_json(record, &now) {
+            eprintln!("swofty: could not note the addons left out of the session: {e}");
+        }
+    }
+    true
+}
+
 /// A session the core ran without the hooks of some addons, because they conflict.
 pub fn dropped_addons(e: &Evidence) -> Option<Diagnosis> {
     let names: Vec<String> = conflicting(e).iter().map(|id| name(e, id)).collect();
@@ -34,16 +72,16 @@ pub fn dropped_addons(e: &Evidence) -> Option<Diagnosis> {
         [one] => (
             format!("{one} did not fully work in this session"),
             format!(
-                "{one} changes a place in F1 25 that Swofty or another addon already changes. The launcher then \
-                 leaves out everything {one} does while the game runs."
+                "{one} changes a place in F1 25's code that Swofty or another addon already changes. Its changes to \
+                 F1 25's code were left out in this session, so it did not fully work."
             ),
             format!("Look for an update of {one}, or turn it off in your profile."),
         ),
         many => (
             "Some of your addons can't run together".to_owned(),
             format!(
-                "{} change the same places in F1 25. The launcher then leaves out everything these addons do while \
-                 the game runs.",
+                "{} change the same places in F1 25's code. Their changes to F1 25's code were left out in this \
+                 session, so they did not fully work.",
                 list(many)
             ),
             "Turn off all but one of them in your profile, then press Play again.".to_owned(),

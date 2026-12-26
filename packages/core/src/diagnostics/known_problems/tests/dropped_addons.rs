@@ -61,3 +61,25 @@ fn a_core_set_another_reason_and_an_unknown_plugin_say_nothing() {
         assert!(dropped_addons(&with_plugins(line)).is_none(), "{line}");
     }
 }
+
+#[test]
+fn the_same_addons_are_told_once_until_the_set_changes() {
+    let dir = std::env::temp_dir().join(format!("swofty-dropped-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let record = dir.join("state/dropped-addons.json");
+    let ids = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert!(news(&record, "s1", ids(&["b", "a"]), false), "not shown yet");
+    assert!(news(&record, "s2", ids(&["b", "a"]), true));
+    assert!(
+        news(&record, "s2", ids(&["a", "b"]), true),
+        "the same session keeps it"
+    );
+    assert!(!news(&record, "s3", ids(&["a", "b"]), true));
+    assert!(news(&record, "s4", ids(&["a", "b", "c"]), true), "another set");
+    assert!(!news(&record, "s5", Vec::new(), true));
+    assert!(
+        news(&record, "s6", ids(&["a", "b", "c"]), true),
+        "back after a clean session"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}

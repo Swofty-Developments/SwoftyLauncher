@@ -278,9 +278,11 @@ impl Crashes {
                                 .or_else(|| known_problems::tyres(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::logos(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::saves(&session, game_dir.as_deref(), &store))
-                                .or_else(|| known_problems::dropped(&session, game_dir.as_deref(), &store))
                                 .or_else(|| {
                                     known_problems::overlay_hidden(&session, game_dir.as_deref(), &store)
+                                })
+                                .or_else(|| {
+                                    known_problems::dropped_news(&session, game_dir.as_deref(), &store, fresh)
                                 });
                             return (Ok(String::new()), stall, facts);
                         }
