@@ -192,14 +192,12 @@ fn a_track_record_places_the_files_only_and_the_build_writes_the_track_files() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-#[test]
-fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_gives() {
+/// A game with one stock track, whose database already has a row for the test ring with the stat id `there`, and one
+/// for a track of no addon with 60, if that is some, and a store whose default profile has the addon that adds the
+/// test ring.
+fn test_ring(root: &Path, there: Option<i64>) -> (Game, Store) {
     use swofty_formats::gvdb::Record;
-    if loader_dir().is_some() {
-        return;
-    }
-    let root = std::env::temp_dir().join(format!("swofty-build-tracklent-{}", std::process::id()));
-    std::fs::remove_dir_all(&root).ok();
+    std::fs::remove_dir_all(root).ok();
     let dir = root.join("game");
     std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
     std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
@@ -208,8 +206,12 @@ fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_g
     std::fs::write(&slot, archive(&["eaid://ui_package/slot.uil"], 0)).unwrap();
     let res = "tracks.track_resource.TrackResource_0";
     let set = "track_data.game_setup.TrackDataSet_0";
-    let records = vec![
-        Record::new("tracks._Track_instancecount_", 0, "1"),
+    let mut records = vec![
+        Record::new(
+            "tracks._Track_instancecount_",
+            0,
+            if there.is_some() { "3" } else { "1" },
+        ),
         Record::new("tracks.Track_0._metadata_", 2, "melbourne"),
         Record::new("tracks.Track_0.statId", 0, "5"),
         Record::new("tracks.Track_0.track_resource", 2, "2019"),
@@ -223,6 +225,16 @@ fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_g
         Record::new(&format!("{set}.TrackData_0._metadata_"), 2, "melbourne"),
         Record::new(&format!("{set}.TrackData_0.track"), 2, "melbourne"),
     ];
+    if let Some(id) = there {
+        records.extend([
+            Record::new("tracks.Track_1._metadata_", 2, "testring"),
+            Record::new("tracks.Track_1.statId", 0, id.to_string()),
+            Record::new("tracks.Track_1.track_resource", 2, "2019"),
+            Record::new("tracks.Track_2._metadata_", 2, "leftover"),
+            Record::new("tracks.Track_2.statId", 0, "60"),
+            Record::new("tracks.Track_2.track_resource", 2, "2019"),
+        ]);
+    }
     std::fs::write(dir.join(GVDB), Gvdb::new(records).to_bytes()).unwrap();
     let game = Game {
         identity: Identity::detect(&dir, Some(1)).unwrap(),
@@ -255,14 +267,25 @@ fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_g
     store
         .update_profile("default", |p| p.set_enabled("mod.testring", true))
         .unwrap();
-    let stat_id = |b: &Built| {
-        let db = Gvdb::parse(&std::fs::read(&b.plan.data[GVDB]).unwrap()).unwrap();
-        db.get_text("tracks.Track_1.statId").unwrap()
-    };
+    (game, store)
+}
+
+fn test_ring_id(b: &Built) -> String {
+    let db = Gvdb::parse(&std::fs::read(&b.plan.data[GVDB]).unwrap()).unwrap();
+    db.get_text("tracks.Track_1.statId").unwrap()
+}
+
+#[test]
+fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_gives() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-tracklent-{}", std::process::id()));
+    let (game, store) = test_ring(&root, None);
     let row = crate::row_ids::track_row("testring");
 
     let own = build(&store, "default", &game).unwrap();
-    assert_eq!(stat_id(&own), "6");
+    assert_eq!(test_ring_id(&own), "6");
     assert_eq!(own.row_ids["mod.testring"][&row], 6, "{:?}", own.row_ids);
     let outputs: BTreeMap<String, BTreeMap<String, fingerprint::Output>> =
         crate::read_json(&store.root.join(fingerprint::OUTPUTS_FILE)).unwrap();
@@ -277,7 +300,7 @@ fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_g
     let lent = build(&store, "default", &game);
     crate::row_ids::lend(None);
     let lent = lent.unwrap();
-    assert_eq!(stat_id(&lent), "40");
+    assert_eq!(test_ring_id(&lent), "40");
     assert_eq!(lent.row_ids["mod.testring"][&row], 40);
     assert_eq!(
         std::fs::read(crate::row_ids::path(&store.root)).unwrap(),
@@ -285,7 +308,184 @@ fn a_track_rows_stat_id_is_an_added_row_id_and_a_lent_one_is_the_one_the_build_g
         "row-ids.json keeps the player's own id"
     );
     let back = build(&store, "default", &game).unwrap();
-    assert_eq!(stat_id(&back), "6");
+    assert_eq!(test_ring_id(&back), "6");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_track_that_cant_take_the_hosts_id_refuses_a_careers_build_and_no_race_rooms() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-trackheld-{}", std::process::id()));
+    let (game, store) = test_ring(&root, None);
+    let career = crate::online::multiplayer::matching::CAREER_PROFILE;
+    store.save_profile(&crate::profile::Profile::new(career)).unwrap();
+    store
+        .update_profile(career, |p| p.set_enabled("mod.testring", true))
+        .unwrap();
+    let row = crate::row_ids::track_row("testring");
+    let as_guest = |profile: &str| {
+        crate::row_ids::lend(Some(crate::row_ids::Overrides {
+            rows: BTreeMap::from([("mod.testring".to_owned(), BTreeMap::from([(row.clone(), 5)]))]),
+            ..Default::default()
+        }));
+        let built = build(&store, profile, &game);
+        crate::row_ids::lend(None);
+        built
+    };
+    let race = as_guest("default").unwrap();
+    assert_eq!(test_ring_id(&race), "6", "Melbourne has 5");
+    let refused = as_guest(career).err().unwrap().to_string();
+    assert!(
+        refused.contains("testring") && refused.contains("melbourne"),
+        "{refused}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_track_row_the_game_already_has_is_told_and_takes_the_hosts_id_for_one_build() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-trackthere-{}", std::process::id()));
+    let (game, store) = test_ring(&root, Some(43));
+    let shipped = std::fs::read(game.dir.join(GVDB)).unwrap();
+    let row = crate::row_ids::track_row("testring");
+    let in_room = |id: i64, career: bool| {
+        crate::row_ids::lend(Some(crate::row_ids::Overrides {
+            rows: BTreeMap::from([("mod.testring".to_owned(), BTreeMap::from([(row.clone(), id)]))]),
+            career,
+            ..Default::default()
+        }));
+        let built = build(&store, "default", &game);
+        crate::row_ids::lend(None);
+        built
+    };
+    let own = |when: &str| {
+        let b = build(&store, "default", &game).unwrap();
+        assert_eq!(test_ring_id(&b), "43", "{when}");
+        assert_eq!(b.game_rows["mod.testring"][&row], 43, "{when}");
+        assert!(!b.row_ids.contains_key("mod.testring"), "{when}");
+        let outputs: BTreeMap<String, BTreeMap<String, fingerprint::Output>> =
+            crate::read_json(&store.root.join(fingerprint::OUTPUTS_FILE)).unwrap();
+        assert_eq!(outputs["default"]["mod.testring"].game_rows[&row], 43, "{when}");
+        let kept = std::fs::read_to_string(crate::row_ids::path(&store.root)).unwrap_or_default();
+        assert!(!kept.contains("testring"), "{when}: {kept}");
+    };
+    own("alone");
+
+    let lent = in_room(70, false).unwrap();
+    assert_eq!(test_ring_id(&lent), "70");
+    assert_eq!(lent.game_rows["mod.testring"][&row], 70);
+    own("after a room");
+
+    // A guest of a co-op career builds the career's profile with the host's ids, lent like any room's.
+    let career = crate::online::multiplayer::matching::CAREER_PROFILE;
+    store.save_profile(&crate::profile::Profile::new(career)).unwrap();
+    store
+        .update_profile(career, |p| p.set_enabled("mod.testring", true))
+        .unwrap();
+    crate::row_ids::lend(Some(crate::row_ids::Overrides {
+        rows: BTreeMap::from([("mod.testring".to_owned(), BTreeMap::from([(row.clone(), 71)]))]),
+        ..Default::default()
+    }));
+    let guest = build(&store, career, &game);
+    crate::row_ids::lend(None);
+    assert_eq!(test_ring_id(&guest.unwrap()), "71");
+    own("alone after a career as a guest: the solo saves' id");
+
+    let leftover_id = |b: &Built| {
+        let db = Gvdb::parse(&std::fs::read(&b.plan.data[GVDB]).unwrap()).unwrap();
+        db.get_text("tracks.Track_2.statId").unwrap()
+    };
+    let clash = in_room(60, false).unwrap();
+    assert_eq!(test_ring_id(&clash), "60");
+    assert_eq!(leftover_id(&clash), "150", "the leftover had 60 and gives it up");
+    assert_eq!(clash.game_rows["mod.testring"][&row], 60);
+    assert!(
+        clash
+            .lines
+            .iter()
+            .any(|l| l.contains("testring") && l.contains("leftover")),
+        "{:?}",
+        clash.lines
+    );
+    own("after a clash");
+    assert_eq!(leftover_id(&build(&store, "default", &game).unwrap()), "60");
+
+    crate::row_ids::lend(Some(crate::row_ids::Overrides {
+        rows: BTreeMap::from([("mod.testring".to_owned(), BTreeMap::from([(row.clone(), 60)]))]),
+        ..Default::default()
+    }));
+    let in_career = build(&store, career, &game).unwrap();
+    crate::row_ids::lend(None);
+    assert_eq!(leftover_id(&in_career), "60", "a career's save may hold it");
+    assert_eq!(test_ring_id(&in_career), "43");
+
+    let host = in_room(70, true).unwrap();
+    assert_eq!(test_ring_id(&host), "43", "a career's save may hold it");
+    assert_eq!(host.game_rows["mod.testring"][&row], 43);
+    assert_eq!(std::fs::read(game.dir.join(GVDB)).unwrap(), shipped);
+
+    for id in [18, 255, 300] {
+        let (game, store) = test_ring(&root, Some(id));
+        let untold = build(&store, "default", &game).unwrap();
+        assert_eq!(test_ring_id(&untold), id.to_string());
+        assert!(!untold.game_rows.contains_key("mod.testring"), "{id}");
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_addons_track_gets_the_id_a_room_host_gives_it_from_a_track_of_the_game() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-trackaside-{}", std::process::id()));
+    let (game, store) = test_ring(&root, Some(43));
+    let mut db = Gvdb::parse(&std::fs::read(game.dir.join(GVDB)).unwrap()).unwrap();
+    db.set("tracks.Track_1._metadata_", "hockenheim", None).unwrap();
+    std::fs::write(game.dir.join(GVDB), db.to_bytes()).unwrap();
+    let shipped = std::fs::read(game.dir.join(GVDB)).unwrap();
+    let row = crate::row_ids::track_row("testring");
+    let id = |b: &Built, i: usize| {
+        let db = Gvdb::parse(&std::fs::read(&b.plan.data[GVDB]).unwrap()).unwrap();
+        assert_eq!(
+            db.get_text("tracks.Track_3._metadata_").as_deref(),
+            Some("testring")
+        );
+        db.get_text(&format!("tracks.Track_{i}.statId")).unwrap()
+    };
+    let alone = build(&store, "default", &game).unwrap();
+    assert_eq!((id(&alone, 1), id(&alone, 3)), ("43".into(), "61".into()));
+    // A track that is off keeps 150, and the host's core adds one with 149.
+    let path = crate::row_ids::path(&store.root);
+    let mut ids: serde_json::Value = crate::read_json(&path).unwrap();
+    ids["rows"][format!("mod.off/{}", crate::row_ids::track_row("off"))] =
+        serde_json::json!({ "id": 150, "from": "next" });
+    crate::write_json(&path, &ids).unwrap();
+    let kept = std::fs::read(&path).unwrap();
+
+    crate::row_ids::lend(Some(crate::row_ids::Overrides {
+        rows: BTreeMap::from([("mod.testring".to_owned(), BTreeMap::from([(row.clone(), 43)]))]),
+        registry: BTreeMap::from([(
+            "mod.testring".to_owned(),
+            BTreeMap::from([("track:mod.testring/record".to_owned(), 149)]),
+        )]),
+        ..Default::default()
+    }));
+    let in_room = build(&store, "default", &game);
+    crate::row_ids::lend(None);
+    let in_room = in_room.unwrap();
+    assert_eq!((id(&in_room, 1), id(&in_room, 3)), ("148".into(), "43".into()));
+    assert_eq!(in_room.row_ids["mod.testring"][&row], 43);
+
+    let after = build(&store, "default", &game).unwrap();
+    assert_eq!((id(&after, 1), id(&after, 3)), ("43".into(), "61".into()));
+    assert_eq!(std::fs::read(game.dir.join(GVDB)).unwrap(), shipped);
+    assert_eq!(std::fs::read(&path).unwrap(), kept);
     std::fs::remove_dir_all(&root).ok();
 }
 

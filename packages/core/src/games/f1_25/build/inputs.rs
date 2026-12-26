@@ -23,6 +23,7 @@ use crate::content::shaders::BuildFiles;
 use crate::game_folder::baseline::sha256_file;
 use crate::manifest::{HudMfdRow, MfdRowIcon, MfdRowPage};
 use crate::online::multiplayer::fingerprint;
+use crate::online::multiplayer::matching::CAREER_PROFILE;
 use crate::row_ids::Overrides;
 use crate::stdlib::deps::Std;
 use crate::ui::{ERPS as MENU_ERPS, READS as MENU_READS, ui_file};
@@ -69,6 +70,8 @@ pub(super) struct Inputs {
     pub room_asked: Option<usize>,
     /// A room launch's lent row ids, when they concern the addons on.
     pub lent_ids: Option<Overrides>,
+    /// Whether a track of the game's database gives its stat id up for the room host's track that has it.
+    pub move_tracks: bool,
     /// The game database the build edits: the original one.
     pub db_src: PathBuf,
     /// The in-game loader is there, so the launcher's menus are built.
@@ -345,6 +348,12 @@ impl Inputs {
         if let Some(stamp) = lent_ids.as_ref().and_then(|o| o.stamp(run.order)) {
             hash.update(stamp);
         }
+        let move_tracks = run.profile != CAREER_PROFILE
+            && lent_ids.as_ref().is_some_and(|o| !o.career)
+            && crate::row_ids::game_tracks_move();
+        if move_tracks {
+            hash.update("room tracks move aside v1;");
+        }
         hash.save_digests();
         built.buildhash = hash.finish();
         built.overlay = store.overlay_dir(profile, &built.buildhash);
@@ -370,6 +379,7 @@ impl Inputs {
             std_index,
             room_asked,
             lent_ids,
+            move_tracks,
             db_src,
             menus,
             resume_save,

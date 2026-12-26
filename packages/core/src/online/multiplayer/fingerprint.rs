@@ -96,6 +96,11 @@ pub struct Detail {
     /// The stat id the build gave each row it added, by `<table>.<row>/<label>`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub row_ids: BTreeMap<String, i64>,
+    /// The stat id of each track the addon adds whose row the game's database already had, such as one an install by
+    /// hand left there, as `row_ids` names it. The digest leaves these out, so players whose games agree otherwise
+    /// still do, and an older launcher or room module sees no difference it would stop at.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_rows: BTreeMap<String, i64>,
     /// What the addon's build step said it made, as the build log shows it. The digest leaves these out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<String>,
@@ -382,6 +387,11 @@ pub struct Output {
     /// The stat id the build gave each row the addon added, by `<table>.<row>/<label>`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub row_ids: BTreeMap<String, i64>,
+    /// The stat id of each track the addon adds whose row the game's database already had, such as one an install by
+    /// hand left there, as `row_ids` names it. The digest leaves these out, so players whose games agree otherwise
+    /// still do, and an older launcher or room module sees no difference it would stop at.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_rows: BTreeMap<String, i64>,
     /// What the addon's build step said it made, as [`Detail::lines`] carries them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<String>,
@@ -407,6 +417,7 @@ impl Output {
             parts: self.parts.iter().map(|(k, v)| (k.clone(), short(v))).collect(),
             read_count: self.reads.len(),
             row_ids: self.row_ids.clone(),
+            game_rows: self.game_rows.clone(),
             lines: self.lines.clone(),
             ..Detail::default()
         };
@@ -506,6 +517,7 @@ impl OutputBuilder {
                 .map(|(label, h)| (label, hex(&h.finalize())))
                 .collect(),
             row_ids: BTreeMap::new(),
+            game_rows: BTreeMap::new(),
             lines: self.lines,
             left_out_db: false,
         }
@@ -1246,6 +1258,7 @@ mod tests {
             reads: reads.iter().map(|(_, h)| (*h).into()).collect(),
             paths: reads.iter().map(|(p, _)| (*p).into()).collect(),
             row_ids: BTreeMap::new(),
+            game_rows: BTreeMap::new(),
             lines: Vec::new(),
         });
         a
@@ -1292,6 +1305,23 @@ mod tests {
             .map(|(row, id)| (row.as_str(), *id, row_ids(&theirs)[row]))
             .collect();
         assert_eq!(differ, [("entrants.vehicles.vehicle/car_b", 513, 600)]);
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn a_track_row_the_game_already_had_is_told_without_counting() {
+        let store = store("game-rows");
+        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let row = "tracks.Track/hockenheim";
+        let with_row = |id: Option<i64>| Output {
+            game_rows: id.map(|id| (row.to_owned(), id)).into_iter().collect(),
+            ..cars(512, 513)
+        };
+        let mut print = |id| with_row(id).digest(&store, "t.cars", &mut hashes).unwrap();
+        let (silent, theirs, mine) = (print(None), print(Some(43)), print(Some(44)));
+        assert_eq!((&silent.0, &theirs.0), (&theirs.0, &mine.0));
+        assert_eq!(mine.1.game_rows[row], 44);
+        assert_eq!(mine.1.row_ids, silent.1.row_ids);
         std::fs::remove_dir_all(&store.root).ok();
     }
 

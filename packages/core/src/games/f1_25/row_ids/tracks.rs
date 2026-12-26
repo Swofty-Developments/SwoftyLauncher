@@ -3,8 +3,10 @@ use crate::ops::IdFrom;
 use super::{FILE, Store, addon_of, row_name};
 
 /// The table name of the track rows `track.add` adds; the game reads their `statId` in a byte, 0xff = none.
-const TRACK_TABLE: &str = "tracks.Track";
+pub(super) const TRACK_TABLE: &str = "tracks.Track";
 pub const TRACK_STAT_MAX: i64 = 254;
+/// The highest id of a track the game ships. The rows up to it are the same in every install.
+const STOCK_TRACK_MAX: i64 = 42;
 
 /// The `<table>.<row>/<label>` name of the track row `track.add` adds for the track `code`, as a build's added-row
 /// ids and [`Overrides::rows`] name it.
@@ -12,7 +14,48 @@ pub fn track_row(code: &str) -> String {
     format!("{TRACK_TABLE}/{code}")
 }
 
+/// Whether `id` can be the one of an added track: above the tracks the game ships, which every install numbers alike,
+/// and one the game reads.
+pub fn is_added_track_id(id: i64) -> bool {
+    (STOCK_TRACK_MAX + 1..=TRACK_STAT_MAX).contains(&id)
+}
+
+/// The ids for a track of the game's database that gives its own up for a room, best first: from the middle, away from
+/// the rows a build adds, from the lowest up, and the records the core adds, from the highest down. Another player's
+/// tracks have those numbers too.
+pub fn aside_track_ids() -> impl Iterator<Item = i64> {
+    const FIRST: i64 = 150;
+    (STOCK_TRACK_MAX + 1..=FIRST)
+        .rev()
+        .chain(FIRST + 1..=TRACK_STAT_MAX)
+}
+
+/// Whether a track of the game's database gives its id up for a race room whose host has another track with it:
+/// `SWOFTY_TRACK_MOVES=0` turns that off.
+pub fn game_tracks_move() -> bool {
+    std::env::var_os("SWOFTY_TRACK_MOVES").is_none_or(|v| v != "0")
+}
+
 impl Store {
+    /// Whether this store keeps `id` for a track, on or off.
+    pub fn keeps_track_id(&self, id: i64) -> bool {
+        self.by_id
+            .get(TRACK_TABLE)
+            .is_some_and(|ids| ids.contains_key(&id))
+    }
+
+    /// The room host's id for the track `code` of `addon`, for a row the game's database already has. It comes from
+    /// another player's PC, so one no added track can have is none. A guest's build takes it in a career room too, since
+    /// the save the host sends holds the host's ids. None for the ids a career lends its host: the save may hold the id
+    /// that row has, so the row stays as it is.
+    pub fn lent_track_id(&self, addon: &str, code: &str) -> Option<i64> {
+        let key = format!("{addon}/{}", track_row(code));
+        self.lent
+            .get(&key)
+            .copied()
+            .filter(|id| !self.lent_career && is_added_track_id(*id))
+    }
+
     /// The stat id of the track row `addon` adds for the track `code` through `track.add`, kept in the store under
     /// `<addon>/tracks.Track/<code>`: the id kept for it, else `seed` (the id the last build gave it), else the first
     /// free id from `top`, the table's highest plus one, to [`TRACK_STAT_MAX`] and then from 0. `held` says whether a
