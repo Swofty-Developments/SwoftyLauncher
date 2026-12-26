@@ -72,7 +72,7 @@ How the game reads this list was followed in the main function only. Two helper 
 
 What counts is where the last table starts, not the size of the file. If a layer gets too big, split it into two layers.
 
-It fits older tests of one track. The track was drawn when the last table of its tree layer started at 8,273,376 bytes. It was almost empty with about 8,397,260 bytes, a number worked out later because that package no longer exists. In 275 track files of the game, no table starts later than 6,979,232 bytes. HUD files have [the same limit](/reference/ops/hud).
+It fits older tests of one track. The track was drawn when the last table of its tree layer started at 8,273,376 bytes. It was almost empty with about 8,397,260 bytes, a number worked out later because that package no longer exists. In 275 track files of the game, no table starts later than 6,979,232 bytes. The limit was already known for HUD files ([HUD files](/reference/ops/hud), #1359 and #2289).
 
 ### Trees
 
