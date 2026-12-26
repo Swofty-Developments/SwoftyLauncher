@@ -2276,6 +2276,7 @@
   "This room needs {count} addon": ["Комнате нужен {count} аддон", "Комнате нужно {count} аддона", "Комнате нужно {count} аддонов"],
   "The download broke off. Check your connection.": "Загрузка прервалась. Проверьте соединение.",
   "This version is no longer offered. Ask the host to update the room's addons.": "Эта версия больше не доступна. Попросите хоста обновить аддоны комнаты.",
+  "{version} isn't in the Addon Browser. Ask the host for their file: everyone needs the same one.": "Версии {version} нет в каталоге аддонов. Попросите файл у хоста: у всех должен быть один и тот же.",
   "There isn't enough free space on the disk.": "На диске недостаточно свободного места.",
   "It couldn't be installed.": "Не удалось установить.",
   "You have every addon this room plays with.": "У вас есть все аддоны этой комнаты.",

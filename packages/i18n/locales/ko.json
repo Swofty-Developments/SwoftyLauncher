@@ -2327,6 +2327,7 @@
   "This room needs {count} addon": ["이 방에는 애드온 {count}개가 필요합니다"],
   "The download broke off. Check your connection.": "다운로드가 중단되었습니다. 연결을 확인하세요.",
   "This version is no longer offered. Ask the host to update the room's addons.": "이 버전은 더 이상 제공되지 않습니다. 호스트에게 방 애드온을 업데이트해 달라고 하세요.",
+  "{version} isn't in the Addon Browser. Ask the host for their file: everyone needs the same one.": "{version} 버전은 Addon Browser에 없습니다. 호스트에게 파일을 요청하세요. 모두 같은 파일이 필요합니다.",
   "There isn't enough free space on the disk.": "디스크에 여유 공간이 부족합니다.",
   "It couldn't be installed.": "설치하지 못했습니다.",
   "You have every addon this room plays with.": "이 방에서 사용하는 애드온이 모두 있습니다.",
