@@ -213,6 +213,8 @@ def same(ref, port, rt, pt, kind):
     if kind == 'site':
         a, b = body(norm(ref, rt, 0x20)), body(norm(port, pt, 0x20))
         around = ratio(body(norm(ref, rt, 0x60)), body(norm(port, pt, 0x60)))
+        if not a or not b:
+            return 'DIFFERENT', 'no instruction at the hook point'
         return ('same' if a == b else 'DIFFERENT'), f'hook point 0x20 bytes {"identical" if a == b else "differ"}, 0x60 alike {around:.2f}'
     a, b = norm(ref, follow(ref, rt), 0x60), norm(port, follow(port, pt), 0x60)
     r = ratio(a, b)
