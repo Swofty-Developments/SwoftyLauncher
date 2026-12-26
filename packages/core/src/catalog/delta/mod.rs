@@ -104,6 +104,64 @@ pub(crate) fn download_delta_with_threshold(
     }
 }
 
+// At most three 16 MiB chunk buffers per update. Larger entries stream to disk.
+const MAX_WORKERS: usize = 3;
+
+fn fetch_chunks(
+    chunks: &[ByteRange],
+    fetch: impl Fn(&ByteRange, &dyn Fn(Stage)) -> Result<(u64, usize), String> + Sync,
+    downloaded: &mut u64,
+    progress: &dyn Fn(Stage),
+) -> Result<usize, String> {
+    use std::sync::{Mutex, mpsc::sync_channel};
+
+    let pending = Mutex::new(chunks.iter());
+    let (tx, rx) = sync_channel(32);
+    std::thread::scope(|scope| {
+        for _ in 0..chunks.len().min(MAX_WORKERS) {
+            let tx = tx.clone();
+            let (fetch, pending) = (&fetch, &pending);
+            scope.spawn(move || {
+                loop {
+                    let Some(chunk) = pending.lock().unwrap().next() else {
+                        break;
+                    };
+                    let last = std::cell::Cell::new(0);
+                    let report = |stage| {
+                        if let Stage::Downloading(n) = stage
+                            && n - last.get() >= READ_BUF as u64
+                        {
+                            let _ = tx.send(Ok((n - last.replace(n), 0)));
+                        }
+                    };
+                    match fetch(chunk, &report) {
+                        Ok((bytes, count)) => {
+                            let _ = tx.send(Ok((bytes - last.get(), count)));
+                        }
+                        Err(err) => {
+                            *pending.lock().unwrap() = [].iter();
+                            let _ = tx.send(Err(err));
+                            break;
+                        }
+                    }
+                }
+            });
+        }
+        drop(tx);
+        // The caller's progress callback can hold UI state and need not be Sync.
+        let mut requests = 0;
+        for message in rx {
+            let (delta, count) = message?;
+            requests += count;
+            if delta > 0 {
+                *downloaded += delta;
+                progress(Stage::Downloading(*downloaded));
+            }
+        }
+        Ok(requests)
+    })
+}
+
 fn run_delta(
     v: &Version,
     existing_dir: &Path,
@@ -267,9 +325,11 @@ fn run_delta(
         link_or_copy(src, &dst)?;
     }
 
-    // 8. Fetch and extract each coalesced byte range, verifying every entry's CRC-32.
-    for chunk in &chunks {
-        range_requests += 1;
+    // Each validated entry belongs to just one chunk. Join all writers
+    // before fallback can clean the staging directory.
+    let fetch = |chunk: &ByteRange, progress: &dyn Fn(Stage)| {
+        let mut downloaded = 0;
+        let mut range_requests = 1;
         if chunk.entry_indices.len() == 1 && chunk.len() > MAX_CHUNK_SIZE {
             let idx = chunk.entry_indices[0];
             let entry = &entries[idx];
@@ -281,7 +341,7 @@ fn run_delta(
                 entry,
                 v.size,
                 &dst,
-                &mut downloaded_so_far,
+                &mut downloaded,
                 progress,
             )?;
         } else {
@@ -290,7 +350,7 @@ fn run_delta(
                 chunk.start,
                 chunk.end,
                 v.size,
-                &mut downloaded_so_far,
+                &mut downloaded,
                 progress,
             )?;
             for &idx in &chunk.entry_indices {
@@ -305,12 +365,14 @@ fn run_delta(
                     v.size,
                     &dst,
                     &mut range_requests,
-                    &mut downloaded_so_far,
+                    &mut downloaded,
                     progress,
                 )?;
             }
         }
-    }
+        Ok((downloaded, range_requests))
+    };
+    range_requests += fetch_chunks(&chunks, fetch, &mut downloaded_so_far, progress)?;
 
     progress(Stage::Downloading(downloaded_so_far));
 
@@ -435,7 +497,10 @@ fn open_range(
     let len = end_exclusive - start;
     let range_hdr = format!("bytes={start}-{end_inclusive}");
     let request = || {
-        ureq::get(url)
+        static CLIENT: std::sync::LazyLock<ureq::Agent> =
+            std::sync::LazyLock::new(ureq::Agent::new_with_defaults);
+        CLIENT
+            .get(url)
             .header("User-Agent", agent_name())
             .header("Accept-Encoding", "identity")
             .header("Range", &range_hdr)
