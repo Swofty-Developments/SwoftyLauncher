@@ -495,19 +495,25 @@ mod tests {
     }
 
     #[test]
-    fn a_package_whose_team_has_no_row_does_not_count() {
+    fn a_package_with_neither_a_team_row_nor_its_cars_row_does_not_count() {
         let mut db = Gvdb::default();
         set(&mut db, "entrants.teams._team_instancecount_", "1");
         set(&mut db, "entrants.teams.team_0._metadata_", "ferrari");
-        for (team, counts) in [("game/ferrari", true), ("t.2016/own", true), ("game/gone", false)] {
-            let mut packs = Packs::new(&format!("team-{}", key_of(team)));
+        for (team, vehicle, counts) in [
+            ("game/ferrari", "t.season/gone", true),
+            ("t.2016/own", "t.season/gone", true),
+            ("game/gone", "t.season/ferrari", true),
+            ("game/gone", "t.season/gone", false),
+        ] {
+            let mut packs = Packs::new(&format!("team-{}-{}", key_of(team), key_of(vehicle)));
             let mut package = season(2016, &["game/kimi_raikkonen"]);
             package["teams"][0]["team"] = json!(team);
+            package["teams"][0]["vehicle"] = json!(vehicle);
             packs.add(
                 "t.2016",
                 json!({ "content.package": { "season": package }, "team.identity": { "own": {} } }),
             );
-            assert_eq!(!packs.added(&db).is_empty(), counts, "{team}");
+            assert_eq!(!packs.added(&db).is_empty(), counts, "{team} {vehicle}");
         }
     }
 
