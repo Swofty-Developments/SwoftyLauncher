@@ -388,13 +388,13 @@ fn build_pass(
         pipeline.edit_database(&inputs, &std16)
     })
     .map_err(|e| run.without_left_out(e))?;
-    if !edits.entrant_breakers.is_empty() {
+    if let Some((id, entrants)) = &edits.entrant_breaker {
         crate::diagnostics::phases::note(
             "database: an imported mod leaves line-ups without their entrants; building again without its database changes",
         );
         let replies = hooks.replies();
         let mut left_out_db = left_out_db.clone();
-        left_out_db.extend(edits.entrant_breakers);
+        left_out_db.insert(id.clone(), entrants.clone());
         return Ok(ControlFlow::Continue(Again {
             tracks: Arc::clone(&tracks),
             told,

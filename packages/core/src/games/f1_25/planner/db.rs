@@ -178,14 +178,15 @@ impl<'a> Planner<'a> {
         self.db.retain(|(origin, _)| !addons.contains_key(&origin.addon));
     }
 
-    /// The imported mods whose ops made the `broken` references, each with the entrants that it left without a row:
-    /// it wrote the reference, gave the entrant's row another label, or lowered the count below the row.
-    pub fn entrant_breakers(
+    /// The imported mod to build without because of the `broken` references, with the entrants it left without a row;
+    /// the last one in load order when several did. A reference is the doing of the addon that last gave the
+    /// entrant's row another label or lowered the count below it, and only when none did, of the one that wrote it.
+    pub fn entrant_breaker(
         &self,
         db: &Gvdb,
         broken: &BTreeSet<Dangling>,
         imported: &dyn Fn(&str) -> bool,
-    ) -> BTreeMap<String, Vec<String>> {
+    ) -> Option<(String, Vec<String>)> {
         let label = |i: usize| format!("{ENTRANTS}.entrant_{i}._metadata_");
         let count_key = fnv1a64(instance_count_path(ENTRANTS, "entrant"));
         let number = |v: &Option<String>| v.as_deref().and_then(|v| v.trim().parse::<usize>().ok());
@@ -204,23 +205,21 @@ impl<'a> Planner<'a> {
             .min(MAX_ENTRANTS);
         let labels: HashSet<u64> = (0..highest).map(|i| fnv1a64(label(i))).collect();
         let hidden: HashSet<String> = (0..highest).filter_map(|i| db.get_text(&label(i))).collect();
-        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut blamed: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
         for d in broken {
             let path = fnv1a64(&d.path);
-            for (rank, r) in &self.rewrites {
-                let addon = self.ranks[*rank].addon.as_str();
-                let did = (r.key == path && self.record_writer(path) == Some(addon))
-                    || (labels.contains(&r.key) && r.was.as_deref() == Some(d.entrant.as_str()))
-                    || (r.key == count_key && number(&r.now) < number(&r.was) && hidden.contains(&d.entrant));
-                if did && imported(addon) {
-                    let lost = out.entry(addon.to_owned()).or_default();
-                    if !lost.contains(&d.entrant) {
-                        lost.push(d.entrant.clone());
-                    }
-                }
+            let lost = |r: &Rewrite| {
+                (labels.contains(&r.key) && r.was.as_deref() == Some(d.entrant.as_str()))
+                    || (r.key == count_key && number(&r.now) < number(&r.was) && hidden.contains(&d.entrant))
+            };
+            let last = |did: &dyn Fn(&Rewrite) -> bool| self.rewrites.iter().rev().find(|(_, r)| did(r));
+            let by = last(&lost).or_else(|| last(&|r| r.key == path));
+            if let Some((rank, _)) = by.filter(|(rank, _)| imported(&self.ranks[*rank].addon)) {
+                blamed.entry(*rank).or_default().insert(d.entrant.clone());
             }
         }
-        out
+        let (rank, entrants) = blamed.pop_last()?;
+        Some((self.ranks[rank].addon.clone(), entrants.into_iter().collect()))
     }
 
     fn retry(

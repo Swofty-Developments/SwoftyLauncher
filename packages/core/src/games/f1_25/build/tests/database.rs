@@ -1090,3 +1090,23 @@ fn an_imported_mod_that_breaks_a_line_up_with_an_op_that_waited_is_left_out() {
     assert_eq!(left_out, ["t.helmet"]);
     assert_eq!(db.get_text(&reference).as_deref(), Some("norris"));
 }
+
+#[test]
+fn the_mod_that_relabels_an_entrant_is_left_out_and_not_the_one_that_names_it() {
+    let row = format!("{LISTS}.entrants.entrant_0._metadata_");
+    let reference = format!("{LISTS}.entrant_list_0.entrant_0.entrant_reference");
+    let adds = [vec![put_text(&row, "piastri"), put_text(&reference, "piastri")]];
+    let relabels = [vec![put_text(&row, "gone")]];
+    let (left_out, _, db) = build_line_ups(
+        "relabelled",
+        &[("t.adds", true, &adds), ("t.old", true, &relabels)],
+    );
+    assert_eq!(left_out, ["t.old"]);
+    assert_eq!(db.get_text(&row).as_deref(), Some("piastri"));
+    assert_eq!(db.get_text(&reference).as_deref(), Some("piastri"));
+    let (left_out, _, _) = build_line_ups(
+        "relabelled-own",
+        &[("t.adds", true, &adds), ("t.own", false, &relabels)],
+    );
+    assert!(left_out.is_empty());
+}

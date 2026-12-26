@@ -32,9 +32,9 @@ pub(super) struct DbEdits {
     pub stock_removals: BTreeMap<String, usize>,
     /// The entrant lists each addon renames or removes, which the build keeps.
     pub kept_lists: BTreeMap<String, Vec<String>>,
-    /// The imported mods that left line-ups without their entrants, for a build without their database ops. When
-    /// there are any, nothing was written.
-    pub entrant_breakers: BTreeMap<String, Vec<String>>,
+    /// The imported mod that left line-ups without the entrants named, for a build without its database ops. When
+    /// there is one, nothing was written.
+    pub entrant_breaker: Option<(String, Vec<String>)>,
     pub waits: Vec<crate::profile::conflicts::Wait>,
     pub udp_ids: crate::game_db::udp_ids::UdpIds,
     pub id_aliases: crate::row_ids::IdAliases,
@@ -106,7 +106,7 @@ struct Applied {
     added: Vec<Added>,
     id_aliases: crate::row_ids::IdAliases,
     row_ids_unsaved: bool,
-    entrant_breakers: BTreeMap<String, Vec<String>>,
+    entrant_breaker: Option<(String, Vec<String>)>,
 }
 
 impl Pipeline<'_, '_> {
@@ -156,9 +156,9 @@ impl Pipeline<'_, '_> {
         let applied = crate::diagnostics::phases::time_part("build.database.ops", || {
             self.apply_db_ops(&mut db, &tracked, row_ids)
         })?;
-        if !applied.entrant_breakers.is_empty() {
+        if applied.entrant_breaker.is_some() {
             let edits = DbEdits {
-                entrant_breakers: applied.entrant_breakers,
+                entrant_breaker: applied.entrant_breaker,
                 ..DbEdits::default()
             };
             return Ok((edits, None));
@@ -298,13 +298,13 @@ impl Pipeline<'_, '_> {
         let added = planner.apply_db_report(&mut db.db, &db.stock, tracked, &mut db_report)?;
         let broken: BTreeSet<Dangling> = dangling(&db.db).difference(&before).cloned().collect();
         if !broken.is_empty() {
-            let entrant_breakers = planner.entrant_breakers(&db.db, &broken, &|id| run.imported(id));
-            if !entrant_breakers.is_empty() {
+            let entrant_breaker = planner.entrant_breaker(&db.db, &broken, &|id| run.imported(id));
+            if entrant_breaker.is_some() {
                 return Ok(Applied {
                     added,
                     id_aliases: Default::default(),
                     row_ids_unsaved: false,
-                    entrant_breakers,
+                    entrant_breaker,
                 });
             }
         }
@@ -323,7 +323,7 @@ impl Pipeline<'_, '_> {
             added,
             id_aliases: Default::default(),
             row_ids_unsaved: false,
-            entrant_breakers: BTreeMap::new(),
+            entrant_breaker: None,
         };
         if let Some(ids) = planner.take_row_ids() {
             if let Some(missed) = ids.lent_missed() {
