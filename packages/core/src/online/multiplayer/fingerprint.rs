@@ -57,6 +57,10 @@ pub struct AddonPrint {
     /// a fix installs; the digest and the comparison leave it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry: Option<String>,
+    /// What the installed copy holds ([`copy_content`]), the same before and after a build; the digest
+    /// and the comparison leave it out. `None` for a built-in addon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
     /// For a built-in addon, what its part of the profile's last build made the game load, as
     /// [`Source::Built`] has it; until the profile is built, for an addon with a build hook, a
     /// SHA-256 of what the hook reads: its addon data and its state in the profile.
@@ -143,8 +147,8 @@ impl Fingerprint {
     }
 
     /// SHA-256 of the fingerprint as JSON with sorted keys and addons, each `order` as its rank
-    /// among the placed addons, without `launcher`, `game_build.build_id`, `name`, `registry`
-    /// or `digest`.
+    /// among the placed addons, without `launcher`, `game_build.build_id`, `name`, `registry`,
+    /// `content` or `digest`.
     pub fn canonical_digest(&self) -> String {
         let mut placed: Vec<(usize, &str)> = self
             .addons
@@ -299,6 +303,7 @@ pub(super) fn comparing(
             registry: (!crate::dbedit::package::is_package(store, &m.id))
                 .then(|| catalog::installed_from(store, m))
                 .flatten(),
+            content: copy_content(store, m, &mut hashes)?,
             inputs,
             order,
             detail,
@@ -520,6 +525,39 @@ pub fn record_outputs(store: &Store, profile: &str, outputs: BTreeMap<String, Ou
     write_json_shared(&path, &all)
 }
 
+/// How many hex digits of its SHA-256 a copy's contents go by.
+const CONTENT_CHARS: usize = 32;
+
+/// What the installed copy of `m` holds, by its files' paths and bytes, so the same files packed twice are
+/// the same copy. Logs, notes and hidden files don't count: they change nothing in game.
+fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<Option<String>> {
+    let sha = match source(store, m, hashes)? {
+        Source::Builtin(_) => return Ok(None),
+        Source::Edits(sha) => sha,
+        Source::Content(_) | Source::Built(_) => {
+            let mut h = Sha256::new();
+            for (rel, path) in loader_files(&store.addons_dir().join(&m.id))? {
+                if !leaves_no_trace(&rel) {
+                    h.update(format!("{rel}\0{}\n", hashes.sha256(&path)?));
+                }
+            }
+            hex(&h.finalize())
+        }
+    };
+    Ok(Some(sha.get(..CONTENT_CHARS).unwrap_or(&sha).to_owned()))
+}
+
+/// Whether the file `rel` of an addon's folder changes nothing in game.
+fn leaves_no_trace(rel: &str) -> bool {
+    let hidden = |part: &str| part.starts_with('.') || part == "__MACOSX" || part == "logs";
+    let noted = |ext: &str| {
+        ["log", "md", "tmp", "txt"]
+            .iter()
+            .any(|k| ext.eq_ignore_ascii_case(k))
+    };
+    rel.split('/').any(hidden) || rel.rsplit_once('.').is_some_and(|(_, ext)| noted(ext))
+}
+
 /// SHA-256 over each file under `dir` as `path\0sha256\n`, paths relative with `/`, in order.
 /// The file list an install writes is left out.
 pub fn content_hash(dir: &Path, hashes: &mut Hashes) -> Result<String> {
@@ -686,6 +724,7 @@ mod tests {
             version: Version::parse(version).unwrap(),
             source,
             registry: None,
+            content: None,
             inputs: None,
             order,
             detail: None,
@@ -1011,6 +1050,55 @@ mod tests {
         for s in [dropped, downloaded] {
             std::fs::remove_dir_all(&s.root).ok();
         }
+    }
+
+    #[test]
+    fn a_copys_contents_are_its_files_whatever_it_was_packed_with() {
+        let store = store("contents");
+        let p = profile(&["t.a"]);
+        let print = |files: &[(&str, &str)]| {
+            std::fs::remove_dir_all(store.addons_dir().join("t.a")).ok();
+            put(&store, data("t.a"), files);
+            fingerprint(&store, &p, &game(), None).unwrap()
+        };
+        let first = print(&[("db/ops.json", "1")]);
+        let content = |f: &Fingerprint| f.addons[1].content.clone().unwrap();
+        assert_eq!(first.addons[0].content, None, "the core is built in");
+        assert_eq!(content(&first).len(), CONTENT_CHARS);
+
+        let noisy = print(&[
+            ("db/ops.json", "1"),
+            (crate::addons::files::INDEX_FILE, "{}"),
+            ("README.md", "notes"),
+            ("logs/run.json", "1"),
+            ("__MACOSX/db/ops.json", "1"),
+        ]);
+        assert_eq!(content(&noisy), content(&first));
+
+        assert_ne!(
+            content(&print(&[("db/ops.json", "2")])),
+            content(&first),
+            "other bytes"
+        );
+        assert_ne!(
+            content(&print(&[("db/more.json", "1")])),
+            content(&first),
+            "another path"
+        );
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn a_copys_contents_stay_out_of_the_digest_and_old_prints_read() {
+        let old = print("t.a", "1.0.0", content("a"), Some(0));
+        let doc = serde_json::to_value(&old).unwrap();
+        assert_eq!(doc.get("content"), None);
+        assert_eq!(serde_json::from_value::<AddonPrint>(doc).unwrap(), old);
+        let named = AddonPrint {
+            content: Some("c".repeat(CONTENT_CHARS)),
+            ..old.clone()
+        };
+        assert_eq!(with(vec![named]).digest, with(vec![old]).digest);
     }
 
     #[test]

@@ -8,8 +8,8 @@ use swofty_core::online::multiplayer::matching::{
     self, Blocker, CAREER_PROFILE, LeftOff, Own, Progress, ROOM_PROFILE, Unlisted,
 };
 use swofty_core::online::multiplayer::types::{
-    CareerKind, CareerProfile, CareerTerms, FixStep, HostPrint, LaunchAsk, Phase, SessionState, StepProblem,
-    StepState,
+    CareerKind, CareerProfile, CareerTerms, FixStep, HostAddon, HostPrint, LaunchAsk, Phase, SessionState,
+    StepProblem, StepState,
 };
 use swofty_core::profile::CareerCalendar;
 use swofty_core::store::Store;
@@ -31,6 +31,8 @@ pub(crate) struct RoomFix {
     pub(super) handed: Option<Handed>,
     /// The player's cosmetic addons the match left off the room's profile.
     pub(super) left_off: Vec<LeftOff>,
+    /// The addons the match couldn't compare with the host's, as "name version".
+    pub(super) unsure: Vec<String>,
 }
 
 /// Leaving drops the room's progress handle, even during a download. A second visit
@@ -125,6 +127,12 @@ pub(crate) enum FixFailure {
     /// A career set's addons that neither the Addon Browser nor the career rooms' list has and this player's
     /// Library lacks, as "name version".
     Needs(Vec<String>),
+    /// The addons this player's copy of holds other files than the host's, as "name version": a race room
+    /// doesn't start with them. `listed` when the Addon Browser has every one as the host installed it.
+    OtherCopies {
+        names: Vec<String>,
+        listed: bool,
+    },
     Other(String),
 }
 
@@ -206,6 +214,7 @@ impl std::fmt::Display for FixFailure {
             Self::Missing(names) | Self::Needs(names) => {
                 write!(f, "not in the Library: {}", names.join(", "))
             }
+            Self::OtherCopies { names, .. } => write!(f, "other files than the host's: {}", names.join(", ")),
             Self::Other(why) => f.write_str(why),
         }
     }
@@ -299,6 +308,7 @@ impl RoomFix {
         self.finished_at = None;
         self.handed = None;
         self.left_off = Vec::new();
+        self.unsure = Vec::new();
         progress
     }
 
@@ -440,6 +450,28 @@ pub(crate) fn patch(state: &mut SessionState, fix: &FixView) {
                 warning: false,
             });
         }
+        FixView::Failed(FixFailure::OtherCopies { names, listed }) => {
+            step.state = StepState::Failed;
+            step.detail = None;
+            step.problem = Some(StepProblem {
+                code: ADDONS_MISSING.into(),
+                text: other_copies_title(names.len()),
+                detail: Some(
+                    if *listed {
+                        tr("Everyone in the room needs the same files. Remove your copy from your Library, then check again to get the Addon Browser's. If it still differs, the host changed theirs, so get the file from the host.")
+                    } else {
+                        tr("Everyone in the room needs the same files. Get the file from the host, add it to your Library, then check again.")
+                    }
+                    .to_owned(),
+                ),
+                retry: Some(true),
+                fix_plan: names
+                    .iter()
+                    .map(|line| FixStep::Manual { line: line.clone() })
+                    .collect(),
+                warning: false,
+            });
+        }
         FixView::Failed(FixFailure::Other(why)) => {
             step.state = StepState::Failed;
             step.detail = None;
@@ -457,6 +489,113 @@ pub(crate) fn patch(state: &mut SessionState, fix: &FixView) {
             });
         }
     }
+}
+
+fn other_copies_title(count: usize) -> String {
+    trn(
+        count,
+        "Your copy of this addon isn't the same as the host's",
+        "Your copies of these addons aren't the same as the host's",
+    )
+}
+
+/// Warns on the addons step, once it is done, that a guest and the host hold other files of an addon, on both
+/// players' pages. A guest of a race room has stopped before this ([`FixFailure::OtherCopies`]), which its host
+/// reads here; a career goes on.
+pub(crate) fn note_other_copies(state: &mut SessionState) {
+    let hosting = state.host;
+    let differing: Vec<(&str, &[String])> = state
+        .members
+        .iter()
+        .filter(|m| !m.me && (hosting || m.host) && !m.other_copies.is_empty())
+        .map(|m| (m.name.as_str(), m.other_copies.as_slice()))
+        .collect();
+    if differing.is_empty() {
+        return;
+    }
+    let (text, detail, lines) = if hosting {
+        let lines = differing
+            .iter()
+            .map(|(name, addons)| trf!("{name}: {why}", name = name, why = addons.join(", ")))
+            .collect();
+        (
+            tr("Not everyone has the same copy of your addons").to_owned(),
+            if super::career::is_career(state) {
+                tr(
+                    "Your partner can still play, but if the files change how the game drives, the race won't match. For the same copy, send them your file.",
+                )
+            } else {
+                tr("Their game doesn't start until they have the same files. Send them yours.")
+            },
+            lines,
+        )
+    } else {
+        let lines: Vec<String> = differing
+            .iter()
+            .flat_map(|(_, addons)| addons.iter().cloned())
+            .collect();
+        (
+            other_copies_title(lines.len()),
+            tr(
+                "You can still play, but if the files change how the game drives, the race won't match. For the same copy, get the file from the host and add it to your Library.",
+            ),
+            lines,
+        )
+    };
+    let Some(step) = state
+        .steps
+        .iter_mut()
+        .find(|s| s.id == "addons" && s.state == StepState::Done)
+    else {
+        return;
+    };
+    match step.problem.as_mut().filter(|p| step.warning || p.warning) {
+        // The module's own comparison names what differs; what to do about it is missing there.
+        Some(problem) => {
+            problem.detail.get_or_insert_with(|| detail.to_owned());
+        }
+        None => {
+            step.problem = Some(StepProblem {
+                code: "addons_other_copies".into(),
+                text,
+                detail: Some(detail.to_owned()),
+                retry: Some(false),
+                fix_plan: lines.into_iter().map(|line| FixStep::Manual { line }).collect(),
+                warning: true,
+            });
+        }
+    }
+    step.warning = true;
+}
+
+/// Warns on the addons step, once it is done, of the addons whose contents couldn't be compared with the host's.
+pub(crate) fn note_unsure(state: &mut SessionState, unsure: &[String]) {
+    let step = state
+        .steps
+        .iter_mut()
+        .find(|s| s.id == "addons" && s.state == StepState::Done && !s.warns());
+    let Some(step) = step.filter(|_| !unsure.is_empty()) else {
+        return;
+    };
+    step.problem = Some(StepProblem {
+        code: "addons_not_compared".into(),
+        text: trn(
+            unsure.len(),
+            "Couldn't check whether your copy of this addon is the same as the host's",
+            "Couldn't check whether your copies of these addons are the same as the host's",
+        ),
+        detail: Some(
+            tr("One of you is on an older version that doesn't say. You can still play. If the race doesn't match, get the file from the host and add it to your Library.")
+                .to_owned(),
+        ),
+        retry: Some(false),
+        fix_plan: unsure
+            .iter()
+            .map(|line| FixStep::Manual { line: line.clone() })
+            .collect(),
+        warning: true,
+    });
+    step.warning = true;
 }
 
 /// Warns on the addons step, once it is done, of the player's cosmetic addons the room's game leaves off and
@@ -587,6 +726,10 @@ pub(crate) struct Built {
     pub(crate) local: Local,
     pub(crate) lines: Vec<String>,
     pub(crate) left_off: Vec<LeftOff>,
+    /// The addons whose contents one side didn't name, as "name version".
+    pub(crate) unsure: Vec<String>,
+    /// Why the room's game doesn't start with what the match built.
+    pub(crate) stopped: Option<FixFailure>,
 }
 
 /// Installs what the host's addons need from the Addon Browser, builds the room profile and reads its
@@ -596,6 +739,7 @@ pub(crate) fn run(
     own_profile: &str,
     dir: &Path,
     host: &HostPrint,
+    career_room: bool,
     job: &MatchJob,
 ) -> Result<Built, FixFailure> {
     let latest = matching::listing_now(&store.root)
@@ -631,10 +775,37 @@ pub(crate) fn run(
     job.current()?;
     lines.extend(seed_room_saves(store, own_profile, &game));
     let local = read_local(store, ROOM_PROFILE, dir)?;
+    let compared = matching::compare_copies(&host.addons, &local.fingerprint);
+    let stopped = judge_copies(&compared.differing, career_room, |h| {
+        matching::listing(&latest, h, &launcher).is_ok()
+    });
     Ok(Built {
         local,
         lines,
         left_off,
+        unsure: copy_names(&compared.unsure),
+        stopped,
+    })
+}
+
+fn copy_names(addons: &[HostAddon]) -> Vec<String> {
+    addons
+        .iter()
+        .map(|h| format!("{} {}", h.name, h.version))
+        .collect()
+}
+
+/// Why a race room's game doesn't start with the addons the host's copies are `differing` from: everyone plays the
+/// same ones. A `career_room` whose career has no set plays the host's addons too, and only warns: the career has to
+/// stay open to both. `listed` says whether the Addon Browser has the host's copy.
+pub(crate) fn judge_copies(
+    differing: &[HostAddon],
+    career_room: bool,
+    listed: impl Fn(&HostAddon) -> bool,
+) -> Option<FixFailure> {
+    (!career_room && !differing.is_empty()).then(|| FixFailure::OtherCopies {
+        names: copy_names(differing),
+        listed: differing.iter().all(listed),
     })
 }
 
@@ -737,6 +908,8 @@ pub(crate) fn run_career(
         local,
         lines,
         left_off,
+        unsure: Vec::new(),
+        stopped: None,
     })
 }
 

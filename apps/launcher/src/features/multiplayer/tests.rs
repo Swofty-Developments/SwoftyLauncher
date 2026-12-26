@@ -127,6 +127,7 @@ fn member(connected: bool, stage: Option<MemberStage>) -> MemberState {
         frozen: false,
         traffic: None,
         outdated: false,
+        other_copies: Vec::new(),
         lost_until: None,
     }
 }
@@ -3869,7 +3870,10 @@ mod career_sets {
         );
     }
 
-    fn career_joiner(build: &str, detail: &str) -> swofty_core::online::multiplayer::types::SessionState {
+    pub(super) fn career_joiner(
+        build: &str,
+        detail: &str,
+    ) -> swofty_core::online::multiplayer::types::SessionState {
         let mut state = session(Phase::Connecting("x".into()), false);
         state.room = Some(
             serde_json::from_value(json!({
@@ -4051,6 +4055,164 @@ mod career_sets {
             "another member's problem warns"
         );
         assert!(fixture("terms-nope").is_none());
+    }
+}
+
+mod room_copies {
+    use swofty_core::online::multiplayer::types::{MemberState, Phase, StepState};
+
+    use super::super::fix::{ADDONS_MISSING, FixView, judge_copies, note_other_copies, note_unsure, patch};
+    use super::{member, step, stepped};
+
+    fn other(name: &str, host: bool, copies: &[&str]) -> MemberState {
+        MemberState {
+            name: name.into(),
+            host,
+            other_copies: copies.iter().map(|c| (*c).to_owned()).collect(),
+            ..member(true, None)
+        }
+    }
+
+    #[test]
+    fn a_guest_with_another_copy_is_warned() {
+        let mut state = stepped(
+            Phase::WaitingForGame("game".into()),
+            false,
+            vec![step("addons", "done"), step("build", "active")],
+        );
+        let before = state.clone();
+        state.members = vec![other("Ana", true, &[]), other("Ben", false, &["Rain 1.0.0"])];
+        note_other_copies(&mut state);
+        assert_eq!(
+            state.steps, before.steps,
+            "another guest's copy is the host's to see"
+        );
+
+        state.members[0].other_copies = vec!["Snowfall 1.0.0".into()];
+        note_other_copies(&mut state);
+        let addons = &state.steps[0];
+        assert!(addons.warns());
+        assert_eq!(addons.state, StepState::Done, "a warning stops nothing");
+        assert_eq!(state.steps[1], before.steps[1]);
+        let problem = addons.problem.as_ref().unwrap();
+        assert_eq!(
+            problem.text,
+            "Your copy of this addon isn't the same as the host's"
+        );
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Snowfall 1.0.0"]
+        );
+        assert!(
+            problem
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("get the file from the host")
+        );
+    }
+
+    #[test]
+    fn the_host_sees_which_guest_has_another_copy() {
+        let mut state = stepped(Phase::InLobby, true, vec![step("addons", "done")]);
+        state.members = vec![
+            other("Ben", false, &["Snowfall 1.0.0", "Rain 1.0.0"]),
+            other("Cleo", false, &[]),
+        ];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "Not everyone has the same copy of your addons");
+        assert!(problem.detail.as_deref().unwrap().contains("doesn't start until"));
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Ben: Snowfall 1.0.0, Rain 1.0.0"]
+        );
+        assert_eq!(state.steps[0].state, StepState::Done);
+    }
+
+    #[test]
+    fn the_modules_own_comparison_keeps_its_words_and_says_what_to_do() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        state.steps[0].warning = true;
+        state.steps[0].problem = Some(
+            serde_json::from_value(serde_json::json!({
+                "code": "addons_differ", "text": "Snowfall doesn't match the host's.", "retry": false,
+            }))
+            .unwrap(),
+        );
+        state.members = vec![other("Ana", true, &["Snowfall 1.0.0"])];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "Snowfall doesn't match the host's.");
+        assert!(problem.detail.is_some());
+    }
+
+    #[test]
+    fn a_race_room_stops_only_at_copies_that_differ_and_says_where_to_get_the_hosts() {
+        use swofty_core::online::multiplayer::types::HostAddon;
+        let addon = |name: &str| -> HostAddon {
+            serde_json::from_value(serde_json::json!({"id": name, "name": name, "version": "1.0.0"})).unwrap()
+        };
+        assert_eq!(
+            judge_copies(&[], |_| true),
+            None,
+            "the same contents, or unsaid ones"
+        );
+        let differing = [addon("Snowfall"), addon("Rain")];
+        let detail = |listed: fn(&HostAddon) -> bool| {
+            let why = judge_copies(&differing, listed).unwrap();
+            let mut state = stepped(
+                Phase::Connecting("joining".into()),
+                false,
+                vec![step("addons", "active")],
+            );
+            patch(&mut state, &FixView::Failed(why));
+            assert_eq!(state.steps[0].state, StepState::Failed);
+            let problem = state.steps[0].problem.clone().unwrap();
+            assert_eq!(
+                (problem.code.as_str(), problem.retry),
+                (ADDONS_MISSING, Some(true))
+            );
+            assert_eq!(
+                problem.text,
+                "Your copies of these addons aren't the same as the host's"
+            );
+            assert_eq!(
+                super::super::model::fix_lines(&problem.fix_plan),
+                ["Snowfall 1.0.0", "Rain 1.0.0"]
+            );
+            problem.detail.unwrap()
+        };
+        assert!(detail(|_| true).contains("Remove your copy from your Library"));
+        assert!(detail(|h| h.name == "Rain").contains("Get the file from the host"));
+    }
+
+    #[test]
+    fn contents_that_cant_be_compared_only_warn() {
+        let mut state = stepped(
+            Phase::WaitingForGame("game".into()),
+            false,
+            vec![step("addons", "done"), step("build", "active")],
+        );
+        let before = state.clone();
+        note_unsure(&mut state, &[]);
+        assert_eq!(state.steps, before.steps);
+        note_unsure(&mut state, &["Snowfall 1.0.0".into()]);
+        assert!(state.steps[0].warns());
+        assert_eq!(state.steps[0].state, StepState::Done);
+        assert_eq!(state.steps[1], before.steps[1]);
+    }
+
+    #[test]
+    fn a_career_is_warned_of_another_copy_where_the_hosts_comparison_is_hidden() {
+        use super::super::fix::hide_career_host_mismatch;
+        let mut state = super::career_sets::career_joiner("active", "starting F1 25 for the room");
+        state.members = vec![other("Ana", true, &["Snowfall 1.0.0"])];
+        hide_career_host_mismatch(&mut state);
+        note_other_copies(&mut state);
+        let addons = state.steps.iter().find(|s| s.id == "addons").unwrap();
+        assert!(addons.warns());
+        assert_eq!(addons.state, StepState::Done);
     }
 }
 

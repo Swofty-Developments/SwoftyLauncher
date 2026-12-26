@@ -168,6 +168,7 @@ pub fn listed_addons(addons: &RoomAddons) -> Option<Vec<HostAddon>> {
                 name: a.name.clone(),
                 version: semver::Version::parse(a.version.as_deref()?).ok()?,
                 registry: a.registry.clone(),
+                content: None,
                 order: a.order,
                 builtin: a.builtin,
             })
@@ -195,6 +196,60 @@ pub fn listing<'a>(
         return Err(Unlisted::NeedsLauncher);
     }
     Ok((addon, v))
+}
+
+/// Whether the host's copy of an addon and this player's hold the same files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copies {
+    Same,
+    Differ,
+    /// One side didn't name its contents, as launchers and session modules from before it don't.
+    Unknown,
+}
+
+/// Compares `h` with this player's copy at the same version, whose contents are `mine`
+/// ([`AddonPrint::content`](super::fingerprint::AddonPrint::content)). The downloads the copies came from say
+/// nothing: the same files packed twice have two checksums, and files can be changed after an install.
+pub fn copies(h: &HostAddon, mine: Option<&str>) -> Copies {
+    match (h.content.as_deref(), mine) {
+        (Some(host), Some(mine)) if host == mine => Copies::Same,
+        (Some(_), Some(_)) => Copies::Differ,
+        _ => Copies::Unknown,
+    }
+}
+
+/// How this player's copies of the host's addons compare, by the contents of the ones at the same version.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Compared {
+    /// The host's copy holds other files.
+    pub differing: Vec<HostAddon>,
+    /// One side didn't name its contents, and the copies aren't known to come from one download.
+    pub unsure: Vec<HostAddon>,
+}
+
+/// Compares the copies of the `host`'s addons in this player's room profile, whose fingerprint is `mine`. An
+/// addon the room doesn't compare is in neither fingerprint, and a built-in one goes by the launcher.
+pub fn compare_copies(host: &[HostAddon], mine: &super::fingerprint::Fingerprint) -> Compared {
+    let mut out = Compared::default();
+    for h in host.iter().filter(|h| !h.builtin) {
+        let Some(a) = mine
+            .addons
+            .iter()
+            .find(|a| a.id == h.id && a.version == h.version)
+        else {
+            continue;
+        };
+        let one_download = match (&h.registry, &a.registry) {
+            (Some(host), Some(own)) => host.eq_ignore_ascii_case(own),
+            _ => false,
+        };
+        match copies(h, a.content.as_deref()) {
+            Copies::Differ => out.differing.push(h.clone()),
+            Copies::Unknown if !one_download => out.unsure.push(h.clone()),
+            Copies::Unknown | Copies::Same => {}
+        }
+    }
+    out
 }
 
 /// What one of the host's addons needs here.
@@ -335,6 +390,7 @@ pub fn install_all(
             name: one.addon.name.clone(),
             version: one.version.version.clone(),
             registry: Some(one.version.sha256.clone()),
+            content: None,
             order: None,
             builtin: false,
         };
