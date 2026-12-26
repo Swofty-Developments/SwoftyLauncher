@@ -2604,5 +2604,8 @@
   "{files}. Install it again from the file you installed it from.": "{files}. Installiere es noch einmal aus der Datei, aus der du es installiert hast.",
   "{name} is missing its program": "{name} fehlt sein Programm",
   "{name} is damaged": "{name} ist beschädigt",
-  "Reinstall": "Neu installieren"
+  "Reinstall": "Neu installieren",
+  "F1 25 left the lobby.": "F1 25 hat die Lobby verlassen.",
+  "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25 hat die Lobby verlassen. Niemand kann beitreten, bis du auf „Erneut versuchen“ drückst.",
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 von {host} ist nicht in der Lobby. {host} muss im Launcher auf „Erneut versuchen“ drücken."
 }

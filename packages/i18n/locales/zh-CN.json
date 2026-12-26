@@ -2559,5 +2559,8 @@
   "{files}. Install it again from the file you installed it from.": "{files}。请用当初安装它的文件重新安装。",
   "{name} is missing its program": "{name} 缺少它的程序",
   "{name} is damaged": "{name} 已损坏",
-  "Reinstall": "重新安装"
+  "Reinstall": "重新安装",
+  "F1 25 left the lobby.": "F1 25 离开了大厅。",
+  "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25 离开了大厅。在你点击“重试”之前，其他人无法加入。",
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "{host} 的 F1 25 不在大厅中。{host} 需要在启动器中点击“重试”。"
 }

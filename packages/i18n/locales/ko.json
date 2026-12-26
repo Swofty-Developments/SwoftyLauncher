@@ -2602,5 +2602,8 @@
   "{files}. Install it again from the file you installed it from.": "{files}. 처음 설치할 때 쓴 파일로 다시 설치하세요.",
   "{name} is missing its program": "{name}의 프로그램이 없습니다",
   "{name} is damaged": "{name}이(가) 손상되었습니다",
-  "Reinstall": "다시 설치"
+  "Reinstall": "다시 설치",
+  "F1 25 left the lobby.": "F1 25가 로비에서 나갔습니다.",
+  "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25가 로비에서 나갔습니다. \"다시 시도\"를 누르기 전에는 아무도 참여할 수 없습니다.",
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "{host} 님의 F1 25가 로비에 없습니다. {host} 님이 런처에서 \"다시 시도\"를 눌러야 합니다."
 }

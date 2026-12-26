@@ -870,6 +870,50 @@ fn the_room_modules_sentences_about_track_numbers_are_known() {
     assert_eq!(track_numbers("F1 25 left the lobby."), None);
 }
 
+// The room module's test `the_sentences_the_launcher_translates_keep_their_words` holds these same sentences: change
+// both sides together.
+#[test]
+fn the_room_modules_sentences_about_a_left_lobby_are_known() {
+    use super::model::{left_lobby, room_status, wait_in_language};
+    use swofty_core::online::multiplayer::types::{Progress, Step};
+    for text in [
+        "F1 25 left the lobby.",
+        "F1 25 left the lobby. Nobody can join until you press Retry.",
+    ] {
+        assert_eq!(left_lobby(text), Some(text));
+    }
+    assert_eq!(left_lobby("F1 25 crashed."), None);
+    let wait = |s: &str| wait_in_language(s.to_owned());
+    for host in ["Ana", "ana", "it's F1 25", "Bo."] {
+        assert_eq!(
+            wait(&format!(
+                "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher to open the lobby"
+            )),
+            format!("{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.")
+        );
+    }
+    for other in [
+        "Waiting for Ana to open the lobby",
+        "Ana's F1 25 isn't in the lobby. Bo needs to press Retry in the launcher to open the lobby",
+    ] {
+        assert_eq!(wait(other), other);
+    }
+
+    let said = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher to open the lobby";
+    let shown = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher.";
+    let mut build = step("build", "active");
+    build.detail = Some(said.into());
+    let mut state = stepped(Phase::WaitingForGame(said.into()), false, vec![build]);
+    let card = StepCard::of(&state, false).unwrap();
+    assert_eq!(row(&card, "build").detail.as_deref(), Some(shown));
+    state.progress = Some(Progress {
+        step: Step::StartingGame,
+        label: crate::ui::format::capitalised(said),
+        percent: 30,
+    });
+    assert_eq!(room_status(&state).progress.label, shown);
+}
+
 #[test]
 fn the_headline_shows_above_the_steps_only_for_what_no_step_says() {
     use super::tracker::{Banner, banner};

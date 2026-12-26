@@ -2559,5 +2559,8 @@
   "{files}. Install it again from the file you installed it from.": "{files}. Установите аддон ещё раз из того файла, из которого вы его устанавливали.",
   "{name} is missing its program": "У {name} отсутствует программа",
   "{name} is damaged": "Аддон {name} повреждён",
-  "Reinstall": "Переустановить"
+  "Reinstall": "Переустановить",
+  "F1 25 left the lobby.": "F1 25 вышла из лобби.",
+  "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25 вышла из лобби. Никто не сможет присоединиться, пока вы не нажмёте «Повторить».",
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 игрока {host} не в лобби. Игроку {host} нужно нажать «Повторить» в лаунчере."
 }
