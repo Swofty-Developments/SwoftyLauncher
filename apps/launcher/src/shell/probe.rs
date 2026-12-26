@@ -307,6 +307,13 @@ impl Shell {
                 .autohide(false);
             self.addons.toasts.push(note);
         }
+        if let Some(text) = self.launching.left_out_db_warning(&self.store) {
+            crate::app::app_log::note(&format!("play: {text}"));
+            let note = Notification::warning(text)
+                .title(crate::services::play_checks::left_out_db_title())
+                .autohide(false);
+            self.addons.toasts.push(note);
+        }
         if let Some(failed) = self.launching.follow(&mut self.game, &self.store, probe) {
             self.rooms.launch_ended(failed);
         }

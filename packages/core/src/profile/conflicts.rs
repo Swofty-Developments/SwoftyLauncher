@@ -31,12 +31,23 @@ pub struct Report {
     /// Per addon id, the game's entrant lists it renamed or removed that the build kept.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kept_lists: BTreeMap<String, Vec<String>>,
+    /// The imported mods whose database changes the build left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out_db: Vec<LeftOutDb>,
     /// Addons whose database changes waited for rows another addon adds, so they load below it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<Wait>,
     /// The composed HUD's warning that HUD customisation closes the game, for the player.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hud_editor: Option<String>,
+}
+
+/// An imported mod whose database changes would leave line-ups without `entrants`, which closes the game at its start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOutDb {
+    pub addon: String,
+    pub name: String,
+    pub entrants: Vec<String>,
 }
 
 /// `addon` changes rows that `on` adds.
@@ -215,6 +226,7 @@ pub(crate) fn summarise(
         order: Vec::new(),
         stock_removals: BTreeMap::new(),
         kept_lists: BTreeMap::new(),
+        left_out_db: Vec::new(),
         waits: Vec::new(),
         hud_editor: None,
     };

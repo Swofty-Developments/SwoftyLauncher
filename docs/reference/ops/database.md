@@ -212,6 +212,12 @@ When an addon's ops rename one of the stock lists, remove it, lower `_entrant_li
 warning: My Mod: renames or removes the entrant list(s) f2_2026; F2 menus may crash with it
 ```
 
+A line-up row names its entrant by label (`entrant_reference`), and the game crashes before the main menu when no row of `entrants.entrant_lists.entrants` has that label. After every addon's ops, the build looks for such references that were not there before. When the changes of an addon the mod importer made cause one, the build starts again without any of that addon's database changes and keeps its other files. Play shows **Part of a mod is left out**, and the build warns:
+
+```text
+warning: My Helmet: its database changes are left out: with them the line-ups name lando_norris, which no row has, and the game would crash before the main menu. Its other files are still used
+```
+
 ### Track layer overrides
 
 A row of `content_sets.content_set_N.track_layer_override_N` names two track layers (`track_data.track_layers`) by label: after the track database loads, the game copies the `override` layer's world onto the `target` layer, for every game setup mode. The game checks neither label. After every addon's ops, the build drops each override row whose `target` or `override` names no track layer row, moves the rows after it down and lowers the count, with one line per row:

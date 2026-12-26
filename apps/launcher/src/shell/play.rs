@@ -128,6 +128,18 @@ impl Launching {
         )
     }
 
+    /// The imported mods whose database changes the build this launch made left out, once the game shows up, unless
+    /// the Play press already showed it.
+    pub(crate) fn left_out_db_warning(&mut self, store: &Store) -> Option<String> {
+        let launch = self
+            .launch
+            .as_mut()
+            .filter(|l| l.saw_game && !l.left_out_checked)?;
+        launch.left_out_checked = true;
+        let last = swofty_core::profile::conflicts::last(store, &launch.profile);
+        play_checks::fresh_left_out_db(last.as_ref(), launch.at)
+    }
+
     /// Clears a pending cancel once the build it waited for is gone. True when it just settled.
     pub(crate) fn cancel_settled(&mut self, was_building: bool, still_busy: bool) -> bool {
         let settled = self.cancelling && !still_busy && was_building;
@@ -490,6 +502,7 @@ impl Launching {
         }
         let (launching, needs) = host.split();
         let hud_noted = checked.hud_noted;
+        let left_out_noted = checked.left_out_noted;
         let stale = played_profile(room.as_ref(), needs.profile) != checked.profile
             || needs.game.install.as_ref().map(|i| &i.dir) != Some(&checked.game);
         let rtss = if rtss_ack { Vec::new() } else { checked.rtss };
@@ -580,6 +593,7 @@ impl Launching {
         ) {
             Ok(mut l) => {
                 l.hud_checked = hud_noted;
+                l.left_out_checked = left_out_noted;
                 launching.launch = Some(l);
                 Played::Started
             }

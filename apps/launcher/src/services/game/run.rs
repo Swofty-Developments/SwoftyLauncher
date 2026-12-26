@@ -43,6 +43,8 @@ pub struct Launch {
     pub profile: String,
     /// The build's HUD customisation warning was shown, or looked for once the game showed up.
     pub hud_checked: bool,
+    /// The Play press already showed which mods' database changes are left out.
+    pub left_out_checked: bool,
 }
 
 impl Launch {
@@ -106,6 +108,7 @@ impl Launch {
             stage: None,
             profile: profile.to_owned(),
             hud_checked: false,
+            left_out_checked: false,
         })
     }
 

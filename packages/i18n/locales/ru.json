@@ -1450,6 +1450,8 @@
   "{when}: {downloads}": "{when}: {downloads}",
   "{wins} wins - {podiums} podiums": "Победы: {wins} - подиумы: {podiums}",
   "Too many tracks": "Слишком много трасс",
+  "Part of a mod is left out": "Часть мода не используется",
+  "{mods}: the changes to the game's database would close F1 25 before the main menu, because driver line-ups lose their drivers. They are left out, and the mod's other files still work. To stop this message, turn the mod off on the Addons page.": "{mods}: изменения базы данных игры закрыли бы F1 25 до главного меню, потому что в составах не хватало бы гонщиков. Они не используются, остальные файлы мода работают. Чтобы это сообщение не появлялось, выключите мод на странице «Аддоны».",
   "Left out: the game holds {room} tracks": "Исключено: в игре помещается {room} трасс",
   "{shown} and {more} more": "{shown} и ещё {more}",
   "The game holds {room} tracks, so {count} track is left out of this build: {list}. Turn some track addons off to play it.": ["В игре помещается {room} трасс, поэтому {count} трасса не попадает в эту сборку: {list}. Выключите часть аддонов трасс, чтобы играть на ней.", "В игре помещается {room} трасс, поэтому {count} трассы не попадают в эту сборку: {list}. Выключите часть аддонов трасс, чтобы играть на них.", "В игре помещается {room} трасс, поэтому {count} трасс не попадают в эту сборку: {list}. Выключите часть аддонов трасс, чтобы играть на них."],
