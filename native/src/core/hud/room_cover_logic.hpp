@@ -293,7 +293,7 @@ constexpr uint64_t SAVE_FAILED_MS = 15000, SAVE_WAIT_MS = 120000;
 // load_retry_confirmation_msg and then save_disable_msg, and wants to go on without the save. After a load that failed it
 // offers to overwrite the save and goes on without another load. Either, together with the hold, is a load that won't come;
 // alone it is a question the player can still go back from. A load that comes after all ends the notice, and the start goes
-// on. In the logs of 308 room starts that reached the main menu the profile had loaded before the game wanted to go on in
+// on. In the logs of 295 room starts that reached the main menu the profile had loaded before the game wanted to go on in
 // every one, so none was ever held here.
 class SaveWait {
 public:
