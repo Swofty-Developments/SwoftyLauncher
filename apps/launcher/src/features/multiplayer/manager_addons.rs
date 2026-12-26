@@ -1293,6 +1293,7 @@ impl Join {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::path::PathBuf;
     use std::sync::Mutex;
     use std::time::Instant;
 
