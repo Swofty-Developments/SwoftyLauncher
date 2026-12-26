@@ -310,7 +310,7 @@ Some tracks with many SpeedTree trees were drawn almost empty, with only the cro
 
 In that last track either limit could be the cause. The type of tree wasn't recorded for the 5,868 and 7,477 tests.
 
-What emptied those tracks isn't known. Neither number alone explains it. A track with 6,002 of one model and 16,142 trees in total stayed almost empty, but another track was drawn with 6,100 of one model, and also with 18,800 trees in total. Many of one model and many in total weren't tested together. Until the cause is known, 3,900 of one model is the safe value.
+What emptied those tracks isn't proven. Neither number alone explains it. A track with 6,002 of one model and 16,142 trees in total stayed almost empty, but another track was drawn with 6,100 of one model, and also with 18,800 trees in total. Many of one model and many in total weren't tested together. The likely cause is a tree layer of more than 8 MiB, which the game can't read ([One layer file](/reference/known-limits#one-layer-file)). That isn't confirmed in game yet. Split a tree layer that gets this big into two. Until the cause is known, 3,900 of one model is the safe value.
 
 Use more different tree models for a bigger forest. The launcher warns when it adds a track with more than 4,096 of one tree model. That number lies between two tests and isn't a proven limit of the game. The launcher counts models whose name starts with `st_` or that lie in a `speedtree` folder, so it misses `spt_` models in other folders. It doesn't count trees or objects in total yet.
 

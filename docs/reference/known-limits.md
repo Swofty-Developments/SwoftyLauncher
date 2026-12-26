@@ -55,6 +55,7 @@ Both lists hold everything that is loaded, not only what the camera sees. World 
 | Object numbers in the visibility data | 28,500 | Code | The number is used without a check, outside its table | No, judging from the code. Use lower numbers | 1.0.141 |
 | Moving list | 32,767 objects | Code | Objects past it aren't removed cleanly, and a crash is possible. Not tested | Not tested | 1.0.141 |
 | `Renderer.maxStaticInstances`, `Renderer.maxPVSRenderInstances` | 24,500 and 24,800 | Config | No problem seen. They set the size the lists start with, and the game's own Bahrain works with 26,968 objects | Not needed. A test with 60,000 crashed, on a track with too many objects in the fixed list. Whether the settings played a part isn't known | 1.0.141 |
+| Start of the last table in one layer file | 8,388,608 bytes (8 MiB), see [One layer file](#one-layer-file) | Code. Not confirmed in game | Every object of the layer is missing. No crash is expected | No. Split the layer into two | 1.0.141 |
 | Moving parts with their own number (wheels, loose parts) | 16,384 | Code | A new part gets number 0, which many objects can share | Not needed | 1.0.141 |
 
 The limit of 26,752 could explain what one track author saw: everything with 24,495 objects, and invisible walls that still stop a car with 30,602. That is a guess, because it isn't known how many of that track's objects were in the fixed list. The number of objects in the track's files is also not the number in the list, because not every placed object is a model. That's why the game's own Bahrain works with 26,968.
@@ -64,6 +65,14 @@ To check a track, count all its placed models, also hidden and parked ones, with
 Remove models you don't need instead of parking them under the track. In a test in game, a track with 29,199 placed models, 20,433 of them parked, didn't show a flag of the game's own intro. With 17,846 parked models removed, the flag was there. That fits this limit but doesn't prove it, because the game was installed again between the two runs.
 
 How the game reads this list was followed in the main function only. Two helper functions it can use instead weren't read.
+
+### One layer file
+
+**Read from the code, not confirmed in game yet.** Every file in the game's `!pkg` format, such as an object layer (`WOInstances`), is a set of tables. The game keeps only 23 bits of a table's address in the file. A table that starts at 8,388,608 bytes or later is looked for in the wrong place. The game doesn't find the table's tag there and refuses the whole file (`Vm_Open_Pkg` `0x143927510`, `Vm_Pkg_ResolveValueTables` `0x1439272e0`). For an object layer, that means all its objects are missing. No crash is expected.
+
+What counts is where the last table starts, not the size of the file. If a layer gets too big, split it into two layers.
+
+It fits older tests of one track. The track was drawn when the last table of its tree layer started at 8,273,376 bytes. It was almost empty with about 8,397,260 bytes, a number worked out later because that package no longer exists. In 275 track files of the game, no table starts later than 6,979,232 bytes. HUD files have [the same limit](/reference/ops/hud).
 
 ### Trees
 
@@ -82,7 +91,7 @@ Whether the game has a fixed limit for SpeedTree trees, and what it counts, isn'
 | Second | 1,387 | `st_` | 15,500 | Everything |
 | Second | 1,800 | `st_` | 18,800 | Everything |
 
-So neither the number per model nor the total alone explains the empty tracks. The cause is open. Many of one model and many in total weren't tested together. Until the cause is known, stay at 3,900, the safe value [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
+So neither the number per model nor the total alone explains the empty tracks. The likely cause is the size of the tree layer, see [One layer file](#one-layer-file), but that isn't confirmed in game yet. Many of one model and many in total weren't tested together. Until the cause is known, stay at 3,900, the safe value [the track guide](/make/track#place-each-tree-model-at-most-3-900-times) gives.
 
 The game's list for moving objects starts with room for 6,000. That isn't the tree limit: it is only the size the list starts with.
 
