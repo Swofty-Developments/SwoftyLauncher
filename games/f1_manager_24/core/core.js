@@ -738,7 +738,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
     }
 
     function slotsAgain(hello) {
-        const before = { status: tracks.slotStatus(), ids: tracks.slotIds() };
+        const before = { status: tracks.slotStatus(), list: tracks.slotList() };
         const was = slotsAnswer();
         slotsFrom(hello);
         const now = slotsAnswer();
