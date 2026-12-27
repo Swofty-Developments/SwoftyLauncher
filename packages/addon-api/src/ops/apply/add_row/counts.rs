@@ -14,13 +14,13 @@ thread_local! {
     pub(crate) static KEEP_COUNTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether a copied count above the rows copied is lowered to them. `SWOFTY_COPY_COUNTS=0` keeps it as copied.
-fn lowers_counts() -> bool {
+/// Whether `SWOFTY_COPY_COUNTS=0` keeps a copied count that is above the rows copied.
+pub fn copy_counts_off() -> bool {
     #[cfg(test)]
     if KEEP_COUNTS.with(std::cell::Cell::get) {
-        return false;
+        return true;
     }
-    std::env::var_os("SWOFTY_COPY_COUNTS").is_none_or(|v| v != "0")
+    std::env::var("SWOFTY_COPY_COUNTS").is_ok_and(|v| v.trim() == "0")
 }
 
 /// A count [`lower`] took from `from` to `to`, whose left out rows an op may still add.
@@ -69,7 +69,7 @@ pub(super) fn lower(
     set: &BTreeMap<String, String>,
     copied: &mut [Record],
 ) -> Option<String> {
-    if !fields.iter().any(|f| f.ends_with("_instancecount_")) || !lowers_counts() {
+    if !fields.iter().any(|f| f.ends_with("_instancecount_")) || copy_counts_off() {
         return None;
     }
     let held = named_rows(fields);
