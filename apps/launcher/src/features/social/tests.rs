@@ -359,6 +359,7 @@ fn doing(kind: ActivityKind, game: Option<&str>) -> Activity {
         text: String::new(),
         room: None,
         game: game.map(str::to_owned),
+        addon: None,
     }
 }
 
