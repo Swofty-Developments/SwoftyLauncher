@@ -126,7 +126,15 @@ await std.native.release("career.flow");
 
 `std.flow.release()` lets a held Continue go. It doesn't give up the claim.
 
-In a multiplayer room, the capabilities the room covers belong to the room. Only the addons the room was started for and the launcher can change the game through them.
+## In a multiplayer room
+
+When the launcher starts the game for a room, the career, the days and the race belong to the room, for the host and for every guest. An addon can still:
+
+- call `std.race.frame()` and `std.career.export()`
+- listen to events
+- apply the car looks and race rules of the season it brings
+
+Every other call answers `refused` with a reason that starts with `not in a room`, such as `std.career.import()`, `std.career.load()`, `std.flow.hold()` and `std.flow.advance()`. This lasts until the game closes. Read the status and let your addon carry on without the call.
 
 ## Statuses
 
