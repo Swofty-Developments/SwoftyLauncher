@@ -1,8 +1,10 @@
 #include "core/diagnostics/asset_loader.hpp"
 #include "core/diagnostics/asset_loader_logic.hpp"
 #include "core/diagnostics/boot_route.hpp"
+#include "core/diagnostics/boot_route_logic.hpp"
 #include "core/diagnostics/crash/stall_limit_logic.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/hashing.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
