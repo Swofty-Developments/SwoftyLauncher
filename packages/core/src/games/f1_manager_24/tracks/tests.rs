@@ -2728,7 +2728,11 @@ fn steams_launch_option_is_asked_for_a_capability_or_a_dll_not_for_scripts() {
         assert_eq!(Store::new(&root).on().len(), 1, "{manifest}");
         native_asked_in(&root, None)
     };
-    dir.file("data/games/f1_manager_24/addons/a.f1m-addon/scripts/main.js", b"");
+    dir.file("data/games/f1_manager_24/addons/a.f1m-addon/ui/main.js", b"");
+    dir.file(
+        "data/games/f1_manager_24/addons/a.f1m-addon/native/addon.dll",
+        b"",
+    );
     assert!(!asked(json!({})));
     assert!(asked(json!({ "native": ["race.read"] })));
     assert!(asked(
