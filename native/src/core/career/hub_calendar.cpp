@@ -234,7 +234,9 @@ bool career_now(SwoftyCareerState &s)
     return career && career->state && career->state(&s) == SWOFTY_ASSET_OK;
 }
 
-// My Team keeps no driver calendars, so its dates are looked for in the team calendars (hub_calendar_logic.hpp).
+// My Team keeps no driver calendars, so its dates are looked for in the team calendars (hub_calendar_logic.hpp). With
+// SWOFTY_MY_TEAM_CALENDAR=1 snapshot() returns that calendar, and the season break and weekend fixes write to its items,
+// so it must be the only one with the player's team key.
 bool take_team_calendar(Snapshot &s)
 {
     SwoftyCareerState career{};
@@ -255,6 +257,7 @@ bool take_team_calendar(Snapshot &s)
     }
     s.calendar = uintptr_t(p.at);
     s.stop.clear();
+    s.pick = p;
     s.source = hc::source_text("team", p, team != nullptr);
     return true;
 }
@@ -274,6 +277,11 @@ Snapshot snapshot(bool any_driver = false)
     Snapshot s = driver_snapshot(any_driver);
     if (!my_team_calendar_on() || !take_team_calendar(s))
         return s;
+    if (!any_driver && s.pick.matches != 1) {
+        s.calendar = 0;
+        s.stop = std::to_string(s.pick.matches) + " team calendars have the player's team key";
+        return s;
+    }
     mem::Trust trust(runtime::HEAP_TRUST_MS);
     if (!hc::collect(s.calendar, s.day, s.layout, read_raw, nullptr, s.today, &s.total))
         s.stop = "the team calendar's activity list does not read";

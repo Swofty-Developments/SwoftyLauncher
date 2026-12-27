@@ -627,11 +627,16 @@ static void whose_calendar()
     expect(hc::race_dates(p.at, 14, L, read, &team, d) && d.weekends == 2 && d.left == 1 && d.first == 0 && d.last == 60,
            "which holds its race dates");
     std::string text = hc::source_text("team", p, true);
-    expect(text == "; source: team calendars, the player's (3 of 3 read, 1 to 2 race weekends each)", "named in the line" + text);
+    expect(text == "; source: team calendars, the player's (1 with the player's key, 3 of 3 read, 1 to 2 race weekends each)",
+           "named in the line" + text);
     const uint32_t absent = 0x0fff0001, renumbered = own ^ 0x0500;
     expect(!hc::pick_calendar(l, &absent, 14, L, read, &team).at, "a team with no calendar gets none, not another team's");
     expect(hc::pick_calendar(l, &renumbered, 14, L, read, &team).at == p.at, "the key's second byte does not count");
+    team.put<uint32_t>(LISTED + 2 * hc::TEAM_CALENDAR_SIZE + hc::CALENDAR_OWNER, renumbered);
+    p = hc::pick_calendar(l, &own, 14, L, read, &team);
+    expect(p.matches == 2 && p.at == LISTED + hc::TEAM_CALENDAR_SIZE, "two teams that differ only there are counted");
     p = hc::pick_calendar(l, nullptr, 14, L, read, &team);
+    expect(!p.matches, "with no owner none matches");
     expect(p.at == LISTED + hc::TEAM_CALENDAR_SIZE, "with no owner the first one with the most race weekends");
     text = hc::source_text("driver", p, false);
     expect(text.find("driver calendars, the one with the most race weekends (3 of 3") != std::string::npos, "said so" + text);

@@ -541,10 +541,11 @@ inline CalendarList team_calendars(uint64_t season, Read rd, void *user)
 }
 
 // The calendar of one owner, or with no owner the first one with the most race weekends. least and most are the race
-// weekends of every calendar that reads, so a line can say whether it mattered which one was taken.
+// weekends of every calendar that reads, so a line can say whether it mattered which one was taken. matches is how many
+// have the owner's key; more than one leaves open whose the first is, so nothing may be written to it.
 struct CalendarPick {
     uint64_t at = 0;
-    size_t calendars = 0, read = 0, least = 0, most = 0;
+    size_t calendars = 0, read = 0, matches = 0, least = 0, most = 0;
 };
 
 inline bool same_owner(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffff00ffu) == 0; }
@@ -562,7 +563,9 @@ inline CalendarPick pick_calendar(const CalendarList &l, const uint32_t *owner, 
             continue;
         bool first = !p.read++;
         uint32_t key = 0;
-        if (owner ? !p.at && get(rd, user, at + l.key_at, key) && same_owner(key, *owner) : first || d.weekends > p.most)
+        bool match = owner && get(rd, user, at + l.key_at, key) && same_owner(key, *owner);
+        p.matches += match;
+        if (owner ? match && p.matches == 1 : first || d.weekends > p.most)
             p.at = at;
         p.least = first ? d.weekends : std::min(p.least, d.weekends);
         p.most = std::max(p.most, d.weekends);
@@ -578,7 +581,8 @@ inline std::string source_text(const char *owners, const CalendarPick &p, bool c
 {
     auto n = [](size_t v) { return std::to_string(v); };
     return std::string("; source: ") + owners + " calendars, " +
-           (chosen ? "the player's" : "the one with the most race weekends") + " (" + n(p.read) + " of " + n(p.calendars) +
+           (chosen ? "the player's" : "the one with the most race weekends") + " (" +
+           (chosen ? n(p.matches) + " with the player's key, " : std::string()) + n(p.read) + " of " + n(p.calendars) +
            " read, " + n(p.least) + " to " + n(p.most) + " race weekends each)";
 }
 
