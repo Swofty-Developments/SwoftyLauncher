@@ -1,12 +1,13 @@
 // Swofty Std native (STD-native.md, std 1.1): the game's native half, reached over ONE WebSocket per view. The
 // socket is the one lib/native.js's connect() finds (the port probe, each port's opening a job of the core's loopback
 // queue) and hands over with the hello already answered as call 1; it stays open and carries every call and event, so
-// orders and live notices never wait behind a loopback XHR. When it closes, calls in flight answer unavailable and
+// orders and live notices never wait behind a loopback XHR. It opens at the first use by any addon (ready, call, on or a
+// wrapper), or at the view's boot for a manifest with a `native` list. When it closes, calls in flight answer unavailable and
 // connect() looks again, then again with a backoff while nothing answers; a call waits for a look in progress and
-// otherwise answers unavailable at once. Calls carry the calling addon's id, and an addon reaches only the
-// capabilities its manifest lists (`game` and plugins for any addon that lists one). Orders the player gives in the
-// race weekend (the game's engine.trigger) are reported as race.local_command, to the addons that listen and to the
-// core for its other connections, on behalf of an addon that lists race.control.
+// otherwise answers unavailable at once. Calls carry the calling addon's id. Every addon reaches all of it, and the
+// native side answers what it can't do. Orders the player gives in the race weekend (the game's engine.trigger) are
+// reported as race.local_command, to the addons that listen and to the core for its other connections, on behalf of the
+// first addon that uses race.control.
 define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], function (require, exports, probe, log, trigger) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -20,16 +21,6 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     const BUFFERED_LIMIT = 4 * 1024 * 1024;
     const CAPABILITIES = ["game", "career.live", "career.humans", "career.flow", "race.read", "race.control", "race.puppet", "track.slots"];
     const BOOT_ONLY = ["track.slots"];
-    const EVENTS = {
-        state_changed: "game", career_loaded: "game", career_unloaded: "game", day_advanced: "game",
-        weekend_stage_changed: "game", session_started: "game", session_ended: "game",
-        continue_pressed: "career.flow", advanced: "career.flow",
-        deadline_handled: "career.humans",
-        "career.load_waits": "career.live", "career.page_ask": "career.live", "career.load_failed": "career.live",
-        "race.tick": "race.read", "race.pose": "race.read",
-        "race.local_command": "race.control",
-        "race.puppet_feed": "race.puppet",
-    };
     const URGENT = ["career.flow", "race.control", "race.puppet"];
     const CONNECTION = "connection";
     const LOCAL_COMMAND = "race.local_command";
@@ -78,7 +69,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
 
     let wanted = false;
     let state = "idle";
-    let why = "Swofty Std native is not asked for in this view";
+    let why = "Swofty Std native is not looked for yet";
     let hello = null;
     let port = 0;
     let socket = null;
@@ -94,6 +85,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     let reportLocal = true;
     let reporter = null;
     let ordersWatch = null;
+    const firstUse = [];
 
     function setState(next, reason) {
         const changed = next !== state || (reason || "") !== why;
@@ -274,75 +266,76 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     }
 
     function want() {
-        wanted = true;
+        if (!wanted) {
+            wanted = true;
+            for (const fn of firstUse.splice(0))
+                fn();
+        }
         return discover();
     }
 
-    function allows(list, capability) {
-        if (capability === "game" || capability.indexOf("plugin:") === 0)
-            return wantsSocket(list);
-        return list.indexOf(capability) >= 0;
+    function onFirstUse(fn) {
+        if (wanted)
+            fn();
+        else
+            firstUse.push(fn);
     }
 
-    function eventAllowed(list, event) {
-        if (event === CONNECTION)
-            return true;
-        const cap = EVENTS[event];
-        return cap ? allows(list, cap) : wantsSocket(list);
+    function uses(addon, capability) {
+        if (capability !== "race.control" || reporter)
+            return;
+        reporter = addon;
+        hookOrders();
     }
 
-    function refusal(addon, capability) {
-        return addon + " did not list " + capability + " in its manifest's native permissions";
-    }
-
-    function capabilityMap(list, addon) {
+    function capabilityMap() {
         const caps = hello && hello.capabilities && typeof hello.capabilities === "object" ? hello.capabilities : {};
         const out = {};
         for (const name of CAPABILITIES.concat(Object.keys(caps))) {
             if (Object.prototype.hasOwnProperty.call(out, name))
                 continue;
-            const s = typeof caps[name] === "string" ? caps[name] : (hello ? "unavailable: not in this build of Swofty Std native" : "unavailable: " + (why || "Swofty Std native is not running"));
-            out[name] = s === "ok" && !allows(list, name) ? "unavailable: " + refusal(addon, name) : s;
+            out[name] = typeof caps[name] === "string" ? caps[name] : (hello ? "unavailable: not in this build of Swofty Std native" : "unavailable: " + (why || "Swofty Std native is not running"));
         }
         return out;
     }
 
-    function forAddon(addon, native, own) {
-        const list = Array.isArray(native) ? native.filter((n) => typeof n === "string") : [];
+    function forAddon(addon, own) {
         const keep = (handle) => (typeof own === "function" ? own(handle) : handle);
+        const refused = (reason) => Promise.resolve({ status: "refused", reason, result: null });
         const call = (capability, method, args) => {
             const cap = String(capability || "");
             if (!cap)
-                return Promise.resolve({ status: "refused", reason: "a call names its capability", result: null });
-            if (!allows(list, cap))
-                return Promise.resolve({ status: "refused", reason: cap.indexOf("plugin:") === 0 ? addon + " lists no native permissions, so it can't call native plugins" : refusal(addon, cap), result: null });
+                return refused("a call names its capability");
+            uses(addon, cap);
             return enqueue(addon, cap, String(method || ""), args);
         };
         const on = (event, fn) => {
             const name = String(event || "");
             if (typeof fn !== "function")
                 return { remove() { } };
-            if (!eventAllowed(list, name)) {
-                log.scoped(addon).warn("native event " + name + " needs " + (EVENTS[name] || "a native permission") + " in the manifest's native list: it never fires for " + addon);
-                return { remove() { } };
-            }
-            if (wantsSocket(list) && name !== CONNECTION && !wanted)
+            if (!wanted)
                 want();
+            if (name === LOCAL_COMMAND)
+                uses(addon, "race.control");
             return keep(listen(name, fn, addon));
         };
         return Object.freeze({
             get available() { return available(); },
             get state() { return state; },
             get reason() { return why; },
-            get capabilities() { return capabilityMap(list, addon); },
+            get capabilities() { return capabilityMap(); },
             get session() { return hello && hello.session ? JSON.parse(JSON.stringify(hello.session)) : { state: "none", capabilities: [] }; },
             get build() { return hello ? hello.build || null : null; },
             get version() { return hello ? hello.version || null : null; },
-            get permissions() { return list.slice(); },
-            get ready() { return wantsSocket(list) ? want().then(() => available()) : (wanted ? first : Promise.resolve(false)); },
-            status(capability) { return capabilityMap(list, addon)[capability] || "unavailable: no capability " + capability; },
-            allows(capability) { return allows(list, String(capability || "")); },
+            get permissions() { return CAPABILITIES.slice(); },
+            get ready() { return want().then(() => available()); },
+            status(capability) { return capabilityMap()[capability] || "unavailable: no capability " + capability; },
+            allows(capability) { return !!capability; },
             call,
+            release(capability) {
+                const cap = String(capability || "");
+                return cap ? enqueue(addon, "", "release", { capability: cap }) : refused("a release names its capability");
+            },
             on,
             off(event, fn) {
                 const l = listeners.get(String(event || ""));
@@ -448,18 +441,18 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
 
     exports.CAPABILITIES = CAPABILITIES;
     exports.wantsSocket = wantsSocket;
-    exports.EVENTS = EVENTS;
     exports.ORDERS = ORDERS;
     exports.start = start;
     exports.hello = readHello;
     exports.bePatient = probe.bePatient;
     exports.first = first;
+    exports.onFirstUse = onFirstUse;
     exports.forAddon = forAddon;
     exports.available = available;
     exports.hookOrders = hookOrders;
-    // A call the std lib itself makes on behalf of `addon`, whose permission the caller has checked.
+    // A call the std lib itself makes on behalf of `addon`.
     exports.callFor = enqueue;
-    // For the core itself: it opens no socket, so it hears only what an addon's socket brings.
+    // For the core itself: it opens no socket, so it hears only what an addon's use of it brings.
     exports.listen = (event, fn) => listen(event, fn, CORE_ADDON);
     exports.onConnection = (fn) => listen(CONNECTION, fn, CORE_ADDON);
     // The core's own word to the native side, which a view without a connection keeps to itself.

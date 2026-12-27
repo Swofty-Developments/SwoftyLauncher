@@ -30,7 +30,7 @@ function load(answer) {
     const exports = {};
     factory.apply(null, deps.map((d) => (d === "exports" ? exports : d === "require" ? () => ({}) : lookup[d])));
     return {
-        gate: exports.forAddon("swofty.mp", ["race.control"]), drop: exports.drop, calls, sent, screen,
+        gate: exports.forAddon("swofty.mp"), drop: exports.drop, calls, sent, screen,
         press: () => filter(["PreSessionClosed"]),
     };
 }
