@@ -584,7 +584,7 @@ fn body(
         ));
     }
     figures::fit(conn)?;
-    if !figures::design_off() {
+    if figures::design_scores_on() {
         let shown = figures::fit_design_screen(conn)?;
         if shown > 0 {
             repairs.push(format!(

@@ -5353,7 +5353,13 @@ fn the_design_screen_shows_the_scores_of_every_start_design_in_every_season_pack
         }
         let dir = Dir::new(&format!("design-screen-{year}"));
         let season = season_db(&fx, &dir.0, year);
-        let (started, _) = rewrite_save(&fresh, &season, &volta, "2026-12-27T00:00:00Z").unwrap();
+        let told = |notes: &[String]| notes.iter().any(|n| n.contains("design screen shows the scores"));
+        let (_, plain) = rewrite_save(&fresh, &season, &volta, "2026-12-27T00:00:00Z").unwrap();
+        assert!(!told(&plain.repairs), "{year}: {:?}", plain.repairs);
+        super::figures::SCORES_IN_TEST.set(true);
+        let (started, done) = rewrite_save(&fresh, &season, &volta, "2026-12-27T00:00:00Z").unwrap();
+        super::figures::SCORES_IN_TEST.set(false);
+        assert!(told(&done.repairs), "{year}: {:?}", done.repairs);
         let db = Db::open(&started.db).unwrap();
         let (designs, worst): (i64, f64) = db
             .conn
