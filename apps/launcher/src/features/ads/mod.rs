@@ -21,20 +21,25 @@ use crate::shell::notices::Notification;
 
 /// How long the game runs before the slots close. A game that stops sooner,
 /// such as one that crashes as it starts, leaves them as they were.
-pub(crate) const RELEASE_AFTER: Duration = Duration::from_secs(30);
+const RELEASE_AFTER: Duration = Duration::from_secs(30);
 
-#[cfg(target_os = "linux")]
+#[cfg(test)]
+mod fake;
+#[cfg(test)]
+use fake::{Backend, Closing, Opener, View};
+#[cfg(all(target_os = "linux", not(test)))]
 mod linux;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(test)))]
 use linux::{Backend, Closing, Opener, View};
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 mod windows;
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 use windows::{Backend, Closing, Opener, View};
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", test)))]
 mod none;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", test)))]
 use none::{Backend, Closing, Opener, View};
+pub(crate) mod release;
 mod stand_in;
 mod ui;
 
@@ -265,10 +270,10 @@ impl Host {
 }
 
 #[must_use]
-pub(crate) struct Released(Vec<Closing>);
+struct Released(Vec<Closing>);
 
 impl Released {
-    pub(crate) fn finish(self) {
+    fn finish(self) {
         for closing in self.0 {
             closing.finish();
         }
@@ -326,15 +331,15 @@ impl Ads {
         self.host.as_ref().is_some_and(|h| !h.borrow().paused)
     }
 
-    /// Whether the game is running. Returns true as it starts, when the shell
-    /// should call [`Ads::release_for_game`] after [`RELEASE_AFTER`]. The
+    /// Whether the game is running. Returns true as it starts, when
+    /// [`Ads::release_for_game`] is due after [`RELEASE_AFTER`]. The
     /// slots open again once it has stopped.
-    pub(crate) fn game(&self, running: bool) -> bool {
+    fn game(&self, running: bool, now: Instant) -> bool {
         let Some(host) = &self.host else { return false };
         let host = &mut *host.borrow_mut();
         match (running, host.game_since) {
             (true, None) => {
-                host.game_since = Some(Instant::now());
+                host.game_since = Some(now);
                 true
             }
             (false, Some(_)) => {
@@ -351,10 +356,12 @@ impl Ads {
     /// didn't. Destroying a slot's window runs the launcher's own window
     /// procedure, which needs the app, so the caller finishes the [`Released`]
     /// once it is out of any app update.
-    pub(crate) fn release_for_game(&self) -> Option<Released> {
+    fn release_for_game(&self, now: Instant) -> Option<Released> {
         let host = self.host.as_ref()?;
         let host = &mut *host.borrow_mut();
-        let long = host.game_since.is_some_and(|t| t.elapsed() >= RELEASE_AFTER);
+        let long = host
+            .game_since
+            .is_some_and(|t| now.duration_since(t) >= RELEASE_AFTER);
         if !long || host.paused {
             return None;
         }
