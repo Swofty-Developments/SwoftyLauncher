@@ -712,7 +712,7 @@ check "crash reports armed with a minidump" '\[crash\] crash reports: .*crash-<t
 check "Ne heap error reporting hooked by the pattern" '\[crash\] Ne_ReportMemoryError at base\+0x[0-9a-f]+ hooked'
 }
 case_crash() {
-for mode in crash crash_patched crash_code_off exit heap abort overflow; do
+for mode in crash crash_patched crash_code_off crash_call_null crash_return_null exit heap abort overflow; do
     echo "==== $mode"
     code=0
     rm -f "$SW"/crash-*.txt "$SW"/crash-*.dmp
@@ -728,6 +728,19 @@ for mode in crash crash_patched crash_code_off exit heap abort overflow; do
         check "crash: a report with a minidump is written" '\[crash\] crash report .*crash-.*\.txt: unhandled ACCESS_VIOLATION.*minidump crash-.*\.dmp'
         parse_report "Fake_Crash_Here" "Fake_Crash_Here,writing 0x10,== Game code at the fault and on the stack,  at rip: F1_25.exe+0x,  stack #1: F1_25.exe+0x,matches the file on disk: yes (" || status=1
         [[ $code != 0 ]] && echo "ok  : crash: process ended with $code" || { echo "FAIL: crash: process exited 0"; status=1; }
+        count "crash: an ordinary crash has no line about a missing caller" 0 'caller taken from the stack|no caller:|possible caller'
+    elif [[ $mode == crash_call_null ]]; then
+        check "crash_call_null: the fault is an execute fault at 0" '\[crash\]   executing \(DEP\) 0x0'
+        once "crash_call_null: the caller is taken from the stack" '\[crash\]   caller taken from the stack: there is no code at 0x0, and rsp ends in 8'
+        check "crash_call_null: the list starts at the function that called" '\[crash\]   #0 .*F1_25\.exe\+0x[0-9a-f]+ \.text Fake_Call_Null_Here\+0x'
+        check "crash_call_null: the list goes on past it" '\[crash\]   #1 .*F1_25\.exe\+0x'
+        check "crash_call_null: the raw stack is logged" '\[crash\]   stack rsp\+0x0 +[0-9a-f]{16} [0-9a-f]{16} '
+        parse_report "unhandled ACCESS_VIOLATION" "caller taken from the stack: there is no code at 0x0,Fake_Call_Null_Here,  stack rsp-0x40,  stack #0: F1_25.exe+0x" || status=1
+    elif [[ $mode == crash_return_null ]]; then
+        once "crash_return_null: a return is told from a call" '\[crash\]   no caller: there is no code at 0x0, and rsp ends in 0 as after a return'
+        check "crash_return_null: code addresses near rsp are only possible callers" '\[crash\]   possible caller, not certain: rsp\+0x[0-9a-f]+ +F1_25\.exe\+0x'
+        if grep -F -A1 'no caller: ' "$LOG" | grep -qF 'stack rsp-0x40'; then echo "ok  : crash_return_null: no frame is listed as if it were known"; else echo "FAIL: crash_return_null: something stands between the missing caller and the raw stack"; status=1; fi
+        echo "note: crash_return_null: ended with $code, $(ls "$SW"/crash-*.txt 2>/dev/null | wc -l) crash report(s)"
     elif [[ $mode == crash_patched ]]; then
         parse_report "unhandled ACCESS_VIOLATION" "writing 0x10,  at rip: F1_25.exe+0x,  called last before it: F1_25.exe+0x,matches the file on disk: yes (,matches the file on disk: no (1 of ,      file   base+0x,      memory base+0x" || status=1
         if grep -qF 'cut short' "$SW"/crash-*.txt; then echo "FAIL: crash_patched: a section is cut short"; status=1; else echo "ok  : crash_patched: no section is cut short"; fi
