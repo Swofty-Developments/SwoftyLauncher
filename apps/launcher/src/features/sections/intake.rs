@@ -212,8 +212,12 @@ impl Shell {
         if paths.is_empty() {
             return;
         }
-        if let Some(side) = self.games.side() {
-            return match side.library.registry.iter().any(|e| e.plugin.is_some()) {
+        let importers = self
+            .games
+            .side()
+            .map(|side| side.library.registry.iter().any(|e| e.plugin.is_some()));
+        if let Some(importers) = importers {
+            return match importers {
                 true => self.drop_on_side(paths, window, cx),
                 false => self.install_side(paths, window, cx),
             };
