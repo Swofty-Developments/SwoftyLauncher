@@ -648,7 +648,11 @@ pub(crate) fn run(
 /// Fills the room profile's saves store once from the player's own profile's, so a room starts with the
 /// controller and wheel setup the player plays with instead of the game copy's own save, which a profile on
 /// launcher saves never writes. A store with files is never touched.
-fn seed_room_saves(store: &Store, own_profile: &str, game: &swofty_core::install::Game) -> Option<String> {
+pub(super) fn seed_room_saves(
+    store: &Store,
+    own_profile: &str,
+    game: &swofty_core::install::Game,
+) -> Option<String> {
     use swofty_core::saves::launcher::{Seeded, seed_from_stores};
     if own_profile == ROOM_PROFILE || !store.profile(own_profile).is_ok_and(|p| p.launcher_saves) {
         return None;
