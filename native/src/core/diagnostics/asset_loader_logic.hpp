@@ -108,6 +108,7 @@ constexpr uint64_t kErpCount = 0x18;
 
 constexpr uint32_t kStopped = 0, kReading = 1, kWaiting = 2, kIdle = 3, kFailed = 4;
 constexpr size_t kMaxPending = 4;
+constexpr const char *kBootGroup = "asset_groups/ui_package/flow_boot.assetgroup";
 constexpr size_t kMaxGroupArchives = 64;
 constexpr size_t kMaxGroupFiles = 256;
 constexpr size_t kMaxGroupLines = 20;

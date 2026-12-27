@@ -54,7 +54,6 @@ constexpr uint64_t kListeners = 0x100;
 constexpr uint64_t kListenersEnd = 0x108;
 constexpr uint64_t kListener = 16;
 
-constexpr const char *kGroup = "asset_groups/ui_package/flow_boot.assetgroup";
 constexpr const char *kGroupArchive = "2025_asset_groups/ui_package/flow_boot.erp";
 
 constexpr size_t kNameMax = 0x80;
