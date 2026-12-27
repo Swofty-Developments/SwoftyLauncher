@@ -12,7 +12,7 @@ use swofty_core::online::multiplayer::types::{
     GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomInfo,
     RoomSettings, RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
 };
-use swofty_core::platform::app_control::{Block, Blocker};
+use swofty_core::platform::app_control::{Block, Blocker as Blocks};
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::{career_step_title, is_career, keeps_detail, skips_step};
@@ -1019,29 +1019,29 @@ fn load_refused(file: &Path, code: i32) -> String {
     };
     let (name, folder) = (block.name(), block.folder());
     match blocker {
-        Blocker::SmartAppControl => trf!(
+        Blocks::SmartAppControl => trf!(
             "Smart App Control blocked {name} (error {code}). Swofty's programs aren't code-signed, and Smart App Control can't make an exception for one app. To use Swofty, turn Smart App Control off in Windows Security > App & browser control > Smart App Control settings. On some versions of Windows, it can only be turned back on by resetting Windows.",
             name = name,
             code = code
         ),
-        Blocker::AppControl => trf!(
+        Blocks::AppControl => trf!(
             "Smart App Control or an app control policy blocked {name} (error {code}). Swofty's programs aren't code-signed. Turn Smart App Control off in Windows Security > App & browser control > Smart App Control settings; on some versions of Windows, it can only be turned back on by resetting Windows. If it is already off, an app control policy set by whoever manages this PC blocked it.",
             name = name,
             code = code
         ),
-        Blocker::Policy => trf!(
+        Blocks::Policy => trf!(
             "A Windows policy on this PC blocked {name} (error {code}). Swofty's programs aren't code-signed, and this policy only lets approved programs run. Whoever manages this PC can allow the folder {folder}.",
             name = name,
             code = code,
             folder = folder
         ),
-        Blocker::Antivirus => trf!(
+        Blocks::Antivirus => trf!(
             "An antivirus blocked {name} as a threat (error {code}). Swofty's programs aren't code-signed, and some antivirus programs flag them for it. Restore it in Windows Security > Virus & threat protection > Protection history, or in your antivirus, add an exclusion for the folder {folder}, then try again.",
             name = name,
             code = code,
             folder = folder
         ),
-        Blocker::AccessDenied => trf!(
+        Blocks::AccessDenied => trf!(
             "Windows denied access to {name} (error {code}). An antivirus or Windows Controlled folder access most likely blocked it. Allow the folder {folder} in your antivirus and in Windows Security > Virus & threat protection > Ransomware protection > Allow an app through Controlled folder access, then try again.",
             name = name,
             code = code,
