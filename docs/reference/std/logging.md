@@ -276,6 +276,7 @@ These environment variables change what swofty_core and the loader log. Set them
 - `SWOFTY_PERF_HITCH_MS=<ms>`: the frame time the performance report counts as a hitch. Default 50.
 - `SWOFTY_PERF_SLOW_CALL_MS=<ms>`: the time a single hook or callback takes before the performance report lists it as a slow call. Default 8.
 - `SWOFTY_PERF_GPU_ENGINE=0`: turns the 3D engine use in the performance report off. The core then makes no GPU Engine performance counter calls.
+- `SWOFTY_PERF_MEMORY=0`: turns the memory use lines off. Without it, `loader.log` gets at most five `[perf] memory use` lines a session: in the first minute, once below 6 GB and once below 2 GB of free commit, and when the memory outside the game has grown by 3 GB since the last one. They show the game, the launcher with its web views and helpers, a second copy of the game, and well-known browsers, overlays and recorders by name. Every other program is only counted, without its name. The same switch turns off the line that notes when a low memory warning would have appeared. No warning is shown in the game.
 - `SWOFTY_FRAME_CAPTURE=<folder>`: writes the presented frame, overlay included, to `<folder>\frame-NNNN.png` every `SWOFTY_FRAME_CAPTURE_EVERY` seconds (default 10). Under Proton, give a Windows path such as `Z:\mnt\work\shots`. It arms the overlay's present hook even when no addon turns the overlay on, and captures only swapchains the overlay would draw on:
 
   ```text
