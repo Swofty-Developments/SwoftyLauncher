@@ -19,6 +19,7 @@
 #include "core/assets/dbread_logic.hpp"
 #include "core/runtime/layout.hpp"
 #include "core/guards/career/myteam_vehicle_heal_logic.hpp"
+#include "core/diagnostics/boot_route.hpp"
 #include "core/diagnostics/perf.hpp"
 #include "core/frontend/view_state.hpp"
 
@@ -283,6 +284,7 @@ void on_flow(SwoftyContext *c)
     runtime::hub_calendar_flow(hash, to);
     runtime::weekend_exit_flow(to, name.c_str());
     runtime::load_stall_flow(hash, to, name.c_str());
+    runtime::boot_route_flow(hash, to, c->rcx);
     runtime::session_job_probe_flow(to, name.c_str());
     runtime::session_loader_flow(to, name.c_str());
     runtime::part_pool_flow(to, name.c_str());
