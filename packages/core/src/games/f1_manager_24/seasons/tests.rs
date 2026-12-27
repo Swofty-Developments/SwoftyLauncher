@@ -5385,6 +5385,9 @@ fn a_broken_database_names_the_players_database_mods_and_keeps_the_reason_as_det
         "zz_database_P.pak",
         "zz_more_database_P.pak",
         "zz_helmets_P.pak",
+        "Saved/Paks/Notes/database.txt",
+        "~mods/Old/names_database_P.pak.bak",
+        "LogicMods/DataBaseViewer/viewer_P.pak",
     ]
     .map(String::from)
     .to_vec();
@@ -5399,7 +5402,14 @@ fn a_broken_database_names_the_players_database_mods_and_keeps_the_reason_as_det
     ] {
         assert!(shown.contains(named), "{shown}");
     }
-    assert!(shown.contains("start a new career"), "{shown}");
+    let advice =
+        "Close the game, move them out of its Paks folders, press Play again, then start a new career";
+    assert!(shown.ends_with(advice), "{shown}");
+    assert!(shown.contains("most likely replace"), "{shown}");
+    assert!(
+        !shown.contains("Notes") && !shown.contains("Old") && !shown.contains("Viewer"),
+        "{shown}"
+    );
     assert!(
         !shown.contains("foreign key") && !shown.contains("helmets"),
         "{shown}"
@@ -5409,7 +5419,13 @@ fn a_broken_database_names_the_players_database_mods_and_keeps_the_reason_as_det
 
 #[test]
 fn a_broken_database_without_such_mods_asks_for_logs_and_other_refusals_keep_their_words() {
-    let players = ["zz_helmets_P.pak".to_owned()];
+    let players = [
+        "zz_helmets_P.pak",
+        "database.txt",
+        "Saved/Paks/DataBase/db_P.pak.bak",
+        "LogicMods/Modular/modular_P.pak",
+    ]
+    .map(String::from);
     for why in [
         BROKEN,
         "season rewrite: NOT NULL constraint failed: Player.TeamID",

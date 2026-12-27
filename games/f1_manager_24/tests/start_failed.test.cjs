@@ -274,8 +274,8 @@ test("a stage the game saves keeps the since of the start so the launcher can fi
 });
 
 test("a start_failed refusal is shown in the launcher's words, without the HTTP status", async () => {
-    const error = "Move them out of the game's Paks folders, then start a new career.";
+    const error = "Close the game, move them out of its Paks folders, press Play again, then start a new career";
     const t = load({ answers: { start: { status: 500, json: { ok: false, code: "start_failed", error, detail: "4 foreign key violations" } } } });
     await assert.rejects(t.career.runStart(t.career.find("a/2023"), { team: 3, slot: "save2", from: 1 }));
-    assert.strictEqual(t.ui.notices[0].reason, error);
+    assert.strictEqual(t.ui.notices[0].reason, error + ".");
 });

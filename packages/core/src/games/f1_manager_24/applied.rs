@@ -733,11 +733,11 @@ pub(crate) fn stock_pak(name: &str) -> bool {
 }
 
 /// The hand-placed pak files (from [`players_paks`]) whose names say they replace the game's databases or base data:
-/// a `Database`, `DataBase` or `Modular` folder or file. A season shift is built on the game's own database, so a
+/// a `Database`, `DataBase` or `Modular` folder or file, of the [`replacing_paks`] ones. A season shift is built on the game's own database, so a
 /// changed one can break a new career.
 pub fn database_overrides(players: &[String]) -> Vec<&String> {
-    players
-        .iter()
+    replacing_paks(players)
+        .into_iter()
         .filter(|p| {
             let lower = p.to_ascii_lowercase();
             lower.contains("database") || lower.contains("modular")
@@ -813,7 +813,7 @@ pub fn season_refusal(reason: &str, players: &[String]) -> Option<String> {
     if found.is_empty() {
         return Some(
             "This season couldn't be built because the career database didn't pass its check. Press Send Logs in \
-             Swofty Launcher so we can look into it."
+             Swofty Launcher so we can look into it"
                 .to_owned(),
         );
     }
@@ -822,8 +822,8 @@ pub fn season_refusal(reason: &str, players: &[String]) -> Option<String> {
         named.push(format!("{} more", found.len() - DATABASES_NAMED));
     }
     Some(format!(
-        "This season couldn't be built because mods you added yourself replace the game's database: {}. Move them \
-         out of the game's Paks folders, then start a new career.",
+        "This season couldn't be built because mods you added yourself most likely replace the game's database: \
+         {}. Close the game, move them out of its Paks folders, press Play again, then start a new career",
         named.join(", ")
     ))
 }
