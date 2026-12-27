@@ -152,6 +152,8 @@ struct ImportAs {
     // The addon that asked for it: the running career is backed up under its name first, and the game autosaves the new one
     // as any other. Empty for a multiplayer room's own calls, which keep the player's autosave instead (AutosaveCopy).
     std::string backup_for = {};
+    // Whose last export an import in place compares the running career with.
+    std::string by = {};
     bool owned() const { return own && !career.empty(); }
     // Whether it is somebody else's career, which must not reach the player's autosave.
     bool received() const { return !owned() && backup_for.empty(); }

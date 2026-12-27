@@ -1081,7 +1081,7 @@ void Core::run(const Call &call, Reply reply)
                 o["weekend"] = swofty::json::parse(weekend, &bad);
             reply(st, swofty::json::dump(swofty::json::Value(std::move(o))));
         };
-        s = live().career_export(exported, stage);
+        s = live().career_export(exported, stage, call.addon);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && (m == "save_slot" || m == "load_slot")) {
@@ -1122,6 +1122,7 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         if (mode == "in_place") {
+            as.by = call.addon;
             s = live().import_in_place(std::move(bytes), queued, std::move(as), std::string(args["from"].as_string()), call.conn);
             if (!s.ok())
                 reply(s, {});

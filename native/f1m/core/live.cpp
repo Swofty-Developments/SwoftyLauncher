@@ -3481,13 +3481,13 @@ Status Live::looks_status(Done done)
     });
 }
 
-Status Live::career_export(Done done, std::shared_ptr<ExportStage> stage)
+Status Live::career_export(Done done, std::shared_ptr<ExportStage> stage, std::string by)
 {
     if (!p_)
         return Status::unavailable("hooks");
     if (career_busy_.exchange(true))
         return Status::busy("another career call is running");
-    Status s = game_queue().post([this, done = std::move(done), stage = std::move(stage)] {
+    Status s = game_queue().post([this, done = std::move(done), stage = std::move(stage), by = std::move(by)]() mutable {
         std::string bytes;
         if (GameState g; stage && state_on_ && (g = read_state(*p_, state_rows_, false)).save_handler) {
             stage->weekend = g.screen == Screen::race_weekend;
@@ -3500,6 +3500,7 @@ Status Live::career_export(Done done, std::shared_ptr<ExportStage> stage)
                                                : export_career(*p_, career_sites(), save_handler(), &bytes);
         career_busy_ = false;
         exported_ = st.ok() ? bytes : std::string();
+        exported_by_ = std::move(by);
         done(st, std::move(bytes));
     });
     if (!s.ok())
@@ -3921,6 +3922,8 @@ void Live::poll_in_place()
     std::string running;
     if (Status st = export_career(*p_, career_sites(), handler, &running); !st.ok())
         return end_in_place(st);
+    if (exported_by_ != in_place_->as.by)
+        return end_in_place(Status::busy("the career changed since its export: another addon exported it last"));
     if (const TablesDiffer since = compare_tables(exported_, running); !since.same) {
         exported_.clear();
         return end_in_place(Status::busy("the career changed since its export: " + since.why));

@@ -5749,6 +5749,13 @@ static void game_state()
     expect(a.called && a.status.code == Code::busy && in_db == day_image(12) && noticed.empty(),
            "what the player did since the export is never lost under it");
     sees();
+    in_db = day_image(12);
+    l.career_export([](const Status &, std::string) {}, nullptr, "another.addon");
+    game_queue().drain();
+    goes_in();
+    expect(a.called && a.status.code == Code::busy && in_db == day_image(12) && has(a.status.reason, "since its export"),
+           "nor when another addon exported the career after it");
+    sees();
     w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{1});
     w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
     goes_in();
@@ -11812,16 +11819,27 @@ static void in_a_room()
     // As the launcher grants it: career.flow and the ways to import are in no grant.
     const std::string granted = "\"career.live\", \"career.humans\", \"race.control\", \"race.puppet\"";
     const std::pair<const char *, const char *> orders[] = {
-        {"career.import_file", "import"},     {"career.live", "import"},      {"career.live", "load_slot"},
-        {"career.live", "save_slot"},         {"career.flow", "hold"},        {"career.flow", "release"},
-        {"career.flow", "advance"},           {"career.flow", "advance_to"},  {"career.flow", "close_blockers"},
-        {"career.humans", "set_human_teams"}, {"career.humans", "handback"},  {"race.control", "command"},
-        {"race.control", "frame_limit"},      {"race.control", "gate_state"}, {"race.puppet", "begin"},
+        {"career.import_file", "import"},
+        {"career.live", "import"},
+        {"career.live", "load_slot"},
+        {"career.live", "save_slot"},
+        {"career.live", "export"},
+        {"career.flow", "hold"},
+        {"career.flow", "release"},
+        {"career.flow", "advance"},
+        {"career.flow", "advance_to"},
+        {"career.flow", "close_blockers"},
+        {"career.humans", "set_human_teams"},
+        {"career.humans", "handback"},
+        {"race.control", "command"},
+        {"race.control", "frame_limit"},
+        {"race.control", "gate_state"},
+        {"race.puppet", "begin"},
         {"race.read", "debug_read"},
     };
     const std::pair<const char *, const char *> reads[] = {
-        {"game", "state"},         {"race.read", "frame"},   {"race.read", "session_start"},
-        {"career.live", "export"}, {"career.flow", "views"}, {"track.slots", "list"},
+        {"game", "state"},        {"race.read", "frame"},  {"race.read", "session_start"},
+        {"career.flow", "views"}, {"track.slots", "list"},
     };
     for (const bool guest : {false, true}) {
         const std::string on = guest ? "on the guest: " : "on the host: ";

@@ -283,7 +283,8 @@ static void in_a_room()
            "the days are the room's");
     expect(no(career->import_live("x", 1, SWOFTY_F1M_IMPORT_LIVE, nullptr, nullptr)) &&
                no(career->import_live("x", 1, SWOFTY_F1M_IMPORT_RELOAD, nullptr, nullptr)) &&
-               no(career->load_slot("x", nullptr, nullptr)) && no(career->save_slot("x", nullptr, nullptr)),
+               no(career->load_slot("x", nullptr, nullptr)) && no(career->save_slot("x", nullptr, nullptr)) &&
+               no(career->export_live(nullptr, nullptr)),
            "and so is the career");
     expect(no(SwoftyF1mCoreRace()->puppet_begin()), "and the race");
     const SwoftyF1mBridge *bridge = SwoftyF1mCoreBridge();

@@ -128,7 +128,6 @@ RoomCall room_call(std::string_view capability, std::string_view method)
         {SWOFTY_F1M_CAP_RACE_READ, "frame", RoomCall::open},
         {SWOFTY_F1M_CAP_RACE_READ, "session_start", RoomCall::open},
         {SWOFTY_F1M_CAP_CAREER_FLOW, "views", RoomCall::open},
-        {SWOFTY_F1M_CAP_CAREER_LIVE, "export", RoomCall::open},
         {SWOFTY_F1M_CAP_RACE_CONTROL, "local_command", RoomCall::listed},
         {SWOFTY_F1M_CAP_CAREER_LOOKS, "set", RoomCall::listed},
         {SWOFTY_F1M_CAP_CAREER_LOOKS, "restore", RoomCall::listed},

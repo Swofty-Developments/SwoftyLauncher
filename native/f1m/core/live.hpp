@@ -288,7 +288,8 @@ public:
     bool keeps_answers() const { return puppet_.on(); }
     // career.live; the export answers the image's bytes, raw.
     // `stage`, when given, is filled before the answer: whether the image carries the weekend's stage.
-    Status career_export(Done done, std::shared_ptr<ExportStage> stage = nullptr);
+    // `by`: whose export it is, which that addon's import in place compares with.
+    Status career_export(Done done, std::shared_ptr<ExportStage> stage = nullptr, std::string by = {});
     Status career_import(std::string bytes, int mode, Done done, ImportAs as = {}, uint64_t conn = 0);
     // career.import_file: the image as a save file in a std-owned slot, then the game's own load of it; answers
     // {name, slot} once the career is in. The reload mode of career_import is the same.
@@ -776,8 +777,8 @@ private:
         std::optional<uint64_t> asked = std::nullopt;
     };
     std::optional<InPlace> in_place_;
-    // The image of the last export, which an import in place compares the running career with.
-    std::string exported_;
+    // The image of the last export and whose it is, which that addon's import in place compares the running career with.
+    std::string exported_, exported_by_;
     static constexpr int64_t FREE_QUIET_MS = 700, FREE_LIMIT_MS = 90000;
     int64_t free_quiet_ms_ = FREE_QUIET_MS, free_limit_ms_ = FREE_LIMIT_MS;
     std::atomic<bool> page_free_{false};
