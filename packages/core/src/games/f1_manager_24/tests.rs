@@ -4163,7 +4163,8 @@ fn a_plugin_is_placed_with_plugins_json_and_restore_and_the_sweep_take_it_out() 
         ]
     );
     let arm: native::Arm = crate::read_json(&build_dir.join("native").join(native::ARM_FILE)).unwrap();
-    assert_eq!(arm.addons["you.mod"], ["game"]);
+    assert_eq!(arm.capabilities.iter().filter(|c| *c == native::API).count(), 1);
+    assert!(!arm.addons.contains_key("you.mod"));
     let listed: plugins::PluginsFile = crate::read_json(&built.files[3].src).unwrap();
     assert_eq!(listed.schema, plugins::SCHEMA);
     assert_eq!(listed.plugins, [built.plugins[0].plugin.clone()]);
@@ -4189,6 +4190,23 @@ fn a_plugin_is_placed_with_plugins_json_and_restore_and_the_sweep_take_it_out() 
     applied::apply(&store, &game, &mods, &wanted, "x").unwrap();
     applied::sweep_in(&game, None);
     assert_eq!(snapshot(&game), before);
+}
+
+#[test]
+fn scripts_alone_place_the_core_for_api_and_nothing_else_is_armed() {
+    let t = Tree::new("api-scripts");
+    let game = game(&t);
+    let dist = dist(&t);
+    let build_dir = t.0.join("build");
+    let mut built = build::Built {
+        scripts: true,
+        ..build::Built::default()
+    };
+    arm_known(&build_dir, &game, Some(&dist), &mut built).unwrap();
+    let arm: native::Arm = crate::read_json(&build_dir.join("native").join(native::ARM_FILE)).unwrap();
+    assert_eq!(arm.capabilities, [native::API]);
+    assert!(arm.addons.is_empty());
+    assert_eq!(built.files.len(), 3);
 }
 
 #[test]

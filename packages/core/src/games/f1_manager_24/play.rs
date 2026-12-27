@@ -1147,7 +1147,12 @@ pub fn native_asked_in(root: &Path, saves_dir: Option<&Path>) -> bool {
             .iter()
             .any(|n| native::CAPABILITIES.contains(&n.as_str()))
             || !a.manifest.operations.is_empty()
+            || (!native::api_off() && has_scripts(root, &a.manifest.id, a.manifest.entry.as_deref()))
     }) || standins_asked_in(root, saves_dir)
+}
+
+fn has_scripts(root: &Path, id: &str, entry: Option<&str>) -> bool {
+    build::addons::entry_of(&Store::new(root).addons_dir().join(id), id, entry).is_some()
 }
 
 /// Whether the build gives an own track id a stand-in (an id a save races whose addon is off or not installed), which

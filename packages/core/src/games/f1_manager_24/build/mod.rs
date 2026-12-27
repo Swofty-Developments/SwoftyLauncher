@@ -94,6 +94,9 @@ pub struct Built {
     /// The DLLs the addons on ship, in load order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<super::plugins::Shipped>,
+    /// An addon on has scripts in the game.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scripts: bool,
     /// The tracks addons added, for `plugins.json`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added_tracks: Vec<super::plugins::AddedTrack>,
@@ -122,6 +125,9 @@ pub struct Problem {
     /// Found by an applier, after the records were checked, so only a build finds it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub late: bool,
+    /// Turning off one of `turn_off` is enough, not all of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub either: bool,
 }
 
 /// An addon a [`Problem`] comes from.
@@ -139,6 +145,7 @@ impl Problem {
             text: text.to_owned(),
             turn_off: Vec::new(),
             late: false,
+            either: false,
         }
     }
 
@@ -155,6 +162,7 @@ impl Problem {
             text: dropped.text.clone(),
             turn_off: dropped.addons.iter().map(culprit).collect(),
             late,
+            either: false,
         }
     }
 }
@@ -185,6 +193,7 @@ fn conflicting(on: &[OnAddon]) -> Vec<Problem> {
             ),
             turn_off: vec![culprit(&on[i]), culprit(&on[j])],
             late: false,
+            either: true,
         })
         .collect()
 }
@@ -320,14 +329,28 @@ pub fn schemas_problems(core: &CoreDir, dir: Option<&Path>, warnings: &[String])
 const NAMED_PROBLEMS: usize = 5;
 
 /// The way past `problems`: "Turn off <addon> in the Library to play without it.", naming each addon they come
-/// from once; none when they are all the launcher's own.
+/// from once, and "one of" the addons of a problem where one is enough; none when they are all the launcher's own.
 pub fn way_out(problems: &[Problem]) -> Option<String> {
     let mut names: Vec<&str> = Vec::new();
-    for c in problems.iter().flat_map(|p| &p.turn_off) {
+    for c in problems.iter().filter(|p| !p.either).flat_map(|p| &p.turn_off) {
         if !names.contains(&c.name.as_str()) {
             names.push(&c.name);
         }
     }
+    let mut choices: Vec<String> = Vec::new();
+    for p in problems.iter().filter(|p| p.either) {
+        if !p.turn_off.iter().any(|c| names.contains(&c.name.as_str())) {
+            let pair: Vec<&str> = p.turn_off.iter().map(|c| c.name.as_str()).collect();
+            choices.push(format!("one of {}", pair.join(" and ")));
+        }
+    }
+    if names.is_empty() && choices.len() == 1 {
+        return Some(format!("Turn off {} in the Library to play.", choices[0]));
+    }
+    let names: Vec<&str> = names
+        .into_iter()
+        .chain(choices.iter().map(String::as_str))
+        .collect();
     let (last, rest) = names.split_last()?;
     Some(match rest {
         [] => format!("Turn off {last} in the Library to play without it."),
@@ -594,6 +617,7 @@ pub fn build(
             .chain(conflicting(&on))
             .collect(),
         plugins: super::plugins::shipped(&on),
+        scripts: on.iter().any(|a| a.entry.is_some()),
         warnings: left.into_iter().map(|d| d.text).collect(),
         native: on
             .iter()
@@ -883,6 +907,7 @@ pub fn build(
                     text: format!("the container {} couldn't be written: {e}", set.name),
                     turn_off: Vec::new(),
                     late: true,
+                    either: false,
                 });
             }
         }

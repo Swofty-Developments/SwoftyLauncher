@@ -84,8 +84,15 @@ pub const STRING_GUARD: &str = "string.guard";
 /// timestamp): the ones that only act on a fault at a place whose bytes the core checks, and patch nothing.
 pub const FILE_GUARDS: [&str; 3] = [TRACK_GUARD, HEAP_GUARD, SQL_GUARD];
 pub const CAREER_GUARD: &str = "career.guard";
-/// The capability `arm.json` lists for an addon with a plugin, so the core is placed for it whatever else is on.
-const PLUGIN_CAPABILITY: &str = "game";
+/// The capability `arm.json` lists when an addon on has a DLL or scripts in the game: the core gives every addon the
+/// whole API, and a hook goes in only at the first call that needs it. No addon is listed under it.
+pub const API: &str = "api";
+/// `off` leaves [`API`] out of `arm.json`.
+pub const API_ENV: &str = "SWOFTY_F1M_API";
+
+pub fn api_off() -> bool {
+    std::env::var(API_ENV).as_deref() == Ok("off")
+}
 /// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
 /// back negative.
@@ -948,17 +955,7 @@ pub fn arm_with(
     {
         asks.push(("swofty.tracks".to_owned(), vec![TRACK_SLOTS.to_owned()]));
     }
-    for p in &built.plugins {
-        let id = &p.plugin.addon;
-        match asks.iter_mut().find(|(asked, _)| asked == id) {
-            Some((_, names)) => {
-                if !names.iter().any(|n| n == PLUGIN_CAPABILITY) {
-                    names.push(PLUGIN_CAPABILITY.to_owned());
-                }
-            }
-            None => asks.push((id.clone(), vec![PLUGIN_CAPABILITY.to_owned()])),
-        }
-    }
+    let api = (built.scripts || !built.plugins.is_empty()) && !api_off();
     let no_dlls = match built.plugins.is_empty() {
         true => "",
         false => "; the addons' DLLs are not placed",
@@ -985,7 +982,7 @@ pub fn arm_with(
             }
         }
     }
-    if arm_of(&asks, "").is_none() {
+    if !api && arm_of(&asks, "").is_none() {
         return clear();
     }
     let Some(dist) = dist.filter(|d| holds_dist(d)) else {
@@ -1005,9 +1002,20 @@ pub fn arm_with(
             return clear();
         }
     };
-    let Some(mut arm) = arm_of(&asks, &sha) else {
-        return clear();
+    let mut arm = match arm_of(&asks, &sha) {
+        Some(arm) => arm,
+        None if api => Arm {
+            schema: 1,
+            exe_sha256: sha.to_ascii_lowercase(),
+            capabilities: Vec::new(),
+            addons: BTreeMap::new(),
+            track_slots: Vec::new(),
+        },
+        None => return clear(),
     };
+    if api {
+        arm.capabilities.push(API.to_owned());
+    }
     if !built.track_slots.is_empty() {
         let mut slots = built.track_slots.clone();
         slots.sort_by_key(|s| s.id);
@@ -1072,7 +1080,7 @@ pub fn arm_with(
                     .capabilities
                     .iter()
                     .map(String::as_str)
-                    .filter(|c| !build.has(c))
+                    .filter(|c| *c != API && !build.has(c))
                     .collect();
                 if !lacking.is_empty() {
                     built.warnings.push(format!(

@@ -610,8 +610,27 @@ fn a_build_names_every_record_it_left_out_unless_its_addon_is_off_and_play_sees_
                 name: "Addon a.on".into(),
             }],
             late: false,
+            either: false,
         })
         .collect();
+    let culprit = |name: &str| Culprit {
+        id: name.into(),
+        name: name.into(),
+    };
+    let clash = Problem {
+        text: String::new(),
+        turn_off: vec![culprit("One"), culprit("Two")],
+        late: false,
+        either: true,
+    };
+    assert_eq!(
+        way_out(std::slice::from_ref(&clash)).as_deref(),
+        Some("Turn off one of One and Two in the Library to play.")
+    );
+    assert_eq!(
+        way_out(&[many[0].clone(), clash]).as_deref(),
+        Some("Turn off Addon a.on and one of One and Two in the Library to play without them.")
+    );
     let summary = dir.join(SAVED_FILE);
     let text = refusal(&many, &summary);
     assert!(
