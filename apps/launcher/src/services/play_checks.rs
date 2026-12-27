@@ -239,6 +239,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                         left_out_noted = true;
                         notes.push(note);
                     }
+                    notes.extend(timings.time("looks", || look_note(&store, &p, &installed, &catalog)));
                     if let Some(note) = room
                         .then(|| room_missing_entrants_note(last.as_ref(), &p))
                         .flatten()
@@ -580,12 +581,12 @@ fn missing_career_tracks(
         match swofty_core::game_folder::baseline::Identity::detect_cached(&store.root, game, build_id) {
             Ok(identity) => identity,
             Err(e) => {
-                return (
-                    Vec::new(),
-                    Some(format!(
-                        "[play] career tracks: not checked, the game's version could not be read ({e})"
-                    )),
+                let mut line = String::new();
+                let _ = write!(
+                    line,
+                    "[play] career tracks: not checked, the game's version could not be read ({e})"
                 );
+                return (Vec::new(), Some(line));
             }
         };
     let game = swofty_core::install::Game {
@@ -598,10 +599,9 @@ fn missing_career_tracks(
     let found = match swofty_core::build::career_tracks(store, &profile.name, &game, std16, &saved) {
         Ok(found) => found,
         Err(e) => {
-            return (
-                Vec::new(),
-                Some(format!("[play] career tracks: not checked ({e})")),
-            );
+            let mut line = String::new();
+            let _ = write!(line, "[play] career tracks: not checked ({e})");
+            return (Vec::new(), Some(line));
         }
     };
     let accepted = store.config().career_tracks_accepted;
@@ -617,35 +617,38 @@ fn career_tracks_line(
     accepted: &std::collections::BTreeMap<String, BTreeSet<String>>,
 ) -> (Option<String>, Vec<MissingRound>) {
     let asked = unanswered(&found.missing, accepted);
-    let mut parts: Vec<String> = found
-        .missing
-        .iter()
-        .map(|r| {
-            let track = r.track.as_deref().unwrap_or("a track of no known addon");
-            format!("{} round {}: {track} (id {}, {:?})", r.mode, r.round, r.id, r.why)
-        })
-        .collect();
+    let mut parts = String::new();
+    for r in &found.missing {
+        let track = r.track.as_deref().unwrap_or("a track of no known addon");
+        let _ = write!(
+            parts,
+            "; {} round {}: {track} (id {}, {:?})",
+            r.mode, r.round, r.id, r.why
+        );
+    }
     if !parts.is_empty() {
-        parts.push(match asked.is_empty() {
-            true => "Play anyway was chosen for them before".to_owned(),
-            false => "Play asks".to_owned(),
+        parts.push_str(match asked.is_empty() {
+            true => "; Play anyway was chosen for them before",
+            false => "; Play asks",
         });
     }
     if !found.unsure.is_empty() {
         let ids: Vec<String> = found.unsure.iter().map(i64::to_string).collect();
-        parts.push(format!("ids only the game can tell about: {}", ids.join(", ")));
+        let _ = write!(parts, "; ids only the game can tell about: {}", ids.join(", "));
     }
     if !saved.unread.is_empty() {
-        parts.push(format!("careers that don't read: {}", saved.unread.join(", ")));
+        let _ = write!(parts, "; careers that don't read: {}", saved.unread.join(", "));
     }
     let others = saved
         .careers
         .len()
         .saturating_sub(saved.rounds.len() + saved.unread.len());
     if others > 0 && !parts.is_empty() {
-        parts.push(format!("{others} career(s) the save holds no calendar of"));
+        let _ = write!(parts, "; {others} career(s) the save holds no calendar of");
     }
-    let line = (!parts.is_empty()).then(|| format!("[play] career tracks: {}", parts.join("; ")));
+    let line = parts
+        .strip_prefix("; ")
+        .map(|parts| ["[play] career tracks: ", parts].concat());
     (line, asked)
 }
 
@@ -936,6 +939,44 @@ fn lonely(
         notes.push(lonely_note(&base, &family));
     }
     notes
+}
+
+/// The notice for careers in the profile's save whose driver wears a look from an addon that is off or not
+/// installed: the game crashes when it shows that driver.
+fn look_note(
+    store: &Store,
+    profile: &swofty_core::profile::Profile,
+    installed: &std::collections::BTreeMap<String, swofty_core::manifest::AddonManifest>,
+    catalog: &[swofty_core::catalog::Addon],
+) -> Option<Note> {
+    use swofty_core::stdlib::careers;
+    let order = swofty_core::profile::resolver::resolve(profile, installed)
+        .ok()?
+        .order;
+    let mut list = careers::read(&careers::data_path(&store.root));
+    list.retain(|c| !careers::missing_looks(c, &order, installed).is_empty());
+    let mut addons = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    for c in careers::in_save_of(&list, &store.root, &profile.name) {
+        for id in careers::missing_looks(c, &order, installed) {
+            let known = installed.get(id).map(|m| m.name.clone());
+            let listed = || catalog.iter().find(|a| a.id == id).map(|a| a.name.clone());
+            addons.insert(known.or_else(listed).unwrap_or_else(|| id.to_owned()));
+        }
+        names.insert(match c.label.is_empty() {
+            true => c.career.clone(),
+            false => c.label.clone(),
+        });
+    }
+    (!addons.is_empty()).then(|| Note::warning(tr("Careers that need addons"), look_text(&names, &addons)))
+}
+
+fn look_text(careers: &BTreeSet<String>, addons: &BTreeSet<String>) -> String {
+    trf!(
+        "Your driver in {careers} wears a look from {addons}, which is off or not installed. F1 25 may crash when you open that career. Install it again or turn it on, then press Play again.",
+        careers = launch::some_of(careers),
+        addons = launch::some_of(addons)
+    )
 }
 
 /// The notice for addons that are on whose installed version was withdrawn from the Addon Browser.
@@ -1251,6 +1292,16 @@ mod tests {
         assert!(fresh_room_missing_entrants(Some(&last), 30.0).is_none());
         p.set_enabled("t.b", true).unwrap();
         assert!(room_missing_entrants_note(Some(&last), &p).is_none());
+    }
+
+    #[test]
+    fn a_career_whose_drivers_look_is_missing_names_the_addon() {
+        let text = look_text(
+            &BTreeSet::from(["Alex Albon, 2021".to_owned()]),
+            &BTreeSet::from(["SWOFTY 2020".to_owned()]),
+        );
+        assert!(text.starts_with("Your driver in Alex Albon, 2021 wears a look from SWOFTY 2020,"));
+        assert!(text.ends_with("Install it again or turn it on, then press Play again."));
     }
 
     #[test]

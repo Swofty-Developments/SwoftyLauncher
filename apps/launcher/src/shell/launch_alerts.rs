@@ -128,6 +128,10 @@ pub(super) fn show_launch_failed(
         launch::Cause::EaFileOut { repair } => {
             (tr("F1 25 was not started"), ea_file_out_text(*repair).to_owned())
         }
+        launch::Cause::RoomWithoutLoader { unsupported } => (
+            tr("F1 25 was not started"),
+            room_without_loader_text(*unsupported).to_owned(),
+        ),
         _ => (f.title(), f.text()),
     };
     window.open_alert_dialog(cx, move |alert, _, _| {
@@ -231,6 +235,16 @@ fn ea_file_out_text(repair: bool) -> &'static str {
     }
 }
 
+/// Why a room's start was stopped before F1 25 opened, and what to do.
+fn room_without_loader_text(unsupported: bool) -> &'static str {
+    match unsupported {
+        false => {
+            tr("F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.")
+        }
+        true => tr("This version of F1 25 isn't supported in rooms yet."),
+    }
+}
+
 /// The play bar's line for a launch that failed without a crash.
 pub(super) fn launch_headline(f: &launch::Failure) -> String {
     match &f.cause {
@@ -241,6 +255,7 @@ pub(super) fn launch_headline(f: &launch::Failure) -> String {
         launch::Cause::EaFileOut { .. } => {
             tr("F1 25 was not started: EA AntiCheat's own file isn't back in the game folder").to_owned()
         }
+        launch::Cause::RoomWithoutLoader { unsupported } => room_without_loader_text(*unsupported).to_owned(),
         _ => f.headline(),
     }
 }
@@ -344,7 +359,16 @@ mod tests {
     use swofty_core::diagnostics::launch::{Cause, Failure};
     use swofty_core::saves::plain::inject::{self, Refused};
 
-    use super::{ea_file_out_text, launch_headline, show_restore_refused};
+    use super::{ea_file_out_text, launch_headline, room_without_loader_text, show_restore_refused};
+
+    #[test]
+    fn a_rooms_stopped_start_says_what_the_cli_says() {
+        for unsupported in [false, true] {
+            let f = Failure::new(Cause::RoomWithoutLoader { unsupported });
+            assert_eq!(room_without_loader_text(unsupported), f.text());
+            assert_eq!(launch_headline(&f), f.headline());
+        }
+    }
 
     #[test]
     fn a_start_stopped_for_eas_file_says_what_the_cli_says() {

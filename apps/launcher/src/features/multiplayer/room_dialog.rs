@@ -8,6 +8,7 @@ use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::multiplayer::types::RoomSummary;
+use swofty_core::profile::VANILLA;
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::career_code_hint;
@@ -245,6 +246,7 @@ impl Shell {
             .child(Field::new(tr("Who can join"), who))
             .child(Field::new(tr("Players"), self.players_menu(cx)))
             .child(self.addons_check(p, cx))
+            .children((self.library.profile.name == VANILLA).then(|| Callout::info(vanilla_room_text())))
             .children(self.room_software_line().map(Callout::info))
             .children(m.error.clone().map(Callout::error))
             .child(self.dialog_foot(create, cx))

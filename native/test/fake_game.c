@@ -3734,6 +3734,7 @@ static void stage_early(void)
            (long long)probe[32], wrap);
     expect(site == 7 && probe[32] == 1 && wrap == 91,
            "stages: the early plugin's site and wrap are installed at the entries of both targets");
+    expect(fake_caller() == 1 && probe[45] == 1, "stages: the early plugin's site runs on a call and the callee is the game's");
     if (mx)
         CloseHandle(mx);
 }
@@ -3780,6 +3781,9 @@ static int stage_window(HWND w)
     expect(probe[40] == 5, "stages: fn<Fake_Stage_Plain>, whose KB address holds other bytes, is found by a scan and runs");
     expect(fake_stage_site() == 7 && probe[32] == 3 && fake_stage_wrap() == 91 && fake_stage_plain() == 5,
            "stages: the game's own calls still go through the early hooks, the unhooked target is vanilla");
+    int64_t sited = probe[45];
+    expect(fake_caller() == 1 && probe[45] == sited + 1,
+           "stages: a redirect that loads after a site on the same call is left out, the site still runs");
     printf("%s (%d failure(s))\n", fails ? "FAILED" : "ALL PASSED", fails);
     DestroyWindow(w);
     return fails != 0;
