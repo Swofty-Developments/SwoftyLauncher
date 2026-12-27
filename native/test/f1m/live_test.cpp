@@ -4260,7 +4260,7 @@ static void car_setups()
 
         order(101.5f);
         weekend_stage(1);
-        std::this_thread::sleep_for(std::chrono::milliseconds(600));
+        check::pass_time(600);
         l.on_engine_tick();
         weekend_stage(9);
         expect(start(2, 98) == 98, "nor does a race's reach the next weekend's");
