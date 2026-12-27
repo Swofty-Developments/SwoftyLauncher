@@ -801,9 +801,19 @@ static void linked_panels()
            "linked: an element a saved file left behind joins the panel on its next move");
 
     live = defs;
-    live[boosts].x = 1;
+    live[boosts] = {-3, 2, 0.8f, 1.2f, true};
+    place(group, {1.4f, 0.2f, 1, 1, true}, defs);
+    expect(near(live[boosts].x, -2) && near(live[boosts].y, 2) && near(live[boosts].scale, 1.2f) &&
+               near(live[boosts].opacity, 0.8f),
+           "linked: an element saved at a place of its own keeps it and moves along from there");
+    for (int i = 1; i <= 100; i++)
+        place(group, {1.4f, 0.2f, 1, 1 + 0.001f * float(i), true}, defs);
+    expect(near(live[boosts].scale, 1.1f) && near(live[goals].scale, 1.1f), "linked: a slow drag of the size reaches them");
+
+    live = defs;
     place(group, {1.4f, 0.2f, 1, 1, true}, {});
-    expect(near(live[boosts].x, 2) && near(live[boosts].y, 0.2f), "linked: without defaults they move by what the panel moved");
+    expect(near(live[boosts].x, 1.4f) && near(live[goals].y, -1.8f),
+           "linked: without defaults they move by what the panel moved");
 
     o::Library lib;
     o::set_hidden(lib, practice, "favourite_goals", true);

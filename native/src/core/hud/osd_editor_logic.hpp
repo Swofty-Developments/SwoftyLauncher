@@ -181,14 +181,13 @@ inline Place clamped(Place p)
 }
 
 // Where an element the game links to a group element goes when that one is placed at `leader`. As in the game's own
-// editor it keeps its distance to the group element and takes a changed size, opacity or visibility from it. The two
-// `from` places are the defaults, so elements an earlier write left behind come back too.
+// editor it keeps its distance to the group element and takes a changed size, opacity or visibility from it.
 inline Place follow(const Place &leader, const Place &leader_from, const Place &from)
 {
     Place p = from;
     p.x += leader.x - leader_from.x;
     p.y += leader.y - leader_from.y;
-    uint8_t changed = between(leader_from, leader).fields;
+    uint8_t changed = between(leader_from, leader, 0).fields;
     if (changed & SHOWN)
         p.enabled = leader.enabled;
     if (changed & OPACITY)
@@ -268,8 +267,10 @@ inline Links links_of(const std::unordered_map<uint32_t, std::vector<uint32_t>> 
     return out;
 }
 
-// The linked elements' new places once the element `key` moved from `was` to `now`. `live` and `defaults` look a key up
-// in the game's two maps: bool(uint32_t, Place &).
+// The linked elements' new places once the element `key` moved from `was` to `now`. One that still sits at its default
+// while the group element does not was left behind by an older version, which wrote the group element alone: it joins the
+// group again. One with a place of its own keeps its distance. `live` and `defaults` look a key up in the game's two
+// maps: bool(uint32_t, Place &).
 template <class Live, class Defaults>
 std::vector<std::pair<uint32_t, Place>> linked_places(const Links &links, uint32_t key, const Place &was, const Place &now,
                                                       const Live &live, const Defaults &defaults)
@@ -279,12 +280,12 @@ std::vector<std::pair<uint32_t, Place>> linked_places(const Links &links, uint32
     if (it == links.of.end())
         return out;
     Place leader_from;
-    bool known = defaults(key, leader_from);
+    bool moved = defaults(key, leader_from) && !same(was, leader_from);
     for (uint32_t k : it->second) {
         Place at, from;
         if (!live(k, at))
             continue;
-        out.push_back({k, known && defaults(k, from) ? follow(now, leader_from, from) : follow(now, was, at)});
+        out.push_back({k, moved && defaults(k, from) && same(at, from) ? follow(now, leader_from, from) : follow(now, was, at)});
     }
     return out;
 }
