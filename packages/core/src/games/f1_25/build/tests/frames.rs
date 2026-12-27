@@ -357,6 +357,7 @@ fn a_later_build_links_the_kept_refit() {
         let mut built = rig.built(n, &rig.track);
         fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
         assert_eq!(entries(&rig, "used"), used);
+        assert_eq!(entries(&rig, "frames"), 1, "kept for the age of frames");
     }
 }
 

@@ -89,6 +89,13 @@ fn record(archives: &Path, key: &str) -> PathBuf {
     ArchiveEntry::at(archives, key).path().with_extension("json")
 }
 
+/// Marks the entry under `key`, when there is one, as a refit of frames.
+fn mark(archives: &Path, key: &str) {
+    if record(archives, key).is_file() {
+        crate::cache::mark_frames(ArchiveEntry::at(archives, key).path());
+    }
+}
+
 /// What the cache takes as the contents of an archive.
 enum Contents {
     Known(String),
@@ -121,12 +128,14 @@ fn contents(src: &Path, cache: &Path, archives: &Path, name: &str, read: &mut u6
     let nothing = record(archives, &key);
     if nothing.is_file() {
         crate::cache::mark_used(ArchiveEntry::at(archives, &key).path());
+        mark(archives, &key);
         return Ok(Contents::Nothing { earlier: true });
     }
     if !ErpFile::open(src)?.needs_refit()? {
         let dir = nothing.parent().expect("has parent");
         if std::fs::create_dir_all(dir).is_ok() {
             std::fs::write(&nothing, b"[0,[]]").ok();
+            mark(archives, &key);
         }
         return Ok(Contents::Nothing { earlier: false });
     }
@@ -262,6 +271,7 @@ fn one(job: &Job, cache: &Path, go_on: &mut dyn FnMut(usize, usize) -> bool) -> 
     if partly {
         std::fs::remove_file(record(&archives, &key)).ok();
     }
+    mark(&archives, &key);
     made.earlier = !looked;
     made.packed = packed;
     if packed > 0 {
