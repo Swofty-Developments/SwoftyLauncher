@@ -98,15 +98,16 @@ enum Contents {
     },
 }
 
-/// The [`Contents`] of `src`. Another file than a build's is known as the build hash knows it: a small one by
-/// its data, a larger one by its path, size and write time. A file a build made is known by its data, since
-/// each build writes it to a folder of its own, and one with nothing to pack also by its size and write time,
-/// which a link keeps, so a later build does not open it. `read` counts the bytes of the files read in full.
+/// The [`Contents`] of `src`. A file of an addon or one a build hook wrote, wherever it is, is known as the
+/// build hash knows it: a small one by its data, a larger one by its path, size and write time. A file a build
+/// made is known by its data, since each build writes it to a folder of its own, and one with nothing to pack
+/// also by its size and write time, which a link keeps, so a later build does not open it. `read` counts the
+/// bytes of the files read in full.
 fn contents(src: &Path, cache: &Path, archives: &Path, name: &str, read: &mut u64) -> Result<Contents> {
     let unreadable = || Error::Other(format!("{} can't be read", src.display()));
     let meta = std::fs::metadata(src).map_err(io_err(src))?;
-    if !src.starts_with(cache) {
-        let hook = cache.parent().is_some_and(|root| hook_written(root, src));
+    let hook = cache.parent().is_some_and(|root| hook_written(root, src));
+    if hook || !src.starts_with(cache) {
         return match small_file_digest(src, &meta, hook)? {
             Some(digest) => {
                 *read += meta.len();

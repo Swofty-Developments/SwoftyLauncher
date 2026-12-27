@@ -292,6 +292,43 @@ fn a_small_file_replaced_with_its_size_and_write_time_kept_is_packed_again() {
     assert_ne!(placed[0], placed[1]);
 }
 
+/// Writes an archive with a wide frame of `data` over the start of the file at `path`, made `len` bytes long,
+/// and puts its write time back when it had one.
+fn replace_keeping_size_and_time(path: &Path, data: &[u8], len: u64) {
+    use std::io::Write;
+    let written = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let fragment = Fragment::new(*b"mesh", data.len() as u64, 0, ZSTD, wide_frame(data));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut file = std::fs::File::create(path).unwrap();
+    file.write_all(&archive(fragment)).unwrap();
+    file.set_len(len).unwrap();
+    if let Some(written) = written {
+        file.set_modified(written).unwrap();
+    }
+}
+
+#[test]
+fn a_hook_written_file_is_known_by_its_data_up_to_64_mib() {
+    let rig = Rig::new("hook");
+    let mut builds = 0;
+    for folder in [rig.root.join("addon-data/t.a"), rig.cache().join("addons/t.a")] {
+        for (len, by_data) in [(64 << 20, true), ((64 << 20) + 1, false)] {
+            let src = folder.join(format!("{len}.erp"));
+            let placed: Vec<Vec<u8>> = [b"kerb ".repeat(900), b"apex ".repeat(900)]
+                .iter()
+                .map(|data| {
+                    replace_keeping_size_and_time(&src, data, len);
+                    builds += 1;
+                    let mut built = rig.built(builds, &src);
+                    fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
+                    std::fs::read(&built.plan.added["tracks/ring.ERP"]).unwrap()
+                })
+                .collect();
+            assert_eq!(placed[0] != placed[1], by_data, "{}", src.display());
+        }
+    }
+}
+
 #[test]
 fn a_later_build_takes_nothing_to_pack_from_the_cache() {
     let rig = Rig::new("nothing");
