@@ -1134,7 +1134,8 @@ pub const APP: steam::options::App = steam::options::App {
     running: || running().first().map(|r| r.pid),
 };
 
-/// Whether an addon on in `root` asks for a native capability this launcher knows.
+/// Whether an addon on in `root` lists a native capability this launcher knows, or ships a DLL. Scripts alone don't count:
+/// Play sets no launch option for them.
 pub fn native_asked(root: &Path) -> bool {
     native_asked_in(root, crate::games::f1_manager_24::saves::folder().as_deref())
 }
@@ -1147,12 +1148,7 @@ pub fn native_asked_in(root: &Path, saves_dir: Option<&Path>) -> bool {
             .iter()
             .any(|n| native::CAPABILITIES.contains(&n.as_str()))
             || !a.manifest.operations.is_empty()
-            || (!native::api_off() && has_scripts(root, &a.manifest.id, a.manifest.entry.as_deref()))
     }) || standins_asked_in(root, saves_dir)
-}
-
-fn has_scripts(root: &Path, id: &str, entry: Option<&str>) -> bool {
-    build::addons::entry_of(&Store::new(root).addons_dir().join(id), id, entry).is_some()
 }
 
 /// Whether the build gives an own track id a stand-in (an id a save races whose addon is off or not installed), which
