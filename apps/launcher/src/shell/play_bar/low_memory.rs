@@ -200,6 +200,7 @@ mod tests {
                 steps: Vec::new(),
             }),
             crashed: true,
+            not_responding: false,
             summary: String::new(),
             auto: None,
         }

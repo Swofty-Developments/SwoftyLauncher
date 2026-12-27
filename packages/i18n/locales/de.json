@@ -1946,6 +1946,8 @@
   "Opening the room": "Raum wird geöffnet",
   "Joining the room": "Raum wird betreten",
   "Checking your addons": "Deine Addons werden geprüft",
+  "Checking your addons: {done} of {total}, {read} of {whole}": "Deine Addons werden geprüft: {done} von {total}, {read} von {whole}",
+  "Checking addons: {read} of {whole}": "Addons werden geprüft: {read} von {whole}",
   "Matching the host's addons": "Addons des Hosts werden abgeglichen",
   "F1 25 has to restart for the room": "F1 25 muss für den Raum neu starten",
   "Restarting F1 25 for the room": "F1 25 wird für den Raum neu gestartet",
@@ -2647,5 +2649,14 @@
   "the game has no room for it": "das Spiel hat keinen Platz dafür",
   "its addon can't add it": "ihr Addon kann sie nicht hinzufügen",
   "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "ihre Nummer auf diesem PC hat sich geändert; wähle sie bei geladener Karriere vor diesem Rennen mit „Replace track“ im Karriere-Editor neu",
-  "no addon on this PC has it": "kein Addon auf diesem PC hat sie"
+  "no addon on this PC has it": "kein Addon auf diesem PC hat sie",
+  "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.": "F1 25 lädt noch. Windows zeigt es vielleicht kurz als „Keine Rückmeldung“ an. Schließe es nicht.",
+  "F1 25 was closed while it wasn't responding": "F1 25 wurde geschlossen, während es nicht reagierte",
+  "We couldn't tell why it wasn't responding": "Wir konnten nicht feststellen, warum es nicht reagierte",
+  "F1 25 can stop responding for a moment while it loads. If it was still loading, start it again and give it time. If it happens again, the developers can look at your logs.": "F1 25 reagiert beim Laden manchmal kurz nicht. Falls es noch geladen hat, starte es erneut und gib ihm Zeit. Passiert es wieder, können sich die Entwickler deine Logs ansehen.",
+  "Press {button} and say what you were doing when it closed.": "Drücke {button} und beschreibe, was du gemacht hast, als es geschlossen wurde.",
+  "The launcher is sending your logs to the developers…": "Der Launcher sendet deine Logs an die Entwickler…",
+  "Your logs were already sent to the developers. You don't need to send them again.": "Deine Logs wurden bereits an die Entwickler gesendet. Du musst sie nicht noch einmal senden.",
+  "Your logs couldn't be sent by themselves. {why}": "Deine Logs konnten nicht automatisch gesendet werden. {why}",
+  "Closed while not responding {when}": "Geschlossen, während es nicht reagierte: {when}"
 }

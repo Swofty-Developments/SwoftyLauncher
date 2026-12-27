@@ -13,6 +13,7 @@ use crate::ops::{DbOps, ErpOp, Rewrite};
 mod db;
 mod hidden_rows;
 mod lines;
+pub(crate) mod list_rows;
 mod results;
 mod setup;
 mod writers;
@@ -159,6 +160,9 @@ pub struct Planner<'a> {
     overlays: Option<&'a OverlayNames<'a>>,
     mipmaps: Option<&'a MipmapNames<'a>>,
     row_ids: Option<RefCell<crate::row_ids::Store>>,
+    keep_list_rows: bool,
+    // The driver pools whose added rows a lowered count would have hidden, by path.
+    kept_pools: BTreeSet<String>,
 }
 
 /// The resource names in an `erp.overlay` op's archive.

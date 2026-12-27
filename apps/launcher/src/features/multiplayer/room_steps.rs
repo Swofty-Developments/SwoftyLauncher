@@ -43,6 +43,8 @@ impl Shell {
             entered: m.game.entered,
             saved_copy: m.game.saved_copy() || client::saved_copy(),
             own_fix: OwnFix::of(self.updates.knows_newer_launcher(), m.newer_module),
+            loading_silent: self.game.loading_silent,
+            not_responding: self.game.session.as_ref().is_some_and(|s| s.not_responding()),
         }
     }
 

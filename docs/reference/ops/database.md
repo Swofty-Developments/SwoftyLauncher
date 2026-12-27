@@ -638,10 +638,21 @@ A mod made for an earlier game version can lower a count and leave stock rows ab
 When an addon sets a count to a number below rows that another addon added earlier in the load order, the game doesn't read those rows. The build keeps the count as it was set, warns, and counts the two addons as a database conflict:
 
 ```text
-F2 Season: its row count hides 130 row(s) that More Drivers added to entrants.entrant_lists.entrant_list_67.entrant (f1_2026_driver_pool): the count is 16, and the game reads no row past it. Turn one of the two off, or move F2 Season above More Drivers
+F2 Season: its row count hides 2 row(s) that More Cars added to entrants.entrant_lists.entrant_list_1.entrant (f2_2025): the count is 22, and the game reads no row past it. Turn one of the two off, or move F2 Season above More Cars
 ```
 
 The build looks at rows that `add-row` added. To take a stock row out of a list, don't rely on a fixed count: another addon may have added rows after it.
+
+The game's driver pools are the exception (the lists `entrants.entrant_lists.entrant_list_N` whose label ends in `_driver_pool`). There a count that an addon lowers is read as if the rows other addons added before weren't there. The build takes out the rows that count hides, keeps the added rows, moves them down in order and prints a line:
+
+```text
+F2 Season: sets the row count of f1_2026_driver_pool to 16; the build takes out 1 row(s); the build keeps the rows other addons added (130 of More Drivers); the count is 146
+```
+
+- An added row whose `entrant_reference` names an entrant that has no row any more is taken out instead of kept.
+- A pool that the addon gives another label keeps the count as it is set, with the warning above.
+- Rows you address by number after such a line can be other rows than in the game's own pool; use labels.
+- Set the environment variable `SWOFTY_KEEP_LIST_ROWS` to `0` for the build to take each count as it is set, with the warning above. Players of a multiplayer room need the same setting.
 
 ## Rows SwoftyMod adds
 

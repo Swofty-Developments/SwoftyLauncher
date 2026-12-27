@@ -111,6 +111,10 @@ impl Build for Pipeline {
         stdlib::routes::lower(dir, m)
     }
 
+    fn switched(&self) -> Option<&'static str> {
+        planner::list_rows::off().then_some("list rows off")
+    }
+
     fn short_textures(
         &self,
         store: &crate::store::Store,

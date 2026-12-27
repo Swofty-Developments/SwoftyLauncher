@@ -1187,9 +1187,15 @@ impl Rig {
     }
 
     fn room(&self, addons: &[HostAddon]) -> (Profile, Vec<LeftOff>) {
-        write_room_profile(&self.store, addons, &BTreeMap::new(), "mine", || {
-            Some(self.listing.clone())
-        })
+        let listing = || Some(self.listing.clone());
+        write_room_profile(
+            &self.store,
+            addons,
+            &BTreeMap::new(),
+            "mine",
+            listing,
+            &ReadWatch::default(),
+        )
         .unwrap()
     }
 
@@ -1319,7 +1325,15 @@ fn a_joiner_plays_the_hosts_cosmetic_addons_as_the_host_does_and_leaves_their_ow
         BTreeMap::from([("amount".to_owned(), json!(9))]),
     )]);
     let join = |listing: Option<Vec<Addon>>| {
-        write_room_profile(&rig.store, &named, &options, "mine", || listing).unwrap()
+        write_room_profile(
+            &rig.store,
+            &named,
+            &options,
+            "mine",
+            || listing,
+            &ReadWatch::default(),
+        )
+        .unwrap()
     };
 
     let (p, left_off) = join(Some(rig.listing.clone()));
@@ -1369,11 +1383,45 @@ fn a_hosts_cosmetic_addon_from_a_file_that_isnt_here_is_named_as_missing() {
 fn without_a_listing_a_cosmetic_addon_is_left_off_as_unchecked() {
     let mut rig = Rig::new("offline");
     rig.add("x.listed", true, true);
-    let (p, left_off) = write_room_profile(&rig.store, &[], &BTreeMap::new(), "mine", || None).unwrap();
+    let (p, left_off) = write_room_profile(
+        &rig.store,
+        &[],
+        &BTreeMap::new(),
+        "mine",
+        || None,
+        &ReadWatch::default(),
+    )
+    .unwrap();
     assert!(on(&p).is_empty());
     assert_eq!(why(&left_off), [("x.listed", Barred::Unreachable)]);
     let check = room_check(&rig.store, "mine", || None).unwrap();
     assert!(!check.listing);
+}
+
+#[test]
+fn a_stop_leaves_the_saved_room_profile_as_it_is() {
+    let mut rig = Rig::new("stopped");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", false, false);
+    let named = [host("x.file", "File", "1.0.0", None, None)];
+    let (saved, _) = rig.room(&named);
+    assert_eq!(on(&saved), ["x.file", "x.listed"]);
+    for while_listing in [false, true] {
+        let watch = ReadWatch::default();
+        let mut asked = false;
+        if !while_listing {
+            watch.stop();
+        }
+        let listing = || {
+            asked = true;
+            watch.stop();
+            Some(rig.listing.clone())
+        };
+        let end = write_room_profile(&rig.store, &[], &BTreeMap::new(), "mine", listing, &watch);
+        assert!(matches!(end, Err(crate::Error::Cancelled)), "{end:?}");
+        assert!(asked);
+        assert_eq!(rig.store.profile(ROOM_PROFILE).unwrap(), saved);
+    }
 }
 
 #[test]

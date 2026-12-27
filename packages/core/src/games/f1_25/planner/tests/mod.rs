@@ -6,6 +6,7 @@ use crate::ops::DbReport;
 
 mod db;
 mod hidden_rows;
+mod list_rows;
 mod routes;
 mod skips;
 mod waits;
