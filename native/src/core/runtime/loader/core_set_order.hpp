@@ -106,6 +106,7 @@ enum class CoreSetId : uint8_t {
     coop_list,
     scene_head,
     lobby_tab,
+    saved_race,
     count,
 };
 
@@ -205,6 +206,7 @@ constexpr std::array<std::string_view, CORE_SET_COUNT> CORE_SET_NAMES = {
     "coop_list",
     "scene_head",
     "lobby_tab",
+    "saved_race",
 };
 
 constexpr std::string_view core_set_name(CoreSetId id) { return CORE_SET_NAMES[size_t(id)]; }
@@ -303,6 +305,7 @@ constexpr std::array<CoreSetId, CORE_SET_COUNT - 1> COMMIT_ORDER = {
     CoreSetId::coop_list,
     CoreSetId::scene_head,
     CoreSetId::lobby_tab,
+    CoreSetId::saved_race,
 };
 
 constexpr bool settles(CoreSetId id) { return id != CoreSetId::garage_placement; }
