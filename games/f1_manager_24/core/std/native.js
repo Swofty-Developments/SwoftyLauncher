@@ -86,6 +86,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     let reporter = null;
     let ordersWatch = null;
     const firstUse = [];
+    const announced = new Set();
 
     function setState(next, reason) {
         const changed = next !== state || (reason || "") !== why;
@@ -130,6 +131,28 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
         };
     }
 
+    // The core puts in an event's hooks only once it hears that someone listens, once a name on each connection.
+    function announce(event, addon) {
+        if (!socket || event === CONNECTION || announced.has(event))
+            return;
+        announced.add(event);
+        const ws = socket;
+        new Promise((resolve) => waiting.unshift({ addon, capability: "", method: "listen", args: { event }, urgent: true, resolve })).then((r) => {
+            if (socket !== ws || r.status === "ok" || (r.status === "refused" && String(r.reason).indexOf("unknown core method") >= 0))
+                return;
+            log.scoped(addon).warn("native event " + event + " doesn't fire: " + r.status + (r.reason ? " (" + r.reason + ")" : ""));
+        });
+    }
+
+    function announceAll() {
+        announced.clear();
+        for (const [event, list] of listeners) {
+            const first = list.find((l) => l.owner !== CORE_ADDON);
+            if (first)
+                announce(event, first.owner);
+        }
+    }
+
     function failed() {
         discovery = null;
         attempts++;
@@ -163,6 +186,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
             port = found.port;
             hello = found.hello;
             attach(found.socket);
+            announceAll();
             setState("open", "");
             firstDone(true);
             flush();
@@ -317,7 +341,10 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
                 want();
             if (name === LOCAL_COMMAND)
                 uses(addon, "race.control");
-            return keep(listen(name, fn, addon));
+            const handle = keep(listen(name, fn, addon));
+            announce(name, addon);
+            flush();
+            return handle;
         };
         return Object.freeze({
             get available() { return available(); },

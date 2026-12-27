@@ -16,7 +16,10 @@ function define(file, lookup) {
     return exports;
 }
 
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
 function load(answer) {
+    const warned = [];
     const sent = [];
     const opened = [];
     let socket = null;
@@ -35,7 +38,7 @@ function load(answer) {
         opened.push(socket);
         return Promise.resolve({ port: 47830, socket, hello: { capabilities: { "race.read": "ok", "career.flow": "ok" } } });
     };
-    const log = { core: { info() { }, warn() { }, error() { } }, scoped: () => log.core };
+    const log = { core: { info() { }, warn(text) { warned.push(text); }, error() { } }, scoped: () => log.core };
     const trigger = { watch(fn) { watcher = fn; return { remove() { } }; }, hooked: () => true };
     const native = define("std/native.js", {
         "../lib/native": { connect, hello: () => Promise.resolve(null) },
@@ -43,7 +46,8 @@ function load(answer) {
         "../lib/trigger": trigger,
     });
     const wrappers = define("std/wrappers.js", { "./tracks": {}, "./gate": { drop() { } } });
-    return { native, wrappers, sent, opened, push: (event, data) => socket.onmessage({ data: JSON.stringify({ event, data }) }), order: (...args) => watcher(args) };
+    const drop = () => socket.onclose();
+    return { native, wrappers, sent, opened, warned, drop, push: (event, data) => socket.onmessage({ data: JSON.stringify({ event, data }) }), order: (...args) => watcher(args) };
 }
 
 test("an addon that lists nothing reads what the native side can do and calls any of it", async () => {
@@ -125,4 +129,51 @@ test("race orders are reported on behalf of the first addon that uses race.contr
     w.sent.length = 0;
     w.order("DriverCommandPaceChange", 3, 2);
     assert.deepEqual(w.sent.map((m) => [m.addon, m.capability, m.method]), [["b.control", "", "local_command"]]);
+});
+
+const listened = (w) => w.sent.filter((m) => m.method === "listen").map((m) => [m.addon, m.capability, m.args.event]);
+
+test("the core hears once a connection which events addons listen for, before their calls", async () => {
+    const w = load();
+    const a = w.native.forAddon("a.one");
+    const b = w.native.forAddon("b.two");
+    w.native.listen("career.page_ask", () => { });
+    a.on("day_advanced", () => { });
+    b.on("day_advanced", () => { });
+    b.on("connection", () => { });
+    await a.call("game", "state", null);
+    assert.deepEqual(w.sent.map((m) => m.method), ["listen", "state"]);
+    w.wrappers.flow(b).onContinue(() => { });
+    b.on("you.mod.lap", () => { });
+    await settle();
+    const all = [["a.one", "", "day_advanced"], ["b.two", "", "continue_pressed"], ["b.two", "", "you.mod.lap"]];
+    assert.deepEqual(listened(w), all);
+    w.sent.length = 0;
+    w.drop();
+    await a.ready;
+    await settle();
+    assert.deepEqual(listened(w).sort(), all.sort());
+});
+
+test("an event that can't fire is said, and a core without listen is left alone", async () => {
+    for (const [reply, said] of [
+        [{ status: "unavailable", reason: "build" }, 1],
+        [{ status: "refused", reason: "unknown core method listen" }, 0],
+        [{ status: "ok" }, 0],
+    ]) {
+        const w = load(() => reply);
+        w.native.forAddon("you.mod").on("race.tick", () => { });
+        await settle();
+        await settle();
+        assert.equal(listened(w).length, 1);
+        assert.equal(w.warned.length, said, reply.status);
+    }
+});
+
+test("the core's own listeners open nothing and send no listen", () => {
+    const w = load();
+    w.native.listen("career.page_ask", () => { });
+    w.native.onConnection(() => { });
+    w.native.tell("screen", { id: "hub" });
+    assert.equal(w.opened.length, 0);
 });
