@@ -37,6 +37,8 @@ pub use self::rooms::{ROOMS_FILE, RoomIds, RoomStart, Rooms, note_start, rooms_p
 pub use self::scoped::Scoped;
 use self::seed::Seed;
 pub use self::seed::{LastBuild, last_build};
+#[cfg(test)]
+pub use self::tracks::move_game_tracks;
 pub use self::tracks::{TRACK_STAT_MAX, aside_track_ids, game_tracks_move, is_added_track_id, track_row};
 
 pub const FILE: &str = "row-ids.json";

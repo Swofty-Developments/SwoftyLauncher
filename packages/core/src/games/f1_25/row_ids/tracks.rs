@@ -30,10 +30,25 @@ pub fn aside_track_ids() -> impl Iterator<Item = i64> {
         .chain(FIRST + 1..=TRACK_STAT_MAX)
 }
 
-/// Whether a track of the game's database gives its id up for a race room whose host has another track with it:
-/// `SWOFTY_TRACK_MOVES=0` turns that off.
+#[cfg(test)]
+thread_local! {
+    static MOVES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Turns [`game_tracks_move`] on or off for this test's thread.
+#[cfg(test)]
+pub fn move_game_tracks(on: bool) {
+    MOVES.with(|m| m.set(on));
+}
+
+/// Whether a track of the game's database gives its id up for a race room whose host has another track with it. Off
+/// until it has been seen in a room of two games; `SWOFTY_TRACK_MOVES=1` turns it on.
 pub fn game_tracks_move() -> bool {
-    std::env::var_os("SWOFTY_TRACK_MOVES").is_none_or(|v| v != "0")
+    #[cfg(test)]
+    if MOVES.with(std::cell::Cell::get) {
+        return true;
+    }
+    std::env::var_os("SWOFTY_TRACK_MOVES").is_some_and(|v| v == "1")
 }
 
 impl Store {

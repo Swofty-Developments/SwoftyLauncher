@@ -69,6 +69,12 @@ impl Overrides {
             .map(|(_, id)| *id)
     }
 
+    /// Whether the host lent an id of a track a build adds.
+    pub fn lends_tracks(&self) -> bool {
+        let mut rows = self.rows.values().flat_map(BTreeMap::keys);
+        rows.any(|row| row.split('/').next() == Some(super::tracks::TRACK_TABLE))
+    }
+
     /// These overrides with `newer` laid over them: a row, option or order `newer` has wins.
     pub fn merged(mut self, newer: Overrides) -> Overrides {
         for (addon, rows) in newer.rows {

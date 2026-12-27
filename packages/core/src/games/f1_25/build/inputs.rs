@@ -348,11 +348,15 @@ impl Inputs {
         if let Some(stamp) = lent_ids.as_ref().and_then(|o| o.stamp(run.order)) {
             hash.update(stamp);
         }
-        let move_tracks = run.profile != CAREER_PROFILE
-            && lent_ids.as_ref().is_some_and(|o| !o.career)
-            && crate::row_ids::game_tracks_move();
+        let race_room = run.profile != CAREER_PROFILE && lent_ids.as_ref().is_some_and(|o| !o.career);
+        let move_tracks = race_room && crate::row_ids::game_tracks_move();
         if move_tracks {
             hash.update("room tracks move aside v1;");
+        } else if race_room && lent_ids.as_ref().is_some_and(Overrides::lends_tracks) {
+            built.lines.push(
+                "database: moving the game's own tracks aside for the room host's is off; SWOFTY_TRACK_MOVES=1 turns it on"
+                    .to_owned(),
+            );
         }
         hash.save_digests();
         built.buildhash = hash.finish();

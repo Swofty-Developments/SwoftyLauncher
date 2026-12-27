@@ -400,7 +400,18 @@ fn a_track_row_the_game_already_has_is_told_and_takes_the_hosts_id_for_one_build
         let db = Gvdb::parse(&std::fs::read(&b.plan.data[GVDB]).unwrap()).unwrap();
         db.get_text("tracks.Track_2.statId").unwrap()
     };
+    let off = |b: &Built| b.lines.iter().any(|l| l.contains("SWOFTY_TRACK_MOVES=1"));
+    let kept = in_room(60, false).unwrap();
+    assert_eq!(
+        (test_ring_id(&kept), leftover_id(&kept)),
+        ("43".into(), "60".into())
+    );
+    assert!(off(&kept), "{:?}", kept.lines);
+    own("after a clash with the move off");
+
+    crate::row_ids::move_game_tracks(true);
     let clash = in_room(60, false).unwrap();
+    assert!(!off(&clash), "{:?}", clash.lines);
     assert_eq!(test_ring_id(&clash), "60");
     assert_eq!(leftover_id(&clash), "150", "the leftover had 60 and gives it up");
     assert_eq!(clash.game_rows["mod.testring"][&row], 60);
@@ -476,6 +487,7 @@ fn an_addons_track_gets_the_id_a_room_host_gives_it_from_a_track_of_the_game() {
         )]),
         ..Default::default()
     }));
+    crate::row_ids::move_game_tracks(true);
     let in_room = build(&store, "default", &game);
     crate::row_ids::lend(None);
     let in_room = in_room.unwrap();
