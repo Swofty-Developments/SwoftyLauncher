@@ -2615,5 +2615,14 @@
   "F1 25 was not started": "O F1 25 não foi iniciado",
   "F1 25 was not started: EA AntiCheat's own file isn't back in the game folder": "O F1 25 não foi iniciado: o arquivo próprio do EA AntiCheat não voltou para a pasta do jogo",
   "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "O arquivo próprio do EA AntiCheat ainda não voltou para a pasta do jogo. Feche o F1 25 e o EA app e depois pressione Jogar de novo.",
-  "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Falta o backup do arquivo próprio do EA AntiCheat. No EA app, escolha Reparar para o F1 25 e depois pressione Jogar de novo."
+  "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Falta o backup do arquivo próprio do EA AntiCheat. No EA app, escolha Reparar para o F1 25 e depois pressione Jogar de novo.",
+  "Your careers race tracks the game won't have": "Suas carreiras correm em pistas que o jogo não terá",
+  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to turn the track on first, or play anyway and leave that career alone.": "Se você jogar uma destas etapas sem a pista dela, o jogo coloca outra pista no lugar, e a carreira fica com ela para sempre. Volte e ative a pista antes, ou jogue mesmo assim sem carregar essa carreira.",
+  "{career}, round {round}: {track}, {why}": "{career}, etapa {round}: {track}, {why}",
+  "a track Swofty doesn't know (number {id})": "uma pista que o Swofty não conhece (número {id})",
+  "its addon is off": "o addon dela está desativado",
+  "its addon isn't installed": "o addon dela não está instalado",
+  "the game has no room for it": "o jogo não tem espaço para ela",
+  "its addon can't add it": "o addon dela não consegue adicioná-la",
+  "no addon on this PC has it": "nenhum addon neste PC tem essa pista"
 }

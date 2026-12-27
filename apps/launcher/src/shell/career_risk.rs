@@ -435,7 +435,7 @@ pub(super) fn needs_files_warning(careers: usize) -> String {
 }
 
 /// The season sentences of a Play dialog, scrolling once there are many.
-fn season_list(lines: &[String]) -> impl IntoElement {
+pub(super) fn season_list(lines: &[String]) -> impl IntoElement {
     v_flex()
         .id("seasons-list")
         .max_h(px(SEASONS_MAX))
