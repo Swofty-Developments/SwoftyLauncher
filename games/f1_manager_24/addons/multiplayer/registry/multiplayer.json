@@ -115,6 +115,33 @@
     },
     {
       "registry": "string",
+      "key": "F1M_PART_STAYS",
+      "data": {
+        "en": "The host's game doesn't get this change.",
+        "de": "Der Host bekommt diese Änderung nicht.",
+        "es": "El anfitrión no recibe este cambio.",
+        "fr": "L'hôte ne reçoit pas ce changement.",
+        "it": "L'host non riceve questa modifica.",
+        "pt": "O anfitrião não recebe esta mudança.",
+        "nl": "De host krijgt deze wijziging niet.",
+        "pl": "Host nie otrzyma tej zmiany.",
+        "ru": "Хост не получит это изменение.",
+        "tr": "Bu değişiklik oda sahibine iletilmez.",
+        "ja": "この変更はホストに反映されません",
+        "ko": "이 변경은 호스트에게 적용되지 않습니다",
+        "zh-Hans": "此更改不会传到房主的游戏",
+        "zh-Hant": "此變更不會傳到房主的遊戲",
+        "sv": "Värden får inte den här ändringen.",
+        "nb": "Verten får ikke denne endringen.",
+        "da": "Værten får ikke denne ændring.",
+        "fi": "Isäntä ei saa tätä muutosta.",
+        "th": "โฮสต์จะไม่ได้รับการเปลี่ยนแปลงนี้",
+        "hu": "A házigazda nem kapja meg ezt a változást.",
+        "cs": "Hostitel tuto změnu nedostane."
+      }
+    },
+    {
+      "registry": "string",
       "key": "F1M_SIMULATES_ALL_5",
       "data": {
         "en": "Q2 and Q3 will be simulated",
