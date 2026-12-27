@@ -78,12 +78,17 @@ std::mutex lock;
 hc::SessionWatch watch;
 hc::AddLog adds;
 std::mutex warning_lock;
-race_dates_warning::SecondLook second_look;
 
 race_dates_warning::Told &told()
 {
     static race_dates_warning::Told warnings;
     return warnings;
+}
+
+race_dates_warning::SecondLook &second_look()
+{
+    static race_dates_warning::SecondLook look;
+    return look;
 }
 
 bool read_raw(uint64_t at, void *out, size_t n, void *)
@@ -457,7 +462,7 @@ void race_dates(const Snapshot &s, const hc::Weekend &w)
     race_dates_warning::Seen seen = look_at(c, w);
     if (seen.warning.kind == race_dates_warning::Kind::none && !seen.warning.unsure)
         told().forget(seen.career);
-    second_look.look(GetTickCount64(), std::move(seen));
+    second_look().look(GetTickCount64(), std::move(seen));
 }
 
 void warn_race_dates(const race_dates_warning::Seen &seen)
@@ -632,17 +637,17 @@ void hub_calendar_tick()
 {
     uint64_t now = GetTickCount64();
     std::lock_guard<std::mutex> g(warning_lock);
-    if (!second_look.due(now))
+    if (!second_look().due(now))
         return;
     SwoftyCareerState career{};
     hc::Weekend w;
     if (!career_now(career) || !career.hub || !current_weekend(w)) {
-        second_look.cancel();
+        second_look().cancel();
         return;
     }
     Count c = count_race_dates(snapshot());
     race_dates_warning::Seen seen = look_at(c, w);
-    if (second_look.agrees(now, seen))
+    if (second_look().agrees(now, seen))
         warn_race_dates(seen);
     else if (c.stop.empty())
         swofty::log("%s; the second look differs", hc::race_dates_line(c.dates, w, c.day, c.season, c.championship).c_str());
