@@ -1010,6 +1010,8 @@ pub(crate) struct OnlineNeeds<'a> {
     /// The account may list and play its co-op careers.
     pub(crate) coop: bool,
     pub(crate) token: Option<&'a str>,
+    /// The PC has less memory left than F1 25 may need, which the room page says before its start.
+    pub(crate) short_of_memory: bool,
 }
 
 impl Hosted for Multiplayer {
@@ -1019,6 +1021,7 @@ impl Hosted for Multiplayer {
 
 impl Host<Multiplayer> for Shell {
     fn split(&mut self) -> (&mut Multiplayer, OnlineNeeds<'_>) {
+        let short_of_memory = self.room_short_of_memory().is_some();
         (
             &mut self.rooms,
             OnlineNeeds {
@@ -1040,6 +1043,7 @@ impl Host<Multiplayer> for Shell {
                 rooms: self.account.allowed(),
                 coop: self.account.coop(),
                 token: self.account.session.as_ref().map(|m| m.token.as_str()),
+                short_of_memory,
             },
         )
     }

@@ -22,6 +22,7 @@ use super::career_set::{grow_seasons, grows};
 use super::fix;
 use super::model::*;
 use super::room_game::Withdrawn;
+use super::room_memory::others_wait;
 use super::state::*;
 use super::steward;
 use super::tracker::{PlayWord, play_word};
@@ -33,23 +34,32 @@ use crate::shell::{Page, Shell};
 use crate::ui::monogram;
 use crate::ui::theme::Palette;
 
+/// Calls `tick` every [`TICK`] while the window is open. A timer drives it, not the drawing of the window, so it goes on
+/// while another page shows and while the launcher is minimised.
+pub(super) fn every_tick<V: 'static>(
+    window: &mut Window,
+    cx: &mut Context<V>,
+    tick: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+) {
+    cx.spawn_in(window, async move |this, cx| {
+        loop {
+            cx.background_executor().timer(TICK).await;
+            if this.update_in(cx, &tick).is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 impl Shell {
     pub(crate) fn watch_multiplayer(window: &mut Window, cx: &mut Context<Self>) {
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(TICK).await;
-                let ticked = this.update_in(cx, |shell, window, cx| {
-                    Multiplayer::tick(shell, window, cx);
-                    shell.follow_kept_room(window, cx);
-                    shell.follow_room(cx);
-                    shell.publish_tool_lobbies();
-                });
-                if ticked.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        every_tick(window, cx, |shell, window, cx| {
+            Multiplayer::tick(shell, window, cx);
+            shell.follow_kept_room(window, cx);
+            shell.follow_room(cx);
+            shell.publish_tool_lobbies();
+        });
     }
 
     pub(super) fn room_begin(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
@@ -483,6 +493,14 @@ impl Shell {
         }
     }
 
+    /// The room's start that waits on the memory warning goes on at once.
+    pub(super) fn room_start_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        diag::line("launch: the player chose Start anyway");
+        self.rooms.game.memory.go();
+        Multiplayer::launch(self, window, cx);
+        cx.notify();
+    }
+
     pub(super) fn room_retry(&mut self, cx: &mut Context<Self>) {
         if self.rooms.session.is_none() && self.rooms.demo && self.rooms.preview.is_some() {
             self.rooms.demo_retry();
@@ -887,6 +905,9 @@ impl Multiplayer {
         cx: &mut Context<H>,
     ) {
         Self::withdraw(host, window, cx);
+        let (m, needs) = <H as Host<Self>>::split(host);
+        let short = m.session.is_some() && needs.short_of_memory;
+        m.game.memory.follow(short, Instant::now());
         Self::launch(host, window, cx);
         Self::match_host(host, cx);
         // The game going back to the main menu after a room is a leave: close it, so the player can't carry the
@@ -1327,6 +1348,10 @@ impl Multiplayer {
         }
         let (state, print) = (session.state(), session.host_print());
         if m.fix.waits(&state, print.as_ref(), &ask, Instant::now()) {
+            return;
+        }
+        if m.game.memory.holds(others_wait(&state), Instant::now()) {
+            cx.notify();
             return;
         }
         if let Some(dir) = needs.game_dir {

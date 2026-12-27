@@ -2286,6 +2286,8 @@
   "Close your browser and other programs, free up space on drive {drive}: and let Windows manage the page file.": "Schließe den Browser und andere Programme, gib Platz auf Laufwerk {drive}: frei und lass Windows die Auslagerungsdatei verwalten.",
   "Close your browser and other programs, and let Windows manage the page file.": "Schließe den Browser und andere Programme und lass Windows die Auslagerungsdatei verwalten.",
   "Close your browser and other programs before you start.": "Schließe vor dem Start den Browser und andere Programme.",
+  "Windows hasn't restarted in {count} day. Choosing Restart in the Start menu can free up memory.": ["Windows wurde seit {count} Tag nicht neu gestartet. „Neu starten“ im Startmenü kann Speicher freigeben.", "Windows wurde seit {count} Tagen nicht neu gestartet. „Neu starten“ im Startmenü kann Speicher freigeben."],
+  "F1 25 starts by itself in {count} second.": ["F1 25 startet in {count} Sekunde von selbst.", "F1 25 startet in {count} Sekunden von selbst."],
   "Your room's career is saved up to {day}.": "Die Karriere deines Raums ist bis {day} gespeichert.",
   "Your room's career is on the server without its last days.": "Die Karriere deines Raums liegt ohne ihre letzten Tage auf dem Server.",
   "Your room's career is saved.": "Die Karriere deines Raums ist gespeichert.",

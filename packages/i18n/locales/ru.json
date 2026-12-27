@@ -2231,6 +2231,8 @@
   "Close your browser and other programs, free up space on drive {drive}: and let Windows manage the page file.": "Закройте браузер и другие программы, освободите место на диске {drive}: и разрешите Windows управлять файлом подкачки.",
   "Close your browser and other programs, and let Windows manage the page file.": "Закройте браузер и другие программы и разрешите Windows управлять файлом подкачки.",
   "Close your browser and other programs before you start.": "Перед запуском закройте браузер и другие программы.",
+  "Windows hasn't restarted in {count} day. Choosing Restart in the Start menu can free up memory.": ["Windows не перезагружалась {count} день. «Перезагрузка» в меню «Пуск» может освободить память.", "Windows не перезагружалась {count} дня. «Перезагрузка» в меню «Пуск» может освободить память.", "Windows не перезагружалась {count} дней. «Перезагрузка» в меню «Пуск» может освободить память."],
+  "F1 25 starts by itself in {count} second.": ["F1 25 запустится автоматически через {count} секунду.", "F1 25 запустится автоматически через {count} секунды.", "F1 25 запустится автоматически через {count} секунд."],
   "Your room's career is saved up to {day}.": "Карьера вашей комнаты сохранена до {day}.",
   "Your room's career is on the server without its last days.": "Карьера вашей комнаты хранится на сервере без последних дней.",
   "Your room's career is saved.": "Карьера вашей комнаты сохранена.",

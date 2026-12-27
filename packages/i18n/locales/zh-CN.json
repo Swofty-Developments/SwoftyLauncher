@@ -2231,6 +2231,8 @@
   "Close your browser and other programs, free up space on drive {drive}: and let Windows manage the page file.": "请关闭浏览器和其他程序，清理 {drive}: 盘空间，并让 Windows 管理页面文件。",
   "Close your browser and other programs, and let Windows manage the page file.": "请关闭浏览器和其他程序，并让 Windows 管理页面文件。",
   "Close your browser and other programs before you start.": "开始前请关闭浏览器和其他程序。",
+  "Windows hasn't restarted in {count} day. Choosing Restart in the Start menu can free up memory.": ["Windows 已有 {count} 天没有重启。在“开始”菜单中选择“重启”可以释放内存。"],
+  "F1 25 starts by itself in {count} second.": ["F1 25 将在 {count} 秒后自动启动。"],
   "Your room's career is saved up to {day}.": "你房间的生涯已保存至 {day}。",
   "Your room's career is on the server without its last days.": "你房间的生涯在服务器上，但缺少最后几天。",
   "Your room's career is saved.": "你房间的生涯已保存。",

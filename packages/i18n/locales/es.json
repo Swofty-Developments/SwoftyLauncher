@@ -2231,6 +2231,8 @@
   "Close your browser and other programs, free up space on drive {drive}: and let Windows manage the page file.": "Cierra el navegador y otros programas, libera espacio en la unidad {drive}: y deja que Windows administre el archivo de paginación.",
   "Close your browser and other programs, and let Windows manage the page file.": "Cierra el navegador y otros programas, y deja que Windows administre el archivo de paginación.",
   "Close your browser and other programs before you start.": "Cierra el navegador y otros programas antes de empezar.",
+  "Windows hasn't restarted in {count} day. Choosing Restart in the Start menu can free up memory.": ["Windows lleva {count} día sin reiniciarse. Elegir Reiniciar en el menú Inicio puede liberar memoria.", "Windows lleva {count} días sin reiniciarse. Elegir Reiniciar en el menú Inicio puede liberar memoria."],
+  "F1 25 starts by itself in {count} second.": ["F1 25 se inicia solo en {count} segundo.", "F1 25 se inicia solo en {count} segundos."],
   "Your room's career is saved up to {day}.": "La trayectoria de tu sala está guardada hasta el {day}.",
   "Your room's career is on the server without its last days.": "La trayectoria de tu sala está en el servidor sin sus últimos días.",
   "Your room's career is saved.": "La trayectoria de tu sala está guardada.",
