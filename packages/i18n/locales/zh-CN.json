@@ -2627,5 +2627,6 @@
   "Windows denied access to {name} (error {code}). An antivirus or Windows Controlled folder access most likely blocked it. Allow Swofty Launcher there, then try again.": "Windows 拒绝访问 {name}（错误 {code}）。很可能是杀毒软件或 Windows 的受控文件夹访问阻止了它。请在其中允许 Swofty Launcher，然后重试。",
   "Windows couldn't load {name} (error {code}): a file it needs is missing. Restart Swofty Launcher, and send your logs if it stays.": "Windows 无法加载 {name}（错误 {code}）：缺少它需要的文件。请重启 Swofty Launcher，如果问题持续请发送日志。",
   "Windows couldn't load {name} (error {code}): the file is damaged or is the wrong kind of file. Restart Swofty Launcher, and send your logs if it stays.": "Windows 无法加载 {name}（错误 {code}）：文件已损坏或类型不对。请重启 Swofty Launcher，如果问题持续请发送日志。",
-  "Windows couldn't load {name} (error {code}). Restart Swofty Launcher, and send your logs if it stays.": "Windows 无法加载 {name}（错误 {code}）。请重启 Swofty Launcher，如果问题持续请发送日志。"
+  "Windows couldn't load {name} (error {code}). Restart Swofty Launcher, and send your logs if it stays.": "Windows 无法加载 {name}（错误 {code}）。请重启 Swofty Launcher，如果问题持续请发送日志。",
+  "Your game is missing something rooms need, and UE4SS in your F1 Manager 2024 folder may be why. Close the game, move {file} out of {folder} while you play in rooms (put it back afterwards), then press Play again.": "你的游戏缺少房间所需的内容，原因可能是 F1 Manager 2024 文件夹中的 UE4SS。请关闭游戏，在房间游玩期间将 {file} 移出 {folder}（之后放回），然后再次按“开始游戏”。"
 }

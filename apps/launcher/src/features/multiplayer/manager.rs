@@ -22,7 +22,9 @@ use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
-use super::manager_start::{LAUNCHER_WAIT, NotStarted, fault_text, refused_start, wait_for_launchers};
+use super::manager_start::{
+    LAUNCHER_WAIT, NotStarted, fault_text, name_ue4ss, refused_start, wait_for_launchers,
+};
 use super::model::{OwnFix, module_log, module_why, newer_line, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
@@ -1852,7 +1854,9 @@ pub(crate) fn before_start(
             note(&format!(
                 "play: F1 Manager 2024: multiplayer: the room's start was refused: {e}"
             ));
-            refused_start(&e, &me)
+            let mut refused = refused_start(&e, &me);
+            refused.why = name_ue4ss(refused.why, Some(copy));
+            refused
         })?;
         for line in lines {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
