@@ -107,6 +107,51 @@ test("a part put where one was missing is named, and one the game had not filled
     assert.deepEqual(late.said(), []);
 });
 
+// The game's page writes -1 for a slot without a part.
+test("a part taken off says nothing", async () => {
+    const w = await world();
+    w.put(1, GEARBOX, -1);
+    w.values["Parts/missingPartsCar1"] = true;
+    w.run(10);
+    assert.deepEqual(w.said(), []);
+});
+
+test("a part taken off and another one fitted is one change", async () => {
+    const w = await world();
+    w.put(1, GEARBOX, -1);
+    w.values["Parts/missingPartsCar1"] = true;
+    w.run(5);
+    w.put(1, GEARBOX, 77);
+    w.values["Parts/missingPartsCar1"] = false;
+    w.run(10);
+    assert.deepEqual(w.said(), ["Moss: Gearbox | " + STAYS]);
+});
+
+test("a slot at -1 that the game fills in later says nothing, and a change after that is named", async () => {
+    const w = await world();
+    w.values["Weekend/currentStage"] = 7;
+    w.put(1, GEARBOX, -1);
+    w.run(5);
+    w.put(1, GEARBOX, 77);
+    w.run(10);
+    assert.deepEqual(w.said(), []);
+    w.put(1, GEARBOX, 78);
+    w.run(10);
+    assert.deepEqual(w.said(), ["Moss: Gearbox | " + STAYS]);
+});
+
+test("a part fitted where -1 and the game's flag say that one is missing is named", async () => {
+    const w = await world();
+    w.values["Weekend/currentStage"] = 7;
+    w.put(1, GEARBOX, -1);
+    w.values["Parts/missingPartsCar1"] = true;
+    w.run(5);
+    w.put(1, GEARBOX, 77);
+    w.values["Parts/missingPartsCar1"] = false;
+    w.run(10);
+    assert.deepEqual(w.said(), ["Moss: Gearbox | " + STAYS]);
+});
+
 test("the host, a session that runs, a career on its way and the next session's own parts are never told", async () => {
     const quiet = async (how, change) => {
         const w = await world(how);
