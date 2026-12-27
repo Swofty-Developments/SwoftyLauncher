@@ -495,7 +495,7 @@ impl Tracks {
 
 /// The tracks each AI team of an addon's own folder ships data for that the game has its own 2025 data for: the
 /// pairs the season's pace on an added track is scaled from.
-fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<SeasonAi> {
+fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam], coarse_pace: bool) -> Vec<SeasonAi> {
     let root = format!("{ASSET_ROOT}/environment_package/tracks/");
     let mut shipped: BTreeMap<(String, String), BTreeMap<String, PathBuf>> = BTreeMap::new();
     for (origin, source, target) in planner.file_puts() {
@@ -555,6 +555,7 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
                 team: t.team.clone(),
                 refs,
                 later,
+                coarse_pace,
             })
         })
         .collect()
@@ -687,7 +688,8 @@ impl Pipeline<'_, '_> {
         let (store, game) = (run.store, run.game);
         let packer = &run.eager_packer();
         let core = loader_dir().is_some();
-        let season_ai = season_references(planner, &run, ai_teams);
+        let coarse_pace = crate::activation::season_ai::coarse::wanted(&store.config().launch.env);
+        let season_ai = season_references(planner, &run, ai_teams, coarse_pace);
         let mut height_tiles = None;
         let count = tracks.kept.len();
         let (checking, data) = (run.checking, store.root.as_path());

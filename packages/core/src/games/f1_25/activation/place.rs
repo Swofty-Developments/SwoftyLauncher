@@ -867,6 +867,7 @@ type DonorShape = Arc<OnceLock<Option<Arc<Shape>>>>;
 struct Donors<'a> {
     file: &'a ErpFile,
     code: &'a str,
+    coarse_pace: bool,
     /// By `<package>/<team>`.
     shapes: Mutex<BTreeMap<String, DonorShape>>,
     #[cfg(test)]
@@ -876,10 +877,11 @@ struct Donors<'a> {
 }
 
 impl<'a> Donors<'a> {
-    fn new(file: &'a ErpFile, code: &'a str) -> Self {
+    fn new(file: &'a ErpFile, code: &'a str, coarse_pace: bool) -> Self {
         Self {
             file,
             code,
+            coarse_pace,
             shapes: Mutex::default(),
             #[cfg(test)]
             try_all: TRY_ALL.with(std::cell::Cell::get),
@@ -908,7 +910,7 @@ impl<'a> Donors<'a> {
                 .iter()
                 .filter(|r| r.name.starts_with(&src));
             let data: Vec<Resource> = of_team.map(|r| self.file.load(r).ok()).collect::<Option<_>>()?;
-            let shape = Shape::of(&data);
+            let shape = Shape::of(&data, self.coarse_pace);
             (!shape.names(from)).then(|| Arc::new(shape))
         };
         shape.get_or_init(read).clone()
@@ -930,7 +932,7 @@ impl<'a> Donors<'a> {
     fn any_coarse(&self, input: &PlaceInput) -> bool {
         let of_season = |t: &&AiTeam| {
             let mut seasons = input.season_ai.iter();
-            seasons.any(|s| s.package == t.package && s.team == t.team)
+            seasons.any(|s| s.coarse_pace && s.package == t.package && s.team == t.team)
         };
         let folders: BTreeSet<(&str, &str)> = input
             .ai_teams
@@ -1105,7 +1107,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             mended.push((i, res));
         }
     }
-    let donors = Donors::new(&file, code);
+    let donors = Donors::new(&file, code, coarse_pace(input));
     let coarse = donors.any_coarse(input);
     let out = cache.join(folder(&stamp, !fixed.is_empty(), !mended.is_empty(), coarse));
     let mut placement = Placement {
@@ -1405,7 +1407,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             lap_metres: *lap_metres,
             shipped: names.clone(),
             used: used.clone(),
-            knows_coarse: true,
+            knows_coarse: coarse_pace(input),
         };
         if crate::write_json_shared(&out.join(KEPT_FILE), &keep).is_err() {
             std::fs::remove_file(out.join(KEPT_FILE)).ok();
@@ -1442,7 +1444,7 @@ struct Kept {
     lap_metres: Option<f32>,
     shipped: BTreeSet<String>,
     used: BTreeSet<String>,
-    /// Placed knowing that AI data can be coarse.
+    /// Placed with coarse AI data given a season's pace.
     #[serde(default)]
     knows_coarse: bool,
 }
@@ -1451,8 +1453,13 @@ impl Kept {
     /// Placed when no season's pace fitted coarse AI data, with no team at a season's pace: only placing the
     /// track again tells whether that is why.
     fn may_be_coarse(&self, input: &PlaceInput) -> bool {
-        !self.knows_coarse && !input.season_ai.is_empty() && self.ai_scaled.is_empty()
+        !self.knows_coarse && coarse_pace(input) && self.ai_scaled.is_empty()
     }
+}
+
+/// Whether this build gives coarse AI data a season's pace; false without a season's AI.
+fn coarse_pace(input: &PlaceInput) -> bool {
+    input.season_ai.iter().any(|s| s.coarse_pace)
 }
 
 #[cfg(test)]
@@ -1516,7 +1523,9 @@ fn kept(
     let (out, keep) = [false, true]
         .into_iter()
         .flat_map(|stats| [(stats, false), (stats, true)])
-        .flat_map(|(stats, tiles)| [true, false].map(|coarse| folder(stamp, stats, tiles, coarse)))
+        .flat_map(|(stats, tiles)| [true, false].map(|coarse| (stats, tiles, coarse)))
+        .filter(|(_, _, coarse)| !coarse || coarse_pace(input))
+        .map(|(stats, tiles, coarse)| folder(stamp, stats, tiles, coarse))
         .find_map(|name| {
             let out = cache.join(name);
             if !out.join(".done").is_file() {
@@ -2320,6 +2329,7 @@ mod tests {
                 vec![("lotus".into(), Original::new(dir.join("stock.erp")))],
             )],
             later: Vec::new(),
+            coarse_pace: false,
         }
     }
 

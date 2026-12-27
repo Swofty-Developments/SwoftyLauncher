@@ -202,6 +202,8 @@ pub struct SeasonAi {
     pub refs: Vec<Reference>,
     /// The same pairs against the game's [`LATER_AI`] data.
     pub later: Vec<Reference>,
+    /// Whether coarse data takes the pace too, see [`coarse::wanted`].
+    pub coarse_pace: bool,
 }
 
 fn f32_of(v: &Val) -> Option<f32> {
@@ -609,6 +611,7 @@ fn scale_from(
     stock: &Tables,
     lap_metres: Option<f32>,
     fit: Fit,
+    coarse_pace: bool,
 ) -> Option<Scaled> {
     let added = |ext: &str| data_in(resources, ext);
     let added_acpd = Pkg::parse(&added("acpd")?).ok()?;
@@ -616,12 +619,50 @@ fn scale_from(
     if variation(&added_acpd)? != variation(&season_acpd)? {
         return None;
     }
+    let (copd, vp) = match coarse_pace {
+        true => scale_either(resources, season, stock, lap_metres, fit)?,
+        false => {
+            let copd = corners(
+                &Pkg::parse(&added("copd")?).ok()?,
+                &pkg_in(season, "copd")?,
+                &pkg_from(stock.copd.as_deref()?)?,
+                fit.resamples_corners(),
+            )?;
+            let vp = rescale_vp(
+                &added("vp_times")?,
+                &data_in(season, "vp_times")?,
+                stock.vp.as_deref()?,
+                lap_metres,
+            )?;
+            (copd, vp)
+        }
+    };
+    let tables = CAR_TABLES
+        .iter()
+        .map(|ext| Some((*ext, data_in(season, ext)?)))
+        .collect::<Option<Vec<_>>>()?;
+    Some(Scaled {
+        tables,
+        copd: copd.to_bytes().ok()?,
+        vp,
+    })
+}
+
+/// The corner speeds and velocity profile of `resources` at the season's pace, coarse data read at its own steps.
+fn scale_either(
+    resources: &[Resource],
+    season: &[Resource],
+    stock: &Tables,
+    lap_metres: Option<f32>,
+    fit: Fit,
+) -> Option<(Pkg, Vec<u8>)> {
+    let added = |ext: &str| data_in(resources, ext);
     let (added_corners, added_laps) = (Pkg::parse(&added("copd")?).ok()?, parse_vp(&added("vp_times")?)?);
     let (season_corners, season_laps) = (pkg_in(season, "copd")?, parse_vp(&data_in(season, "vp_times")?)?);
     let (stock_corners, stock_laps) = (pkg_from(stock.copd.as_deref()?)?, parse_vp(stock.vp.as_deref()?)?);
     let read_at_its_steps =
         coarse::is_coarse(&added_corners, &added_laps) && !coarse::is_coarse(&season_corners, &season_laps);
-    let (copd, vp) = match read_at_its_steps {
+    Some(match read_at_its_steps {
         true => (
             coarse::corners(&added_corners, &season_corners, &stock_corners)?,
             coarse::laps(&added_laps, &season_laps, &stock_laps, lap_metres)?,
@@ -635,15 +676,6 @@ fn scale_from(
             )?,
             rescale_laps(&added_laps, &season_laps, &stock_laps, lap_metres)?,
         ),
-    };
-    let tables = CAR_TABLES
-        .iter()
-        .map(|ext| Some((*ext, data_in(season, ext)?)))
-        .collect::<Option<Vec<_>>>()?;
-    Some(Scaled {
-        tables,
-        copd: copd.to_bytes().ok()?,
-        vp,
     })
 }
 
@@ -660,7 +692,7 @@ pub fn apply(
     lap_metres: Option<f32>,
     packer: &Packer,
 ) -> Result<Option<String>> {
-    apply_refs(resources, &team.refs, from, shape, lap_metres, packer, Fit::Same)
+    apply_refs(resources, team, from, shape, lap_metres, packer, Fit::Same)
 }
 
 /// [`apply`] for the track's [`LATER_AI`] stand-in.
@@ -672,15 +704,7 @@ pub fn apply_later(
     lap_metres: Option<f32>,
     packer: &Packer,
 ) -> Result<Option<String>> {
-    apply_refs(
-        resources,
-        &team.later,
-        from,
-        shape,
-        lap_metres,
-        packer,
-        Fit::Later,
-    )
+    apply_refs(resources, team, from, shape, lap_metres, packer, Fit::Later)
 }
 
 /// False only when [`apply_later`] is known to find nothing for the [`LATER_AI`] data of the team `from`.
@@ -690,13 +714,17 @@ pub fn later_may_fit(team: &SeasonAi, from: &str, shape: &Shape) -> bool {
 
 fn apply_refs(
     resources: &mut [Resource],
-    refs: &[Reference],
+    team: &SeasonAi,
     from: &str,
     shape: Option<&Shape>,
     lap_metres: Option<f32>,
     packer: &Packer,
     fit: Fit,
 ) -> Result<Option<String>> {
+    let refs = match fit {
+        Fit::Same => &team.refs,
+        Fit::Later => &team.later,
+    };
     let mut refs: Vec<&Reference> = refs.iter().collect();
     refs.sort_by(|a, b| a.track.cmp(&b.track));
     for r in refs {
@@ -711,9 +739,9 @@ fn apply_refs(
         };
         #[cfg(test)]
         r.tried.scaled.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let Some(scaled) = scale_from(resources, &season, stock, lap_metres, fit) else {
+        let Some(scaled) = scale_from(resources, &season, stock, lap_metres, fit, team.coarse_pace) else {
             if shape.is_some() {
-                r.missed(donor, Shape::of(resources), fit);
+                r.missed(donor, Shape::of(resources, team.coarse_pace), fit);
             }
             continue;
         };
