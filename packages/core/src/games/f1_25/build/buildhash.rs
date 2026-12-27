@@ -186,6 +186,9 @@ impl BuildHash {
         if super::frames::off() {
             self.update("frames off;");
         }
+        if crate::planner::list_rows::off() {
+            self.update("list rows off;");
+        }
         if let Some(dir) = loader_dir() {
             self.stamp("loader features", &dir.join(crate::planner::FEATURES_FILE));
         }

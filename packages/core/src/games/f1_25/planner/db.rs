@@ -484,6 +484,11 @@ impl<'a> Planner<'a> {
         pass: Pass,
     ) -> (Vec<(usize, swofty_addon::Error)>, Vec<Added>, owned::Counts) {
         let rank = self.rank(origin);
+        // A retry runs after later addons' ops, whose records it puts back by key: no row may move then.
+        let added_to = match pass {
+            Pass::InOrder(_) => self.lists_with_added_rows(db, &origin.addon),
+            Pass::Retry => BTreeMap::new(),
+        };
         let (before, guarded) = match pass {
             Pass::InOrder(Some(counted)) => (counted, Vec::new()),
             Pass::InOrder(None) => (owned::counts(db), Vec::new()),
@@ -524,6 +529,8 @@ impl<'a> Planner<'a> {
             ignore: ops.side_data.ignore.clone(),
             quiet: false,
         }));
+        let kept = self.keep_rows(db, origin, added_to, names);
+        report.lines.extend(kept);
         for m in ours.moved_stat_ids {
             let Some(held) = &m.holder else {
                 report.warnings.push(moved_stat_id_line(&origin.addon, None, &m));

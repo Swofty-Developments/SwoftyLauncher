@@ -635,6 +635,14 @@ Adding a row also updates the table's `_instancecount_`. The game ignores rows b
 
 A mod made for an earlier game version can lower a count and leave stock rows above it. `add-row` writes the new row over those stock keys and the build prints `reuses N stock key(s) of a row above the table's count`. A key another addon wrote at the new row's number still fails the op with `already exists`.
 
+In the game's entrant lists (`entrants.entrant_lists.entrant_list_N`), a count that an addon lowers is read as if the rows other addons added before weren't there. The build takes out the rows that count hides, keeps the added rows, moves them down in order and prints a line:
+
+```text
+F2 Season: sets the row count of f1_2026_driver_pool to 16; the build takes out 1 row(s) and keeps the rows other addons added (130 of More Drivers), so the count is 146
+```
+
+Rows you address by number after such a line can be other rows than in the game's own list; use labels. Set the environment variable `SWOFTY_KEEP_LIST_ROWS` to `0` for the build to take each count as it is set. In every other table the build takes the count as it is set.
+
 ## Rows SwoftyMod adds
 
 SwoftyMod adds two rows labelled `swofty_f1`, copies of the stock `f1` rows, before any addon's operations run:

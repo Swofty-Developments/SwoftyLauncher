@@ -12,6 +12,7 @@ use crate::ops::{DbOps, ErpOp, Rewrite};
 
 mod db;
 mod lines;
+pub(crate) mod list_rows;
 mod results;
 mod setup;
 mod writers;
@@ -158,6 +159,7 @@ pub struct Planner<'a> {
     overlays: Option<&'a OverlayNames<'a>>,
     mipmaps: Option<&'a MipmapNames<'a>>,
     row_ids: Option<RefCell<crate::row_ids::Store>>,
+    keep_list_rows: bool,
 }
 
 /// The resource names in an `erp.overlay` op's archive.

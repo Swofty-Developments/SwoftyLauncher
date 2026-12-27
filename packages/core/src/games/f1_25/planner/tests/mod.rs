@@ -5,6 +5,7 @@ use crate::asset::{FileKind, OpFile, Source};
 use crate::ops::DbReport;
 
 mod db;
+mod list_rows;
 mod routes;
 mod skips;
 mod waits;
