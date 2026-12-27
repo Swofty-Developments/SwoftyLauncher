@@ -18,12 +18,15 @@ pub(super) enum View {}
 pub(super) struct Closing;
 
 impl Closing {
-    pub(super) fn finish(self) {}
+    pub(super) fn finish(self) -> bool {
+        true
+    }
 }
 
 #[derive(Default)]
 pub(super) struct Backend {
     pub(super) views: HashSet<Unit>,
+    pub(super) minimised: bool,
 }
 
 impl Backend {
@@ -49,6 +52,14 @@ impl Backend {
     }
 
     pub(super) fn moved(&mut self, _: impl Iterator<Item = (Unit, Area)>) {}
+
+    pub(super) fn minimised(&mut self, minimised: bool) {
+        self.minimised = minimised;
+    }
+
+    pub(super) fn open(&self) -> usize {
+        self.views.len()
+    }
 
     pub(super) fn events(&mut self) -> Vec<swofty_ads::Event> {
         Vec::new()

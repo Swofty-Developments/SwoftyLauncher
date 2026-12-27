@@ -270,13 +270,23 @@ impl Host {
 }
 
 #[must_use]
-struct Released(Vec<Closing>);
+struct Released {
+    closing: Vec<Closing>,
+    /// The open webviews before and after the slots were taken out.
+    before: usize,
+    left: usize,
+}
 
 impl Released {
-    fn finish(self) {
-        for closing in self.0 {
-            closing.finish();
-        }
+    /// Returns the open webviews before and after, counting one that didn't close as still open.
+    fn finish(self) -> (usize, usize) {
+        let failed = self
+            .closing
+            .into_iter()
+            .map(Closing::finish)
+            .filter(|closed| !closed)
+            .count();
+        (self.before, self.left + failed)
     }
 }
 
@@ -285,6 +295,8 @@ pub(crate) struct Ads {
     host: Option<Rc<RefCell<Host>>>,
     pub(crate) video: Option<crate::features::ads::AdVideo>,
     notice: Option<Notification>,
+    /// See [`release`].
+    background: bool,
 }
 
 impl Ads {
@@ -300,6 +312,7 @@ impl Ads {
                     host: None,
                     video: None,
                     notice: notice(skip, cfg!(windows)),
+                    background: false,
                 };
             }
         };
@@ -318,6 +331,7 @@ impl Ads {
             host: Some(host),
             video: None,
             notice: None,
+            background: release::in_background(),
         }
     }
 
@@ -365,9 +379,14 @@ impl Ads {
         if !long || host.paused {
             return None;
         }
+        let before = host.backend.open();
         let closing = host.release();
         host.paused = true;
-        Some(Released(closing))
+        Some(Released {
+            closing,
+            before,
+            left: host.backend.open(),
+        })
     }
 
     /// At the start of the shell's render: whether an overlay could be over a slot.
@@ -387,6 +406,13 @@ impl Ads {
                 .filter(|(_, s)| s.shown)
                 .map(|(u, s)| (*u, s.area));
             host.backend.moved(shown);
+        }
+    }
+
+    /// Whether the window's frames show, which they don't while it is minimised.
+    pub(crate) fn window_visible(&self, visible: bool) {
+        if let Some(host) = self.host.as_ref().filter(|_| self.background) {
+            host.borrow_mut().backend.minimised(!visible);
         }
     }
 
@@ -669,6 +695,7 @@ mod tests {
             host: None,
             video: None,
             notice: Some(told),
+            background: false,
         };
         assert!(ads.take_notice().is_some());
         assert!(ads.take_notice().is_none());
