@@ -54,7 +54,7 @@ async function world({ host = false, queue = true, words = true, missing = null 
     return w;
 }
 
-const STAYS = "The host's game doesn't get this change.";
+const STAYS = "Only in your game, not in the race.";
 
 test("a part a guest puts on a car is named once, by the game's own word for it", async () => {
     const w = await world();

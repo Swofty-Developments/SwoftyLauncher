@@ -241,7 +241,7 @@ test("parts that parc ferme keeps stand behind done", () => {
     const note = "only the fuel, tyres and front wing changed: this version of the game can't check a car that breaks parc ferme";
     g.t.answers([{ car: 4, command: "car_setup", pressed_at: 7, state: "ok", note }], 100);
     const line = model.lineOf(g.t.view(4), {});
-    assert.deepEqual([line.word, line.reason], ["done", "Parc ferme parts kept"]);
+    assert.deepEqual([line.word, line.reason], ["done", "Locked parts not taken"]);
 });
 
 test("the room's answer corrects a refusal that named no car", () => {

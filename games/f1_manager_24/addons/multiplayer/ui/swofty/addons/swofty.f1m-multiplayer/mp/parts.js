@@ -8,7 +8,7 @@ define(["./native", "./note", "./tell"], function (Native, Note, Tell) {
     var TYPES = ["Engine", "ERS", "Gearbox", "Body", "FrontWing", "RearWing", "SidePods", "Floor", "Suspension"];
     var CARS = [1, 2];
     var KEY = "[F1M_PART_STAYS]";
-    var STAYS = "The host's game doesn't get this change.";
+    var STAYS = "Only in your game, not in the race.";
     var ICON = "img/icons/wrench.svg";
     var YELLOW = 0;
     var SHOW_MS = 6000;
