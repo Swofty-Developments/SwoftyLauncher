@@ -107,8 +107,8 @@ pub fn saved_copy() -> bool {
     is_loaded() && SAVED_COPY.load(Ordering::Relaxed)
 }
 
-/// Why the last [`load`] failed, as the sentence to show; `None` when it succeeded or never ran.
-pub fn unavailable() -> Option<String> {
+/// Why the last [`load`] failed; `None` when it succeeded or never ran.
+pub fn unavailable() -> Option<Unavailable> {
     match &*lock(&STATE) {
         State::Failed(f) => Some(f.why.clone()),
         _ => None,

@@ -1,5 +1,7 @@
+use std::path::Path;
 use std::time::Duration;
 
+use swofty_core::online::modules::Unavailable;
 use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::Local;
 use swofty_core::online::multiplayer::matching::{
@@ -10,6 +12,7 @@ use swofty_core::online::multiplayer::types::{
     GameStatus, MemberStage, MemberState, Phase, Problem, Progress, RoomAddon, RoomContent, RoomInfo,
     RoomSettings, RoomSummary, Screen, SessionState, SessionStep, Step, StepState,
 };
+use swofty_core::platform::app_control::{Block, Blocker};
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::{career_step_title, is_career, keeps_detail, skips_step};
@@ -973,6 +976,66 @@ pub(crate) fn downloading(at: swofty_core::online::modules::Progress) -> String 
     trf!("Downloading {amount}", amount = format!("{done} / {size} MB"))
 }
 
+/// Why a module isn't there, as the player reads it: what to do when the system refused to load its file, else
+/// the reason as it is.
+pub(crate) fn module_why(e: &Unavailable) -> String {
+    let Some(fault) = &e.fault else {
+        return e.why.clone();
+    };
+    load_refused(&fault.file, fault.code)
+}
+
+fn load_refused(file: &Path, code: i32) -> String {
+    let found = Block::from_code(file, code);
+    let Some((block, blocker)) = found.as_ref().and_then(|b| Some((b, b.blocker()?))) else {
+        let path = file.to_string_lossy();
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+        return match code {
+            126 | 193 => trf!(
+                "Windows couldn't load {name} (error {code}): the file is damaged, or a file it needs is missing. Restart Swofty Launcher, and send your logs if it stays.",
+                name = name,
+                code = code
+            ),
+            _ => trf!(
+                "Windows couldn't load {name} (error {code}). Restart Swofty Launcher, and send your logs if it stays.",
+                name = name,
+                code = code
+            ),
+        };
+    };
+    let (name, folder) = (block.name(), block.folder());
+    match blocker {
+        Blocker::SmartAppControl => trf!(
+            "Smart App Control blocked {name} (error {code}). Swofty's programs aren't code-signed, and Smart App Control can't make an exception for one app. To use Swofty, turn Smart App Control off in Windows Security > App & browser control > Smart App Control settings. On some versions of Windows, it can only be turned back on by resetting Windows.",
+            name = name,
+            code = code
+        ),
+        Blocker::AppControl => trf!(
+            "Smart App Control or an app control policy blocked {name} (error {code}). Swofty's programs aren't code-signed. Turn Smart App Control off in Windows Security > App & browser control > Smart App Control settings; on some versions of Windows, it can only be turned back on by resetting Windows. If it is already off, an app control policy set by whoever manages this PC blocked it.",
+            name = name,
+            code = code
+        ),
+        Blocker::Policy => trf!(
+            "A Windows policy on this PC blocked {name} (error {code}). Swofty's programs aren't code-signed, and this policy only lets approved programs run. Whoever manages this PC can allow the folder {folder}.",
+            name = name,
+            code = code,
+            folder = folder
+        ),
+        Blocker::Antivirus => trf!(
+            "An antivirus blocked {name} as a threat (error {code}). Swofty's programs aren't code-signed, and some antivirus programs flag them for it. Restore it in Windows Security > Virus & threat protection > Protection history, or in your antivirus, add an exclusion for the folder {folder}, then try again.",
+            name = name,
+            code = code,
+            folder = folder
+        ),
+        Blocker::AccessDenied => trf!(
+            "Windows denied access to {name} (error {code}). An antivirus or Windows Controlled folder access most likely blocked it. Allow the folder {folder} in your antivirus and in Windows Security > Virus & threat protection > Ransomware protection > Allow an app through Controlled folder access, then try again.",
+            name = name,
+            code = code,
+            folder = folder
+        ),
+    }
+}
+
 pub(crate) fn refusal_text(why: &str) -> String {
     trf!("Online sessions aren't available: {why}", why = why)
 }
@@ -1348,4 +1411,56 @@ pub(crate) enum RoomFilter {
     All,
     WithFriends,
     Ready,
+}
+
+#[cfg(test)]
+mod module_tests {
+    use super::load_refused;
+    use std::path::Path;
+
+    #[test]
+    fn a_refused_module_says_what_to_do_by_the_error_number() {
+        let file = Path::new(r"C:\Swofty\modules\mp.dll");
+        for (code, start, holds) in [
+            (
+                4556,
+                "Smart App Control blocked mp.dll (error 4556). ",
+                "turn Smart App Control off",
+            ),
+            (
+                4551,
+                "Smart App Control or an app control policy blocked mp.dll (error 4551). ",
+                "already off",
+            ),
+            (
+                1260,
+                "A Windows policy on this PC blocked mp.dll",
+                r"C:\Swofty\modules.",
+            ),
+            (
+                225,
+                "An antivirus blocked mp.dll as a threat (error 225). ",
+                "Protection history",
+            ),
+            (
+                5,
+                "Windows denied access to mp.dll (error 5). ",
+                "Controlled folder access",
+            ),
+            (193, "Windows couldn't load mp.dll (error 193): ", "damaged"),
+            (
+                126,
+                "Windows couldn't load mp.dll (error 126): ",
+                "a file it needs is missing",
+            ),
+            (
+                1114,
+                "Windows couldn't load mp.dll (error 1114). ",
+                "send your logs",
+            ),
+        ] {
+            let text = load_refused(file, code);
+            assert!(text.starts_with(start) && text.contains(holds), "{code}: {text}");
+        }
+    }
 }

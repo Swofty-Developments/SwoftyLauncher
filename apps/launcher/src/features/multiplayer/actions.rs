@@ -967,10 +967,18 @@ impl Multiplayer {
             }
         }
         changed |= swofty_core::online::modules::progress(diag::MODULE).is_some();
-        let refused = refusal(m.refused.clone(), diag::is_loaded(), diag::unavailable());
+        let failed = diag::unavailable();
+        let refused = refusal(
+            m.refused.clone(),
+            diag::is_loaded(),
+            failed.as_ref().map(module_why),
+        );
         if refused != m.refused {
             match &refused {
-                Some(why) => crate::app::app_log::note(&format!("multiplayer: not available: {why}")),
+                Some(why) => crate::app::app_log::note(&format!(
+                    "multiplayer: not available: {}",
+                    failed.as_ref().map_or(why.as_str(), |f| f.why.as_str())
+                )),
                 None => m.lobby.rooms_at = None,
             }
             m.refused = refused;

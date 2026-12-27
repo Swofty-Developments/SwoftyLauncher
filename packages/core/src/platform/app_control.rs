@@ -84,7 +84,7 @@ impl Block {
         path.rsplit(['/', '\\']).next().unwrap_or(&path).to_owned()
     }
 
-    fn folder(&self) -> String {
+    pub fn folder(&self) -> String {
         let path = self.program.to_string_lossy();
         path.rsplit_once(['/', '\\'])
             .map_or_else(|| path.to_string(), |(dir, _)| dir.to_owned())

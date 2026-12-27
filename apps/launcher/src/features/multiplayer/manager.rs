@@ -23,7 +23,7 @@ use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
 use super::manager_start::{LAUNCHER_WAIT, NotStarted, fault_text, refused_start, wait_for_launchers};
-use super::model::{OwnFix, newer_line, older_line};
+use super::model::{OwnFix, module_why, newer_line, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
@@ -429,7 +429,7 @@ pub(super) struct Ask {
 impl Ask {
     /// The module, loaded for this sign-in.
     fn ready(&self) -> Result<Arc<Client>, String> {
-        mp::load(&self.root, &self.token).map_err(|e| sentence(&e.why))
+        mp::load(&self.root, &self.token).map_err(|e| sentence(&module_why(&e)))
     }
 
     /// Runs `f` with where the launcher works now: the saves folder, what this computer brings to a room, and
@@ -926,7 +926,7 @@ impl Shell {
                 .background_executor()
                 .spawn(async move {
                     let saves = saves_folder()?;
-                    let client = mp::load(&root, &signed).map_err(|e| sentence(&e.why))?;
+                    let client = mp::load(&root, &signed).map_err(|e| sentence(&module_why(&e)))?;
                     // The server keeps one connection per account: this one would put the other launcher out.
                     let plays = manager_other::plays(&root, copy.as_deref(), client.room().as_ref());
                     let held = manager_other::keeps_out(plays, stayed_out, manager_other::another_launcher);
@@ -1097,7 +1097,7 @@ impl Shell {
                 .spawn(async move {
                     match mp::load_unasked(&root, &token) {
                         Ok(client) => (client.rooms(&token), None),
-                        Err(e) => (Err(Refusal::of(&e)), Some(sentence(&e.why))),
+                        Err(e) => (Err(Refusal::of(&e)), Some(sentence(&module_why(&e)))),
                     }
                 })
                 .await;
