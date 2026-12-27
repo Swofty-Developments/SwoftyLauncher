@@ -101,9 +101,11 @@ enum class CoreSetId : uint8_t {
     pad_focus,
     track_space_gap,
     particle_life,
+    ffb_reset,
     cutscene_car,
     coop_list,
     scene_head,
+    lobby_tab,
     count,
 };
 
@@ -198,9 +200,11 @@ constexpr std::array<std::string_view, CORE_SET_COUNT> CORE_SET_NAMES = {
     "pad_focus",
     "track_space_gap",
     "particle_life",
+    "ffb_reset",
     "cutscene_car",
     "coop_list",
     "scene_head",
+    "lobby_tab",
 };
 
 constexpr std::string_view core_set_name(CoreSetId id) { return CORE_SET_NAMES[size_t(id)]; }
@@ -294,9 +298,11 @@ constexpr std::array<CoreSetId, CORE_SET_COUNT - 1> COMMIT_ORDER = {
     CoreSetId::pad_focus,
     CoreSetId::track_space_gap,
     CoreSetId::particle_life,
+    CoreSetId::ffb_reset,
     CoreSetId::cutscene_car,
     CoreSetId::coop_list,
     CoreSetId::scene_head,
+    CoreSetId::lobby_tab,
 };
 
 constexpr bool settles(CoreSetId id) { return id != CoreSetId::garage_placement; }
