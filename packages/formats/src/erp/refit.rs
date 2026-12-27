@@ -13,10 +13,21 @@ use crate::{Error, Result};
 
 /// The level refitted frames are compressed at: 19 takes minutes for a track, and 12 saves less than 1% over 9.
 pub const REFIT_LEVEL: i32 = 9;
+/// Raise it when a refit writes other bytes for the same archive, or packs or keeps other frames: a launcher
+/// update reuses what an earlier one refitted.
+pub const REFIT_VERSION: u32 = 1;
 /// The longest zstd frame header: magic, descriptor, window, dictionary id and content size.
 const FRAME_HEAD: usize = 18;
 /// How much unpacked data is held at a time.
 const BATCH: u64 = 64 << 20;
+
+/// Everything beside an archive that decides what its refit writes.
+pub fn refit_stamp() -> String {
+    format!(
+        "{REFIT_VERSION}|{REFIT_LEVEL}|{ZSTD_WINDOW_LOG}|{}",
+        zstd::zstd_safe::version_number()
+    )
+}
 
 /// What [`ErpFile::refit`] did: how many frames it packed again, and the ones it could not, each with why.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

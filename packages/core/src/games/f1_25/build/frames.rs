@@ -2,11 +2,12 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use swofty_formats::erp::{ErpFile, REFIT_LEVEL};
+use swofty_formats::erp::{ErpFile, refit_stamp};
 
-use super::files::{cached_edit, edit_key, identity};
+use super::files::{cached_edit, identity};
 use super::tracks::Tracks;
 use super::{Built, Pipeline};
+use crate::cache::archive_entry::ArchiveEntry;
 use crate::game_folder::baseline::hex;
 use crate::{Error, Result, io_err};
 
@@ -65,14 +66,38 @@ pub(super) fn in_track(rel: &str, code: &str) -> bool {
     })
 }
 
-/// What the cache takes as the contents of `src`. A file a build made is known by its data, since each build
-/// writes it to a folder of its own; None when it has no frame to pack.
-fn contents(src: &Path, cache: &Path) -> Result<Option<String>> {
+/// The archive cache key of the refit of the archive `name`, whose contents `id` names. A launcher update
+/// keeps it unless the refit changed.
+pub(super) fn frames_key(id: &str, name: &str) -> String {
+    hex(&Sha256::digest(format!("frames {}|{id}|{name}", refit_stamp())))
+}
+
+/// The record beside the archive the cache in `archives` keeps under `key`.
+fn record(archives: &Path, key: &str) -> PathBuf {
+    ArchiveEntry::at(archives, key).path().with_extension("json")
+}
+
+/// What the cache takes as the contents of `src`; None when it has no frame to pack. A file a build made is
+/// known by its data, since each build writes it to a folder of its own, and one with nothing to pack also by
+/// its size and write time, which a link keeps, so a later build does not open it.
+fn contents(src: &Path, cache: &Path, archives: &Path, name: &str) -> Result<Option<String>> {
+    let unreadable = || Error::Other(format!("{} can't be read", src.display()));
     if !src.starts_with(cache) {
-        let id = identity(src).ok_or_else(|| Error::Other(format!("{} can't be read", src.display())));
-        return id.map(Some);
+        return identity(src).ok_or_else(unreadable).map(Some);
+    }
+    let meta = std::fs::metadata(src).map_err(io_err(src))?;
+    let written = meta.modified().map_err(io_err(src))?;
+    let key = frames_key(&format!("nothing|{}|{written:?}", meta.len()), name);
+    let nothing = record(archives, &key);
+    if nothing.is_file() {
+        crate::cache::mark_used(ArchiveEntry::at(archives, &key).path());
+        return Ok(None);
     }
     if !ErpFile::open(src)?.needs_refit()? {
+        let dir = nothing.parent().expect("has parent");
+        if std::fs::create_dir_all(dir).is_ok() {
+            std::fs::write(&nothing, b"[0,[]]").ok();
+        }
         return Ok(None);
     }
     let mut file = std::fs::File::open(src).map_err(io_err(src))?;
@@ -114,7 +139,7 @@ pub(super) fn fit_frames(
             Some(o) => (format!("{}: {rel}", o.addon), o.shown),
             None => (rel.clone(), rel.clone()),
         };
-        let id = match contents(src, cache) {
+        let id = match contents(src, cache, &archives, &name) {
             Ok(Some(id)) => id,
             Ok(None) => continue,
             Err(e) => {
@@ -122,7 +147,8 @@ pub(super) fn fit_frames(
                 continue;
             }
         };
-        let key = edit_key("frames", &format!("{id}|{name}|{REFIT_LEVEL}"));
+        let key = frames_key(&id, &name);
+        let mut partly = false;
         let edit = |lines: &mut Vec<String>| {
             let dir = out.parent().expect("has parent");
             std::fs::create_dir_all(dir).map_err(io_err(dir))?;
@@ -134,6 +160,7 @@ pub(super) fn fit_frames(
                 cancel().is_ok()
             };
             let did = ErpFile::open(src)?.refit(&out, &mut go_on)?;
+            partly = !did.kept.is_empty();
             if did.fitted > 0 {
                 lines.push(format!(
                     "frames: {name}: {} zstd frame(s) packed again",
@@ -151,7 +178,12 @@ pub(super) fn fit_frames(
             }
             Ok(did.fitted)
         };
-        match cached_edit(&archives, Some(&key), &out, lines, edit) {
+        let done = cached_edit(&archives, Some(&key), &out, lines, edit);
+        // A frame kept for want of memory gets another try, so such a result is not reused.
+        if partly {
+            std::fs::remove_file(record(&archives, &key)).ok();
+        }
+        match done {
             Ok(0) => {}
             Ok(_) => *src = out,
             Err(e) => {
