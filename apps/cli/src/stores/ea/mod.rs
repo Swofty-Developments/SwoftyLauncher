@@ -387,4 +387,4 @@ pub fn wait(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

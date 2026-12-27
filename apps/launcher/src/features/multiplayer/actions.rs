@@ -16,7 +16,7 @@ use swofty_core::online::multiplayer::types::{Career, RoomInfo};
 use swofty_core::profile::CareerCalendar;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Pick, coop_room_name, delete_question, delete_warning};
+use super::career::{Again, Pick, career_waits, coop_room_name, delete_question, delete_warning};
 use super::career_set::{grow_seasons, grows};
 use super::fix;
 use super::model::*;
@@ -330,6 +330,20 @@ impl Shell {
         window.focus(&self.rooms.name.focus_handle(cx), cx);
         self.room_check_unlisted(cx);
         cx.notify();
+    }
+
+    /// Opens another room for the career of the room that is over. An F1 25 that still runs is asked about first.
+    pub(super) fn room_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let again = self
+            .rooms
+            .state
+            .as_ref()
+            .and_then(|s| self.rooms.careers.again(s));
+        match again {
+            Some(Again::Continue(id)) => self.coop_start(Pick::Saved(id), window, cx),
+            Some(Again::Start(settings)) => self.room_play(Start::Create(settings), window, cx),
+            None => {}
+        }
     }
 
     /// Asks before deleting the saved career with `id`, which takes its save from both players.
@@ -769,6 +783,7 @@ impl Multiplayer {
                     let joining = matches!(start, Start::Join(_));
                     let (read, roomed) = match (&listed, joining) {
                         (Some(addons), true) => (room_local(&store, &profile, &dir, addons), true),
+                        _ if starts_on_room_profile(&profile, &start) => (vanilla_local(&store, &dir), true),
                         (_, false) => match &compares {
                             Some(compares) => {
                                 let listing =
@@ -924,6 +939,8 @@ impl Multiplayer {
                 fix::patch(&mut state, &fix);
             }
             fix::hide_unbuilt_mismatch(&mut state);
+            fix::note_other_copies(&mut state);
+            fix::note_unsure(&mut state, &m.fix.unsure);
             fix::note_left_off(&mut state, &m.fix.left_off);
             if m.state.as_ref() != Some(&state) {
                 m.careers.saw(&state);
@@ -932,6 +949,10 @@ impl Multiplayer {
             }
         }
         changed |= m.back_to_careers();
+        changed |= m
+            .state
+            .as_ref()
+            .is_some_and(|s| career_waits(s, crate::services::game::now_secs() as u64));
         if let Some(token) = needs.token {
             diag::NEWER.ask(token);
         }
@@ -1010,14 +1031,18 @@ impl Multiplayer {
         }
         let (store, profile) = (needs.store.clone(), needs.profile.to_owned());
         let token = needs.token.map(str::to_owned);
-        let career_id = session.state().room.and_then(|r| r.career_id);
+        let room = session.state().room;
+        let career_room = room.as_ref().is_some_and(RoomInfo::is_career);
+        let career_id = room.and_then(|r| r.career_id);
         cx.spawn(async move |this, cx| {
             let worker = job.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     match &target {
-                        fix::Target::Host(print) => fix::run(&store, &profile, &dir, print, &worker),
+                        fix::Target::Host(print) => {
+                            fix::run(&store, &profile, &dir, print, career_room, &worker)
+                        }
                         fix::Target::Career { set, left_out, host } => {
                             let room_addons = token
                                 .as_deref()
@@ -1073,8 +1098,11 @@ impl Multiplayer {
                         local,
                         lines,
                         left_off,
+                        unsure,
+                        stopped,
                     }) => {
                         m.fix.left_off = left_off;
+                        m.fix.unsure = unsure;
                         if career {
                             diag::line("launcher: the career profile has the career's addons");
                             m.played.career();
@@ -1090,10 +1118,17 @@ impl Multiplayer {
                             session.update_local(&local);
                             out
                         });
-                        Ok(fix::Handed {
-                            print: local.fingerprint.digest.clone(),
-                            out,
-                        })
+                        // The session has the fingerprint either way, so the host sees what differs too.
+                        match stopped {
+                            Some(why) => {
+                                diag::line(format!("launcher: the room's game doesn't start: {why}"));
+                                Err(why)
+                            }
+                            None => Ok(fix::Handed {
+                                print: local.fingerprint.digest.clone(),
+                                out,
+                            }),
+                        }
                     }
                     Err(why) => {
                         diag::line(format!("launcher: couldn't build the room's addons: {why}"));
@@ -1279,9 +1314,12 @@ impl Multiplayer {
         if let Some(built) = m.played.built() {
             room.profile = Some(built.to_owned());
         }
+        let vanilla = vanilla_room_note(needs.store, needs.profile, m.played.built());
         let started = Launching::play_for(host, Some(room), window, cx);
         if !started {
             <H as Host<Self>>::split(host).0.launch_result(false);
+        } else if let Some(text) = vanilla {
+            post(Notification::info(text).autohide(false), cx);
         }
         cx.notify();
     }
