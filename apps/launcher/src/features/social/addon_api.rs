@@ -45,11 +45,14 @@ pub(crate) struct Bridge {
     actions: Mutex<Vec<Action>>,
     /// The launcher's data folder, once the API runs.
     root: RwLock<Option<PathBuf>>,
-    /// What the last look at each add-on that asked found, and when that was.
-    looked: RwLock<BTreeMap<String, (browser::Looked, Instant)>>,
+    /// What the last look at each add-on found, and when that was; none when its files couldn't be read then because a
+    /// game ran.
+    looked: RwLock<BTreeMap<String, (Option<browser::Looked>, Instant)>>,
     /// The add-ons that asked and have no switch yet.
     asking: Mutex<BTreeSet<String>>,
     looking: AtomicBool,
+    /// A game runs or starts, so no add-on's files are read.
+    playing: AtomicBool,
 }
 
 impl Bridge {
@@ -74,31 +77,29 @@ impl Bridge {
     }
 
     /// Looks up whether `addon` is the Addon Browser's. It may read the add-on's files, so never on the UI thread nor on
-    /// an add-on's call, and with `may_read` false, while a game runs, it doesn't.
-    fn look_up(&self, addon: &str, may_read: bool) {
+    /// an add-on's call; while a game runs it doesn't.
+    fn look_up(&self, addon: &str) {
         let root = self.root.read().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(root) = root else { return };
         let before = {
             let all = self.looked.read().unwrap_or_else(|e| e.into_inner());
-            all.get(addon).map(|(looked, _)| looked.clone())
+            all.get(addon).and_then(|(looked, _)| looked.clone())
         };
+        let may_read = !self.playing.load(Ordering::Acquire);
         let found = browser::look(&root, addon, before.as_ref(), may_read);
         let listed = found.as_ref().is_some_and(|l| l.listed);
-        {
-            let mut all = self.looked.write().unwrap_or_else(|e| e.into_inner());
-            match found {
-                Some(found) => all.insert(addon.to_owned(), (found, Instant::now())),
-                None => all.remove(addon),
-            };
-        }
+        self.looked
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(addon.to_owned(), (found, Instant::now()));
         if listed && self.asking().remove(addon) {
             self.actions().push(Action::Asked(addon.to_owned()));
         }
     }
 
-    /// The add-ons that can ask, `plugins` being those with a launcher plugin, whose last look is older than `every`.
+    /// The add-ons that can ask, `plugins` being those with a launcher plugin, whose last look is too old.
     /// Looking before they ask spares them the wait, above all when they first ask while a game runs.
-    fn to_look_up(&self, plugins: Vec<String>, every: Duration) -> Vec<String> {
+    fn to_look_up(&self, plugins: Vec<String>) -> Vec<String> {
         let mut ids: BTreeSet<String> = self.asking().clone();
         ids.extend(plugins);
         ids.extend(
@@ -109,7 +110,13 @@ impl Bridge {
                 .cloned(),
         );
         let looked = self.looked.read().unwrap_or_else(|e| e.into_inner());
-        ids.retain(|id| looked.get(id).is_none_or(|(_, at)| at.elapsed() >= every));
+        let playing = self.playing.load(Ordering::Acquire);
+        let every = if playing { LOOK_IN_GAME } else { LOOK_EVERY };
+        ids.retain(|id| {
+            looked
+                .get(id)
+                .is_none_or(|(found, at)| at.elapsed() >= every || (found.is_none() && !playing))
+        });
         ids.into_iter().collect()
     }
 }
@@ -124,7 +131,8 @@ impl launcher_api::Social for Bridge {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .get(addon)
-            .map(|(looked, _)| looked.listed)
+            .and_then(|(looked, _)| looked.as_ref())
+            .map(|looked| looked.listed)
     }
 
     fn friends_allowed(&self, addon: &str) -> bool {
@@ -329,13 +337,14 @@ impl Shell {
                     let token = shell.social.token.clone().filter(|_| !shell.social.mock);
                     *bridge.token.write().unwrap_or_else(|e| e.into_inner()) = token;
                     let snapshot = Arc::new(shell.addon_snapshot());
+                    let on = snapshot.addon_social;
                     *bridge.snapshot.write().unwrap_or_else(|e| e.into_inner()) = snapshot;
                     shell.addon_actions(cx);
                     let plugins: Vec<String> = shell
                         .library
                         .addons
                         .iter()
-                        .filter(|a| a.manifest.launcher.is_some())
+                        .filter(|a| on && a.manifest.launcher.is_some())
                         .map(|a| a.manifest.id.clone())
                         .collect();
                     (bridge, shell.addon_games_running(), plugins)
@@ -347,10 +356,9 @@ impl Shell {
                         api.game_stopped(closed.id());
                     }
                 }
-                let may_read = playing.is_empty();
+                bridge.playing.store(!playing.is_empty(), Ordering::Release);
                 played = playing;
-                let every = if may_read { LOOK_EVERY } else { LOOK_IN_GAME };
-                let due = bridge.to_look_up(plugins, every);
+                let due = bridge.to_look_up(plugins);
                 if due.is_empty() || bridge.looking.swap(true, Ordering::AcqRel) {
                     continue;
                 }
@@ -358,7 +366,7 @@ impl Shell {
                 cx.spawn(async move |cx| {
                     let looks = bridge.clone();
                     cx.background_executor()
-                        .spawn(async move { due.iter().for_each(|id| looks.look_up(id, may_read)) })
+                        .spawn(async move { due.iter().for_each(|id| looks.look_up(id)) })
                         .await;
                     bridge.looking.store(false, Ordering::Release);
                     this.update(cx, |_, cx| cx.notify()).ok();
@@ -392,7 +400,7 @@ mod tests {
 
     use swofty_core::launcher_api::Social as _;
 
-    use super::{Action, Bridge, Data, FEATURE, LOOK_EVERY, browser, held, invited, launcher_user, offered};
+    use super::{Action, Bridge, Data, FEATURE, Ordering, browser, held, invited, launcher_user, offered};
 
     fn read<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
         serde_json::from_value(value).unwrap()
@@ -444,10 +452,10 @@ mod tests {
             "the call itself looks at nothing"
         );
         assert!(bridge.actions().is_empty());
-        assert_eq!(bridge.to_look_up(Vec::new(), LOOK_EVERY), ["you.mine"]);
+        assert_eq!(bridge.to_look_up(Vec::new()), ["you.mine"]);
         let plugins = vec!["a.plugin".to_owned()];
         assert_eq!(
-            bridge.to_look_up(plugins, LOOK_EVERY),
+            bridge.to_look_up(plugins),
             ["a.plugin", "you.mine"],
             "one with a launcher plugin is looked at before it asks"
         );
@@ -455,16 +463,34 @@ mod tests {
             let mut looked = browser::Looked::default();
             looked.listed = listed;
             let mut all = bridge.looked.write().unwrap();
-            all.insert("you.mine".into(), (looked, Instant::now()));
+            all.insert("you.mine".into(), (Some(looked), Instant::now()));
         };
         found(false);
         bridge.asked("you.mine");
         assert_eq!(bridge.listing("you.mine"), Some(false));
-        assert!(bridge.actions().is_empty() && bridge.to_look_up(Vec::new(), LOOK_EVERY).is_empty());
+        assert!(bridge.actions().is_empty() && bridge.to_look_up(Vec::new()).is_empty());
         found(true);
         bridge.asked("you.mine");
         assert!(matches!(&bridge.actions()[..], [Action::Asked(id)] if id == "you.mine"));
         assert!(bridge.friends_allowed("you.mine"));
+    }
+
+    #[test]
+    fn an_addon_whose_files_wait_for_the_game_is_not_looked_at_every_second() {
+        let bridge = Bridge::default();
+        bridge.asked("you.mine");
+        bridge.playing.store(true, Ordering::Release);
+        assert_eq!(bridge.to_look_up(Vec::new()), ["you.mine"]);
+        let refused = (None, Instant::now());
+        bridge.looked.write().unwrap().insert("you.mine".into(), refused);
+        assert_eq!(bridge.listing("you.mine"), None, "it still has to wait");
+        assert!(bridge.to_look_up(Vec::new()).is_empty());
+        bridge.playing.store(false, Ordering::Release);
+        assert_eq!(
+            bridge.to_look_up(Vec::new()),
+            ["you.mine"],
+            "at once after the game"
+        );
     }
 
     #[test]

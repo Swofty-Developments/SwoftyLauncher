@@ -28,7 +28,8 @@ pub struct Looked {
 }
 
 /// Looks whether the add-on `id` is the Addon Browser's. The listing is the one the launcher last saved, so this needs no
-/// network. None when its files have to be read and `may_read` is false. Keep it off the UI thread.
+/// network; the files of an add-on it doesn't list are not looked at. None when files have to be read and `may_read` is
+/// false. Keep it off the UI thread.
 pub fn look(root: &Path, id: &str, before: Option<&Looked>, may_read: bool) -> Option<Looked> {
     if !crate::games::store::valid_id(id) {
         return Some(Looked::default());
@@ -37,6 +38,22 @@ pub fn look(root: &Path, id: &str, before: Option<&Looked>, may_read: bool) -> O
     let manager = ManagerStore::new(root);
     let f1_25_dir = store.addon_dir(id);
     let manager_dir = manager.addons_dir().join(id);
+    let game = GameId::F1Manager24.id();
+    let feed = Feed::game(game, manager.catalog_path());
+    let installed = (f1_25_dir.is_dir(), manager_dir.is_dir());
+    let sum_listed = installed
+        .1
+        .then(|| replaced::listed_sum(root, game, id, &feed))
+        .flatten();
+    let lists = installed != (false, false)
+        && (!installed.0 || f1_25_lists(root, &store, id))
+        && (!installed.1 || sum_listed.is_some());
+    if !lists {
+        return Some(Looked {
+            listed: false,
+            ..before.cloned().unwrap_or_default()
+        });
+    }
     let mut files = Vec::new();
     stamps(&f1_25_dir, &mut files);
     stamps(&manager_dir, &mut files);
@@ -45,25 +62,13 @@ pub fn look(root: &Path, id: &str, before: Option<&Looked>, may_read: bool) -> O
         Some(before) => before.clone(),
         None if !may_read => return None,
         None => Looked {
-            unchanged: f1_25_dir.is_dir() && since_install(&f1_25_dir) == SinceInstall::Unchanged,
-            sum: manager_dir
-                .is_dir()
-                .then(|| replaced::sum(&manager_dir))
-                .flatten(),
+            unchanged: installed.0 && since_install(&f1_25_dir) == SinceInstall::Unchanged,
+            sum: installed.1.then(|| replaced::sum(&manager_dir)).flatten(),
             files,
             listed: false,
         },
     };
-    let f1_25 = f1_25_dir
-        .is_dir()
-        .then(|| looked.unchanged && f1_25_lists(root, &store, id));
-    let manager = manager_dir.is_dir().then(|| {
-        let game = GameId::F1Manager24.id();
-        let feed = Feed::game(game, manager.catalog_path());
-        looked.sum.is_some() && looked.sum == replaced::listed_sum(root, game, id, &feed)
-    });
-    let copies: Vec<bool> = [f1_25, manager].into_iter().flatten().collect();
-    looked.listed = !copies.is_empty() && copies.iter().all(|listed| *listed);
+    looked.listed = (!installed.0 || looked.unchanged) && (!installed.1 || looked.sum == sum_listed);
     Some(looked)
 }
 
