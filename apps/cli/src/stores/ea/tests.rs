@@ -223,7 +223,7 @@ fn only_a_file_that_stays_gone_counts_as_removed() {
 }
 
 #[cfg(unix)]
-fn ea_program() -> Vec<u8> {
+pub(crate) fn ea_program() -> Vec<u8> {
     let table = b"certificate O=Electronic Arts, Inc.";
     let mut pe = vec![0u8; 0x200];
     pe[..2].copy_from_slice(b"MZ");
