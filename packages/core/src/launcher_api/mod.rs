@@ -2,6 +2,7 @@
 //! process and by native and JS add-ons over [`link`]. It knows no game and draws nothing: the launcher gives it
 //! a [`Social`]. Names, texts, join data and params are never logged.
 
+pub mod browser;
 mod limits;
 pub mod link;
 #[cfg(test)]
@@ -75,9 +76,12 @@ pub enum Page {
 /// The launcher's side of the API. Every call may come from any thread.
 pub trait Social: Send + Sync {
     fn snapshot(&self) -> Arc<Snapshot>;
+    /// Whether this add-on is one the Addon Browser lists, as installed from there ([`browser::from_browser`]).
+    fn from_browser(&self, addon: &str) -> bool;
     /// Whether the player turned this add-on's Friends switch on.
     fn friends_allowed(&self, addon: &str) -> bool;
-    /// The add-on asked for something behind the switch, so its page shows it.
+    /// The add-on asked for something behind the switch: the launcher looks where it is from, and its page shows the
+    /// switch if that is the Addon Browser.
     fn asked(&self, addon: &str);
     fn send_invite(
         &self,
@@ -424,6 +428,12 @@ impl Api {
             _ => {}
         }
         self.social.asked(addon);
+        if !self.social.from_browser(addon) {
+            return Err(ApiError::new(
+                ErrorCode::NotAllowed,
+                "only add-ons installed from the Addon Browser can use friends",
+            ));
+        }
         if !self.social.friends_allowed(addon) {
             return Err(ApiError::new(
                 ErrorCode::NotAllowed,
@@ -631,7 +641,7 @@ impl Api {
         state
             .activity
             .iter()
-            .filter(|(addon, _)| self.social.friends_allowed(addon))
+            .filter(|(addon, _)| self.friends_on(addon))
             .filter_map(|(_, shown)| shown.now.as_ref())
             .filter(|set| set.game == game)
             .filter(|set| {
@@ -660,9 +670,13 @@ impl Api {
         }
     }
 
+    fn friends_on(&self, addon: &str) -> bool {
+        self.social.from_browser(addon) && self.social.friends_allowed(addon)
+    }
+
     /// The event `addon` gets for `change`, or none when it may not.
     pub fn event(&self, addon: &str, change: &Change) -> Option<(&'static str, Value)> {
-        let allowed = self.social.friends_allowed(addon);
+        let allowed = self.friends_on(addon);
         match change {
             Change::User => Some(("user", json!(self.social.snapshot().user))),
             Change::Friends => allowed.then_some(("friends", Value::Null)),

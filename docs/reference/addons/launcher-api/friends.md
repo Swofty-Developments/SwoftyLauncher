@@ -1,6 +1,6 @@
 ---
 title: Friends and invites
-description: The launcher API gives an addon the player's friends, who is online, an activity of its own, and invites that carry the addon's own join data. The player turns it on for each addon.
+description: The launcher API gives an addon the player's friends, who is online, an activity of its own, and invites that carry the addon's own join data. For addons installed from the Addon Browser, once the player turns it on.
 ---
 
 # Friends and invites
@@ -22,9 +22,21 @@ fn event(&self, cx: &Cx, _section: &str, event: Event) -> Result<Effect> {
 
 `lobby-7` is the addon's own join data. Your friend's copy of the addon gets it back when they accept.
 
+## Who can use it {#who}
+
+Only an addon installed from the [Addon Browser](/using/addons) gets friends. The rest of the launcher API is open to every addon. The launcher checks that:
+
+- the installed copy is a download from the Addon Browser;
+- the Addon Browser still lists that version;
+- its files are the ones it came with.
+
+Any other copy, such as one installed from a file or one you are still working on, gets `not_allowed` with the message "only add-ons installed from the Addon Browser can use friends". There is nothing to add to `swofty.json`: publish the addon, then install it from the Addon Browser to try these calls.
+
+Keep files your addon writes out of its own folder, or it counts as changed.
+
 ## The Friends switch
 
-Every addon can make these calls, with nothing in `swofty.json`. The player decides who gets an answer: each addon has a **Friends** switch in its panel in the Library, shown once the addon has asked. It is off at first.
+The player decides which of those addons gets an answer: each has a **Friends** switch in its panel in the Library, shown once the addon has asked. It is off at first.
 
 Until it is on, `friends`, `recent_players`, `player`, `set_activity`, `invite`, `invites` and `answer_invite` answer `not_allowed`. Show your page without friends then, and say where the switch is. `user`, `launcher` and `open` always work.
 
@@ -99,7 +111,7 @@ An error has a `code` and a `message`. In a host call's reply, the `error` strin
 |---|---|
 | `unavailable` | The launcher is closed, too old or offline, or the server can't do it yet |
 | `signed_out` | Nobody is signed in |
-| `not_allowed` | The Friends switch is off |
+| `not_allowed` | The addon isn't [the Addon Browser's copy](#who), or its Friends switch is off. The message says which |
 | `refused` | Bad params, a text the server turned down, or not someone you can ask about |
 | `busy` | Over a limit. `retry_after` is in seconds |
 | `failed` | Anything else |

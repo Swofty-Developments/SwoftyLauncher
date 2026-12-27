@@ -2,8 +2,9 @@
 //! player's Friends switches, and the link while F1 25 runs.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use swofty_core::addon_social::{ApiError, ErrorCode};
@@ -23,6 +24,10 @@ use crate::shell::{Page, Shell};
 
 /// The feature a server lists when it takes add-on activity and invites.
 const FEATURE: &str = "addon_social";
+/// How long an add-on found to be the Addon Browser's counts as that before its files are read again.
+const LISTED_FOR: Duration = Duration::from_secs(300);
+/// The same for one that isn't, which the player may have installed from there since.
+const UNLISTED_FOR: Duration = Duration::from_secs(30);
 
 enum Action {
     Asked(String),
@@ -36,6 +41,10 @@ pub(crate) struct Bridge {
     switches: RwLock<BTreeMap<String, bool>>,
     token: RwLock<Option<String>>,
     actions: Mutex<Vec<Action>>,
+    /// The launcher's data folder, once the API runs.
+    root: RwLock<Option<PathBuf>>,
+    /// Whether each add-on that asked is the Addon Browser's, and when that was looked up.
+    listed: RwLock<BTreeMap<String, (bool, Instant)>>,
 }
 
 impl Bridge {
@@ -50,11 +59,54 @@ impl Bridge {
     pub(crate) fn set_switches(&self, switches: BTreeMap<String, bool>) {
         *self.switches.write().unwrap_or_else(|e| e.into_inner()) = switches;
     }
+
+    fn set_root(&self, root: &Path) {
+        *self.root.write().unwrap_or_else(|e| e.into_inner()) = Some(root.to_path_buf());
+    }
+
+    fn known_listed(&self, addon: &str) -> Option<(bool, Instant)> {
+        self.listed
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(addon)
+            .copied()
+    }
+
+    fn stale(&self, addon: &str) -> bool {
+        self.known_listed(addon).is_none_or(|(listed, at)| {
+            at.elapsed()
+                >= match listed {
+                    true => LISTED_FOR,
+                    false => UNLISTED_FOR,
+                }
+        })
+    }
+
+    /// Looks up whether `addon` is the Addon Browser's. It reads the add-on's files, so never on the UI thread.
+    fn look_up(&self, addon: &str) {
+        let root = self.root.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(root) = root else { return };
+        let listed = launcher_api::browser::from_browser(&root, addon);
+        self.listed
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(addon.to_owned(), (listed, Instant::now()));
+    }
+
+    /// The add-ons with a switch whose place in the Addon Browser has to be looked up again.
+    fn to_look_up(&self) -> Vec<String> {
+        let switches = self.switches.read().unwrap_or_else(|e| e.into_inner());
+        switches.keys().filter(|id| self.stale(id)).cloned().collect()
+    }
 }
 
 impl launcher_api::Social for Bridge {
     fn snapshot(&self) -> Arc<Snapshot> {
         self.snapshot.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn from_browser(&self, addon: &str) -> bool {
+        self.known_listed(addon).is_some_and(|(listed, _)| listed)
     }
 
     fn friends_allowed(&self, addon: &str) -> bool {
@@ -63,6 +115,12 @@ impl launcher_api::Social for Bridge {
     }
 
     fn asked(&self, addon: &str) {
+        if !self.from_browser(addon) && self.stale(addon) {
+            self.look_up(addon);
+        }
+        if !self.from_browser(addon) {
+            return;
+        }
         let known = self
             .switches
             .read()
@@ -181,9 +239,12 @@ impl Shell {
         }
     }
 
-    /// Whether the player turned `addon`'s Friends switch on; none until the add-on is known to use it.
+    /// Whether the player turned `addon`'s Friends switch on; none until the add-on is known to use it, and none for
+    /// one that isn't the Addon Browser's.
     pub(crate) fn addon_friends(&self, addon: &str) -> Option<bool> {
-        self.store.config().addon_friends.get(addon).copied()
+        launcher_api::Social::from_browser(&*self.social.addon_bridge, addon)
+            .then(|| self.store.config().addon_friends.get(addon).copied())
+            .flatten()
     }
 
     pub(crate) fn set_addon_friends(&mut self, addon: &str, on: bool, cx: &mut Context<Self>) {
@@ -203,7 +264,7 @@ impl Shell {
         for action in actions {
             match action {
                 Action::Asked(addon) => {
-                    if self.addon_friends(&addon).is_none() {
+                    if !self.store.config().addon_friends.contains_key(&addon) {
                         self.set_addon_friends(&addon, FRIENDS_DEFAULT, cx);
                     }
                 }
@@ -280,10 +341,11 @@ impl Shell {
             let mut addon_social = false;
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                let Ok(fetch) = this.update(cx, |shell, cx| {
+                let Ok((fetch, bridge)) = this.update(cx, |shell, cx| {
                     let bridge = shell.social.addon_bridge.clone();
                     if launcher_api::current().is_none() {
                         bridge.set_switches(shell.store.config().addon_friends);
+                        bridge.set_root(&shell.store.root);
                         match Api::new(&shell.store.root, bridge.clone()) {
                             Ok(api) => launcher_api::install(Arc::new(api)),
                             Err(e) => crate::app::app_log::action("start the add-on API").failed(&e),
@@ -301,10 +363,17 @@ impl Shell {
                     shell.addon_actions(cx);
                     shell.addon_link(&mut served);
                     let ready = shell.social.load == Load::Ready;
-                    token.filter(|t| ready && asked.as_ref() != Some(t))
+                    (token.filter(|t| ready && asked.as_ref() != Some(t)), bridge)
                 }) else {
                     break;
                 };
+                let due = bridge.to_look_up();
+                if !due.is_empty() {
+                    cx.background_executor()
+                        .spawn(async move { due.iter().for_each(|id| bridge.look_up(id)) })
+                        .await;
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                }
                 if let Some(token) = fetch {
                     let client = Client::new(&token);
                     let me = cx.background_executor().spawn(async move { client.me() }).await;
@@ -325,7 +394,11 @@ mod tests {
     use swofty_core::social::{Notification, RecentPlayer};
 
     // Named one by one: a glob would bring in gpui's own `test` attribute.
-    use super::{Data, held, invited, launcher_user};
+    use std::time::Instant;
+
+    use swofty_core::launcher_api::Social as _;
+
+    use super::{Bridge, Data, held, invited, launcher_user};
 
     fn read<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
         serde_json::from_value(value).unwrap()
@@ -366,6 +439,24 @@ mod tests {
             "token": "SECRET-token", "name": "Me", "allowed": true, "email": "SECRET@example.org"
         }));
         assert!(!format!("{:?}", launcher_user(&session)).contains("SECRET"));
+    }
+
+    #[test]
+    fn an_addon_that_is_not_the_browsers_gets_no_switch_and_is_looked_up_again() {
+        let bridge = Bridge::default();
+        bridge.asked("you.mine");
+        assert!(!bridge.from_browser("you.mine"), "nothing is known yet");
+        assert!(bridge.actions().is_empty());
+        bridge.set_switches([("you.mine".to_owned(), true)].into());
+        assert_eq!(bridge.to_look_up(), ["you.mine"]);
+        let found = |listed| {
+            let mut all = bridge.listed.write().unwrap();
+            all.insert("you.mine".into(), (listed, Instant::now()));
+        };
+        found(false);
+        assert!(!bridge.from_browser("you.mine") && bridge.to_look_up().is_empty());
+        found(true);
+        assert!(bridge.from_browser("you.mine") && bridge.friends_allowed("you.mine"));
     }
 
     #[test]

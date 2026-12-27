@@ -130,7 +130,7 @@ Change a value under **Settings** in the addon's panel. **Reset to defaults** pu
 
 ## Let an addon see your friends {#friends}
 
-Some addons can show which friends are online and invite them to play. Such an addon has a **Friends** switch in its panel. The switch appears once the addon has asked for your friends, and it is off until you turn it on.
+Some addons can show which friends are online and invite them to play. Only addons you installed from the Addon Browser can do this. Such an addon has a **Friends** switch in its panel. The switch appears once the addon has asked for your friends, and it is off until you turn it on.
 
 While it is on, the addon can:
 

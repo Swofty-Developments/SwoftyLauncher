@@ -19,12 +19,16 @@ const FRIEND: &str = "222222222222222222";
 struct Fake {
     snapshot: Mutex<Snapshot>,
     on: Mutex<bool>,
+    unlisted: Mutex<bool>,
     sent: Mutex<Vec<String>>,
 }
 
 impl Social for Fake {
     fn snapshot(&self) -> Arc<Snapshot> {
         Arc::new(self.snapshot.lock().unwrap().clone())
+    }
+    fn from_browser(&self, _: &str) -> bool {
+        !*self.unlisted.lock().unwrap()
     }
     fn friends_allowed(&self, _: &str) -> bool {
         *self.on.lock().unwrap()
@@ -167,6 +171,72 @@ fn the_switch_holds_friend_calls_and_events() {
     }
     assert!(api.event("you.mine", &Change::Friends).is_none());
     assert!(api.call(caller("you.mine", false), "user", &json!({})).is_ok());
+}
+
+#[test]
+fn an_addon_from_elsewhere_gets_no_friends_even_with_the_switch_on() {
+    let (_dir, fake, api) = setup();
+    let set = json!({ "text": "Lobby" });
+    api.call(caller("you.mine", true), "set_activity", &set).unwrap();
+    assert!(api.activity("f1_25").is_some());
+    *fake.unlisted.lock().unwrap() = true;
+    for method in [
+        "friends",
+        "recent_players",
+        "player",
+        "invite",
+        "invites",
+        "set_activity",
+        "answer_invite",
+    ] {
+        let error = api
+            .call(caller("you.mine", true), method, &json!({}))
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotAllowed, "{method}");
+        assert!(error.message.contains("Addon Browser"), "{}", error.message);
+    }
+    assert!(api.event("you.mine", &Change::Friends).is_none());
+    assert!(api.activity("f1_25").is_none(), "what it set before is gone too");
+    for method in ["user", "launcher"] {
+        assert!(
+            api.call(caller("you.mine", false), method, &json!({})).is_ok(),
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn only_an_unchanged_download_the_browser_lists_is_from_the_browser() {
+    use crate::catalog::Feed;
+    use crate::games::f1_manager_24::addons::Store;
+    let dir = tempdir::Dir::new();
+    let (root, game) = (dir.path(), "f1_manager_24");
+    let store = Store::new(root);
+    let addon = store.addons_dir().join("you.mine");
+    std::fs::create_dir_all(&addon).unwrap();
+    std::fs::write(addon.join("main.js"), "one").unwrap();
+    let sha = "ab".repeat(32);
+    let entry = json!({ "version": "1.0.0", "url": "https://example.org/a.zip", "sha256": sha, "size": 3 });
+    let listing = |id: &str| {
+        let all = json!({ "addons": [{ "id": id, "name": "Mine", "latest": entry, "versions": [entry] }] });
+        std::fs::write(store.catalog_path(), all.to_string()).unwrap();
+    };
+    let listed = || browser::from_browser(root, "you.mine");
+
+    listing("you.mine");
+    assert!(!listed(), "a copy put in by hand, under a listed id");
+    let read = Feed::game(game, store.catalog_path()).cached().unwrap();
+    let version = read[0].versions[0].clone();
+    crate::store::replaced::note_listed(root, game, "you.mine", &version, &addon).unwrap();
+    assert!(listed());
+    std::fs::write(addon.join("main.js"), "two").unwrap();
+    assert!(!listed(), "changed since the install");
+    std::fs::write(addon.join("main.js"), "one").unwrap();
+    assert!(listed());
+    listing("someone.else");
+    assert!(!listed(), "no longer listed");
+    assert!(!browser::from_browser(root, "not.installed"));
+    assert!(!browser::from_browser(root, "../you.mine"));
 }
 
 #[test]
