@@ -206,3 +206,35 @@ fn a_track_a_smaller_build_leaves_out_keeps_its_id() {
     assert!(!before.contains(&Some(new)));
     assert_eq!(ids(&store), before);
 }
+
+#[test]
+fn an_id_names_the_track_that_has_it_for_the_profile_or_had_it_before() {
+    let root = std::env::temp_dir().join(format!("swofty-track-owners-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let file = crate::row_ids::path(&root);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let doc = serde_json::json!({
+        "version": 2,
+        "rows": {
+            "a.one/tracks.Track/one": { "id": 44, "from": "next" },
+            "a.two/tracks.Track/two#2": { "id": 45, "from": "next" },
+            "a.car/entrants.vehicles.vehicle/car": { "id": 45, "from": "next" },
+        },
+        "aliases": { "a.one/tracks.Track/one": [43, 45] },
+        "profiles": { "p": { "rows": { "a.two/tracks.Track/two#2": { "id": 44, "from": "next" } } } },
+    });
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let key = |addon: &str, code: &str| TrackKey {
+        addon: addon.into(),
+        code: code.into(),
+    };
+    let any = track_owners(&root, "other");
+    assert_eq!(
+        any.now,
+        [(44, key("a.one", "one")), (45, key("a.two", "two"))].into()
+    );
+    assert_eq!(any.before, [(43, key("a.one", "one"))].into());
+    assert_eq!(track_owners(&root, "p").now, [(44, key("a.two", "two"))].into());
+    assert_eq!(track_owners(&root.join("none"), "p"), TrackOwners::default());
+    std::fs::remove_dir_all(&root).ok();
+}

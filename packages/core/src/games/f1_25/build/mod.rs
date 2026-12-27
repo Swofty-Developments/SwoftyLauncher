@@ -2,6 +2,7 @@ mod addons;
 mod archives;
 mod broadcast;
 mod buildhash;
+mod career_tracks;
 mod cars;
 mod database;
 pub(crate) mod digests;
@@ -48,6 +49,7 @@ use crate::profile::resolver::resolve;
 use crate::store::Store;
 use crate::{Error, Result};
 
+pub use self::career_tracks::{CareerTracks, career_tracks};
 pub use self::failure::{check_refusal, named, refused_fix, stale_text};
 pub use self::loader::{Plugins, build_menus, plugin_files, screen_files};
 pub use self::lock::{BuildLock, lock};

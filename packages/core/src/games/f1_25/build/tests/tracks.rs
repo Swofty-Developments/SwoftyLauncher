@@ -2528,3 +2528,166 @@ fn a_left_out_stock_edit_does_not_stay_the_winner_of_a_conflict() {
     let overridden: Vec<_> = conflict.overridden.iter().map(|o| o.addon.as_str()).collect();
     assert_eq!(overridden, ["layout"]);
 }
+
+/// The game of [`track_room_game`] with 43 tracks and madrid, each with its place as its stat id, and `row-ids.json`
+/// keeping `ids` for the added tracks.
+fn career_track_game(root: &Path, store: &Store, ids: &[(&str, i64)]) -> Game {
+    use swofty_formats::gvdb::Record;
+    let game = track_room_game(root, 43);
+    let path = game.dir.join(GVDB);
+    let db = Gvdb::parse(&std::fs::read(&path).unwrap()).unwrap();
+    let mut records: Vec<Record> = db.records.iter().cloned().collect();
+    records.extend((0..44).map(|i| Record::new(&format!("tracks.Track_{i}.statId"), 0, i.to_string())));
+    std::fs::write(&path, Gvdb::new(records).to_bytes()).unwrap();
+    let rows: serde_json::Map<String, serde_json::Value> = ids
+        .iter()
+        .map(|(code, id)| {
+            let key = format!("mod.{code}/tracks.Track/{code}");
+            (key, serde_json::json!({ "id": id, "from": "next" }))
+        })
+        .collect();
+    let file = crate::row_ids::path(&store.root);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        serde_json::json!({ "version": 2, "rows": rows }).to_string(),
+    )
+    .unwrap();
+    game
+}
+
+fn career_of(rounds: &[(&str, i64)]) -> crate::stdlib::careers::ListSave {
+    use crate::stdlib::careers::{CareerRounds, ListSave, Round};
+    ListSave {
+        rounds: vec![CareerRounds {
+            mode: "driver_career_26".into(),
+            key: "6e1c".into(),
+            name: "Career Save 1".into(),
+            rounds: rounds
+                .iter()
+                .enumerate()
+                .map(|(i, (weekend, track))| Round {
+                    number: i + 1,
+                    weekend: (*weekend).into(),
+                    track: *track,
+                })
+                .collect(),
+        }],
+        ..ListSave::default()
+    }
+}
+
+#[test]
+fn a_career_round_whose_track_is_off_or_removed_is_missing_and_one_whose_track_is_on_is_not() {
+    use crate::stdlib::careers::Why;
+    let root = std::env::temp_dir().join(format!("swofty-career-tracks-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(root.join("data"));
+    let game = career_track_game(&root, &store, &[("on", 44), ("off", 45), ("gone", 46)]);
+    track_room_addon(&store, &root, "on", "");
+    track_room_addon(&store, &root, "off", "");
+    store
+        .update_profile("default", |p| p.set_enabled("mod.off", false))
+        .unwrap();
+    let kept = std::fs::read(crate::row_ids::path(&store.root)).unwrap();
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let check =
+        |rounds: &[(&str, i64)]| career_tracks(&store, "default", &game, &all, &career_of(rounds)).unwrap();
+    let found = check(&[
+        ("0", 3),
+        ("1", 44),
+        ("2", 45),
+        ("3", 46),
+        ("4", 90),
+        ("rw_on_26", 91),
+        ("rw_nowhere", 92),
+    ]);
+    let got: Vec<_> = found
+        .missing
+        .iter()
+        .map(|r| (r.round, r.id, r.track.as_deref(), r.why.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (3, 45, Some("off"), Why::Off),
+            (4, 46, Some("gone"), Why::NotInstalled),
+            (5, 90, None, Why::Unknown),
+            (7, 92, Some("nowhere"), Why::Unknown),
+        ]
+    );
+    assert!(found.unsure.is_empty(), "{:?}", found.unsure);
+    assert_eq!(check(&[("0", 3), ("1", 44)]), CareerTracks::default());
+    assert_eq!(check(&[]), CareerTracks::default());
+    assert_eq!(std::fs::read(crate::row_ids::path(&store.root)).unwrap(), kept);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_career_round_whose_track_has_another_id_by_now_says_so_while_its_addon_is_installed() {
+    use crate::stdlib::careers::Why;
+    let root = std::env::temp_dir().join(format!("swofty-career-moved-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(root.join("data"));
+    let game = career_track_game(&root, &store, &[("on", 44), ("off", 45), ("gone", 46)]);
+    track_room_addon(&store, &root, "on", "");
+    track_room_addon(&store, &root, "off", "");
+    store
+        .update_profile("default", |p| p.set_enabled("mod.off", false))
+        .unwrap();
+    let file = crate::row_ids::path(&store.root);
+    let mut ids: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    ids["aliases"] = serde_json::json!({
+        "mod.on/tracks.Track/on": [50],
+        "mod.off/tracks.Track/off": [51],
+        "mod.gone/tracks.Track/gone": [52],
+    });
+    std::fs::write(&file, ids.to_string()).unwrap();
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let rounds = career_of(&[("0", 44), ("1", 50), ("2", 51), ("3", 52)]);
+    let found = career_tracks(&store, "default", &game, &all, &rounds).unwrap();
+    let got: Vec<_> = found
+        .missing
+        .iter()
+        .map(|r| (r.id, r.track.as_deref(), r.why.clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (50, Some("on"), Why::Moved),
+            (51, Some("off"), Why::Moved),
+            (52, Some("gone"), Why::NotInstalled),
+        ]
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_career_round_at_a_track_the_full_lists_leave_out_is_missing() {
+    use crate::stdlib::careers::Why;
+    let root = std::env::temp_dir().join(format!("swofty-career-room-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(root.join("data"));
+    let codes: Vec<String> = (0..22).map(|i| format!("added_{i:02}")).collect();
+    let ids: Vec<(&str, i64)> = codes.iter().map(String::as_str).zip(44..).collect();
+    let game = career_track_game(&root, &store, &ids);
+    for code in &codes {
+        track_room_addon(&store, &root, code, "");
+    }
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let found = career_tracks(
+        &store,
+        "default",
+        &game,
+        &all,
+        &career_of(&[("0", 44), ("1", 65)]),
+    )
+    .unwrap();
+    assert_eq!(found.missing.len(), 1, "{:?}", found.missing);
+    let r = &found.missing[0];
+    assert_eq!(
+        (r.round, r.track.as_deref(), r.why.clone()),
+        (2, Some("added_21"), Why::NoRoom)
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
