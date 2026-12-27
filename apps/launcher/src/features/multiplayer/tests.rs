@@ -3,8 +3,13 @@ use std::time::{Duration, Instant};
 
 use swofty_core::online::multiplayer::types::{
     GameStatus, MemberStage, MemberState, MemberStats, Phase, PrintMatch, Problem, RelayStatus, Role,
-    RoomAddon, RoomAddons, RoomMode, RoomSummary, Rtt, Screen, SessionState, SessionStep, StepState, User,
+    RoomAddon, RoomAddons, RoomMode, RoomSettings, RoomSummary, Rtt, Screen, SessionState, SessionStep,
+    StepState, User,
 };
+
+use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
+use swofty_core::profile::VANILLA;
+use swofty_core::store::Store;
 
 use super::model::{
     GameState, OwnPrint, RETURN_WAIT, Start, Tile, Tone, content_check, content_word, exit_leaves,
@@ -16,7 +21,9 @@ use super::model::{
     fix_lines, game_after_room, leaves_on_exit, lobby_hint, repeats, room_focus, shows_ad, starting,
     step_title,
 };
-use super::state::{Lobby, outro_wait, room_sizes, unasked};
+use super::state::{
+    Lobby, outro_wait, room_sizes, starts_on_room_profile, unasked, vanilla_local, vanilla_room_note,
+};
 use swofty_core::online::multiplayer::types::RoomContent;
 
 #[test]
@@ -35,6 +42,64 @@ fn a_problem_reads_with_or_without_its_detail() {
             .unwrap()
             .contains("detail")
     );
+}
+
+#[test]
+fn vanilla_starts_a_race_room_on_the_room_profile_and_a_career_as_before() {
+    let create = |mode| {
+        Start::Create(RoomSettings {
+            mode,
+            ..RoomSettings::default()
+        })
+    };
+    let race = create(RoomMode::Race);
+    for start in [
+        &race,
+        &Start::Return("F1-ABC123".into()),
+        &Start::Join("F1-ABC123".into()),
+    ] {
+        assert!(starts_on_room_profile("vanilla", start));
+        assert!(!starts_on_room_profile("mine", start));
+    }
+    assert!(!starts_on_room_profile("vanilla", &create(RoomMode::Career)));
+}
+
+#[test]
+fn a_room_for_vanilla_plays_a_profile_with_the_loader_and_nothing_on() {
+    let root = std::env::temp_dir().join(format!("swofty-vanilla-room-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join(swofty_core::GAME_EXE), "exe").unwrap();
+    let store = Store::new(root.join("data"));
+    store.create_profile("mine", None).unwrap();
+    let vanilla = store.profile(VANILLA).unwrap();
+
+    vanilla_local(&store, &game).unwrap();
+    let room = store.profile(ROOM_PROFILE).unwrap();
+    assert!(!room.is_vanilla(), "a vanilla build leaves the loader out");
+    let core = swofty_core::addons::builtin::CORE_ID;
+    assert!(room.enabled().eq([core]), "only the launcher's own core is on");
+    assert_eq!(store.profile(VANILLA).unwrap(), vanilla);
+
+    for own in [core, swofty_core::updates::managed::ID] {
+        store
+            .update_profile(ROOM_PROFILE, |p| p.set_enabled(own, true))
+            .unwrap();
+    }
+    assert!(vanilla_room_note(&store, VANILLA, Some(ROOM_PROFILE)).is_some());
+    assert_eq!(vanilla_room_note(&store, "mine", Some(ROOM_PROFILE)), None);
+    assert_eq!(vanilla_room_note(&store, VANILLA, Some("-career")), None);
+    assert_eq!(vanilla_room_note(&store, VANILLA, None), None);
+    store
+        .update_profile(ROOM_PROFILE, |p| p.set_enabled("t.hosts", true))
+        .unwrap();
+    assert_eq!(
+        vanilla_room_note(&store, VANILLA, Some(ROOM_PROFILE)),
+        None,
+        "the host's addons are on"
+    );
+    std::fs::remove_dir_all(&root).ok();
 }
 
 fn status(screen: Screen) -> GameStatus {
@@ -127,6 +192,7 @@ fn member(connected: bool, stage: Option<MemberStage>) -> MemberState {
         frozen: false,
         traffic: None,
         outdated: false,
+        other_copies: Vec::new(),
         lost_until: None,
     }
 }
@@ -1834,10 +1900,10 @@ mod career {
     };
 
     use super::super::career::{
-        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
-        career_by_hand, career_code_hint, career_doing, career_member_word, career_meta, career_steps,
-        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, open_elsewhere,
-        outdated_lines, pickable,
+        Again, CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
+        career_by_hand, career_code_hint, career_doing, career_lost_word, career_member_word, career_meta,
+        career_steps, career_title, career_wait_lines, career_waits, coop_room_name, delete_question,
+        delete_warning, open_elsewhere, outdated_lines, pickable,
     };
     use super::super::model::{
         ChangeStep, JoinAnswer, OwnFix, RoomHeld, StepCard, after_access_change, back_word, change_step,
@@ -3095,6 +3161,69 @@ mod career {
     }
 
     #[test]
+    fn a_career_room_says_how_long_it_waits_for_a_lost_player() {
+        let mut m = member(false, Some(MemberStage::InLobby));
+        assert_eq!(career_lost_word(&m, 100), None, "an older module or server");
+        m.lost_until = Some(400);
+        assert_eq!(
+            career_lost_word(&m, 105).as_deref(),
+            Some("Lost the connection. Waiting for them, 4:55")
+        );
+        assert_eq!(career_lost_word(&m, 400), None, "the wait is over");
+        let mut state = in_career_room(Phase::InLobby, false, Some("4411"));
+        state.members = vec![m.clone()];
+        assert!(career_waits(&state, 105) && career_waits(&state, 401));
+        assert!(!career_waits(&state, 402));
+        state.phase = Phase::Ended("The host is gone".into());
+        assert!(!career_waits(&state, 105), "nothing waits in a room that is over");
+        m.connected = true;
+        assert_eq!(career_lost_word(&m, 105), None, "they are back");
+    }
+
+    #[test]
+    fn the_host_of_a_career_room_that_is_over_opens_another_for_the_same_career() {
+        let over = || Phase::Ended("The room closed".into());
+        let mut saved = career("4411", &[("u1", "Ana"), ("u2", "Ben")]);
+        saved.room = Some("F1-7KQ2MX".into());
+        let mut c = listed(vec![saved.clone()]);
+        let state = in_career_room(over(), true, Some("4411"));
+        assert_eq!(c.again(&state), None, "still open as far as the list knows");
+        c.polling = true;
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Continue("4411".into())));
+        assert!(c.outrun, "the read that is out may still list the room");
+        assert_eq!(
+            c.again(&in_career_room(Phase::InLobby, true, Some("4411"))),
+            None,
+            "the room is open"
+        );
+        assert_eq!(
+            c.again(&in_career_room(over(), false, Some("4411"))),
+            None,
+            "a partner joins the host's room"
+        );
+        assert_eq!(c.again(&session(over(), true)), None, "a race room");
+
+        saved.room = Some("F1-OTHER1".into());
+        let mut c = listed(vec![saved]);
+        c.saw(&state);
+        assert_eq!(c.again(&state), None, "another room has the career open");
+    }
+
+    #[test]
+    fn a_career_that_was_never_created_starts_again_with_the_same_settings() {
+        let state = in_career_room(Phase::Ended("The room closed".into()), true, None);
+        let mut c = listed(Vec::new());
+        assert_eq!(c.again(&state), None, "a host who came back with the code");
+        let settings = c.settings("Ana's career".into(), &Pick::New).unwrap();
+        c.asks(Some(&settings));
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Start(settings)));
+        c.left();
+        assert_eq!(c.again(&state), None);
+    }
+
+    #[test]
     fn a_career_room_is_never_in_the_room_list_and_is_joined_by_its_code() {
         let race = room(1, 2, None);
         let career = RoomSummary {
@@ -3956,7 +4085,10 @@ mod career_sets {
         );
     }
 
-    fn career_joiner(build: &str, detail: &str) -> swofty_core::online::multiplayer::types::SessionState {
+    pub(super) fn career_joiner(
+        build: &str,
+        detail: &str,
+    ) -> swofty_core::online::multiplayer::types::SessionState {
         let mut state = session(Phase::Connecting("x".into()), false);
         state.room = Some(
             serde_json::from_value(json!({
@@ -4138,6 +4270,169 @@ mod career_sets {
             "another member's problem warns"
         );
         assert!(fixture("terms-nope").is_none());
+    }
+}
+
+mod room_copies {
+    use swofty_core::online::multiplayer::types::{MemberState, Phase, StepState};
+
+    use super::super::fix::{ADDONS_MISSING, FixView, judge_copies, note_other_copies, note_unsure, patch};
+    use super::{member, step, stepped};
+
+    fn other(name: &str, host: bool, copies: &[&str]) -> MemberState {
+        MemberState {
+            name: name.into(),
+            host,
+            other_copies: copies.iter().map(|c| (*c).to_owned()).collect(),
+            ..member(true, None)
+        }
+    }
+
+    #[test]
+    fn a_guest_with_another_copy_is_warned() {
+        let mut state = stepped(
+            Phase::WaitingForGame("game".into()),
+            false,
+            vec![step("addons", "done"), step("build", "active")],
+        );
+        let before = state.clone();
+        state.members = vec![other("Ana", true, &[]), other("Ben", false, &["Rain 1.0.0"])];
+        note_other_copies(&mut state);
+        assert_eq!(
+            state.steps, before.steps,
+            "another guest's copy is the host's to see"
+        );
+
+        state.members[0].other_copies = vec!["Snowfall 1.0.0".into()];
+        note_other_copies(&mut state);
+        let addons = &state.steps[0];
+        assert!(addons.warns());
+        assert_eq!(addons.state, StepState::Done, "a warning stops nothing");
+        assert_eq!(state.steps[1], before.steps[1]);
+        let problem = addons.problem.as_ref().unwrap();
+        assert_eq!(
+            problem.text,
+            "Your copy of this addon isn't the same as the host's"
+        );
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Snowfall 1.0.0"]
+        );
+        assert!(
+            problem
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("get the file from the host")
+        );
+    }
+
+    #[test]
+    fn the_host_sees_which_guest_has_another_copy() {
+        let mut state = stepped(Phase::InLobby, true, vec![step("addons", "done")]);
+        state.members = vec![
+            other("Ben", false, &["Snowfall 1.0.0", "Rain 1.0.0"]),
+            other("Cleo", false, &[]),
+        ];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "Not everyone has the same copy of your addons");
+        assert!(problem.detail.as_deref().unwrap().contains("doesn't start until"));
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Ben: Snowfall 1.0.0, Rain 1.0.0"]
+        );
+        assert_eq!(state.steps[0].state, StepState::Done);
+    }
+
+    #[test]
+    fn the_modules_own_comparison_keeps_its_words_and_says_what_to_do() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        state.steps[0].warning = true;
+        state.steps[0].problem = Some(
+            serde_json::from_value(serde_json::json!({
+                "code": "addons_differ", "text": "Snowfall doesn't match the host's.", "retry": false,
+            }))
+            .unwrap(),
+        );
+        state.members = vec![other("Ana", true, &["Snowfall 1.0.0"])];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(problem.text, "Snowfall doesn't match the host's.");
+        assert!(problem.detail.is_some());
+    }
+
+    #[test]
+    fn a_race_room_stops_only_at_copies_that_differ_and_says_where_to_get_the_hosts() {
+        use swofty_core::online::multiplayer::types::HostAddon;
+        let addon = |name: &str| -> HostAddon {
+            serde_json::from_value(serde_json::json!({"id": name, "name": name, "version": "1.0.0"})).unwrap()
+        };
+        assert_eq!(
+            judge_copies(&[], false, |_| true),
+            None,
+            "the same contents, or unsaid ones"
+        );
+        let differing = [addon("Snowfall"), addon("Rain")];
+        assert_eq!(
+            judge_copies(&differing, true, |_| true),
+            None,
+            "a career without a set stays open"
+        );
+        let detail = |listed: fn(&HostAddon) -> bool| {
+            let why = judge_copies(&differing, false, listed).unwrap();
+            let mut state = stepped(
+                Phase::Connecting("joining".into()),
+                false,
+                vec![step("addons", "active")],
+            );
+            patch(&mut state, &FixView::Failed(why));
+            assert_eq!(state.steps[0].state, StepState::Failed);
+            let problem = state.steps[0].problem.clone().unwrap();
+            assert_eq!(
+                (problem.code.as_str(), problem.retry),
+                (ADDONS_MISSING, Some(true))
+            );
+            assert_eq!(
+                problem.text,
+                "Your copies of these addons aren't the same as the host's"
+            );
+            assert_eq!(
+                super::super::model::fix_lines(&problem.fix_plan),
+                ["Snowfall 1.0.0", "Rain 1.0.0"]
+            );
+            problem.detail.unwrap()
+        };
+        assert!(detail(|_| true).contains("Remove your copy from your Library"));
+        assert!(detail(|h| h.name == "Rain").contains("Get the file from the host"));
+    }
+
+    #[test]
+    fn contents_that_cant_be_compared_only_warn() {
+        let mut state = stepped(
+            Phase::WaitingForGame("game".into()),
+            false,
+            vec![step("addons", "done"), step("build", "active")],
+        );
+        let before = state.clone();
+        note_unsure(&mut state, &[]);
+        assert_eq!(state.steps, before.steps);
+        note_unsure(&mut state, &["Snowfall 1.0.0".into()]);
+        assert!(state.steps[0].warns());
+        assert_eq!(state.steps[0].state, StepState::Done);
+        assert_eq!(state.steps[1], before.steps[1]);
+    }
+
+    #[test]
+    fn a_career_is_warned_of_another_copy_where_the_hosts_comparison_is_hidden() {
+        use super::super::fix::hide_career_host_mismatch;
+        let mut state = super::career_sets::career_joiner("active", "starting F1 25 for the room");
+        state.members = vec![other("Ana", true, &["Snowfall 1.0.0"])];
+        hide_career_host_mismatch(&mut state);
+        note_other_copies(&mut state);
+        let addons = state.steps.iter().find(|s| s.id == "addons").unwrap();
+        assert!(addons.warns());
+        assert_eq!(addons.state, StepState::Done);
     }
 }
 
