@@ -201,7 +201,10 @@ static void test_other_states()
     CHECK(has(g.text(), "state 1 (reads a file)"));
     CHECK(!has(g.text(), "waits with resource"));
     g.m.put<uint32_t>(Game::loader + al::kState, al::kStopped);
+    CHECK(has(g.text(), "state 0 (stands still)"));
+    g.m.put<uint64_t>(Game::loader + al::kSwap, 0x77);
     CHECK(has(g.text(), "state 0 (stands still after a look at a swap that was not ready)"));
+    g.m.put<uint64_t>(Game::loader + al::kSwap, 0);
     g.m.put<uint32_t>(Game::loader + al::kState, al::kFailed);
     CHECK(has(g.text(), "state 4 (had a failed read)"));
     g.m.put<uint32_t>(Game::loader + al::kState, 5);

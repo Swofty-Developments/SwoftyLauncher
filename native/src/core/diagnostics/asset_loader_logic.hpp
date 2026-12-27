@@ -254,7 +254,7 @@ inline const char *state_text(const Loader &l)
 {
     switch (l.state) {
     case kStopped:
-        return "stands still after a look at a swap that was not ready";
+        return l.swap ? "stands still after a look at a swap that was not ready" : "stands still";
     case kReading:
         return "reads a file";
     case kWaiting:

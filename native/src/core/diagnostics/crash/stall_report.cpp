@@ -26,6 +26,7 @@
 #include "core/diagnostics/crash/stall_present_logic.hpp"
 #include "core/diagnostics/crash/stall_wheel_logic.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
+#include "core/diagnostics/asset_loader.hpp"
 #include "core/diagnostics/boot_route.hpp"
 #include "core/diagnostics/graphics_heap.hpp"
 #include "core/diagnostics/session_loader.hpp"
