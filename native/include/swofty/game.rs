@@ -25709,6 +25709,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_FrontendLobbyTab_ReleaseData: Binding = Binding {
+        id: "site_Game_FrontendLobbyTab_ReleaseData",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_FrontendLobbyTab_ReleaseMode: Binding = Binding {
+        id: "site_Game_FrontendLobbyTab_ReleaseMode",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_GarageCrew_SceneRead: Binding = Binding {
         id: "site_Game_GarageCrew_SceneRead",
         kind: "site",
@@ -26317,6 +26327,16 @@ pub mod bindings {
     pub const site_Ne_HwXmlWriteCall: Binding = Binding {
         id: "site_Ne_HwXmlWriteCall",
         kind: "call",
+        status: Status::Experimental,
+    };
+    pub const site_Ne_InputDeviceDirectInput_ResetEnd: Binding = Binding {
+        id: "site_Ne_InputDeviceDirectInput_ResetEnd",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ne_InputDeviceDirectInput_ResetResult: Binding = Binding {
+        id: "site_Ne_InputDeviceDirectInput_ResetResult",
+        kind: "site",
         status: Status::Experimental,
     };
     pub const site_Ne_JobSignal_LateFinish: Binding = Binding {

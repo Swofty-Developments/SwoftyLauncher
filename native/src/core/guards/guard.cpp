@@ -31,6 +31,13 @@ bool env_off(const char *name, char (&value)[16], bool (*off_value)(const char *
     return off_value ? off_value(value) : switch_off(value);
 }
 
+bool env_on(const char *name)
+{
+    char value[16] = {};
+    DWORD n = GetEnvironmentVariableA(name, value, sizeof value);
+    return n && n < sizeof value && switch_on(value);
+}
+
 std::vector<runtime::CoreMixins> Guard::offer()
 {
     std::vector<runtime::CoreMixins> out;

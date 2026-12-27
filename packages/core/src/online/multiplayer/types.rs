@@ -57,6 +57,10 @@ pub struct Cover {
 /// room_cover_logic.hpp).
 pub const LIFTED_STEP: &str = "Waiting for you in F1 25";
 
+/// The steps a game names while it tells the player that it has no profile, with its cover gone (`save_step` in the
+/// core's room_cover_logic.hpp).
+pub const SAVE_STEPS: [&str; 2] = ["F1 25 didn't load your save", "F1 25 hasn't loaded your save yet"];
+
 /// What the game last reported about itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameStatus {
@@ -80,7 +84,9 @@ pub struct GameStatus {
 impl GameStatus {
     /// The launch cover hides the game's own menus now.
     pub fn covered(&self) -> bool {
-        self.cover.as_ref().is_some_and(|c| c.step != LIFTED_STEP)
+        self.cover
+            .as_ref()
+            .is_some_and(|c| c.step != LIFTED_STEP && !SAVE_STEPS.contains(&c.step.as_str()))
     }
 }
 
@@ -145,6 +151,13 @@ pub struct RoomSettings {
     /// The addons a new career's set is made from ([`SetCandidate`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<SetCandidate>>,
+}
+
+impl RoomSettings {
+    /// [`RoomInfo::takes_any_addon`] of the room these settings open.
+    pub fn takes_any_addon(&self) -> bool {
+        !self.public && self.mode.is_race()
+    }
 }
 
 impl Default for RoomSettings {
@@ -878,6 +891,13 @@ pub struct RoomInfo {
 impl RoomInfo {
     pub fn is_career(&self) -> bool {
         self.mode == RoomMode::Career
+    }
+
+    /// Whether the host may bring any addon: a private race room. Its host's list names the cosmetic ones that
+    /// aren't the Addon Browser's too, so everyone needs them. A public room takes only the Addon Browser's, and
+    /// so does a career, whose room is never listed.
+    pub fn takes_any_addon(&self) -> bool {
+        !self.public && !self.is_career()
     }
 }
 

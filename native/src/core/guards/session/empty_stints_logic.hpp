@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <iterator>
 #include <string>
 
 namespace runtime::empty_stints {
@@ -192,5 +193,43 @@ constexpr const char *STINT_LAPS_LEFT =
     "48 83 C0 38 48 39 C8 74 0E 83 78 14 FF 74 F1 83 78 08 FF 75 EB EB 07 48 83 C1 C8 48 89 C8 8B 40 20 41 39 D0 41 0F 4F "
     "D0 29 D0 31 C9 85 C0 0F 4F C8 C5 F2 2A C1 48 83 C4 20";
 constexpr uintptr_t STINT_LAPS_LEFT_NONE = 0x83;
+
+enum class Site { wheel, tyre_row, racing_line, final_lap, pit_lap, pit_lap_flag, laps_to_stop, laps_left, count };
+
+constexpr const char *VALUE_READERS_ENV = "SWOFTY_STINT_READERS";
+
+// The three values read from the stint, whose code lies in .data1.
+constexpr bool value_reader(Site site)
+{
+    return site == Site::pit_lap_flag || site == Site::laps_to_stop || site == Site::laps_left;
+}
+
+// Whether a reader is hooked: the three values only with SWOFTY_STINT_READERS=1.
+constexpr bool wanted(Site site, bool value_readers) { return value_readers || !value_reader(site); }
+
+// How many of the wanted readers `hooked(site)` holds for, and by name those it doesn't and those switched off.
+template <class Hooked> std::string readers_line(Hooked &&hooked, bool value_readers)
+{
+    constexpr const char *NAMES[] = {"wheel display", "tyre row",     "racing line",  "final lap",
+                                     "pit lap",       "pit lap flag", "laps to stop", "laps left"};
+    static_assert(std::size(NAMES) == static_cast<size_t>(Site::count));
+    std::string missing, off;
+    int on = 0, of = 0;
+    for (int i = 0; i < static_cast<int>(Site::count); i++) {
+        const Site site = static_cast<Site>(i);
+        if (!wanted(site, value_readers)) {
+            off += (off.empty() ? "; switched off: " : ", ") + std::string(NAMES[i]);
+            continue;
+        }
+        of++;
+        if (hooked(site))
+            on++;
+        else
+            missing += (missing.empty() ? "; not hooked: " : ", ") + std::string(NAMES[i]);
+    }
+    if (!off.empty())
+        off += std::string(" (") + VALUE_READERS_ENV + "=1 turns them on)";
+    return std::to_string(on) + " of " + std::to_string(of) + " stint readers hooked" + missing + off;
+}
 
 }

@@ -15,8 +15,6 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <iterator>
-#include <string>
 
 // Empty stint list guard (re/bindings/session/Sess_RaceStrategy_UpdateVehicle.json,
 // Sess_RaceStrategy_BuildRedFlagStints.json; Sess_RaceStrategy_PredictNextPitStop_FromTyreWear has no signature in
@@ -50,7 +48,8 @@
 //
 // The three values read from the stint lie in .data1. Each sets its result to 0 before its own tests for a missing
 // strategy, and those leave to the instruction the hook continues at, so an empty list reads as 0 as well. The laps left
-// pattern matches nothing on the EA App builds, and that value stays unhooked there.
+// pattern matches nothing on the EA App builds, and that value stays unhooked there. These three hooks haven't run in the
+// game yet, so they go in only with SWOFTY_STINT_READERS=1.
 //
 // A second mixin set covers a strategy whose fitted tyre group has no candidates. The strategy holds one list of 0x1c
 // byte candidates per tyre group, by pointer from +0x188, which Sess_RaceStrategy_BuildTyreCandidates empties and fills
@@ -207,7 +206,7 @@ struct Reader {
     std::atomic<bool> told{false};
 };
 
-enum class Site { wheel, tyre_row, racing_line, final_lap, pit_lap, pit_lap_flag, laps_to_stop, laps_left, count };
+using es::Site;
 
 Reader &reader_of(Site site)
 {
@@ -311,35 +310,40 @@ void hook_predict()
         swofty::log("[session] empty stint list guard: %s: the hook failed: %s", S_PREDICT.what, r.error.c_str());
 }
 
-void log_readers()
+void hook_site(Site site)
 {
-    static constexpr const char *NAMES[] = {"wheel display", "tyre row",     "racing line",  "final lap",
-                                            "pit lap",       "pit lap flag", "laps to stop", "laps left"};
-    static_assert(std::size(NAMES) == static_cast<size_t>(Site::count));
-    std::string off;
-    int on = 0;
-    for (int i = 0; i < static_cast<int>(Site::count); i++) {
-        if (reader_of(static_cast<Site>(i)).hook)
-            on++;
-        else
-            off += (off.empty() ? "; not hooked: " : ", ") + std::string(NAMES[i]);
+    Reader &reader = reader_of(site);
+    switch (site) {
+    case Site::wheel:
+        return hook_reader(reader, S_WHEEL, wheel);
+    case Site::tyre_row:
+        return hook_reader(reader, S_TYRE_ROW, tyre_row);
+    case Site::racing_line:
+        return hook_reader(reader, S_RACING_LINE, racing_line);
+    case Site::final_lap:
+        return hook_reader(reader, S_FINAL_LAP, final_lap);
+    case Site::pit_lap:
+        return hook_reader(reader, S_PIT_LAP, pit_lap);
+    case Site::pit_lap_flag:
+        return hook_pit_lap_flag();
+    case Site::laps_to_stop:
+        return hook_reader(reader, S_LAPS_TO_STOP, laps_to_stop);
+    case Site::laps_left:
+        return hook_reader(reader, S_LAPS_LEFT, laps_left);
+    case Site::count:
+        return;
     }
-    swofty::log("[session] empty stint list guard: %d of %d stint readers hooked%s", on, static_cast<int>(Site::count),
-                off.c_str());
 }
 
 void hook_sites()
 {
     hook_predict();
-    hook_reader(reader_of(Site::wheel), S_WHEEL, wheel);
-    hook_reader(reader_of(Site::tyre_row), S_TYRE_ROW, tyre_row);
-    hook_reader(reader_of(Site::racing_line), S_RACING_LINE, racing_line);
-    hook_reader(reader_of(Site::final_lap), S_FINAL_LAP, final_lap);
-    hook_reader(reader_of(Site::pit_lap), S_PIT_LAP, pit_lap);
-    hook_pit_lap_flag();
-    hook_reader(reader_of(Site::laps_to_stop), S_LAPS_TO_STOP, laps_to_stop);
-    hook_reader(reader_of(Site::laps_left), S_LAPS_LEFT, laps_left);
-    log_readers();
+    const bool value_readers = guards::env_on(es::VALUE_READERS_ENV);
+    for (int i = 0; i < static_cast<int>(Site::count); i++)
+        if (es::wanted(static_cast<Site>(i), value_readers))
+            hook_site(static_cast<Site>(i));
+    swofty::log("[session] empty stint list guard: %s",
+                es::readers_line([](Site site) { return bool(reader_of(site).hook); }, value_readers).c_str());
 }
 
 guards::SiteGuard guard{
