@@ -1543,7 +1543,7 @@ fn track_room_addon(store: &Store, root: &Path, code: &str, launcher: &str) {
 }
 
 fn track_room_addon_as(store: &Store, root: &Path, id: &str, code: &str, launcher: &str) {
-    let src = root.join("src").join(&id);
+    let src = root.join("src").join(id);
     std::fs::create_dir_all(src.join("track")).unwrap();
     std::fs::write(
             src.join("swofty.json"),
