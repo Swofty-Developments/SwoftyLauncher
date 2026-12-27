@@ -4,7 +4,6 @@ use crate::ui::Answers;
 use crate::ui::scale::px;
 use crate::ui::theme::palette;
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::*;
 use swofty_core::platform::process::stop_game_in;
 use swofty_core::stdlib::careers::MissingRound;

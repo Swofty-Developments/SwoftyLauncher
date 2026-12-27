@@ -580,12 +580,12 @@ fn missing_career_tracks(
         match swofty_core::game_folder::baseline::Identity::detect_cached(&store.root, game, build_id) {
             Ok(identity) => identity,
             Err(e) => {
-                return (
-                    Vec::new(),
-                    Some(format!(
-                        "[play] career tracks: not checked, the game's version could not be read ({e})"
-                    )),
+                let mut line = String::new();
+                let _ = write!(
+                    line,
+                    "[play] career tracks: not checked, the game's version could not be read ({e})"
                 );
+                return (Vec::new(), Some(line));
             }
         };
     let game = swofty_core::install::Game {
@@ -598,10 +598,9 @@ fn missing_career_tracks(
     let found = match swofty_core::build::career_tracks(store, &profile.name, &game, std16, &saved) {
         Ok(found) => found,
         Err(e) => {
-            return (
-                Vec::new(),
-                Some(format!("[play] career tracks: not checked ({e})")),
-            );
+            let mut line = String::new();
+            let _ = write!(line, "[play] career tracks: not checked ({e})");
+            return (Vec::new(), Some(line));
         }
     };
     let accepted = store.config().career_tracks_accepted;
@@ -617,35 +616,38 @@ fn career_tracks_line(
     accepted: &std::collections::BTreeMap<String, BTreeSet<String>>,
 ) -> (Option<String>, Vec<MissingRound>) {
     let asked = unanswered(&found.missing, accepted);
-    let mut parts: Vec<String> = found
-        .missing
-        .iter()
-        .map(|r| {
-            let track = r.track.as_deref().unwrap_or("a track of no known addon");
-            format!("{} round {}: {track} (id {}, {:?})", r.mode, r.round, r.id, r.why)
-        })
-        .collect();
+    let mut parts = String::new();
+    for r in &found.missing {
+        let track = r.track.as_deref().unwrap_or("a track of no known addon");
+        let _ = write!(
+            parts,
+            "; {} round {}: {track} (id {}, {:?})",
+            r.mode, r.round, r.id, r.why
+        );
+    }
     if !parts.is_empty() {
-        parts.push(match asked.is_empty() {
-            true => "Play anyway was chosen for them before".to_owned(),
-            false => "Play asks".to_owned(),
+        parts.push_str(match asked.is_empty() {
+            true => "; Play anyway was chosen for them before",
+            false => "; Play asks",
         });
     }
     if !found.unsure.is_empty() {
         let ids: Vec<String> = found.unsure.iter().map(i64::to_string).collect();
-        parts.push(format!("ids only the game can tell about: {}", ids.join(", ")));
+        let _ = write!(parts, "; ids only the game can tell about: {}", ids.join(", "));
     }
     if !saved.unread.is_empty() {
-        parts.push(format!("careers that don't read: {}", saved.unread.join(", ")));
+        let _ = write!(parts, "; careers that don't read: {}", saved.unread.join(", "));
     }
     let others = saved
         .careers
         .len()
         .saturating_sub(saved.rounds.len() + saved.unread.len());
     if others > 0 && !parts.is_empty() {
-        parts.push(format!("{others} career(s) the save holds no calendar of"));
+        let _ = write!(parts, "; {others} career(s) the save holds no calendar of");
     }
-    let line = (!parts.is_empty()).then(|| format!("[play] career tracks: {}", parts.join("; ")));
+    let line = parts
+        .strip_prefix("; ")
+        .map(|parts| ["[play] career tracks: ", parts].concat());
     (line, asked)
 }
 
