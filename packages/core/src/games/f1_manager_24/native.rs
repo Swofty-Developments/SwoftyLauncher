@@ -757,6 +757,42 @@ pub fn looks_paused(session: &Path) -> Option<String> {
     ))
 }
 
+/// The starts, this one counted, for which the core will keep the car looks off after a crash close to an apply; none
+/// when it puts them on. Reads the core's marker and fault flag in `saved` (the game's `Saved` folder) and decides as
+/// `looks_guard::at_start` does, so it has to be asked before the game starts.
+pub fn looks_held(saved: &Path) -> Option<u32> {
+    let dir = saved.join("Swofty");
+    let marker = crate::read_json::<serde_json::Value>(&dir.join(LOOKS_GUARD)).ok()?;
+    let number = |name: &str| marker[name].as_i64().unwrap_or(0).clamp(0, LOOKS_MAX_STRIKES) as u32;
+    let held = match marker["state"].as_str()? {
+        "applied" => {
+            let marks = std::fs::read(dir.join(LOOKS_FAULT_FLAG)).unwrap_or_default();
+            let first_unseen =
+                marks.iter().all(|m| LOOKS_FAULT_UNSEEN.as_bytes().contains(m)) && number("unseen") == 0;
+            match marks.is_empty() || first_unseen {
+                true => 0,
+                false => (number("strikes") + 1).min(LOOKS_MAX_STRIKES as u32),
+            }
+        }
+        "cooling" => number("cool"),
+        _ => 0,
+    };
+    (held > 0).then_some(held)
+}
+
+/// Whether the core's files placed in the copy in `game_dir` arm the car looks.
+pub fn arms_looks(game_dir: &Path) -> bool {
+    crate::read_json::<serde_json::Value>(&native_dir(game_dir).join(ARM_FILE)).is_ok_and(|arm| {
+        arm["capabilities"]
+            .as_array()
+            .is_some_and(|c| c.iter().any(|n| n == CAREER_LOOKS))
+    })
+}
+
+/// looks_guard.hpp's marker and its MAX_STRIKES.
+const LOOKS_GUARD: &str = "looks-guard.json";
+const LOOKS_MAX_STRIKES: i64 = 4;
+
 /// The fault flag a car look apply arms beside the crash context in the game's `Saved/Swofty` (looks_guard.hpp): the
 /// core's exception handler writes a byte to it on a hard fault, and the next start counts a strike for a written flag.
 /// The core deletes it once the look is trusted or put back, so it is there only close to an apply.
@@ -1598,6 +1634,36 @@ mod not_loaded_tests {
         .unwrap();
         assert!(super::note_outside_end(&dir, Some(1)).is_none());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_car_looks_are_held_as_long_as_the_core_will_hold_them() {
+        let saved = std::env::temp_dir().join(format!("swofty-f1m-held-{}", std::process::id()));
+        let dir = saved.join("Swofty");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::looks_held(&saved), None);
+        let held = |marker: &str, flag: &str| {
+            std::fs::write(dir.join("looks-guard.json"), marker).unwrap();
+            std::fs::write(dir.join("looks-fault.flag"), flag).unwrap();
+            super::looks_held(&saved)
+        };
+        assert_eq!(
+            held(r#"{"state":"applied","strikes":0}"#, ""),
+            None,
+            "the player quit"
+        );
+        assert_eq!(held(r#"{"state":"applied","strikes":0}"#, "x"), Some(1));
+        assert_eq!(held(r#"{"state":"applied","strikes":2}"#, "x"), Some(3));
+        assert_eq!(held(r#"{"state":"applied","strikes":4}"#, "x"), Some(4));
+        assert_eq!(held(r#"{"state":"applied","strikes":0,"unseen":0}"#, "u"), None);
+        assert_eq!(
+            held(r#"{"state":"applied","strikes":0,"unseen":1}"#, "u"),
+            Some(1)
+        );
+        assert_eq!(held(r#"{"state":"cooling","strikes":2,"cool":1}"#, ""), Some(1));
+        assert_eq!(held(r#"{"state":"cooling","strikes":1,"cool":0}"#, ""), None);
+        assert_eq!(held(r#"{"state":"ok","strikes":0}"#, "x"), None);
+        std::fs::remove_dir_all(&saved).ok();
     }
 
     #[test]

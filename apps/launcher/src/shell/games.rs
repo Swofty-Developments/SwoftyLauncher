@@ -1447,7 +1447,7 @@ impl Shell {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
                     let waits = matches!(&ready, Err(e) if e.waits);
-                    let fixed: Vec<_> = fixes.into_iter().flat_map(fix_notices).collect();
+                    let mut fixed: Vec<_> = fixes.into_iter().flat_map(fix_notices).collect();
                     for (_, line) in &fixed {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
@@ -1458,6 +1458,11 @@ impl Shell {
                             asks.seasons = careers.warnings;
                         }
                     }
+                    // Read before the game is up: its core rewrites the marker as it loads.
+                    let looks_held = (game == GameId::F1Manager24)
+                        .then(|| swofty_core::games::f1_manager_24::saved_dir(&copy))
+                        .flatten()
+                        .and_then(|saved| swofty_core::games::f1_manager_24::native::looks_held(&saved));
                     let started = ready
                         .map_err(|e| swofty_core::Error::Other(e.why))
                         .and_then(|()| {
@@ -1465,6 +1470,14 @@ impl Shell {
                                 launch, &root, &copy, opening, set_up, accepted, &mut asks, how, &mut note,
                             )
                         });
+                    if let Some(starts) = looks_held
+                        && matches!(&started, Ok(Begun::Started(_)))
+                        && swofty_core::games::f1_manager_24::native::arms_looks(&copy)
+                    {
+                        let line = looks_held_line(starts);
+                        crate::app::app_log::note(&format!("play: {name}: {line}"));
+                        fixed.push((tr("Season cars are off this time"), line));
+                    }
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,
@@ -2169,6 +2182,18 @@ fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
     .collect()
 }
 
+/// Why the season's cars are stock in the start just made, and when the core tries them again.
+fn looks_held_line(starts: u32) -> String {
+    match starts {
+        1 => tr("The season's cars are stock this time because the game crashed just after they were last put on, and the next start tries them again.")
+            .to_owned(),
+        _ => trf!(
+            "The season's cars are stock this time because the game crashed just after they were last put on, and they're tried again after {count} starts.",
+            count = starts
+        ),
+    }
+}
+
 /// The last warning about the player's own mods shown in this run of the launcher.
 static GAME_FILES_SAID: Mutex<Option<String>> = Mutex::new(None);
 
@@ -2176,6 +2201,17 @@ static GAME_FILES_SAID: Mutex<Option<String>> = Mutex::new(None);
 fn is_news(said: &Mutex<Option<String>>, line: &str) -> bool {
     let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
     said.replace(line.to_owned()).as_deref() != Some(line)
+}
+
+#[cfg(test)]
+mod looks_held_tests {
+    #[test]
+    fn a_held_start_says_when_the_season_cars_are_tried_again() {
+        let next = super::looks_held_line(1);
+        assert!(next.contains("next start"), "{next}");
+        let later = super::looks_held_line(3);
+        assert!(later.contains("after 3 starts"), "{later}");
+    }
 }
 
 #[cfg(test)]
