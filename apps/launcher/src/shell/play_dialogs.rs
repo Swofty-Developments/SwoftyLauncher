@@ -98,8 +98,38 @@ impl Shell {
         if !cfg!(debug_assertions) {
             return;
         }
+        if let Some(n) = what.strip_prefix("seasons") {
+            let names = [
+                "2008 Season",
+                "2010 Season",
+                "2012 Season",
+                "2014 Season",
+                "2016 Season",
+                "2021 Season",
+            ];
+            let found = names
+                .iter()
+                .take(n.parse().unwrap_or(6))
+                .enumerate()
+                .map(|(i, name)| swofty_core::games::CareerWarning {
+                    save: format!("save{}", 2 * i + 1),
+                    career: (*name).into(),
+                    addon: format!("shot.season{i}"),
+                    addon_name: format!("{name} for F1 Manager 24"),
+                    installed: i % 2 == 0,
+                })
+                .collect();
+            let opening = super::games::Opening::Game;
+            let accepted = super::games::Accepted::default();
+            self.ask_seasons(opening, "shot".into(), accepted, found, window, cx);
+            return;
+        }
         let missing = match what.as_str() {
             "check" => crate::services::play_checks::career_tracks_shot(&self.store),
+            "tracks2" => crate::services::play_checks::career_tracks_made_up()
+                .into_iter()
+                .take(2)
+                .collect(),
             _ => crate::services::play_checks::career_tracks_made_up(),
         };
         if !missing.is_empty() {
