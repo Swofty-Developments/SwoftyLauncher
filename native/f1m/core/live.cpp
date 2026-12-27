@@ -1287,8 +1287,10 @@ uint8_t Live::on_start_tyre(uint8_t car, uint8_t game_value)
 
 void Live::keep_start_fuel(uintptr_t sim, uint8_t car, float kg)
 {
+    if (!orders::before_session(*p_, sim))
+        return;
     start_fuel_.erase(car);
-    if (puppeted() || !orders::before_session(*p_, sim) || orders::own_car(*p_, sim, car))
+    if (puppeted() || orders::own_car(*p_, sim, car))
         return;
     if (!std::isfinite(kg) || kg <= 0 || kg > grid::MAX_START_FUEL_KG)
         return;
@@ -1322,14 +1324,17 @@ void Live::give_start_fuel(uint8_t car)
     const auto found = start_fuel_.find(car);
     const bool ordered = found != start_fuel_.end() && g.weekend_stage == found->second.stage;
     const bool differs = ordered && !(std::abs(has - found->second.kg) <= 0.05f);
-    const bool written = differs && p_->put(entry + grid::ENTRY_FUEL, found->second.kg);
+    const bool on = write_start_fuel_;
+    const bool written = on && differs && p_->put(entry + grid::ENTRY_FUEL, found->second.kg);
     if (!log_)
         return;
     const auto stored = car_setup::stored(*p_, command_handlers(), car);
     log_("race.control.start_fuel: car " + std::to_string(car) + ", ordered " +
          (ordered ? kg(found->second.kg) : std::string("none")) + ", stored " +
          (stored ? kg(stored->fuel) : std::string("unread")) + ", the game's " + kg(has) + ", " +
-         (written ? "written " + kg(found->second.kg) : std::string(differs ? "the write failed" : "nothing written")));
+         (!on       ? std::string("off, nothing written")
+          : written ? "written " + kg(found->second.kg)
+                    : std::string(differs ? "the write failed" : "nothing written")));
 }
 
 bool Live::remote_car(uintptr_t sim, uint8_t car)

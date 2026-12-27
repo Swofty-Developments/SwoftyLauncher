@@ -323,6 +323,8 @@ public:
     void set_looks_guard(std::unique_ptr<LooksGuard> guard);
     // SWOFTY_F1M_LOOKS from the environment, handed to career.looks (Looks::set_env).
     void set_looks_env(std::string env) { looks_env_ = std::move(env); }
+    // Whether a race starts another player's car with the fuel that player chose (SWOFTY_F1M_ROOM_START_FUEL).
+    void write_start_fuel(bool on) { write_start_fuel_ = on; }
     // career.looks: on the game thread through the queue; the status is read there too.
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
@@ -569,6 +571,7 @@ private:
         int64_t stage;
     };
     std::map<uint8_t, StartFuel> start_fuel_;
+    std::atomic<bool> write_start_fuel_{false};
     void keep_start_fuel(uintptr_t sim, uint8_t car, float kg);
     void give_start_fuel(uint8_t car);
     // Whether another player of the room drives the car.

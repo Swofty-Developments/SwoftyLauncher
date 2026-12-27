@@ -4230,6 +4230,10 @@ static void car_setups()
         session[car_setup::STAGE] = car_setup::RACE;
         order(101.5f);
         std::memcpy(stored + setup::FUEL, std::array{98.0f}.data(), 4);
+        expect(start(2, 98) == 98 && said_of("race.control.start_fuel: car 2, ordered 101.50 kg, stored 98.00 kg, the "
+                                             "game's 98.00 kg, off, nothing written"),
+               "unless switched on, nothing is written and the line says so");
+        l.write_start_fuel(true);
         expect(start(2, 98) == 101.5f, "another player's car starts with the fuel that player chose");
         expect(said_of("race.control.start_fuel: car 2, ordered 101.50 kg, stored 98.00 kg, the game's 98.00 kg, written "
                        "101.50 kg"),
@@ -4249,6 +4253,22 @@ static void car_setups()
         l.puppet(true);
         expect(start(2, 98) == 98, "and on a game that shows another's race");
         l.puppet(false);
+
+        {
+            const uintptr_t at = sim::CARS + 2 * sim::CAR_STRIDE;
+            put(at + orders::CAR_PIT_RUN, orders::IN_GARAGE);
+            put(at + car_setup::CAR_READY, 0.0f);
+            sim.data()[sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE + orders::RELEASE] = 0;
+            session[car_setup::STAGE] = 3;
+            put(sim::SESSION_TYPE, uint8_t(2));
+            v->submit = true;
+            v->fuel = 40;
+            expect(give(car_setup::dump(*v)).ok(), "a set-up in a running session");
+            v->submit = false;
+            put(sim::SESSION_TYPE, uint8_t(0));
+            session[car_setup::STAGE] = car_setup::RACE;
+            expect(start(2, 98) == 101.5f, "leaves the race's start fuel as it was ordered");
+        }
 
         order(150);
         expect(start(2, 98) == 98, "more than a car can start with is not written, nor the order before it");
