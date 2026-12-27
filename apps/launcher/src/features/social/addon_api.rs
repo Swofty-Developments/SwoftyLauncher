@@ -105,7 +105,7 @@ impl launcher_api::Social for Bridge {
         self.snapshot.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn from_browser(&self, addon: &str) -> bool {
+    fn is_from_browser(&self, addon: &str) -> bool {
         self.known_listed(addon).is_some_and(|(listed, _)| listed)
     }
 
@@ -115,10 +115,10 @@ impl launcher_api::Social for Bridge {
     }
 
     fn asked(&self, addon: &str) {
-        if !self.from_browser(addon) && self.stale(addon) {
+        if !self.is_from_browser(addon) && self.stale(addon) {
             self.look_up(addon);
         }
-        if !self.from_browser(addon) {
+        if !self.is_from_browser(addon) {
             return;
         }
         let known = self
@@ -242,7 +242,7 @@ impl Shell {
     /// Whether the player turned `addon`'s Friends switch on; none until the add-on is known to use it, and none for
     /// one that isn't the Addon Browser's.
     pub(crate) fn addon_friends(&self, addon: &str) -> Option<bool> {
-        launcher_api::Social::from_browser(&*self.social.addon_bridge, addon)
+        launcher_api::Social::is_from_browser(&*self.social.addon_bridge, addon)
             .then(|| self.store.config().addon_friends.get(addon).copied())
             .flatten()
     }
@@ -445,7 +445,7 @@ mod tests {
     fn an_addon_that_is_not_the_browsers_gets_no_switch_and_is_looked_up_again() {
         let bridge = Bridge::default();
         bridge.asked("you.mine");
-        assert!(!bridge.from_browser("you.mine"), "nothing is known yet");
+        assert!(!bridge.is_from_browser("you.mine"), "nothing is known yet");
         assert!(bridge.actions().is_empty());
         bridge.set_switches([("you.mine".to_owned(), true)].into());
         assert_eq!(bridge.to_look_up(), ["you.mine"]);
@@ -454,9 +454,9 @@ mod tests {
             all.insert("you.mine".into(), (listed, Instant::now()));
         };
         found(false);
-        assert!(!bridge.from_browser("you.mine") && bridge.to_look_up().is_empty());
+        assert!(!bridge.is_from_browser("you.mine") && bridge.to_look_up().is_empty());
         found(true);
-        assert!(bridge.from_browser("you.mine") && bridge.friends_allowed("you.mine"));
+        assert!(bridge.is_from_browser("you.mine") && bridge.friends_allowed("you.mine"));
     }
 
     #[test]

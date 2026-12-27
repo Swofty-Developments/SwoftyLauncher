@@ -77,7 +77,7 @@ pub enum Page {
 pub trait Social: Send + Sync {
     fn snapshot(&self) -> Arc<Snapshot>;
     /// Whether this add-on is one the Addon Browser lists, as installed from there ([`browser::from_browser`]).
-    fn from_browser(&self, addon: &str) -> bool;
+    fn is_from_browser(&self, addon: &str) -> bool;
     /// Whether the player turned this add-on's Friends switch on.
     fn friends_allowed(&self, addon: &str) -> bool;
     /// The add-on asked for something behind the switch: the launcher looks where it is from, and its page shows the
@@ -428,7 +428,7 @@ impl Api {
             _ => {}
         }
         self.social.asked(addon);
-        if !self.social.from_browser(addon) {
+        if !self.social.is_from_browser(addon) {
             return Err(ApiError::new(
                 ErrorCode::NotAllowed,
                 "only add-ons installed from the Addon Browser can use friends",
@@ -671,7 +671,7 @@ impl Api {
     }
 
     fn friends_on(&self, addon: &str) -> bool {
-        self.social.from_browser(addon) && self.social.friends_allowed(addon)
+        self.social.is_from_browser(addon) && self.social.friends_allowed(addon)
     }
 
     /// The event `addon` gets for `change`, or none when it may not.
