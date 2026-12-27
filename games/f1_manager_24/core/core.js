@@ -608,7 +608,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
                 guardedPreact = guard.guardedPreact(modules.preact, owner);
             return guardedPreact;
         };
-        const nativeApi = native.forAddon(owner, addon.native, (handle) => own(owner, handle));
+        const nativeApi = native.forAddon(owner, (handle) => own(owner, handle));
         let std = null;
         std = Object.freeze({
             version: STD_VERSION,
@@ -631,7 +631,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             native: nativeApi,
             career: career.api(wrappers.career(nativeApi)),
             flow: wrappers.flow(nativeApi),
-            gate: gate.forAddon(owner, addon.native, (handle) => own(owner, handle)),
+            gate: gate.forAddon(owner, (handle) => own(owner, handle)),
             tracks: wrappers.tracks(),
             events: Object.freeze({
                 on(name, callback) {
@@ -738,14 +738,14 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
     }
 
     function slotsAgain(hello) {
-        const before = { status: tracks.slotStatus(), ids: tracks.slotIds() };
+        const before = { status: tracks.slotStatus(), list: tracks.slotList() };
         const was = slotsAnswer();
         slotsFrom(hello);
         const now = slotsAnswer();
         if (now === was)
             return;
         if (before.status === "ok") {
-            tracks.setSlots(before.status, before.ids.map((id) => ({ id })));
+            tracks.setSlots(before.status, before.list);
             log.core.warn("Swofty Std native now answers track.slots " + now + "; the core keeps the game's start answer " + was + ", which the career's calendar and Create a Season were built on");
             return;
         }
@@ -757,8 +757,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
     function startNative() {
         const asking = registry.addons.filter((a) => native.wantsSocket(a.native));
         const gated = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null && tracks.needsSlots(id));
-        if (asking.length) {
-            const orderer = status.view === "RaceWeekend" ? asking.find((a) => a.native.indexOf("race.control") >= 0) : null;
+        native.onFirstUse(() => {
             native.onConnection((c) => {
                 if (c.state === "open")
                     tellScreen();
@@ -768,6 +767,9 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             native.listen("career.page_ask", () => freeTeller.say());
             waiting.install(native);
             unloaded.listen(native);
+        });
+        if (asking.length) {
+            const orderer = status.view === "RaceWeekend" ? asking.find((a) => a.native.indexOf("race.control") >= 0) : null;
             native.start({ keep: true, orders: orderer ? orderer.id : null });
             log.core.info("Swofty Std native asked for by " + asking.map((a) => a.id + " (" + a.native.join(", ") + ")").join(", ") + (orderer ? "; race orders are reported for " + orderer.id : ""));
         }
@@ -1515,13 +1517,8 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
     }
 
     function installCareers() {
-        const asks = [];
-        if (registry.records["car.look"].length)
-            asks.push("career.looks");
-        if (registry.records["race.rules"].length)
-            asks.push("race.rules");
-        if (asks.length)
-            career.setNative(native.forAddon("swofty.std.career", asks, null));
+        if (registry.records["car.look"].length || registry.records["race.rules"].length)
+            career.setNative(native.forAddon("swofty.std.career", null));
         if (status.view === "Frontend")
             return picker.install({ uiRoot: uiRoot(), base: baseUrl() }).catch((e) => log.core.error("the season picker failed to install", e));
         career.resolveLoaded(null);
