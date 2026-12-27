@@ -2616,6 +2616,9 @@
   "F1 25 was not started: EA AntiCheat's own file isn't back in the game folder": "O F1 25 não foi iniciado: o arquivo próprio do EA AntiCheat não voltou para a pasta do jogo",
   "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "O arquivo próprio do EA AntiCheat ainda não voltou para a pasta do jogo. Feche o F1 25 e o EA app e depois pressione Jogar de novo.",
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Falta o backup do arquivo próprio do EA AntiCheat. No EA app, escolha Reparar para o F1 25 e depois pressione Jogar de novo.",
+  "F1 25 left the lobby.": "O F1 25 saiu do lobby.",
+  "F1 25 left the lobby. Nobody can join until you press Retry.": "O F1 25 saiu do lobby. Ninguém pode entrar até você clicar em “Tentar de novo”.",
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "O F1 25 de {host} não está no lobby. {host} precisa clicar em “Tentar de novo” no launcher.",
   "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "Esta sala inicia o F1 25 com o loader do Swofty e sem o EA AntiCheat. Seus complementos continuam desativados, e seu perfil Vanilla não é alterado.",
   "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "O F1 25 não pode ser iniciado para esta sala sem o loader do Swofty. Escolha outro perfil e tente de novo.",
   "This version of F1 25 isn't supported in rooms yet.": "Esta versão do F1 25 ainda não é compatível com as salas."

@@ -43,6 +43,11 @@
 // own "no stint" path; the laps left value gets 0 in xmm0 first. A list with stints runs the load as it is. The other
 // readers of the list found so far test for an empty one themselves.
 //
+// The three values read from the stint lie in .data1. Each sets its result to 0 before its own tests for a missing
+// strategy, and those leave to the instruction the hook continues at, so an empty list reads as 0 as well. The laps left
+// pattern matches nothing on the EA App builds, and that value stays unhooked there. These three hooks haven't run in the
+// game yet, so they go in only with SWOFTY_STINT_READERS=1.
+//
 // SWOFTY_EMPTY_STINTS_GUARD=0 turns it off.
 
 namespace {
@@ -119,10 +124,11 @@ const runtime::Sig S_FINAL_LAP{
 const runtime::Sig S_PIT_LAP{
     "site_Snd_GetIndexedEntryValue_140aa0740_StintListLoad", PIT_LAP_VALUE, 0xaa0793, runtime::Sig::addr, 0, 0, 0};
 const runtime::Sig S_PIT_LAP_FLAG{
-    "site_StintPitLapFlagValue_StintListLoop", PIT_LAP_FLAG_LOOP, 0x90a9d14, runtime::Sig::addr, 0, 0, 0};
+    "site_StintPitLapFlagValue_StintListLoop", PIT_LAP_FLAG_LOOP, 0x90a9d14, runtime::Sig::addr, 0, 0, 0, ".data1"};
 const runtime::Sig S_LAPS_TO_STOP{
-    "site_StintLapsToStopValue_StintListLoad", LAPS_TO_STOP, 0x91679ce, runtime::Sig::addr, 0, 0, 0};
-const runtime::Sig S_LAPS_LEFT{"site_StintLapsLeftValue_StintListLoad", STINT_LAPS_LEFT, 0x91c6da2, runtime::Sig::addr, 0, 0, 0};
+    "site_StintLapsToStopValue_StintListLoad", LAPS_TO_STOP, 0x91679ce, runtime::Sig::addr, 0, 0, 0, ".data1"};
+const runtime::Sig S_LAPS_LEFT{
+    "site_StintLapsLeftValue_StintListLoad", STINT_LAPS_LEFT, 0x91c6da2, runtime::Sig::addr, 0, 0, 0, ".data1"};
 
 struct Reader {
     safetyhook::MidHook hook;
@@ -130,7 +136,7 @@ struct Reader {
     std::atomic<bool> told{false};
 };
 
-enum class Site { wheel, tyre_row, racing_line, final_lap, pit_lap, pit_lap_flag, laps_to_stop, laps_left, count };
+using es::Site;
 
 Reader &reader_of(Site site)
 {
@@ -234,17 +240,47 @@ void hook_predict()
         swofty::log("[session] empty stint list guard: %s: the hook failed: %s", S_PREDICT.what, r.error.c_str());
 }
 
+void hook_site(Site site)
+{
+    switch (site) {
+    case Site::wheel:
+        hook_reader(reader_of(Site::wheel), S_WHEEL, wheel);
+        break;
+    case Site::tyre_row:
+        hook_reader(reader_of(Site::tyre_row), S_TYRE_ROW, tyre_row);
+        break;
+    case Site::racing_line:
+        hook_reader(reader_of(Site::racing_line), S_RACING_LINE, racing_line);
+        break;
+    case Site::final_lap:
+        hook_reader(reader_of(Site::final_lap), S_FINAL_LAP, final_lap);
+        break;
+    case Site::pit_lap:
+        hook_reader(reader_of(Site::pit_lap), S_PIT_LAP, pit_lap);
+        break;
+    case Site::pit_lap_flag:
+        hook_pit_lap_flag();
+        break;
+    case Site::laps_to_stop:
+        hook_reader(reader_of(Site::laps_to_stop), S_LAPS_TO_STOP, laps_to_stop);
+        break;
+    case Site::laps_left:
+        hook_reader(reader_of(Site::laps_left), S_LAPS_LEFT, laps_left);
+        break;
+    case Site::count:
+        break;
+    }
+}
+
 void hook_sites()
 {
     hook_predict();
-    hook_reader(reader_of(Site::wheel), S_WHEEL, wheel);
-    hook_reader(reader_of(Site::tyre_row), S_TYRE_ROW, tyre_row);
-    hook_reader(reader_of(Site::racing_line), S_RACING_LINE, racing_line);
-    hook_reader(reader_of(Site::final_lap), S_FINAL_LAP, final_lap);
-    hook_reader(reader_of(Site::pit_lap), S_PIT_LAP, pit_lap);
-    hook_pit_lap_flag();
-    hook_reader(reader_of(Site::laps_to_stop), S_LAPS_TO_STOP, laps_to_stop);
-    hook_reader(reader_of(Site::laps_left), S_LAPS_LEFT, laps_left);
+    const bool value_readers = guards::env_on(es::VALUE_READERS_ENV);
+    for (int i = 0; i < static_cast<int>(Site::count); i++)
+        if (es::wanted(static_cast<Site>(i), value_readers))
+            hook_site(static_cast<Site>(i));
+    swofty::log("[session] empty stint list guard: %s",
+                es::readers_line([](Site site) { return bool(reader_of(site).hook); }, value_readers).c_str());
 }
 
 guards::SiteGuard guard{guards::CoreSetId::empty_stints,

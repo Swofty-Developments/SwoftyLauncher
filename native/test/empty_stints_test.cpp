@@ -1,6 +1,7 @@
 // Host-native unit test for the core's empty stint list guard (native/src/core/guards/session/empty_stints_logic.hpp).
 // Built and run by native/test/run_tests.sh empty_stints.
 
+#include "core/guards/env.hpp"
 #include "core/guards/session/empty_stints_logic.hpp"
 
 #include <cstdio>
@@ -93,6 +94,34 @@ int main()
         std::memcpy(code + 16 + padding, step, sizeof step);
         const uint8_t *found = es::pit_lap_flag_load(code + 20 + padding);
         expect(found == (padding < 2 ? code : nullptr), "the pit lap flag's loads are found before its padded loop");
+    }
+
+    {
+        using es::Site;
+        auto count = [](bool value_readers) {
+            int n = 0;
+            for (int i = 0; i < static_cast<int>(Site::count); i++)
+                n += es::wanted(static_cast<Site>(i), value_readers);
+            return n;
+        };
+        for (Site site : {Site::pit_lap_flag, Site::laps_to_stop, Site::laps_left}) {
+            expect(!es::wanted(site, swofty_core::guards::switch_on(nullptr)),
+                   "the three stint values are not hooked by default");
+            expect(!es::wanted(site, swofty_core::guards::switch_on("0")), "nor with SWOFTY_STINT_READERS=0");
+            expect(es::wanted(site, swofty_core::guards::switch_on("1")), "SWOFTY_STINT_READERS=1 hooks them");
+        }
+        expect(count(false) == 5 && count(true) == 8, "the other five readers are hooked either way");
+
+        auto all = [](Site) { return true; };
+        auto no_laps_left = [](Site site) { return site != Site::laps_left; };
+        auto no_final_lap = [](Site site) { return site != Site::final_lap; };
+        const std::string off = "; switched off: pit lap flag, laps to stop, laps left (SWOFTY_STINT_READERS=1 turns them on)";
+        expect(es::readers_line(all, false) == "5 of 5 stint readers hooked" + off, "the line says the three are switched off");
+        expect(es::readers_line(no_final_lap, false) == "4 of 5 stint readers hooked; not hooked: final lap" + off,
+               "and tells them from one that was not found");
+        expect(es::readers_line(all, true) == "8 of 8 stint readers hooked", "all eight with the switch on");
+        expect(es::readers_line(no_laps_left, true) == "7 of 8 stint readers hooked; not hooked: laps left",
+               "one not found with the switch on");
     }
 
     std::printf("%s\n", failed ? "FAILED" : "all passed");
