@@ -187,8 +187,8 @@ void report(const char *when, EXCEPTION_POINTERS *e)
     char line[lost_code::LINE];
     lost_code::headline(found, line, sizeof line);
     cl("[crash]   %s", line);
-    backtrace(start_at(found, *c), false);
     lost_code::details(found, lost_module, [](const char *text) { cl("[crash]   %s", text); });
+    backtrace(start_at(found, *c), false);
 }
 
 bool enter() { return InterlockedCompareExchange(&capture.busy, (LONG)GetCurrentThreadId(), 0) == 0; }

@@ -60,6 +60,7 @@ void section_stack(const EXCEPTION_RECORD *rec, const CONTEXT &ctx, uintptr_t lo
     if (lost) {
         lost_code::headline(found, w, sizeof w);
         report_writer.out.put("  %s\n", w);
+        lost_code::details(found, lost_module, [](const char *text) { report_writer.out.put("  %s\n", text); });
     }
     int frames = walk(walk_from(rec, ctx, lo, hi), lo, hi, REPORT_FRAMES, [&](int i, const CONTEXT &c) {
         where_into(w, sizeof w, c.Rip, true);
@@ -68,8 +69,6 @@ void section_stack(const EXCEPTION_RECORD *rec, const CONTEXT &ctx, uintptr_t lo
     });
     if (frames <= 1 && !lost)
         report_writer.out.put("  (the unwind stopped at the first frame)\n");
-    if (lost)
-        lost_code::details(found, lost_module, [](const char *text) { report_writer.out.put("  %s\n", text); });
     report_writer.out.put("\n== Return addresses found on the stack (rsp to +0x%zx)\n", STACK_SCAN);
     uintptr_t end = std::min<uintptr_t>(hi, ctx.Rsp + STACK_SCAN);
     int shown = 0;

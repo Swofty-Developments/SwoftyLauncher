@@ -8,9 +8,11 @@
 
 // An execute fault at an address without code (0 above all): rip names nothing, so the stack list has nowhere to start.
 // The stack pointer tells how the thread got there. A call leaves rsp at 8 mod 16 with the return address on top, and
-// the list starts at that one. A return leaves rsp at 0 mod 16: the slot it took the address from lies just below rsp
-// and what is on top is no return address. test/lost_code_test.cpp pins the rules. Nothing here allocates; Memory reads
-// guarded (read) and says whether an address is executable memory of a loaded module (code).
+// the list starts at that one; a jump as a function's last step looks the same, with its caller's address on top. A
+// return leaves rsp at 0 mod 16, with the slot it took the address from just below rsp, and so does a jump from inside a
+// function, a dead hook's for one: what is on top is no return address then. test/lost_code_test.cpp pins the rules.
+// Nothing here allocates; Memory reads guarded (read) and says whether an address is executable memory of a loaded
+// module (code).
 namespace crash::lost_code {
 
 constexpr uint32_t ACCESS_VIOLATION = 0xC0000005;
@@ -61,44 +63,38 @@ template <class Memory> bool look(const Fault &f, const Memory &memory, Found &f
     return true;
 }
 
-// The first line: how the thread got there and whether the list below starts at a caller taken from the stack.
+// The first line: how the thread got there and whether the list starts at a caller taken from the stack.
 inline void headline(const Found &f, char *out, size_t cap)
 {
+    constexpr const char *CALLED = "rsp ends in 8 as after a call";
+    constexpr const char *RETURNED = "rsp ends in 0 as after a return to an overwritten address or a jump from inside a function";
     auto rip = (unsigned long long)f.rip, top = (unsigned long long)f.top().value, below = (unsigned long long)f.below().value;
     if (f.caller_known)
-        snprintf(out, cap,
-                 "caller taken from the stack: there is no code at 0x%llx, and rsp ends in 8 as after a call, so the list starts "
-                 "at the return address on top of the stack",
-                 rip);
+        snprintf(
+            out, cap,
+            "caller taken from the stack: there is no code at 0x%llx, and %s, so the list starts at the return address on top "
+            "of the stack: the function that called, or its caller if the last step was a jump",
+            rip, CALLED);
     else if (f.arrival == Arrival::Call && !f.top().read)
-        snprintf(out, cap,
-                 "no caller: there is no code at 0x%llx, and rsp ends in 8 as after a call, but the top of the stack cannot be "
-                 "read",
-                 rip);
+        snprintf(out, cap, "no caller: there is no code at 0x%llx, and %s, but the top of the stack cannot be read", rip, CALLED);
     else if (f.arrival == Arrival::Call)
         snprintf(out, cap,
-                 "no caller: there is no code at 0x%llx, and rsp ends in 8 as after a call, but the top of the stack (0x%llx) is "
-                 "no return address of a loaded module on this thread's stack",
-                 rip, top);
+                 "no caller: there is no code at 0x%llx, and %s, but the top of the stack (0x%llx) is no return address of a "
+                 "loaded module on this thread's stack",
+                 rip, CALLED, top);
     else if (f.arrival == Arrival::Unclear)
         snprintf(out, cap,
                  "no caller: there is no code at 0x%llx, and rsp ends in %x, which neither a call nor a return leaves behind",
                  rip, unsigned(f.rsp % 16));
     else if (!f.below().read)
-        snprintf(out, cap,
-                 "no caller: there is no code at 0x%llx, and rsp ends in 0 as after a return, so a return address was probably "
-                 "overwritten; the word just below rsp cannot be read",
-                 rip);
+        snprintf(out, cap, "no caller: there is no code at 0x%llx, and %s; the word just below rsp cannot be read", rip,
+                 RETURNED);
     else if (f.below().value == f.rip)
-        snprintf(out, cap,
-                 "no caller: there is no code at 0x%llx, and rsp ends in 0 as after a return, so a return address was probably "
-                 "overwritten; the word just below rsp holds that address",
-                 rip);
+        snprintf(out, cap, "no caller: there is no code at 0x%llx, and %s; the word just below rsp holds that address", rip,
+                 RETURNED);
     else
-        snprintf(out, cap,
-                 "no caller: there is no code at 0x%llx, and rsp ends in 0 as after a return, so a return address was probably "
-                 "overwritten; the word just below rsp holds 0x%llx by now",
-                 rip, below);
+        snprintf(out, cap, "no caller: there is no code at 0x%llx, and %s; the word just below rsp holds 0x%llx by now", rip,
+                 RETURNED, below);
 }
 
 // Where words[i] lies, as rsp-0x40 or rsp+0x8.

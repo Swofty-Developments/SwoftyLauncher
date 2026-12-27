@@ -84,6 +84,7 @@ static void called()
     CHECK(lc::look(at(0, SP + 8), m, f));
     CHECK(f.arrival == lc::Arrival::Call && f.caller_known && f.top().value == CALLER);
     CHECK(headline(f).starts_with("caller taken from the stack: there is no code at 0x0, "));
+    CHECK(has(headline(f), "or its caller if the last step was a jump"));
     auto d = details(f);
     CHECK(d.size() == 12 && callers(d) == 2);
     CHECK(d[0] == "stack rsp-0x40  0000000000000000 0000000000000000 0000000000000000 0000000000000000");
@@ -103,7 +104,8 @@ static void returned()
     CHECK(lc::look(at(0, SP), m, f));
     CHECK(f.arrival == lc::Arrival::Return && !f.caller_known);
     CHECK(headline(f).starts_with("no caller: "));
-    CHECK(has(headline(f), "as after a return") && has(headline(f), "just below rsp holds that address"));
+    CHECK(has(headline(f), "as after a return to an overwritten address or a jump from inside a function"));
+    CHECK(has(headline(f), "just below rsp holds that address"));
     auto d = details(f);
     CHECK(callers(d) == 2);
     CHECK(d[10] == "possible caller, not certain: rsp+0x0   game.exe+0x100, after a call");
