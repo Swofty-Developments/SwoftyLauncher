@@ -665,7 +665,7 @@ impl Api {
         let allowed = self.social.friends_allowed(addon);
         match change {
             Change::User => Some(("user", json!(self.social.snapshot().user))),
-            Change::Friends => allowed.then(|| ("friends", Value::Null)),
+            Change::Friends => allowed.then_some(("friends", Value::Null)),
             Change::Presence(card) => allowed.then(|| ("presence", json!(self.player(addon, card, true)))),
             Change::Invite(invited) => {
                 (allowed && invited.addon == addon).then(|| ("invite", json!(self.invite_of(addon, invited))))
