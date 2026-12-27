@@ -73,9 +73,11 @@ const WINDOW_KEEP: u64 = 512 << 10;
 const EVIDENCE_KEEP: u64 = 64 << 10;
 /// The same for the lines around its session loads ([`files::SESSION_LOAD`]).
 const SESSION_KEEP: u64 = 64 << 10;
-/// The same for the orders, notices and stages of a cut room log ([`files::ROOM_LINES`]). In a
-/// race with three players that is about two hours.
+/// The same for the orders of a cut room log, and again for what tells its course ([`files::ROOM_LINES`]). In a race
+/// with three players that is about two hours of orders.
 const ROOM_KEEP: u64 = 256 << 10;
+/// The same for the calls the game refused: a room can ask for one thing it never gets many times a second.
+const REFUSALS_KEEP: u64 = 32 << 10;
 const GAP_NOTE: u64 = 128;
 const PERF_READ: u64 = 1 << 20;
 // The relay checks uncompressed bytes, even for a dump that compresses to a tiny ZIP.
