@@ -766,7 +766,7 @@ static void linked_panels()
 
     std::map<uint32_t, o::Place> defs = {{group, {0.4f, 0.2f, 1, 1, true}},
                                          {boosts, {0.4f, 0.2f, 1, 1, true}},
-                                         {goals, {0.4f, -1.8f, 0.9f, 1, true}},
+                                         {goals, {0.4f, -1.8f, 1, 1, true}},
                                          {map, {-8, -4, 1, 1, true}}};
     auto live = defs;
     auto in = [](const std::map<uint32_t, o::Place> &m) {
