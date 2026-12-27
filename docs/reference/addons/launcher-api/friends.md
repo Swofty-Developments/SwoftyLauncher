@@ -1,6 +1,6 @@
 ---
 title: Friends and invites
-description: The launcher API gives an addon the player's friends, who is online, an activity of its own, and invites that carry the addon's own join data. For addons installed from the Addon Browser, once the player turns it on.
+description: The launcher API gives an addon the player's friends, who is online, an activity of its own, and invites that carry the addon's own join data. For addons installed from the Addon Browser, unless the player turns it off.
 ---
 
 # Friends and invites
@@ -36,9 +36,9 @@ Keep files your addon writes out of its own folder, or it counts as changed.
 
 ## The Friends switch
 
-The player decides which of those addons gets an answer: each has a **Friends** switch in its panel in the Library, shown once the addon has asked. It is off at first.
+The player decides which of those addons gets an answer: each has a **Friends** switch in its panel in the Library, shown once the addon has asked. It is on until the player turns it off.
 
-Until it is on, `friends`, `recent_players`, `player`, `set_activity`, `invite`, `invites` and `answer_invite` answer `not_allowed`. Show your page without friends then, and say where the switch is. `user`, `launcher` and `open` always work.
+While it is off, `friends`, `recent_players`, `player`, `set_activity`, `invite`, `invites` and `answer_invite` answer `not_allowed`. Show your page without friends then, and say where the switch is. `user`, `launcher` and `open` always work.
 
 ## The calls
 

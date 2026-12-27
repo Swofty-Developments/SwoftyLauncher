@@ -28,7 +28,7 @@ use crate::time::now_secs;
 use limits::{ACTIVITY_EVERY, Limits};
 
 /// What an add-on's Friends switch is before the player touches it.
-pub const FRIENDS_DEFAULT: bool = false;
+pub const FRIENDS_DEFAULT: bool = true;
 const TEXT_CHARS: usize = 80;
 const JOIN_BYTES: usize = 512;
 const RECENT_MOST: usize = 50;
@@ -78,7 +78,7 @@ pub trait Social: Send + Sync {
     fn snapshot(&self) -> Arc<Snapshot>;
     /// Whether this add-on is one the Addon Browser lists, as installed from there ([`browser::from_browser`]).
     fn is_from_browser(&self, addon: &str) -> bool;
-    /// Whether the player turned this add-on's Friends switch on.
+    /// Whether this add-on's Friends switch is on, as it is until the player turns it off.
     fn friends_allowed(&self, addon: &str) -> bool;
     /// The add-on asked for something behind the switch: the launcher looks where it is from, and its page shows the
     /// switch if that is the Addon Browser.
@@ -437,7 +437,7 @@ impl Api {
         if !self.social.friends_allowed(addon) {
             return Err(ApiError::new(
                 ErrorCode::NotAllowed,
-                "the player has not turned Friends on for this add-on",
+                "the player turned Friends off for this add-on",
             ));
         }
         match snapshot.reach {
