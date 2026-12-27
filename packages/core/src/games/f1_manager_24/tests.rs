@@ -3933,6 +3933,30 @@ fn a_copy_with_an_egstore_folder_is_followed_through_the_epic_restart() {
 }
 
 #[test]
+fn a_copy_in_another_accounts_folder_is_named_before_its_exe_starts() {
+    let other = |game: &str| play::other_account(Path::new(game), Path::new("/Users/User"));
+    let said = other("/Users/Sam/Epic Games/F1Manager2024")
+        .unwrap()
+        .replace('\\', "/");
+    assert!(said.contains(" in /Users/Sam, the folder"), "{said}");
+    for own in [
+        "/Users/User/Epic Games/F1Manager2024",
+        "/users/USER/Epic Games/F1Manager2024",
+        "/Users/Public/F1Manager2024",
+        "/Program Files/Epic Games/F1Manager2024",
+        "/Games/F1Manager2024",
+        "/Users/F1Manager2024",
+        "/",
+    ] {
+        assert_eq!(other(own), None, "{own}");
+    }
+    assert_eq!(
+        play::other_account(Path::new("/Users/Sam/Game"), Path::new("")),
+        None
+    );
+}
+
+#[test]
 fn a_restart_counts_only_when_it_runs_from_the_game_folder() {
     let dir = Path::new(r"E:\Games\F1Manager2024");
     assert!(crate::games::runs_from(
