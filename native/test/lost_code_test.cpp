@@ -31,7 +31,7 @@ struct Memory {
 
     bool read(uint64_t from, void *to, size_t n) const
     {
-        if (from >= CODE && from + n <= CODE_END) {
+        if (from >= CODE && from < CODE_END && n <= CODE_END - from) {
             memset(to, 0x90, n);
             if (from + n == CALLER)
                 static_cast<uint8_t *>(to)[n - 5] = 0xE8;

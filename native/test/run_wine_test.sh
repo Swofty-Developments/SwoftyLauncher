@@ -718,7 +718,7 @@ for mode in crash crash_patched crash_code_off crash_call_null crash_return_null
     rm -f "$SW"/crash-*.txt "$SW"/crash-*.dmp
     off=
     [[ $mode == crash_code_off ]] && off=0
-    SWOFTY_CRASH_CODE=$off game_run -t $([[ $mode == heap || $mode == abort ]] && echo 30 || echo 120) "$OUT/game/F1_25.exe" ${mode/_code_off/} >/dev/null 2>&1 || code=$?
+    SWOFTY_CRASH_CODE=$off game_run -t $([[ $mode == heap || $mode == abort || $mode == crash_return_null ]] && echo 30 || echo 120) "$OUT/game/F1_25.exe" ${mode/_code_off/} >/dev/null 2>&1 || code=$?
     grep -F '[crash]' "$LOG"
     if [[ $mode == crash ]]; then
         check "crash: first-chance fault with module, section and KB name" '\[crash\] #1 first-chance .*ACCESS_VIOLATION .* at F1_25\.exe\+0x[0-9a-f]+ \.text Fake_Crash_Here\+0x'

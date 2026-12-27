@@ -3460,6 +3460,15 @@ __declspec(dllexport) __attribute__((noinline)) void fake_call_null(void)
 void fake_return_to_null(void);
 __asm__(".text\n.p2align 4\n.globl fake_return_to_null\nfake_return_to_null:\nmovq $0, (%rsp)\nret\n");
 
+// Wine follows the damaged stack until its own code faults and the stack overflows, and the process then hangs.
+static DWORD WINAPI end_soon(void *unused)
+{
+    (void)unused;
+    Sleep(8000);
+    TerminateProcess(GetCurrentProcess(), 4);
+    return 0;
+}
+
 __attribute__((noinline)) static void crash_return(void)
 {
     void *volatile near_rsp[4] = {(void *)fake_crash, (void *)fake_crash, (void *)fake_crash, (void *)fake_crash};
@@ -4390,6 +4399,7 @@ int main(int argc, char **argv)
     }
     if (main_argc > 1 && !strcmp(main_argv[1], "crash_return_null")) {
         SetErrorMode(SEM_NOGPFAULTERRORBOX);
+        CloseHandle(CreateThread(NULL, 0, end_soon, NULL, 0, NULL));
         crash_return();
     }
     if (main_argc > 1 && !strcmp(main_argv[1], "exit"))
