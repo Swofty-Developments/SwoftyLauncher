@@ -2987,10 +2987,10 @@ fn a_build_that_lifts_the_track_limit_is_not_reused_for_one_that_does_not() {
     use super::super::tracks::Tracks;
     let hash = |lifts_limit| {
         let mut hash = BuildHash::new();
-        let tracks = Tracks {
-            lifts_limit,
-            ..Tracks::default()
-        };
+        let mut tracks = Tracks::default();
+        if lifts_limit {
+            tracks.lifts_limit = true;
+        }
         tracks.hash(&mut hash, Path::new("")).unwrap();
         hash.finish()
     };
