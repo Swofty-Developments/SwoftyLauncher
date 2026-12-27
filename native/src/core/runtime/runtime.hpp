@@ -373,6 +373,9 @@ void pit_stream_trace_setup();
 void part_pool_flow(uint32_t to, const char *name);
 // Logs, as a session ends, how many too distant reflections the reflection delay guard muted in it.
 void reflect_delay_flow(uint32_t to, const char *name);
+// Logs when the game began to do without a refused spare block of graphics memory, and when it got one again. Only the
+// load-stall thread calls this.
+void spare_heap_poll();
 // Lets the UI root children guard log again as a session loads.
 void ui_root_children_flow(uint32_t to, const char *name);
 // Forgets the session's parsed barrier components as a session unloads or loads, and the material pair overrides as
