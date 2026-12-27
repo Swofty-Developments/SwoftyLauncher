@@ -2615,5 +2615,8 @@
   "Your logs couldn't be sent by themselves. {why}": "Не удалось автоматически отправить ваши журналы. {why}",
   "Closed while not responding {when}": "Закрыта, пока не отвечала: {when}",
   "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "В комнатах и совместных карьерах 64 трассы, чтобы у всех игроков были одни и те же.",
-  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "Часть Swofty, которая освобождает место для большего числа трасс, не запустилась при прошлом запуске игры. Когда она сработает, при следующем нажатии «Играть» снова поместится больше."
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "Часть Swofty, которая освобождает место для большего числа трасс, не запустилась при прошлом запуске игры. Когда она сработает, при следующем нажатии «Играть» снова поместится больше.",
+  "Lets this add-on see your friends and invite them": "Позволяет дополнению видеть ваших друзей и приглашать их",
+  "{name} invited you to {addon} in {game}": "{name} приглашает вас в {addon} в {game}",
+  "Invited you to {addon} in {game}": "Приглашает вас в {addon} в {game}"
 }

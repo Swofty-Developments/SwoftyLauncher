@@ -2,6 +2,7 @@
 //! launcher's state for the signed-in player, its pages, and the accessors the top bar and other pages read.
 
 pub(crate) mod add_friend;
+mod addon_api;
 pub(crate) mod avatar;
 mod chat;
 pub(crate) mod dock;
@@ -120,6 +121,8 @@ pub(crate) struct Social {
     poll: Option<Poll>,
     pump: Option<Task<()>>,
     _tick: Task<()>,
+    addon_bridge: std::sync::Arc<addon_api::Bridge>,
+    _addon_api: Task<()>,
     _subs: Vec<Subscription>,
 }
 
@@ -224,6 +227,8 @@ impl Social {
             poll: None,
             pump: None,
             _tick: Shell::social_ticker(cx),
+            addon_bridge: Default::default(),
+            _addon_api: Shell::addon_api_ticker(cx),
             _subs: subs,
         }
     }

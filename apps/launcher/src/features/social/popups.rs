@@ -140,6 +140,16 @@ pub(crate) fn popup_for(
                     trf!("Asked you to play {game}", game = invited_game(n)?.info().name),
                     Act::Play(n.clone()),
                 ),
+                NotificationKind::AddonInvite => (
+                    prefs.invites,
+                    ToastKind::GameInvite,
+                    trf!(
+                        "Invited you to {addon} in {game}",
+                        addon = n.data["addon"]["name"].as_str().unwrap_or_default(),
+                        game = invited_game(n)?.info().name
+                    ),
+                    Act::Play(n.clone()),
+                ),
                 NotificationKind::System | NotificationKind::Other => return None,
             };
             on.then(|| Popup {
