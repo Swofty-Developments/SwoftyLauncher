@@ -205,7 +205,7 @@ pub enum Copies {
     Same,
     Differ,
     /// One side didn't name its contents, as launchers and session modules from before it don't, or two imports
-    /// of one file differ ([`same_copy`]).
+    /// of one file or two copies of an addon with a helper program differ ([`same_copy`]).
     Unknown,
 }
 
