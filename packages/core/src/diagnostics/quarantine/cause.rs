@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::GAME_EXE;
 use crate::install::PROXY;
 
+/// What an exclusion can't do in McAfee, said only when the antivirus is known to be McAfee.
+const MCAFEE_EXCLUSIONS: &str = "McAfee drops an exclusion when the file changes, so after a launcher update the \
+     block can come back: exclude the folder if McAfee lets you, or report the false alarm to McAfee.";
+
 /// What kept version.dll from running in the game, from what the session
 /// found once the loader missed it (see `loader_check`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -377,7 +381,7 @@ impl Cause {
             }
             Self::Antivirus { names, .. } => {
                 let mcafee = match names.iter().any(|n| n.to_ascii_lowercase().contains("mcafee")) {
-                    true => format!(" {}", crate::platform::app_control::MCAFEE_EXCLUSIONS),
+                    true => format!(" {MCAFEE_EXCLUSIONS}"),
                     false => String::new(),
                 };
                 format!(

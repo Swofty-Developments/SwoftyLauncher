@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::Error;
-use crate::platform::app_control::{Block, MCAFEE_EXCLUSIONS};
+use crate::platform::app_control::Block;
 
 use super::{EAC_EXE, REQUIRED, extension_dir};
 
@@ -9,7 +9,7 @@ use super::{EAC_EXE, REQUIRED, extension_dir};
 pub(super) fn antivirus_text(data: &Path) -> String {
     format!(
         "an antivirus removed or blocked Swofty's offline play file. Add an exclusion for the Swofty data folder \
-         ({}) and the F1 25 folder, then press Play. The launcher downloads the file again. {MCAFEE_EXCLUSIONS}",
+         ({}) and the F1 25 folder, then press Play. The launcher downloads the file again",
         data.display()
     )
 }
@@ -68,7 +68,7 @@ pub fn stub_removed_text(data: &Path, stub: &Path) -> String {
         "{STUB} is missing from {} while f1op_hook.dll is still there, so an antivirus most likely removed it. \
          Restore {STUB} from the antivirus's quarantine (Windows Security > Virus & threat protection > \
          Protection history) and add an exclusion for the Swofty data folder ({}) and the F1 25 folder, or \
-         the antivirus removes it again. {MCAFEE_EXCLUSIONS}",
+         the antivirus removes it again",
         stub.parent().unwrap_or(stub).display(),
         data.display()
     )

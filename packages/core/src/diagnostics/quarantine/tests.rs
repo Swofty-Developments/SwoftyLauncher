@@ -679,4 +679,5 @@ fn only_mcafee_is_told_that_its_exclusions_drop() {
     };
     assert!(steps("McAfee VirusScan").contains("McAfee drops an exclusion"));
     assert!(!steps("Bitdefender Antivirus").contains("McAfee"));
+    assert!(!steps("an antivirus Windows does not name").contains("McAfee"));
 }
