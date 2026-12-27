@@ -2613,5 +2613,10 @@
   "Your logs couldn't be sent by themselves. {why}": "无法自动发送你的日志。{why}",
   "Closed while not responding {when}": "未响应时被关闭：{when}",
   "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "房间和合作生涯最多包含 64 条赛道，以确保所有玩家的赛道相同。",
-  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "上次运行游戏时，Swofty 中用于增加赛道容量的部分未能启动。只要有一次启动时它正常工作，下次开始游戏就能再次容纳更多赛道。"
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "上次运行游戏时，Swofty 中用于增加赛道容量的部分未能启动。只要有一次启动时它正常工作，下次开始游戏就能再次容纳更多赛道。",
+  "Checking the track files, only once: {done} of {total} MB": "正在检查赛道文件，仅需一次：{done} / {total} MB",
+  "{addon} {version} now runs a program, so it is off until you turn it on.": "{addon} {version} 现在会运行程序，因此在您开启之前保持关闭。",
+  "Installed {addon} {version} for {game}. It runs a program, so it is off until you turn it on.": "已为 {game} 安装 {addon} {version}。它会运行程序，因此在您开启之前保持关闭。",
+  "Installed {addon} {version} for {game}; it is on.": "已为 {game} 安装 {addon} {version}，并已开启。",
+  "Brings its own program code, which runs on your computer.": "自带程序代码，这些代码会在您的电脑上运行。"
 }

@@ -3,6 +3,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::catalog::Addon;
+use swofty_core::game::GameId;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
@@ -106,6 +107,18 @@ impl Shell {
                 div()
                     .pt(px(6.))
                     .children(self.tags(a, "browser-detail-native".into(), p)),
+            )
+            .when(
+                self.browser.game == GameId::F1Manager24 && a.native(&current_version()),
+                |d| {
+                    d.child(
+                        div()
+                            .pt(px(6.))
+                            .text_size(font_px(13.))
+                            .text_color(p.text_muted)
+                            .child(tr("Brings its own program code, which runs on your computer.")),
+                    )
+                },
             )
             .when(homepage.is_some() || source_code.is_some(), |d| {
                 d.child(

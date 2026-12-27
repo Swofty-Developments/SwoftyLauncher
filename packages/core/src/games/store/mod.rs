@@ -668,7 +668,11 @@ impl<M: Shelved> Store<M> {
         step(REPLACING_STEP);
         M::stop_program(m.id());
         let update = listed.is_some() && dest.exists();
-        let version = M::load(&dest).map_or_else(|_| "unread".to_owned(), |m| m.version().to_string());
+        let before = M::load(&dest).ok();
+        let version = before
+            .as_ref()
+            .map_or_else(|| "unread".to_owned(), |m| m.version().to_string());
+        let asks_again = m.starts_off() && before.is_some_and(|b| !b.starts_off());
         let to = replaced::Swap {
             id: m.id(),
             version: &version,
@@ -699,6 +703,9 @@ impl<M: Shelved> Store<M> {
         let vanilla = self.vanilla_active();
         if !update && !vanilla && !m.starts_off() {
             self.turn_on_installed(m.id())?;
+        }
+        if asks_again {
+            self.turn_off_everywhere(m.id())?;
         }
         let enabled = !vanilla && self.enabled().iter().any(|id| id == m.id());
         let stored = Stored {

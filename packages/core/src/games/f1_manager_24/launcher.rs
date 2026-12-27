@@ -212,6 +212,40 @@ mod tests {
     use crate::addons::registry::{Files as HostFiles, Host};
 
     #[test]
+    fn an_update_that_adds_a_program_is_off_until_the_player_turns_it_on() {
+        let base = std::env::temp_dir().join(format!("swofty-f1m-adds-program-{}", std::process::id()));
+        std::fs::remove_dir_all(&base).ok();
+        let store = Store::new(&base.join("data"));
+        let install = |version: &str, program: bool| {
+            let src = base.join(format!("src-{version}"));
+            std::fs::create_dir_all(&src).unwrap();
+            let launcher = match program {
+                true => r#","launcher":{"program":{"linux":"tool","windows":"tool.exe"}}"#,
+                false => "",
+            };
+            let manifest = format!(
+                r#"{{"id":"t.tool","name":"Tool","version":"{version}","compat":{{"game":"f1_manager_24"}}{launcher}}}"#
+            );
+            std::fs::write(src.join(crate::manifest::MANIFEST_FILE), manifest).unwrap();
+            for name in ["main.js", "tool", "tool.exe"] {
+                std::fs::write(src.join(name), "").unwrap();
+            }
+            store.install(&src).remove(0).unwrap().enabled
+        };
+        assert!(install("1.0.0", false));
+        store
+            .create_profile("Other", Some(&store.active_profile()))
+            .unwrap();
+        assert!(!install("1.1.0", true), "a program came with the update");
+        assert!(store.enabled().is_empty());
+        let other = Store::profile(&store, "Other").unwrap();
+        assert!(other.addons.iter().all(|a| !a.enabled));
+        store.set_enabled("t.tool", true).unwrap();
+        assert!(install("1.2.0", true), "the player turned it on before");
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
     fn a_host_answers_for_f1_manager_from_its_own_store_and_profiles() {
         let root = std::env::temp_dir().join(format!("swofty-f1m-launcher-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();

@@ -2613,5 +2613,10 @@
   "Your logs couldn't be sent by themselves. {why}": "Не удалось автоматически отправить ваши журналы. {why}",
   "Closed while not responding {when}": "Закрыта, пока не отвечала: {when}",
   "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "В комнатах и совместных карьерах 64 трассы, чтобы у всех игроков были одни и те же.",
-  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "Часть Swofty, которая освобождает место для большего числа трасс, не запустилась при прошлом запуске игры. Когда она сработает, при следующем нажатии «Играть» снова поместится больше."
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "Часть Swofty, которая освобождает место для большего числа трасс, не запустилась при прошлом запуске игры. Когда она сработает, при следующем нажатии «Играть» снова поместится больше.",
+  "Checking the track files, only once: {done} of {total} MB": "Однократная проверка файлов трасс: {done} из {total} МБ",
+  "{addon} {version} now runs a program, so it is off until you turn it on.": "{addon} {version} теперь запускает программу, поэтому аддон выключен, пока вы его не включите.",
+  "Installed {addon} {version} for {game}. It runs a program, so it is off until you turn it on.": "{addon} {version} для {game} установлен. Он запускает программу, поэтому выключен, пока вы его не включите.",
+  "Installed {addon} {version} for {game}; it is on.": "{addon} {version} для {game} установлен и включён.",
+  "Brings its own program code, which runs on your computer.": "Содержит собственный программный код, который выполняется на вашем компьютере."
 }

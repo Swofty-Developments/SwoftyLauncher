@@ -517,6 +517,31 @@ impl<M> Store<M> {
         Ok(())
     }
 
+    /// Turns the addon `id` off in every profile, as a new install of it would be.
+    pub(super) fn turn_off_everywhere(&self, id: &str) -> Result<()> {
+        if self.enabled().iter().any(|i| i == id) {
+            self.set_enabled(id, false)?;
+        }
+        if !self.profiles_dir().is_dir() {
+            return Ok(());
+        }
+        for name in self.profile_names()? {
+            if name == VANILLA {
+                continue;
+            }
+            let mut p = self.saved_profile(&name)?;
+            let mut changed = false;
+            for a in p.addons.iter_mut().filter(|a| a.id == id && a.enabled) {
+                a.enabled = false;
+                changed = true;
+            }
+            if changed {
+                crate::write_json(&self.profile_path(&name), &p)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn folders_path(&self) -> PathBuf {
         self.dir.join(crate::profile::folders::FILE)
     }

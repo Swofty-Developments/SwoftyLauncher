@@ -2658,5 +2658,10 @@
   "Your logs couldn't be sent by themselves. {why}": "Deine Logs konnten nicht automatisch gesendet werden. {why}",
   "Closed while not responding {when}": "Geschlossen, während es nicht reagierte: {when}",
   "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "Räume und Koop-Karrieren haben 64 Strecken, damit alle Spieler dieselben haben.",
-  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "Der Teil von Swofty, der Platz für mehr schafft, ist beim letzten Spielstart nicht angelaufen. Sobald er bei einem Start funktioniert, passen beim nächsten „Spielen“ wieder mehr hinein."
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "Der Teil von Swofty, der Platz für mehr schafft, ist beim letzten Spielstart nicht angelaufen. Sobald er bei einem Start funktioniert, passen beim nächsten „Spielen“ wieder mehr hinein.",
+  "Checking the track files, only once: {done} of {total} MB": "Streckendateien werden einmalig geprüft: {done} von {total} MB",
+  "{addon} {version} now runs a program, so it is off until you turn it on.": "{addon} {version} führt jetzt ein Programm aus und ist deshalb aus, bis du es einschaltest.",
+  "Installed {addon} {version} for {game}. It runs a program, so it is off until you turn it on.": "{addon} {version} für {game} installiert. Es führt ein Programm aus und ist deshalb aus, bis du es einschaltest.",
+  "Installed {addon} {version} for {game}; it is on.": "{addon} {version} für {game} installiert und eingeschaltet.",
+  "Brings its own program code, which runs on your computer.": "Bringt eigenen Programmcode mit, der auf deinem Computer läuft."
 }
