@@ -361,13 +361,12 @@ fn changes_data(m: &AddonManifest) -> bool {
     ops || m.launcher.as_ref().is_some_and(|l| l.build) || m.kind.iter().any(|k| *k != Kind::Native)
 }
 
-fn core_print(h: &mut Sha256, dll: Option<&str>, list_rows_off: bool) {
+fn core_print(h: &mut Sha256, dll: Option<&str>, switched: Option<&str>) {
     h.update(format!("dll {}\0", dll.unwrap_or("none")));
     h.update(CORE_MANIFEST);
     h.update(CORE_DB);
-    // The driver pools can then hold other rows than those of a player who builds with it on.
-    if list_rows_off {
-        h.update(b"\0list rows off");
+    if let Some(switched) = switched {
+        h.update(format!("\0{switched}"));
     }
 }
 
@@ -378,7 +377,8 @@ fn source(store: &Store, m: &AddonManifest, hashes: &mut Files) -> Result<Source
         if m.id == CORE_ID {
             let dll = loader_dir().map(|d| d.join(CORE_DLL)).filter(|p| p.is_file());
             let dll = dll.map(|p| hashes.sha256(&p)).transpose()?;
-            core_print(&mut h, dll.as_deref(), crate::planner::list_rows::off());
+            let build = crate::games::by_id(&m.compat.game).and_then(|g| g.build);
+            core_print(&mut h, dll.as_deref(), build.and_then(|b| b.switched()));
         } else {
             h.update(serde_json::to_vec(m).expect("serialisable"));
         }
@@ -1316,12 +1316,12 @@ mod tests {
 
     #[test]
     fn a_player_who_builds_without_keeping_list_rows_has_another_core_print() {
-        let print = |off| {
+        let print = |switched| {
             let mut h = Sha256::new();
-            core_print(&mut h, None, off);
+            core_print(&mut h, None, switched);
             hex(&h.finalize())
         };
-        assert_ne!(print(true), print(false));
+        assert_ne!(print(Some("list rows off")), print(None));
     }
 
     const PACKAGE: &str = "content.package:t.a/season";
