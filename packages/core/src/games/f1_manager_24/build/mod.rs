@@ -40,6 +40,7 @@ use self::stock::{Paks, Stock};
 use self::ui::{Tree, UI_ROOT};
 use crate::games::Conflict;
 use crate::games::f1_manager_24::tracks::generate::OLD_THINNING_ENV;
+use crate::profile::resolver::glob_match;
 use crate::{Result, io_err};
 
 pub const BUILD_DIR: &str = "build";
@@ -90,6 +91,9 @@ pub struct Built {
     /// `track.slots` capability ([`super::native::TrackSlot`]).
     #[serde(default)]
     pub track_slots: Vec<super::native::TrackSlot>,
+    /// The DLLs the addons on ship, in load order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<super::plugins::Shipped>,
     /// The tracks addons added, for `plugins.json`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added_tracks: Vec<super::plugins::AddedTrack>,
@@ -153,6 +157,36 @@ impl Problem {
             late,
         }
     }
+}
+
+/// A [`Problem`] for each pair of addons `on` of which one's `conflicts` names the other.
+fn conflicting(on: &[OnAddon]) -> Vec<Problem> {
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (i, a) in on.iter().enumerate() {
+        for c in a.declared().conflicts {
+            for (j, o) in on.iter().enumerate() {
+                let pair = (i.min(j), i.max(j));
+                if i != j && glob_match(&c.id, &o.id) && !pairs.contains(&pair) {
+                    pairs.push(pair);
+                }
+            }
+        }
+    }
+    let culprit = |a: &OnAddon| Culprit {
+        id: a.id.clone(),
+        name: a.name.clone(),
+    };
+    pairs
+        .into_iter()
+        .map(|(i, j)| Problem {
+            text: format!(
+                "{} conflicts with {}, so only one of them can be on",
+                on[i].name, on[j].name
+            ),
+            turn_off: vec![culprit(&on[i]), culprit(&on[j])],
+            late: false,
+        })
+        .collect()
 }
 
 /// The copy of the game a build is for: what tells its base files apart, its Steam build when known, the
@@ -341,7 +375,8 @@ pub fn problems(root: &Path) -> Vec<String> {
 /// the std lib's, the addons' records checked now, then the [`Problem::late`] ones of the last build in `dir` whose
 /// addons are all still on.
 pub fn problems_with(source: &dyn Source, std_lib: &Std, dir: &Path) -> Vec<Problem> {
-    let (on, left) = source.on();
+    let (mut on, left) = source.on();
+    addons::load_order(&mut on);
     let resolved = records::resolve(&on, &std_lib.schemas, &source.picks());
     let mut all: Vec<Problem> = std_lib
         .problems
@@ -352,6 +387,7 @@ pub fn problems_with(source: &dyn Source, std_lib: &Std, dir: &Path) -> Vec<Prob
                 .chain(&resolved.dropped)
                 .map(|d| Problem::of(&on, d, false)),
         )
+        .chain(conflicting(&on))
         .collect();
     let last = crate::read_json::<Built>(&dir.join(SAVED_FILE))
         .map(|b| b.problems)
@@ -471,6 +507,7 @@ pub fn build(
             !own
         });
     }
+    let cycle = addons::load_order(&mut on);
     let look = on.iter().any(OnAddon::career_scoped).then(|| {
         source
             .career_look()
@@ -554,7 +591,9 @@ pub fn build(
             .iter()
             .map(|p| Problem::own(p))
             .chain(left.iter().map(|d| Problem::of(&on, d, false)))
+            .chain(conflicting(&on))
             .collect(),
+        plugins: super::plugins::shipped(&on),
         warnings: left.into_iter().map(|d| d.text).collect(),
         native: on
             .iter()
@@ -565,6 +604,7 @@ pub fn build(
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
+    built.warnings.extend(cycle);
     built.lines.extend(off_lines);
     built.lines.extend(look_lines);
 

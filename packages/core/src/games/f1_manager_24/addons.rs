@@ -205,6 +205,28 @@ pub fn addon_options(store: &Store, a: &Stored) -> Vec<CoreOption> {
         .collect()
 }
 
+/// Every option's value for an addon in `dir`, from its manifest's `options` and its `option` records: the
+/// player's in `saved` where it fits, the default otherwise.
+pub fn option_values(manifest: &[Value], dir: &Path, saved: &Map<String, Value>) -> Map<String, Value> {
+    let mut values = Map::new();
+    for o in manifest.iter().cloned().chain(option_records(dir)) {
+        let Some(id) = o.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if values.contains_key(id) {
+            continue;
+        }
+        let value = match CoreOption::from_manifest(&o, saved.get(id)) {
+            Some(option) => Some(option.value),
+            None => saved.get(id).or_else(|| o.get("default")).cloned(),
+        };
+        if let Some(value) = value {
+            values.insert(id.to_owned(), value);
+        }
+    }
+    values
+}
+
 /// The `option` records in the addon folder `dir`'s own `registry/*.json` files, each as an option object with its
 /// key as `id`; layers over other addons' records are left out.
 fn option_records(dir: &Path) -> Vec<Value> {
