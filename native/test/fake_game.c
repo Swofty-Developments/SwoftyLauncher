@@ -4428,6 +4428,8 @@ int main(int argc, char **argv)
         fflush(stdout);
         if (!strcmp(main_argv[1], "jump_caught_crash"))
             fake_crash((volatile int *)0x10);
+        // An exit within 10 s of a fatal-class fault gets a crash report of its own (EXIT_AFTER_FATAL_MS), so play on past it.
+        Sleep(11000);
         ExitProcess(0);
     }
     if (main_argc > 1 && !strcmp(main_argv[1], "crash_return_null")) {
