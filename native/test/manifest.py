@@ -244,6 +244,7 @@ UNITS = [
     Unit('overlay_fonts', 'Overlay loaded fonts, glyph atlas and concave fill unit test',
          args=['../../apps/launcher/assets/fonts/DejaVuSans.ttf', 'fonts/swofty-test-cff.otf'],
          inputs=['../apps/launcher/assets/fonts/DejaVuSans.ttf', 'test/fonts/*.otf']),
+    Unit('overlay_setup_times', 'Overlay renderer setup times line unit test'),
     Unit('lang_scope', 'String scope unit test'),
     Unit('f1_world_logic', 'F1 World list append logic unit test'),
     Unit('tile_image', 'ui.tile image template and leaf choice unit test'),

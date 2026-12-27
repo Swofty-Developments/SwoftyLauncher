@@ -1,5 +1,6 @@
 #include "core/hud/overlay/renderer.hpp"
 
+#include "core/hud/overlay/settings.hpp"
 #include "core/render/d3d12_hooks.hpp"
 
 #include <swofty/mixin.hpp>
@@ -60,16 +61,23 @@ ID3D12RootSignature *Renderer::make_sig(const D3D12_ROOT_SIGNATURE_DESC &rs)
     return SUCCEEDED(hr) ? sig : nullptr;
 }
 
-bool Renderer::make_root()
+bool Renderer::make_root(SetupTimes &times)
 {
+    times.library_loaded = GetModuleHandleA("d3dcompiler_47.dll") != nullptr;
     HMODULE compiler = LoadLibraryA("d3dcompiler_47.dll");
     auto compile_fn = compiler ? reinterpret_cast<pD3DCompile>(GetProcAddress(compiler, "D3DCompile")) : nullptr;
+    times.done(SetupTimes::library);
     if (!compile_fn) {
         swofty::log("[overlay] d3dcompiler_47.dll!D3DCompile is unavailable; overlay rendering off");
         return false;
     }
-    if (!compile(compile_fn, "VS", "vs_5_0", &vs) || !compile(compile_fn, "PS", "ps_5_0", &ps) ||
-        !compile(compile_fn, "CVS", "vs_5_0", &cvs) || !compile(compile_fn, "CPS", "ps_5_0", &cps)) {
+    auto shader = [&](const char *entry, const char *model, ID3DBlob **out, SetupTimes::Step step) {
+        bool ok = compile(compile_fn, entry, model, out);
+        times.done(step);
+        return ok;
+    };
+    if (!shader("VS", "vs_5_0", &vs, SetupTimes::vs) || !shader("PS", "ps_5_0", &ps, SetupTimes::ps) ||
+        !shader("CVS", "vs_5_0", &cvs, SetupTimes::cvs) || !shader("CPS", "ps_5_0", &cps, SetupTimes::cps)) {
         swofty::log("[overlay] overlay shader compilation failed");
         return false;
     }
@@ -113,7 +121,12 @@ bool Renderer::make_root()
     crs.NumParameters = 2;
     crs.pParameters = cp;
     comp_root = make_sig(crs);
-    return root && comp_root && (geo = make_pso(LAYER_FMT, false));
+    times.done(SetupTimes::roots);
+    if (!root || !comp_root)
+        return false;
+    geo = make_pso(LAYER_FMT, false);
+    times.done(SetupTimes::pipeline);
+    return geo != nullptr;
 }
 
 ID3D12PipelineState *Renderer::make_pso(DXGI_FORMAT fmt, bool composite)
@@ -253,14 +266,25 @@ bool Renderer::same_device(ID3D12CommandQueue *q)
     return same;
 }
 
+bool Renderer::set_up(ID3D12CommandQueue *q, SetupTimes &times)
+{
+    if (!make_root(times))
+        return false;
+    bool ok = make_resources(q);
+    times.done(SetupTimes::buffers);
+    return ok;
+}
+
 bool Renderer::init(ID3D12CommandQueue *q)
 {
     if (FAILED(q->GetDevice(IID_PPV_ARGS(&dev))))
         return false;
-    if (!make_root() || !make_resources(q))
-        return false;
-    ready = true;
-    return true;
+    SetupTimes times;
+    ready = set_up(q, times);
+    char line[512];
+    if (!settings().killed("times") && times.text(line, sizeof line, ready))
+        swofty::log("%s", line);
+    return ready;
 }
 
 void Renderer::bury()

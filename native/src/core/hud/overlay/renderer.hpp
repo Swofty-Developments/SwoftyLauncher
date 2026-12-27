@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "core/hud/hud_drawlist.hpp"
+#include "core/hud/overlay/setup_times.hpp"
 #include "core/hud/overlay/textures.hpp"
 #include "core/render/com.hpp"
 
@@ -64,7 +65,7 @@ struct Renderer {
 
     bool compile(pD3DCompile fn, const char *entry, const char *model, ID3DBlob **out);
     ID3D12RootSignature *make_sig(const D3D12_ROOT_SIGNATURE_DESC &rs);
-    bool make_root();
+    bool make_root(SetupTimes &times);
     ID3D12PipelineState *make_pso(DXGI_FORMAT fmt, bool composite);
     ID3D12PipelineState *pso_for(DXGI_FORMAT fmt);
     ID3D12Resource *buffer(D3D12_HEAP_TYPE type, UINT64 size, D3D12_RESOURCE_STATES state);
@@ -77,6 +78,7 @@ struct Renderer {
     D3D12_GPU_DESCRIPTOR_HANDLE tex_gpu(UINT i);
     bool same_device(ID3D12CommandQueue *q);
     bool init(ID3D12CommandQueue *q);
+    bool set_up(ID3D12CommandQueue *q, SetupTimes &times);
     void bury();
     bool ensure_layer(UINT w, UINT h);
     void read_timestamps(UINT slot);
