@@ -169,6 +169,7 @@ impl<'a> Planner<'a> {
         for w in waiting {
             self.settle(&w.origin, w.errors, Some(db))?;
         }
+        report.warnings.extend(self.hidden_rows(db));
         self.row_ids = row_ids;
         Ok(added)
     }
@@ -360,15 +361,14 @@ impl<'a> Planner<'a> {
             }
             errors = Vec::new();
             for e in rest {
-                let Some(track) = self.left_out_track(&e).map(str::to_owned) else {
+                let Some((track, room)) = self.left_out_track(&e) else {
                     errors.push(e);
                     continue;
                 };
                 let name = self.name(&origin.addon).to_owned();
                 self.skipped.push(format!(
                     "{name}: change skipped: {e}; it changes track {track}, which is left out of this build because \
-                     the game has room for {} tracks. Turn some track addons off to make room for it",
-                    crate::tracks::TRACK_LIST_ROOM
+                     the game has room for {room} tracks. Turn some track addons off to make room for it"
                 ));
             }
         }

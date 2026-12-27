@@ -230,3 +230,60 @@ fn a_kept_track_id_that_stock_now_holds_moves_and_is_aliased() {
     assert!(why.contains("46"), "{why}");
     assert_eq!(store.get("mod.a/tracks.Track/a"), Some(47));
 }
+
+/// A build that holds 64 tracks after one that held more: a saved calendar names a track by its id.
+#[test]
+fn a_track_a_smaller_build_leaves_out_keeps_its_id() {
+    let name = |i: i64| format!("mod.t{i}");
+    let mut store = Store::default();
+    for i in 0..100 {
+        store.track_stat_id(&name(i), "t", None, 0, &|_| false).unwrap();
+    }
+    let ids = |s: &Store| -> Vec<Option<i64>> {
+        (0..100)
+            .map(|i| s.get(&format!("mod.t{i}/tracks.Track/t")))
+            .collect()
+    };
+    let before = ids(&store);
+    // Every addon is on, the build only takes the first 64 tracks, and a new track asks after them.
+    store.building((0..100).map(name).chain(["mod.new".to_owned()]));
+    for i in 0..64 {
+        let (id, _) = store.track_stat_id(&name(i), "t", None, 0, &|_| false).unwrap();
+        assert_eq!(Some(id), before[i as usize]);
+    }
+    let (new, _) = store.track_stat_id("mod.new", "t", None, 0, &|_| false).unwrap();
+    assert!(!before.contains(&Some(new)));
+    assert_eq!(ids(&store), before);
+}
+
+#[test]
+fn an_id_names_the_track_that_has_it_for_the_profile_or_had_it_before() {
+    let root = std::env::temp_dir().join(format!("swofty-track-owners-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let file = crate::row_ids::path(&root);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let doc = serde_json::json!({
+        "version": 2,
+        "rows": {
+            "a.one/tracks.Track/one": { "id": 44, "from": "next" },
+            "a.two/tracks.Track/two#2": { "id": 45, "from": "next" },
+            "a.car/entrants.vehicles.vehicle/car": { "id": 45, "from": "next" },
+        },
+        "aliases": { "a.one/tracks.Track/one": [43, 45] },
+        "profiles": { "p": { "rows": { "a.two/tracks.Track/two#2": { "id": 44, "from": "next" } } } },
+    });
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let key = |addon: &str, code: &str| TrackKey {
+        addon: addon.into(),
+        code: code.into(),
+    };
+    let any = track_owners(&root, "other");
+    assert_eq!(
+        any.now,
+        [(44, key("a.one", "one")), (45, key("a.two", "two"))].into()
+    );
+    assert_eq!(any.before, [(43, key("a.one", "one"))].into());
+    assert_eq!(track_owners(&root, "p").now, [(44, key("a.two", "two"))].into());
+    assert_eq!(track_owners(&root.join("none"), "p"), TrackOwners::default());
+    std::fs::remove_dir_all(&root).ok();
+}

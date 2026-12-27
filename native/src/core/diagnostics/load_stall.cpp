@@ -237,6 +237,7 @@ DWORD WINAPI loop(void *)
         look_at_window();
         look_at_start();
         runtime::graphics_heap_poll();
+        runtime::spare_heap_poll();
         ls::Due d;
         bool front = false;
         {

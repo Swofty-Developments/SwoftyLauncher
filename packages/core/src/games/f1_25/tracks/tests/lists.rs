@@ -113,12 +113,13 @@ fn the_track_limit_lists_each_addon_once_and_is_remembered_per_profile() {
     assert_eq!(limit.addons, ["x.one", "x.two"]);
     let root = std::env::temp_dir().join(format!("swofty-track-limit-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
-    assert!(recorded_track_limit(&root, "p").is_empty());
+    assert!(recorded_track_limit(&root, "p").0.is_empty());
     record_track_limit(&root, "p", Some(&limit)).unwrap();
-    assert_eq!(recorded_track_limit(&root, "p").len(), 2);
-    assert!(recorded_track_limit(&root, "other").is_empty());
+    let (addons, room) = recorded_track_limit(&root, "p");
+    assert_eq!((addons.len(), room), (2, 64));
+    assert!(recorded_track_limit(&root, "other").0.is_empty());
     record_track_limit(&root, "p", None).unwrap();
-    assert!(recorded_track_limit(&root, "p").is_empty());
+    assert!(recorded_track_limit(&root, "p").0.is_empty());
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -296,4 +297,147 @@ fn a_weekend_names_its_track_in_either_season_style() {
     assert!(at("rw_spa_26", "spa_26"));
     assert!(!at("rw_mugello_26", "mugell"));
     assert!(!at("rw_mugello_2", "mugello"));
+}
+
+#[test]
+fn past_the_lists_every_new_track_row_takes_a_stat_id() {
+    let listed = ListedTracks::of(&stock_lists());
+    let rows = listed.clone().with_room((TrackRoom::StatIds, None));
+    let stock = rows.stock();
+    assert!(
+        stock > listed.stock(),
+        "madrid and the rows without track data hold an id too"
+    );
+    let mut tracks: Vec<BuildTrack> = (0..254 - stock + 2)
+        .map(|i| build_track(&format!("mod.r{i}"), &format!("r{i}"), "melbourne"))
+        .collect();
+    // A row the game has takes no new id; one copied from a base without track data does.
+    tracks.push(build_track("mod.bahrain24", "bahrain24", "bahrain"));
+    tracks.insert(0, build_track("mod.ricard", "magny_cours", "paul_ricard"));
+    let (kept, left_out) = fit_track_lists(&rows, tracks, &BTreeSet::new(), &[], &BTreeSet::new());
+    assert_eq!(kept.len(), 254 - stock + 1);
+    let kept = codes(&kept);
+    assert!(kept.contains(&"magny_cours") && kept.contains(&"bahrain24"));
+    assert_eq!(left_out.len(), 3);
+    assert!(
+        left_out[0].1.why.starts_with(&format!(
+            "the game has room for 254 tracks, {stock} of its own and {} added",
+            254 - stock
+        )),
+        "{}",
+        left_out[0].1.why
+    );
+    let warning = track_lists_full_warning(&rows, &["Mugello".into()]).unwrap();
+    assert!(
+        warning.contains("254 tracks") && !warning.contains("black screen"),
+        "{warning}"
+    );
+    let limit = TrackLimit::new(&rows, vec!["Mugello".into()], vec!["mod.mugello".into()]).unwrap();
+    assert_eq!((limit.room, limit.stock), (254, stock));
+}
+
+#[test]
+fn an_exe_the_core_guard_is_not_proven_on_keeps_the_games_64_tracks() {
+    use crate::build_support::{BUILD_1_0_145, BUILD_1_0_145_EA};
+    assert_eq!(TrackRoom::at(None), TrackRoom::Listed);
+    assert_eq!(TrackRoom::at(Some(BUILD_1_0_145_EA)), TrackRoom::Listed);
+    assert_eq!(
+        TrackRoom::at(Some((BUILD_1_0_145.0 + 1, BUILD_1_0_145.1))),
+        TrackRoom::Listed
+    );
+    assert_eq!(TrackRoom::at(Some(BUILD_1_0_145)), TrackRoom::StatIds);
+    assert_eq!(
+        (TrackRoom::Listed.places(), TrackRoom::StatIds.places()),
+        (64, 254)
+    );
+}
+
+#[test]
+fn rooms_and_a_guard_that_failed_keep_the_games_64_tracks() {
+    use crate::tracks::room::{guard_on, lifts_limit};
+    let raised = TrackRoom::StatIds;
+    assert_eq!(raised.kept(false, || false), (TrackRoom::StatIds, None));
+    assert_eq!(
+        raised.kept(true, || panic!("a room holds 64 whatever the guard does")),
+        (TrackRoom::Listed, Some(KeptTo64::Room))
+    );
+    assert_eq!(
+        raised.kept(false, || true),
+        (TrackRoom::Listed, Some(KeptTo64::Failed))
+    );
+    // After a failure the build holds 64 and still asks for the guard; a room never does.
+    assert!(lifts_limit((raised, None)) && lifts_limit((TrackRoom::Listed, Some(KeptTo64::Failed))));
+    assert!(!lifts_limit((TrackRoom::Listed, None)));
+    assert!(!lifts_limit((TrackRoom::Listed, Some(KeptTo64::Room))));
+    // Where the exe has no more room there is nothing to explain.
+    assert_eq!(
+        TrackRoom::Listed.kept(true, || panic!("not asked")),
+        (TrackRoom::Listed, None)
+    );
+
+    let env = |v: &str| [("Swofty_Track_Limit_Guard".to_owned(), v.to_owned())].into();
+    assert!(!guard_on(&Default::default(), None), "off unless it is turned on");
+    assert!(!guard_on(&env("0"), None) && !guard_on(&env("off"), None) && !guard_on(&env(""), None));
+    assert!(guard_on(&env("1"), None) && guard_on(&env("on"), None));
+    assert!(guard_on(&Default::default(), Some("1".into())));
+    // config.json's launch.env wins over the launcher's own environment.
+    assert!(!guard_on(&env("0"), Some("1".into())));
+
+    let listed = ListedTracks::of(&stock_lists()).with_room((TrackRoom::Listed, Some(KeptTo64::Failed)));
+    let text = track_lists_full_warning(&listed, &["Mugello".into()]).unwrap();
+    assert!(
+        text.contains("room for 64 tracks") && text.ends_with(KeptTo64::Failed.text()),
+        "{text}"
+    );
+    let limit = TrackLimit::new(&listed, vec!["Mugello".into()], vec!["mod.mugello".into()]).unwrap();
+    assert_eq!(limit.kept_to_64, Some(KeptTo64::Failed));
+}
+
+#[test]
+fn the_newest_session_that_names_the_guard_says_whether_it_works() {
+    use crate::tracks::room::failed_last;
+    let root = std::env::temp_dir().join(format!("swofty-track-guard-log-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(root.clone());
+    assert!(!failed_last(&store));
+    let log = |session: &str, rel: &str, said: &str| {
+        let path = store.sessions_dir().join(session).join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let resolved = "2026-12-27 03:57:25.045 [24416] [tracks] track limit guard: Game_Option_ListValues resolved to base+0x2ab8060";
+        std::fs::write(
+            path,
+            format!("{resolved}\n2026-12-27 03:57:25.051 [24416] {said}\n"),
+        )
+        .unwrap();
+    };
+    log(
+        "20261227-010000",
+        "loader.log",
+        "[tracks] track limit guard armed: the game starts with more than 64 tracks",
+    );
+    assert!(!failed_last(&store));
+    log(
+        "20261227-020000",
+        "loader.log",
+        "[tracks] track limit guard: the hook failed: no room for a trampoline",
+    );
+    assert!(failed_last(&store));
+    // The session Play just made, and one whose log names no outcome, leave the last answer standing.
+    std::fs::create_dir_all(store.sessions_dir().join("20261227-030000")).unwrap();
+    log("20261227-030100", "loader.log", "[core] version 1.13.55");
+    assert!(failed_last(&store));
+    // The guard tries again at the start with 64 tracks: working there gives the room back.
+    log(
+        "20261227-040000",
+        "game-logs/loader.log",
+        "[tracks] track limit guard armed: the game starts with more than 64 tracks",
+    );
+    assert!(!failed_last(&store));
+    log(
+        "20261227-050000",
+        "loader.log",
+        "[tracks] track limit guard off (SWOFTY_TRACK_LIMIT_GUARD=0)",
+    );
+    assert!(failed_last(&store));
+    std::fs::remove_dir_all(&root).ok();
 }

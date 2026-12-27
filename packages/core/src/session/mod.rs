@@ -145,6 +145,9 @@ pub struct Config {
     /// `<game>/<profile>`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub career_stranded_accepted: BTreeMap<String, BTreeSet<String>>,
+    /// The missing tracks Play anyway was chosen for, by the F1 25 career's save slot key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub career_tracks_accepted: BTreeMap<String, BTreeSet<String>>,
     /// The newest social notification each account cleared, by user id: it and the older ones stay hidden.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notices_cleared: BTreeMap<String, String>,

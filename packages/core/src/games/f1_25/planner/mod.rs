@@ -11,6 +11,7 @@ use crate::game_db::entrant_lists::StockLists;
 use crate::ops::{DbOps, ErpOp, Rewrite};
 
 mod db;
+mod hidden_rows;
 mod lines;
 mod results;
 mod setup;
@@ -19,7 +20,7 @@ mod writers;
 #[cfg(test)]
 mod tests;
 
-use self::lines::stat_row;
+use self::lines::{hidden_rows_line, stat_row};
 pub use self::lines::{
     kept_lists_line, lost_entrants_line, moved_stat_id_line, stock_removals_line, track_removals_line,
     waiting_lines,
@@ -150,7 +151,7 @@ pub struct Planner<'a> {
     lenient: BTreeMap<String, String>,
     names: BTreeMap<String, String>,
     // The tracks the build leaves out because the game's track lists are full, by code, each with its name.
-    left_out_tracks: BTreeMap<String, String>,
+    left_out_tracks: BTreeMap<String, (String, usize)>,
     // The records each origin's database ops changed, by the origin's rank.
     rewrites: Vec<(usize, Rewrite)>,
     core_rows: BTreeMap<String, BTreeSet<String>>,

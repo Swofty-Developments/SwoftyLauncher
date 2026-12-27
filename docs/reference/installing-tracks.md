@@ -70,6 +70,13 @@ Play shows the same count and the first four names as a warning titled **Too man
 
 The check fits the tracks of the on addons' op files and track records the way a build fits them, without building the profile or starting any addon's program. A track that an addon's program adds while the profile builds counts in the build's notice only.
 
+On Steam 1.0.145, `SWOFTY_TRACK_LIMIT_GUARD` set to `1` or `on`, in `launch.env` of `config.json` or in the launcher's environment, makes room for more. It is off by default, because a race on a track past the 64th hasn't been tested. With it on, the core lifts the limit of the lists and a build holds 254 tracks. The game reads a track's `statId` as one byte, and every track row takes one: the 43 rows the game ships and each track that is added under a new code. That leaves 211 added tracks. Some builds hold 64 even then, and the **Too many tracks** warning says why:
+
+- A room or a co-op career. Its players match addons and stat ids, not the tracks a build left out, so every PC leaves out the same ones.
+- `loader.log` of the last start says the track limit guard was off or its hook failed. The guard tries again at every start, so once a start has it working, the next Play holds 254 again.
+
+A track left out this way keeps its `statId` ([The database](#the-database)).
+
 A change from any addon to a row of a left-out track is skipped, and the rest of the profile still loads:
 
 ```text
@@ -166,6 +173,7 @@ The game reads a track's `statId` as one byte, so at most 255 tracks (stock ones
   A saved calendar that named the track that is off shows the new track from then on. The track that is off takes a free id, or another off track's id, when it is turned on again. When every id belongs to a track that is on, the build fails with `tracks have no free statId up to 254`.
 - A kept id that a row of the database now holds moves to the next free id.
 - A career whose calendar holds a track stat id with no row still loads. Team HQ > Standings leaves that round out, Team HQ shows it without a track, and its weekend races Melbourne, which the save keeps for that round. Turn the track addon back on, or point the round at another track with **Replace track** in [Career Editor](/using/career-editor) before the career reaches it.
+- **Play** in the launcher compares the current season's rounds to come of each career the save loads with the tracks this start has. When one is missing, it names the career, the round and the track before the game starts. **Play anyway** is kept, so the launcher asks about a career again only when another track is missing. It reads the career each mode loads, since the save holds no calendar of the others, and it doesn't ask in Vanilla or for a room.
 
 Each clone copies all source-row keys listed in `track_tables.json`, plus any keys named by your manifest's overrides. The table's `_<row>_instancecount_` grows by one.
 

@@ -159,6 +159,7 @@ void publish(const career::state::Edges &e, const SwoftyCareerState &s, const st
         fire(SWOFTY_EVENT_CAREER_UNLOADED, e.old_mode, 0, &s);
         swofty_core::apply::moments::career_unloaded();
         runtime::era_career_unloaded();
+        runtime::standings_recount_unloaded();
         career::my_team::career_unloaded();
     }
     if (e.loaded) {
