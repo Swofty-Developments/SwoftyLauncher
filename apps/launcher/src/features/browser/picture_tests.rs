@@ -7,7 +7,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::sync::{PICTURE_BATCH, Picture, load_pictures};
+use super::pictures::Pictures;
+use super::sync::Picture;
 
 const SILENT: &str = "/3";
 const GONE: &str = "/5";
@@ -73,9 +74,20 @@ fn answer(mut stream: TcpStream, asked: &Mutex<Vec<String>>, let_go: &AtomicBool
 fn load(cache: PathBuf, wanted: Vec<Picture>) -> Receiver<String> {
     let (shown, seen) = channel();
     std::thread::spawn(move || {
-        for batch in wanted.chunks(PICTURE_BATCH) {
-            for (picture, _) in load_pictures(&cache, batch, None) {
+        let pictures = Arc::<Pictures<_>>::default();
+        pictures.add(wanted, None);
+        loop {
+            for hand in pictures.hire(Instant::now()) {
+                let (work, cache) = (pictures.clone(), cache.clone());
+                std::thread::spawn(move || work.work(hand, |p, attempt| p.load(&cache, attempt)));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            let (arrived, done) = pictures.arrived();
+            for (picture, _) in arrived {
                 shown.send(picture.url().to_owned()).ok();
+            }
+            if done {
+                return;
             }
         }
     });
@@ -137,4 +149,27 @@ fn a_picture_that_fails_is_asked_for_once_more_after_all_the_others() {
         );
     }
     remove(&dir);
+}
+
+#[test]
+fn stuck_pictures_give_their_places_to_others_up_to_a_limit() {
+    let pictures = Pictures::<()>::default();
+    pictures.add(listed("https://x"), None);
+    let start = Instant::now();
+    let after = |secs| start + Duration::from_secs(secs);
+    assert_eq!(pictures.hire(start).len(), 4);
+    assert_eq!(pictures.hire(after(1)).len(), 0);
+    assert_eq!(pictures.hire(after(3)).len(), 4);
+    assert_eq!(pictures.hire(after(6)).len(), 4);
+    assert_eq!(pictures.hire(after(9)).len(), 0);
+}
+
+#[test]
+fn closed_pictures_ask_for_nothing_more() {
+    let pictures = Pictures::<()>::default();
+    pictures.add(listed("https://x"), None);
+    let hand = pictures.hire(Instant::now())[0];
+    pictures.close();
+    pictures.work(hand, |_, _| panic!("asked for a picture after closing"));
+    assert!(pictures.arrived().1);
 }

@@ -13,6 +13,7 @@ use swofty_core::online::multiplayer::client::RoomListing;
 use swofty_i18n::{tr, trf, trn};
 
 use super::authors::Trail;
+use super::pictures::Pictures;
 use super::*;
 use crate::services::library::Library;
 use crate::shell::Shell;
@@ -403,8 +404,8 @@ pub(super) fn with_room_addons(addons: &mut Vec<Addon>, room: Vec<Addon>) {
 pub(crate) struct Feed {
     pub(super) visit: Arc<()>,
     pub(super) fetching: bool,
-    /// Whether the catalog's pictures are being loaded.
-    pub(super) pictures: bool,
+    /// The catalog's pictures while they are being loaded.
+    pub(super) pictures: Option<Arc<Pictures<Arc<Image>>>>,
     pub(super) checked: Option<Instant>,
     pub(super) fetched_at: Option<SystemTime>,
     pub(super) live: bool,
@@ -428,7 +429,7 @@ impl Feed {
     pub(super) fn leave_game(&mut self) {
         self.visit = Arc::default();
         self.fetching = false;
-        self.pictures = false;
+        self.close_pictures();
         self.syncing = false;
         self.sync_again = false;
         self.checked = None;
@@ -438,8 +439,10 @@ impl Feed {
         !std::mem::replace(&mut self.fetching, true)
     }
 
-    pub(super) fn begin_pictures(&mut self) -> bool {
-        !std::mem::replace(&mut self.pictures, true)
+    pub(super) fn close_pictures(&mut self) {
+        if let Some(pictures) = self.pictures.take() {
+            pictures.close();
+        }
     }
 
     pub(super) fn fetched(&mut self, trouble: Option<Trouble>, listed: bool) {

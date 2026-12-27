@@ -20,6 +20,7 @@ mod page;
 mod panels;
 #[cfg(test)]
 mod picture_tests;
+mod pictures;
 mod sidebar;
 mod state;
 mod sync;
