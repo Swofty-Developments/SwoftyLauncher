@@ -31,6 +31,13 @@ bool env_off(const char *name, char (&value)[16], bool (*off_value)(const char *
     return off_value ? off_value(value) : switch_off(value);
 }
 
+bool env_on(const char *name)
+{
+    char value[16] = {};
+    DWORD n = GetEnvironmentVariableA(name, value, sizeof value);
+    return n && n < sizeof value && switch_on(value);
+}
+
 std::vector<runtime::CoreMixins> Guard::offer()
 {
     std::vector<runtime::CoreMixins> out;
@@ -104,7 +111,12 @@ SiteGuard::SiteGuard(CoreSetId id, SiteGuardSpec spec) : Guard(id), spec_(std::m
 void SiteGuard::build(std::vector<runtime::CoreMixins> &out)
 {
     char value[16];
-    if (env_off(spec_.env, value)) {
+    if (spec_.off_by_default) {
+        if (!env_on(spec_.env)) {
+            swofty::log("%s", lines::off_by_default(spec_.name, spec_.env).c_str());
+            return;
+        }
+    } else if (env_off(spec_.env, value)) {
         swofty::log("%s", lines::off(spec_.name, spec_.env, value).c_str());
         return;
     }

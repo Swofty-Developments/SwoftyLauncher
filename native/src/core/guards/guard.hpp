@@ -27,6 +27,9 @@ using ::runtime::loader::NOT_INSTALLED;
 // it holds.
 bool env_off(const char *name, char (&value)[16], bool (*off_value)(const char *) = nullptr);
 
+// True when the environment variable holds 1, for a switch that is off by default.
+bool env_on(const char *name);
+
 // A guard the core offers once its code is ready (and ready() holds) and settles once, after the first install
 // pass that follows the offer.
 class Guard : public CoreSet {
@@ -84,8 +87,9 @@ struct SiteGuardSpec {
     const char *set;
     // The start of every line the guard logs: its channel and what it calls itself ("[ers] mode guard").
     const char *name;
-    // The environment variable whose 0 or off turns the guard off.
+    // The environment variable whose 0 or off turns the guard off, or with `off_by_default` whose 1 turns it on.
     const char *env;
+    bool off_by_default = false;
     // Resolved first, each into its address; the guard is off when one does not resolve.
     std::vector<Keep> keeps = {};
     // Every binding the guard needs, in the order its off line names them. Those that are not keeps are resolved

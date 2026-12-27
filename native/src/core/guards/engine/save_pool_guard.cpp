@@ -24,7 +24,7 @@
 // A PC with next to nothing left still ends in the game's own error. SAVE_TEMP_ALLOC_HUGE, which most loads use, keeps the
 // game's size and is left alone.
 //
-// SWOFTY_SAVE_POOL_FIT=0 turns it off.
+// It hasn't run in the game yet, so only SWOFTY_SAVE_POOL_FIT=1 turns it on; without it none of the four hooks goes in.
 
 namespace {
 
@@ -61,6 +61,7 @@ guards::SiteGuard guard{guards::CoreSetId::save_pool,
                             .set = MIXIN,
                             .name = "[saves] temp pool guard",
                             .env = "SWOFTY_SAVE_POOL_FIT",
+                            .off_by_default = true,
                             .keeps = {{LARGEST, &largest_at}},
                             .needs = {LARGEST, SAVE_READY, LOAD_READY_A, LOAD_READY_B},
                             .mixins = {{LARGEST, SWOFTY_MIXIN_WRAP, 100, (void *)&largest, (void **)&orig_largest},
