@@ -93,7 +93,7 @@ The launcher places up to eight DLLs with Swofty Std's native core while the add
 }
 ```
 
-A program that runs beside the launcher and adds pages to the Library's **Tools**, an importer for dropped files and a `startup` event. It is F1 25's [launcher plugin](/reference/addons/launcher-api), with the same protocol, pages and host calls. [What differs for F1 Manager 2024](/reference/addons/launcher-api#f1-manager-2024) is listed there. `build` is refused.
+A program that runs beside the launcher and adds pages to the Library's **Tools**, an importer for dropped files and a `startup` event. It is F1 25's [launcher plugin](/reference/addons/launcher-api), with the same protocol, pages and host calls. That page describes F1 25. `build` is refused.
 
 An addon with `launcher` is installed turned off, since turning it on runs its program.
 
