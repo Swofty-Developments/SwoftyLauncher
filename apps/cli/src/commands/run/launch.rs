@@ -403,7 +403,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("swofty-begun-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let store = Store::new(&root);
-        let asked = now_secs();
+        // Whole seconds: `serde_json` reads other times back up to 238 ns early or late.
+        let asked = now_secs().floor();
         let wait = |timeout| {
             let mut wrapper = WrapperProcess {
                 child: None,
