@@ -727,6 +727,7 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     if (last + MAX_BEHIND < newest_ || (moved && !goes_on)) {
         buffer_.clear();
         newest_ = written_ = 0;
+        jumped_.reset();
         moves_++;
         under_way_ = skip_ = false;
         next_ = attached();
@@ -912,6 +913,12 @@ void Puppet::show_state(Platform &p, uintptr_t sim)
     problem_ = "the state of the host's session does not write";
 }
 
+void Puppet::hold_start(bool on, bool renews)
+{
+    hold_renewed_ms_ = on && renews ? now_ms() : 0;
+    hold_start_ = on;
+}
+
 bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
 {
     uint8_t state = 0;
@@ -924,10 +931,11 @@ bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
     const bool asked = hold_start_ && on_ && !quiet();
     if (start_over_ || (!asked && !start_since_ms_))
         return false;
-    const int64_t now = now_ms();
+    const int64_t now = now_ms(), renewed = hold_renewed_ms_;
     const bool runs = host_races_ || (!buffer_.empty() && buffer_.rbegin()->first >= HOLD_START_SECONDS);
     const char *why = !asked                                                      ? "it was told to"
                       : runs                                                      ? "the host's race runs"
+                      : renewed && now - renewed >= HOLD_RENEW_MS                 ? "its launcher no longer asks for it"
                       : start_since_ms_ && now - start_since_ms_ >= HOLD_START_MS ? "the host took too long"
                                                                                   : nullptr;
     if (!why) {
@@ -996,6 +1004,8 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
         buffer_.erase(buffer_.begin(), std::prev(buffer_.end(), 2));
         paced = false;
     }
+    if (jumps && written_ && buffer_.begin()->first > written_ + 1)
+        jumped_ = {jumped_ ? jumped_->first : written_, buffer_.begin()->first};
     while (!buffer_.empty()) {
         auto b = std::move(buffer_.begin()->second);
         buffer_.erase(buffer_.begin());
@@ -1013,6 +1023,11 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
 float Puppet::rate_wanted() const
 {
     return attached_ && !quiet() && finish_ == Finish::none && host_rate_ != rate_ ? host_rate_ : 0;
+}
+
+std::optional<std::pair<unsigned, unsigned>> Puppet::jumped()
+{
+    return jumped_ && written_ >= jumped_->second ? std::exchange(jumped_, {}) : std::nullopt;
 }
 
 std::string Puppet::problem() { return std::exchange(problem_, {}); }
@@ -1035,6 +1050,7 @@ void Puppet::drop(const char *why)
     drops_++;
     attached_ = ticked_ = 0;
     stands_ = written_ = 0;
+    jumped_.reset();
     finish_ = Finish::none;
     rate_ = 0;
     last_poses_.clear();

@@ -27,7 +27,13 @@ Close the game first. **Join with code** takes the host's invite code. **Find ro
 
 Keep your team for the whole career, and don't pick a team someone else has. If you leave and come back on a different team, what you do with the new team can get lost.
 
-A room that needs addons you don't have says **Your game can't play this career**. **Get room addons** installs them.
+Everyone in a room plays with the same addon versions. When you join, the launcher installs the versions the room plays with, also over a newer version you have. It leaves your other addons alone, and offers updates for the room's addons again once you leave the room.
+
+Three things stay as they are until you decide. If you have a version of a room addon that isn't on the Addon Browser, such as one you made or changed yourself, the page names it, and **Get room addons** replaces it. If you host and have a newer version than the room, **Update room addons** makes yours the room's, and **Get room addons** installs the room's. If your F1 Manager 2024 addons are linked to another disk than `$DATA`, the page names one that needs another version too: to keep yours the launcher has to copy it first, and **Get room addons** does that.
+
+When a room's version replaces the one you have, the launcher puts yours in `$DATA/set-aside/replaced-addons/f1_manager_24/` and says so. It keeps it for 14 days. A version that the launcher itself installed for an earlier room, and that you haven't changed, isn't kept. To get it back, leave the room, close the game and drop its folder on the launcher.
+
+If a download fails, the page says why, and **Try again** repeats it. To install them yourself, turn off **Install a room's addons automatically** in **Settings** for F1 Manager 2024. **Get room addons** then installs them.
 
 The launcher then starts the game. Always start the game from the launcher while you are in a room, and keep the launcher open while you play.
 
@@ -55,6 +61,7 @@ The game waits for a quiet moment before it loads, so this can take a few minute
 
 - Keep your game open. The room plays in it.
 - Each day waits for every player, the host included. Press **Continue** in the game when you are done. The page and the top of the game screen show who the day waits for; the host's **Continue** moves everyone on once the others are ready.
+- Press **Continue** as soon as you're done; the days start when the last player is ready.
 - If the host's game isn't playing the room live yet, the page and the game say so, and your **Continue** waits until it does.
 - Before the room starts, every player's game is checked: the game build, the std-native core and the six live capabilities. The host can't start until every check passes, and the page names each player and what is missing.
 - If a player's game loses a capability during play, the room pauses for everyone and names the player and the capability. It resumes when that game passes again.

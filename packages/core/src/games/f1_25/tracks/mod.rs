@@ -20,6 +20,7 @@ pub use self::addons::{
     unusable,
 };
 pub(crate) use self::changes::{changed_records, keep_changes};
+pub(crate) use self::lists::weekend_is_at;
 pub use self::lists::{
     FILL_FROM, ListedTracks, TRACK_LIST_ROOM, TrackLimit, fit_track_lists, may_fill_track_lists,
     record_track_limit, recorded_track_limit, track_lists_full_warning,
@@ -29,6 +30,7 @@ pub use self::older::{
     write_older,
 };
 use self::profile::Rows;
+pub(crate) use self::profile::of_overlay;
 pub use self::profile::{SetTracks, for_addons, for_profile, list, stock};
 pub use self::records::{
     BuildTrack, RecordTrack, TRACK_REGISTRY, keep_track_folders, record_package, record_packages,

@@ -281,7 +281,7 @@ std::string Sender::due(Platform &p, uintptr_t sim, uintptr_t handlers, const st
 knowledge::Shown show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view frame_json)
 {
     std::vector<Write> writes;
-    const knowledge::See see = [&](const swofty::json::Value &c, uintptr_t block, unsigned,
+    const knowledge::See see = [&](const swofty::json::Value &c, uintptr_t block, unsigned car,
                                    knowledge::Shown *out) -> std::string {
         const auto host = parse(c);
         if (!host)
@@ -291,8 +291,10 @@ knowledge::Shown show(Platform &p, uintptr_t sim, uintptr_t handlers, std::strin
         const auto records = records_of(p, block);
         if (!records)
             return "this game's own set-up records";
-        if (records->current < 0)
+        if (records->current < 0) {
+            out->why = "car " + std::to_string(car) + " has no set-up in this game yet";
             return {};
+        }
         std::string field;
         const auto now = values_at(p, block, *records, &field);
         if (!now)
@@ -301,8 +303,10 @@ knowledge::Shown show(Platform &p, uintptr_t sim, uintptr_t handlers, std::strin
             out->why = "another driver is in the car here than in the host's game";
             return {};
         }
-        if (!same_setup(now->current.setup, host->current.setup))
+        if (!same_setup(now->current.setup, host->current.setup)) {
+            out->why = "car " + std::to_string(car) + " has another set-up here than in the host's game";
             return {};
+        }
         Write w{.block = block, .records = *records, .host = *host};
         uintptr_t data = 0;
         if (!p.get(block + knowledge::DATA, &data) || !data || !p.get(data + WEIGHT, &w.weight) || !(w.weight >= 0) ||

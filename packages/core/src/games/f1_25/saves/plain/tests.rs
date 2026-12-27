@@ -773,3 +773,24 @@ fn no_restore_is_asked_for_while_a_session_runs() {
     assert!(!crate::game_folder::recovery::SessionLock::held_elsewhere(&d));
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn no_removal_is_asked_for_while_a_session_runs() {
+    let d = dir("remove-session");
+    let p = Plain::of_source(&d, "launcher-default");
+    write(&p, &career_gen(1, "save", Some("s1"), &[("0x0a", "Jacob")]));
+    current(&p, 1);
+    let mode = "driver_career_progressive";
+    let session = crate::game_folder::recovery::SessionLock::try_acquire(&d)
+        .unwrap()
+        .unwrap();
+    assert!(ask_remove(&d, "launcher-default", mode, 50).is_err());
+    assert!(p.pending().is_empty());
+    assert!(!p.root.join(REMOVED).exists());
+    drop(session);
+    let asked = ask_remove(&d, "launcher-default", mode, 51).unwrap();
+    assert!(!asked.is_empty() && asked.iter().all(|r| r.remove && r.generation == 1));
+    assert_eq!(p.pending(), asked);
+    assert!(!crate::game_folder::recovery::SessionLock::held_elsewhere(&d));
+    std::fs::remove_dir_all(&d).ok();
+}

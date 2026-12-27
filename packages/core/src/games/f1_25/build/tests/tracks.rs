@@ -1,6 +1,6 @@
 use super::*;
 
-fn record_track_game(root: &Path) -> Game {
+pub(super) fn record_track_game(root: &Path) -> Game {
     use swofty_formats::gvdb::Record;
     let dir = root.join("game");
     std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
@@ -1391,6 +1391,68 @@ fn the_track_check_fits_34_tracks_like_the_build_without_building() {
 
     let built = build(&store, "default", &game).unwrap();
     assert_eq!(built.track_limit, check.limit);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_career_whose_calendar_races_more_tracks_than_fit_names_the_ones_it_cannot_load_without() {
+    let root = std::env::temp_dir().join(format!("swofty-build-career-limit-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let game = track_room_game(&root, 43);
+    let store = Store::new(root.join("data"));
+    let codes: Vec<String> = (0..24).map(|i| format!("added_{i:02}")).collect();
+    for code in &codes {
+        track_room_addon(&store, &root, code, "");
+    }
+    let weekends = |codes: &[String]| -> Vec<String> { codes.iter().map(|c| format!("rw_{c}")).collect() };
+    let check = |racing: &[String], others: &[String]| {
+        store
+            .update_profile("default", |p| {
+                p.calendar.racing = weekends(racing);
+                p.calendar.others = weekends(others);
+                Ok(())
+            })
+            .unwrap();
+        let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+        track_limit(&store, "default", &game, &all)
+            .unwrap()
+            .limit
+            .unwrap()
+    };
+    let fits = check(&codes[18..], &codes[..3]);
+    assert_eq!(fits.names, codes[15..18].to_vec());
+    assert!(fits.racing.is_empty() && fits.calendar.is_empty());
+    let given_up = check(&codes[3..], &codes[..3]);
+    assert_eq!(given_up.calendar, codes[..3].to_vec());
+    assert!(given_up.racing.is_empty());
+    let full = check(&codes, &[]);
+    assert_eq!(full.racing, codes[21..].to_vec());
+    assert_eq!(full.calendar, full.racing);
+    store
+        .update_profile("default", |p| {
+            p.calendar.unsure = weekends(&codes[21..23]);
+            Ok(())
+        })
+        .unwrap();
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let limit = |game: &Game| track_limit(&store, "default", game, &all).unwrap().limit.unwrap();
+    let unsure = limit(&game);
+    assert_eq!(unsure.racing, codes[23..].to_vec());
+    assert_eq!(unsure.names, full.names);
+    store
+        .update_profile("default", |p| {
+            p.calendar = crate::profile::CareerCalendar {
+                racing: weekends(&codes[..21]),
+                others: weekends(&codes[21..]),
+                waiting: weekends(&codes[22..]),
+                ..Default::default()
+            };
+            Ok(())
+        })
+        .unwrap();
+    let waits = limit(&game);
+    assert_eq!(waits.waiting, codes[22..].to_vec());
+    assert!(waits.racing.is_empty());
     std::fs::remove_dir_all(&root).ok();
 }
 

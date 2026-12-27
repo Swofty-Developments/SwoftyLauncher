@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use md5::{Digest as _, Md5};
 use swofty_formats::bxml::Document;
@@ -11,10 +11,11 @@ use swofty_formats::hash::fnv1a64;
 use swofty_formats::pkg::{Node, Pkg, is_pkg};
 
 use super::ailine::{self, Spacing};
+use super::collision;
 use super::grid;
 use super::instances;
 use super::limits;
-use super::season_ai::{self, LATER_AI, SeasonAi};
+use super::season_ai::{self, LATER_AI, SeasonAi, Shape};
 use crate::content::track_package::TrackPackage;
 use crate::tools::archive::safe_component;
 use crate::{Error, Result, io_err};
@@ -831,7 +832,7 @@ fn stamp(input: &PlaceInput) -> Result<String> {
                     s.package,
                     s.team,
                     r.track,
-                    at(&r.season)
+                    at(&r.season.path)
                 ),
             );
             for (team, original) in &r.stock {
@@ -855,15 +856,69 @@ enum TeamAi {
     },
 }
 
+type DonorShape = Arc<OnceLock<Option<Arc<Shape>>>>;
+
+/// The AI data of a track that its stand-ins are made from, with what they all need to know of it.
+struct Donors<'a> {
+    file: &'a ErpFile,
+    code: &'a str,
+    /// By `<package>/<team>`.
+    shapes: Mutex<BTreeMap<String, DonorShape>>,
+    #[cfg(test)]
+    try_all: bool,
+    #[cfg(test)]
+    tries: AtomicUsize,
+}
+
+impl<'a> Donors<'a> {
+    fn new(file: &'a ErpFile, code: &'a str) -> Self {
+        Self {
+            file,
+            code,
+            shapes: Mutex::default(),
+            #[cfg(test)]
+            try_all: TRY_ALL.with(std::cell::Cell::get),
+            #[cfg(test)]
+            tries: AtomicUsize::new(0),
+        }
+    }
+
+    /// The shape every team's stand-in from this folder has, read once. None when it can't be read or could
+    /// change with the team it is renamed to.
+    fn shape(&self, package: &str, from: &str) -> Option<Arc<Shape>> {
+        #[cfg(test)]
+        if self.try_all {
+            return None;
+        }
+        let shape = {
+            let mut shapes = self.shapes.lock().unwrap_or_else(|e| e.into_inner());
+            shapes.entry(format!("{package}/{from}")).or_default().clone()
+        };
+        let read = || {
+            let src = ai_dir(self.code, package, from);
+            let of_team = self
+                .file
+                .erp
+                .resources
+                .iter()
+                .filter(|r| r.name.starts_with(&src));
+            let data: Vec<Resource> = of_team.map(|r| self.file.load(r).ok()).collect::<Option<_>>()?;
+            let shape = Shape::of(&data);
+            (!shape.names(from)).then(|| Arc::new(shape))
+        };
+        shape.get_or_init(read).clone()
+    }
+}
+
 /// The AI data an added track takes for `team`, at the season's pace where a reference fits.
 fn team_ai(
-    file: &ErpFile,
-    code: &str,
+    donors: &Donors,
     team: &AiTeam,
     seasons: &[SeasonAi],
     season_lap: Option<f32>,
     packer: &Packer,
 ) -> Result<TeamAi> {
+    let (file, code) = (donors.file, donors.code);
     let own = ai_dir(code, &team.package, &team.team);
     if file.erp.resources.iter().any(|r| r.name.starts_with(&own)) {
         return Ok(TeamAi::Own);
@@ -883,13 +938,21 @@ fn team_ai(
         .iter()
         .find(|s| s.package == team.package && s.team == team.team)
     {
-        scaled = season_ai::apply(&mut standins, season, from, season_lap, packer)?;
+        let shape = donors.shape(from_package, from);
+        scaled = season_ai::apply(&mut standins, season, from, shape.as_deref(), season_lap, packer)?;
         if scaled.is_none() && !season.later.is_empty() {
             let own = std::iter::once(&team.from).chain(&team.or).map(String::as_str);
             for later_from in own.chain(season_ai::STOCK_TEAMS.iter().copied()) {
+                let shape = donors.shape(LATER_AI, later_from);
+                let shape = shape.as_deref();
+                if shape.is_some_and(|shape| !season_ai::later_may_fit(season, later_from, shape)) {
+                    continue;
+                }
+                #[cfg(test)]
+                donors.tries.fetch_add(1, Ordering::Relaxed);
                 let mut later = team_stand_ins(file, code, team, LATER_AI, later_from, packer)?;
                 if let Some(track) =
-                    season_ai::apply_later(&mut later, season, later_from, season_lap, packer)?
+                    season_ai::apply_later(&mut later, season, later_from, shape, season_lap, packer)?
                 {
                     (from, from_package, standins) = (later_from, LATER_AI, later);
                     scaled = Some(track);
@@ -1028,10 +1091,13 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         true => None,
         false => main_lap_metres(&file, code),
     };
+    let donors = Donors::new(&file, code);
     let stand_ins = in_parallel(input.ai_teams, stand_in_threads(), |team| {
         (input.cancel)()?;
-        team_ai(&file, code, team, input.season_ai, season_lap, packer)
+        team_ai(&donors, team, input.season_ai, season_lap, packer)
     });
+    #[cfg(test)]
+    TRIES.with(|n| n.set(donors.tries.load(Ordering::Relaxed)));
     for (team, made) in input.ai_teams.iter().zip(stand_ins) {
         let key = format!("{}/{}", team.package, team.team);
         match made? {
@@ -1176,6 +1242,15 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             }
         }
     }
+    for r in file.erp.resources.iter().filter(|r| r.kind() == collision::KIND) {
+        // Collision that does not read is left to the game; this only warns.
+        let Ok(res) = file.load(r) else { continue };
+        for data in res.fragments.iter().filter_map(|f| f.data().ok()) {
+            placement
+                .notes
+                .extend(collision::messages(who, &collision::tiles_to_mend(&data)));
+        }
+    }
     let grid_plan = grid::Plan::of(&input.pkg.extra);
     match grid_plan.and_then(|plan| extend_grid(&file, code, input.cars, plan.as_ref(), packer)) {
         Ok(Some((i, res, ext))) => {
@@ -1284,7 +1359,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
 /// The file beside a placed archive that keeps what placing it found, read instead of the track's archive
 /// while that archive's size, modified time and change time are unchanged.
 const KEPT_FILE: &str = "placement.json";
-const KEPT_VERSION: u32 = 6;
+const KEPT_VERSION: u32 = 7;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
@@ -1310,6 +1385,14 @@ struct Kept {
 #[cfg(test)]
 thread_local! {
     static STAND_IN_THREADS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Makes this test thread's placements try every donor, as if nothing were known about any.
+    static TRY_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// How many stand-ins of the later data this test thread's last placement made.
+    static TRIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -1518,6 +1601,8 @@ mod tests {
 
     use super::*;
     use crate::activation::season_ai::{Original, Reference};
+
+    mod season_pace;
 
     #[test]
     fn slot_paths_match_the_game_layout() {
@@ -1767,6 +1852,15 @@ mod tests {
     }
 
     fn testring_with_markup(dir: &Path, line: &Document, markup: Option<&Document>) -> TrackPackage {
+        testring_with_collision(dir, line, markup, None)
+    }
+
+    fn testring_with_collision(
+        dir: &Path,
+        line: &Document,
+        markup: Option<&Document>,
+        tiles: Option<Vec<u8>>,
+    ) -> TrackPackage {
         use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC};
         let pkg = TrackPackage::parse(crate::content::track_package::tests::OKAYAMA_LIKE.as_bytes()).unwrap();
         let fragment = |raw: Vec<u8>| Fragment::new(*b"temp", raw.len() as u64, 0x10, STORED, raw);
@@ -1793,6 +1887,13 @@ mod tests {
                 "eaid://environment_package/tracks/testring/wep/testring_common.trackmarkup",
                 "TM",
                 vec![fragment(tm.to_bytes()), fragment(tm.string_stats(1))],
+            ));
+        }
+        if let Some(tiles) = tiles {
+            resources.push(resource(
+                "eaid://environment_package/tracks/testring/wep/testring_common.track",
+                collision::KIND,
+                vec![fragment(tiles)],
             ));
         }
         let bytes = Erp {
@@ -1927,6 +2028,40 @@ mod tests {
     }
 
     #[test]
+    fn a_track_with_too_detailed_collision_is_placed_with_a_warning() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-collision-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let tile = collision::tests::older_tile(&[60; 360]);
+        let pack = collision::tests::jpak(&[("qt_10.vcqtc", tile)]);
+        let pkg = testring_with_collision(&dir, &limits::tests::laid_out(), None, Some(pack));
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &[],
+            season_ai: &[],
+            split_ai: false,
+            shared_ai: &BTreeSet::new(),
+            cancel: &|| Ok(()),
+        };
+        let placement = place(&input, &dir.join("cache"), &Packer::default()).unwrap();
+        let start = format!("{} has collision tiles too detailed", pkg.display_name());
+        assert!(
+            placement
+                .notes
+                .iter()
+                .any(|n| n.starts_with(&start) && n.contains("qt_10.vcqtc (132480 bytes)")),
+            "{:?}",
+            placement.notes
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn a_track_within_the_engine_limits_gets_no_warning_of_them() {
         let dir = std::env::temp_dir().join(format!("swofty-place-in-limits-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
@@ -1991,11 +2126,11 @@ mod tests {
         SeasonAi {
             package: "sw_2013_vehicle_package".into(),
             team: "cater".into(),
-            refs: vec![Reference {
-                track: "melbourne".into(),
-                season: dir.join("season.erp"),
-                stock: vec![("lotus".into(), Original::new(dir.join("stock.erp")))],
-            }],
+            refs: vec![Reference::new(
+                "melbourne".into(),
+                Original::new(dir.join("season.erp")),
+                vec![("lotus".into(), Original::new(dir.join("stock.erp")))],
+            )],
             later: Vec::new(),
         }
     }

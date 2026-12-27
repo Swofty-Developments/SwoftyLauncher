@@ -69,6 +69,9 @@ struct Need {
     std::vector<const char *> caps;
 };
 
+constexpr const char *PRACTICE_SETUPS = "race.control.practice_setups";
+constexpr const char *RELEASE_CARDS = "race.control.release_cards";
+
 const std::vector<Need> &needs()
 {
     static const std::vector<Need> list = {
@@ -87,6 +90,10 @@ const std::vector<Need> &needs()
           "race.puppet.laps", "race.puppet.weather"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::start_tyre, "race.control.start_tyre", {"race.control.start_tyres"}},
+        {Hook::practice_setup, "race.control.practice_setup", {PRACTICE_SETUPS}},
+        {Hook::release_card, "race.control.release_card", {RELEASE_CARDS}},
+        {Hook::ers_limit, "race.rules.ers_limit_call", {"race.rules.ers_limit"}},
+        {Hook::warned_limit, "race.rules.part_limit_warning", {"race.rules.ers_limit"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
         {Hook::race_event, "race.puppet.events", {"race.puppet.events"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
@@ -145,6 +152,14 @@ const char *hook_name(Hook h)
         return "RaceSim_ControllerForCar";
     case Hook::start_tyre:
         return "RaceTeamStrategy_FirstTyreSet";
+    case Hook::practice_setup:
+        return "RaceWeekend_PickPracticeSetup";
+    case Hook::release_card:
+        return "RaceScreens_CarSentOut";
+    case Hook::ers_limit:
+        return "the grid penalty check's ERS limit";
+    case Hook::warned_limit:
+        return "the penalty warning's part limit";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
     case Hook::race_event:
@@ -274,8 +289,9 @@ void Live::install_hooks(bool first)
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::ai_team_filter ||
-                 n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
+        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::practice_setup ||
+                 n.hook == Hook::release_card || n.hook == Hook::ers_limit || n.hook == Hook::warned_limit ||
+                 n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -426,6 +442,7 @@ void Live::on_engine_tick(float delta)
 {
     if (ticks_++ == 0 && p_) {
         game_thread_ = p_->thread_id();
+        crash::context().game_thread.store(game_thread_.load(), std::memory_order_relaxed);
         if (log_)
             log_("engine tick: first call, on thread " + std::to_string(game_thread_.load()));
     }
@@ -459,6 +476,7 @@ void Live::on_engine_tick(float delta)
     hand_out_events();
     tell_weather();
     show_weather();
+    show_restart();
     follow_host_rate();
     report_replay();
     follow_stand();
@@ -597,6 +615,8 @@ void Live::on_race_tick(uintptr_t sim)
             happened = events_out_.due(*p_, sim);
         if (shares_laps())
             laps = laps_.due(*p_, sim, who);
+        if (const std::string bad = laps_.problem(); !bad.empty() && log_)
+            log_("race.puppet: the laps of the other players' cars are not sent for the rest of this session: " + bad);
         if (shares_stints())
             stints = stints_out_.due();
     }
@@ -644,17 +664,28 @@ void Live::take_events(const std::string &frame, int64_t shown)
 
 void Live::hand_out_events()
 {
-    if (!events_in_.waiting() || !puppet_.on() || !puppet_.attached())
+    if (!puppet_.on() || !puppet_.attached())
+        return;
+    const auto jumped = puppet_.jumped();
+    if (!events_in_.waiting())
         return;
     if (const int64_t now = now_ms(); now - messages_since_ms_ >= 1000) {
         messages_since_ms_ = now;
         messages_shown_ = 0;
     }
-    for (const auto &e : events_in_.reached(puppet_.feed().second)) {
+    std::optional<events::Jump> jump;
+    if (jumped) {
+        jump = {jumped->first, jumped->second};
+        messages_shown_ = 0;
+    }
+    for (const auto &[e, told, shown] : events_in_.reached(
+             puppet_.feed().second, jump, events::MAX_MESSAGES - std::min(messages_shown_, events::MAX_MESSAGES))) {
         for (const auto &use : event_uses_)
             use(e);
-        show_message(e);
-        list_replay(e);
+        if (told)
+            show_message(e);
+        if (shown)
+            list_replay(e);
     }
 }
 
@@ -868,6 +899,8 @@ void Live::take_taught(Taught *t, bool shares, const std::string &frame)
 {
     if (!shares || t->stopped == puppet_.pairing() || frame.find('"' + std::string(t->key) + '"') == std::string::npos)
         return;
+    if (t->pairing != puppet_.pairing())
+        t->why.clear();
     t->frame = frame;
     t->pairing = puppet_.pairing();
 }
@@ -946,11 +979,32 @@ Status Live::host_state(bool on, uint64_t conn)
     return Status::good();
 }
 
-Status Live::hold_start(bool on, uint64_t conn)
+Status Live::hold_start(bool on, uint64_t conn, bool renews)
 {
-    puppet_.hold_start(on);
+    puppet_.hold_start(on, renews);
     start_conn_ = on ? conn : 0;
     return Status::good();
+}
+
+Status Live::restart_camera(bool on, uint64_t conn)
+{
+    restart_conn_ = on ? conn : 0;
+    restart_on_ = on;
+    return Status::good();
+}
+
+void Live::show_restart()
+{
+    if (!restart_on_)
+        return restart_.leave();
+    if (!p_ || !table_ || !table_->status("race.puppet.restart_camera").ok())
+        return;
+    const uintptr_t s = sim();
+    const bool live = puppet_.on() && puppet_.shows(s) && !puppet_.barred() && !puppet_.shows_replay() && !puppet_.finish_asked();
+    restart_.follow(*p_, row("race.puppet.restart"), s, puppet_.pairing(), live, [this](const std::string &line) {
+        if (log_)
+            log_(line);
+    });
 }
 
 float Live::race_delta(uintptr_t sim, float delta)
@@ -1019,7 +1073,7 @@ void Live::show_laps(uintptr_t sim)
     if (!shares_laps())
         return;
     pages_.follow(*p_, sim, command_handlers(),
-                  {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")});
+                  {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")}, saved_laps_);
     if (!log_)
         return;
     if (pages_.points() && !std::exchange(laps_told_, true))
@@ -1222,6 +1276,43 @@ uint8_t Live::on_start_tyre(uint8_t car, uint8_t game_value)
         log_("race.control.start_tyres: car " + std::to_string(car) +
              (given ? " starts on its set " + std::to_string(set) : ": the game picks its set, no player drives it"));
     return given ? set : game_value;
+}
+
+bool Live::keeps_setup(uint8_t car)
+{
+    if (setups_off_ || !on_game_thread() || puppeted())
+        return false;
+    const uintptr_t s = sim();
+    if (!s || orders::own_car(*p_, s, car))
+        return false;
+    const auto teams = car_teams(*p_, s);
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        const auto who = car < teams.size() ? controllers_.teams.find(teams[car]) : controllers_.teams.end();
+        if (who == controllers_.teams.end() || who->second != Controller::remote)
+            return false;
+    }
+    if (log_)
+        log_("race.control.practice_setups: car " + std::to_string(car) + " keeps its player's set-up in this practice");
+    return true;
+}
+
+bool Live::shows_release(uint8_t car)
+{
+    const uintptr_t s = sim();
+    if (!s || !orders::others_car(*p_, s, car))
+        return true;
+    if (log_)
+        log_("race.control.release_cards: car " + std::to_string(car) +
+             " was sent out by another player, the pit card of the own second car stays as it is");
+    return false;
+}
+
+Status Live::practice_setups(bool on, uint64_t conn)
+{
+    setups_off_ = !on;
+    setups_conn_ = on ? 0 : conn;
+    return Status::good();
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
@@ -2231,6 +2322,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             auto u = static_cast<uintptr_t>(car);
             const auto &r = params.rest;
             uintptr_t fn = row(c->row);
+            const bool silent = resolved("race.cmd.driver_reply") && !orders::own_car(*p_, s, u_car);
+            const orders::NoReply quiet(*p_, silent ? handlers : 0);
             if (params.fuel)
                 ran = p_->call_float3(fn, handlers, u, *params.fuel, r[0], &ret);
             else if (params.count == 4)
@@ -2729,8 +2822,12 @@ void Live::closed(uint64_t conn)
         puppet_.follow_state(true);
     if (uint64_t held = conn; start_conn_.compare_exchange_strong(held, 0))
         puppet_.hold_start(false);
+    if (uint64_t off = conn; setups_conn_.compare_exchange_strong(off, 0))
+        setups_off_ = false;
     if (uint64_t off = conn; weather_conn_.compare_exchange_strong(off, 0))
         weather_off_ = false;
+    if (uint64_t held = conn; restart_conn_.compare_exchange_strong(held, 0))
+        restart_on_ = false;
     if (uint64_t off = conn; replays_conn_.compare_exchange_strong(off, 0))
         replays_off_ = false;
     if (uint64_t off = conn; tyres_conn_.compare_exchange_strong(off, 0))
@@ -3199,12 +3296,28 @@ RaceRules *Live::rules()
 {
     if (!rules_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool")) {
         rules_ = std::make_unique<RaceRules>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")));
+        rules_->stock_skipped_wear(stock_skipped_wear_);
         rules_->on_log([this](const std::string &line) {
             if (log_)
                 log_(line);
         });
     }
     return rules_.get();
+}
+
+uint8_t Live::on_ers_limit(uint8_t game_value)
+{
+    if (!ers_rules_off_)
+        return game_value;
+    if (!ers_limit_told_.exchange(true) && log_)
+        log_("race.rules: the season has no ERS, so its ERS units count towards no limit (the game's is " +
+             std::to_string(game_value) + ")");
+    return race_rules::NO_LIMIT;
+}
+
+int32_t Live::on_warned_limit(uint8_t change, int32_t game_value)
+{
+    return change == race_rules::ERS_LIMIT_CHANGE && ers_rules_off_ ? race_rules::NO_LIMIT : game_value;
 }
 
 Status Live::rules_set(std::string json, Done done)
@@ -3215,6 +3328,8 @@ Status Live::rules_set(std::string json, Done done)
         RaceRules *r = rules();
         std::string result;
         Status st = r ? r->set(json, &result) : Status::unavailable("ue.guobjectarray");
+        ers_rules_off_ = r && r->ers_off();
+        ers_limit_told_ = false;
         done(st, std::move(result));
     });
 }
@@ -3227,6 +3342,7 @@ Status Live::rules_restore(Done done)
         RaceRules *r = rules();
         std::string result;
         Status st = r ? r->restore(&result) : Status::good();
+        ers_rules_off_ = r && r->ers_off();
         if (log_)
             log_("race.rules restore: " + text(st) + (result.empty() ? "" : " " + result));
         done(st, std::move(result));

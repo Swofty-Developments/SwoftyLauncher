@@ -7,6 +7,10 @@ define([], function () {
     var STRIKES = 3;
     var MANY = 64;
     var DIALOG_LAYER = 11;
+    var SAVING_LAYER = 2;
+    // Up for as long as the page is, unless the game says that no tutorial is on.
+    var TUTORIAL_LAYER = 9;
+    var TUTORIAL_SHOWS = ["TutorialComms_root", "HelpScreen_root"];
     var FOCUSABLE = / \((Focusable|TutorialComponent)\)$/;
     var OWN_RENDER = / \(DataStoreComponent\)$/;
     var NAV = {
@@ -344,6 +348,17 @@ define([], function () {
         return false;
     }
 
+    // A menu, dialog or help page of the game over the screen. The line it shows while it saves is none.
+    function covered() {
+        var box = document.getElementsByClassName("LayerCollection")[0];
+        return Array.prototype.some.call((box && box.children) || [], function (layer) {
+            var p = Number(layer.getAttribute("layerPriority"));
+            if (p === TUTORIAL_LAYER)
+                return TUTORIAL_SHOWS.some(function (name) { return layer.getElementsByClassName(name).length > 0; });
+            return p <= DIALOG_LAYER && p !== SAVING_LAYER;
+        });
+    }
+
     function create(std) {
         var handles = [];
         var closed = false;
@@ -509,6 +524,7 @@ define([], function () {
         id: "native",
         create: create,
         presses: presses,
+        covered: covered,
         rebuild: rebuild,
         append: append,
         addClass: addClass,

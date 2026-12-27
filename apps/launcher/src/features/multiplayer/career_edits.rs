@@ -928,7 +928,7 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .text_size(font_px(13.))
-                            .child(e.draft.describe(c)),
+                            .child(change_line(&e.draft.describe(c))),
                     )
                     .child(
                         Button::new(SharedString::from(format!("career-edit-undo-{i}")))
@@ -1008,7 +1008,7 @@ impl Shell {
                 let ops = b
                     .ops
                     .iter()
-                    .map(|o| o.label.clone().unwrap_or_else(|| o.op.clone()))
+                    .map(|o| o.label.as_deref().map_or_else(|| o.op.clone(), change_line))
                     .collect::<Vec<_>>()
                     .join(" \u{00b7} ");
                 h_flex()
@@ -1049,6 +1049,37 @@ impl Shell {
     }
 }
 
+/// A change's `label` in the player's language. The label itself stays in English, as the room server keeps it and
+/// both games' reports name the change by it. One in other words shows as it is.
+fn change_line(label: &str) -> String {
+    let round = |n: &str| n.parse::<u32>().is_ok();
+    let rounds = label
+        .strip_prefix("Round ")
+        .and_then(|l| l.split_once(" moves to round "));
+    if let Some((from, to)) = rounds.filter(|(from, to)| round(from) && round(to)) {
+        return trf!("Round {from} moves to round {to}", from = from, to = to);
+    }
+    let order = label
+        .strip_prefix("New order for rounds ")
+        .and_then(|l| l.split_once(" to "));
+    if let Some((from, to)) = order.filter(|(from, to)| round(from) && round(to)) {
+        return trf!("New order for rounds {from} to {to}", from = from, to = to);
+    }
+    if let Some((a, b)) = label
+        .strip_suffix(" swap seats")
+        .and_then(|l| l.split_once(" and "))
+    {
+        return trf!("{a} and {b} swap seats", a = a, b = b);
+    }
+    if let Some((driver, number)) = label.rsplit_once(" races #").filter(|(_, n)| round(n)) {
+        return trf!("{driver} races #{number}", driver = driver, number = number);
+    }
+    if let Some((new, old)) = label.split_once(" instead of ") {
+        return trf!("{new} instead of {old}", new = new, old = old);
+    }
+    label.to_owned()
+}
+
 fn list_box(p: Palette) -> Div {
     v_flex()
         .rounded(px(6.))
@@ -1069,7 +1100,7 @@ fn last_results(report: &CareerReport, p: Palette) -> Option<AnyElement> {
                 let what = if o.label.is_empty() {
                     o.op.clone()
                 } else {
-                    o.label.clone()
+                    change_line(&o.label)
                 };
                 match &o.error {
                     Some(why) => format!("{what}: {why}"),
@@ -1286,8 +1317,8 @@ mod tests {
 
     use super::super::preview::{EDITS, career_edits};
     use super::{
-        CAREER_PROFILE, CalendarHold, Game, PREVIEW_CAREER, SetCandidate, Store, preview_editor, read_report,
-        refusal_text, shown_since, tracks_for,
+        CAREER_PROFILE, CalendarHold, Game, PREVIEW_CAREER, SetCandidate, Store, change_line, preview_editor,
+        read_report, refusal_text, shown_since, tracks_for,
     };
 
     #[test]
@@ -1295,6 +1326,53 @@ mod tests {
         assert!(shown_since(2_000_500, 2_000.));
         assert!(!shown_since(1_999_900, 2_000.));
         assert!(!shown_since(0, 2_000.));
+    }
+
+    #[test]
+    fn a_change_is_shown_in_the_players_language_and_sent_in_english() {
+        let labels = [
+            ("Round 9 moves to round 12", "Runde 9 wird zu Runde 12"),
+            ("Portimao instead of Qatar", "Portimao statt Qatar"),
+            (
+                "Pierre Gasly and Esteban Ocon swap seats",
+                "Pierre Gasly und Esteban Ocon tauschen die Cockpits",
+            ),
+            ("Kimi Antonelli races #12", "Kimi Antonelli fährt mit #12"),
+            (
+                "New order for rounds 8 to 24",
+                "Neue Reihenfolge für die Runden 8 bis 24",
+            ),
+        ];
+        for (label, _) in labels {
+            assert_eq!(change_line(label), label);
+        }
+        let sent = |e: &super::CareerEditor| serde_json::to_string(&e.draft.ops()).unwrap();
+        let editor = preview_editor("edits-changes").unwrap();
+        let before = sent(&editor);
+        swofty_i18n::set_language(Some("de"));
+        let shown: Vec<String> = labels.iter().map(|(label, _)| change_line(label)).collect();
+        let other = change_line("season.calendar.set_round");
+        let described: Vec<String> = editor
+            .draft
+            .changes()
+            .iter()
+            .map(|c| change_line(&editor.draft.describe(c)))
+            .collect();
+        let after = sent(&editor);
+        let named = (
+            super::super::career::coop_room_name(Some("Ana")),
+            super::super::model::default_room_name(None),
+        );
+        swofty_i18n::set_language(None);
+        assert_eq!(shown, labels.map(|(_, german)| german));
+        assert_eq!(other, "season.calendar.set_round");
+        assert_eq!(after, before);
+        assert!(before.contains("swap seats"), "{before}");
+        assert!(
+            described.iter().any(|l| l.ends_with("tauschen die Cockpits")),
+            "{described:?}"
+        );
+        assert_eq!(named, ("Ana's career".to_owned(), "Your room".to_owned()));
     }
 
     /// A data folder with one build of the career profile, made at 2,000 s from Okayama 1.2.0 (id 43) and, when

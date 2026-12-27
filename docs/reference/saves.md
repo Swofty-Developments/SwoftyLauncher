@@ -232,6 +232,12 @@ Every session logs where the game's saves come from, also with launcher saves of
 [saves] profile load 1: container swofty_registry: 912 bytes (no loaded game mode claims it)
 ```
 
+When the game can't read a container, one line before the `FAILED to read` line names it and gives the game's error number:
+
+```text
+[saves] profile load 1: the game could not read gm_my_team (returned 22)
+```
+
 Send Logs lists these lines in the `Saves` section of summary.txt.
 
 ## Career vault
@@ -511,7 +517,9 @@ $ swofty saves restore-career driver_career_progressive --generation 37
 
 A mode whose containers the newest generation holds as kept ones (no loaded mode claimed them) and that no installed addon gives (its setup pages, hub tab and the career index's recorded owner name no installed addon) shows the pill **From an add-on that isn't installed** and a **Remove** button. The splice keeps such containers forever, and the game's own Delete cannot reach them, so **Remove** is the way to drop one. The in-game Resume Career list marks the same careers **From an add-on that isn't installed** and does not load them (`loadable: false`).
 
-**Remove** does not need F1 25 to be closed once the game is not running, and it works like a restore. It pins the newest generation (`pins.json`, reason `removed`), copies both halves into `plain/removed/<time>-<mode>/` and writes a request for each half with `remove: true`; `generation` names the backed up one and nothing is read from it:
+The page reads such careers from the kept bytes, because the manifest lists no slots for them, and shows the game's own careers from the index beside them when the store holds none (the EA build).
+
+**Remove** takes the whole mode, so it asks first and names the careers it can show. It is refused while F1 25 runs or starts, and it works like a restore. It pins the newest generation (`pins.json`, reason `removed`), copies both halves into `plain/removed/<time>-<mode>/` and writes a request for each half with `remove: true`; `generation` names the backed up one and nothing is read from it:
 
 ```json
 {"schema":1,"requests":[
@@ -596,6 +604,8 @@ saves: session 20261120-104632 ended with its career in the round 12 of 22 (hung
 ```
 
 While a learned save is in its save folder, the Career Saves page and the Addons page show a banner that names the round, with **Restore**, **Review the restore** and **Dismiss**. The offer is the newest snapshot of the same vault that is not a learned save. **Restore** is the whole-save restore of the offered snapshot, which keeps the save it replaces as `before-restore`; every career in the save goes back to that version. **Dismiss** leaves the save as it is. With no other version the banner says so and offers no restore. The launcher never changes the save by itself.
+
+A career can also run out of race dates before its last round: the game then moves on to the first day of the next season and starts the next round there, with no date to race on. The launcher reads that from the calendar items the core lists after the weekend line. A running `StartSeason` item in round 2 or later sets `"no_race_dates": true` on the weekend. An earlier save of the same season will most likely end up in the same place, so the banner offers no restore, says to keep the save and points to the support forum. In round 1 the season itself may have just started, so that banner stays as it is. A save learned by an older launcher, with no `no_race_dates`, is looked at once more, while its session folder is still there.
 
 A session that ended this way shows the known problem `stuck_weekend` (**Your career is stuck at the start of a race weekend**) in the crash window, also when F1 25 then hit its error on closing.
 
