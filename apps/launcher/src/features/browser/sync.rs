@@ -54,7 +54,7 @@ pub(super) fn browsable(mut listed: RoomListing) -> RoomListing {
 
 /// How many pictures are downloaded at the same time, and how many before the ones that arrived are shown.
 const PICTURE_JOBS: usize = 4;
-const PICTURE_BATCH: usize = 12;
+pub(super) const PICTURE_BATCH: usize = 12;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Picture {
@@ -109,7 +109,11 @@ pub(super) fn next_pictures(
         .collect()
 }
 
-fn load_pictures(cache: &Path, wanted: &[Picture], token: Option<&str>) -> Vec<(Picture, Arc<Image>)> {
+pub(super) fn load_pictures(
+    cache: &Path,
+    wanted: &[Picture],
+    token: Option<&str>,
+) -> Vec<(Picture, Arc<Image>)> {
     std::thread::scope(|scope| {
         let jobs: Vec<_> = wanted
             .chunks(wanted.len().div_ceil(PICTURE_JOBS).max(1))

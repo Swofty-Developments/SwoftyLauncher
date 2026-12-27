@@ -18,6 +18,8 @@ mod model;
 mod offer;
 mod page;
 mod panels;
+#[cfg(test)]
+mod picture_tests;
 mod sidebar;
 mod state;
 mod sync;
