@@ -1578,10 +1578,10 @@ fn a_round_at_a_removed_addons_track_names_the_one_other_copy_that_is_on() {
     let root = std::env::temp_dir().join(format!("swofty-career-copy-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let store = Store::new(root.join("data"));
-    let game = career_track_game(&root, &store, &[("ring", 43)]);
+    let game = career_track_game(&root, &store, &[("ring", 44)]);
     let why = || {
         let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
-        let rounds = career_of(&[("0", 43)]);
+        let rounds = career_of(&[("0", 44)]);
         let found = career_tracks(&store, "default", &game, &all, &rounds, false).unwrap();
         assert_eq!(found.missing.len(), 1, "{:?}", found.missing);
         assert_eq!(found.missing[0].track.as_deref(), Some("ring"));
