@@ -6,21 +6,22 @@ use swofty_formats::gvdb::{Gvdb, Record};
 use super::inputs::Inputs;
 use super::run::Run;
 use super::tracks::Tracks;
-use super::{GVDB, Pipeline};
-use crate::activation::db::{Registry, TrackHost, activate_with_video};
+use super::{Built, GVDB, Pipeline};
+use crate::activation::db::{Registry, TrackHost, activate_with_video, settle_track_rows};
 use crate::activation::grid::grid_size;
 use crate::activation::place::{
     AiTeam, LayerWorld, STOCK_AI, ai_teams, difficulty_stand_ins, layer_worlds, own_ai_folders,
     slot_asset_group, slot_asset_root,
 };
 use crate::activation::ui::{Lists, plan_lists};
-use crate::addons::builtin::CORE_ID;
+use crate::addons::builtin::{CORE_ID, loader_dir};
 use crate::asset::Kind;
 use crate::content::runtime_assets::{db_edits, runtime_loaded_estimate, runtime_record_room};
 use crate::dbedit::driver_manager;
 use crate::game_db::entrant_lists::{Dangling, dangling};
 use crate::game_db::missing_entrants;
 use crate::game_db::owned::Added;
+use crate::game_db::record_entrants;
 use crate::online::multiplayer::fingerprint;
 use crate::planner::{Planner, Route, kept_lists_line, stock_removals_line, track_removals_line};
 use crate::profile::conflicts::MissingEntrants;
@@ -89,16 +90,31 @@ impl Database {
     }
 }
 
-/// The entrants the finished database's line-ups name and no row has, by the addon whose change broke them.
-fn missing_entrants(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> Vec<MissingEntrants> {
-    let lists: BTreeMap<Dangling, String> = missing_entrants::missing(db, shipped)
-        .into_iter()
-        .map(|m| (m.reference, m.list))
-        .collect();
-    if lists.is_empty() {
-        return Vec::new();
+/// The entrants the finished database's line-ups name and neither a row nor the core has, by the addon whose change
+/// broke them, and how many of those without a row the core adds in game.
+fn missing_entrants(
+    run: Run,
+    planner: &Planner,
+    std16: &BTreeMap<String, Std>,
+    db: &Gvdb,
+    shipped: &Gvdb,
+) -> (Vec<MissingEntrants>, usize) {
+    let missing = missing_entrants::missing(db, shipped);
+    if missing.is_empty() {
+        return (Vec::new(), 0);
     }
-    planner
+    let added = record_entrants::added(db, run.order, std16, loader_dir().as_deref(), &|id| {
+        run.addon_dir(id)
+    });
+    let (in_game, missing): (Vec<_>, Vec<_>) = missing
+        .into_iter()
+        .partition(|m| added.contains(&m.reference.entrant));
+    let in_game: BTreeSet<String> = in_game.into_iter().map(|m| m.reference.entrant).collect();
+    let lists: BTreeMap<Dangling, String> = missing.into_iter().map(|m| (m.reference, m.list)).collect();
+    if lists.is_empty() {
+        return (Vec::new(), in_game.len());
+    }
+    let missing = planner
         .entrant_blame(db, &lists.keys().cloned().collect())
         .into_iter()
         .map(|(addon, references)| MissingEntrants {
@@ -107,7 +123,8 @@ fn missing_entrants(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> V
             lists: references.iter().map(|r| lists[r].clone()).collect(),
             entrants: references.into_iter().map(|r| r.entrant).collect(),
         })
-        .collect()
+        .collect();
+    (missing, in_game.len())
 }
 
 /// The track rows the build added: each track's stat id for the UDP ids (none for a track its record adds
@@ -116,6 +133,8 @@ fn missing_entrants(run: Run, planner: &Planner, db: &Gvdb, shipped: &Gvdb) -> V
 struct TrackRows {
     udp: Vec<(String, String, Option<i64>)>,
     ids: Vec<(String, String, i64)>,
+    /// The stat id of each track whose row the game's database already had, the game's own tracks aside.
+    game: Vec<(String, String, i64)>,
 }
 
 /// What recording the added rows gives the later steps.
@@ -192,9 +211,13 @@ impl Pipeline<'_, '_> {
         crate::diagnostics::phases::time_part("build.database.keep", || {
             self.keep_what_the_game_needs(&mut db, &track_changes, inputs, std16)
         })?;
-        let missing_entrants = crate::diagnostics::phases::time_part("build.database.entrants", || {
-            missing_entrants(self.run, &self.planner, &db.db, &db.shipped_db)
-        });
+        let (missing_entrants, in_game) =
+            crate::diagnostics::phases::time_part("build.database.entrants", || {
+                missing_entrants(self.run, &self.planner, std16, &db.db, &db.shipped_db)
+            });
+        if in_game > 0 {
+            self.built.lines.push(record_entrants::line(in_game));
+        }
         let mut edits = self.take_db_reports();
         for m in &missing_entrants {
             let by = m.name.as_deref().unwrap_or("database");
@@ -255,7 +278,8 @@ impl Pipeline<'_, '_> {
         Ok(row_ids)
     }
 
-    /// Adds each kept track's rows, with the stat id the row id store gives it.
+    /// Adds each kept track's rows, with the stat id the row id store gives it. A track whose row the game's database
+    /// already has keeps that row's id, except in a room, where it takes the host's.
     fn add_tracks(
         &mut self,
         db: &mut Gvdb,
@@ -268,6 +292,20 @@ impl Pipeline<'_, '_> {
         let mut rows = TrackRows::default();
         let reg = Registry::builtin();
         let older = crate::tracks::read_older(&run.store.root, run.profile);
+        let lent = fitted
+            .kept
+            .iter()
+            .filter(|(_, _, origin)| !fitted.recorded.contains(&origin.addon))
+            .filter_map(|(_, pkg, origin)| {
+                let id = row_ids.lent_track_id(&origin.addon, &pkg.track_code)?;
+                Some((pkg.track_code.clone(), id))
+            })
+            .collect();
+        let there = match fitted.kept.is_empty() {
+            true => Default::default(),
+            false => settle_track_rows(db, &reg, &lent)?,
+        };
+        built.lines.extend(there.lines);
         for ((_, pkg, origin), slot) in fitted.kept.iter().zip(&fitted.slots) {
             if fitted.recorded.contains(&origin.addon) {
                 rows.udp
@@ -306,6 +344,14 @@ impl Pipeline<'_, '_> {
                 .push((origin.addon.clone(), pkg.track_code.clone(), given));
             if let Some(id) = given {
                 rows.ids.push((origin.addon.clone(), pkg.track_code.clone(), id));
+            } else if let Some(&id) = there.ids.get(&pkg.track_code) {
+                built.lines.push(format!(
+                    "{}: its row was in the game's database, with stat id {id}",
+                    pkg.track_code
+                ));
+                if crate::row_ids::is_added_track_id(id) {
+                    rows.game.push((origin.addon.clone(), pkg.track_code.clone(), id));
+                }
             }
             for l in report.lines {
                 built.lines.push(format!("{}: {l}", pkg.track_code));
@@ -361,7 +407,10 @@ impl Pipeline<'_, '_> {
             entrant_breaker: None,
         };
         if let Some(ids) = planner.take_row_ids() {
-            if let Some(missed) = ids.lent_missed() {
+            let career = run.profile == crate::online::multiplayer::matching::CAREER_PROFILE;
+            let holder = |id: i64| track_with_id(&db.db, id);
+            if let Some(missed) = ids.lent_missed(career.then_some(&holder as &dyn Fn(i64) -> Option<String>))
+            {
                 return Err(Error::Resolve(missed));
             }
             applied.id_aliases = ids.id_aliases();
@@ -568,6 +617,13 @@ impl Pipeline<'_, '_> {
                 .or_default()
                 .insert(crate::row_ids::track_row(code), *id);
         }
+        for (addon, code, id) in &tracks.game {
+            built
+                .game_rows
+                .entry(addon.clone())
+                .or_default()
+                .insert(crate::row_ids::track_row(code), *id);
+        }
         edits.udp_ids = crate::game_db::udp_ids::build(&db.db, &copies);
         for (addon, code, stat_id) in &tracks.udp {
             edits.udp_ids.add_track(addon, code, *stat_id);
@@ -748,13 +804,24 @@ pub(super) fn added_row_ids(
     out
 }
 
+/// The code of the track whose row has the stat id `id`.
+fn track_with_id(db: &Gvdb, id: i64) -> Option<String> {
+    let field = |i: usize, name: &str| db.get_text(&format!("tracks.Track_{i}.{name}"));
+    (0..db.instance_count("tracks", "Track")?)
+        .find(|&i| field(i, "statId").and_then(|t| t.trim().parse().ok()) == Some(id))
+        .and_then(|i| field(i, "_metadata_"))
+}
+
 pub(super) fn with_row_ids(
     mut outputs: BTreeMap<String, fingerprint::Output>,
-    row_ids: &BTreeMap<String, BTreeMap<String, i64>>,
+    built: &Built,
 ) -> BTreeMap<String, fingerprint::Output> {
-    for (addon, ids) in row_ids {
-        if let Some(o) = outputs.get_mut(addon) {
+    for (addon, o) in &mut outputs {
+        if let Some(ids) = built.row_ids.get(addon) {
             o.row_ids = ids.clone();
+        }
+        if let Some(ids) = built.game_rows.get(addon) {
+            o.game_rows = ids.clone();
         }
     }
     outputs

@@ -209,10 +209,10 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     if crate::stores::ea::stages_offline(args.via_ea, vanilla) {
         stage_offline(store, &game)?;
     } else {
+        let how = crate::stores::ea::check_as_installed(store, &game)?;
         say(
             "info",
-            "offline play: not staged; the vanilla profile starts F1 25 through the EA app as installed, \
-             with EA AntiCheat",
+            &format!("offline play: not staged; the vanilla profile starts F1 25 through the EA app {how}"),
         );
     }
     let before = crate::commands::saves::before_session(
