@@ -12,6 +12,7 @@ define([], function () {
         { id: "days" },
         // After days, whose words on the calendar strip it replaces.
         { id: "strip", css: false },
+        { id: "nudge", css: false },
         { id: "targets", css: false },
         { id: "popups", css: false },
         { id: "deals" },
@@ -19,6 +20,8 @@ define([], function () {
         // Only its words in the game's own start button: its band and lights are not drawn.
         { id: "waiting", inside: true },
         { id: "options" },
+        // After options, which reads the same page.
+        { id: "again", css: false },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
         { id: "link", deny: ["dialogsModule", "DialogsModule"].map(function (m) { return "project/modules/" + m + "/components/HorizontalDialogBox"; }) },
         { id: "without" },
@@ -43,6 +46,7 @@ define([], function () {
         { id: "speed" },
         { id: "redflag", css: false },
         { id: "pitscreen", css: false },
+        { id: "startwait" },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {

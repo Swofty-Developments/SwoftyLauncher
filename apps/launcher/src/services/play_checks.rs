@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use swofty_core::addons::files::Damaged;
+use swofty_core::addons::files::{Damage, Damaged, Problem};
 use swofty_core::data::space::Room;
+use swofty_core::diagnostics::launch;
 use swofty_core::games::TextureFault;
 use swofty_core::online::multiplayer::matching::{self, Barred, LeftOff};
 use swofty_core::store::Store;
@@ -81,7 +83,7 @@ pub(crate) struct Inputs {
     pub profile: String,
     pub game: PathBuf,
     pub build_id: Option<u64>,
-    /// The launch is a room's.
+    /// The launch is for a room that takes cosmetic addons only from the Addon Browser.
     pub room: bool,
 }
 
@@ -99,6 +101,9 @@ pub(crate) struct Checked {
     pub damaged: Vec<Damaged>,
     /// The notes hold the last build's HUD customisation warning.
     pub hud_noted: bool,
+    pub left_out_noted: bool,
+    /// The notes hold the last build's missing entrants.
+    pub entrants_noted: bool,
     /// The addons that draw over the game while RivaTuner Statistics Server is running.
     pub rtss: Vec<String>,
 }
@@ -122,6 +127,8 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
     let mut lines = Vec::new();
     let mut damaged = Vec::new();
     let mut hud_noted = false;
+    let mut left_out_noted = false;
+    let mut entrants_noted = false;
     let room_stop = match room {
         true => timings.time("room addons", || {
             room_addons(&store, &profile, &mut notes, &mut lines)
@@ -199,11 +206,11 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     true => Default::default(),
                     false => timings.time("deps", || swofty_core::stdlib::deps::read_all(&store, &installed)),
                 };
-                let twice = timings.time("track limit", || {
-                    let (note, line, twice) = track_limit_note(&store, &game, build_id, &p, &all);
+                let stop = timings.time("track limit", || {
+                    let (note, line, stop) = track_limit_note(&store, &game, build_id, &p, &all);
                     notes.extend(note);
                     lines.extend(line);
-                    twice
+                    stop
                 });
                 if !p.is_vanilla() {
                     let last = timings.time("hud", || swofty_core::profile::conflicts::last(&store, &p.name));
@@ -211,9 +218,20 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                         hud_noted = true;
                         notes.push(note);
                     }
+                    if let Some(note) = left_out_db_note(last.as_ref(), &p) {
+                        left_out_noted = true;
+                        notes.push(note);
+                    }
+                    if let Some(note) = room
+                        .then(|| room_missing_entrants_note(last.as_ref(), &p))
+                        .flatten()
+                    {
+                        entrants_noted = true;
+                        notes.push(note);
+                    }
                 }
                 let checked = registry(&store, &game, &p, &installed, &all, &mut notes, &mut timings);
-                track_stop(checked, twice)
+                track_stop(checked, stop)
             }
         }
         _ => room_stop.map_or(Verdict::Go, Verdict::Stop),
@@ -249,12 +267,14 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
         lines,
         damaged,
         hud_noted,
+        left_out_noted,
+        entrants_noted,
         rtss,
     }
 }
 
-/// A room takes a cosmetic addon only as the Addon Browser installed it, checked again as its game starts. A
-/// profile the room built turns the others off; the player's own profile stops the launch.
+/// A public room or a career takes a cosmetic addon only as the Addon Browser installed it, checked again as
+/// its game starts. A profile the room built turns the others off; the player's own profile stops the launch.
 fn room_addons(
     store: &Store,
     profile: &str,
@@ -325,6 +345,88 @@ pub(crate) fn hud_editor_note(
     Some(Note::warning(hud_editor_title(), text))
 }
 
+pub(crate) fn missing_entrants_title() -> &'static str {
+    tr("F1 25 would crash with these addons")
+}
+
+/// What to say about line-ups that name the missing `entrants`, because of `addons` when they are on record.
+pub(crate) fn missing_entrants_text(addons: &BTreeSet<String>, entrants: &BTreeSet<String>) -> String {
+    let what = trf!(
+        "F1 25's line-ups name drivers that are missing: {drivers}. F1 25 would crash before its main menu.",
+        drivers = launch::some_of(entrants)
+    );
+    let then = match addons.is_empty() {
+        true => {
+            tr("Update or turn off the addon you added or changed last, then press Play again.").to_owned()
+        }
+        false => trf!(
+            "This comes from: {addons}. Update it or turn it off, then press Play again.",
+            addons = launch::some_of(addons)
+        ),
+    };
+    format!("{what}\n\n{then}")
+}
+
+/// [`missing_entrants_text`] of the build in `last`, for a room's start, which is never stopped to ask.
+fn room_missing_entrants(last: &swofty_core::profile::conflicts::Report) -> Option<String> {
+    let missing = &last.missing_entrants;
+    let addons = missing.iter().filter_map(|m| m.name.clone()).collect();
+    let entrants = missing.iter().flat_map(|m| m.entrants.clone()).collect();
+    (!missing.is_empty()).then(|| missing_entrants_text(&addons, &entrants))
+}
+
+/// [`room_missing_entrants`] of the profile's last build, while the profile turns on the same addons in the same
+/// order.
+fn room_missing_entrants_note(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    profile: &swofty_core::profile::Profile,
+) -> Option<Note> {
+    let text = room_missing_entrants(last.filter(|r| r.is_current(profile))?)?;
+    Some(Note::warning(missing_entrants_title(), text))
+}
+
+/// [`room_missing_entrants`] of a build made at or after `since`.
+pub(crate) fn fresh_room_missing_entrants(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    since: f64,
+) -> Option<String> {
+    room_missing_entrants(last.filter(|r| r.built_at >= since)?)
+}
+
+pub(crate) fn left_out_db_title() -> &'static str {
+    tr("Part of a mod is left out")
+}
+
+/// What to say about the imported mods whose database changes the build in `last` left out.
+pub(crate) fn left_out_db_text(last: &swofty_core::profile::conflicts::Report) -> Option<String> {
+    let names: Vec<String> = last.left_out_db.iter().map(|l| l.name.clone()).collect();
+    (!names.is_empty()).then(|| {
+        trf!(
+            "{mods}: the changes to the game's database would close F1 25 before the main menu, because driver \
+             line-ups lose their drivers. They are left out, and the mod's other files still work. To stop this \
+             message, turn the mod off on the Addons page.",
+            mods = names.join(", ")
+        )
+    })
+}
+
+/// [`left_out_db_text`] of the profile's last build, while the profile turns on the same addons in the same order.
+pub(crate) fn left_out_db_note(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    profile: &swofty_core::profile::Profile,
+) -> Option<Note> {
+    let text = left_out_db_text(last.filter(|r| r.is_current(profile))?)?;
+    Some(Note::warning(left_out_db_title(), text))
+}
+
+/// [`left_out_db_text`] of a build made at or after `since`.
+pub(crate) fn fresh_left_out_db(
+    last: Option<&swofty_core::profile::conflicts::Report>,
+    since: f64,
+) -> Option<String> {
+    left_out_db_text(last.filter(|r| r.built_at >= since)?)
+}
+
 /// The HUD customisation warning of a build made at or after `since`.
 pub(crate) fn fresh_hud_editor(
     last: Option<swofty_core::profile::conflicts::Report>,
@@ -359,30 +461,87 @@ fn car_archive_stop(store: &Store, game: &std::path::Path, build_id: Option<u64>
     ))
 }
 
-/// What stops Play when the build would fail on a damaged addon.
+fn damage_line(damage: &Damage) -> String {
+    let path = &damage.path;
+    match damage.problem {
+        Problem::Missing => trf!("{path} is missing", path = path),
+        Problem::ProgramMissing => trf!(
+            "its program {path} is missing, most likely removed by an antivirus",
+            path = path
+        ),
+        Problem::Empty => trf!("{path} is empty", path = path),
+        Problem::Size { listed, found } => trf!(
+            "{path} is {found} bytes; the install wrote {listed}",
+            path = path,
+            found = found,
+            listed = listed
+        ),
+        Problem::Zeros => trf!("{path} holds only zeros", path = path),
+        Problem::Blank => trf!("{path} holds only blanks", path = path),
+        Problem::Head => trf!(
+            "{path} does not start with the bytes the install wrote",
+            path = path
+        ),
+        Problem::Magic { expected } => trf!(
+            "{path} does not start with {expected}",
+            path = path,
+            expected = expected
+        ),
+        Problem::Content => trf!("{path} differs from the file the install wrote", path = path),
+    }
+}
+
+/// The first files of an addon that stop Play.
+pub(crate) fn damaged_files(damaged: &Damaged) -> String {
+    const SHOWN: usize = 3;
+    let lines: Vec<String> = damaged.stopping().map(damage_line).collect();
+    let files = lines[..lines.len().min(SHOWN)].join(", ");
+    match lines.len().saturating_sub(SHOWN) {
+        0 => files,
+        more => trf!("{files} and {count} more", files = files, count = more),
+    }
+}
+
+/// What stops Play when the build would fail on a damaged addon or leave out its database rows.
 pub(crate) fn damaged_stop(damaged: &[Damaged]) -> Option<String> {
     let stopping: Vec<&Damaged> = damaged.iter().filter(|d| d.stops_play()).collect();
     match stopping.as_slice() {
         [] => None,
+        [one] if one.program_missing().is_some() => Some(trf!(
+            "{name} can't add its data to the game: {files}. Restore the file from the antivirus's quarantine and allow the folder {folder}, or turn {name} off, then press Play.",
+            name = one.name,
+            files = damaged_files(one),
+            folder = one.dir.display()
+        )),
         [one] => Some(trf!(
             "{name} is damaged: {files}. Reinstall it or turn it off, then press Play.",
             name = one.name,
-            files = one.summary()
+            files = damaged_files(one)
         )),
-        many => Some(trf!(
-            "{names} are damaged. Reinstall them or turn them off, then press Play.",
-            names = many
+        many => {
+            let names = many
                 .iter()
                 .map(|d| d.name.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
-        )),
+                .join(", ");
+            Some(match many.iter().any(|d| d.program_missing().is_some()) {
+                true => trf!(
+                    "{names} have missing or damaged files. The message for each one says how to fix it. You can also turn them off, then press Play.",
+                    names = names
+                ),
+                false => trf!(
+                    "{names} are damaged. Reinstall them or turn them off, then press Play.",
+                    names = names
+                ),
+            })
+        }
     }
 }
 
-/// A track two addons add stops Play, as the build would fail on it.
-fn track_stop(checked: Verdict, twice: Option<String>) -> Verdict {
-    match (checked, twice) {
+/// A track two addons add stops Play, as the build would fail on it, and so does a career's track the game has no
+/// room for.
+fn track_stop(checked: Verdict, stop: Option<String>) -> Verdict {
+    match (checked, stop) {
         (Verdict::Go, Some(stop)) => Verdict::Stop(stop),
         (checked, _) => checked,
     }
@@ -444,7 +603,10 @@ fn track_limit_note(
         record: recorded.elapsed(),
     };
     let line = limit_line(&check, &parts);
-    (check.limit.as_ref().map(limit_note), Some(line), None)
+    match check.limit.as_ref().and_then(career_limit_stop) {
+        Some(stop) => (None, Some(line), Some(stop)),
+        None => (check.limit.as_ref().map(limit_note), Some(line), None),
+    }
 }
 
 pub(crate) struct LimitTimes {
@@ -501,19 +663,74 @@ pub(crate) fn limit_line(check: &swofty_core::build::TrackLimitCheck, t: &LimitT
         t.total.as_millis(),
         check.fitting.as_millis(),
     );
+    if let Some(l) = check.limit.as_ref().filter(|l| !l.calendar.is_empty()) {
+        let _ = write!(line, ", put on the career's calendar: {}", l.calendar.join(", "));
+    }
     line
 }
 
-pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
+fn some_of(names: &[String]) -> String {
     const SHOWN: usize = 4;
-    let list = match names.len().saturating_sub(SHOWN) {
+    match names.len().saturating_sub(SHOWN) {
         0 => names.join(", "),
         more => trf!(
             "{shown} and {more} more",
             shown = names[..SHOWN].join(", "),
             more = more
         ),
-    };
+    }
+}
+
+/// [`limit_text`] for a career, whose addons no player can turn off: what is left out, and which of it is on its
+/// calendar.
+pub(crate) fn career_limit_text(room: usize, names: &[String], calendar: &[String]) -> String {
+    let mut text = fill(
+        &trn(
+            names.len(),
+            "The game holds {room} tracks, so {count} track of this career is left out: {list}.",
+            "The game holds {room} tracks, so {count} tracks of this career are left out: {list}.",
+        ),
+        &[("room", room.to_string()), ("list", some_of(names))],
+    );
+    if !calendar.is_empty() {
+        text.push(' ');
+        text.push_str(&fill(
+            &trn(
+                calendar.len(),
+                "{list} was put on its calendar. If a later round still races there, the player who started the career should choose another track for it in Edit career.",
+                "{list} were put on its calendar. If later rounds still race there, the player who started the career should choose other tracks for them in Edit career.",
+            ),
+            &[("list", calendar.join(", "))],
+        ));
+    }
+    text
+}
+
+/// What stops Play on a career that races more added tracks than the game holds: the game reads the missing track's
+/// record as it loads the career and closes. A waiting change stops it too, since the game would put its rounds into
+/// the save.
+pub(crate) fn career_limit_stop(limit: &swofty_core::tracks::TrackLimit) -> Option<String> {
+    if !limit.career {
+        return None;
+    }
+    if limit.racing.is_empty() {
+        return (!limit.waiting.is_empty()).then(|| {
+            trf!(
+                "The game holds {room} tracks, and these tracks of a change to the career's calendar that is still waiting don't fit: {list}. Close the room. The player who started the career then drops the waiting changes in Edit career. The saved career is unchanged.",
+                room = limit.room,
+                list = some_of(&limit.waiting)
+            )
+        });
+    }
+    Some(trf!(
+        "The game holds {room} tracks, and these tracks on the career's calendar don't fit: {list}. The game would crash while loading the career, so it wasn't started. The saved career is unchanged. Please use Send logs so we can help.",
+        room = limit.room,
+        list = some_of(&limit.racing)
+    ))
+}
+
+pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
+    let list = some_of(names);
     fill(
         &trn(
             names.len(),
@@ -525,7 +742,11 @@ pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
 }
 
 pub(crate) fn limit_note(limit: &swofty_core::tracks::TrackLimit) -> Note {
-    Note::warning(tr("Too many tracks"), limit_text(limit.room, &limit.names))
+    let text = match limit.career {
+        true => career_limit_text(limit.room, &limit.names, &limit.calendar),
+        false => limit_text(limit.room, &limit.names),
+    };
+    Note::warning(tr("Too many tracks"), text)
 }
 
 fn lonely(
@@ -830,6 +1051,59 @@ mod tests {
     }
 
     #[test]
+    fn the_question_about_missing_entrants_names_the_addon_it_knows() {
+        let entrants = BTreeSet::from(["dm_208".to_owned()]);
+        let named = missing_entrants_text(&BTreeSet::from(["Old Pack".to_owned()]), &entrants);
+        assert!(named.contains("dm_208") && named.contains("Old Pack"), "{named}");
+        let unnamed = missing_entrants_text(&BTreeSet::new(), &entrants);
+        assert!(
+            unnamed.contains("dm_208") && unnamed.contains("changed last"),
+            "{unnamed}"
+        );
+    }
+
+    #[test]
+    fn a_room_start_with_missing_entrants_gets_a_notice() {
+        let mut p = swofty_core::profile::Profile::new("p");
+        p.set_enabled("t.a", true).unwrap();
+        let order: Vec<String> = p.enabled().map(str::to_owned).collect();
+        let mut last = hud_report(order, 20.0, None);
+        assert!(room_missing_entrants_note(Some(&last), &p).is_none());
+        last.missing_entrants = vec![swofty_core::profile::conflicts::MissingEntrants {
+            addon: Some("t.a".into()),
+            name: Some("Old Pack".into()),
+            lists: BTreeSet::from(["f1_2026".to_owned()]),
+            entrants: BTreeSet::from(["dm_208".to_owned()]),
+        }];
+        let note = room_missing_entrants_note(Some(&last), &p).expect("a note");
+        assert!(note.sticky && note.body.contains("Old Pack"), "{note:?}");
+        assert_eq!(fresh_room_missing_entrants(Some(&last), 10.0), Some(note.body));
+        assert!(fresh_room_missing_entrants(Some(&last), 30.0).is_none());
+        p.set_enabled("t.b", true).unwrap();
+        assert!(room_missing_entrants_note(Some(&last), &p).is_none());
+    }
+
+    #[test]
+    fn a_mod_whose_database_changes_are_left_out_is_named() {
+        let mut p = swofty_core::profile::Profile::new("p");
+        p.set_enabled("t.a", true).unwrap();
+        let order: Vec<String> = p.enabled().map(str::to_owned).collect();
+        let mut last = hud_report(order, 20.0, None);
+        assert!(left_out_db_note(Some(&last), &p).is_none());
+        last.left_out_db = vec![swofty_core::profile::conflicts::LeftOutDb {
+            addon: "t.a".into(),
+            name: "Helmet".into(),
+            entrants: vec!["norris".into()],
+        }];
+        let note = left_out_db_note(Some(&last), &p).expect("a note");
+        assert!(note.sticky && note.body.starts_with("Helmet: "), "{note:?}");
+        assert_eq!(fresh_left_out_db(Some(&last), 10.0), Some(note.body));
+        assert!(fresh_left_out_db(Some(&last), 30.0).is_none());
+        p.set_enabled("t.b", true).unwrap();
+        assert!(left_out_db_note(Some(&last), &p).is_none());
+    }
+
+    #[test]
     fn a_launch_shows_the_hud_customisation_text_of_its_own_build_only() {
         let text = "too big for HUD customisation";
         assert_eq!(
@@ -921,12 +1195,80 @@ mod tests {
     }
 
     #[test]
+    fn a_careers_limit_names_its_calendars_tracks_and_never_tells_to_turn_addons_off() {
+        let limit = swofty_core::tracks::TrackLimit {
+            room: 64,
+            stock: 43,
+            names: ["Mugello", "Okayama"].map(String::from).into(),
+            career: true,
+            ..Default::default()
+        };
+        let plain = "The game holds 64 tracks, so 2 tracks of this career are left out: Mugello, Okayama.";
+        assert_eq!(limit_note(&limit).body, plain);
+        let limit = swofty_core::tracks::TrackLimit {
+            calendar: vec!["Okayama".into()],
+            ..limit
+        };
+        assert_eq!(
+            limit_note(&limit).body,
+            format!(
+                "{plain} Okayama was put on its calendar. If a later round still races there, the player who started the career should choose another track for it in Edit career."
+            )
+        );
+    }
+
+    #[test]
+    fn only_a_career_that_races_a_track_without_room_stops_play() {
+        let limit = swofty_core::tracks::TrackLimit {
+            room: 64,
+            stock: 43,
+            names: vec!["Okayama".into(), "Mugello".into()],
+            calendar: vec!["Mugello".into()],
+            career: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            career_limit_stop(&limit),
+            None,
+            "given up again or not in the save yet"
+        );
+        let limit = swofty_core::tracks::TrackLimit {
+            racing: vec!["Mugello".into()],
+            ..limit
+        };
+        let stop = career_limit_stop(&limit).unwrap();
+        assert!(
+            stop.starts_with(
+                "The game holds 64 tracks, and these tracks on the career's calendar don't fit: Mugello."
+            ),
+            "{stop}"
+        );
+        assert_eq!(track_stop(Verdict::Go, Some(stop.clone())), Verdict::Stop(stop));
+        let waits = swofty_core::tracks::TrackLimit {
+            racing: Vec::new(),
+            waiting: vec!["Kyalami".into()],
+            ..limit.clone()
+        };
+        let stop = career_limit_stop(&waits).unwrap();
+        assert!(
+            stop.contains("still waiting don't fit: Kyalami. Close the room."),
+            "{stop}"
+        );
+        let own = swofty_core::tracks::TrackLimit {
+            career: false,
+            ..limit
+        };
+        assert_eq!(career_limit_stop(&own), None);
+    }
+
+    #[test]
     fn limit_note_is_a_sticky_warning() {
         let limit = swofty_core::tracks::TrackLimit {
             room: 64,
             stock: 35,
             names: vec!["Mugello".into()],
             addons: vec!["mod.mugello".into()],
+            ..Default::default()
         };
         let n = limit_note(&limit);
         assert_eq!(n.title, "Too many tracks");
@@ -984,6 +1326,7 @@ mod tests {
                 stock: 43,
                 names: vec!["Mugello".into(), "Kyalami".into()],
                 addons: vec!["mod.mugello".into(), "mod.kyalami".into()],
+                ..Default::default()
             }),
         };
         let t = LimitTimes {
@@ -995,6 +1338,10 @@ mod tests {
             "[play] track limit: the on addons add 31 tracks, at least the 22 that can fill the game's track lists \
              (64 tracks), so the check fitted their tracks to the lists: 424 ms (identity 3 ms, counting 8 ms, \
              fitting 412 ms, record 1 ms); 2 tracks left out"
+        );
+        check.limit.as_mut().unwrap().calendar = vec!["Kyalami".into()];
+        assert!(
+            limit_line(&check, &t).ends_with("; 2 tracks left out, put on the career's calendar: Kyalami")
         );
         check.limit = None;
         assert!(limit_line(&check, &t).ends_with("record 1 ms); none left out"));
@@ -1034,11 +1381,11 @@ mod tests {
     }
 
     fn damaged(id: &str, stops: bool) -> Damaged {
-        use swofty_core::addons::files::{Damage, Problem};
         Damaged {
             id: id.into(),
             name: format!("Liveries {id}"),
             version: semver::Version::new(1, 0, 0),
+            dir: PathBuf::from("addons").join(id),
             damage: vec![Damage {
                 path: "assets/lang.json".into(),
                 problem: Problem::Empty,
@@ -1057,6 +1404,48 @@ mod tests {
         assert_eq!(
             damaged_stop(&[damaged("a", true), damaged("b", true)]).unwrap(),
             "Liveries a, Liveries b are damaged. Reinstall them or turn them off, then press Play."
+        );
+    }
+
+    #[test]
+    fn a_missing_program_stops_play_and_says_to_restore_it() {
+        let mut gone = damaged("a", true);
+        gone.damage[0].path = "bin/helper.exe".into();
+        gone.damage[0].problem = Problem::ProgramMissing;
+        assert_eq!(
+            damaged_stop(std::slice::from_ref(&gone)).unwrap(),
+            format!(
+                "Liveries a can't add its data to the game: its program bin/helper.exe is missing, most likely \
+                 removed by an antivirus. Restore the file from the antivirus's quarantine and allow the folder \
+                 {}, or turn Liveries a off, then press Play.",
+                gone.dir.display()
+            )
+        );
+        assert_eq!(
+            damaged_stop(&[gone, damaged("b", true)]).unwrap(),
+            "Liveries a, Liveries b have missing or damaged files. The message for each one says how to fix it. \
+             You can also turn them off, then press Play."
+        );
+    }
+
+    #[test]
+    fn the_files_of_a_damaged_addon_are_cut_after_three_and_leave_out_warnings() {
+        let mut d = damaged("a", true);
+        for (path, stops) in [
+            ("b.erp", true),
+            ("c.erp", false),
+            ("d.erp", true),
+            ("e.erp", true),
+        ] {
+            d.damage.push(Damage {
+                path: path.into(),
+                problem: Problem::Missing,
+                stops,
+            });
+        }
+        assert_eq!(
+            damaged_files(&d),
+            "assets/lang.json is empty, b.erp is missing, d.erp is missing and 1 more"
         );
     }
 

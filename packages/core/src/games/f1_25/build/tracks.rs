@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use swofty_formats::gvdb::Gvdb;
 
 use super::buildhash::BuildHash;
+use super::database::TrackPlaces;
 use super::failure::loader_missing;
 use super::inputs::Inputs;
 use super::op_files::read_op_file;
@@ -11,9 +12,9 @@ use super::registry::replaced_operations;
 use super::run::Run;
 use super::{Built, GVDB, Pipeline, original, source_dir};
 use crate::activation::place::{
-    ASSET_ROOT, AiTeam, LayerWorld, PlaceInput, SLOTS, ai_alias_lines, ai_scaled_lines, group_erp,
-    missing_worlds, place, room_for, shared_ai, slot_asset_group, slot_file, split_archive, stock_track_file,
-    track_file, track_group,
+    ASSET_ROOT, AiTeam, PlaceInput, SLOTS, ai_alias_lines, ai_scaled_lines, group_erp, missing_worlds, place,
+    room_for, shared_ai, slot_asset_group, slot_file, split_archive, stock_track_file, track_file,
+    track_group,
 };
 use crate::activation::season_ai::{LATER_AI, Original, Reference, STOCK_TEAMS, SeasonAi};
 use crate::activation::ui::{Kept, MapUi, build_ui, plan_lists};
@@ -27,6 +28,7 @@ use crate::game_folder::baseline::{Baseline, sha256_opt};
 use crate::game_folder::placed::Placed;
 use crate::install::Game;
 use crate::manifest::AddonManifest;
+use crate::online::multiplayer::matching::CAREER_PROFILE;
 use crate::online::server::usage::label;
 use crate::planner::{Planner, Route, Target};
 use crate::profile::Profile;
@@ -117,6 +119,7 @@ pub(super) fn fit_tracks(
     addons: &BTreeMap<String, AddonManifest>,
     order: &[String],
     std16: &BTreeMap<String, Std>,
+    p: &Profile,
     ops: Vec<Op>,
 ) -> Result<FittedTracks> {
     let (mut tracks, mut left_out) = track_packages(store, ops)?;
@@ -138,7 +141,8 @@ pub(super) fn fit_tracks(
     let (listed, stock) = shipped_tracks(&original(&store.root, game, GVDB))?;
     let season = crate::tracks::season_tracks(store, order, addons, &stock);
     let tracks = std::mem::take(&mut fitted.tracks);
-    let (kept, full) = crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded, &season);
+    let (kept, full) =
+        crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded, &p.calendar.weekends(), &season);
     fitted.tracks = kept;
     let names: Vec<String> = full
         .iter()
@@ -162,13 +166,35 @@ pub(super) fn fit_tracks(
         }
     }
     fitted.warning = crate::tracks::track_lists_full_warning(&listed, &names);
+    let on = |weekends: &[String]| -> Vec<String> {
+        full.iter()
+            .zip(&names)
+            .filter(|(((_, pkg, _), _), _)| {
+                weekends
+                    .iter()
+                    .any(|w| crate::tracks::weekend_is_at(w, &pkg.track_code))
+            })
+            .map(|(_, name)| name.clone())
+            .collect()
+    };
+    let mut sure = p.calendar.racing.clone();
+    sure.retain(|w| !p.calendar.unsure.contains(w));
+    let (racing, waiting) = (on(&sure), on(&p.calendar.waiting));
+    let calendar = on(&p.calendar.weekends());
     fitted.limit = crate::tracks::TrackLimit::new(
         &listed,
         names,
         full.iter()
             .map(|((_, _, origin), _)| origin.addon.clone())
             .collect(),
-    );
+    )
+    .map(|limit| crate::tracks::TrackLimit {
+        calendar,
+        racing,
+        waiting,
+        career: p.name == CAREER_PROFILE,
+        ..limit
+    });
     fitted
         .left_out
         .extend(full.into_iter().map(|((_, _, origin), why)| (origin, why)));
@@ -261,6 +287,18 @@ pub(super) struct Tracks {
 }
 
 impl Tracks {
+    /// The kept tracks as the build's plan names them.
+    pub fn planned(&self) -> Vec<crate::tracks::PlanTrack> {
+        self.kept
+            .iter()
+            .map(|(_, pkg, origin)| crate::tracks::PlanTrack {
+                code: pkg.track_code.clone(),
+                name: pkg.track_name.clone().filter(|n| !n.trim().is_empty()),
+                addon: Some(origin.addon.clone()),
+            })
+            .collect()
+    }
+
     /// The tracks the ops and track records add, less the ones the game's track lists have no room for,
     /// each left-out one with a warning.
     pub fn fit(
@@ -283,6 +321,7 @@ impl Tracks {
             run.addons,
             run.order,
             std16,
+            run.settings,
             planner.take_tracks(),
         )?;
         for (code, name) in &dropped {
@@ -453,6 +492,10 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
             .insert((*track).to_owned(), path);
     }
     let mut originals: BTreeMap<PathBuf, Original> = BTreeMap::new();
+    let mut original = |path: PathBuf| {
+        let known = originals.entry(path.clone());
+        known.or_insert_with(|| Original::new(path)).clone()
+    };
     ai_teams
         .iter()
         .filter(|t| t.package != t.from_package)
@@ -469,18 +512,10 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
                                 ((*f).to_owned(), run.original(&rel))
                             })
                             .filter(|(_, p)| p.is_file())
-                            .map(|(team, path)| {
-                                let original = originals
-                                    .entry(path.clone())
-                                    .or_insert_with(|| Original::new(path));
-                                (team, original.clone())
-                            })
+                            .map(|(team, path)| (team, original(path)))
                             .collect();
-                        (!stock.is_empty()).then(|| Reference {
-                            track: track.clone(),
-                            season: season.clone(),
-                            stock,
-                        })
+                        (!stock.is_empty())
+                            .then(|| Reference::new(track.clone(), original(season.clone()), stock))
                     })
                     .collect()
             };
@@ -614,14 +649,13 @@ impl Pipeline<'_, '_> {
 
     /// Places each kept track's archive, world files and the AI data the added AI teams borrow in the plan,
     /// and registers its asset groups.
-    pub(super) fn place_tracks(
-        &mut self,
-        tracks: &Tracks,
-        worlds: &[LayerWorld],
-        ai_teams: &[AiTeam],
-        grid: u32,
-        lengths: &BTreeMap<String, f32>,
-    ) -> Result<()> {
+    pub(super) fn place_tracks(&mut self, tracks: &Tracks, places: &TrackPlaces) -> Result<()> {
+        let TrackPlaces {
+            worlds,
+            ai_teams,
+            grid,
+            lengths,
+        } = places;
         let (run, planner, built, caches) = (self.run, &mut self.planner, &mut self.built, &mut self.caches);
         let split_later = &mut self.split_later;
         let (store, game) = (run.store, run.game);
@@ -646,7 +680,7 @@ impl Pipeline<'_, '_> {
             let track_worlds = missing_worlds(worlds, &pkg.track_code, |group| {
                 planner.last_writer(&[Target::Group(group.to_owned())]).is_some()
             });
-            let cars = room_for(&track_worlds, grid);
+            let cars = room_for(&track_worlds, *grid);
             let track_ai: Vec<_> = ai_teams
                 .iter()
                 .filter(|t| {
@@ -671,6 +705,8 @@ impl Pipeline<'_, '_> {
                     .map(|(_, _, target)| target),
             );
             cancel()?;
+            #[cfg(test)]
+            super::tests::told_tracks::count(|work| work.placed += 1);
             let started = std::time::Instant::now();
             let mut placement = place(
                 &PlaceInput {

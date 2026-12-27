@@ -142,9 +142,16 @@ pub(super) fn career_line(room: &Room, link: Option<&Link>, other: Option<Other>
     }
 }
 
+/// What a change between the room's sessions waits for: the room's game in another launcher, or the one here (`running`).
+pub(super) fn session_open(running: bool, other: Option<Other>) -> Option<&'static str> {
+    other
+        .and_then(Other::game_there)
+        .or_else(|| running.then(|| tr("Close F1 Manager 2024 first")))
+}
+
 /// Whether the room's game runs neither here (`running`) nor in another launcher.
 pub(super) fn between_sessions(running: bool, other: Option<Other>) -> bool {
-    !running && other.and_then(Other::game_there).is_none()
+    session_open(running, other).is_none()
 }
 
 /// Whether the host can open the career of the room, which is still open, in the DB Editor now.
@@ -377,18 +384,9 @@ impl Shell {
                         this.open_career(slot.clone(), window, cx);
                     }))
             });
-        let update = super::manager::can_update_addons(room).then(|| {
-            Button::new("f1m-mp-update-addons")
-                .ghost()
-                .icon(IconName::Package)
-                .label(tr("Update room addons"))
-                .tooltip(tr(
-                    "Make the addons you have on now the room's, between sessions. The players get them before the next one.",
-                ))
-                .loading(m.working == Some(Work::UpdateAddons))
-                .disabled(m.working.is_some() || !between_sessions(self.manager_running(), m.view.other))
-                .on_click(cx.listener(|this, _, _, cx| this.manager_update_room_addons(cx)))
-        });
+        let update = self
+            .manager_update_button("f1m-mp-update-addons", cx)
+            .map(|b| b.ghost().icon(IconName::Package));
         if !room.live {
             card = card.child(
                 div()

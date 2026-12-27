@@ -35,6 +35,7 @@
 #include "race.hpp"
 #include "recording.hpp"
 #include "replay.hpp"
+#include "restart.hpp"
 #include "track_fallback.hpp"
 #include "sites.hpp"
 #include "state.hpp"
@@ -78,6 +79,12 @@ public:
     // The tyre set a car starts the session on that the game builds: the one another player's car_setup gave it, else
     // the game's.
     uint8_t on_start_tyre(uint8_t car, uint8_t game_value);
+    // Whether a car keeps the set-up it has as a practice starts. The game gives every car but its own player's one its AI
+    // picks, which another player's game knows nothing of.
+    bool keeps_setup(uint8_t car);
+    // Whether the game notes on its player's pit card that a car was sent out. It takes any car but his first for his
+    // second, so another player's car sent out would leave his second one without its "Send out".
+    bool shows_release(uint8_t car);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
     // The game hands the event at `event` on to its messages.
     void on_race_event(uintptr_t event);
@@ -184,6 +191,7 @@ public:
     // race.puppet keep_near {"on"}: off, a guest that falls behind jumps late and never hurries to where the host's session stands,
     // until the connection that turned it off is gone.
     Status keep_near(bool on, uint64_t conn = 0);
+    bool keeps_near() const { return puppet_.keeps_near(); }
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
@@ -194,8 +202,9 @@ public:
     Status host_state(bool on, uint64_t conn = 0);
     // race.puppet hold_start {"on"}: this game's own race stands before its lights until the host's runs, it is told to go
     // on, the connection is gone or HOLD_START_MS are over. Told again while it is at its lights, it stands again.
-    // The end of race.puppet and a begin from another connection turn it off.
-    Status hold_start(bool on, uint64_t conn = 0);
+    // The end of race.puppet and a begin from another connection turn it off. {"renews": true}: it also ends HOLD_RENEW_MS
+    // after it was last told, for a launcher that hangs; the answer is {renewed_within_ms}.
+    Status hold_start(bool on, uint64_t conn = 0, bool renews = false);
     // race.puppet weather {"on"}: off leaves the weather on a guest's page as its session began, until the connection that
     // turned it off is gone.
     Status weather(bool on, uint64_t conn = 0);
@@ -205,13 +214,21 @@ public:
     // race.puppet stints {"on"}: off sends no car's stints and draws none on a guest's tyre history, until the connection
     // that turned it off is gone.
     Status stints(bool on, uint64_t conn = 0);
+    // race.puppet restart_camera {"on"}: a guest takes the camera view of a restart after a red flag (restart.hpp). Off
+    // unless a connection turned it on and is still there.
+    Status restart_camera(bool on, uint64_t conn = 0);
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
+    // race.control practice_setups: off, the game's AI sets up another player's cars for a practice, as it does alone,
+    // until it is on again or the connection is gone.
+    Status practice_setups(bool on, uint64_t conn = 0);
     // race.control setup_answer: whether the host's game took the set-up `args` this game's player confirmed in a session.
     Status setup_answer(int32_t car, bool taken, std::string_view args, Done done);
     // race.puppet laps: the same for a race's finished laps and stops (laps.hpp).
     Status share_laps(bool on, uint64_t conn = 0);
+    // The part of them a guest's save would keep: the stints and the stop counts (laps.hpp). Off, as nothing asks for it.
+    void allow_saved_laps(bool on) { saved_laps_ = on; }
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -309,6 +326,11 @@ public:
     // career.looks: on the game thread through the queue; the status is read there too.
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
+    // The season's limit of ERS units a car may use, for the game's grid penalty check: none while the rules hold ERS off.
+    uint8_t on_ers_limit(uint8_t game_value);
+    // The same for the game's warning before a session, which asks for each part's limit by its id in the regulations.
+    int32_t on_warned_limit(uint8_t change, int32_t game_value);
+    void stock_skipped_wear(bool on) { stock_skipped_wear_ = on; }
     Status rules_set(std::string json, Done done);
     Status rules_restore(Done done);
     Status rules_status(Done done);
@@ -412,6 +434,10 @@ private:
     // Says once a session which weather this game made for it, on the host's side and the guest's.
     void tell_weather();
     void show_weather();
+    std::atomic<bool> restart_on_{false};
+    std::atomic<uint64_t> restart_conn_{0};
+    restart::Camera restart_;
+    void show_restart();
     std::atomic<bool> messages_off_{false}, messages_allowed_{true};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;
@@ -443,7 +469,7 @@ private:
     laps::Pages pages_;
     unsigned stints_told_ = 0, pages_drops_ = 0;
     bool laps_told_ = false;
-    std::atomic<bool> laps_off_{false};
+    std::atomic<bool> laps_off_{false}, saved_laps_{false};
     std::atomic<uint64_t> laps_conn_{0}, far_conn_{0};
     bool shares_laps() const;
     void show_laps(uintptr_t sim);
@@ -536,6 +562,9 @@ private:
     // The tyre sets the cars were given before the session, until it runs; on the game thread.
     std::map<uint8_t, uint8_t> start_tyres_;
     std::atomic<bool> start_off_thread_{false};
+    std::atomic<bool> setups_off_{false};
+    std::atomic<uint64_t> setups_conn_{0};
+    std::atomic<bool> ers_rules_off_{false}, ers_limit_told_{false}, stock_skipped_wear_{false};
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.

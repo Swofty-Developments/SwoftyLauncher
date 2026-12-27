@@ -7,6 +7,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var CONTROLS = ".ControlPanel_container";
     // The room's speed stands there for some seconds after a change.
     var SPEED = ".f1m-speed";
+    // The host's panel for a race that waits at its lights, in the same place.
+    var WAIT = ".f1m-startwait";
     var AWAY = /(^|\s)(hideUI|collapsedUI|dilemma|hidden)(\s|$)/;
 
     var SHOW_MS = 2800;
@@ -357,7 +359,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         function onScreen() {
             var controls = document.querySelector(CONTROLS);
-            return !!controls && !AWAY.test(String(controls.className || "")) && !document.querySelector(OTHER_VIEW) && !document.querySelector(SPEED);
+            return !!controls && !AWAY.test(String(controls.className || "")) && ![OTHER_VIEW, SPEED, WAIT].some(function (q) { return document.querySelector(q); });
         }
 
         function restate(kind) {

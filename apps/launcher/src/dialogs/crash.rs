@@ -31,6 +31,14 @@ use crate::ui::theme::Palette;
 /// A crash newer than this opens the modal by itself; an older one only shows
 /// in the play bar.
 pub(crate) const FRESH_SECS: f64 = 15. * 60.;
+/// The diagnoses of a session that ended while F1 25 was stuck.
+const STUCK_IDS: [&str; 5] = [
+    "boot_stall",
+    "save_not_loaded",
+    "stalled_save",
+    "stuck_loading",
+    "stuck_weekend",
+];
 const DISMISSED_MARKER: &str = "crash-dialog-dismissed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +52,7 @@ impl Kicker {
     fn of(crashed: bool, diagnosis: Option<&Diagnosis>) -> Self {
         match diagnosis {
             _ if crashed => Self::Crashed,
-            Some(d) if !matches!(d.id, "boot_stall" | "stalled_save" | "stuck_weekend") => Self::Found,
+            Some(d) if !STUCK_IDS.contains(&d.id) => Self::Found,
             _ => Self::Stuck,
         }
     }
@@ -56,6 +64,21 @@ impl Kicker {
             Self::Found => tr("Found in your last session"),
         }
     }
+}
+
+/// The text of the [`known_problems::NO_COOP_LIST`] diagnosis in the launcher's language.
+fn no_coop_list_text() -> (String, String, Vec<String>) {
+    (
+        tr("This Co-op career can't load on this PC").to_owned(),
+        tr("F1 25 can't find this career's list of cars on this PC. It was closed before the session started, because it would have crashed.").to_owned(),
+        vec![
+            tr("If you were hosting, ask the other player to host this career instead.").to_owned(),
+            trf!(
+                "If the other player was hosting, or that doesn't help, press {button} and say which career it is.",
+                button = send_logs::label()
+            ),
+        ],
+    )
 }
 
 /// What the crash modal shows for one crashed session, or one that ended stuck.
@@ -255,6 +278,9 @@ impl Crashes {
                         let facts = CrashFacts::read(&session, fresh);
                         if !crashed {
                             let stall = known_problems::blocked(&session, game_dir.as_deref(), &store)
+                                .or_else(|| {
+                                    known_problems::coop_list_missing(&session, game_dir.as_deref(), &store)
+                                })
                                 .or_else(|| known_problems::stall(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::stuck(&session, game_dir.as_deref(), &store))
                                 .or_else(|| known_problems::tyres(&session, game_dir.as_deref(), &store))
@@ -262,6 +288,9 @@ impl Crashes {
                                 .or_else(|| known_problems::saves(&session, game_dir.as_deref(), &store))
                                 .or_else(|| {
                                     known_problems::overlay_hidden(&session, game_dir.as_deref(), &store)
+                                })
+                                .or_else(|| {
+                                    known_problems::dropped_news(&session, game_dir.as_deref(), &store, fresh)
                                 });
                             return (Ok(String::new()), stall, facts);
                         }
@@ -482,6 +511,7 @@ impl Shell {
         let auto = view.auto_shown(self.account.allowed());
         let covered = auto.is_some_and(AutoSend::covers);
         let (title, what, steps) = match &view.diagnosis {
+            Some(d) if d.id == known_problems::NO_COOP_LIST => no_coop_list_text(),
             Some(d) => (d.title.clone(), d.what.clone(), d.steps.clone()),
             None if covered => (
                 tr("We couldn't tell why it crashed").to_owned(),
@@ -647,7 +677,7 @@ mod tests {
 
     use swofty_core::diagnostics::known_problems::Diagnosis;
 
-    use super::{AutoSend, CrashView, Crashes, Diagnosed, Kicker, Plan};
+    use super::{AutoSend, CrashView, Crashes, Diagnosed, Kicker, Plan, STUCK_IDS};
 
     fn found(dir: &str, summary: Result<String, StartFailure>, crashed: bool, fresh: bool) -> Diagnosed {
         Diagnosed {
@@ -943,7 +973,7 @@ mod tests {
 
     #[test]
     fn a_stall_or_stuck_clean_exit_keeps_its_stuck_kicker() {
-        for id in ["boot_stall", "stalled_save", "stuck_weekend"] {
+        for id in STUCK_IDS {
             assert_eq!(Kicker::of(false, Some(&diagnosis(id))), Kicker::Stuck, "{id}");
         }
         assert_eq!(Kicker::of(false, None), Kicker::Stuck);
@@ -951,7 +981,12 @@ mod tests {
 
     #[test]
     fn any_other_clean_exit_finding_gets_the_neutral_kicker() {
-        for id in ["tyres_not_placed", "logos_not_built", "profile_not_saved"] {
+        for id in [
+            "tyres_not_placed",
+            "logos_not_built",
+            "profile_not_saved",
+            "addons_dropped",
+        ] {
             assert_eq!(Kicker::of(false, Some(&diagnosis(id))), Kicker::Found, "{id}");
         }
     }

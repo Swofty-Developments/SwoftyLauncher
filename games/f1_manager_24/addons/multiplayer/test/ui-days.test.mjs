@@ -137,6 +137,15 @@ test("a blocker is named in plain words, keeps the game's press and wins over re
     }
 });
 
+test("each empty post is called what the game calls it", () => {
+    // The game's advance types 6 to 10, whose own texts are No Driver, No Technical Chief, No Head of Aerodynamics, No Race Engineer and No Sporting Director.
+    const posts = { 6: "Sign a driver", 7: "Hire a technical chief", 8: "Hire a head of aerodynamics", 9: "Hire a race engineer", 10: "Hire a sporting director" };
+    for (const [advance, label] of Object.entries(posts)) {
+        const d = decide(room(), { advance: Number(advance) });
+        assert.deepEqual([d.mode, d.label, d.press], ["blocker", label, "stock"]);
+    }
+});
+
 test("into a race weekend the press stays the game's for host and guest", () => {
     for (const me of ["a", "b"])
         assert.deepEqual([decide(room({ me }), { advance: 42 }).press, decide(room({ me }), { advance: 42 }).label], ["stock", "I'm ready, 0 of 2"]);

@@ -39,17 +39,21 @@ impl GameState {
 
     pub(crate) fn text(self) -> &'static str {
         match self {
-            Self::NotRunning => "F1 25 isn't running",
-            Self::MainMenu => "F1 25 is on the main menu",
-            Self::LanLobby => "F1 25 is in a lobby",
-            Self::Busy => "F1 25 is busy",
+            Self::NotRunning => tr("F1 25 isn't running"),
+            Self::MainMenu => tr("F1 25 is on the main menu"),
+            Self::LanLobby => tr("F1 25 is in a lobby"),
+            Self::Busy => tr("F1 25 is busy"),
         }
     }
 }
 
 /// The room row's second line: host and players.
 pub(crate) fn room_meta_players(room: &RoomSummary) -> String {
-    format!("{}/{} players", room.members, room.max_members)
+    trf!(
+        "{members}/{seats} players",
+        members = room.members,
+        seats = room.max_members
+    )
 }
 
 /// This player's side as a room's status reads it: the own profile's digest and gameplay addons when that
@@ -219,7 +223,7 @@ pub(crate) enum CreateCheck<'a> {
     Ready,
     /// A public room, with addons the Addon Browser doesn't list.
     Unlisted(&'a [String]),
-    /// Cosmetic addons no room can use.
+    /// Cosmetic addons a public room can't use.
     Barred(&'a [LeftOff]),
     /// These can't be checked, as the Addon Browser's listing can't be read.
     Unreachable(Vec<String>),
@@ -229,8 +233,8 @@ pub(crate) fn create_check(public: bool, check: Option<&RoomCheck>) -> CreateChe
     let Some(check) = check else {
         return CreateCheck::Checking;
     };
-    let unlisted = public && !check.unlisted.is_empty();
-    if !unlisted && check.barred.is_empty() {
+    let unlisted = !check.unlisted.is_empty();
+    if !public || (!unlisted && check.barred.is_empty()) {
         CreateCheck::Ready
     } else if !check.listing {
         CreateCheck::Unreachable(match unlisted {
@@ -616,6 +620,102 @@ pub(super) fn relay_silent(text: &str) -> Option<&'static str> {
     })
 }
 
+/// The room module's sentences for tracks whose number may not be the same in every game of the room (`warning_text`
+/// and `missing_text` in its `track_numbers.rs`), in the player's language; `None` for any other sentence. They are
+/// matched by their exact words, so one changed there has to change here, in the locales and in the test on each side
+/// that lists them.
+pub(super) fn track_numbers(text: &str) -> Option<String> {
+    // The ones that say what the host should do come first: the shorter ones would take that for part of the name.
+    let known = [
+        (
+            "{track} may have a different track number on another player's PC. Don't pick it for this room.",
+            tr(
+                "{track} may have a different track number on another player's PC. Don't pick it for this room.",
+            ),
+        ),
+        (
+            "{tracks} may have different track numbers on another player's PC. Don't pick them for this room.",
+            tr(
+                "{tracks} may have different track numbers on another player's PC. Don't pick them for this room.",
+            ),
+        ),
+        (
+            "{track} may have a different track number on the host's PC. Ask the host not to pick it.",
+            tr("{track} may have a different track number on the host's PC. Ask the host not to pick it."),
+        ),
+        (
+            "{tracks} may have different track numbers on the host's PC. Ask the host not to pick them.",
+            tr("{tracks} may have different track numbers on the host's PC. Ask the host not to pick them."),
+        ),
+        (
+            "{track} may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+            tr(
+                "{track} may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+            ),
+        ),
+        (
+            "{tracks} may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+            tr(
+                "{tracks} may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+            ),
+        ),
+        (
+            "{track} may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+            tr(
+                "{track} may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+            ),
+        ),
+        (
+            "{tracks} may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+            tr(
+                "{tracks} may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+            ),
+        ),
+        (
+            "The host's track, {track}, isn't on this PC. The host should pick another track.",
+            tr("The host's track, {track}, isn't on this PC. The host should pick another track."),
+        ),
+        (
+            "The host's track isn't on this PC. It is probably {track}. The host should pick another track.",
+            tr(
+                "The host's track isn't on this PC. It is probably {track}. The host should pick another track.",
+            ),
+        ),
+        (
+            "The host's track isn't on this PC. The host should pick another track.",
+            tr("The host's track isn't on this PC. The host should pick another track."),
+        ),
+        (
+            "The host's track, {track}, isn't on this PC.",
+            tr("The host's track, {track}, isn't on this PC."),
+        ),
+        (
+            "The host's track isn't on this PC. It is probably {track}.",
+            tr("The host's track isn't on this PC. It is probably {track}."),
+        ),
+        (
+            "The host's track isn't on this PC.",
+            tr("The host's track isn't on this PC."),
+        ),
+    ];
+    known.into_iter().find_map(|(said, translated)| {
+        let (start, end) = match said.split_once("{track}") {
+            Some(around) => around,
+            None => match said.split_once("{tracks}") {
+                Some(around) => around,
+                None => return (text == said).then(|| translated.to_owned()),
+            },
+        };
+        let named = text.strip_prefix(start)?.strip_suffix(end)?;
+        // The module joins the names in English.
+        let listed = match named.rsplit_once(" and ") {
+            Some((first, last)) => format!("{first}, {last}"),
+            None => named.to_owned(),
+        };
+        Some(translated.replace("{tracks}", &listed).replace("{track}", named))
+    })
+}
+
 /// `problem` with the sentences the launcher knows of the room server and the room module in the player's language.
 /// Every other one stays as the module says it.
 fn in_language(mut problem: Problem) -> Problem {
@@ -627,6 +727,8 @@ fn in_language(mut problem: Problem) -> Problem {
         );
     } else if let Some(text) = relay_silent(&problem.text) {
         problem.text = text.into();
+    } else if let Some(text) = track_numbers(&problem.text) {
+        problem.text = text;
     }
     problem
 }
@@ -759,8 +861,8 @@ pub(super) fn own_room(start: Start, me: Option<&str>, rooms: &[RoomSummary]) ->
 /// The restart dialog's button: what pressing it does.
 pub(super) fn restart_ok_text(start: &Start) -> &'static str {
     match start {
-        Start::Create(_) => "Create room and join",
-        Start::Join(_) | Start::Return(_) => "Join room",
+        Start::Create(_) => tr("Create room and join"),
+        Start::Join(_) | Start::Return(_) => tr("Join room"),
     }
 }
 
@@ -802,18 +904,19 @@ pub(crate) fn fit_room_name(
 }
 
 /// The name the create form starts with: the player's room, or "Your room" while the player's name isn't known.
+/// In English in every language, as the room server gets it and every player sees it.
 pub(crate) fn default_room_name(player: Option<&str>) -> String {
-    let nameless = || tr("Your room").to_owned();
+    let nameless = || "Your room".to_owned();
     player.map_or_else(nameless, |name| {
-        fit_room_name(name, |n| trf!("{name}'s room", name = n), nameless)
+        fit_room_name(name, |n| format!("{n}'s room"), nameless)
     })
 }
 
 pub(crate) fn exit_notice(host: bool) -> &'static str {
     if host {
-        "F1 25 closed, so your room closed."
+        tr("F1 25 closed, so your room closed.")
     } else {
-        "F1 25 closed, so you left the room."
+        tr("F1 25 closed, so you left the room.")
     }
 }
 
@@ -839,15 +942,16 @@ pub(crate) fn refusal_text(why: &str) -> String {
 /// One member's state as the room lists it: what their game is doing. Only a game in the lobby counts as joined.
 pub(crate) fn member_word(m: &MemberState) -> (&'static str, Tone) {
     if !m.connected {
-        return ("Disconnected", Tone::Blocked);
+        return (tr("Disconnected"), Tone::Blocked);
     }
     if m.frozen {
-        return ("Game seems to have frozen", Tone::Blocked);
+        return (tr("Game seems to have frozen"), Tone::Blocked);
     }
     match m.stage {
-        Some(MemberStage::InLobby) => (MemberStage::InLobby.word(), Tone::Good),
-        Some(stage) => (stage.word(), Tone::Working),
-        None => ("Joining\u{2026}", Tone::Working),
+        Some(MemberStage::InLobby) => (tr("In the lobby"), Tone::Good),
+        Some(MemberStage::Loading) => (tr("Loading"), Tone::Working),
+        Some(MemberStage::Starting) => (tr("Starting the game"), Tone::Working),
+        None => (tr("Joining\u{2026}"), Tone::Working),
     }
 }
 
@@ -964,7 +1068,7 @@ pub(crate) fn round_trip_ms(m: &MemberState) -> Option<u32> {
 /// A member's word when the host picked the F1 2026 cars and their game says it doesn't have that content.
 pub(crate) fn content_word(content: &RoomContent, m: &MemberState) -> Option<(&'static str, Tone)> {
     (m.connected && content.needs_f1_2026() && content.owns_f1_2026.get(&m.id) == Some(&false))
-        .then_some(("No F1 2026 content", Tone::Blocked))
+        .then_some((tr("No F1 2026 content"), Tone::Blocked))
 }
 
 /// This player's row for the host's F1 2026 cars: whether their game has the content, `None` until the host
@@ -978,9 +1082,9 @@ pub(crate) fn content_check(state: &SessionState) -> Option<(Option<bool>, &'sta
     Some((
         owns,
         match owns {
-            Some(true) => "You have the F1 2026 content",
-            Some(false) => "Your copy of F1 25 doesn't have the F1 2026 content",
-            None => "F1 25 hasn't said yet whether you have it",
+            Some(true) => tr("You have the F1 2026 content"),
+            Some(false) => tr("Your copy of F1 25 doesn't have the F1 2026 content"),
+            None => tr("F1 25 hasn't said yet whether you have it"),
         },
     ))
 }
@@ -1029,6 +1133,94 @@ pub(crate) fn race_settings(name: String, public: bool, max: u8) -> RoomSettings
 /// one, and until then whether the player asked for it on the Co-op page.
 pub(crate) fn is_coop_room(room: Option<&RoomInfo>, from_coop: bool) -> bool {
     room.map_or(from_coop, RoomInfo::is_career)
+}
+
+/// What asking to join a room by its code does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JoinAnswer {
+    Joins,
+    /// It is the room this launcher is in, so its page shows.
+    Shows,
+    /// The launcher has another room, and this line says what to do about it.
+    Says(&'static str),
+}
+
+/// The room this launcher has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RoomHeld {
+    None,
+    Opening,
+    In,
+    /// It ended or didn't open, and its page still says so.
+    Over,
+    Leaving,
+}
+
+impl RoomHeld {
+    /// Whether another room can be opened: there is none, or it is over and is left for the other.
+    pub(crate) fn makes_way(self) -> bool {
+        matches!(self, Self::None | Self::Over)
+    }
+}
+
+/// The room of a launcher that is `busy` with one: being left (`leaving`), not begun yet (`starting`), or as its
+/// session's `state` says.
+pub(crate) fn room_held(busy: bool, leaving: bool, starting: bool, state: Option<&SessionState>) -> RoomHeld {
+    match state {
+        _ if !busy => RoomHeld::None,
+        _ if leaving => RoomHeld::Leaving,
+        _ if starting => RoomHeld::Opening,
+        Some(s) if s.phase.is_over() => RoomHeld::Over,
+        Some(s) if s.room.is_some() => RoomHeld::In,
+        _ => RoomHeld::Opening,
+    }
+}
+
+/// What asking to join a room does while the launcher has `held`, which is the asked room itself when `own`.
+pub(crate) fn join_answer(own: bool, held: RoomHeld) -> JoinAnswer {
+    match held {
+        RoomHeld::Leaving => JoinAnswer::Says(tr("Leaving the room…")),
+        RoomHeld::Over => JoinAnswer::Joins,
+        _ if own => JoinAnswer::Shows,
+        RoomHeld::None => JoinAnswer::Joins,
+        RoomHeld::Opening => {
+            JoinAnswer::Says(tr("A room is already opening. Wait a moment, then join again."))
+        }
+        RoomHeld::In => JoinAnswer::Says(tr("Leave your room first, then join this one.")),
+    }
+}
+
+/// How long the next room waits for the one that is over to be left.
+const CHANGE_WAIT: Duration = Duration::from_secs(15);
+
+/// What the change from a room that is over to the next one does now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChangeStep {
+    Wait,
+    Open,
+    /// An F1 25 runs that the player hasn't been asked about.
+    Ask,
+    /// Leaving takes too long, which the player is told.
+    Late,
+    /// The player opened another room meanwhile.
+    Drop,
+}
+
+/// Whether an F1 25 runs that isn't one of those the player `agreed` to close.
+pub(crate) fn game_unasked(running: &[u32], agreed: &[u32]) -> bool {
+    running.iter().any(|pid| !agreed.contains(pid))
+}
+
+/// The change's step with `held` as the launcher's room, `waited` after it began to leave the one that is over.
+/// `unasked` is an F1 25 that the next room would close without a yes ([`game_unasked`]).
+pub(crate) fn change_step(held: RoomHeld, waited: Duration, unasked: bool) -> ChangeStep {
+    match held {
+        RoomHeld::None if unasked => ChangeStep::Ask,
+        RoomHeld::None => ChangeStep::Open,
+        RoomHeld::Leaving if waited < CHANGE_WAIT => ChangeStep::Wait,
+        RoomHeld::Leaving => ChangeStep::Late,
+        _ => ChangeStep::Drop,
+    }
 }
 
 /// Where the player goes when the Online page their room lives under changes from `was` to `home` while they

@@ -388,6 +388,7 @@ PY
         rm -rf "$STATE_DIR" "$OUT/game/swofty/state.json"
         ;;
     trigger)
+        once "the core logs its version" '\[core\] version [0-9]+\.[0-9]+\.[0-9]+'
         once "hook pool: the loader reserves it next to the image at attach" 'hook pool: 8192 KB reserved at [0-9A-Fa-f]+ \((above|below) the image\)'
         once "hook pool: the core adopts its share" '\[core\] hook pool: 4096 KB at 0x[0-9a-f]+ \(base[-+]0x[0-9a-f]+\), reserved at loader attach'
         once "hook pool: the core keeps the rest for addons" '\[core\] hook pool: 4096 KB after it for addons. hook libraries \(SwoftyCoreHookMemory\)'
@@ -711,11 +712,13 @@ check "crash reports armed with a minidump" '\[crash\] crash reports: .*crash-<t
 check "Ne heap error reporting hooked by the pattern" '\[crash\] Ne_ReportMemoryError at base\+0x[0-9a-f]+ hooked'
 }
 case_crash() {
-for mode in crash exit heap abort overflow; do
+for mode in crash crash_patched crash_code_off crash_call_null crash_return_null exit heap abort overflow; do
     echo "==== $mode"
     code=0
     rm -f "$SW"/crash-*.txt "$SW"/crash-*.dmp
-    game_run -t $([[ $mode == heap || $mode == abort ]] && echo 30 || echo 120) "$OUT/game/F1_25.exe" $mode >/dev/null 2>&1 || code=$?
+    off=
+    [[ $mode == crash_code_off ]] && off=0
+    SWOFTY_CRASH_CODE=$off game_run -t $([[ $mode == heap || $mode == abort || $mode == crash_return_null ]] && echo 30 || echo 120) "$OUT/game/F1_25.exe" ${mode/_code_off/} >/dev/null 2>&1 || code=$?
     grep -F '[crash]' "$LOG"
     if [[ $mode == crash ]]; then
         check "crash: first-chance fault with module, section and KB name" '\[crash\] #1 first-chance .*ACCESS_VIOLATION .* at F1_25\.exe\+0x[0-9a-f]+ \.text Fake_Crash_Here\+0x'
@@ -723,8 +726,44 @@ for mode in crash exit heap abort overflow; do
         check "crash: unhandled line" '\[crash\] unhandled ACCESS_VIOLATION .*Fake_Crash_Here'
         check "crash: stack walks past the faulting frame" '\[crash\]   #1 .*F1_25\.exe\+0x'
         check "crash: a report with a minidump is written" '\[crash\] crash report .*crash-.*\.txt: unhandled ACCESS_VIOLATION.*minidump crash-.*\.dmp'
-        parse_report "Fake_Crash_Here" "Fake_Crash_Here,writing 0x10" || status=1
+        parse_report "Fake_Crash_Here" "Fake_Crash_Here,writing 0x10,== Game code at the fault and on the stack,  at rip: F1_25.exe+0x,  stack #1: F1_25.exe+0x,matches the file on disk: yes (" || status=1
         [[ $code != 0 ]] && echo "ok  : crash: process ended with $code" || { echo "FAIL: crash: process exited 0"; status=1; }
+        count "crash: an ordinary crash has no line about a missing caller" 0 'caller taken from the stack|no caller:|possible caller'
+    elif [[ $mode == crash_call_null ]]; then
+        check "crash_call_null: the fault is an execute fault at 0" '\[crash\]   executing \(DEP\) 0x0'
+        once "crash_call_null: the caller is taken from the stack" '\[crash\]   caller taken from the stack: there is no code at 0x0, and rsp ends in 8'
+        check "crash_call_null: the list starts at the function that called" '\[crash\]   #0 .*F1_25\.exe\+0x[0-9a-f]+ \.text Fake_Call_Null_Here\+0x'
+        check "crash_call_null: the list goes on past it" '\[crash\]   #1 .*F1_25\.exe\+0x'
+        if awk '/caller taken from the stack/{p=1} p && /possible caller/{q=1} p && /\[crash\]   #0 /{exit} END{exit !q}' "$LOG"; then echo "ok  : crash_call_null: the raw stack comes before the list"; else echo "FAIL: crash_call_null: the raw stack does not come before the list"; status=1; fi
+        check "crash_call_null: the raw stack is logged" '\[crash\]   stack rsp\+0x0 +[0-9a-f]{16} [0-9a-f]{16} '
+        parse_report "unhandled ACCESS_VIOLATION" "caller taken from the stack: there is no code at 0x0,Fake_Call_Null_Here,  stack rsp-0x40,  stack #0: F1_25.exe+0x" || status=1
+    elif [[ $mode == crash_return_null ]]; then
+        once "crash_return_null: a return is told from a call" '\[crash\]   no caller: there is no code at 0x0, and rsp ends in 0 as after a return'
+        check "crash_return_null: code addresses near rsp are only possible callers" '\[crash\]   possible caller, not certain: rsp\+0x[0-9a-f]+ +F1_25\.exe\+0x'
+        if awk '/no caller: /{p=1; next} p && /\[crash\] [^ ]/{exit} p && /\[crash\]   #[0-9]/{bad=1} END{exit !p || bad}' "$LOG"; then echo "ok  : crash_return_null: no frame is listed as if it were known"; else echo "FAIL: crash_return_null: frames are listed without a known caller"; status=1; fi
+        echo "note: crash_return_null: ended with $code, $(ls "$SW"/crash-*.txt 2>/dev/null | wc -l) crash report(s)"
+    elif [[ $mode == crash_patched ]]; then
+        parse_report "unhandled ACCESS_VIOLATION" "writing 0x10,  at rip: F1_25.exe+0x,  called last before it: F1_25.exe+0x,matches the file on disk: yes (,matches the file on disk: no (1 of ,      file   base+0x,      memory base+0x" || status=1
+        if grep -qF 'cut short' "$SW"/crash-*.txt; then echo "FAIL: crash_patched: a section is cut short"; status=1; else echo "ok  : crash_patched: no section is cut short"; fi
+        python3 - "$SW"/crash-*.txt <<'PY' || status=1
+import re, sys
+text = open(sys.argv[1], encoding='utf-8', errors='replace').read().split('== Game code at the fault and on the stack')[1]
+parts = re.split(r'\n  (?=\S)', text)
+rip = next(p for p in parts if p.startswith('at rip:'))
+last = next(p for p in parts if p.startswith('called last before it:'))
+row = lambda kind: re.search(rf'{kind} +base\+0x[0-9a-f]+ ((?: [0-9a-f]{{2}})+)', last).group(1).split()
+diff = [(a, b) for a, b in zip(row('file'), row('memory')) if a != b]
+bad = 0
+for ok, what in ((': yes (' in rip, 'the function at rip matches the file'),
+                 (': no (1 of ' in last, 'the patched function called last does not'),
+                 (diff == [('44', '45')], f'the changed byte is shown from the file and from memory {diff}')):
+    print(f'{"ok  " if ok else "FAIL"}: crash_patched: {what}')
+    bad += not ok
+sys.exit(bad != 0)
+PY
+    elif [[ $mode == crash_code_off ]]; then
+        parse_report "Fake_Crash_Here" "Fake_Crash_Here,writing 0x10" || status=1
+        if grep -qF '== Game code' "$SW"/crash-*.txt; then echo "FAIL: crash_code_off: SWOFTY_CRASH_CODE=0 leaves the section in"; status=1; else echo "ok  : crash_code_off: SWOFTY_CRASH_CODE=0 leaves the section out"; fi
     elif [[ $mode == exit ]]; then
         check "exit: ExitProcess(255) with the caller's stack" '\[crash\] ExitProcess\(255\) .*caller stack'
         check "exit: caller frame in the exe" '\[crash\]   #0 .*F1_25\.exe\+0x'
@@ -747,6 +786,41 @@ for mode in crash exit heap abort overflow; do
         check "abort: Ne_FatalAbort is recognised" '\[crash\] crash report .*crash-.*: the game aborted itself'
         parse_report "the game aborted itself" "Ne_FatalAbort" || status=1
         [[ $code != 0 && $code != 124 && $code != 137 ]] && echo "ok  : abort: the process aborted ($code)" || { echo "FAIL: abort: the process did not abort on its own (exit $code)"; status=1; }
+    fi
+done
+# A jump to an address without code. jump_caught: a handler takes the fault twice and the game ends by itself, so one early
+# report, no crash report and no line that names a crash. jump_caught_crash: the game crashes later, so only the crash
+# report is left. jump_caught_off: SWOFTY_EARLY_REPORT=0. crash_call_null: nobody takes the fault, so only the crash report.
+for mode in jump_caught jump_caught_crash jump_caught_off crash_call_null; do
+    echo "==== $mode"
+    code=0
+    rm -f "$SW"/crash-*.txt "$SW"/crash-*.dmp "$SW"/jump-*.txt
+    SWOFTY_EARLY_REPORT=$([[ $mode == *_off ]] && echo 0) game_run "$OUT/game/F1_25.exe" ${mode/_off/} >"$OUT/jump.out" 2>&1 || code=$?
+    grep -F '[crash]' "$LOG"
+    early=$(find "$SW" -maxdepth 1 -name 'jump-*.txt' | wc -l) reports=$(find "$SW" -maxdepth 1 -name 'crash-*.txt' | wc -l)
+    want_early=0 want_reports=1
+    [[ $mode == jump_caught ]] && want_early=1
+    [[ $mode == jump_caught || $mode == jump_caught_off ]] && want_reports=0
+    if [[ $early == "$want_early" && $reports == "$want_reports" ]]; then echo "ok  : $mode: $early early report(s) and $reports crash report(s) are left"; else echo "FAIL: $mode: $early early report(s) and $reports crash report(s) are left, want $want_early and $want_reports"; status=1; fi
+    count "$mode: the early report is written once at most" $([[ $mode == *_off ]] && echo 0 || echo 1) '\[crash\] early report swofty.jump-[0-9-]+\.txt: a jump to 0x0, where there is no code'
+    if [[ $mode == jump_* ]]; then
+        if grep -qF 'the game went on after both jumps' "$OUT/jump.out"; then echo "ok  : $mode: the game went on"; else echo "FAIL: $mode: the game did not go on"; status=1; fi
+        want=yes
+        [[ $mode == *_off ]] && want=no
+        n=$(grep -cF "the early report is on disk when the fault is passed on: $want" "$OUT/jump.out" || true)
+        if [[ $n == 2 ]]; then echo "ok  : $mode: at the fault the early report is on disk: $want"; else echo "FAIL: $mode: at the fault the early report on disk was $want $n time(s), want 2"; status=1; fi
+    fi
+    if [[ $mode == jump_caught || $mode == jump_caught_off ]]; then
+        count "$mode: no line that names a crash" 0 '\[crash\] (unhandled |crash report .*crash-|writing a crash report)'
+        [[ $code == 0 ]] && echo "ok  : $mode: the process ended with 0" || { echo "FAIL: $mode: the process ended with $code"; status=1; }
+    else
+        once "$mode: the crash report replaces the early one" '\[crash\] the early report swofty.jump-.*goes, this process.s crash report replaces it'
+    fi
+    if [[ $mode == jump_caught ]]; then
+        for s in 'Swofty early report of a jump' '== Registers' 'caller taken from the stack' 'Fake_Call_Null_Here' '== Loaded modules' '== loader.log'; do
+            if grep -qF "$s" "$SW"/jump-*.txt; then echo "ok  : $mode: the early report has '$s'"; else echo "FAIL: $mode: the early report lacks '$s'"; status=1; fi
+        done
+        if grep -qE 'cut short|^== (Threads|Minidump)' "$SW"/jump-*.txt; then echo "FAIL: $mode: the early report has a section it must not have, or one cut short"; status=1; else echo "ok  : $mode: no thread list, no minidump, nothing cut short"; fi
     fi
 done
 }
@@ -1085,6 +1159,23 @@ for guard in on off; do
         grep -q 'replay grid: the recorder would copy 0x3000 bytes' "$OUT/replay_grid.out" && echo "ok  : replay grid off: the recorder copies the whole state, as the game does" ||
             { echo "FAIL: replay grid off: the state was changed"; status=1; }
         count "replay grid off: nothing is logged about a skipped state" 0 '\[replay\] session has'
+    fi
+done
+for guard in on off; do
+    echo "==== stored_read ($guard)"
+    code=0
+    SWOFTY_REPLAY_READ_GROW=$([[ $guard == off ]] && echo 0) game_run "$OUT/game/F1_25.exe" stored_read >"$OUT/stored_read.out" 2>&1 || code=$?
+    grep -E '\[replay\] (stored state guard|the replay being read)' "$LOG" || true
+    if [[ $guard == on ]]; then
+        once "stored state on: the guard is armed" '\[replay\] stored state guard armed'
+        once "stored state on: the larger holder is logged" '\[replay\] the replay being read holds 2304 bytes of state for PitStopMG and its holder has room for 1152, so the holder grew to 8192'
+        grep -q 'stored state: the next block is intact' "$OUT/stored_read.out" && echo "ok  : stored state on: the next heap block keeps its bytes" ||
+            { echo "FAIL: stored state on: the next heap block was written over"; status=1; }
+    else
+        once "stored state off: the guard is off" '\[replay\] stored state guard off \(SWOFTY_REPLAY_READ_GROW=0\)'
+        grep -q 'stored state: the next block is overrun' "$OUT/stored_read.out" && echo "ok  : stored state off: the copy runs over the next heap block, as the game's does" ||
+            { echo "FAIL: stored state off: the copy was changed"; status=1; }
+        count "stored state off: nothing is logged about a stored state" 0 '\[replay\] the replay being read'
     fi
 done
 }

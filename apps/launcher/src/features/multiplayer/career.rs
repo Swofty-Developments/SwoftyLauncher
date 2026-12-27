@@ -331,6 +331,16 @@ pub(crate) fn pickable(career: &Career) -> bool {
     career.room.is_none()
 }
 
+/// Why a career's Continue can't be pressed while a room has it open, and where the player goes on with it. Nothing
+/// for the room this launcher is in (`own`), whose card opens it.
+pub(crate) fn open_elsewhere(career: &Career, own: bool) -> Option<String> {
+    let code = career.room.as_deref().filter(|_| !own)?;
+    Some(trf!(
+        "This career is open in room {code}. Join that room to play on.",
+        code = code
+    ))
+}
+
 /// What the Co-op page says in place of its careers with a session module from before career rooms: a headline and
 /// what to do, which is as sure as `own`.
 pub(crate) fn outdated_lines(own: OwnFix) -> [&'static str; 2] {
@@ -344,11 +354,12 @@ pub(crate) fn outdated_lines(own: OwnFix) -> [&'static str; 2] {
 }
 
 /// The name of the room a player's career is played in: theirs, or "Co-op career" while their name isn't
-/// known. Only the two players see it, as the room is private.
+/// known. Only the two players see it, as the room is private. In English in every language, as the room
+/// server gets it.
 pub(crate) fn coop_room_name(player: Option<&str>) -> String {
-    let nameless = || tr("Co-op career").to_owned();
+    let nameless = || "Co-op career".to_owned();
     player.map_or_else(nameless, |name| {
-        fit_room_name(name, |n| trf!("{name}'s career", name = n), nameless)
+        fit_room_name(name, |n| format!("{n}'s career"), nameless)
     })
 }
 
