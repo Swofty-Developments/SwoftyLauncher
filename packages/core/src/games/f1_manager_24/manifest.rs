@@ -13,7 +13,7 @@ pub use super::build::addons::{Kind, PakSet};
 use crate::games::f1_manager_24::build::addons::{CAREER, CUSTOM_TEAM};
 use crate::games::store::{inside, valid_id};
 use crate::manifest::{
-    AddonManifest, Category, Conflict, MANIFEST_FILE, Multiplayer, NativePlugin, Requirement,
+    AddonManifest, Category, Conflict, Launcher, MANIFEST_FILE, Multiplayer, NativePlugin, Requirement,
 };
 use crate::{Error, Result};
 
@@ -176,6 +176,9 @@ pub struct Manifest {
     /// Addon ids or `*` patterns to build before it, as F1 25's `load_after`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub load_after: Vec<String>,
+    /// The program it runs beside the launcher, with its pages, as F1 25's `launcher` without `build`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher: Option<Launcher>,
     /// Which of the container sets in `paks/` a `pak` addon mounts for which values of its `choice` options. Without
     /// it every set is mounted; with it only the listed sets whose `when` all hold, and a set the list leaves out
     /// never is. A change of the option applies at the next start of the game.
@@ -230,7 +233,29 @@ impl Manifest {
             )));
         }
         check_declared(&self.id, &self.operations, &self.conflicts)?;
+        self.check_launcher()?;
         self.check_paks()
+    }
+
+    fn check_launcher(&self) -> Result<()> {
+        let Some(l) = &self.launcher else {
+            return Ok(());
+        };
+        let refuse = |why: String| Err(Error::Manifest(format!("{}: {why}", self.id)));
+        if let Err(why) = l.check() {
+            return refuse(why);
+        }
+        if let Some(p) = l.program.values().find(|p| !inside(p)) {
+            return refuse(format!("{p} is not a path inside the addon's folder"));
+        }
+        if l.build {
+            return refuse(format!(
+                "launcher.build is not supported for {}: its programs can't add to the build, so ship the files in \
+                 the addon",
+                F1_MANAGER_24.name
+            ));
+        }
+        Ok(())
     }
 
     fn check_paks(&self) -> Result<()> {
@@ -417,6 +442,7 @@ impl Manifest {
             "conflicts": self.conflicts,
             "load_after": self.load_after,
             "operations": { "native": self.operations.native },
+            "launcher": self.launcher,
         });
         let mut listing: AddonManifest =
             serde_json::from_value(value).expect("an F1 Manager 2024 manifest reads as an addon listing");
@@ -445,6 +471,29 @@ mod tests {
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
         serde_json::from_value(m).unwrap()
+    }
+
+    #[test]
+    fn a_launcher_program_is_checked_as_f1_25s_and_its_build_is_refused() {
+        let with = |launcher: Value| manifest(serde_json::json!({ "launcher": launcher }));
+        let ok = with(serde_json::json!({ "program": { "linux": "bin/tool" }, "imports": ["zip"] }));
+        ok.check().unwrap();
+        assert_eq!(ok.listing().launcher.unwrap().imports, ["zip"]);
+        for (launcher, says) in [
+            (serde_json::json!({ "program": {} }), "names no program"),
+            (serde_json::json!({ "program": { "linux": "../tool" } }), "inside"),
+            (
+                serde_json::json!({ "program": { "linux": "tool" }, "imports": [".zip"] }),
+                "without the dot",
+            ),
+            (
+                serde_json::json!({ "program": { "linux": "tool" }, "build": true }),
+                "launcher.build",
+            ),
+        ] {
+            let why = with(launcher).check().unwrap_err().to_string();
+            assert!(why.contains(says), "{why}");
+        }
     }
 
     #[test]

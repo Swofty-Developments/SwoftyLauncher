@@ -934,6 +934,10 @@ pub trait Addons: Sync {
     }
     /// The folder the addons are installed in.
     fn addons_dir(&self, root: &Path) -> PathBuf;
+    /// The home launcher addons run against, for a game that has them.
+    fn home(&self, _root: &Path) -> Option<std::sync::Arc<dyn crate::addons::home::Home>> {
+        None
+    }
     fn list(&self, root: &Path) -> Listing;
     /// Installs every addon the folder, zip or rar at `src` holds; each one installed comes back on.
     fn install(&self, root: &Path, src: &Path) -> Vec<crate::Result<Installed>>;

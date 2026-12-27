@@ -37,6 +37,18 @@ impl Shelved for Manifest {
         Manifest::load(dir)
     }
 
+    fn home(root: &Path) -> Option<std::sync::Arc<dyn crate::addons::home::Home>> {
+        Some(std::sync::Arc::new(Store::new(root)))
+    }
+
+    fn stop_program(id: &str) {
+        super::launcher::forget(id);
+    }
+
+    fn starts_off(&self) -> bool {
+        self.launcher.is_some()
+    }
+
     fn changing_addons() -> Option<Box<dyn std::any::Any>> {
         Some(Box::new(super::play::applying_for_change()))
     }
