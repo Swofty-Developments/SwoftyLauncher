@@ -147,11 +147,15 @@ impl Block {
     }
 }
 
+/// What an exclusion can't do in McAfee, said wherever one is advised.
+pub(crate) const MCAFEE_EXCLUSIONS: &str = "McAfee drops an exclusion when the file changes, so after a launcher \
+     update the block can come back: exclude the folder if McAfee lets you, or report the false alarm to McAfee.";
+
 fn restore(folder: &str) -> String {
     format!(
         "Swofty's programs aren't code-signed, and some antivirus programs flag them for it. Restore it in \
          Windows Security > Virus & threat protection > Protection history, or in your antivirus, add an \
-         exclusion for the folder {folder}, then try again."
+         exclusion for the folder {folder}, then try again. {MCAFEE_EXCLUSIONS}"
     )
 }
 
@@ -194,6 +198,14 @@ mod tests {
             assert_eq!(Blocker::from_code(code), None, "{code}");
             assert_eq!(Block::from_code(Path::new(CLI), code), None, "{code}");
         }
+    }
+
+    #[test]
+    fn an_antivirus_block_says_what_mcafee_does_to_an_exclusion() {
+        let block = Block::from_code(Path::new(CLI), 225).unwrap();
+        assert!(block.text().ends_with(MCAFEE_EXCLUSIONS), "{}", block.text());
+        let denied = Block::from_code(Path::new(CLI), 5).unwrap();
+        assert!(!denied.text().contains("McAfee"), "{}", denied.text());
     }
 
     #[test]

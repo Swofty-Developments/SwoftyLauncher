@@ -375,13 +375,20 @@ impl Cause {
                         .to_owned(),
                 }
             }
-            Self::Antivirus { names, .. } => format!(
-                "To fix it, close F1 25, open {}, restore or allow {PROXY} and F1_25.exe if it blocked them, add \
-                 exclusions for the game folder ({}) and the launcher folder, and turn off its DLL or behaviour \
-                 protection for F1_25.exe (a folder exclusion is often not enough), then launch again.",
-                names[0],
-                game.display()
-            ),
+            Self::Antivirus { names, .. } => {
+                let mcafee = match names.iter().any(|n| n.to_ascii_lowercase().contains("mcafee")) {
+                    true => format!(" {}", crate::platform::app_control::MCAFEE_EXCLUSIONS),
+                    false => String::new(),
+                };
+                format!(
+                    "To fix it, close F1 25, open {}, restore or allow {PROXY} and F1_25.exe if it blocked them, \
+                     add exclusions for the game folder ({}) and the launcher folder, and turn off its DLL or \
+                     behaviour protection for F1_25.exe (a folder exclusion is often not enough), then launch \
+                     again.{mcafee}",
+                    names[0],
+                    game.display()
+                )
+            }
             Self::Unexplained { hooks, .. } => {
                 let close = if hooks.is_empty() {
                     String::new()
