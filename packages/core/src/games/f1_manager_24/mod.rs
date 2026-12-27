@@ -21,6 +21,7 @@ pub mod multiplayer;
 pub mod native;
 pub mod pak_import;
 pub mod play;
+pub mod plugins;
 pub mod saves;
 pub mod seasons;
 pub mod stand_in;

@@ -90,6 +90,9 @@ pub struct Built {
     /// `track.slots` capability ([`super::native::TrackSlot`]).
     #[serde(default)]
     pub track_slots: Vec<super::native::TrackSlot>,
+    /// The tracks addons added, for `plugins.json`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_tracks: Vec<super::plugins::AddedTrack>,
     /// The career type look the build mounted its career-scoped pak sets for; none when no addon has such a set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
