@@ -2709,6 +2709,34 @@ fn stand_ins_copy_the_table_a_pak_addon_mounts_and_keep_its_entries() {
 }
 
 #[test]
+fn steams_launch_option_is_asked_for_a_capability_or_a_dll_not_for_scripts() {
+    use crate::games::f1_manager_24::{addons::Store, play::native_asked_in};
+    let dir = Dir::new("native-asked");
+    let root = dir.0.join("data");
+    let asked = |extra: serde_json::Value| {
+        let mut manifest = json!({ "id": "a.f1m-addon", "name": "Addon", "version": "1.0.0", "kind": ["ui"],
+            "compat": { "game": "f1_manager_24", "std": "^1" } });
+        manifest
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        dir.file(
+            "data/games/f1_manager_24/addons/a.f1m-addon/swofty.json",
+            manifest.to_string().as_bytes(),
+        );
+        Store::new(&root).set_enabled("a.f1m-addon", true).unwrap();
+        assert_eq!(Store::new(&root).on().len(), 1, "{manifest}");
+        native_asked_in(&root, None)
+    };
+    dir.file("data/games/f1_manager_24/addons/a.f1m-addon/scripts/main.js", b"");
+    assert!(!asked(json!({})));
+    assert!(asked(json!({ "native": ["race.read"] })));
+    assert!(asked(
+        json!({ "operations": { "native": [{ "dll": "native/addon.dll" }] } })
+    ));
+}
+
+#[test]
 fn a_stand_in_is_made_only_for_an_id_a_save_races_and_only_then_is_native_asked() {
     let dir = Dir::new("standins-raced");
     let saves = dir.0.join("SaveGames");
@@ -3124,11 +3152,34 @@ fn the_hash_is_the_same_in_every_install_and_follows_the_files() {
             &track,
             &dir.0,
             &mut Hashes::open(dir.0.join("hashes.json")),
+            &mut Reading::default(),
         )
     };
     assert_eq!(hash(&one, 29), hash(&two, 45));
     two.file("art/flag.svg", b"<svg></svg>");
     assert_ne!(hash(&one, 29), hash(&two, 29));
+}
+
+/// Its time in CI's `junit.xml` is what a quarter of a gigabyte of a track's containers takes on the first Play.
+#[test]
+fn reading_a_quarter_gigabyte_of_track_files_shows_how_far_it_is_and_is_done_once() {
+    let dir = Dir::new("hash-large");
+    dir.file("paks/large.ucas", b"");
+    let path = dir.0.join("paks/large.ucas");
+    let large = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    large.set_len(256 << 20).unwrap();
+    drop(large);
+    let mut hashes = Hashes::open(dir.0.join("hashes.json"));
+    let mut reading = Reading {
+        done: 0,
+        total: 512 << 20,
+    };
+    assert_eq!(reading.sha256(&path, &mut hashes).len(), 64);
+    let seen = crate::counted().unwrap();
+    assert_eq!((seen.what.as_str(), seen.done, seen.total), (READING, 256, 512));
+    assert!(hashes.known(&path).is_some(), "the next build reads none of it");
+    reading.sha256(&path, &mut hashes);
+    assert_eq!(reading.done, 256 << 20);
 }
 
 #[test]

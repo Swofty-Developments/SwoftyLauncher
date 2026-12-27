@@ -765,6 +765,7 @@ impl Applier for Tracks {
 /// The built tracks as `plugins.json` lists them.
 fn added(built: &[Planned], cx: &Ctx) -> Vec<AddedTrack> {
     let mut hashes = Hashes::open(cx.work.join("track-hashes.json"));
+    let mut reading = Reading::new(built.iter().filter(|p| p.slot.is_new()), &hashes);
     let out = built
         .iter()
         .filter(|p| p.slot.is_new())
@@ -776,12 +777,62 @@ fn added(built: &[Planned], cx: &Ctx) -> Vec<AddedTrack> {
                 addon: p.record.addon.clone(),
                 version: p.addon.version.clone(),
                 name: p.track.name.clone(),
-                hash: track_hash(&p.record.data, &p.track, &p.addon.dir, &mut hashes),
+                hash: track_hash(&p.record.data, &p.track, &p.addon.dir, &mut hashes, &mut reading),
             })
         })
         .collect();
     hashes.save();
+    crate::counted_all();
     out
+}
+
+/// What the checksums of the tracks' files have read of what they have to, which Play shows: the first build with a
+/// track, or with a new version of it, reads its whole containers.
+#[derive(Default)]
+struct Reading {
+    done: u64,
+    total: u64,
+}
+
+/// What Play is on while [`Reading`] counts, in megabytes.
+pub const READING: &str = "checking the track files";
+
+impl Reading {
+    fn new<'a, 'b: 'a>(built: impl Iterator<Item = &'a Planned<'b>>, hashes: &Hashes) -> Self {
+        let mut files = BTreeSet::new();
+        for p in built {
+            files.extend(
+                track_files(&p.track, &p.addon.dir)
+                    .iter()
+                    .filter_map(|rel| crate::games::store::pack_path(rel).map(|f| p.addon.dir.join(f))),
+            );
+        }
+        let total = files
+            .iter()
+            .filter(|f| hashes.known(f).is_none())
+            .filter_map(|f| std::fs::metadata(f).ok())
+            .map(|m| m.len())
+            .sum();
+        if total > 0 {
+            crate::now_doing(READING);
+        }
+        Self { done: 0, total }
+    }
+
+    fn sha256(&mut self, path: &Path, hashes: &mut Hashes) -> String {
+        let (before, total) = (self.done, self.total);
+        let mut read = 0;
+        let sha = hashes.sha256_with(path, &mut |bytes| {
+            read = bytes;
+            let mb = |b: u64| (b >> 20) as usize;
+            if mb(total) > 0 {
+                crate::now_counting(READING, mb(before + bytes), mb(total));
+            }
+            Ok(())
+        });
+        self.done += read;
+        sha.unwrap_or_default()
+    }
 }
 
 /// The files of the addon folder `dir` a track uses, in path order: the ones its record names, and the containers
@@ -839,7 +890,7 @@ fn canonical(value: &Value, out: &mut String) {
 
 /// SHA-256 over the record's data without its id, then each file it uses: its path, size and digest. Equal in every
 /// install that has the same track.
-fn track_hash(data: &Value, track: &Track, dir: &Path, hashes: &mut Hashes) -> String {
+fn track_hash(data: &Value, track: &Track, dir: &Path, hashes: &mut Hashes, reading: &mut Reading) -> String {
     let mut data = data.clone();
     if let Some(map) = data.as_object_mut() {
         map.remove("id");
@@ -854,7 +905,7 @@ fn track_hash(data: &Value, track: &Track, dir: &Path, hashes: &mut Hashes) -> S
             continue;
         };
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
-        let sha = hashes.sha256(&path).unwrap_or_default();
+        let sha = reading.sha256(&path, hashes);
         hash.update(format!("{rel}\0{size}\0{sha}\n"));
     }
     hex(&hash.finalize())

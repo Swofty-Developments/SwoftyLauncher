@@ -4148,6 +4148,7 @@ fn a_plugin_is_placed_with_plugins_json_and_restore_and_the_sweep_take_it_out() 
     let t = Tree::new("plugins-apply");
     let game = game(&t);
     let dist = dist(&t);
+    t.file("dist/version.dll", &[b"MZ ", native::LOADER_MARK].concat());
     let build_dir = t.0.join("build");
     let mut built = built_with_a_plugin(&t);
     arm_known(&build_dir, &game, Some(&dist), &mut built).unwrap();
@@ -4207,6 +4208,22 @@ fn scripts_alone_place_the_core_for_api_and_nothing_else_is_armed() {
     assert_eq!(arm.capabilities, [native::API]);
     assert!(arm.addons.is_empty());
     assert_eq!(built.files.len(), 3);
+    assert_eq!(arm.backups, native::game_path(&t.0.join("career-backups")));
+}
+
+#[test]
+fn the_core_is_told_the_launchers_own_folder_of_career_backups() {
+    let root = Path::new("data");
+    assert_eq!(
+        build::build_dir(root).with_file_name(saves::BACKUPS_DIR),
+        root.join(saves::BACKUPS)
+    );
+    assert_eq!(
+        native::arm_of(&[("a".into(), vec!["career.live".into()])], "abc")
+            .unwrap()
+            .backups,
+        ""
+    );
 }
 
 #[test]

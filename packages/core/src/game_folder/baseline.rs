@@ -145,17 +145,26 @@ impl Hashes {
     }
 
     pub fn sha256(&mut self, path: &Path) -> Result<String> {
+        self.sha256_with(path, &mut |_| Ok(()))
+    }
+
+    /// [`Hashes::sha256`] that tells `read` how many bytes it has read so far, and ends with its error.
+    pub(crate) fn sha256_with(
+        &mut self,
+        path: &Path,
+        read: &mut dyn FnMut(u64) -> Result<()>,
+    ) -> Result<String> {
         if let Some(sha) = self.known(path) {
             return Ok(sha);
         }
         let before = Stamp::of(path);
-        let sha = sha256_file(path)?;
+        let sha = sha256_watched(path, read)?;
         self.took(path, before, &sha);
         Ok(sha)
     }
 
     /// The digest of `path` when its metadata still matches.
-    pub(super) fn known(&self, path: &Path) -> Option<String> {
+    pub(crate) fn known(&self, path: &Path) -> Option<String> {
         let (was, sha) = self.files.get(path)?;
         Stamp::of(path).filter(|now| now.same(was)).map(|_| sha.clone())
     }
