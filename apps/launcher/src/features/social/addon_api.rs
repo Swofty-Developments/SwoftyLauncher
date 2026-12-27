@@ -119,7 +119,7 @@ impl launcher_api::Social for Bridge {
         self.snapshot.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn from_browser(&self, addon: &str) -> Option<bool> {
+    fn listing(&self, addon: &str) -> Option<bool> {
         self.looked
             .read()
             .unwrap_or_else(|e| e.into_inner())
@@ -141,7 +141,7 @@ impl launcher_api::Social for Bridge {
         if known {
             return;
         }
-        if self.from_browser(addon) == Some(true) {
+        if self.listing(addon) == Some(true) {
             self.actions().push(Action::Asked(addon.to_owned()));
         } else {
             self.asking().insert(addon.to_owned());
@@ -255,7 +255,7 @@ impl Shell {
     /// Whether the player turned `addon`'s Friends switch on; none until the add-on is known to use it, and none for
     /// one that isn't the Addon Browser's.
     pub(crate) fn addon_friends(&self, addon: &str) -> Option<bool> {
-        (launcher_api::Social::from_browser(&*self.social.addon_bridge, addon) == Some(true))
+        (launcher_api::Social::listing(&*self.social.addon_bridge, addon) == Some(true))
             .then(|| self.store.config().addon_friends.get(addon).copied())
             .flatten()
     }
@@ -439,7 +439,7 @@ mod tests {
         let bridge = Bridge::default();
         bridge.asked("you.mine");
         assert_eq!(
-            bridge.from_browser("you.mine"),
+            bridge.listing("you.mine"),
             None,
             "the call itself looks at nothing"
         );
@@ -452,16 +452,14 @@ mod tests {
             "one with a launcher plugin is looked at before it asks"
         );
         let found = |listed| {
-            let looked = browser::Looked {
-                listed,
-                ..browser::Looked::default()
-            };
+            let mut looked = browser::Looked::default();
+            looked.listed = listed;
             let mut all = bridge.looked.write().unwrap();
             all.insert("you.mine".into(), (looked, Instant::now()));
         };
         found(false);
         bridge.asked("you.mine");
-        assert_eq!(bridge.from_browser("you.mine"), Some(false));
+        assert_eq!(bridge.listing("you.mine"), Some(false));
         assert!(bridge.actions().is_empty() && bridge.to_look_up(Vec::new(), LOOK_EVERY).is_empty());
         found(true);
         bridge.asked("you.mine");

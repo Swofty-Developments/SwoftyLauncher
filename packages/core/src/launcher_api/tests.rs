@@ -24,7 +24,7 @@ impl Social for Fake {
     fn snapshot(&self) -> Arc<Snapshot> {
         Arc::new(self.snapshot.lock().unwrap().clone())
     }
-    fn from_browser(&self, _: &str) -> Option<bool> {
+    fn listing(&self, _: &str) -> Option<bool> {
         *self.listed.lock().unwrap()
     }
     fn friends_allowed(&self, _: &str) -> bool {

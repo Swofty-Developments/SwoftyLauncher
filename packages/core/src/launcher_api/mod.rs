@@ -80,7 +80,7 @@ pub trait Social: Send + Sync {
     fn snapshot(&self) -> Arc<Snapshot>;
     /// Whether this add-on is one the Addon Browser lists, as installed from there ([`browser::look`]); none until the
     /// launcher has looked, which it never does on this call.
-    fn from_browser(&self, addon: &str) -> Option<bool>;
+    fn listing(&self, addon: &str) -> Option<bool>;
     /// Whether this add-on's Friends switch is on, as it is until the player turns it off.
     fn friends_allowed(&self, addon: &str) -> bool;
     /// The add-on asked for something behind the switch: the launcher looks where it is from, and its page shows the
@@ -383,7 +383,7 @@ impl Api {
             _ => {}
         }
         self.social.asked(addon);
-        match self.social.from_browser(addon) {
+        match self.social.listing(addon) {
             Some(true) => {}
             Some(false) => {
                 return Err(ApiError::new(
@@ -617,6 +617,6 @@ impl Api {
     }
 
     fn friends_on(&self, addon: &str) -> bool {
-        self.social.from_browser(addon) == Some(true) && self.social.friends_allowed(addon)
+        self.social.listing(addon) == Some(true) && self.social.friends_allowed(addon)
     }
 }
