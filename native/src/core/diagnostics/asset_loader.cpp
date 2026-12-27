@@ -1,5 +1,6 @@
 #include "core/diagnostics/asset_loader.hpp"
 #include "core/diagnostics/asset_loader_logic.hpp"
+#include "core/diagnostics/crash/stall_limit_logic.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -17,7 +18,8 @@
 
 // The load-stall report's asset loader and memory section. A signature gives the global of the game's resource module, once
 // at the ready stage. Nothing is hooked and nothing is written: the report reads the loader with the core's page-table
-// checked reads. On a build whose fields are not proven the loader is not read.
+// checked reads, and stops after the report's time limit (stall_limit). On a build whose fields are not proven the loader is not
+// read. A second signature gives the global of the asset manifest, which names the archives; without it their hashes are shown.
 //
 // The memory line holds sums only. The other programs on the PC are the player's own business, so no name is kept or written.
 // SWOFTY_MENU_SCENE_LOG=0 turns the section off, together with the main menu's scene (boot_route.cpp).
@@ -29,6 +31,8 @@ namespace bp = runtime::build_proof;
 
 const runtime::Sig S_MODULE{"the resource module", al::kPattern, al::kKbModule, runtime::Sig::riprel, 0, 3, 7};
 
+const runtime::Sig S_MANIFEST{"the asset manifest", al::kManifestPattern, al::kKbManifest, runtime::Sig::riprel, 0x1a, 0x1d, 7};
+
 constexpr bp::Proof LAYOUT{"the asset file loader's fields behind the resource module (+0x58)",
                            bp::bit(bp::Build::kb) | bp::bit(bp::Build::ea) | bp::bit(bp::Build::steam_1_0_145) |
                                bp::bit(bp::Build::ea_1_0_145)};
@@ -37,13 +41,16 @@ constexpr bp::Gate GATE{"the asset loader in the load-stall report", &LAYOUT};
 constexpr size_t MAX_PROCESSES = 1024;
 
 constinit std::atomic<bool> on{false};
-constinit std::atomic<uint64_t> module_at{0};
+constinit std::atomic<uint64_t> module_at{0}, manifest_at{0};
+constinit uint64_t began = 0;
+constinit bool cut = false;
 constinit al::Loader loader{};
 constinit al::Process processes[MAX_PROCESSES]{};
 
 bool read_game(uint64_t at, void *out, size_t n)
 {
-    if (!at || at + n < at || !swofty::mem::readable(uintptr_t(at), n))
+    cut = cut || runtime::stall_limit::over(began, GetTickCount64());
+    if (cut || !at || at + n < at || !swofty::mem::readable(uintptr_t(at), n))
         return false;
     std::memcpy(out, reinterpret_cast<const void *>(at), n);
     return true;
@@ -121,8 +128,10 @@ void asset_loader_setup()
     if (done || !switched_on())
         return;
     done = true;
-    if (runtime::holds(GATE))
+    if (runtime::holds(GATE)) {
         module_at.store(runtime::find(S_MODULE, "asset loader", "stall"));
+        manifest_at.store(runtime::find(S_MANIFEST, "asset loader", "stall"));
+    }
     on.store(true);
 }
 
@@ -133,10 +142,15 @@ size_t asset_loader_report(char *out, size_t cap)
     stall_order::Out o(out, cap);
     o.put("\n== Asset loader and memory (read while the game runs)\n");
     if (uint64_t at = module_at.load()) {
-        al::capture(read_game, at, loader);
+        began = GetTickCount64();
+        cut = false;
+        al::capture(read_game, at, manifest_at.load(), loader);
         if (loader.thread)
             loader.thread_id = GetThreadId(reinterpret_cast<HANDLE>(uintptr_t(loader.thread)));
         al::text(o, loader);
+        if (cut)
+            o.put("    the reading was cut after %llu ms: what is missing above was not read\n",
+                  (unsigned long long)(GetTickCount64() - began));
     } else
         o.put("  asset loader: not known on this build\n");
     al::text(o, memory());

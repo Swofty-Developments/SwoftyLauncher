@@ -1,6 +1,6 @@
 // Host-native unit test for the load-stall report's asset loader and memory section
-// (native/src/core/diagnostics/asset_loader_logic.hpp): every loader state, the queue and the unfinished files, the resource
-// the loader waits with, a swap, requests left behind, the temporary memory's figures, unreadable and moved fields, and the
+// (native/src/core/diagnostics/asset_loader_logic.hpp): every loader state, the queue and the unfinished files with their
+// archives' names and first resource not ready, damaged lists and name tables, the resource the loader waits with, a swap, requests left behind, the temporary memory's figures, unreadable and moved fields, and the
 // sums of the memory line. Built and run by native/test/run_tests.sh asset_loader.
 
 #include "core/diagnostics/asset_loader_logic.hpp"
@@ -70,12 +70,14 @@ struct Mem {
 struct Game {
     Mem m;
     static constexpr uint64_t global = 0x1000, module = 0x2000, loader = 0x3000, heap = 0x4000, tree = 0x5000, queue = 0x6000,
-                              pending = 0x7000, info = 0x8000, list = 0x9000, resource = 0xa000, name = 0xb000;
+                              pending = 0x7000, info = 0x8000, list = 0x9000, resource = 0xa000, name = 0xb000, type = 0xc000,
+                              manifest_global = 0xd000, manifest = 0xe000, slots = 0xf000, marks = 0x10000, tokens = 0x11000,
+                              words = 0x12000, others = 0x13000;
     static constexpr uint64_t MB = 1024 * 1024;
 
     Game()
     {
-        for (uint64_t a = global; a <= name; a += 0x1000)
+        for (uint64_t a = global; a <= others; a += 0x1000)
             m.map(a, 0x800);
         m.put<uint64_t>(global, module);
         m.put<uint64_t>(module + al::kLoader, loader);
@@ -92,21 +94,73 @@ struct Game {
         m.put<uint64_t>(heap + al::kHeapTree, tree);
         m.put<uint64_t>(heap + al::kHeapHeader, 0x20);
         m.put<uint64_t>(tree + 8, (4 * MB + 0x50) << 0x1c);
+        m.text(type, "image");
+        for (uint64_t i = 0; i < 16; i++) {
+            m.put<uint64_t>(others + i * 0x40 + al::kResourceType, type + al::kTypeEntry);
+            m.put<uint64_t>(others + i * 0x40 + al::kResourceName, name + 0x100 + i * 0x20);
+            m.text(name + 0x100 + i * 0x20, ("eaid://car/part_" + std::to_string(i)).c_str());
+        }
+        m.put<uint64_t>(manifest_global, manifest);
+        m.put<uint64_t>(manifest + al::kNames + 0x10, 1);
+        m.put<uint64_t>(manifest + al::kNames + 0x18, slots);
+        m.put<uint64_t>(manifest + al::kNames + 0x20, marks);
+        m.put<uint64_t>(manifest + al::kNames + 0x30, 7);
+        m.put<uint32_t>(manifest + al::kNames + 0x40, 0x20);
+        m.put<uint64_t>(manifest + al::kWords, words);
+        m.put<uint64_t>(manifest + al::kTokens, tokens);
+        m.put<uint32_t>(manifest + al::kTokenCount, 8);
+        const char *parts[] = {"cars", "red", "bull", "erp"};
+        const uint16_t separators[] = {0, 2, 1, 3};
+        for (uint64_t i = 0; i < 4; i++) {
+            m.text(words + i * 16, parts[i]);
+            m.put<uint16_t>(tokens + (3 + i) * 2, uint16_t(separators[i] << 14 | i * 2));
+        }
+        named(0, 0x40, 0x20, 0);
+        named(1, archive, 0x40, 3);
+        m.put<uint64_t>(info, archive);
+    }
+
+    static constexpr uint64_t archive = 0x20;
+
+    void named(uint64_t slot, uint64_t hash, uint8_t mark, uint32_t token)
+    {
+        m.put<uint8_t>(marks + 1 + slot, mark);
+        m.put<uint64_t>(slots + (1 + slot) * 16, hash);
+        m.put<uint64_t>(slots + (1 + slot) * 16 + 8, 0x80000000u | token);
+    }
+
+    void file(uint64_t at, uint32_t resources, uint32_t done, uint64_t entries)
+    {
+        m.put<uint64_t>(at, archive);
+        m.put<uint32_t>(at + al::kResources, resources);
+        m.put<uint32_t>(at + al::kDone, done);
+        m.put<uint64_t>(at + al::kResourceList, entries);
+        for (uint64_t i = 0; i < resources; i++) {
+            m.put<uint64_t>(entries + i * 8, others + i * 0x40);
+            m.put<uint8_t>(others + i * 0x40 + al::kStatus, al::kReady);
+        }
+    }
+
+    void pending_one(uint32_t resources, uint32_t done)
+    {
+        file(info + 0x100, resources, done, list + 0x200);
+        m.put<uint64_t>(pending, info + 0x100);
+        m.put<uint64_t>(loader + al::kPendingEnd, pending + 8);
     }
 
     void waits()
     {
         m.put<uint32_t>(loader + al::kState, al::kWaiting);
         m.put<uint64_t>(loader + al::kFile, info);
-        m.put<uint32_t>(info + al::kResources, 9);
-        m.put<uint32_t>(info + al::kDone, 3);
-        m.put<uint64_t>(info + al::kResourceList, list);
+        file(info, 9, 3, list);
         m.put<uint64_t>(loader + al::kIndex, 5);
         m.put<uint64_t>(list + 5 * 8, resource);
         for (uint64_t at : {resource, loader + al::kBlocked}) {
             m.put<uint64_t>(at, 0x1234567890abcdef);
             m.put<uint64_t>(at + al::kResourceName, name);
         }
+        m.put<uint64_t>(resource + al::kResourceType, type + al::kTypeEntry);
+        m.put<uint8_t>(resource + al::kStatus, 1);
         m.text(name, "eaid://some_package/some.image");
         m.put<uint8_t>(resource + al::kPieces, 4);
         piece(0, 0x64617461, 90 * MB);
@@ -124,7 +178,7 @@ struct Game {
     al::Loader loader_now()
     {
         al::Loader l;
-        al::capture(m.reader(), global, l);
+        al::capture(m.reader(), global, manifest_global, l);
         return l;
     }
 
@@ -152,17 +206,27 @@ static void test_idle()
     CHECK(has(b, "(has nothing in hand), thread 4711; waiting requests 0"));
 }
 
-static void test_waits_for_room()
+static void test_waits_for_memory()
 {
     Game g;
     g.waits();
     g.m.put<uint64_t>(Game::loader + al::kQueueEnd, Game::queue + 3 * 8);
-    CHECK(g.text() == "  asset loader: state 2 (waits for room in its temporary memory); waiting requests 3; files read but not "
-                      "finished 0\n"
-                      "    file in hand: resources done 3 of 9\n"
-                      "    waits with resource eaid://some_package/some.image, temporary pieces 3, together "
-                      "19.00 MB, biggest 12.00 MB\n"
-                      "    temporary memory: 48.00 of 64.00 MB used, largest free piece 4.00 MB\n");
+    CHECK(
+        g.text() ==
+        "  asset loader: state 2 (no memory for a resource: temporary memory or its own); waiting requests 3; files read but not "
+        "finished 0\n"
+        "    file in hand: cars/red_bull.erp, first resource not ready is 6 of 9: eaid://some_package/some.image, type image, "
+        "status 1 (has its own memory, its data is not read)\n"
+        "    waits with resource eaid://some_package/some.image, type image, status 1 (has its own memory, its data is not "
+        "read); its own memory: 1 pieces, together 90.00 MB; temporary memory: 3 pieces, together 19.00 MB, biggest 12.00 MB, "
+        "largest free piece 4.00 MB\n"
+        "    temporary memory: 48.00 of 64.00 MB used, largest free piece 4.00 MB\n");
+    g.m.put<uint8_t>(Game::resource + al::kStatus, 0);
+    CHECK(has(g.text(),
+              "waits with resource eaid://some_package/some.image, type image, status 0 (no memory of its own yet); its "
+              "own memory: 1 pieces"));
+    g.m.put<uint8_t>(Game::heap + al::kHeapMade, 0);
+    CHECK(has(g.text(), "biggest 12.00 MB\n"));
     g.m.put<uint64_t>(Game::resource, 1);
     CHECK(has(g.text(), "waits with resource eaid://some_package/some.image\n"));
     g.m.put<uint64_t>(Game::loader + al::kIndex, ~0ull);
@@ -182,10 +246,10 @@ static void test_swap()
     g.m.put<uint64_t>(swap + al::kSwapResource, Game::resource);
     g.m.put<uint8_t>(Game::resource + al::kStatus, 4);
     CHECK(has(g.text(), "state 2 (waits for the old data of a resource it swaps)"));
-    CHECK(has(g.text(), "waits with resource eaid://some_package/some.image\n"));
+    CHECK(has(g.text(), "waits with resource eaid://some_package/some.image, type image, status 4 (being unloaded)\n"));
     g.m.put<uint8_t>(Game::resource + al::kStatus, 0);
-    CHECK(has(g.text(), "state 2 (waits for room in its temporary memory, to swap a resource)"));
-    CHECK(has(g.text(), "some.image, temporary pieces 3, together 19.00 MB, biggest 12.00 MB\n"));
+    CHECK(has(g.text(), "state 2 (no memory for a resource it swaps: temporary memory or its own)"));
+    CHECK(has(g.text(), "temporary memory: 3 pieces, together 19.00 MB, biggest 12.00 MB, largest free piece 4.00 MB\n"));
     g.m.put<uint64_t>(swap + al::kSwapResource, 0xdead0000);
     CHECK(has(g.text(), "state 2 (waits, the reason is not readable)"));
     CHECK(!has(g.text(), "waits with resource"));
@@ -232,19 +296,118 @@ static void test_unfinished_files()
     for (uint32_t i = 0; i < 6; i++) {
         uint64_t f = Game::info + 0x100 + i * 0x40;
         g.m.put<uint64_t>(Game::pending + i * 8, f);
-        g.m.put<uint32_t>(f + al::kResources, 10 + i);
-        g.m.put<uint32_t>(f + al::kDone, i);
+        g.file(f, 10 + i, i, Game::list + i * 0x80);
     }
+    g.m.put<uint8_t>(Game::others + 7 * 0x40 + al::kStatus, 2);
     g.m.put<uint64_t>(Game::loader + al::kPendingEnd, Game::pending + 6 * 8);
     std::string t = g.text();
     CHECK(has(t, "files read but not finished 6\n"));
-    CHECK(has(t, "    not finished: resources done 0 of 10, 1 of 11, 2 of 12, 3 of 13 (2 more not shown)\n"));
+    CHECK(has(t,
+              "    not finished: cars/red_bull.erp, first resource not ready is 8 of 10: eaid://car/part_7, type image, status 2 "
+              "(its data is read, it is not made)\n"));
+    CHECK(has(t, "is 8 of 13:"));
+    CHECK(!has(t, "is 8 of 14:"));
+    CHECK(has(t, "    not finished: 2 more not shown\n"));
     g.m.put<uint64_t>(Game::pending + 8, 0xdead0000);
-    CHECK(has(g.text(), "resources done 0 of 10, not readable, 2 of 12"));
+    CHECK(has(g.text(), "    not finished: (no name), its resources are not readable\n"));
+    CHECK(has(g.text(), "is 8 of 12:"));
     g.m.put<uint64_t>(Game::loader + al::kPendingEnd, Game::pending + 9);
     CHECK(has(g.text(), "files read but not finished not readable"));
     g.m.put<uint64_t>(Game::loader + al::kQueueEnd, Game::queue - 8);
     CHECK(has(g.text(), "waiting requests not readable"));
+}
+
+static void test_first_not_ready()
+{
+    Game g;
+    g.pending_one(5, 2);
+    CHECK(has(g.text(), "not finished: cars/red_bull.erp, all 5 resources ready\n"));
+    const char *status[] = {"0 (no memory of its own yet)",
+                            "1 (has its own memory, its data is not read)",
+                            "2 (its data is read, it is not made)",
+                            nullptr,
+                            "4 (being unloaded)",
+                            "5 (unloaded)",
+                            "6 (not known)"};
+    for (uint8_t i = 0; i < 7; i++) {
+        if (!status[i])
+            continue;
+        g.m.put<uint8_t>(Game::others + 3 * 0x40 + al::kStatus, i);
+        CHECK(has(g.text(), ("is 4 of 5: eaid://car/part_3, type image, status " + std::string(status[i]) + "\n").c_str()));
+    }
+    g.m.put<uint8_t>(Game::others + al::kStatus, 0);
+    CHECK(has(g.text(), "is 4 of 5:"));
+    g.m.put<uint64_t>(Game::others + 3 * 0x40 + al::kResourceType, Game::type + 0x20 + al::kTypeEntry);
+    for (uint64_t i = 0; i < 20; i++)
+        g.m.put<char>(Game::type + 0x20 + i, char('a' + i));
+    CHECK(has(g.text(), "part_3, type abcdefghijklmnop, status 6"));
+    g.m.put<uint64_t>(Game::others + 3 * 0x40 + al::kResourceType, 0x5);
+    CHECK(has(g.text(), "part_3, type not readable, status 6"));
+    g.m.put<uint64_t>(Game::others + 3 * 0x40 + al::kResourceName, 0xdead0000);
+    CHECK(has(g.text(), "is 4 of 5: (no name), type not readable, status 6"));
+    g.pending_one(0, 0);
+    CHECK(has(g.text(), "all 0 resources ready\n"));
+}
+
+static void test_damaged_list()
+{
+    const char *unread = "    not finished: cars/red_bull.erp, its resources are not readable\n";
+    constexpr uint64_t f = Game::info + 0x100;
+    Game g;
+    g.pending_one(5, 2);
+    for (uint64_t entry : {uint64_t(0), uint64_t(0xdead0000), ~0ull}) {
+        g.m.put<uint64_t>(Game::list + 0x200 + 3 * 8, entry);
+        CHECK(has(g.text(), "    not finished: cars/red_bull.erp, first resource not ready is 4 of 5: not readable\n"));
+    }
+    g.m.put<uint32_t>(f + al::kDone, 6);
+    CHECK(has(g.text(), unread));
+    g.m.put<uint32_t>(f + al::kDone, 0);
+    g.m.put<uint32_t>(f + al::kResources, al::kMaxResources + 1);
+    CHECK(has(g.text(), unread));
+    g.pending_one(5, 2);
+    g.m.put<uint32_t>(f + al::kResources, al::kMaxResources);
+    CHECK(has(g.text(), "is 6 of 65536: not readable\n"));
+    for (uint64_t list : {uint64_t(0), ~0ull - 7}) {
+        g.m.put<uint64_t>(f + al::kResourceList, list);
+        CHECK(!has(g.text(), "part_"));
+        CHECK(has(g.text(), "not readable\n"));
+    }
+}
+
+static void test_archive_names()
+{
+    const char *hash = "    not finished: archive x0000000000000020, all 5 resources ready\n";
+    constexpr uint64_t names = Game::manifest + al::kNames;
+    auto with = [&](auto change) {
+        Game g;
+        g.pending_one(5, 2);
+        change(g);
+        return g.text();
+    };
+    CHECK(has(with([](Game &) {}), "cars/red_bull.erp, all 5"));
+    CHECK(has(with([](Game &g) { g.m.put<uint64_t>(Game::manifest_global, 0); }), hash));
+    CHECK(has(with([](Game &g) { g.m.put<uint64_t>(Game::manifest_global, 0xdead0000); }), hash));
+    CHECK(has(with([](Game &g) { g.named(1, 0x60, 0x40, 3); }), hash));
+    CHECK(has(with([](Game &g) { g.m.put<uint32_t>(names + 0x40, 0); }), hash));
+    CHECK(has(with([](Game &g) { g.m.put<uint64_t>(names + 0x18, 0xdead0000); }), hash));
+    CHECK(has(with([](Game &g) { g.m.put<uint64_t>(names + 0x20, 0xdead0000); }), hash));
+    CHECK(has(with([](Game &g) { g.m.put<uint64_t>(Game::manifest + al::kTokens, 0xdead0000); }), hash));
+    CHECK(has(with([](Game &g) { g.m.put<uint64_t>(Game::manifest + al::kWords, 0xdead0000); }), hash));
+    CHECK(has(with([](Game &g) { g.m.put<uint32_t>(Game::manifest + al::kTokenCount, 5); }), hash));
+    std::string endless = with([](Game &g) {
+        for (uint64_t i = 0; i < 0x400; i++)
+            g.m.put<uint16_t>(Game::tokens + i * 2, 0);
+        g.m.put<uint32_t>(Game::manifest + al::kTokenCount, 0x400);
+    });
+    CHECK(has(endless, "    not finished: cars/cars/"));
+    CHECK(has(endless, ", all 5 resources ready\n"));
+    std::string full = with([](Game &g) {
+        for (uint64_t i = 0; i < 0x700; i++)
+            g.m.put<uint8_t>(Game::marks + i, 0xff);
+        g.m.put<uint32_t>(names + 0x40, 1);
+        g.m.put<uint32_t>(names + 0x44, 0);
+    });
+    CHECK(has(full, hash));
 }
 
 static void test_heap()
@@ -334,11 +497,14 @@ static void test_small_buffer()
 int main()
 {
     test_idle();
-    test_waits_for_room();
+    test_waits_for_memory();
     test_swap();
     test_other_states();
     test_left_behind();
     test_unfinished_files();
+    test_first_not_ready();
+    test_damaged_list();
+    test_archive_names();
     test_heap();
     test_not_readable();
     test_memory();
