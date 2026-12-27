@@ -2674,5 +2674,5 @@
   "Your game is missing something rooms need, and UE4SS in your F1 Manager 2024 folder may be why. Close the game, move {file} out of {folder} while you play in rooms (put it back afterwards), then press Play again.": "게임에 방에 필요한 것이 빠져 있으며, F1 Manager 2024 폴더의 UE4SS가 원인일 수 있습니다. 게임을 닫고, 방에서 플레이하는 동안 {file}을(를) {folder}에서 옮긴 뒤(나중에 다시 넣으세요) 플레이를 다시 누르세요.",
   "Season cars are off this time": "이번에는 시즌 차량이 꺼져 있습니다",
   "The season's cars are stock this time because the game crashed just after they were last put on, and the next start tries them again.": "지난번에 시즌 차량을 적용한 직후 게임이 충돌해 이번에는 기본 차량이며, 다음 실행에서 다시 시도합니다.",
-  "The season's cars are stock this time because the game crashed just after they were last put on, and they're tried again after {count} starts.": "지난번에 시즌 차량을 적용한 직후 게임이 충돌해 이번에는 기본 차량이며, {count}번 실행한 뒤 다시 시도합니다."
+  "The game crashed just after the season's cars were last put on, so {count} starts in a row, this one included, have stock cars, and the start after those tries them again.": "지난번에 시즌 차량을 적용한 직후 게임이 충돌해, 이번을 포함해 {count}번 연속 실행은 기본 차량이며, 그다음 실행에서 다시 시도합니다."
 }

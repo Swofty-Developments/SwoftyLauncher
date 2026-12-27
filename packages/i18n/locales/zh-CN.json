@@ -2631,5 +2631,5 @@
   "Your game is missing something rooms need, and UE4SS in your F1 Manager 2024 folder may be why. Close the game, move {file} out of {folder} while you play in rooms (put it back afterwards), then press Play again.": "你的游戏缺少房间所需的内容，原因可能是 F1 Manager 2024 文件夹中的 UE4SS。请关闭游戏，在房间游玩期间将 {file} 移出 {folder}（之后放回），然后再次按“开始游戏”。",
   "Season cars are off this time": "本次未启用赛季赛车",
   "The season's cars are stock this time because the game crashed just after they were last put on, and the next start tries them again.": "上次应用赛季赛车后游戏很快崩溃，因此本次使用原版赛车，下次启动时会再次尝试。",
-  "The season's cars are stock this time because the game crashed just after they were last put on, and they're tried again after {count} starts.": "上次应用赛季赛车后游戏很快崩溃，因此本次使用原版赛车，启动 {count} 次后会再次尝试。"
+  "The game crashed just after the season's cars were last put on, so {count} starts in a row, this one included, have stock cars, and the start after those tries them again.": "上次应用赛季赛车后游戏很快崩溃，因此包括本次在内的连续 {count} 次启动使用原版赛车，之后的那次启动会再次尝试。"
 }

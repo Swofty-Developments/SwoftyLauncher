@@ -780,17 +780,22 @@ pub fn looks_held(saved: &Path) -> Option<u32> {
     (held > 0).then_some(held)
 }
 
-/// Whether the core's files placed in the copy in `game_dir` arm the car looks.
-pub fn arms_looks(game_dir: &Path) -> bool {
-    crate::read_json::<serde_json::Value>(&native_dir(game_dir).join(ARM_FILE)).is_ok_and(|arm| {
-        arm["capabilities"]
-            .as_array()
-            .is_some_and(|c| c.iter().any(|n| n == CAREER_LOOKS))
-    })
+/// Whether the core started in the copy in `game_dir` puts car looks on: its placed files arm them, and neither
+/// `looks.off` beside them nor `env` (SWOFTY_F1M_LOOKS) turns them off, which the core takes before its marker.
+pub fn arms_looks(game_dir: &Path, env: Option<&str>) -> bool {
+    let dir = native_dir(game_dir);
+    !matches!(env, Some("off" | "0"))
+        && !dir.join(LOOKS_OFF).exists()
+        && crate::read_json::<serde_json::Value>(&dir.join(ARM_FILE)).is_ok_and(|arm| {
+            arm["capabilities"]
+                .as_array()
+                .is_some_and(|c| c.iter().any(|n| n == CAREER_LOOKS))
+        })
 }
 
 /// looks_guard.hpp's marker and its MAX_STRIKES.
 const LOOKS_GUARD: &str = "looks-guard.json";
+const LOOKS_OFF: &str = "looks.off";
 const LOOKS_MAX_STRIKES: i64 = 4;
 
 /// The fault flag a car look apply arms beside the crash context in the game's `Saved/Swofty` (looks_guard.hpp): the
@@ -1664,6 +1669,20 @@ mod not_loaded_tests {
         assert_eq!(held(r#"{"state":"cooling","strikes":1,"cool":0}"#, ""), None);
         assert_eq!(held(r#"{"state":"ok","strikes":0}"#, "x"), None);
         std::fs::remove_dir_all(&saved).ok();
+    }
+
+    #[test]
+    fn car_looks_turned_off_by_the_player_are_not_put_on() {
+        let game = std::env::temp_dir().join(format!("swofty-f1m-looks-off-{}", std::process::id()));
+        let dir = super::native_dir(&game);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("arm.json"), r#"{"capabilities":["career.looks"]}"#).unwrap();
+        assert!(super::arms_looks(&game, None));
+        assert!(!super::arms_looks(&game, Some("off")));
+        assert!(!super::arms_looks(&game, Some("0")));
+        std::fs::write(dir.join("looks.off"), "").unwrap();
+        assert!(!super::arms_looks(&game, None));
+        std::fs::remove_dir_all(&game).ok();
     }
 
     #[test]

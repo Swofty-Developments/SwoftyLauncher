@@ -1472,7 +1472,10 @@ impl Shell {
                         });
                     if let Some(starts) = looks_held
                         && matches!(&started, Ok(Begun::Started(_)))
-                        && swofty_core::games::f1_manager_24::native::arms_looks(&copy)
+                        && swofty_core::games::f1_manager_24::native::arms_looks(
+                            &copy,
+                            std::env::var("SWOFTY_F1M_LOOKS").ok().as_deref(),
+                        )
                     {
                         let line = looks_held_line(starts);
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
@@ -2188,7 +2191,7 @@ fn looks_held_line(starts: u32) -> String {
         1 => tr("The season's cars are stock this time because the game crashed just after they were last put on, and the next start tries them again.")
             .to_owned(),
         _ => trf!(
-            "The season's cars are stock this time because the game crashed just after they were last put on, and they're tried again after {count} starts.",
+            "The game crashed just after the season's cars were last put on, so {count} starts in a row, this one included, have stock cars, and the start after those tries them again.",
             count = starts
         ),
     }
@@ -2210,7 +2213,7 @@ mod looks_held_tests {
         let next = super::looks_held_line(1);
         assert!(next.contains("next start"), "{next}");
         let later = super::looks_held_line(3);
-        assert!(later.contains("after 3 starts"), "{later}");
+        assert!(later.contains("3 starts in a row, this one included"), "{later}");
     }
 }
 
