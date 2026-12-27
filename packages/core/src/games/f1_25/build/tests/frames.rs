@@ -311,8 +311,11 @@ fn replace_keeping_size_and_time(path: &Path, data: &[u8], len: u64) {
 fn a_hook_written_file_is_known_by_its_data_up_to_64_mib() {
     let rig = Rig::new("hook");
     let mut builds = 0;
-    for folder in [rig.root.join("addon-data/t.a"), rig.cache().join("addons/t.a")] {
-        for (len, by_data) in [(64 << 20, true), ((64 << 20) + 1, false)] {
+    for (folder, large_by_data) in [
+        (rig.root.join("addon-data/t.a"), false),
+        (rig.cache().join("addons/t.a"), true),
+    ] {
+        for (len, by_data) in [(64 << 20, true), ((64 << 20) + 1, large_by_data)] {
             let src = folder.join(format!("{len}.erp"));
             let placed: Vec<Vec<u8>> = [b"kerb ".repeat(900), b"apex ".repeat(900)]
                 .iter()
@@ -326,6 +329,23 @@ fn a_hook_written_file_is_known_by_its_data_up_to_64_mib() {
                 .collect();
             assert_eq!(placed[0] != placed[1], by_data, "{}", src.display());
         }
+    }
+}
+
+/// The launcher and hooks write files in their cache folders again on every build, the same bytes or not.
+#[test]
+fn a_large_cache_file_written_again_with_the_same_bytes_takes_the_kept_refit() {
+    let rig = Rig::new("rewritten");
+    let src = rig.cache().join("addons/t.a/hud.erp");
+    for (n, used) in [(1, 0), (2, 1)] {
+        replace_keeping_size_and_time(&src, &b"kerb ".repeat(900), (64 << 20) + 1);
+        let file = std::fs::File::options().write(true).open(&src).unwrap();
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(n * 1000))
+            .unwrap();
+        let mut built = rig.built(n as usize, &src);
+        fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
+        assert_ne!(built.plan.added["tracks/ring.ERP"], src);
+        assert_eq!(entries(&rig, "used"), used);
     }
 }
 
