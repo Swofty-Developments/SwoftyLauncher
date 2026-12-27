@@ -154,16 +154,15 @@ Armed arm(void *target, bool last)
 {
     WaitSlots os{target};
     Armed a = target ? take_slots(os) : Armed{};
+    const char *way = a.by_value ? "found by address in the table the exe filled at load" : "from the exe's import table";
     switch (a.state) {
     case State::ARMED:
         swofty::log("[d3d12] window wait armed: %d import slot(s), %s; a stuck Present on another thread gets the window's "
                     "messages handled",
-                    a.slots,
-                    a.by_value ? "found by address in the table the exe filled at load" : "from the exe's import table");
+                    a.slots, way);
         break;
     case State::REFUSED:
-        swofty::log("[d3d12] window wait off: %d import slot(s) of WaitForSingleObject found %s, none could be changed",
-                    a.slots, a.by_value ? "by address" : "in the exe's import table");
+        swofty::log("[d3d12] window wait off: %d import slot(s) of WaitForSingleObject, %s, could not be changed", a.slots, way);
         break;
     case State::SEVERAL:
         swofty::log("[d3d12] window wait off: %d places in the exe hold the address of WaitForSingleObject, not one; none is "

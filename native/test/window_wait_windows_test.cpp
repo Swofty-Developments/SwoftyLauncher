@@ -168,8 +168,8 @@ static void stepping_in()
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.lpszClassName = L"SwoftyWindowWaitTest";
     RegisterClassW(&wc);
-    HWND wnd = CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 480, nullptr, nullptr, wc.hInstance,
-                               nullptr);
+    HWND wnd =
+        CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW, 0, 0, 640, 480, nullptr, nullptr, wc.hInstance, nullptr);
     check(wnd != nullptr, "the game has a window");
     if (!wnd)
         return;
