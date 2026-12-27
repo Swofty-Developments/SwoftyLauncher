@@ -505,9 +505,11 @@ pub fn build(
         serde_json::to_string(&picks).unwrap_or_default(),
         serde_json::to_string(&strings).unwrap_or_default()
     );
+    let track_ids = source.track_ids(&std_lib.schemas);
     let standins = source.standins(&std_lib.schemas);
     let startup_intro = source.startup_intro();
     let extra = format!("{extra}\nstandins {standins:?}\nstartup_intro {startup_intro}");
+    let extra = format!("{extra}\ntrack ids {}", track_ids.stamp());
     let old_thinning = std::env::var_os(OLD_THINNING_ENV).is_some();
     let extra = match old_thinning {
         true => format!("{extra}\nold thinning"),
@@ -610,6 +612,8 @@ pub fn build(
 
     let mut resolved = records::resolve(&on, &std_lib.schemas, &picks);
     resolved.skip_core_intro = !startup_intro;
+    built.warnings.extend(track_ids.warnings.iter().cloned());
+    track_ids.apply(&mut resolved);
     built.warnings.append(&mut resolved.warnings);
     built
         .problems
@@ -703,6 +707,8 @@ pub fn build(
                 content: false,
             })
         }));
+    built.added_tracks = std::mem::take(&mut out.added);
+    built.added_tracks.sort_by_key(|t| t.id);
     built
         .warnings
         .extend(out.warnings.drain(..).chain(merged.warnings));

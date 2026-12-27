@@ -1805,6 +1805,7 @@ pub(crate) fn before_start(
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
+        mp::play_room_tracks(root, room.as_ref())?;
     }
     if let (Some(c), Some(t)) = (client.as_ref(), token)
         && c.room().is_some()
