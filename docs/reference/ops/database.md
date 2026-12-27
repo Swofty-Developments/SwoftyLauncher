@@ -635,6 +635,16 @@ Adding a row also updates the table's `_instancecount_`. The game ignores rows b
 
 A mod made for an earlier game version can lower a count and leave stock rows above it. `add-row` writes the new row over those stock keys and the build prints `reuses N stock key(s) of a row above the table's count`. A key another addon wrote at the new row's number still fails the op with `already exists`.
 
+A copied row brings the counts of its nested tables. When another addon added a row to such a table of the source and the copy can't name that row's keys, because neither the catalogue nor the `fields` list does, the row stays behind. The build then lowers the copy's count to the rows it copied, since the game crashes on a row without keys:
+
+```text
+add-row resource_points.data_group_2 (from resource_points.data_group[_metadata_=f1_career_2026]): teams._team_instancecount_ is 12, not the source's 13, because the other rows were not copied (the game crashes on rows that don't exist)
+```
+
+- A later op of the same file that writes the missing row raises the count again. A count in the op's `set` stays as it is set.
+- To copy a list without the rows other addons added, use `"copy": "listed"` with a `fields` list of the game's own rows, and put their count in `set`. The count alone is not enough: with `"copy": "all"` the other rows are copied above it, and the next `add-row` goes behind them.
+- Set the environment variable `SWOFTY_COPY_COUNTS` to `0` for the build to take each count as copied. Players of a multiplayer room need the same setting.
+
 When an addon sets a count to a number below rows that another addon added earlier in the load order, the game doesn't read those rows. The build keeps the count as it was set, warns, and counts the two addons as a database conflict:
 
 ```text
