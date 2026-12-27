@@ -67,6 +67,10 @@ try {
 
 Before an import or a load puts another career in, Swofty Std native copies the running career to the launcher's data folder, in `$DATA/games/f1_manager_24/career-backups/`, as `<date>-<time>-before-addon-<first, career or again>-<addon id>.sav` with the time in UTC. If the player's autosave is of another career, it is copied too, because the game autosaves the new career over it. When a copy fails, for example on a full disk, nothing is replaced: the call answers `unavailable` or `failed` with the reason, and the player sees a message. No addon can turn this off.
 
+::: warning
+Not tested during a race weekend yet. Replace careers between weekends.
+:::
+
 The player gets a career back [from the copies](/f1-manager-2024/guide/db-editor#a-career-an-addon-replaced). The game goes on autosaving after an import, into the career you put in.
 
 `std.tracks.list` has one entry for each added track: `id`, `name`, and `key`, `addon`, `version` and `hash` where the game knows them. `key` names the track on every install. `id` can differ between two players.

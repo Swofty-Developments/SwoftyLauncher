@@ -128,6 +128,10 @@ The bytes are the running career's SQLite database. `career::import_live` puts o
 
 `import_live` and `load_slot` [back up the player's career first](/f1-manager-2024/std/native#the-players-career-is-backed-up-first). When that fails, nothing is replaced and your callback gets the reason.
 
+::: warning
+Not tested during a race weekend yet. Replace careers between weekends.
+:::
+
 ## Unreal objects
 
 ```cpp
