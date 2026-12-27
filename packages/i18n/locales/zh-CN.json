@@ -2568,5 +2568,9 @@
   "{files}. Install it again from the file you installed it from.": "{files}。请用当初安装它的文件重新安装。",
   "{name} is missing its program": "{name} 缺少它的程序",
   "{name} is damaged": "{name} 已损坏",
-  "Reinstall": "重新安装"
+  "Reinstall": "重新安装",
+  "F1 25 was not started": "F1 25 未启动",
+  "F1 25 was not started: EA AntiCheat's own file isn't back in the game folder": "F1 25 未启动：EA AntiCheat 的原始文件尚未恢复到游戏文件夹",
+  "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "EA AntiCheat 的原始文件尚未恢复到游戏文件夹。请关闭 F1 25 和 EA app，然后再次按“开始游戏”。",
+  "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "EA AntiCheat 原始文件的备份缺失。请在 EA app 中为 F1 25 选择“修复”，然后再次按“开始游戏”。"
 }

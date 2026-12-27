@@ -2611,5 +2611,9 @@
   "{files}. Install it again from the file you installed it from.": "{files}. 처음 설치할 때 쓴 파일로 다시 설치하세요.",
   "{name} is missing its program": "{name}의 프로그램이 없습니다",
   "{name} is damaged": "{name}이(가) 손상되었습니다",
-  "Reinstall": "다시 설치"
+  "Reinstall": "다시 설치",
+  "F1 25 was not started": "F1 25를 시작하지 않았습니다",
+  "F1 25 was not started: EA AntiCheat's own file isn't back in the game folder": "F1 25를 시작하지 않았습니다: EA AntiCheat의 원래 파일이 게임 폴더로 돌아오지 않았습니다",
+  "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "EA AntiCheat의 원래 파일이 아직 게임 폴더로 돌아오지 않았습니다. F1 25와 EA app을 닫은 다음 플레이를 다시 누르세요.",
+  "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "EA AntiCheat 원래 파일의 백업이 없습니다. EA app에서 F1 25의 복구를 선택한 다음 플레이를 다시 누르세요."
 }
