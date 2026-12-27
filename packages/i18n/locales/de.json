@@ -2637,5 +2637,14 @@
   "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 von {host} ist nicht in der Lobby. {host} muss im Launcher auf „Erneut versuchen“ drücken.",
   "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "Dieser Raum startet F1 25 mit Swoftys Loader und ohne EA AntiCheat. Deine Addons bleiben aus, und dein Vanilla-Profil wird nicht geändert.",
   "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "F1 25 kann für diesen Raum nicht ohne Swoftys Loader starten. Wähle ein anderes Profil und versuche es erneut.",
-  "This version of F1 25 isn't supported in rooms yet.": "Diese Version von F1 25 wird in Räumen noch nicht unterstützt."
+  "This version of F1 25 isn't supported in rooms yet.": "Diese Version von F1 25 wird in Räumen noch nicht unterstützt.",
+  "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.": "F1 25 lädt noch. Windows zeigt es vielleicht kurz als „Keine Rückmeldung“ an. Schließe es nicht.",
+  "F1 25 was closed while it wasn't responding": "F1 25 wurde geschlossen, während es nicht reagierte",
+  "We couldn't tell why it wasn't responding": "Wir konnten nicht feststellen, warum es nicht reagierte",
+  "F1 25 can stop responding for a moment while it loads. If it was still loading, start it again and give it time. If it happens again, the developers can look at your logs.": "F1 25 kann beim Laden kurz nicht reagieren. Wenn es noch geladen hat, starte es erneut und gib ihm Zeit. Passiert es wieder, können sich die Entwickler deine Logs ansehen.",
+  "Press {button} and say what you were doing when it closed.": "Drücke {button} und beschreibe, was du gemacht hast, als es geschlossen wurde.",
+  "The launcher is sending your logs to the developers…": "Der Launcher sendet deine Logs an die Entwickler…",
+  "Your logs were already sent to the developers. You don't need to send them again.": "Deine Logs wurden bereits an die Entwickler gesendet. Du musst sie nicht noch einmal senden.",
+  "Your logs couldn't be sent by themselves. {why}": "Deine Logs konnten nicht automatisch gesendet werden. {why}",
+  "Closed while not responding {when}": "Geschlossen, während es nicht reagierte: {when}"
 }

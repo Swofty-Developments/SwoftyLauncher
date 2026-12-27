@@ -2592,5 +2592,14 @@
   "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 игрока {host} не в лобби. Игроку {host} нужно нажать «Повторить» в лаунчере.",
   "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "Эта комната запускает F1 25 с загрузчиком Swofty и без EA AntiCheat. Ваши аддоны остаются выключенными, а профиль Vanilla не меняется.",
   "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "F1 25 нельзя запустить для этой комнаты без загрузчика Swofty. Выберите другой профиль и повторите попытку.",
-  "This version of F1 25 isn't supported in rooms yet.": "Эта версия F1 25 пока не поддерживается в комнатах."
+  "This version of F1 25 isn't supported in rooms yet.": "Эта версия F1 25 пока не поддерживается в комнатах.",
+  "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.": "F1 25 всё ещё загружается. Windows может ненадолго показать, что игра не отвечает. Не закрывайте её.",
+  "F1 25 was closed while it wasn't responding": "F1 25 была закрыта, пока не отвечала",
+  "We couldn't tell why it wasn't responding": "Не удалось определить, почему игра не отвечала",
+  "F1 25 can stop responding for a moment while it loads. If it was still loading, start it again and give it time. If it happens again, the developers can look at your logs.": "Во время загрузки F1 25 может ненадолго перестать отвечать. Если игра ещё загружалась, запустите её снова и подождите. Если это повторится, разработчики смогут изучить ваши журналы.",
+  "Press {button} and say what you were doing when it closed.": "Нажмите {button} и расскажите, что вы делали, когда игра закрылась.",
+  "The launcher is sending your logs to the developers…": "Лаунчер отправляет ваши журналы разработчикам…",
+  "Your logs were already sent to the developers. You don't need to send them again.": "Ваши журналы уже отправлены разработчикам. Отправлять их ещё раз не нужно.",
+  "Your logs couldn't be sent by themselves. {why}": "Не удалось автоматически отправить ваши журналы. {why}",
+  "Closed while not responding {when}": "Закрыта, пока не отвечала: {when}"
 }

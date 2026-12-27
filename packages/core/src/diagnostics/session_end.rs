@@ -1,7 +1,7 @@
 //! How a session's game ended, read from its exit code, who stopped it and what the mod loader saw.
 
 use crate::diagnostics::launch::LoaderSeen;
-use crate::session::{CORE_STOPPED_LOAD, Ending, SessionEnd, crash_code};
+use crate::session::{CORE_STOPPED_LOAD, Ending, NOT_RESPONDING, SessionEnd, crash_code};
 
 impl SessionEnd {
     /// `code` is the exit code the session read, or None with `unread`
@@ -137,6 +137,13 @@ impl SessionEnd {
         }
         if let Some(sentence) = crate::diagnostics::fast_fail::sentence(u) {
             return end(Ending::Crash, Some(u), after_heap_error(sentence));
+        }
+        if u == NOT_RESPONDING {
+            return end(
+                Ending::Crash,
+                Some(u),
+                after_heap_error(format!("F1 25 was closed while it wasn't responding ({u:#010x})")),
+            );
         }
         if crash_code(u) {
             return end(
@@ -324,7 +331,7 @@ mod tests {
         assert_eq!(
             end.reason,
             "F1 25 couldn't get 128.0 MiB for its graphics (0x8007000e) 15 s before its log ended, and Windows had 95% of \
-             its memory limit in use at the last check; F1 25 exited with a crash code (0xcfffffff)"
+             its memory limit in use at the last check; F1 25 was closed while it wasn't responding (0xcfffffff)"
         );
         for log in [
             format!("{ATTACHED}{STALLED}{CLOSED_BY_WINDOWS}"),
@@ -332,10 +339,39 @@ mod tests {
         ] {
             assert_eq!(
                 resolve(&log).reason,
-                "F1 25 exited with a crash code (0xcfffffff)",
+                "F1 25 was closed while it wasn't responding (0xcfffffff)",
                 "{log}"
             );
         }
+    }
+
+    #[test]
+    fn a_game_closed_while_not_responding_is_a_crash_of_its_own_kind() {
+        let record = |end: Option<SessionEnd>, exit_code: Option<i32>| SessionRecord {
+            dir: std::path::PathBuf::new(),
+            request_id: None,
+            started: Some(1.0),
+            ended: Some(2.0),
+            exit_code,
+            end,
+        };
+        let hung = resolve(&format!("{ATTACHED}{CLOSED_BY_WINDOWS}"));
+        assert_eq!(hung.exit_code, Some(NOT_RESPONDING as i32));
+        let hung = record(Some(hung), None);
+        assert!(hung.crashed() && hung.not_responding());
+        assert!(record(None, Some(NOT_RESPONDING as i32)).not_responding());
+        let faulted = resolve(&format!("{ATTACHED}{UNHANDLED}{CLOSED_BY_WINDOWS}"));
+        let faulted = record(Some(faulted), Some(NOT_RESPONDING as i32));
+        assert!(
+            faulted.crashed() && !faulted.not_responding(),
+            "an exception came first"
+        );
+        assert!(!record(None, Some(0xc000_0005_u32 as i32)).not_responding());
+        let stopped = SessionEnd::resolve(Some(NOT_RESPONDING as i32), "", Some("the launcher"), None);
+        assert!(
+            !record(Some(stopped), None).not_responding(),
+            "a stop is no crash"
+        );
     }
 
     #[test]

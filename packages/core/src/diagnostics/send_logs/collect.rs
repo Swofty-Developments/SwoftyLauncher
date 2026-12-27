@@ -19,7 +19,7 @@ use super::{
     utc_stamp,
 };
 use crate::games::Found;
-use crate::session::{LOADER_FALLBACK, LOADER_LOG, PERF_FALLBACK, PERF_LOG};
+use crate::session::{LOADER_FALLBACK, LOADER_LOG, PERF_FALLBACK, PERF_LOG, SessionRecord};
 use crate::store::Store;
 
 /// What a bundle is read from: the data folder, the game folder the report names, the newest F1 25 sessions
@@ -207,8 +207,45 @@ impl Collector {
             );
         }
         match crate::diagnostics::ea_launch::application_events() {
-            Ok(text) => self.push("windows/application-events.txt".into(), text.into_bytes(), None),
-            Err(e) => self.skipped.push(format!("windows/application-events.txt: {e}")),
+            Ok(text) => self.push(EVENTS_FILE.into(), text.into_bytes(), None),
+            Err(e) => self.skipped.push(format!("{EVENTS_FILE}: {e}")),
+        }
+    }
+
+    /// Reads the Windows events once more a little later, for a bundle the launcher sends by itself about a game that was
+    /// closed while it wasn't responding. Blocks, so it comes after everything else is collected.
+    fn late_events(&mut self, session: Option<&PathBuf>) {
+        if !cfg!(windows) {
+            return;
+        }
+        let Some(ended) = session
+            .map(|dir| SessionRecord::read(dir))
+            .filter(SessionRecord::not_responding)
+            .and_then(|s| s.ended)
+        else {
+            return;
+        };
+        let Some(entry) = self.entries.iter_mut().find(|e| e.path == EVENTS_FILE) else {
+            return;
+        };
+        let Some(wait) = crate::diagnostics::ea_launch::hang_wait(
+            &String::from_utf8_lossy(&entry.data),
+            ended,
+            now_secs() as f64,
+        ) else {
+            return;
+        };
+        std::thread::sleep(wait);
+        match crate::diagnostics::ea_launch::application_events() {
+            Ok(text) => {
+                self.used = self.used.saturating_sub(entry.data.len() as u64) + text.len() as u64;
+                entry.data = text.into_bytes();
+                entry.note = Some(format!(
+                    "read again {} s after F1 25 ended",
+                    (now_secs() as f64 - ended).max(0.0) as u64
+                ));
+            }
+            Err(e) => self.skipped.push(format!("{EVENTS_FILE}, the second look: {e}")),
         }
     }
 
@@ -405,6 +442,8 @@ pub(super) fn files_under(dir: &Path, depth: usize) -> Vec<(String, PathBuf)> {
     walk(dir, dir, depth, &mut out);
     out
 }
+
+const EVENTS_FILE: &str = "windows/application-events.txt";
 
 /// Converter and other addon logs sent per addon, newest first.
 pub(super) const ADDON_LOGS: usize = 5;
@@ -704,6 +743,9 @@ impl Bundle {
             ),
             (None, false) => CrashFound::None,
         };
+        if let Some(a) = &report.automatic {
+            c.late_events(sessions.iter().find(|d| file_name(d) == a.session));
+        }
         c.note_late();
         let os = os_description();
         let mut bundle = Self {

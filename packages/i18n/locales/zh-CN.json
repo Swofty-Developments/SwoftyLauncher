@@ -2592,5 +2592,14 @@
   "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "{host} 的 F1 25 不在大厅中。{host} 需要在启动器中点击“重试”。",
   "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "此房间将使用 Swofty 的加载器启动 F1 25，且不使用 EA AntiCheat。你的插件会保持关闭，Vanilla 配置不会改变。",
   "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "没有 Swofty 的加载器，就无法为此房间启动 F1 25。请选择其他配置，然后重试。",
-  "This version of F1 25 isn't supported in rooms yet.": "房间暂不支持此版本的 F1 25。"
+  "This version of F1 25 isn't supported in rooms yet.": "房间暂不支持此版本的 F1 25。",
+  "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.": "F1 25 仍在加载。Windows 可能会暂时显示它未响应。请不要关闭它。",
+  "F1 25 was closed while it wasn't responding": "F1 25 在未响应时被关闭",
+  "We couldn't tell why it wasn't responding": "无法确定它未响应的原因",
+  "F1 25 can stop responding for a moment while it loads. If it was still loading, start it again and give it time. If it happens again, the developers can look at your logs.": "F1 25 在加载时可能会暂时停止响应。如果它当时仍在加载，请重新启动并耐心等待。如果再次发生，开发者可以查看你的日志。",
+  "Press {button} and say what you were doing when it closed.": "按 {button}，并说明游戏关闭时你正在做什么。",
+  "The launcher is sending your logs to the developers…": "启动器正在将你的日志发送给开发者…",
+  "Your logs were already sent to the developers. You don't need to send them again.": "你的日志已发送给开发者，无需再次发送。",
+  "Your logs couldn't be sent by themselves. {why}": "无法自动发送你的日志。{why}",
+  "Closed while not responding {when}": "未响应时被关闭：{when}"
 }

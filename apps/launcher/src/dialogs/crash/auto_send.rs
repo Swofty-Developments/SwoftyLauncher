@@ -247,6 +247,7 @@ impl Job {
         let automatic = Automatic {
             session: folder_name(&self.session),
             room: Some(self.room),
+            not_responding: SessionRecord::read(&self.session).not_responding(),
         };
         let mut report = Report::automatic(sender(&self.store), self.game, self.snapshot, automatic);
         report.overcooked_2 = send_logs::overcooked_2_copy(&self.store);

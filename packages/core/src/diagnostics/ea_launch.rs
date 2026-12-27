@@ -403,6 +403,34 @@ fn scrub_events_for(text: &str, user: &str, computer: &str) -> String {
     scrub_name(&scrub_name(&out, computer, "[computer]"), user, "[user]")
 }
 
+/// How long after the game ended Windows has surely written its entry for a hang.
+const HANG_SETTLED: Duration = Duration::from_secs(60);
+/// The longest a bundle waits for that entry.
+const HANG_WAIT: Duration = Duration::from_secs(45);
+
+/// How long to wait before the events in `report` are read again, for a game that ended at `ended` (Unix seconds)
+/// while it wasn't responding: Windows writes its hang entry some time after the game is gone. None when the entry is
+/// there or had its time.
+pub fn hang_wait(report: &str, ended: f64, now: f64) -> Option<Duration> {
+    let hung = |e: &&str| {
+        let e = e.to_ascii_lowercase();
+        e.contains("f1_25.exe") && (e.contains("application hang") || e.contains("apphang"))
+    };
+    let told = events(report)
+        .into_iter()
+        .filter(hung)
+        .any(|e| event_time(e).is_none_or(|at| at + 1.0 >= ended));
+    let left = HANG_SETTLED.as_secs_f64() - (now - ended);
+    (!told && left > 0.0).then(|| Duration::from_secs_f64(left).min(HANG_WAIT))
+}
+
+/// When an entry was written, in Unix seconds, from its `Date:` line.
+fn event_time(event: &str) -> Option<f64> {
+    let line = event.lines().find_map(|l| l.trim().strip_prefix("Date:"))?;
+    let (whole, _) = line.trim().split_once('.')?;
+    crate::catalog::epoch(&format!("{whole}Z")).map(|s| s as f64)
+}
+
 pub fn events_report(text: &str) -> String {
     let kept = relevant_events(text, EVENTS_KEPT);
     if kept.is_empty() {
@@ -782,6 +810,37 @@ Description:\nFaulting application name: F1Manager24.exe, version: 0.0.0.0\nExce
         assert_eq!(refused("", &titles, link), None);
         let other = APP_REFUSED.replace("ErrorCreatingProcess", "ErrorOther");
         assert_eq!(refused(&other, &titles, link), None);
+    }
+
+    #[test]
+    fn waits_for_the_hang_entry_of_a_game_that_just_ended_not_responding() {
+        let ended = crate::catalog::epoch("2026-12-27T05:33:19Z").unwrap() as f64;
+        let entry = |at: &str, what: &str| {
+            format!(
+                "Event[0]\n  Log Name: Application\n  Source: {what}\n  Date: {at}.4140000Z\n  Description: \nF1_25.exe\n"
+            )
+        };
+        let secs = |report: &str, after: f64| hang_wait(report, ended, ended + after).map(|d| d.as_secs());
+        assert_eq!(secs("no Application log entries", 22.0), Some(38));
+        assert_eq!(
+            secs("no Application log entries", 5.0),
+            Some(45),
+            "never longer than that"
+        );
+        assert_eq!(secs("no Application log entries", 61.0), None, "it had its time");
+        assert_eq!(
+            secs(&entry("2026-12-27T05:33:25", "Application Hang"), 22.0),
+            None
+        );
+        assert_eq!(
+            secs(&entry("2026-12-27T04:10:00", "Application Hang"), 22.0),
+            Some(38),
+            "an earlier game's hang"
+        );
+        assert_eq!(
+            secs(&entry("2026-12-27T05:33:25", "Application Error"), 22.0),
+            Some(38)
+        );
     }
 
     #[test]

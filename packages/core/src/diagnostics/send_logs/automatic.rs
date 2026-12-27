@@ -102,6 +102,8 @@ pub struct Automatic {
     /// The crashed session's folder name.
     pub session: String,
     pub room: Option<RoomRun>,
+    /// The game was closed while it wasn't responding, and nothing else in the session says it crashed.
+    pub not_responding: bool,
 }
 
 impl Automatic {
@@ -126,6 +128,12 @@ impl Automatic {
             lines.push(("Room", room.describe()));
         }
         lines.push(("Crashed session", format!("sessions/{}", self.session)));
+        if self.not_responding {
+            lines.push((
+                "Kind",
+                "not_responding: F1 25 was closed while it wasn't responding (0xcfffffff)".to_owned(),
+            ));
+        }
         lines
     }
 }
@@ -336,6 +344,7 @@ mod tests {
         let with_room = Automatic {
             session: "20261120-170000".into(),
             room: Some(racing()),
+            not_responding: false,
         };
         assert_eq!(
             with_room.message(),
@@ -345,10 +354,24 @@ mod tests {
         let bare = Automatic {
             session: "20261120-170000".into(),
             room: None,
+            not_responding: false,
         };
         assert_eq!(
             bare.message(),
             "Sent automatically after F1 25 crashed. The player wasn't asked to describe it."
+        );
+        assert!(bare.summary_lines().iter().all(|(k, _)| *k != "Kind"));
+        let hung = Automatic {
+            not_responding: true,
+            ..bare.clone()
+        };
+        assert_eq!(hung.message(), bare.message());
+        assert_eq!(
+            hung.summary_lines().last(),
+            Some(&(
+                "Kind",
+                "not_responding: F1 25 was closed while it wasn't responding (0xcfffffff)".to_owned()
+            ))
         );
     }
 }

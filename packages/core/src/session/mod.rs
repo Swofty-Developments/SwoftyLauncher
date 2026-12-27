@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::asset::Kind;
 
 pub use record::{
-    CORE_STOPPED_LOAD, END_FILE, Ending, LoaderLog, LogMark, STOP_FILE, SessionEnd, SessionRecord,
-    crash_code, request_stop, written_since,
+    CORE_STOPPED_LOAD, END_FILE, Ending, LoaderLog, LogMark, NOT_RESPONDING, STOP_FILE, SessionEnd,
+    SessionRecord, crash_code, request_stop, written_since,
 };
 
 pub const DEFAULT_WINEDEBUG: &str = "+timestamp,+pid,+tid,+loaddll,fixme-all";
