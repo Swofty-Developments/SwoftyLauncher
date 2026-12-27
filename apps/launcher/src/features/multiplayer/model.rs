@@ -1008,7 +1008,14 @@ pub(crate) fn module_log(e: &Unavailable) -> String {
     let code = fault
         .code
         .map_or_else(|| "unknown".to_owned(), |code| code.to_string());
-    format!("the module didn't load: {} (error {code})", file_name(&path))
+    [
+        "the module didn't load: ",
+        file_name(&path),
+        " (error ",
+        &code,
+        ")",
+    ]
+    .concat()
 }
 
 fn smart_app_control_text(name: &str, code: i32) -> String {
