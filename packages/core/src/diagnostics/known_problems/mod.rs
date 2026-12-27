@@ -11,6 +11,7 @@ mod career;
 mod coop_list;
 mod crash_record;
 mod dll_blocked;
+mod dropped_addons;
 mod evidence;
 mod game_version;
 mod graphics;
@@ -18,7 +19,6 @@ mod hang;
 mod hooks;
 mod logos;
 mod memory;
-mod missing_files;
 mod overlay_rival;
 mod package_ids;
 mod render_slots;
@@ -29,6 +29,7 @@ mod slow_init;
 mod sound_bundle;
 mod stall;
 mod startup;
+mod stuck_loading;
 mod system;
 mod track_data;
 mod tyres;
@@ -63,6 +64,7 @@ pub use coop_list::{NO_COOP_LIST, no_coop_list};
 pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
+pub use dropped_addons::dropped_addons;
 pub(crate) use evidence::read_perf;
 pub use evidence::{Evidence, copy_capped, read_capped};
 use evidence::{evidence, evidence_with};
@@ -84,14 +86,14 @@ use system::{
 pub use tyres::unplaced_tyres;
 use withdrawn::{noted, withdrawn_crash};
 
-/// The markers in a loader log that the notices computed after a run match on, for the lines Send Logs keeps from
-/// a part of a long log it leaves out: the tyre check, the team logo cache, the Co-op career
-/// load that was stopped, the profile save writes and load, the
-/// stuck weekend line, the game's fatal exception line, the hang watchdog's register, the refused graphics
-/// memory line and the game's missing asset and unsupported device lines. Left out, because they are
-/// matched by their order or their count in the whole log, not by one line: the weekend and session-load flow lines
-/// (a session load clears a stuck weekend), the module, hardware and overlay lines (read from the start, which is
-/// always kept), the pitlane, addon init timing and thread-stamp checks, and the indented lines of a crash record.
+/// The markers in a loader log that the notices computed after a run match on, for the lines Send Logs keeps
+/// from a part of a long log it leaves out: the tyre check, the team logo cache, the Co-op career load that
+/// was stopped, the profile save writes and load, the stuck weekend line, the game's fatal exception line,
+/// the hang watchdog's register, the refused graphics memory line, and the lines of a start held for the save
+/// and of the first load-stall report. Left out, because they are matched by their order or their count in
+/// the whole log, not by one line: the weekend and session-load flow lines (a session load clears a stuck
+/// weekend), the module, hardware and overlay lines (read from the start, which is always kept), the pitlane,
+/// addon init timing and thread-stamp checks, and the indented lines of a crash record.
 pub fn log_needles() -> &'static [&'static str] {
     &[
         tyres::TYRES_UNPLACED,
@@ -104,8 +106,8 @@ pub fn log_needles() -> &'static [&'static str] {
         crash_record::FATAL_LINE,
         hang::WATCHDOG_MS,
         memory_end::HEAP_FAILURE,
-        missing_files::UNSUPPORTED_DEVICE,
-        missing_files::NOT_FOUND_SUPPRESSED,
+        stuck_loading::HELD_FOR_SAVE,
+        stuck_loading::STALL_REPORT,
     ]
 }
 
@@ -195,6 +197,29 @@ pub fn overlay_hidden(session: &SessionRecord, game: Option<&Path>, store: &Stor
         .map(|m| m.name.clone())
         .collect();
     hidden_overlay(&e, &painters)
+}
+
+/// Which addons' hooks the core left out of `session`, which ended without a crash, because they conflict.
+pub fn dropped(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
+    dropped_addons(&evidence(session, game, store))
+}
+
+/// [`dropped`], once per set of addons. `fresh` is whether the player is shown it now.
+pub fn dropped_news(
+    session: &SessionRecord,
+    game: Option<&Path>,
+    store: &Store,
+    fresh: bool,
+) -> Option<Diagnosis> {
+    let e = evidence(session, game, store);
+    if e.loader.is_empty() {
+        return None;
+    }
+    let name = session.dir.file_name()?.to_string_lossy();
+    let record = store.root.join("state/dropped-addons.json");
+    dropped_addons::news(&record, &name, dropped_addons::conflicting(&e), fresh)
+        .then(|| dropped_addons(&e))
+        .flatten()
 }
 
 /// Why the core closed F1 25 at the session load of a Co-op career in `session`: this PC has no
