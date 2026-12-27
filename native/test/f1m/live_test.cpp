@@ -5933,6 +5933,11 @@ static void game_state()
         put_file(dir.path / "SaveGames" / (addon_slot + ".sav"), "the addon's own");
         loads_own("other.addon");
         expect(a.called && a.status.code == Code::refused && order.empty(), "another addon does not reach that slot");
+        w.put(cust + state::CUSTOMISATION_SAVE_HANDLER, uintptr_t(0));
+        loads_own("hub.addon");
+        expect(a.called && a.status.code == Code::busy && order.empty() && kept().size() == 4,
+               "while the career that runs can't be read, nothing is loaded over it");
+        w.put(cust + state::CUSTOMISATION_SAVE_HANDLER, handler);
         loads_own("hub.addon");
         expect(!a.called && order == std::vector<std::string>{"start " + addon_slot} && kept().size() == 6,
                "loading it backs up the career that runs, and the autosave that is another career's");

@@ -3558,6 +3558,8 @@ Status Live::start_slot(bool load, std::string_view name, Done done, uint64_t co
                 st = Status::busy("days are advancing");
             else if (runs && !sim_idle())
                 st = Status::busy("the race is computing a second");
+            else if (runs && !g.save_handler)
+                st = Status::busy("the running career can't be read yet");
             else
                 st = back_up(runs ? g.save_handler : 0, addon);
         }
