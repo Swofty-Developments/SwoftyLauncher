@@ -168,7 +168,7 @@ safetyhook::InlineHook h_rebuild_championship, h_rebuild_season;
 // Standings the game built before the season's points were in (standings_recount_logic.hpp). At Continue the game builds
 // them before a Progressive career's year is known: the add-on reports it once the career has loaded. The rebuild runs in
 // Team HQ's first frame, before a player can end the season there, and enters the function where the game does, so every
-// hook on it runs. SWOFTY_STANDINGS_RECOUNT=0 turns it off.
+// hook on it runs. It hasn't run in the game yet: only SWOFTY_STANDINGS_RECOUNT=1 turns it on.
 namespace sr = runtime::standings_recount;
 
 constexpr bp::Gate RECOUNT{"standings recount", &STANDINGS_LAYOUT};
@@ -281,9 +281,10 @@ protected:
         }
         h_rebuild_championship = std::move(*a);
         h_rebuild_season = std::move(*b);
-        if (guards::env_off("SWOFTY_STANDINGS_RECOUNT", v))
-            swofty::log("%s", guards::lines::off("[career] standings recount", "SWOFTY_STANDINGS_RECOUNT", v).c_str());
-        else if (runtime::holds(RECOUNT))
+        const bool recounts = guards::env_on(sr::ENV);
+        if (!recounts)
+            swofty::log("%s", guards::lines::off_by_default("[career] standings recount", sr::ENV).c_str());
+        if (sr::armed(recounts, [] { return runtime::holds(RECOUNT); }))
             recount_rebuild = reinterpret_cast<RebuildChampionship_t *>(championship);
         swofty::log("[career] standings rules armed: a career season's rules go in before the game builds its standings");
         return true;

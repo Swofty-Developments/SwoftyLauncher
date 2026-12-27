@@ -27,6 +27,9 @@ using ::runtime::loader::NOT_INSTALLED;
 // it holds.
 bool env_off(const char *name, char (&value)[16], bool (*off_value)(const char *) = nullptr);
 
+// True when the environment variable holds 1, for a switch that is off by default.
+bool env_on(const char *name);
+
 // A guard the core offers once its code is ready (and ready() holds) and settles once, after the first install
 // pass that follows the offer.
 class Guard : public CoreSet {

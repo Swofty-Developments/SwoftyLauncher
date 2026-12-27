@@ -1,4 +1,5 @@
 #include "core/boxes/picker/career_rebuild_logic.hpp"
+#include "core/guards/env.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -454,6 +455,19 @@ void scores_that_do_not_read()
 }
 }
 
+static void off_by_default()
+{
+    namespace recount = runtime::standings_recount;
+    int asked = 0;
+    auto layout = [&] { return ++asked > 0; };
+    for (const char *value : {static_cast<const char *>(nullptr), "", "0", "off", "on"})
+        CHECK(!recount::armed(swofty_core::guards::switch_on(value), layout),
+              "without SWOFTY_STANDINGS_RECOUNT=1 no rebuild is owed");
+    CHECK(!asked, "and the layout isn't looked up");
+    CHECK(recount::armed(swofty_core::guards::switch_on("1"), layout), "SWOFTY_STANDINGS_RECOUNT=1 turns the recount on");
+    CHECK(!recount::armed(true, [] { return false; }), "but not on a build whose layout doesn't hold");
+}
+
 int main()
 {
     Facts f;
@@ -480,5 +494,6 @@ int main()
     team_hq();
     order_around_the_rebuild();
     scores_that_do_not_read();
+    off_by_default();
     return failures ? 1 : 0;
 }
