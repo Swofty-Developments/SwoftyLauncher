@@ -48,6 +48,14 @@ impl Blocker {
     }
 }
 
+/// Whether Windows 11's Smart App Control is on; false where that can't be read.
+pub(crate) fn smart_app_control_on() -> bool {
+    let policy = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
+    crate::platform::registry::read(policy, Default::default())
+        .and_then(|key| key.dword("VerifiedAndReputablePolicyState"))
+        == Some(1)
+}
+
 pub(crate) const SMART_APP_CONTROL_OFF: &str = "Swofty's programs aren't code-signed, and Smart App Control \
      can't make an exception for one app. To use Swofty, turn Smart App Control off in Windows Security > App & \
      browser control > Smart App Control settings. On some versions of Windows, it can only be turned back on by \

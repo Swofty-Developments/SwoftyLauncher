@@ -218,8 +218,14 @@ impl Library {
         let failed = |what: &str, e: &dyn std::fmt::Display| format!("module {name}: {what}: {e}");
         // SAFETY: the file is a module the caller verified (or a developer's own build); loading it runs its
         // initialisers, as loading any library does.
-        let lib = unsafe { libloading::Library::new(path) }
-            .map_err(|e| OpenError::load(name, path, &e, crate::loader_check::smart_app_control_on()))?;
+        let lib = unsafe { libloading::Library::new(path) }.map_err(|e| {
+            OpenError::load(
+                name,
+                path,
+                &e,
+                crate::platform::app_control::smart_app_control_on(),
+            )
+        })?;
         // SAFETY: the symbol types are the module ABI's.
         let (abi_fn, open, call, free, close) = unsafe {
             (
