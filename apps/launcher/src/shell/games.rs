@@ -999,7 +999,7 @@ impl Shell {
         }
         crate::app::app_log::note(&format!("games: showing {}", game.info().name));
         // A section's place is in the list of the game left.
-        let leaving = |page| match page {
+        let leaving = |page: Page| match page {
             Page::Section(_) => Page::LibraryTools,
             page => page,
         };
