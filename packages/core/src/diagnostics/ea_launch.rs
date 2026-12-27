@@ -405,10 +405,8 @@ fn scrub_events_for(text: &str, user: &str, computer: &str) -> String {
 
 /// How long after the game ended Windows has surely written its entry for a hang.
 const HANG_SETTLED: Duration = Duration::from_secs(60);
-/// The longest a bundle waits for that entry.
-const HANG_WAIT: Duration = Duration::from_secs(45);
 
-/// How long to wait before the events in `report` are read again, for a game that ended at `ended` (Unix seconds)
+/// How much longer the events in `report` are worth reading again, for a game that ended at `ended` (Unix seconds)
 /// while it wasn't responding: Windows writes its hang entry some time after the game is gone. None when the entry is
 /// there or had its time.
 pub fn hang_wait(report: &str, ended: f64, now: f64) -> Option<Duration> {
@@ -421,7 +419,7 @@ pub fn hang_wait(report: &str, ended: f64, now: f64) -> Option<Duration> {
         .filter(hung)
         .any(|e| event_time(e).is_none_or(|at| at + 1.0 >= ended));
     let left = HANG_SETTLED.as_secs_f64() - (now - ended);
-    (!told && left > 0.0).then(|| Duration::from_secs_f64(left).min(HANG_WAIT))
+    (!told && left > 0.0).then(|| Duration::from_secs_f64(left))
 }
 
 /// When an entry was written, in Unix seconds, from its `Date:` line.
@@ -822,11 +820,6 @@ Description:\nFaulting application name: F1Manager24.exe, version: 0.0.0.0\nExce
         };
         let secs = |report: &str, after: f64| hang_wait(report, ended, ended + after).map(|d| d.as_secs());
         assert_eq!(secs("no Application log entries", 22.0), Some(38));
-        assert_eq!(
-            secs("no Application log entries", 5.0),
-            Some(45),
-            "never longer than that"
-        );
         assert_eq!(secs("no Application log entries", 61.0), None, "it had its time");
         assert_eq!(
             secs(&entry("2026-12-27T05:33:25", "Application Hang"), 22.0),

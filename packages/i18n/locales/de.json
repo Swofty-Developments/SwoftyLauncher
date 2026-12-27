@@ -2641,7 +2641,7 @@
   "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.": "F1 25 lädt noch. Windows zeigt es vielleicht kurz als „Keine Rückmeldung“ an. Schließe es nicht.",
   "F1 25 was closed while it wasn't responding": "F1 25 wurde geschlossen, während es nicht reagierte",
   "We couldn't tell why it wasn't responding": "Wir konnten nicht feststellen, warum es nicht reagierte",
-  "F1 25 can stop responding for a moment while it loads. If it was still loading, start it again and give it time. If it happens again, the developers can look at your logs.": "F1 25 kann beim Laden kurz nicht reagieren. Wenn es noch geladen hat, starte es erneut und gib ihm Zeit. Passiert es wieder, können sich die Entwickler deine Logs ansehen.",
+  "F1 25 can stop responding for a moment while it loads. If it was still loading, start it again and give it time. If it happens again, the developers can look at your logs.": "F1 25 reagiert beim Laden manchmal kurz nicht. Falls es noch geladen hat, starte es erneut und gib ihm Zeit. Passiert es wieder, können sich die Entwickler deine Logs ansehen.",
   "Press {button} and say what you were doing when it closed.": "Drücke {button} und beschreibe, was du gemacht hast, als es geschlossen wurde.",
   "The launcher is sending your logs to the developers…": "Der Launcher sendet deine Logs an die Entwickler…",
   "Your logs were already sent to the developers. You don't need to send them again.": "Deine Logs wurden bereits an die Entwickler gesendet. Du musst sie nicht noch einmal senden.",

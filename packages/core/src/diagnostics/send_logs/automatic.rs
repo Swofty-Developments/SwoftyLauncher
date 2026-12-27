@@ -87,6 +87,13 @@ impl Outcome {
         }
     }
 
+    /// The same once the zip is in the launcher's `logs` folder.
+    pub fn interrupted_kept() -> Self {
+        Self::Failed {
+            why: "The launcher closed before the send finished. The zip is in its logs folder".into(),
+        }
+    }
+
     pub fn read(session: &Path) -> Option<Self> {
         crate::read_json(&session.join(SENT_FILE)).ok()
     }
