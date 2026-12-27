@@ -281,6 +281,7 @@ impl Shell {
             shell.open_asked(&page, window, cx);
         }
         shell.rooms.preview_dialog();
+        shell.career_tracks_shot(window, cx);
         if cfg!(debug_assertions) && std::env::var_os("SWOFTY_FAKE_NOTICES").is_some() {
             cx.update_global(|n: &mut crate::shell::notices::Notices, _| {
                 let now = std::time::Instant::now();

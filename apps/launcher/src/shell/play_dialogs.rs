@@ -91,6 +91,23 @@ impl Shell {
         });
     }
 
+    /// Opens the question for a picture: `long` with made-up rounds, `check` with what the check finds.
+    pub(crate) fn career_tracks_shot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok(what) = std::env::var("SWOFTY_CAREER_TRACKS_PREVIEW") else {
+            return;
+        };
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let missing = match what.as_str() {
+            "check" => crate::services::play_checks::career_tracks_shot(&self.store),
+            _ => crate::services::play_checks::career_tracks_made_up(),
+        };
+        if !missing.is_empty() {
+            self.ask_career_tracks(missing, false, window, cx);
+        }
+    }
+
     /// Keeps the tracks of `missing` as answered, so Play asks about a career again only when another one is missing.
     fn accept_career_tracks(&mut self, missing: &[MissingRound]) {
         let mut config = self.store.config();

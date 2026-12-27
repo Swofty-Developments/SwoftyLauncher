@@ -667,6 +667,132 @@ fn unanswered(
         .collect()
 }
 
+pub(crate) fn career_tracks_made_up() -> Vec<MissingRound> {
+    use swofty_core::stdlib::careers::Why;
+    let round = |mode: &str, career: &str, round, track: Option<&str>, why| MissingRound {
+        mode: mode.into(),
+        key: career.into(),
+        career: career.into(),
+        round,
+        track: track.map(str::to_owned),
+        id: 118,
+        why,
+    };
+    vec![
+        round(
+            "driver_career_26",
+            "Career Save 1",
+            14,
+            Some("Circuit de Nevers Magny-Cours"),
+            Why::Moved,
+        ),
+        round(
+            "driver_career_26",
+            "Career Save 1",
+            19,
+            Some("Autodromo Internazionale del Mugello"),
+            Why::Off,
+        ),
+        round(
+            "my_team_career_26",
+            "Career Save 2",
+            3,
+            Some("okayama"),
+            Why::NotInstalled,
+        ),
+        round(
+            "my_team_career_26",
+            "Career Save 2",
+            9,
+            Some("Istanbul Park"),
+            Why::NoRoom,
+        ),
+        round(
+            "my_team_career_26",
+            "Career Save 2",
+            11,
+            Some("Sepang"),
+            Why::NotAdded,
+        ),
+        round("driver_career", "Career Save 3", 22, None, Why::Unknown),
+    ]
+}
+
+/// Prints what the check makes of the save in the game's save folder and how long it takes, then the same with the
+/// rounds of the save's careers moved to added tracks, and returns the rounds that second check asks about.
+pub(crate) fn career_tracks_shot(store: &Store) -> Vec<MissingRound> {
+    let dir = std::path::PathBuf::from(std::env::var("SWOFTY_SHOT_GAME").unwrap_or_default());
+    let installed = store.addons().unwrap_or_default();
+    store
+        .update_profile("default", |p| {
+            for id in installed.keys().filter(|id| id.starts_with("mod.shot_")) {
+                p.set_enabled(id, id != "mod.shot_005")?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let profile = store.profile("default").unwrap();
+    let started = Instant::now();
+    let all = swofty_core::stdlib::deps::read_all(store, &installed);
+    eprintln!(
+        "shot: {} addons, deps {} ms",
+        installed.len(),
+        started.elapsed().as_millis()
+    );
+    for _ in 0..3 {
+        let started = Instant::now();
+        let (asked, line) = missing_career_tracks(store, &dir, Some(1), &profile, &all, false);
+        eprintln!(
+            "shot: whole check {} ms, asks {}, line {line:?}",
+            started.elapsed().as_millis(),
+            asked.len()
+        );
+    }
+    let game = swofty_core::install::Game {
+        identity: swofty_core::game_folder::baseline::Identity::detect_cached(&store.root, &dir, Some(1))
+            .unwrap(),
+        dir,
+        user_reg: None,
+    };
+    let started = Instant::now();
+    let mut saved = swofty_core::stdlib::careers::list_save(&store.root, "default", true, &game);
+    eprintln!(
+        "shot: save read in {} ms, unread {:?}, from {}",
+        started.elapsed().as_millis(),
+        saved.unread,
+        saved.source
+    );
+    for c in &saved.rounds {
+        let rounds: Vec<_> = c
+            .rounds
+            .iter()
+            .map(|r| (r.number, r.weekend.as_str(), r.track))
+            .collect();
+        eprintln!("shot: {} {:?}: {rounds:?}", c.mode, c.name);
+    }
+    for c in &mut saved.rounds {
+        for (i, r) in c.rounds.iter_mut().enumerate().skip(2).step_by(3) {
+            r.track = 44 + i as i64;
+        }
+    }
+    let mut asked = Vec::new();
+    for _ in 0..5 {
+        let started = Instant::now();
+        let found = swofty_core::build::career_tracks(store, "default", &game, &all, &saved).unwrap();
+        eprintln!(
+            "shot: moved rounds {} ms, missing {}, unsure {:?}",
+            started.elapsed().as_millis(),
+            found.missing.len(),
+            found.unsure
+        );
+        asked = found.missing;
+    }
+    for r in &asked {
+        eprintln!("shot: {}", career_track_line(r));
+    }
+    asked
+}
+
 /// A line of the question about careers whose tracks are missing: the career, the round, the track and why it's gone.
 pub(crate) fn career_track_line(r: &MissingRound) -> String {
     let career = match r.career.is_empty() {
