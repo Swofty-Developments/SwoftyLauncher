@@ -135,7 +135,12 @@ void write_early()
     char stamp[32];
     local_stamp(stamp, sizeof stamp, true);
     std::wstring other = crash_dir::fallback(data_folder());
-    if (!create_early(process.swofty_dir, stamp) && (other.empty() || !create_early(other, stamp))) {
+    bool created = create_early(process.swofty_dir, stamp);
+    if (!created && !other.empty()) {
+        CreateDirectoryW(other.c_str(), nullptr);
+        created = create_early(other, stamp);
+    }
+    if (!created) {
         cl("[crash] no early report of the jump: its file could not be created (error %lu)", GetLastError());
         return;
     }
