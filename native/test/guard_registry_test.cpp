@@ -111,6 +111,7 @@ const std::vector<std::string> OFFERED = {
     "coop_list",
     "scene_head",
     "lobby_tab",
+    "saved_race",
     "save_pool",
 };
 
@@ -207,6 +208,7 @@ const std::vector<std::string> SETTLED = {
     "coop_list",
     "scene_head",
     "lobby_tab",
+    "saved_race",
     "save_pool",
 };
 

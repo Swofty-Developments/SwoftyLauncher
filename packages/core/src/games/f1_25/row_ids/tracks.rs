@@ -1,6 +1,10 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use crate::Loaded;
 use crate::ops::IdFrom;
 
-use super::{FILE, Store, addon_of, row_name};
+use super::{FILE, File, Store, addon_of, path, row_name};
 
 /// The table name of the track rows `track.add` adds; the game reads their `statId` in a byte, 0xff = none.
 pub(super) const TRACK_TABLE: &str = "tracks.Track";
@@ -134,4 +138,68 @@ impl Store {
         };
         Ok((id, why))
     }
+}
+
+/// A track an addon adds: the addon and the track's code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackKey {
+    pub addon: String,
+    pub code: String,
+}
+
+impl TrackKey {
+    fn of(key: &str) -> Option<Self> {
+        let (addon, rest) = key.split_once('/')?;
+        let label = rest.strip_prefix(TRACK_TABLE)?.strip_prefix('/')?;
+        Some(Self {
+            addon: addon.to_owned(),
+            code: label.split('#').next().unwrap_or(label).to_owned(),
+        })
+    }
+}
+
+/// The added tracks by their ids on this PC.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrackOwners {
+    /// The track that has the id now, whether or not its addon is on.
+    pub now: BTreeMap<i64, TrackKey>,
+    /// The track that had the id before it moved to another one.
+    pub before: BTreeMap<i64, TrackKey>,
+}
+
+/// The tracks the store in `data` keeps ids for as `profile`'s builds see them: the install's ids with the
+/// profile's own in their place.
+pub fn track_owners(data: &Path, profile: &str) -> TrackOwners {
+    let file: File = match crate::load_json(&path(data)) {
+        Ok(Loaded::Found(f)) => f,
+        _ => File::default(),
+    };
+    let own = file.profiles.get(profile);
+    let mut rows: BTreeMap<&str, i64> = file.rows.iter().map(|(k, e)| (k.as_str(), e.id)).collect();
+    let mut out = TrackOwners::default();
+    let mut aliases: Vec<(&String, &BTreeSet<i64>)> = file.aliases.iter().collect();
+    if let Some(own) = own {
+        let taken: BTreeSet<i64> = own
+            .rows
+            .iter()
+            .filter(|(k, _)| super::table_of(k) == TRACK_TABLE)
+            .map(|(_, e)| e.id)
+            .collect();
+        rows.retain(|k, id| super::table_of(k) != TRACK_TABLE || !taken.contains(id));
+        rows.extend(own.rows.iter().map(|(k, e)| (k.as_str(), e.id)));
+        aliases.extend(own.aliases.iter());
+    }
+    for (key, id) in rows {
+        if let Some(track) = TrackKey::of(key) {
+            out.now.insert(id, track);
+        }
+    }
+    for (key, ids) in aliases {
+        if let Some(track) = TrackKey::of(key) {
+            for id in ids.iter().filter(|id| !out.now.contains_key(id)) {
+                out.before.insert(*id, track.clone());
+            }
+        }
+    }
+    out
 }

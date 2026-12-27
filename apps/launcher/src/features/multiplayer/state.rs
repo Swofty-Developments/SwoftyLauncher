@@ -20,13 +20,14 @@ use swofty_core::online::multiplayer::types::{
     GameStatus, HostAddon, HostPrint, MemberState, RoomMode, RoomSettings, RoomSummary, SessionState,
 };
 use swofty_core::platform::process::GameProcess;
+use swofty_core::profile::VANILLA;
 use swofty_core::store::Store;
 use swofty_i18n::{tr, trf};
 
 use super::career::Careers;
 use super::career_edits::CareerEditor;
 use super::career_set::{NewCareer, SetChange};
-use super::fix::RoomFix;
+use super::fix::{RoomFix, seed_room_saves};
 use super::model::{
     Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, form_on, frozen_members, is_coop_room,
     kept_form, leaves_on_exit, return_failed, room_fit, room_focus, room_tiles,
@@ -108,6 +109,42 @@ pub(super) fn room_local(
     read_local(store, ROOM_PROFILE, dir)
 }
 
+/// Whether a room starts on the room profile although nothing was matched to it yet: a start on `vanilla` leaves
+/// Swofty's loader out, and a race room can't go on without it. A career builds its own profile.
+pub(super) fn starts_on_room_profile(profile: &str, start: &Start) -> bool {
+    profile == VANILLA && !matches!(start, Start::Create(s) if !s.mode.is_race())
+}
+
+/// [`room_local`] with no addons, for a player on `vanilla`, whose own profile stays as it is. The room's saves
+/// start from that profile's.
+pub(super) fn vanilla_local(store: &Store, dir: &Path) -> Result<Local, String> {
+    let local = room_local(store, VANILLA, dir, &[])?;
+    let game = Game::locate(&store.root, dir.to_path_buf()).map_err(|e| e.to_string())?;
+    if let Some(line) = seed_room_saves(store, VANILLA, &game) {
+        diag::line(format!("launcher: {line}"));
+    }
+    Ok(local)
+}
+
+/// What a player on `vanilla` is told before a room starts F1 25 with no addons.
+pub(super) fn vanilla_room_text() -> &'static str {
+    tr(
+        "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.",
+    )
+}
+
+/// [`vanilla_room_text`] when the player's `own` profile is `vanilla` and the game plays the room profile, `built`,
+/// with none but the launcher's own addons on.
+pub(super) fn vanilla_room_note(store: &Store, own: &str, built: Option<&str>) -> Option<&'static str> {
+    let empty = || {
+        store.profile(ROOM_PROFILE).is_ok_and(|p| {
+            p.enabled()
+                .all(|id| store.is_builtin(id) || id == swofty_core::updates::managed::ID)
+        })
+    };
+    (own == VANILLA && built == Some(ROOM_PROFILE) && empty()).then(vanilla_room_text)
+}
+
 pub(super) fn read_game(dir: &Path, running: bool) -> Option<GameStatus> {
     diag::game_status(dir, running)
 }
@@ -121,7 +158,8 @@ pub(super) fn session_ended(store: &Store) -> bool {
 
 pub(crate) struct RoomLaunch {
     pub(crate) row_ids: Option<PathBuf>,
-    /// The profile the room's game plays: the room profile for a joiner, the player's own for the host.
+    /// The profile the room's game plays: the room profile for a joiner and for a host on `vanilla`, the player's
+    /// own for any other host.
     pub(crate) profile: Option<String>,
     /// The direct start request the game reads at boot, as `swofty\direct_start.json`: the room target, this
     /// player's role, the host's address and the room configuration (`LaunchAsk::direct_start`).

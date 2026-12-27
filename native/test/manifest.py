@@ -197,6 +197,7 @@ UNITS = [
     Unit('focus_hold', 'Pad focus hold unit test'),
     Unit('replay_grid', 'Replay recorder grid guard unit test'),
     Unit('replay_read', 'Replay stored state guard unit test'),
+    Unit('saved_race', 'Saved race log unit test'),
     Unit('replay_angle', 'Replay wheel angle guard unit test'),
     Unit('overtake_log', 'Overtake log replay limit unit test'),
     Unit('rnd_suppliers', 'R&D supplier budget unit test'),
@@ -544,6 +545,14 @@ SCRIPTS = [
                Program('scene_lighting_context_test.exe', [Objects(['test/scene_lighting_context_test.cpp'],
                                                                       ['-std=c++23', '-Isrc', '-I../packages/sdk/include'],
                                                                       WINDOWS)])]),
+    Script('patch_set', 'Hook set Wine test (a site on a redirected call, rollback order, the original bytes)',
+           ['wine', '{out}/patch_set_wine_test.exe'], wine=True, programs=[
+               Program('patch_set_wine_test.exe', [
+                   Objects(['test/patch_set_wine_test.cpp', 'src/core/runtime/loader/patch_set.cpp'],
+                           ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Wno-nullability-completeness', '-Isrc', SDK,
+                            '-isystem', 'third_party/safetyhook'], WINDOWS),
+                   Objects(['third_party/safetyhook/safetyhook.cpp'], ['-std=c++23', '-O2', '-Ithird_party/safetyhook'], WINDOWS),
+                   Objects(['third_party/safetyhook/Zydis.c'], ['-O2', '-Ithird_party/safetyhook'], WINDOWS)])]),
     Script('career_ops', 'Career operations planner and SDK calls host test', each(
         'lineup_plan_test', 'teams_plan_test', 'finalise_chunks_test', 'my_team_plan_test', 'power_units_test', 'sdk_ops_test', 'ops_logic_test', 'sdk_ops_v4_test', 'sdk_ops_v6_test',
         'sdk_ops_v7_test', 'sdk_ops_v8_test'), cwd='test', programs=CAREER_OPS),

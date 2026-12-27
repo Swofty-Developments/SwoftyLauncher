@@ -1445,6 +1445,9 @@ once "stages: the report line of a binding found by a scan" '\[bind\] id=wine-te
 once "stages: the report line of an ambiguous pattern" '\[bind\] id=wine-test:Fake_Stage_Ambiguous build=unknown pass=init result=unresolved method=- matches=([2-9]|[1-9][0-9]+) rva=- match=- verified=- reason="signature did not match exactly once" site=- site_bytes=""[[:space:]]*$'
 once "stages: a hint whose bytes differ is reported with 32 bytes at the hint" '\[bind\] id=wine-test:Fake_Stage_Wrong build=unknown pass=init result=unresolved method=- matches=0 rva=- match=0x[0-9a-f]+ verified=no reason="signature did not match exactly once" site=0x[0-9a-f]+ site_bytes="[0-9A-F]{2}( [0-9A-F]{2}){31}"[[:space:]]*$'
 count "stages: a build that is not packed has no window resolution pass" 0 '\[bind\] summary build=unknown pass=window' 
+once "stages: a redirect that loads after a site on the same call is a conflict" '\[core\] conflict: redirect wine-test:call_Fake_Callee at 0x[0-9a-f]+ overlaps a site installed at the early stage: t_stage_redirect\.dll\(0\)[[:space:]]*$'
+once "stages: the plugin with the late redirect is dropped" '\[core\] addon t_stage_redirect\.dll dropped: it conflicts with another addon'
+count "stages: the call under the early site still reads as a call" 0 'redirect target wine-test:call_Fake_Callee is not a call rel32'
 once "stages: the window-stage plugin that binds both hooked functions initialises" 'addon t_stage_late\.dll: SwoftyAddonInit returned 1 \(ok\)'
 for id in Fake_Stage_Wrong Fake_Stage_Site_Wrong Fake_Stage_Ambiguous; do
     once "stages: wine-test:$id is refused" "\[core\] binding wine-test:$id: signature did not match exactly once"

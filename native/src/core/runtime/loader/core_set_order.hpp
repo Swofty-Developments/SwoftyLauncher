@@ -106,6 +106,7 @@ enum class CoreSetId : uint8_t {
     coop_list,
     scene_head,
     lobby_tab,
+    saved_race,
     save_pool,
     count,
 };
@@ -206,6 +207,7 @@ constexpr std::array<std::string_view, CORE_SET_COUNT> CORE_SET_NAMES = {
     "coop_list",
     "scene_head",
     "lobby_tab",
+    "saved_race",
     "save_pool",
 };
 
@@ -305,6 +307,7 @@ constexpr std::array<CoreSetId, CORE_SET_COUNT - 1> COMMIT_ORDER = {
     CoreSetId::coop_list,
     CoreSetId::scene_head,
     CoreSetId::lobby_tab,
+    CoreSetId::saved_race,
     CoreSetId::save_pool,
 };
 

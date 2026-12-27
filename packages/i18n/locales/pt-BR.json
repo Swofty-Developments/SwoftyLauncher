@@ -1159,6 +1159,7 @@
   "This table has no rows in the stock database.": "Esta tabela não tem linhas no banco de dados original.",
   "This update is no longer available or another version is already queued.": "Esta atualização não está mais disponível ou outra versão já está na fila.",
   "Time Trial": "Contrarrelógio",
+  "Time Trial laps won't count with {names} enabled.": "As voltas de Contrarrelógio não contam enquanto {names} estiver ativado.",
   "Time Trial boards": "Classificações de Contrarrelógio",
   "Time Trial laps show up here once they are uploaded.": "As voltas de Contrarrelógio aparecem aqui depois de enviadas.",
   "To": "Para",
@@ -2631,5 +2632,18 @@
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Falta o backup do arquivo próprio do EA AntiCheat. No EA app, escolha Reparar para o F1 25 e depois pressione Jogar de novo.",
   "F1 25 left the lobby.": "O F1 25 saiu do lobby.",
   "F1 25 left the lobby. Nobody can join until you press Retry.": "O F1 25 saiu do lobby. Ninguém pode entrar até você clicar em “Tentar de novo”.",
-  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "O F1 25 de {host} não está no lobby. {host} precisa clicar em “Tentar de novo” no launcher."
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "O F1 25 de {host} não está no lobby. {host} precisa clicar em “Tentar de novo” no launcher.",
+  "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "Esta sala inicia o F1 25 com o loader do Swofty e sem o EA AntiCheat. Seus complementos continuam desativados, e seu perfil Vanilla não é alterado.",
+  "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "O F1 25 não pode ser iniciado para esta sala sem o loader do Swofty. Escolha outro perfil e tente de novo.",
+  "This version of F1 25 isn't supported in rooms yet.": "Esta versão do F1 25 ainda não é compatível com as salas.",
+  "Your careers race tracks the game won't have": "Suas carreiras correm em pistas que o jogo não terá",
+  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to put the track right first, or play anyway and stop before the career reaches that round.": "Se você jogar uma destas etapas sem a pista dela, o jogo coloca outra pista no lugar, e a carreira fica com ela para sempre. Volte e acerte a pista antes, ou jogue mesmo assim e pare antes que a carreira chegue a essa etapa.",
+  "{career}, round {round}: {track}, {why}": "{career}, etapa {round}: {track}, {why}",
+  "a track Swofty doesn't know (number {id})": "uma pista que o Swofty não conhece (número {id})",
+  "its addon is off": "o addon dela está desativado",
+  "its addon isn't installed": "o addon dela não está instalado",
+  "the game has no room for it": "o jogo não tem espaço para ela",
+  "its addon can't add it": "o addon dela não consegue adicioná-la",
+  "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "o número dela neste PC mudou; com a carreira carregada, escolha-a de novo com “Replace track” no Editor de carreira antes dessa etapa",
+  "no addon on this PC has it": "nenhum addon neste PC tem essa pista"
 }
