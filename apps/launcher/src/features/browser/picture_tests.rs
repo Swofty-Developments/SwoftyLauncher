@@ -165,6 +165,21 @@ fn stuck_pictures_give_their_places_to_others_up_to_a_limit() {
 }
 
 #[test]
+fn a_picture_that_is_arriving_keeps_its_place() {
+    let pictures = Pictures::<()>::default();
+    pictures.add(listed("https://x"), None);
+    let start = Instant::now();
+    let hands = pictures.hire(start);
+    pictures.work(hands[0], |_, attempt| {
+        (attempt.answered)();
+        // The other three are stuck by then, this one isn't.
+        assert_eq!(pictures.hire(start + Duration::from_secs(9)).len(), 3);
+        Some(())
+    });
+    assert_eq!(pictures.arrived().0.len(), 1);
+}
+
+#[test]
 fn closed_pictures_ask_for_nothing_more() {
     let pictures = Pictures::<()>::default();
     pictures.add(listed("https://x"), None);

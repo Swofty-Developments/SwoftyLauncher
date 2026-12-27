@@ -15,9 +15,9 @@ pub(super) const SHOW_EVERY: Duration = Duration::from_millis(250);
 const HANDS: usize = 4;
 /// How many are asked for at the same time at most, the stuck ones included.
 const MOST_HANDS: usize = 12;
-/// A picture is stuck when the server hasn't answered after this long, or answered and still isn't through.
+/// A picture is stuck when the server hasn't answered after this long. One that is arriving is never stuck: on a slow
+/// line others beside it would take its share, until none of them is through in time.
 const NO_ANSWER: Duration = Duration::from_secs(2);
-const NO_END: Duration = Duration::from_secs(6);
 /// How long the first try may take, and the last one, which nothing waits behind.
 const FIRST_TRY: Duration = Duration::from_secs(10);
 const LAST_TRY: Duration = Duration::from_secs(30);
@@ -76,10 +76,7 @@ impl<T> State<T> {
     fn moving(&self, now: Instant) -> usize {
         self.busy
             .values()
-            .filter(|b| {
-                let limit = if b.answered { NO_END } else { NO_ANSWER };
-                now.saturating_duration_since(b.since) < limit
-            })
+            .filter(|b| b.answered || now.saturating_duration_since(b.since) < NO_ANSWER)
             .count()
     }
 }
