@@ -64,6 +64,8 @@ public:
     // Rows that did not resolve at start and have since (core.cpp's retry): puts in the hooks the capabilities that came
     // on need, once, and turns the queue on with the engine tick. The table is the one given to start.
     void rows_resolved(const std::map<std::string, RowResult> &rows);
+    // The table took a capability into use: its hooks go in. Any thread.
+    void capabilities_changed();
 
     // Hook callbacks, on the game thread.
     void on_engine_tick(float delta = 0);
@@ -390,10 +392,13 @@ private:
     CapabilityTable *table_mut_ = nullptr;
     std::set<Hook> attempted_;
     bool tick_hooked_ = false, gate_final_ = false;
-    void install_hooks(bool first);
+    std::mutex install_m_;
+    // Puts in the hooks of the capabilities in use that are not in yet; `when` says in the log when that was, if not at the
+    // start.
+    void install_hooks(const char *when);
     Emit emit_;
     std::function<void(const std::string &)> log_;
-    bool race_read_ = false;
+    std::atomic<bool> race_read_{false};
 
     std::atomic<uintptr_t> handlers_{0}, save_handler_{0};
     // The race's command handlers, when they are those of the sim that runs now.
@@ -576,7 +581,7 @@ private:
     void keep_host_order(int64_t stage, const std::vector<recording::Puppet::Result> &cars);
     uint64_t practice_conn_ = 0;
     std::optional<uint64_t> setup_conn_;
-    bool session_setup_ = false;
+    std::atomic<bool> session_setup_{false};
     bool host_sets_up();
 
     std::atomic<uintptr_t> event_manager_{0}, ai_manager_{0};
@@ -593,9 +598,9 @@ private:
     void note_press();
     void follow_press();
     std::function<void(uintptr_t)> stage_replay_;
-    bool gate_hooked_ = false;
+    std::atomic<bool> gate_hooked_{false};
     // career.looks' car setup hooks (car.setup.da_call, car.setup.func) and the game's TryLoad; the engine tick's thread.
-    bool car_da_hooked_ = false, car_setup_hooked_ = false;
+    std::atomic<bool> car_da_hooked_{false}, car_setup_hooked_{false};
     std::string looks_env_;
     uintptr_t tryload_ = 0;
     std::atomic<uint32_t> game_thread_{0};

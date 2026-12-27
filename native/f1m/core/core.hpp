@@ -76,6 +76,8 @@ struct Env {
     // SWOFTY_F1M_RELEASE_CARDS from the environment: "off" or "0" lets the game note another player's car sent out on the
     // pit card of its player's second car, as it does alone.
     std::string release_cards_env;
+    // SWOFTY_F1M_API from the environment: "off" or "0" leaves an addon only the capabilities the launcher armed for it.
+    std::string api_env;
     // Scans the rows (only those named, when given) in place of the exe's image, for the host tests.
     std::function<std::vector<RowResult>(const std::set<std::string> *only)> scan;
     // A row with a signature for this build that did not match is scanned again every retry_interval_ms for up to
@@ -94,6 +96,8 @@ public:
     void stop();
 
     Status status(std::string_view capability) const { return table_.status(capability); }
+    // What a call may have: status(), or ready to go in at the first call.
+    Status offered(std::string_view capability) const { return table_.offered(capability); }
     const CapabilityTable &table() const { return table_; }
     const Arm &arm() const { return arm_; }
     // The session grant, when session.json was fresh.
@@ -110,12 +114,21 @@ public:
     std::string track_slots_json() const;
     // A call from the bridge.
     void dispatch(const Call &call, Reply reply);
-    // Whether a native plugin's call may run (no addon check: plugins are the player's own native code).
-    Status check_plugin_call(std::string_view capability, std::string_view method) const;
+    // Whether a call of `addon` may run, on the bridge connection `conn` (0: a plugin's). The first call that needs a
+    // capability takes it into use, which puts its hooks in the game. A method that changes the game makes the addon the
+    // one that has the capability, until release() or until its last connection closes; a room's belong to the addons the
+    // launcher armed them for.
+    Status admit(std::string_view capability, std::string_view method, const std::string &addon, uint64_t conn,
+                 bool plugin = false);
+    // Takes a capability into use without a call, for a subscription to its events.
+    Status take(std::string_view capability);
+    // Gives back what `addon` has of the capability; every one with an empty name.
+    void release(std::string_view capability, const std::string &addon);
 
     Status serve(const std::string &name, SwoftyF1mServeFn fn, void *user);
     Status unserve(const std::string &name);
-    // Drops every service whose function `owned` claims (a plugin's, as the core unloads it).
+    // Drops every service and subscription whose function `owned` claims (a plugin's, as the core unloads it), and answers
+    // how many.
     size_t unserve_where(const std::function<bool(void *fn)> &owned);
     // Events to plugins, and to the bridge's clients but `except`. A plugin's callback runs on the thread that emits
     // (the game thread for the game's events).
@@ -130,6 +143,7 @@ private:
     // The core methods (capability ""): hello, capabilities, local_command, serve, emit.
     void core_method(const Call &call, Reply reply);
     void closed(uint64_t conn);
+    bool rooms(std::string_view capability) const { return grant() && grant()->covers(capability); }
     std::vector<RowResult> scan_rows(const std::set<std::string> *only);
     std::string twin_why(const RowResult &r) const;
     void retry_rows();
@@ -162,6 +176,14 @@ private:
         SwoftyF1mEventFn fn;
         void *user;
     };
+    // Who has a capability, and over which connections (0: a plugin, which never closes).
+    struct Holder {
+        std::string addon;
+        std::set<uint64_t> conns;
+    };
+    std::mutex hold_m_;
+    std::map<std::string, Holder, std::less<>> held_;
+    std::mutex use_m_;
     std::mutex subs_m_;
     std::map<uint32_t, Subscriber> subs_;
     uint32_t next_token_ = 1;

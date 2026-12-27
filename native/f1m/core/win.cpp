@@ -30,7 +30,10 @@
 #include "live.hpp"
 #include "looks_guard.hpp"
 #include "log.hpp"
+#include "mixin.hpp"
 #include "paths.hpp"
+#include "plugins.hpp"
+#include "ue_table.hpp"
 
 namespace {
 
@@ -830,7 +833,7 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     for (auto [name, into] :
          {std::pair{"SWOFTY_F1M_MESSAGES", &env.messages_env}, std::pair{"SWOFTY_F1M_REPLAYS", &env.replays_env},
           std::pair{"SWOFTY_F1M_ERS_LIMIT", &env.ers_limit_env}, std::pair{"SWOFTY_F1M_ERS_WEAR", &env.ers_wear_env},
-          std::pair{"SWOFTY_F1M_RELEASE_CARDS", &env.release_cards_env}}) {
+          std::pair{"SWOFTY_F1M_RELEASE_CARDS", &env.release_cards_env}, std::pair{"SWOFTY_F1M_API", &env.api_env}}) {
         char value[16] = {};
         if (GetEnvironmentVariableA(name, value, sizeof value) < sizeof value)
             *into = value;
@@ -873,6 +876,12 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
         return 1;
     std::filesystem::path p(path);
     std::string name = f1m::utf8(p.filename());
+    const f1m::Plugin *entry = f1m::plugins().named(name);
+    if (!entry) {
+        f1m::log().line("plugin %s: not in plugins.json, so it is not loaded; the launcher puts an addon's plugin there",
+                        name.c_str());
+        return 1;
+    }
     HMODULE m = LoadLibraryW(path);
     if (!m) {
         f1m::log().line("plugin %s: did not load (error %lu)", name.c_str(), GetLastError());
@@ -885,6 +894,14 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
         FreeLibrary(m);
         return 1;
     }
+    MODULEINFO image = {};
+    if (!GetModuleInformation(GetCurrentProcess(), m, &image, sizeof image)) {
+        f1m::log().line("plugin %s: its image does not read (error %lu); unloaded", name.c_str(), GetLastError());
+        FreeLibrary(m);
+        return 1;
+    }
+    const auto begin = reinterpret_cast<uintptr_t>(image.lpBaseOfDll);
+    f1m::plugins().loaded(entry, begin, begin + image.SizeOfImage);
     DWORD fault = 0;
     int rc = guarded_load(load, f1m::host_for(name.c_str()), &fault);
     if (fault) {
@@ -892,7 +909,7 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
     } else if (rc != 0) {
         f1m::log().line("plugin %s: swofty_f1m_plugin_load returned %d; unloaded", name.c_str(), rc);
     } else {
-        f1m::log().line("plugin %s: loaded", name.c_str());
+        f1m::log().line("plugin %s: loaded (%s %s)", name.c_str(), entry->addon.c_str(), entry->version.c_str());
         return 0;
     }
     size_t dropped = f1m::core().unserve_where([m](void *fn) {
@@ -902,13 +919,17 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
                owner == m;
     });
     if (dropped)
-        f1m::log().line("plugin %s: dropped the %zu services it served", name.c_str(), dropped);
+        f1m::log().line("plugin %s: dropped its %zu services and subscriptions", name.c_str(), dropped);
     if (unload) {
         DWORD ufault = 0;
         guarded_unload(unload, &ufault);
         if (ufault)
             f1m::log().line("plugin %s: faulted in swofty_f1m_plugin_unload too (0x%08lx)", name.c_str(), ufault);
     }
+    f1m::ue_drop(entry);
+    f1m::mixin_drop(entry);
+    f1m::core().release({}, entry->addon);
+    f1m::plugins().unloaded(entry);
     FreeLibrary(m);
     return 1;
 }

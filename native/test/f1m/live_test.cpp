@@ -11450,10 +11450,84 @@ static void row_retry()
     }
 }
 
+static void on_demand()
+{
+    using namespace f1m;
+    {
+        Fake p;
+        Run run("[\"api\", \"track.guard\"]", &p);
+        run.appears_on = 0;
+        Core c;
+        c.start(run.env);
+        expect(p.hooked(Hook::track_guard) && !p.hooked(Hook::engine_tick) && !p.hooked(Hook::race_tick),
+               "with the api on, the start puts in the launcher's guards and nothing else");
+        expect(c.offered("race.control").ok() && !c.status("race.control").ok(), "race.control is offered and not in use");
+        expect(c.admit("race.read", "frame", "hud", 7).ok() && p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) &&
+                   !p.hooked(Hook::time_scale_push),
+               "the first read puts in its hooks and no other's");
+        expect(c.admit("race.read", "frame", "other", 8).ok(), "any addon may read");
+        expect(c.admit("race.control", "command", "mp", 7).ok() && p.hooked(Hook::time_scale_push) &&
+                   p.hooked(Hook::controller_for),
+               "the first order puts in race.control's");
+        Status s = c.admit("race.control", "command", "other", 8);
+        expect(s.code == Code::busy && s.reason == "in use by mp", "a second addon is told who has it");
+        expect(c.admit("race.puppet", "begin", "other", 8).ok(), "and may have another");
+        expect(c.admit("race.control", "command", "mp", 9).ok(), "the same addon may call over a second connection");
+        c.release("race.control", "other");
+        expect(c.admit("race.control", "command", "other", 8).code == Code::busy, "nobody gives back what another has");
+        c.release("race.control.no_pause", "mp");
+        expect(c.admit("race.control", "command", "other", 8).ok(), "a release lets the next one in");
+        expect(c.admit("race.control", "gate_arm", "mp", 7).ok() && c.admit("race.control", "frame_limit", "mp", 7).ok(),
+               "the start gate and the frame limit are shared");
+        expect(c.admit("race.control", "command", "", 8).code == Code::refused, "an order has to name its addon");
+        expect(c.admit("track.ai_base", "x", "mp", 7).code == Code::unavailable,
+               "what follows the launcher's files is not taken");
+        c.stop();
+        const std::string lines = check::read(run.env.saved_dir / "Swofty" / "native.log");
+        expect(has(lines, "hook RaceSimManager::Tick: in (at the first call)") && has(lines, "mp has race.control"),
+               "the log says when the hooks went in and who has what");
+        f1m::log().close();
+    }
+    {
+        Fake p;
+        Run run("[\"api\", \"race.control\", \"race.puppet\"]", &p);
+        run.appears_on = 0;
+        check::write(run.env.native_dir / "arm.json",
+                     "{\"schema\": 1, \"exe_sha256\": \"" + run.env.exe_sha256 +
+                         "\", \"capabilities\": [\"api\", \"race.control\"], \"addons\": {\"room\": [\"race.control\"]}}");
+        check::write(run.env.native_dir / "session.json",
+                     "{\"schema\": 1, \"nonce\": \"0123456789abcdef0123456789abcdef\", \"issued\": 1799999995, \"expires\": "
+                     "1800003600, \"capabilities\": [\"race.control\"]}");
+        Core c;
+        c.start(run.env);
+        expect(c.grant() && c.admit("race.control", "command", "room", 1).ok() &&
+                   c.admit("race.control", "command", "room", 2).ok(),
+               "in a room its own addon has race.control");
+        Status s = c.admit("race.control", "command", "other", 3);
+        expect(s.code == Code::refused && has(s.reason, "room"), "no other addon gets it");
+        expect(c.admit("race.read", "frame", "other", 3).ok(), "reading goes on");
+        c.stop();
+        f1m::log().close();
+    }
+    {
+        Fake p;
+        Run run("[\"api\", \"track.guard\"]", &p);
+        run.appears_on = 0;
+        run.env.api_env = "off";
+        Core c;
+        c.start(run.env);
+        expect(!c.offered("race.read").ok() && !c.admit("race.read", "frame", "hud", 7).ok() && !p.hooked(Hook::engine_tick),
+               "SWOFTY_F1M_API=off: only what the launcher armed");
+        c.stop();
+        f1m::log().close();
+    }
+}
+
 int main()
 {
     f1m::set_clock(check::test_time);
     row_retry();
+    on_demand();
     database();
     resolver();
     hooks();

@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "net.hpp"
 #include "paths.hpp"
+#include "plugins.hpp"
 #include "queue.hpp"
 #include "sites.hpp"
 #include "status.hpp"
@@ -404,6 +405,96 @@ static void table()
     in.conflict = "F1M24OnlineNative";
     t.compute(in);
     expect(has(t.status("track.slots").reason, "conflicting mod"), "track.slots: a conflict first");
+}
+
+static void on_demand()
+{
+    using namespace f1m;
+    TableInputs in;
+    std::string why;
+    in.build = "Steam 1.11.0";
+    in.arm = *parse_arm(arm_json("[\"api\", \"track.guard\"]", "{}"), &why);
+    in.row_missing = [](const std::string &row) { return row == "race.sim_step" ? std::string("x") : std::string(); };
+    CapabilityTable t;
+    t.compute(in);
+    expect(has(t.offered("race.read").reason, "not armed"), "the api name alone changes nothing without on_demand");
+    in.on_demand = true;
+    t.compute(in);
+    expect(t.offered("race.read").ok() && t.offered("game").ok() && t.offered("career.flow").ok(),
+           "with the api every capability this build has is offered");
+    expect(!t.status("race.read").ok() && !t.status("game").ok() && t.status("track.guard").ok(),
+           "and only what the launcher armed is in use");
+    expect(t.offered("race.puppet").reason == "race.sim_step", "one whose row does not resolve is not offered");
+    for (const char *c :
+         {"career.looks", "race.rules", "race.rules.ers_limit", "track.ai_base", "track.slots", "heap.guard", "career.guard"})
+        expect(has(t.offered(c).reason, "not armed") && !demandable(c), "one that follows the launcher's files is not offered");
+    expect(has(t.json(), "\"race.read\":\"ok\""), "the hello tells what is offered");
+    expect(t.use("race.control.no_pause") && t.status("race.control").ok() && t.status("race.control.line_up").ok() &&
+               t.status("game").ok(),
+           "a use takes the capability, those that come with it, and game");
+    expect(!t.status("race.read").ok() && !t.use("race.control"), "and no other; a second use changes nothing");
+    expect(t.use("race.puppet") && t.status("race.puppet").reason == "race.sim_step",
+           "what is not offered stays off, and says why");
+    t.set_unavailable("race.read", "hook X: no");
+    expect(t.offered("race.read").reason == "hook X: no", "one a hook turned off is not offered again");
+    in.row_missing = [](const std::string &) { return std::string(); };
+    t.recheck(in);
+    expect(t.status("race.puppet").ok() && t.offered("race.puppet").ok(), "a row that resolves late brings it back, in use");
+    expect(t.offered("race.read").reason == "hook X: no", "and not one a hook turned off");
+    expect(capability_of_event("race.tick") == "race.read" && capability_of_event("day_advanced") == "career.flow" &&
+               capability_of_event("state_changed") == "game" && capability_of_event("swofty.mp.said").empty(),
+           "the events and the capabilities that send them");
+    expect(!needs_game(in.arm), "the api alone needs nothing of the game at the start");
+}
+
+static void plugin_files()
+{
+    using namespace f1m;
+    std::string why;
+    expect(!parse_plugins("{\"schema\": 2}", &why) && !parse_plugins("[", &why), "another schema or no JSON: no plugins");
+    expect(!parse_plugins("{\"schema\":1,\"plugins\":[{\"file\":\"../x.dll\",\"addon\":\"a\"}]}", &why),
+           "a plugin's file is a name, never a path");
+    auto f = parse_plugins("{\"schema\":1,\"plugins\":[{\"file\":\"000-a.b-0.dll\",\"addon\":\"a.b\",\"name\":\"A\",\"version\":"
+                           "\"1.0.0\",\"dir\":\"d\","
+                           "\"data\":\"e\",\"options\":{\"on\":true,\"n\":3,\"t\":\"x\"}}],\"tracks\":[{\"id\":31,\"enum\":"
+                           "\"Swofty31\",\"key\":\"a.b/q\","
+                           "\"addon\":\"a.b\",\"version\":\"1.0.0\",\"name\":\"Q\",\"hash\":\"00\"},{\"id\":30,\"enum\":"
+                           "\"Swofty30\",\"key\":\"a.b/p\"},"
+                           "{\"id\":40,\"enum\":\"Swofty40\",\"key\":\"a.b/r\"}]}",
+                           &why);
+    expect(f && f->plugins.size() == 1 && f->tracks.size() == 3, "plugins.json reads");
+    if (!f)
+        return;
+    check::TempDir dir{"plugins"};
+    f->plugins[0].data = utf8(dir.path / "data");
+    Plugins ps;
+    ps.set(std::move(*f), {{"Swofty31", 31}, {"Swofty30", 30}});
+    expect(ps.tracks().size() == 2 && ps.tracks()[0].id == 30 && !std::strcmp(ps.tracks()[1].key, "a.b/q"),
+           "the tracks are those the game took, by id");
+    const Plugin *p = ps.named("000-a.b-0.dll");
+    expect(p && !ps.named("other.dll"), "a DLL the launcher did not list has no entry");
+    if (!p)
+        return;
+    ps.loaded(p, 0x1000, 0x2000);
+    expect(ps.at(0x1000) == p && ps.at(0x1fff) == p && !ps.at(0x2000) && !ps.at(0xfff), "a call is told by its return address");
+    ps.unloaded(p);
+    expect(!ps.at(0x1000), "and not once the plugin is gone");
+
+    for (const char *bad : {"../x", "a/../../x", "/etc/x", "C:/x", "a\\b", "a/.. /x", "x.", "", "a//b"})
+        expect(storage_write(*p, bad, "1", 1, false).code == Code::refused, "a path outside the data folder is refused");
+    expect(storage_write(*p, "a/b.json", "one", 3, false).ok() && storage_write(*p, "a/b.json", "two", 3, false).ok() &&
+               storage_write(*p, "a/b.json", "!", 1, true).ok(),
+           "write replaces and append adds");
+    char buf[2];
+    size_t len = 0;
+    expect(storage_read(*p, "a/b.json", buf, sizeof buf, &len).ok() && len == 4 && buf[0] == 't' && buf[1] == 'w',
+           "read gives what fits and the whole size");
+    std::string names;
+    expect(storage_list(*p, "", &names).ok() && names == "a/\n" && storage_list(*p, "a", &names).ok() && names == "b.json\n",
+           "list names files, and folders with a slash");
+    expect(storage_remove(*p, "a/b.json").ok() && !storage_remove(*p, "a/b.json").ok() &&
+               !storage_read(*p, "a/b.json", buf, 2, &len).ok(),
+           "remove");
 }
 
 static void queue()
@@ -1051,6 +1142,8 @@ int main()
     build_rows();
     rows();
     table();
+    on_demand();
+    plugin_files();
     queue();
     websocket();
     conflicts();

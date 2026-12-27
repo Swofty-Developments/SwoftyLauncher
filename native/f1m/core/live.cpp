@@ -247,7 +247,7 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
     auto digits = std::find_if(build_.begin(), build_.end(), [](char c) { return c >= '0' && c <= '9'; });
     version_ = std::string(digits, std::find(digits, build_.end(), ' '));
     puppet_.set_build(version_);
-    install_hooks(true);
+    install_hooks("");
 }
 
 void Live::rows_resolved(const std::map<std::string, RowResult> &rows)
@@ -258,11 +258,19 @@ void Live::rows_resolved(const std::map<std::string, RowResult> &rows)
             rows_[id] = r;
     }
     if (table_mut_)
-        install_hooks(false);
+        install_hooks(" (after its row resolved late)");
 }
 
-void Live::install_hooks(bool first)
+void Live::capabilities_changed()
 {
+    if (table_mut_)
+        install_hooks(" (at the first call)");
+}
+
+void Live::install_hooks(const char *when)
+{
+    const bool first = !*when;
+    std::lock_guard<std::mutex> installing(install_m_);
     CapabilityTable &table = *table_mut_;
     if (!tick_hooked_)
         state_rows_ = {row("ue.guobjectarray"), row("ue.name_pool"), row("ue.gengine"), row("game.db.get_day")};
@@ -296,7 +304,7 @@ void Live::install_hooks(bool first)
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
         if (why.empty()) {
-            log_("hook " + std::string(hook_name(n.hook)) + ": in" + (first ? "" : " (after its row resolved late)"));
+            log_("hook " + std::string(hook_name(n.hook)) + ": in" + when);
             tick_hooked_ = tick_hooked_ || n.hook == Hook::engine_tick;
             continue;
         }
@@ -368,7 +376,7 @@ void Live::install_hooks(bool first)
     Status game = table.status("game");
     game_queue().set_available(tick_hooked_ && game.ok(), tick_hooked_ ? std::string() : game.reason);
     if (!state_on_)
-        state_on_ = tick_hooked_ && game.ok() && p_ && table.check_call(SWOFTY_F1M_CAP_GAME, "state", {}, nullptr, nullptr).ok();
+        state_on_ = tick_hooked_ && game.ok() && p_ && table.check_ready(SWOFTY_F1M_CAP_GAME, "state").ok();
 }
 
 void Live::poll_state()
@@ -1677,7 +1685,7 @@ Status Live::gate_state(Done done)
     o["armed"] = gate_armed_.load();
     o["held"] = gate_held_.load();
     o["passed"] = static_cast<int64_t>(gate_passed_.load());
-    o["hooked"] = gate_hooked_;
+    o["hooked"] = gate_hooked_.load();
     done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
     return Status::good();
 }
@@ -1982,7 +1990,7 @@ std::string Live::fields_missing() const
 {
     if (!table_)
         return "race.read.fields";
-    Status s = table_->check_call(SWOFTY_F1M_CAP_RACE_READ, "fields", Arm{}, nullptr, nullptr);
+    Status s = table_->check_ready(SWOFTY_F1M_CAP_RACE_READ, "fields");
     return s.ok() ? std::string() : s.reason;
 }
 
