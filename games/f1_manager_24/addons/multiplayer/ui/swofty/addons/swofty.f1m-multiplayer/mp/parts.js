@@ -22,12 +22,17 @@ define(["./native", "./note", "./tell"], function (Native, Note, Tell) {
         return !!(live && live.race && !live.not_live && !live.host_left && me && !me.host && !me.spectator && LOADS.indexOf(me.career) < 0);
     }
 
+    // The game's -1 is a slot without a part.
+    function itemOf(value) {
+        return typeof value === "number" && value >= 0 ? value : null;
+    }
+
     // The parts on both cars: [{ missing, items }], or null while the game doesn't say.
     function fitted(data) {
         var out = CARS.map(function (n) {
             return {
                 missing: data.get(["Parts"], "missingPartsCar" + n, null),
-                items: TYPES.map(function (_name, type) { return data.get(["Parts", "Types", String(type)], "installedOnCar" + n + "Item", null); })
+                items: TYPES.map(function (_name, type) { return itemOf(data.get(["Parts", "Types", String(type)], "installedOnCar" + n + "Item", null)); })
             };
         });
         return out.every(function (c) { return typeof c.missing === "boolean"; }) ? out : null;
@@ -70,8 +75,10 @@ define(["./native", "./note", "./tell"], function (Native, Note, Tell) {
                 var out = [];
                 now.forEach(function (c, i) {
                     c.items.forEach(function (item, type) {
-                        var was = before[i].items[type];
-                        if (item === null || item === was || (was === null && !before[i].missing)) {
+                        // Empty with nothing missing: the game had not filled it in yet.
+                        if (before[i].items[type] === null && !before[i].missing)
+                            before[i].items[type] = item;
+                        if (item === null || item === before[i].items[type]) {
                             delete told[key(i, type)];
                             return;
                         }
