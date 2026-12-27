@@ -1506,7 +1506,7 @@ mod tests {
     #[test]
     fn a_track_row_the_game_already_had_is_told_without_counting() {
         let store = store("game-rows");
-        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let mut hashes = Files::open(store.root.join(HASHES_FILE), &ReadWatch::default());
         let row = "tracks.Track/hockenheim";
         let with_row = |id: Option<i64>| Output {
             game_rows: id.map(|id| (row.to_owned(), id)).into_iter().collect(),
