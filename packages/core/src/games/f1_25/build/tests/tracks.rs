@@ -1598,7 +1598,9 @@ fn a_round_at_a_removed_addons_track_names_the_one_other_copy_that_is_on() {
         .update_profile("default", |p| p.set_enabled("a.ring", true))
         .unwrap();
     track_room_addon_as(&store, &root, "b.ring", "ring", "");
-    assert_eq!(why(), Why::NotInstalled);
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let twice = career_tracks(&store, "default", &game, &all, &career_of(&[("0", 44)]), false);
+    assert!(matches!(twice, Err(Error::TrackTwice(_))), "{twice:?}");
     std::fs::remove_dir_all(&root).ok();
 }
 
