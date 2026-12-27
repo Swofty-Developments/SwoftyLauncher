@@ -416,6 +416,10 @@ fn a_full_drive_anywhere_in_a_build_names_the_drive_and_what_it_has_free() {
             source: std::io::Error::new(std::io::ErrorKind::StorageFull, "Kein Speicherplatz"),
         },
         Error::Zip(zip::result::ZipError::Io(no_space())),
+        Error::Addon(swofty_addon::Error::Io {
+            path: root.join("kept.json"),
+            source: no_space(),
+        }),
     ];
     for e in cases {
         let e = out_of_room(&root, while_doing("applying mod.ring", e));
@@ -445,4 +449,14 @@ fn any_other_failure_keeps_its_words() {
         while_doing("building mod.ring", denied()).to_string(),
         format!("building mod.ring: {}", denied())
     );
+}
+
+#[test]
+fn a_quota_that_is_used_up_is_not_called_a_full_drive() {
+    let root = Path::new("/data/Swofty");
+    let quota = || Error::Io {
+        path: root.join("cache"),
+        source: std::io::Error::from(std::io::ErrorKind::QuotaExceeded),
+    };
+    assert_eq!(out_of_room(root, quota()).to_string(), quota().to_string());
 }

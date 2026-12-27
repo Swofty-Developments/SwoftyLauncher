@@ -82,15 +82,15 @@ pub fn named(store: &Store, game: &Path, e: Error) -> Error {
 /// For an error that says a drive is full, the file whose write found it so, when the error names one.
 fn full_write(e: &Error) -> Option<Option<&Path>> {
     let (path, source) = match e {
-        Error::Io { path, source } | Error::Formats(swofty_formats::Error::IoAt { path, source }) => {
-            (Some(path.as_path()), source)
-        }
+        Error::Io { path, source }
+        | Error::Formats(swofty_formats::Error::IoAt { path, source })
+        | Error::Addon(swofty_addon::Error::Io { path, source }) => (Some(path.as_path()), source),
         Error::Formats(swofty_formats::Error::Io(source)) | Error::Zip(zip::result::ZipError::Io(source)) => {
             (None, source)
         }
         _ => return None,
     };
-    crate::platform::disk::is_full(source).then_some(path)
+    crate::platform::disk::is_out_of_room(source).then_some(path)
 }
 
 /// `e`, or for a full drive the drive's name, what it has free and, when the data folder `data` is on it, where

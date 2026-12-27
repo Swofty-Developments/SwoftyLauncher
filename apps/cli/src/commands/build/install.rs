@@ -102,7 +102,7 @@ fn named(store: &Store, g: &Game, e: anyhow::Error) -> anyhow::Error {
     let e = match e.downcast::<swofty_core::Error>() {
         Ok(e) => e,
         Err(e) => match e.downcast_ref::<std::io::Error>() {
-            Some(io) if swofty_core::platform::disk::is_full(io) => swofty_core::Error::Io {
+            Some(io) if swofty_core::platform::disk::is_out_of_room(io) => swofty_core::Error::Io {
                 path: store.root.clone(),
                 source: std::io::ErrorKind::StorageFull.into(),
             },
