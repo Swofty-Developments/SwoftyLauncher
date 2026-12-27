@@ -66,7 +66,7 @@ struct Process {
 };
 
 struct Totals {
-    uint64_t commit = 0, limit = 0, game = 0, paged_pool = 0, nonpaged_pool = 0;
+    uint64_t commit = 0, limit = 0, game = 0, paged_pool = 0, nonpaged_pool = 0, hours_up = 0;
     bool pools_known = false;
 };
 
@@ -186,6 +186,7 @@ inline std::string holders_line(const char *why, const Totals &t, int64_t since,
         out += "; Windows kernel " + mib(t.paged_pool) + " paged, " + mib(t.nonpaged_pool) + " nonpaged";
         known += t.paged_pool + t.nonpaged_pool;
     }
+    out += "; Windows up " + std::to_string(t.hours_up) + " h";
     out += "; not explained " + mib(outside - std::min(outside, known));
     out += "; " + std::to_string(h.unreadable) + " process(es) not readable; read in " + pace::num("%.1f", ms) + " ms";
     return out;

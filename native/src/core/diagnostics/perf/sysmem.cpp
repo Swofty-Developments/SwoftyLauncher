@@ -151,6 +151,7 @@ void log_holders(const char *why, const logic::MemoryMinute &m, const std::vecto
 {
     memory::Totals t;
     t.commit = m.commit_limit - std::min(m.commit_free, m.commit_limit), t.limit = m.commit_limit, t.game = m.private_bytes;
+    t.hours_up = GetTickCount64() / 3600000;
     PERFORMANCE_INFORMATION pi{};
     pi.cb = sizeof pi;
     if (GetPerformanceInfo(&pi, sizeof pi)) {

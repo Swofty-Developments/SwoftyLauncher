@@ -277,14 +277,15 @@ static void memory_groups()
     CHECK(h.unreadable == 1);
     mem::Totals t;
     t.commit = 40000 * MB, t.limit = 41000 * MB, t.game = 15000 * MB;
-    t.paged_pool = 900 * MB, t.nonpaged_pool = 700 * MB, t.pools_known = true;
+    t.paged_pool = 900 * MB, t.nonpaged_pool = 700 * MB, t.pools_known = true, t.hours_up = 366;
     std::string line = mem::holders_line("less than 2 GB free", t, int64_t(4000 * MB), h, 1.26);
     CHECK_EQ(
         line,
         "[perf] memory use, MiB (less than 2 GB free): commit 40000/41000, game 15000, outside the game 25000 (+4000 since the "
         "last such line); second copy of the game 14000, Chrome 1500 in 2, launcher web views 790 in 2, Steam 300, other web "
         "views 200, launcher 160, launcher helpers 45 in 2, smaller known programs 12, other programs 3590 in 4 (the largest "
-        "3500 in 2); Windows kernel 900 paged, 700 nonpaged; not explained 2803; 1 process(es) not readable; read in 1.3 ms");
+        "3500 in 2); Windows kernel 900 paged, 700 nonpaged; Windows up 366 h; not explained 2803; 1 process(es) not "
+        "readable; read in 1.3 ms");
     for (const char *name : {"secret", "private-name", "their-addon", "cmd.exe", "protected", "older-than"})
         CHECK(line.find(name) == std::string::npos);
     std::vector<mem::Process> loop = {process(1, 2, 0, 1, "a.exe"), process(2, 1, 0, 1, "b.exe"), process(3, 3, 0, 1, "c.exe")};
