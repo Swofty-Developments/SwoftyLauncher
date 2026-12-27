@@ -111,10 +111,14 @@ pub(super) struct FittedTracks {
     pub limit: Option<crate::tracks::TrackLimit>,
     /// The room the tracks were fitted to; none when too few are on to fill the game's lists.
     pub room: Option<crate::tracks::TrackRoom>,
+    /// Whether the core has to lift the game's limit for this build.
+    pub lifts_limit: bool,
 }
 
 /// The packages `ops` and the track records of `order` add, with the tracks past the game's track lists' room
 /// left out, as a build and its track check both fit them.
+/// `in_room` keeps to the game's own room, as for every start of a room.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fit_tracks(
     store: &Store,
     game: &Game,
@@ -123,6 +127,7 @@ pub(super) fn fit_tracks(
     std16: &BTreeMap<String, Std>,
     p: &Profile,
     ops: Vec<Op>,
+    in_room: bool,
 ) -> Result<FittedTracks> {
     let (mut tracks, mut left_out) = track_packages(store, ops)?;
     let recorded = crate::tracks::with_records(order, std16);
@@ -137,12 +142,14 @@ pub(super) fn fit_tracks(
         warning: None,
         limit: None,
         room: None,
+        lifts_limit: false,
     };
     if !crate::tracks::may_fill_track_lists(fitted.tracks.len()) {
         return Ok(fitted);
     }
-    let room = crate::tracks::TrackRoom::for_build(store, &p.name, &game.dir);
+    let room = crate::tracks::TrackRoom::for_build(store, &p.name, &game.dir, in_room);
     fitted.room = Some(room.0);
+    fitted.lifts_limit = crate::tracks::lifts_limit(room);
     let (listed, stock) = shipped_tracks(&original(&store.root, game, GVDB))?;
     let listed = listed.with_room(room);
     let season = crate::tracks::season_tracks(store, order, addons, &stock);
@@ -290,6 +297,8 @@ pub(super) struct Tracks {
     pub videos: Vec<crate::tracks::TrackVideo>,
     /// The codes of the tracks left out that no kept track stands for.
     left_codes: Vec<String>,
+    /// Whether the core has to lift the limit of the game's track lists.
+    lifts_limit: bool,
 }
 
 impl Tracks {
@@ -321,7 +330,8 @@ impl Tracks {
             dropped,
             warning,
             limit,
-            ..
+            room: _,
+            lifts_limit,
         } = fit_tracks(
             store,
             run.game,
@@ -330,6 +340,7 @@ impl Tracks {
             std16,
             run.settings,
             planner.take_tracks(),
+            false,
         )?;
         for (code, name) in &dropped {
             planner.leave_out_track(
@@ -403,6 +414,7 @@ impl Tracks {
             recorded,
             videos,
             left_codes,
+            lifts_limit,
         })
     }
 
@@ -434,6 +446,9 @@ impl Tracks {
 
     pub fn hash(&self, hash: &mut BuildHash, game: &std::path::Path) -> Result<()> {
         hash.update(crate::activation::db::REGISTRY_JSON);
+        if self.lifts_limit {
+            hash.update("track limit lifted");
+        }
         for (dir, pkg, _) in &self.kept {
             hash.json(pkg);
             let erp = dir.join(&pkg.erp);
@@ -873,6 +888,7 @@ impl Pipeline<'_, '_> {
         }
         if core {
             self.runtime.assets.trackinfo_tiles = height_tiles;
+            self.runtime.assets.track_limit = tracks.lifts_limit.then_some(crate::row_ids::TRACK_STAT_MAX);
         }
         for v in &tracks.videos {
             for p in &v.placed {

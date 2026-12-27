@@ -2625,5 +2625,7 @@
   "the game has no room for it": "게임에 넣을 자리가 없음",
   "its addon can't add it": "애드온이 트랙을 추가할 수 없음",
   "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "이 PC에서 트랙 번호가 바뀌었습니다. 해당 라운드 전에 커리어를 불러온 상태에서 커리어 편집기의 ‘Replace track’으로 다시 선택하세요",
-  "no addon on this PC has it": "이 PC의 어떤 애드온에도 없음"
+  "no addon on this PC has it": "이 PC의 어떤 애드온에도 없음",
+  "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "방과 협동 커리어는 모든 플레이어의 트랙이 같도록 트랙을 64개까지 담습니다.",
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "지난번 게임 실행 때 Swofty에서 공간을 늘리는 부분이 시작되지 않았습니다. 다음 실행에서 정상 작동하면 그다음 플레이부터 다시 더 많이 담습니다."
 }

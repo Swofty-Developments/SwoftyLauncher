@@ -217,7 +217,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     false => timings.time("deps", || swofty_core::stdlib::deps::read_all(&store, &installed)),
                 };
                 let stop = timings.time("track limit", || {
-                    let (note, line, stop) = track_limit_note(&store, &game, build_id, &p, &all);
+                    let (note, line, stop) = track_limit_note(&store, &game, build_id, &p, &all, any_room);
                     notes.extend(note);
                     lines.extend(line);
                     stop
@@ -706,6 +706,7 @@ fn track_limit_note(
     build_id: Option<u64>,
     profile: &swofty_core::profile::Profile,
     std16: &std::collections::BTreeMap<String, swofty_core::stdlib::deps::Std>,
+    any_room: bool,
 ) -> (Option<Note>, Option<String>, Option<String>) {
     if profile.is_vanilla() {
         return (None, None, None);
@@ -731,7 +732,7 @@ fn track_limit_note(
         identity,
     };
     let checked = Instant::now();
-    let check = swofty_core::build::track_limit(store, &profile.name, &game, std16);
+    let check = swofty_core::build::track_limit(store, &profile.name, &game, std16, any_room);
     let checking = checked.elapsed();
     let check = match check {
         Ok(check) => check,
@@ -899,9 +900,6 @@ fn kept_to_64_text(why: swofty_core::tracks::KeptTo64) -> String {
     use swofty_core::tracks::KeptTo64;
     match why {
         KeptTo64::Room => tr("Rooms and co-op careers hold 64 tracks, so that every player has the same ones."),
-        KeptTo64::Off => tr(
-            "SWOFTY_TRACK_LIMIT_GUARD turns off the part of Swofty that makes room for more.",
-        ),
         KeptTo64::Failed => tr(
             "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.",
         ),
@@ -1483,7 +1481,6 @@ mod tests {
         let plain = note(None);
         assert_eq!(plain, limit_text(64, &["Mugello".into()]));
         assert!(note(Some(KeptTo64::Room)).ends_with("so that every player has the same ones."));
-        assert!(note(Some(KeptTo64::Off)).contains("SWOFTY_TRACK_LIMIT_GUARD"));
         assert!(note(Some(KeptTo64::Failed)).starts_with(&plain));
         assert!(note(Some(KeptTo64::Failed)).contains("did not start the last time"));
     }
