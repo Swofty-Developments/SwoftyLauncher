@@ -42,7 +42,7 @@ fn list(values: &[f32]) -> Node {
     Node::Arr(Arr::new(values.iter().map(|v| fp(*v)).collect()))
 }
 
-fn table(variation: &str, mass: f32, speeds: &[&[f32]]) -> Pkg {
+pub(crate) fn table(variation: &str, mass: f32, speeds: &[&[f32]]) -> Pkg {
     let sets = speeds
         .iter()
         .enumerate()
@@ -296,7 +296,7 @@ fn the_ratio_curve_is_clamped_outside_the_speeds_the_reference_drives() {
     assert_eq!(ratio_at(&[], 10.0), 1.0);
 }
 
-fn resource(name: &str, kind: &str, raw: Vec<u8>) -> Resource {
+pub(crate) fn resource(name: &str, kind: &str, raw: Vec<u8>) -> Resource {
     Resource {
         name: name.to_owned(),
         kind: swofty_formats::erp::kind(kind).unwrap(),
@@ -306,7 +306,7 @@ fn resource(name: &str, kind: &str, raw: Vec<u8>) -> Resource {
     }
 }
 
-const KINDS: [(&str, &str); 7] = [
+pub(crate) const KINDS: [(&str, &str); 7] = [
     ("acpd", "AIAcceleration"),
     ("brpd", "AIBraking"),
     ("crpd", "AICruising"),
@@ -356,7 +356,10 @@ pub(crate) fn archive(
     brake: u8,
 ) -> PathBuf {
     let at = format!("eaid://environment_package/tracks/{track}/ai/sw_2008_vehicle_package/{team}/{team}");
-    let resources = ai_data(&at, variation, mass, corner, vp, brake);
+    write_archive(&dir.join(name), ai_data(&at, variation, mass, corner, vp, brake))
+}
+
+pub(crate) fn write_archive(path: &Path, resources: Vec<Resource>) -> PathBuf {
     let mut header = [0u8; HEADER_LEN];
     header[..4].copy_from_slice(MAGIC);
     header[4..8].copy_from_slice(&3u32.to_le_bytes());
@@ -367,9 +370,8 @@ pub(crate) fn archive(
     }
     .to_bytes()
     .unwrap();
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).unwrap();
-    path
+    std::fs::write(path, bytes).unwrap();
+    path.to_owned()
 }
 
 fn dir(name: &str) -> PathBuf {

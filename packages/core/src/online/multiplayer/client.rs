@@ -933,6 +933,7 @@ mod tests {
             version: semver::Version::new(1, 0, 0),
             source: Source::Built("a".repeat(64)),
             registry: None,
+            content: None,
             inputs: None,
             order: Some(0),
             detail: Some(Detail {

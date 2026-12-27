@@ -37,7 +37,7 @@ pub use self::rooms::{ROOMS_FILE, RoomIds, RoomStart, Rooms, note_start, rooms_p
 pub use self::scoped::Scoped;
 use self::seed::Seed;
 pub use self::seed::{LastBuild, last_build};
-pub use self::tracks::{TRACK_STAT_MAX, track_row};
+pub use self::tracks::{TRACK_STAT_MAX, is_added_track_id, track_row};
 
 pub const FILE: &str = "row-ids.json";
 const LOCK: &str = "row-ids.lock";
@@ -68,6 +68,10 @@ const UNLOCK_POOL: &str = "unlockable_content.unlockable_items";
 fn pool(table: &str) -> &str {
     if is_unlock_ids(table) { UNLOCK_POOL } else { table }
 }
+
+/// The core registry of driver looks, and the table name [`IdOwners`] gives their ids: the game keeps the rows of
+/// looks in several folders.
+pub const LOOKS: &str = "driver.look";
 
 /// The core registries whose careers never hold ids: saves name vehicle packages by label, not by `stat_id`.
 const UNHELD_REGISTRIES: &[&str] = &["vehicle.package"];
@@ -177,6 +181,7 @@ pub struct Store {
     lent_build: HashSet<String>,
     lent_moved: Vec<(String, i64, String)>,
     career_left_out: HashSet<String>,
+    lent_career: bool,
 }
 
 fn addon_of(key: &str) -> &str {
