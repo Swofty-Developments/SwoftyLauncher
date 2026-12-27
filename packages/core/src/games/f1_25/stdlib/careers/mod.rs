@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(crate) mod calendar;
 mod index_file;
 mod list;
 mod play;
@@ -20,6 +21,7 @@ mod record;
 mod resume;
 mod rows;
 
+pub use calendar::{CareerRounds, MissingRound, Round, Why};
 pub use index_file::{
     data_path, forget, keep, kept_ids, migrate, parse, read, rename_profile, replace_profile, sync,
 };
