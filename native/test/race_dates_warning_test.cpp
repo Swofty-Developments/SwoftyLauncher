@@ -24,13 +24,14 @@ static hc::Weekend weekend(uint32_t round, uint32_t rounds, uint32_t progress, u
     hc::Weekend w;
     w.round = round, w.rounds = rounds, w.progress = progress, w.sessions = sessions;
     w.complete = progress == hc::WEEKEND_COMPLETE ? sessions : complete;
+    w.to_come = round <= rounds ? rounds - round : 0;
     return w;
 }
 
 static hc::RaceDates dates(size_t weekends, size_t begun, size_t left, size_t outside = 0)
 {
     hc::RaceDates d;
-    d.weekends = weekends, d.begun = begun, d.left = left, d.outside = outside;
+    d.weekends = weekends, d.begun = begun, d.left = d.later = left, d.outside = outside;
     d.first = 0, d.last = 313;
     return d;
 }
@@ -65,7 +66,7 @@ static void normal_careers()
             std::string at = "round " + std::to_string(round) + " of " + std::to_string(rounds);
             silent(dates(rounds, round - 1, after + 1), weekend(round, rounds, hc::WEEKEND_NOT_STARTED), at + " to come");
             hc::RaceDates running = dates(rounds, round, after);
-            running.running = 1;
+            running.begun_today = 1;
             silent(running, weekend(round, rounds, hc::WEEKEND_NOT_STARTED), at + " opened, no session begun");
             silent(running, weekend(round, rounds, hc::WEEKEND_IN_PROGRESS), at + " begun, no session complete");
             for (uint32_t done = 1; done < 7; ++done)
@@ -87,11 +88,11 @@ static void season_end()
 static void doubt()
 {
     hc::RaceDates d = dates(18, 0, 17);
-    d.past = d.waiting = 1;
+    d.past = d.waiting_today = 1;
     silent(d, weekend(1, 18, hc::WEEKEND_NOT_STARTED), "a weekend whose days run and that has not started");
     silent(d, weekend(1, 18, hc::WEEKEND_IN_PROGRESS), "the same one, saved as in progress");
     d = dates(10, 4, 5);
-    d.same_day = 1;
+    d.same_day = 1, d.later = 6;
     silent(d, weekend(4, 10, hc::WEEKEND_COMPLETE), "two race weekends on one day");
     d = dates(10, 4, 3);
     d.unknown = 1;
@@ -109,7 +110,7 @@ static void lost_dates()
     warns(dates(20, 5, 15), weekend(5, 22, hc::WEEKEND_COMPLETE), Kind::repair, 20, "22 rounds, 20 dates, after round 5", 4, 4);
     warns(dates(20, 19, 1), weekend(19, 22, hc::WEEKEND_COMPLETE), Kind::repair, 20, "one date left", 4, 4);
     hc::RaceDates d = dates(20, 20, 0);
-    d.running = 1;
+    d.begun_today = 1;
     warns(d, weekend(20, 22, hc::WEEKEND_IN_PROGRESS, 3), Kind::repair, 20, "in the last weekend with a date", 4, 4);
     warns(dates(20, 20, 0), weekend(20, 22, hc::WEEKEND_COMPLETE), Kind::gone, 20, "after it", 4, 4);
     warns(dates(0, 0, 0), weekend(21, 22, hc::WEEKEND_IN_PROGRESS), Kind::gone, 20,
@@ -123,10 +124,44 @@ static void lost_dates()
 
 static void date_past_the_season()
 {
-    warns(dates(13, 11, 1, 1), weekend(10, 13, hc::WEEKEND_COMPLETE), Kind::ask, 11,
+    warns(dates(13, 11, 1, 1), weekend(10, 13, hc::WEEKEND_COMPLETE), Kind::repair, 11,
           "as many race weekends as rounds, one outside the season, one begun too early", 3, 3);
+    hc::RaceDates d = dates(13, 11, 0, 1);
+    d.left = d.waiting_today = 1;
+    warns(d, weekend(10, 13, hc::WEEKEND_COMPLETE), Kind::repair, 11, "the same on the day the next date begins", 3, 3);
+    hc::Weekend w = weekend(10, 13, hc::WEEKEND_COMPLETE);
+    w.to_come = 1;
+    warns(d, w, Kind::ask, 11, "a round that would go has started or does not read", 3, 3);
+    rw::Warning two = rw::judge(d, weekend(10, 13, hc::WEEKEND_COMPLETE), 3, 3, true);
+    expect(two.kind == Kind::ask && two.last == 11, "the same with two players: " + show(two));
     warns(dates(13, 12, 0, 1), weekend(11, 13, hc::WEEKEND_COMPLETE), Kind::gone, 11, "the round after", 3, 3);
     warns(dates(0, 0, 0), weekend(12, 13, hc::WEEKEND_IN_PROGRESS), Kind::gone, 11, "the next year's first day", 4, 3);
+}
+
+static void race_day()
+{
+    hc::RaceDates d = dates(13, 10, 2);
+    d.waiting_today = 1;
+    silent(d, weekend(10, 13, hc::WEEKEND_COMPLETE), "the next date runs and has not started, the season in step");
+    d = dates(13, 11, 2);
+    d.begun_today = 1;
+    silent(d, weekend(10, 13, hc::WEEKEND_COMPLETE), "the next date runs and has started, the season in step");
+    d = dates(13, 10, 3);
+    d.begun_today = 1;
+    silent(d, weekend(10, 13, hc::WEEKEND_COMPLETE), "the round's own date still runs, the season in step");
+
+    d = dates(12, 10, 1);
+    d.waiting_today = 1;
+    warns(d, weekend(10, 14, hc::WEEKEND_COMPLETE), Kind::repair, 12, "two dates short as the next one begins");
+    d = dates(20, 20, 0);
+    d.begun_today = 1;
+    hc::Weekend done = weekend(20, 22, hc::WEEKEND_COMPLETE);
+    silent(d, done, "two dates short while a begun date runs over a complete round");
+    expect(rw::judge(d, done, 0, 0).unsure, "which is left open");
+    warns(dates(20, 20, 0), done, Kind::gone, 20, "and told once its days are over");
+    d = dates(20, 5, 3);
+    silent(d, weekend(5, 10, hc::WEEKEND_IN_PROGRESS), "a round in progress in this season with no date of its own");
+    expect(!rw::judge(dates(24, 4, 20), weekend(4, 24, hc::WEEKEND_COMPLETE), 0, 0).unsure, "a normal career is not open");
 }
 
 static void leftover_dates()
@@ -210,10 +245,10 @@ static void texts()
 {
     rw::Warning w{Kind::repair, 11, 13, 2};
     const std::string english = rw::text(w, "eng").body;
-    expect(english ==
-               "Not every round of this season has a race date: it would stop after round 11 of 13. Keep a copy of your "
-               "save, then use \"Repair the round count\" in the Career Mode Editor before you finish round 11. That takes "
-               "out the rounds without a date.",
+    expect(english == "Not every round of this season has a race date: it would stop after round 11 of 13. Keep a copy of your "
+                      "save, then use \"Repair the round count\" with Career Mode Editor 0.4.25 or newer before you finish round "
+                      "11. That takes "
+                      "out the rounds without a date.",
            english);
     for (const char *code : {"ger", "spa", "mex", "bra", "kor", "rus", "zhs", "eng", "fre", ""}) {
         bool own = std::string(code) != "eng" && std::string(code) != "fre" && *code;
@@ -226,6 +261,7 @@ static void texts()
                    "it names the rounds");
             expect((t.body.find("Repair the round count") != std::string::npos) == (k == Kind::repair),
                    "and the repair only where it helps");
+            expect((t.body.find("0.4.25") != std::string::npos) == (k == Kind::repair), "with the version that can do it");
             expect((t.body != rw::text(w, "eng").body) == own, "its language is " + std::string(own ? "its own" : "English"));
         }
     }
@@ -240,6 +276,7 @@ int main()
     doubt();
     lost_dates();
     date_past_the_season();
+    race_day();
     leftover_dates();
     a_year_late();
     two_players();

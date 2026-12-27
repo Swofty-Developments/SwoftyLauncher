@@ -379,6 +379,7 @@ struct Weekend {
     uint32_t round = 0, rounds = 0, progress = 0, current = 0, sessions = 0, complete = 0;
     std::string session, track;
     bool current_complete = false;
+    uint32_t to_come = 0;
 };
 
 inline bool never_ran(const Weekend &w) { return w.sessions && w.progress != WEEKEND_NOT_STARTED && w.complete == 0; }
@@ -466,7 +467,7 @@ private:
 
 struct RaceDates {
     size_t weekends = 0, left = 0, begun = 0, past = 0, outside = 0, same_day = 0, unknown = 0;
-    size_t running = 0, waiting = 0;
+    size_t later = 0, begun_today = 0, waiting_today = 0;
     int first = -1, last = -1;
 };
 
@@ -495,8 +496,9 @@ inline bool race_dates(uint64_t calendar, uint16_t day, const Layout &L, Read rd
     std::vector<uint16_t> days;
     for (const Item &it : weekends) {
         bool today = it.first <= day && it.last >= day;
-        out.running += today && it.state == STARTED;
-        out.waiting += today && it.state == 0 && it.first < day;
+        out.begun_today += today && it.state != 0;
+        out.waiting_today += today && it.state == 0;
+        out.later += it.state == 0 && it.first > day && (out.last < 0 || it.first <= out.last);
         if (it.state != 0)
             out.begun++;
         else if (it.first < day)

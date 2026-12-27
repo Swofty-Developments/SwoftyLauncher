@@ -78,8 +78,13 @@ std::mutex lock;
 hc::SessionWatch watch;
 hc::AddLog adds;
 std::mutex warning_lock;
-race_dates_warning::Told told;
 race_dates_warning::SecondLook second_look;
+
+race_dates_warning::Told &told()
+{
+    static race_dates_warning::Told warnings;
+    return warnings;
+}
 
 bool read_raw(uint64_t at, void *out, size_t n, void *)
 {
@@ -450,21 +455,21 @@ void race_dates(const Snapshot &s, const hc::Weekend &w)
         swofty::log("%s", hc::race_dates_line(c.dates, w, c.day, c.season, c.championship).c_str());
     std::lock_guard<std::mutex> g(warning_lock);
     race_dates_warning::Seen seen = look_at(c, w);
-    if (seen.warning.kind == race_dates_warning::Kind::none)
-        told.forget(seen.career);
+    if (seen.warning.kind == race_dates_warning::Kind::none && !seen.warning.unsure)
+        told().forget(seen.career);
     second_look.look(GetTickCount64(), std::move(seen));
 }
 
 void warn_race_dates(const race_dates_warning::Seen &seen)
 {
     namespace rw = race_dates_warning;
-    if (runtime::online_career_guest() || !told.due(seen.career, seen.season, seen.warning))
+    if (runtime::online_career_guest() || !told().due(seen.career, seen.season, seen.warning))
         return;
     const char *result = "the popup is off (SWOFTY_RACE_DATES_POPUP=1 turns it on)";
     if (race_dates_popup()) {
         rw::Text text = rw::text(seen.warning, game_language());
         if (runtime::popup_show(text.title, text.body, "swofty_core (race dates)") != SWOFTY_ASSET_OK) {
-            told.forget(seen.career);
+            told().forget(seen.career);
             result = "the popup is not available";
         } else
             result = "the player is told";
@@ -489,7 +494,7 @@ bool current_weekend(hc::Weekend &w)
     swofty_core::apply::moments::CareerWeekend m;
     if (!swofty_core::apply::moments::career_weekend(m))
         return false;
-    w = {m.round, m.rounds, m.progress, m.current, m.sessions, m.complete, m.session, m.track, m.current_complete};
+    w = {m.round, m.rounds, m.progress, m.current, m.sessions, m.complete, m.session, m.track, m.current_complete, m.to_come};
     return true;
 }
 

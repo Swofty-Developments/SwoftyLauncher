@@ -231,12 +231,12 @@ With `SWOFTY_RACE_DATES_POPUP=1` the game's own popup tells the player what to d
 
 | Case | What the popup says |
 | --- | --- |
-| The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Keep a copy of the save and repair before that last round is finished |
-| The repair can't put it right: a race weekend lies outside the season, the calendar and the championship are in different seasons, or the career has two players | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
+| The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Keep a copy of the save and repair with Career Mode Editor 0.4.25 or newer before that last round is finished |
+| The repair can't put it right: a round it would take out has started, the calendar and the championship are in different seasons, or the career has two players | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
 | No date is left | Don't advance, load a save from before the last round with a date was finished |
 | No round of the season has a date | Don't advance, keep a copy, ask for help with **Send logs** |
 
-The line and the popup come once per state of a career while the game runs, not at every visit: again when the case changes, after an earlier save is loaded that is in another case, and after the next game start. In a room only the host's game does this. The popup shows in German, Spanish, Brazilian Portuguese, Korean, Russian and Simplified Chinese when the game runs in that language, and in English otherwise. When a figure doesn't read, the core says nothing. `SWOFTY_RACE_DATES_CHECK=0` turns off all of it.
+The line and the popup come once per state of a career while the game runs, not at every visit: again when the case changes, after an earlier save is loaded that is in another case, and after the next game start. In a room only the host's game does this. The popup shows in German, Spanish, Brazilian Portuguese, Korean, Russian and Simplified Chinese when the game runs in that language, and in English otherwise. When a figure doesn't read, the core says nothing. While a race weekend that has begun still runs after its round is complete, a shortage waits for the first Team HQ visit after those days. `SWOFTY_RACE_DATES_CHECK=0` turns off all of it.
 
 A career session enters `SessionStateCareerHub` (`#42843edb`) right after `StateSession` and leaves it in the same frame. As the hub opens, the core logs the player's calendar items running that day and the item the game's calendar check picks. When `StateSession` ends within 2 seconds of entering after the hub opened, the core logs `session ended <N> ms after start`, with the weekend and the calendar items again, before `session.end`:
 

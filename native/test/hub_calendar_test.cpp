@@ -555,23 +555,24 @@ static void race_dates_left()
                    "days 0 to 60; 3 race weekend(s) on the calendar: 1 started or done, 0 missed, 0 outside the season, 0 on a "
                    "day already counted; 0 unknown item(s); calendar season 0, championship season 0",
            "its line: " + line);
-    expect(hc::race_dates(CAL, 20, L, read, &healthy, d) && d.left == 2, "a race weekend that begins today still counts");
+    expect(hc::race_dates(CAL, 20, L, read, &healthy, d) && d.left == 2 && d.waiting_today == 1 && d.later == 1,
+           "a race weekend that begins today still counts");
     expect(hc::race_dates(CAL, 21, L, read, &healthy, d) && d.left == 1 && d.past == 1,
            "one whose first day went by without a start is missed, not left");
     expect(hc::race_dates(CAL, 60, L, read, &healthy, d) && !d.left && d.past == 2, "past dates are never dates left");
-    expect(hc::race_dates(CAL, 22, L, read, &healthy, d) && d.waiting == 1 && !d.running,
+    expect(hc::race_dates(CAL, 22, L, read, &healthy, d) && d.waiting_today == 1 && !d.begun_today && d.later == 1,
            "a race weekend whose days run without a start is waiting");
-    expect(hc::race_dates(CAL, 24, L, read, &healthy, d) && !d.waiting, "and no longer after its last day");
+    expect(hc::race_dates(CAL, 24, L, read, &healthy, d) && !d.waiting_today, "and no longer after its last day");
 
     Memory racing;
     calendar(racing, {{0, 2}, {10, 2}, {20, 1}, {30, 0}, {60, 0}}, defs, {0, 1, 2, 3, 4});
-    expect(hc::race_dates(CAL, 22, L, read, &racing, d) && d.running == 1 && !d.waiting && d.left == 1 && d.begun == 2,
+    expect(hc::race_dates(CAL, 22, L, read, &racing, d) && d.begun_today == 1 && !d.waiting_today && d.later == 1 && d.begun == 2,
            "a started race weekend is running on its days");
-    expect(hc::race_dates(CAL, 24, L, read, &racing, d) && !d.running, "and not after them");
+    expect(hc::race_dates(CAL, 24, L, read, &racing, d) && !d.begun_today, "and not after them");
 
     Memory late;
     calendar(late, {{0, 2}, {10, 2}, {60, 0}, {61, 0}, {400, 0}}, defs, {0, 1, 4, 2, 3});
-    expect(hc::race_dates(CAL, 14, L, read, &late, d) && !d.left && d.outside == 2 && d.weekends == 3,
+    expect(hc::race_dates(CAL, 14, L, read, &late, d) && !d.left && !d.later && d.outside == 2 && d.weekends == 3,
            "dates after the season's last day are outside it");
 
     Memory twice;
