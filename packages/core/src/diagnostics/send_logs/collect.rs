@@ -207,8 +207,8 @@ impl Collector {
             );
         }
         match crate::diagnostics::ea_launch::application_events() {
-            Ok(text) => self.push("windows/application-events.txt".into(), text.into_bytes(), None),
-            Err(e) => self.skipped.push(format!("windows/application-events.txt: {e}")),
+            Ok(text) => self.push(EVENTS_FILE.into(), text.into_bytes(), None),
+            Err(e) => self.skipped.push(format!("{EVENTS_FILE}: {e}")),
         }
     }
 
@@ -405,6 +405,8 @@ pub(super) fn files_under(dir: &Path, depth: usize) -> Vec<(String, PathBuf)> {
     walk(dir, dir, depth, &mut out);
     out
 }
+
+pub(super) const EVENTS_FILE: &str = "windows/application-events.txt";
 
 /// Converter and other addon logs sent per addon, newest first.
 pub(super) const ADDON_LOGS: usize = 5;

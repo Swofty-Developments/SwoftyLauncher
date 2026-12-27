@@ -303,6 +303,12 @@ unresolved [lobby] tab guard off: needs site_Game_FrontendLobbyTab_ReleaseData a
 armed [lobby] tab guard armed: a lobby tab that closes before it has its data skips releasing it instead of faulting
 not_installed [lobby] tab guard did not install (see the [core] lines)
 
+[saved_race]
+off [replay] saved race log off (SWOFTY_SAVED_RACE_LOG=%s)
+unresolved [replay] saved race log off: needs Car_State_Read_Snapshot, Game_MidSessionSave_GetReplayBuffers and Game_MidSessionSave_Validate, which this build does not resolve
+armed [replay] saved race log armed: a mid-race save and the race restored from it are logged with each car's parts, the restored one with each car's place in it
+not_installed [replay] saved race log did not install (see the [core] lines)
+
 [hook spare_heap]
 off [render] spare heap guard off (SWOFTY_GRAPHICS_HEAP_SPARE=%s)
 failed [render] spare heap guard: the hook failed: %s

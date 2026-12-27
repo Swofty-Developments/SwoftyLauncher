@@ -33,15 +33,15 @@ pub enum TrackRoom {
 }
 
 impl TrackRoom {
-    /// The room in the game in `dir`: the core's guard is proven on Steam 1.0.145 only, and any other exe would stop
-    /// at boot if its signatures did not match.
+    /// The room in the game in `dir`: the core's guard is proven on 1.0.145 from Steam and from the EA app, and any
+    /// other exe would stop at boot if its signatures did not match.
     pub fn of(dir: &Path) -> Self {
         Self::at(build_support::identity(&dir.join(crate::GAME_EXE)))
     }
 
     pub(super) fn at(exe: Option<(u64, u32)>) -> Self {
         match exe {
-            Some(build_support::BUILD_1_0_145) => Self::StatIds,
+            Some(build_support::BUILD_1_0_145 | build_support::BUILD_1_0_145_EA) => Self::StatIds,
             _ => Self::Listed,
         }
     }

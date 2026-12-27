@@ -827,6 +827,7 @@ fn an_automatic_bundle_says_so_and_names_the_room() {
     let automatic = Automatic {
         session: "20261020-090000".into(),
         room: Some(room.clone()),
+        not_responding: false,
     };
     let sent = Report::automatic("swofty".into(), report(&game).game, None, automatic.clone());
     assert_eq!(sent.message, automatic.message());
