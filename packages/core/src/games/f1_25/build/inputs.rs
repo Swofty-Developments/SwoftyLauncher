@@ -295,6 +295,7 @@ impl Inputs {
         hash.update(sha256_file(&db_src)?);
         let order = run.manifests();
         hash.unread(store, game, &order, planner.erp_ops(), &resolve)?;
+        super::archives::stamp_shaders(&mut hash, run, &planner);
         let mut std_index = loader_dir()
             .is_some()
             .then(|| crate::stdlib::index::Index::plan(profile, run.order, run.addons, std16, addon_dir))

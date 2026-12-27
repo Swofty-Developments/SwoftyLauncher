@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::archives::Archives;
+use super::archives::{Archives, Shaders};
 use super::inputs::Inputs;
 use super::run::Run;
 use super::tracks::left_over;
@@ -24,6 +24,7 @@ pub(super) fn put_files(
     ops: Vec<Op>,
     built_over: &BTreeSet<String>,
     car_maps: (&[ErsMap], &[HandlingMap]),
+    shaders: &Shaders,
 ) -> Result<BTreeSet<String>> {
     let (store, game) = (run.store, run.game);
     let packer = &run.eager_packer();
@@ -66,6 +67,10 @@ pub(super) fn put_files(
                 op.origin, op.origin
             ));
         }
+        let src = shaders
+            .get(&key)
+            .filter(|m| m.origin == op.origin)
+            .map_or(src, |m| m.path.clone());
         put.insert(key, (real, src, Some(op.origin)));
     }
     if put.is_empty() {
@@ -192,6 +197,7 @@ impl Pipeline<'_, '_> {
             file_ops,
             mipmaps,
             built_over,
+            shaders,
         } = archives;
         let put = put_files(
             &mut self.built,
@@ -200,6 +206,7 @@ impl Pipeline<'_, '_> {
             file_ops,
             &built_over,
             (ers_maps, &inputs.handling_maps),
+            &shaders,
         )?;
         self.built
             .warnings

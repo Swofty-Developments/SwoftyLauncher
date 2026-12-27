@@ -52,6 +52,7 @@ mod registry;
 mod reuse;
 mod row_ids;
 mod setup;
+mod shaders;
 mod stale;
 pub(super) mod told_tracks;
 mod tracks;
