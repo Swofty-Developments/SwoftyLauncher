@@ -16,7 +16,7 @@ use crate::asset::{AssetOp, FileOp, GroupOp, Kind, LangOp, Op, Source};
 use crate::manifest::relative_inside;
 use crate::{Error, Result, io_err};
 
-use overlay::parts_of;
+use overlay::{Holders, parts_of};
 
 pub use assets::{
     Assets, DbEdit, Group, LangTable, PostFxLive, PostFxPass, PostFxTexture, PostFxToggle, PostFxWhen,
@@ -27,7 +27,7 @@ pub use db::{
     runtime_text,
 };
 pub use overlay::overlay_fits;
-pub(crate) use overlay::{foreign_argument, layout_change};
+pub(crate) use overlay::{foreign_argument, layout_change, split_overlays};
 
 pub const ASSETS_FILE: &str = "swofty/assets.json";
 pub(crate) const SWOFTY: &str = "swofty";
@@ -249,6 +249,7 @@ impl Runtime {
             written.push((erp, res, stock, origin));
         }
         let parts = parts_of(&written);
+        let holders = split_overlays().then(|| Holders::new(&written, &parts));
         type Written<'w> = (&'w Resource, &'w Erp, BTreeSet<&'w str>);
         let mut by_uri: BTreeMap<(usize, &str, usize, &str), Written> = BTreeMap::new();
         for (erp, res, stock, origin) in written {
@@ -259,14 +260,21 @@ impl Runtime {
             e.1 = stock;
             e.2.insert(erp);
         }
+        if let Some(holders) = &holders {
+            for (&(_, origin, part, name), (.., erps)) in &mut by_uri {
+                if !origin.is_empty() {
+                    erps.extend(holders.of(origin, part, name));
+                }
+            }
+        }
         // An origin's resources share one archive, which lists every target the
         // origin writes; only a second archive version or a differing copy of a
         // resource splits it. Resources without an origin keep one archive per set
-        // of targets.
+        // of targets, and so do all resources with `split_overlays`.
         type Set<'s> = (Vec<Resource>, &'s Erp, BTreeSet<&'s str>);
         let mut sets: BTreeMap<(usize, &str, usize, u32, Vec<&str>), Set> = BTreeMap::new();
         for ((n, origin, part, _), (res, stock, erps)) in by_uri {
-            let split = match origin.is_empty() {
+            let split = match origin.is_empty() || holders.is_some() {
                 true => erps.iter().copied().collect(),
                 false => Vec::new(),
             };

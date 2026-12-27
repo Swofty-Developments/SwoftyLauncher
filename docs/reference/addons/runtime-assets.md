@@ -75,6 +75,7 @@ Put your new texture in an `.erp` archive in the addon, under the stock texture'
 - `erp` is the game archive that holds the resource. To list its resource names, run `python3 tools/erp.py <archive> '*'` ([Textures and models](/reference/data/textures)).
 - `source` is the archive in your addon that holds the resource. `"as"` gives it a different name in the game archive; if that name doesn't exist there, the resource is added.
 - The build puts your changed resources in an overlay archive under `swofty/assets/resources/` and lists it in `resource_erps`. Every asset group that lists `flow_boot.erp` reads this overlay archive first.
+- An addon's overlay archive lists every game archive the addon writes, so a group reading one of them loads all of it. With the environment variable `SWOFTY_SPLIT_OVERLAYS` set to `1` for the build, each overlay archive lists only the game archives that hold its resources. Ready `erp.overlay` archives are not split. Players of a multiplayer room need the same setting.
 - Keep the stock resource's type, argument and fragment layout and sizes. If your resource changes them, the build leaves it out of the overlay and reports a warning.
 - `erp.replace-resource` and `erp.add-resource` use the overlay archive too. An `erp.remove-resource` in the build rewrites the game archives instead.
 

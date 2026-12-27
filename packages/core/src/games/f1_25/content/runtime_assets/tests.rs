@@ -608,3 +608,123 @@ fn database_edits_keep_empty_colours_and_refuse_text_the_core_ignores() {
         "{why}"
     );
 }
+
+#[test]
+fn split_overlays_list_an_archive_only_for_the_archives_that_hold_its_resources() {
+    let dir = std::env::temp_dir().join(format!("swofty-runtime-split-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let res = |name: &str, data: &[u8]| {
+        let mut kind = [0; 16];
+        kind[..13].copy_from_slice(b"GfxSurfaceRes");
+        Resource {
+            name: name.into(),
+            kind,
+            unk: 1u32.to_le_bytes().to_vec(),
+            fragments: vec![fragment(b"temp", 16, data)],
+            hash: [0; 16],
+        }
+    };
+    let archive = |names: &[&str]| {
+        let mut header = [0; 0x30];
+        header[..4].copy_from_slice(b"ERPK");
+        header[4] = 3;
+        Erp {
+            header,
+            version: 3,
+            resources: names.iter().map(|n| res(n, b"STCK")).collect(),
+        }
+    };
+    let (boot, cars) = ("boot.erp", "cars.erp");
+    let (boot_stock, cars_stock) = (archive(&["ui", "shared", "held"]), archive(&["shared", "paint"]));
+    let (ui, paint) = (res("ui", b"UI_A"), res("paint", b"PNTA"));
+    let (low, high, both) = (
+        res("shared", b"LOWW"),
+        res("shared", b"HIGH"),
+        res("held", b"HELD"),
+    );
+    let origins = ["low".to_owned(), "high".to_owned()];
+    let listed = |split: bool, written: &[(&str, &Resource, &Erp, &str)], out: &str| {
+        // SAFETY: nextest runs every test in a process of its own.
+        match split {
+            true => unsafe { std::env::set_var("SWOFTY_SPLIT_OVERLAYS", "1") },
+            false => unsafe { std::env::remove_var("SWOFTY_SPLIT_OVERLAYS") },
+        }
+        let out = dir.join(out);
+        let mut rt = Runtime::new(Vec::new());
+        rt.resources(written.iter().copied(), &origins, &[], &out)
+            .unwrap();
+        rt.assets
+            .resource_erps
+            .iter()
+            .map(|e| {
+                let bytes = std::fs::read(out.join(SWOFTY).join(&e.file)).unwrap();
+                let held: Vec<(String, Vec<u8>)> = Erp::parse(&bytes)
+                    .unwrap()
+                    .resources
+                    .iter()
+                    .map(|r| (r.name.clone(), r.fragments[0].data().unwrap()))
+                    .collect();
+                (e.origin.clone(), e.erps.clone(), held)
+            })
+            .collect::<Vec<_>>()
+    };
+    let entry = |origin: &str, erps: &[&str], held: &[(&str, &[u8])]| {
+        (
+            origin.to_owned(),
+            erps.iter().map(|e| (*e).to_owned()).collect::<Vec<_>>(),
+            held.iter()
+                .map(|(n, d)| ((*n).to_owned(), d.to_vec()))
+                .collect::<Vec<_>>(),
+        )
+    };
+
+    let one = [
+        (boot, &ui, &boot_stock, "low"),
+        (cars, &paint, &cars_stock, "low"),
+    ];
+    assert_eq!(
+        listed(false, &one, "one-off"),
+        [entry(
+            "low",
+            &[boot, cars],
+            &[("paint", b"PNTA"), ("ui", b"UI_A")]
+        )]
+    );
+    assert_eq!(
+        listed(true, &one, "one-on"),
+        [
+            entry("low", &[boot], &[("ui", b"UI_A")]),
+            entry("low", &[cars], &[("paint", b"PNTA")]),
+        ]
+    );
+
+    // "high" writes `shared` to the cars only and something else to the boot archive, whose stock holds
+    // `shared` too: the boot archive must still get the later addon's copy, ahead of "low"'s.
+    let two = [
+        (boot, &low, &boot_stock, "low"),
+        (cars, &high, &cars_stock, "high"),
+        (boot, &ui, &boot_stock, "high"),
+    ];
+    assert_eq!(
+        listed(true, &two, "two"),
+        [
+            entry("high", &[boot], &[("ui", b"UI_A")]),
+            entry("high", &[boot, cars], &[("shared", b"HIGH")]),
+            entry("low", &[boot], &[("shared", b"LOWW")]),
+        ]
+    );
+
+    let shared = [
+        (boot, &both, &boot_stock, "low"),
+        (cars, &both, &cars_stock, "low"),
+        (cars, &paint, &cars_stock, "low"),
+    ];
+    assert_eq!(
+        listed(true, &shared, "shared"),
+        [
+            entry("low", &[boot, cars], &[("held", b"HELD")]),
+            entry("low", &[cars], &[("paint", b"PNTA")]),
+        ]
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}

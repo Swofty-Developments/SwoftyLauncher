@@ -787,3 +787,36 @@ fn each_row_count_switch_gives_another_build_hash_and_another_switch_text() {
     assert_eq!(hashes.len(), 4, "{hashes:?}");
     assert_eq!(state(Some("1"), Some("1")), on);
 }
+
+#[test]
+fn split_overlays_give_another_build_hash_and_switch_text() {
+    use crate::games::Build as _;
+
+    let root = std::env::temp_dir().join(format!("swofty-split-switch-{}", std::process::id()));
+    let store = Store::new(&root);
+    let game = Game {
+        identity: Identity {
+            build_id: "1".into(),
+            exe_sha256: "a".repeat(64),
+        },
+        dir: root.join("game"),
+        user_reg: None,
+    };
+    let state = |value: Option<&str>| {
+        // SAFETY: nextest runs every test in a process of its own.
+        match value {
+            Some(value) => unsafe { std::env::set_var("SWOFTY_SPLIT_OVERLAYS", value) },
+            None => unsafe { std::env::remove_var("SWOFTY_SPLIT_OVERLAYS") },
+        }
+        let mut hash = BuildHash::new();
+        hash.unread(&store, &game, &[], &[], &|rel: &str| root.join(rel))
+            .unwrap();
+        (hash.finish(), crate::games::f1_25::Pipeline.switched())
+    };
+    let off = state(None);
+    let on = state(Some("1"));
+    assert_eq!(off.1, None);
+    assert_eq!(on.1, Some("overlays split"));
+    assert_ne!(off.0, on.0);
+    assert_eq!(state(Some("0")), off);
+}

@@ -122,7 +122,16 @@ impl Build for Pipeline {
     }
 
     fn switched(&self) -> Option<&'static str> {
-        row_count_switches()
+        let counts = row_count_switches();
+        if !content::runtime_assets::split_overlays() {
+            return counts;
+        }
+        Some(match counts {
+            None => "overlays split",
+            Some("list rows off") => "list rows off, overlays split",
+            Some("copy counts off") => "copy counts off, overlays split",
+            Some(_) => "list rows off, copy counts off, overlays split",
+        })
     }
 
     fn short_textures(

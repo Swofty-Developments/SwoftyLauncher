@@ -1,6 +1,6 @@
 //! Resource overlay archives: whether a resource keeps its stock layout, and which resources share an archive.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use swofty_formats::erp::{Erp, ErpFile, Resource};
@@ -96,6 +96,48 @@ pub(super) fn parts_of<'r>(written: &[WrittenRes<'r>]) -> HashMap<(&'r str, &'r 
         parts.insert((origin, erp), at);
     }
     parts
+}
+
+/// Whether each overlay archive lists only archives that hold all its resources, so that a group reading one of
+/// them loads nothing of its origin's other archives. Off unless `SWOFTY_SPLIT_OVERLAYS=1`.
+pub(crate) fn split_overlays() -> bool {
+    std::env::var_os("SWOFTY_SPLIT_OVERLAYS").is_some_and(|v| v == "1")
+}
+
+/// The targets of each origin's part, and the names each archive holds: its stock ones and those any origin writes
+/// to it. A target that holds a name is listed for it even when the origin wrote it elsewhere, so that a group
+/// reading that target keeps getting the origin's copy.
+pub(super) struct Holders<'r> {
+    targets: BTreeMap<(&'r str, usize), BTreeSet<&'r str>>,
+    names: HashMap<&'r str, HashSet<&'r str>>,
+}
+
+impl<'r> Holders<'r> {
+    pub(super) fn new(written: &[WrittenRes<'r>], parts: &HashMap<(&'r str, &'r str), usize>) -> Self {
+        let mut targets: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+        let mut names: HashMap<&str, HashSet<&str>> = HashMap::new();
+        for &(erp, res, stock, origin) in written {
+            targets
+                .entry((origin, parts[&(origin, erp)]))
+                .or_default()
+                .insert(erp);
+            names
+                .entry(erp)
+                .or_insert_with(|| stock.resources.iter().map(|r| r.name.as_str()).collect())
+                .insert(&res.name);
+        }
+        Self { targets, names }
+    }
+
+    pub(super) fn of<'s>(
+        &'s self,
+        origin: &'r str,
+        part: usize,
+        name: &'s str,
+    ) -> impl Iterator<Item = &'r str> + 's {
+        let targets = self.targets.get(&(origin, part)).into_iter().flatten().copied();
+        targets.filter(move |t| self.names[t].contains(name))
+    }
 }
 
 pub(super) fn argument_len(erp: &Erp) -> usize {

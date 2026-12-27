@@ -189,6 +189,9 @@ impl BuildHash {
         if let Some(off) = crate::games::f1_25::row_count_switches() {
             self.update(format!("{off};"));
         }
+        if crate::games::f1_25::content::runtime_assets::split_overlays() {
+            self.update("overlays split;");
+        }
         if let Some(dir) = loader_dir() {
             self.stamp("loader features", &dir.join(crate::planner::FEATURES_FILE));
         }
