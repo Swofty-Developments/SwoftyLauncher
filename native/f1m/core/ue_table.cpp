@@ -70,13 +70,13 @@ struct Access {
 
 // Whether the call may run now. A handler that ends in a call to the table returns straight to the core, so its plugin is
 // the one whose handler runs.
-Status enter(const Plugin *&from, std::optional<Access> *out)
+Status enter(const Plugin *&from, std::optional<Access> *out, const char *method = "state")
 {
     if (!from && t_frame)
         from = t_frame->plugin;
     if (!from)
         return Status::refused("the call does not come from a plugin the core loaded");
-    if (Status s = core().admit(SWOFTY_F1M_CAP_GAME, "state", from->addon, 0, true); !s.ok())
+    if (Status s = core().admit(SWOFTY_F1M_CAP_GAME, method, from->addon, 0, true); !s.ok())
         return s;
     Platform *p = live().platform();
     if (!p)
@@ -1498,7 +1498,7 @@ SwoftyF1mStatus ue_set(SwoftyF1mObject obj, const char *property, const char *te
     const Plugin *from = CALLER;
     std::optional<Access> a;
     Head h;
-    Status s = enter(from, &a);
+    Status s = enter(from, &a, "ue.set");
     if (s.ok())
         s = object_of(*a, obj, &h);
     if (s.ok())
@@ -1512,7 +1512,7 @@ SwoftyF1mStatus ue_call(SwoftyF1mObject obj, const char *function, const char *a
     std::optional<Access> a;
     Head h;
     std::string out;
-    Status s = enter(from, &a);
+    Status s = enter(from, &a, "ue.call");
     if (s.ok())
         s = object_of(*a, obj, &h);
     if (s.ok())
@@ -1537,7 +1537,7 @@ SwoftyF1mStatus ue_hook(const char *function, SwoftyF1mFunctionFn pre, SwoftyF1m
     std::optional<Access> a;
     if (token)
         *token = 0;
-    if (Status s = enter(from, &a); !s.ok())
+    if (Status s = enter(from, &a, "ue.hook"); !s.ok())
         return to_c(s);
     if ((!pre && !post) || !token)
         return to_c(Status::refused("a hook needs a pre or a post function and a place for its token"));
@@ -1628,7 +1628,7 @@ SwoftyF1mStatus ue_property(SwoftyF1mObject obj, const char *property, void **at
         *size = 0;
     if (type && type_cap)
         type[0] = 0;
-    Status s = enter(from, &a);
+    Status s = enter(from, &a, "ue.property");
     if (s.ok())
         s = object_of(*a, obj, &h);
     if (!s.ok())

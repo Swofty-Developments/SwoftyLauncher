@@ -324,6 +324,8 @@ struct World final : f1m::Platform {
 // of the test's comes from the plugin `as` was told last.
 struct Started {
     check::TempDir dir{"tables"};
+    // Whether the launcher starts the game for a multiplayer room.
+    bool room = false;
     std::map<std::string, f1m::RowResult> rows;
 
     explicit Started(World &w)
@@ -361,6 +363,11 @@ struct Started {
         std::filesystem::create_directories(env.paks_dir);
         check::write(env.native_dir / "arm.json",
                      "{\"schema\": 1, \"exe_sha256\": \"" + sha + "\", \"capabilities\": [\"api\"], \"addons\": {}}");
+        if (room)
+            check::write(
+                env.native_dir / "session.json",
+                "{\"schema\": 1, \"nonce\": \"0123456789abcdef0123456789abcdef\", \"issued\": 1799999995, \"expires\": "
+                "1800003600, \"capabilities\": [\"career.live\", \"career.humans\", \"race.control\", \"race.puppet\"]}");
         const std::string data = (dir.path / "data").string();
         check::write(env.native_dir / "plugins.json",
                      "{\"schema\": 1, \"plugins\": [{\"file\": \"000-a.one-0.dll\", \"addon\": \"a.one\", \"name\": \"One\", "

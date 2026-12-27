@@ -55,6 +55,23 @@ inline constexpr const char *ON_DEMAND = "api";
 // The capability an addon asks for to have this one: itself, or for one that is only reported (race.puppet.laps) the one
 // it comes with.
 std::string_view armed_with(std::string_view capability);
+// The capability whose holder has this one too: career.live for every other way to put a career in, else itself.
+std::string_view held_with(std::string_view capability);
+// Who may make a call in a multiplayer room besides the room's own addon.
+enum class RoomCall {
+    refused,
+    // Every addon.
+    open,
+    // An addon that arm.json lists for the capability.
+    listed,
+    // The page's own core.
+    page,
+};
+// The rule of a room: a call is refused unless it is named here, so a new one is too. Without a capability the method is
+// one of the core's.
+RoomCall room_call(std::string_view capability, std::string_view method);
+// A method outside the grant that drives the career for one addon at a time: the career.flow orders.
+bool claims(std::string_view capability, std::string_view method);
 // A capability that a call can take into use. The others follow the launcher's files: the guards, the track slots and
 // their AI tables, the car looks and the race rules.
 bool demandable(std::string_view capability);

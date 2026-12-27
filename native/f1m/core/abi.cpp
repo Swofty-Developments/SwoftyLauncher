@@ -25,10 +25,7 @@ Status allowed(const Plugin *caller, const char *capability, const char *method)
     return core().admit(capability, method, caller ? caller->addon : std::string(), 0, true);
 }
 
-std::string career_caller(const Plugin *caller)
-{
-    return core().career_caller(SWOFTY_F1M_CAP_CAREER_LIVE, caller ? caller->addon : std::string());
-}
+std::string career_caller(const Plugin *caller) { return core().career_caller(caller ? caller->addon : std::string()); }
 
 const Plugin NO_PLUGIN;
 
@@ -112,8 +109,10 @@ const char *game_build() { return intern(core().build_sha()); }
 
 const char *game_session_nonce()
 {
+    const Plugin *from = CALLER;
     const Grant *g = core().grant();
-    return intern(g ? g->nonce : std::string());
+    // It lets a connection serve and speak as the launcher, so in a room only the room's addon has it.
+    return intern(g && (!core().in_room() || (from && from->addon == ROOM_ADDON)) ? g->nonce : std::string());
 }
 
 int game_granted(const char *capability)
@@ -399,6 +398,10 @@ SwoftyF1mStatus bridge_emit(const char *event, const char *json)
 {
     if (!event || !*event)
         return to_c(Status::refused("an event needs a name"));
+    // The room's launcher and pages take the core's events for the game's.
+    const Plugin *from = CALLER;
+    if (core().in_room() && !(from && (from->addon == ROOM_ADDON || std::string_view(event).starts_with(from->addon + "."))))
+        return to_c(Status::refused("not in a room: an addon sends only events that start with its id and a dot"));
     return to_c(core().emit(event, json ? json : ""));
 }
 

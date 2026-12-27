@@ -116,18 +116,18 @@ public:
     void dispatch(const Call &call, Reply reply);
     // Whether a call of `addon` may run, on the bridge connection `conn` (0: a plugin's). The first call that needs a
     // capability takes it into use, which puts its hooks in the game. A method that changes the game makes the addon the
-    // one that has the capability, until release() or until its last connection closes; a room's belong to the addons the
-    // launcher armed them for.
+    // one that has the capability, until release() or until its last connection closes. In a room only the room's addon
+    // may, and another one has the calls room_call() names.
     Status admit(std::string_view capability, std::string_view method, const std::string &addon, uint64_t conn,
                  bool plugin = false);
     // Takes a capability into use without a call, for a subscription to its events.
     Status take(std::string_view capability);
-    // Whose a call that changes the career or its slots is: `addon`'s, or nobody's when the capability is the multiplayer
-    // room's.
-    std::string career_caller(std::string_view capability, const std::string &addon) const
-    {
-        return rooms(capability) ? std::string() : addon;
-    }
+    // Whether the launcher started this game for a multiplayer room.
+    bool in_room() const { return grant() && !grant()->capabilities.empty(); }
+    // Refused for a call that `addon` may not make in the room this game was started for; ok without a room.
+    Status room_allows(std::string_view capability, std::string_view method, std::string_view addon) const;
+    // Whose a call that changes the career or its slots is: `addon`'s, or nobody's in a multiplayer room.
+    std::string career_caller(const std::string &addon) const { return in_room() ? std::string() : addon; }
     // Gives back what `addon` has of the capability; every one with an empty name.
     void release(std::string_view capability, const std::string &addon);
 
@@ -149,7 +149,6 @@ private:
     // The core methods (capability ""): hello, capabilities, local_command, serve, emit.
     void core_method(const Call &call, Reply reply);
     void closed(uint64_t conn);
-    bool rooms(std::string_view capability) const { return grant() && grant()->covers(capability); }
     std::vector<RowResult> scan_rows(const std::set<std::string> *only);
     std::string twin_why(const RowResult &r) const;
     void retry_rows();

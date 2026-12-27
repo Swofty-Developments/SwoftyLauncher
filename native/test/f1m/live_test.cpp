@@ -11662,6 +11662,9 @@ static void row_retry()
     }
 }
 
+// The room's addon, as the launcher names it.
+static const std::string ROOM = "swofty.f1m-multiplayer";
+
 static void on_demand()
 {
     using namespace f1m;
@@ -11692,6 +11695,13 @@ static void on_demand()
         expect(c.admit("race.control", "gate_arm", "mp", 7).ok() && c.admit("race.control", "frame_limit", "mp", 7).ok(),
                "the start gate and the frame limit are shared");
         expect(c.admit("race.control", "command", "", 8).code == Code::refused, "an order has to name its addon");
+        expect(c.admit("career.live", "import", "mp", 7).ok(), "an addon has the career");
+        s = c.admit("career.import_file", "import", "other", 8);
+        expect(s.code == Code::busy && s.reason == "in use by mp", "nobody else puts one in as a file");
+        c.release("career.live", "mp");
+        expect(c.admit("career.import_file", "import", "other", 8).ok() &&
+                   c.admit("career.live", "import", "mp", 7).code == Code::busy,
+               "nor the other way round");
         expect(c.admit("track.ai_base", "x", "mp", 7).code == Code::unavailable,
                "what follows the launcher's files is not taken");
         c.stop();
@@ -11704,16 +11714,15 @@ static void on_demand()
         Fake p;
         Run run("[\"api\", \"race.control\", \"race.puppet\"]", &p);
         run.appears_on = 0;
-        check::write(run.env.native_dir / "arm.json",
-                     "{\"schema\": 1, \"exe_sha256\": \"" + run.env.exe_sha256 +
-                         "\", \"capabilities\": [\"api\", \"race.control\"], \"addons\": {\"room\": [\"race.control\"]}}");
+        check::write(run.env.native_dir / "arm.json", "{\"schema\": 1, \"exe_sha256\": \"" + run.env.exe_sha256 +
+                                                          "\", \"capabilities\": [\"api\", \"race.control\"], \"addons\": "
+                                                          "{\"swofty.f1m-multiplayer\": [\"race.control\"]}}");
         check::write(run.env.native_dir / "session.json",
                      "{\"schema\": 1, \"nonce\": \"0123456789abcdef0123456789abcdef\", \"issued\": 1799999995, \"expires\": "
                      "1800003600, \"capabilities\": [\"race.control\"]}");
         Core c;
         c.start(run.env);
-        expect(c.grant() && c.admit("race.control", "command", "room", 1).ok() &&
-                   c.admit("race.control", "command", "room", 2).ok(),
+        expect(c.grant() && c.admit("race.control", "command", ROOM, 1).ok() && c.admit("race.control", "command", ROOM, 2).ok(),
                "in a room its own addon has race.control");
         Status s = c.admit("race.control", "command", "other", 3);
         expect(s.code == Code::refused && has(s.reason, "room"), "no other addon gets it");
@@ -11735,11 +11744,196 @@ static void on_demand()
     }
 }
 
+// arm.json of a build with the room's addon and one that brings a season, and what `caps` a grant has; none without a room.
+static void arm_room(const Run &run, const std::string &caps)
+{
+    const std::string own =
+        "\"career.live\", \"career.humans\", \"career.flow\", \"race.read\", \"race.control\", \"race.puppet\"";
+    check::write(run.env.native_dir / "arm.json", "{\"schema\": 1, \"exe_sha256\": \"" + run.env.exe_sha256 +
+                                                      "\", \"capabilities\": [\"api\", \"career.looks\", \"race.rules\", " + own +
+                                                      "], \"backups\": \"" + (run.dir.path / "backups").string() +
+                                                      "\", \"addons\": {\"" + ROOM + "\": [" + own + "], \"lists.all\": [" + own +
+                                                      "], \"swofty.std.career\": [\"career.looks\", \"race.rules\"]}}");
+    if (!caps.empty())
+        check::write(run.env.native_dir / "session.json",
+                     "{\"schema\": 1, \"nonce\": \"0123456789abcdef0123456789abcdef\", \"issued\": 1799999995, \"expires\": "
+                     "1800003600, \"room\": \"F1-ABC123\", \"capabilities\": [" +
+                         caps + "]}");
+}
+
+static size_t files_in(const std::filesystem::path &dir)
+{
+    std::error_code ec;
+    size_t n = 0;
+    for (std::filesystem::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+        n += it->is_regular_file();
+    return n;
+}
+
+// Every call that the 37 addons published on 28 December 2026 bring to the core, themselves or through the page's std lib
+// (core/std). The 14 tracks, the seasons 2025 and 2026, the overlay, the driver HUD, the TV director, More Action and Low Graphics
+// make none: a track is in the hello, and their std.race is the page's own data.
+static void published(f1m::Core &c, const std::string &on)
+{
+    static const struct {
+        std::string who;
+        const char *cap;
+        std::vector<const char *> methods;
+    } CALLS[] = {
+        // std/career.js for the seasons 2008 to 2023: when a career starts or loads, and when it is left.
+        {"swofty.std.career", "game", {"state"}},
+        {"swofty.std.career", "career.looks", {"set", "restore", "status", "probe"}},
+        {"swofty.std.career", "race.rules", {"set", "restore", "status", "probe"}},
+        // The Multiplayer addon's pages and the launcher's room, in every phase; std/gate.js and std/native.js for it.
+        {ROOM, "career.live", {"export", "import", "save_slot", "load_slot"}},
+        {ROOM, "career.humans", {"set_human_teams", "human_teams", "audit", "handback"}},
+        {ROOM, "career.flow", {"views", "hold", "release", "advance", "advance_to"}},
+        {ROOM, "race.read", {"frame", "session_start"}},
+        {ROOM,
+         "race.control",
+         {"set_controllers", "gate_arm", "gate_state", "gate_release", "no_pause_layers", "practice_drivers", "line_up",
+          "session_setup", "practice_setups", "setup_answer", "frame_limit", "command", "local_command"}},
+        {ROOM,
+         "race.puppet",
+         {"begin",   "end",    "knowledge", "feedback", "messages",      "host_state",      "hold_start", "restart_camera",
+          "weather", "stints", "tyres",     "replays",  "replay",        "replay_stop",     "laps",       "keep_near",
+          "feed",    "stand",  "finish",    "apply",    "incident_rows", "apply_incidents", "incidents"}},
+    };
+    // A row the game's build does not have is no refusal: this fake has not every one.
+    for (const auto &[who, cap, methods] : CALLS)
+        for (const char *m : methods)
+            expect(c.admit(cap, m, who, 1).code != f1m::Code::refused, on + who + " still has " + cap + "." + m);
+}
+
+// In a room an addon that is not the room's may read and nothing more, whatever way a call takes.
+static void in_a_room()
+{
+    using namespace f1m;
+    // As the launcher grants it: career.flow and the ways to import are in no grant.
+    const std::string granted = "\"career.live\", \"career.humans\", \"race.control\", \"race.puppet\"";
+    const std::pair<const char *, const char *> orders[] = {
+        {"career.import_file", "import"},     {"career.live", "import"},      {"career.live", "load_slot"},
+        {"career.live", "save_slot"},         {"career.flow", "hold"},        {"career.flow", "release"},
+        {"career.flow", "advance"},           {"career.flow", "advance_to"},  {"career.flow", "close_blockers"},
+        {"career.humans", "set_human_teams"}, {"career.humans", "handback"},  {"race.control", "command"},
+        {"race.control", "frame_limit"},      {"race.control", "gate_state"}, {"race.puppet", "begin"},
+        {"race.read", "debug_read"},
+    };
+    const std::pair<const char *, const char *> reads[] = {
+        {"game", "state"},         {"race.read", "frame"},   {"race.read", "session_start"},
+        {"career.live", "export"}, {"career.flow", "views"}, {"track.slots", "list"},
+    };
+    for (const bool guest : {false, true}) {
+        const std::string on = guest ? "on the guest: " : "on the host: ";
+        Fake p;
+        Run run("[\"api\"]", &p);
+        run.appears_on = 0;
+        arm_room(run, granted);
+        Core c;
+        c.start(run.env);
+        const auto call = [&](const std::string &who, const char *cap, const char *method, const char *args = "{}",
+                              uint64_t conn = 3) {
+            std::optional<Status> said;
+            c.dispatch({1, who, cap, method, args, conn}, [&](const Status &st, const std::string &) { said = st; });
+            return said.value_or(Status::good());
+        };
+        const auto goes = [] { return live().on_advance_pressed(0); };
+        expect(c.grant() && c.grant()->room == "F1-ABC123", on + "a room's game");
+        if (guest)
+            expect(call(ROOM, "race.puppet", "begin", "{}", 1).code != Code::refused, on + "the room shows the host's race");
+        expect(goes() && call(ROOM, "career.flow", "hold", "{\"reason\": \"waiting\"}", 1).ok() && !goes(),
+               on + "the room holds Continue");
+        const size_t saved = files_in(run.env.saved_dir), backups = files_in(run.dir.path / "backups");
+        for (const char *who : {"other.addon", "lists.all", "swofty.core", ""})
+            for (const auto &[cap, method] : orders) {
+                const Status s = call(who, cap, method, "{\"bytes\": \"AAAA\", \"name\": \"x\", \"day\": 9, \"on\": true}");
+                expect(s.code == Code::refused && has(s.reason, "not in a room"),
+                       on + cap + "." + method + " is refused for \"" + who + "\"" + (s.ok() ? "" : ": " + s.reason));
+            }
+        expect(!goes(), on + "the room's hold still stands");
+        expect(files_in(run.env.saved_dir) == saved && files_in(run.dir.path / "backups") == backups,
+               on + "no save and no backup is written");
+        for (const auto &row : SWOFTY_F1M_CAP_ROWS)
+            expect(has(c.admit(row.name, "of_a_later_version", "other.addon", 3).reason, "not in a room"),
+                   on + row.name + ": a method nobody named is refused");
+        for (const auto &[cap, method] : reads)
+            expect(c.admit(cap, method, "other.addon", 3).code != Code::refused, on + cap + "." + method + " stays open");
+        for (const char *cap : {"career.looks", "race.rules"}) {
+            expect(c.admit(cap, "set", "swofty.std.career", 3).code != Code::refused,
+                   on + cap + " stays with who the build armed");
+            expect(c.admit(cap, "set", "other.addon", 3).code == Code::refused, on + cap + " is nobody else's");
+        }
+        for (const char *m : {"screen", "page_free"}) {
+            expect(call("other.addon", "", m, "{\"id\": \"hub\", \"free\": true}").code == Code::refused,
+                   on + m + " is not for an addon to say");
+            expect(call("swofty.core", "", m, "{\"id\": \"hub\", \"free\": true}").ok(), on + m + " is the page's own");
+        }
+        expect(call("other.addon", "", "hello").ok() && call("other.addon", "", "listen", "{\"event\": \"race.tick\"}").ok() &&
+                   call("other.addon", "", "release", "{\"capability\": \"career.flow\"}").ok() && !goes(),
+               on + "an addon may listen, and gives back only what it has");
+        for (const auto &[cap, method] : {std::pair{"career.live", "import"},
+                                          {"career.live", "load_slot"},
+                                          {"career.live", "export"},
+                                          {"career.flow", "hold"},
+                                          {"career.flow", "advance"},
+                                          {"career.flow", "advance_to"},
+                                          {"career.flow", "release"},
+                                          {"race.control", "command"},
+                                          {"race.puppet", "apply"},
+                                          {"race.read", "frame"}})
+            expect(c.admit(cap, method, ROOM, 1).ok(), on + cap + "." + method + " is the room's own");
+        published(c, on);
+        expect(call(ROOM, "career.flow", "release", "{}", 1).ok() && goes(), on + "the room lets Continue go");
+        c.stop();
+        f1m::log().close();
+    }
+    {
+        Fake p;
+        Run run("[\"api\"]", &p);
+        run.appears_on = 0;
+        arm_room(run, "");
+        Core c;
+        c.start(run.env);
+        for (const auto &[cap, method] : {std::pair{"career.import_file", "import"},
+                                          {"career.live", "import"},
+                                          {"career.live", "load_slot"},
+                                          {"career.live", "save_slot"},
+                                          {"career.flow", "hold"},
+                                          {"career.flow", "advance"},
+                                          {"career.flow", "advance_to"},
+                                          {"career.flow", "release"},
+                                          {"race.control", "command"},
+                                          {"race.puppet", "begin"},
+                                          {"race.read", "frame"},
+                                          {"game", "state"}})
+            expect(c.admit(cap, method, "other.addon", 3).ok(), std::string("without a room: ") + cap + "." + method);
+        c.stop();
+        f1m::log().close();
+    }
+    {
+        Fake p;
+        Run run("[\"api\"]", &p);
+        run.appears_on = 0;
+        arm_room(run, "");
+        Core c;
+        c.start(run.env);
+        expect(c.admit("career.flow", "release", "two", 8).ok() && c.admit("career.flow", "hold", "one", 7).ok(),
+               "a release with no hold there takes nothing");
+        for (const char *m : {"release", "hold", "advance", "advance_to"})
+            expect(c.admit("career.flow", m, "two", 8).code == Code::busy, std::string("another addon can't ") + m + " over it");
+        expect(c.admit("career.flow", "views", "two", 8).ok() && c.admit("career.flow", "release", "one", 7).ok(),
+               "it may read, and who holds Continue lets it go");
+        c.stop();
+        f1m::log().close();
+    }
+}
+
 int main()
 {
     f1m::set_clock(check::test_time);
     row_retry();
     on_demand();
+    in_a_room();
     database();
     resolver();
     hooks();

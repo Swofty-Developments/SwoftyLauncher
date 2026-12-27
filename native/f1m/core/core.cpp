@@ -24,6 +24,8 @@ namespace f1m {
 namespace {
 
 constexpr size_t SMALL_FILE = 1u << 16;
+// The page's own core, as its calls name it (core/std/native.js).
+constexpr std::string_view PAGE_CORE = "swofty.core";
 
 struct Pending {
     Reply reply;
@@ -526,33 +528,51 @@ Status Core::take(std::string_view capability)
     return table_.status(capability);
 }
 
+Status Core::room_allows(std::string_view capability, std::string_view method, std::string_view addon) const
+{
+    if (!in_room() || addon == ROOM_ADDON)
+        return Status::good();
+    const RoomCall who = room_call(capability, method);
+    if (who == RoomCall::open || (who == RoomCall::listed && arm_.allows(addon, capability)) ||
+        (who == RoomCall::page && addon == PAGE_CORE))
+        return Status::good();
+    return Status::refused("not in a room: " + std::string(capability) + (capability.empty() ? "" : ".") + std::string(method) +
+                           " belongs to the multiplayer room this game was started for");
+}
+
 Status Core::admit(std::string_view capability, std::string_view method, const std::string &addon, uint64_t conn, bool plugin)
 {
+    if (Status s = room_allows(capability, method, addon); !s.ok())
+        return s;
     if (!inputs_.on_demand)
         return table_.check_call(capability, method, arm_, plugin ? nullptr : &addon, grant());
     if (Status s = table_.offered(capability); !s.ok() && !table_.status(capability).ok())
         return s;
     const auto *def = capability_def(capability);
-    const bool changes = def && def->needs_grant(method);
-    if (changes && rooms(capability)) {
-        if (!arm_.allows(addon, capability))
-            return Status::refused(std::string(capability) + " belongs to the multiplayer room this game was started for");
-        if (Status s = take(capability); !s.ok())
-            return s;
-        return table_.check_ready(capability, method);
-    }
+    const bool changes = claims(capability, method) || (def && def->needs_grant(method));
     if (changes && addon.empty())
         return Status::refused("the call names no addon");
+    if (changes && in_room() && !arm_.allows(addon, held_with(capability)))
+        return Status::refused(addon + " did not list " + std::string(capability) + " in its native permissions");
     if (Status s = take(capability); !s.ok())
         return s;
-    if (Status s = table_.check_ready(capability, method); !s.ok() || !changes || shared_method(method))
+    if (Status s = table_.check_ready(capability, method); !s.ok() || in_room() || shared_method(method))
         return s;
+    // Lifting another addon's hold is no less a change; without one there is nothing to have.
+    const bool lifts = capability == SWOFTY_F1M_CAP_CAREER_FLOW && method == "release";
+    if (!changes && !lifts)
+        return Status::good();
     std::lock_guard<std::mutex> lock(hold_m_);
-    Holder &h = held_[std::string(armed_with(capability))];
+    const std::string held(armed_with(held_with(capability)));
+    if (lifts && !held_.count(held))
+        return Status::good();
+    Holder &h = held_[held];
     if (!h.addon.empty() && h.addon != addon)
         return Status::busy("in use by " + h.addon);
+    if (lifts)
+        return Status::good();
     if (h.addon.empty())
-        log().line("%s has %s", addon.c_str(), std::string(armed_with(capability)).c_str());
+        log().line("%s has %s", addon.c_str(), held.c_str());
     h.addon = addon;
     h.conns.insert(conn);
     return Status::good();
@@ -562,7 +582,7 @@ void Core::release(std::string_view capability, const std::string &addon)
 {
     std::lock_guard<std::mutex> lock(hold_m_);
     std::erase_if(held_, [&](const auto &e) {
-        const bool gone = e.second.addon == addon && (capability.empty() || e.first == armed_with(capability));
+        const bool gone = e.second.addon == addon && (capability.empty() || e.first == armed_with(held_with(capability)));
         if (gone)
             log().line("%s gave %s back", addon.c_str(), e.first.c_str());
         return gone;
@@ -587,6 +607,12 @@ void Core::dispatch(const Call &call, Reply reply)
             auto r = relayed_.find(name);
             if (r != relayed_.end())
                 relay = r->second;
+        }
+        if (relay && in_room() && call.addon != ROOM_ADDON) {
+            reply(Status::refused("not in a room: " + call.capability +
+                                  " belongs to the multiplayer room this game was started for"),
+                  {});
+            return;
         }
         if (relay && bridge_) {
             bridge_->forward(*relay, call, std::move(reply));
@@ -616,6 +642,10 @@ std::string order_event(int64_t car, const char *command, const std::string &arg
 void Core::core_method(const Call &call, Reply reply)
 {
     const std::string &m = call.method;
+    if (Status s = room_allows({}, m, call.addon); !s.ok()) {
+        reply(s, {});
+        return;
+    }
     if (m == "hello" || m == "capabilities") {
         reply(Status::good(), hello_json());
         return;
@@ -1059,8 +1089,8 @@ void Core::run(const Call &call, Reply reply)
             reply(Status::refused(m + " takes {\"name\": \"<slot>\"}"), {});
             return;
         }
-        s = m == "save_slot" ? live().save_slot(args["name"].as_string(), queued, career_caller(cap, call.addon))
-                             : live().load_slot(args["name"].as_string(), queued, call.conn, career_caller(cap, call.addon));
+        s = m == "save_slot" ? live().save_slot(args["name"].as_string(), queued, career_caller(call.addon))
+                             : live().load_slot(args["name"].as_string(), queued, call.conn, career_caller(call.addon));
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_IMPORT_FILE && m == "import") {
@@ -1070,7 +1100,7 @@ void Core::run(const Call &call, Reply reply)
             reply(st, {});
             return;
         }
-        as.backup_for = career_caller(cap, call.addon);
+        as.backup_for = career_caller(call.addon);
         if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
             reply(Status::refused("import takes {\"bytes\": \"<base64>\"}"), {});
             return;
@@ -1086,7 +1116,7 @@ void Core::run(const Call &call, Reply reply)
             reply(st, {});
             return;
         }
-        as.backup_for = career_caller(cap, call.addon);
+        as.backup_for = career_caller(call.addon);
         if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
             reply(Status::refused("import takes {\"bytes\": \"<base64>\", \"mode\": \"live\" | \"reload\" | \"in_place\"}"), {});
             return;

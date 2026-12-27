@@ -47,6 +47,9 @@ inline constexpr int64_t GRANT_LIFE = 12 * 3600;
 // How far the launcher's clock may run ahead of the game's.
 inline constexpr int64_t GRANT_SKEW = 300;
 
+// The one addon the launcher starts a room for (its multiplayer/grant.rs), whose name the launcher's own calls have too.
+inline constexpr const char *ROOM_ADDON = "swofty.f1m-multiplayer";
+
 struct Grant {
     std::string nonce;
     int64_t issued = 0;

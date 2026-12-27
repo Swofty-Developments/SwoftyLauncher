@@ -106,11 +106,11 @@ void relink(const Target &t)
     point(t.head, next);
 }
 
-Status enter(const Plugin *from)
+Status enter(const Plugin *from, const char *method = "state")
 {
     if (!from)
         return Status::refused("the call does not come from a plugin the core loaded");
-    if (Status s = core().admit(SWOFTY_F1M_CAP_GAME, "state", from->addon, 0, true); !s.ok())
+    if (Status s = core().admit(SWOFTY_F1M_CAP_GAME, method, from->addon, 0, true); !s.ok())
         return s;
     return live().platform() ? Status::good() : Status::unavailable("no game");
 }
@@ -291,7 +291,7 @@ SwoftyF1mStatus mixin_wrap(const char *target, void *handler, int32_t priority, 
     const Plugin *from = CALLER;
     if (token)
         *token = 0;
-    if (Status s = enter(from); !s.ok())
+    if (Status s = enter(from, "mixin.wrap"); !s.ok())
         return to_c(s);
     if (!handler || !orig || !token)
         return to_c(Status::refused("wrap needs a handler and places for the original and the token"));

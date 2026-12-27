@@ -98,6 +98,58 @@ std::string_view armed_with(std::string_view capability)
     return capability;
 }
 
+std::string_view held_with(std::string_view capability)
+{
+    if (capability == SWOFTY_F1M_CAP_CAREER_IMPORT_FILE || capability == SWOFTY_F1M_CAP_CAREER_IMPORT_IN_PLACE)
+        return SWOFTY_F1M_CAP_CAREER_LIVE;
+    return capability;
+}
+
+RoomCall room_call(std::string_view capability, std::string_view method)
+{
+    static constexpr struct {
+        std::string_view capability, method;
+        RoomCall who;
+    } CALLS[] = {
+        {"", "hello", RoomCall::open},
+        {"", "capabilities", RoomCall::open},
+        {"", "listen", RoomCall::open},
+        {"", "release", RoomCall::open},
+        // These two ask for the session's nonce or a name served with it.
+        {"", "serve", RoomCall::open},
+        {"", "emit", RoomCall::open},
+        // Goes on to race.control's.
+        {"", "local_command", RoomCall::open},
+        {"", "screen", RoomCall::page},
+        {"", "page_free", RoomCall::page},
+        {SWOFTY_F1M_CAP_GAME, "state", RoomCall::open},
+        {SWOFTY_F1M_CAP_GAME, "subscribe", RoomCall::open},
+        {SWOFTY_F1M_CAP_TRACK_SLOTS, "list", RoomCall::open},
+        {SWOFTY_F1M_CAP_RACE_READ, "frame", RoomCall::open},
+        {SWOFTY_F1M_CAP_RACE_READ, "session_start", RoomCall::open},
+        {SWOFTY_F1M_CAP_CAREER_FLOW, "views", RoomCall::open},
+        {SWOFTY_F1M_CAP_CAREER_LIVE, "export", RoomCall::open},
+        {SWOFTY_F1M_CAP_RACE_CONTROL, "local_command", RoomCall::listed},
+        {SWOFTY_F1M_CAP_CAREER_LOOKS, "set", RoomCall::listed},
+        {SWOFTY_F1M_CAP_CAREER_LOOKS, "restore", RoomCall::listed},
+        {SWOFTY_F1M_CAP_CAREER_LOOKS, "status", RoomCall::listed},
+        {SWOFTY_F1M_CAP_CAREER_LOOKS, "probe", RoomCall::listed},
+        {SWOFTY_F1M_CAP_RACE_RULES, "set", RoomCall::listed},
+        {SWOFTY_F1M_CAP_RACE_RULES, "restore", RoomCall::listed},
+        {SWOFTY_F1M_CAP_RACE_RULES, "status", RoomCall::listed},
+        {SWOFTY_F1M_CAP_RACE_RULES, "probe", RoomCall::listed},
+    };
+    for (const auto &c : CALLS)
+        if (c.capability == capability && c.method == method)
+            return c.who;
+    return RoomCall::refused;
+}
+
+bool claims(std::string_view capability, std::string_view method)
+{
+    return capability == SWOFTY_F1M_CAP_CAREER_FLOW && (method == "hold" || method == "advance" || method == "advance_to");
+}
+
 bool needs_game(const Arm &arm)
 {
     for (const auto &c : arm.capabilities)
