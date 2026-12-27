@@ -11,6 +11,7 @@ use crate::game_db::entrant_lists::StockLists;
 use crate::ops::{DbOps, ErpOp, Rewrite};
 
 mod db;
+mod hidden_rows;
 mod lines;
 pub(crate) mod list_rows;
 mod results;
@@ -20,7 +21,7 @@ mod writers;
 #[cfg(test)]
 mod tests;
 
-use self::lines::stat_row;
+use self::lines::{hidden_rows_line, stat_row};
 pub use self::lines::{
     kept_lists_line, lost_entrants_line, moved_stat_id_line, stock_removals_line, track_removals_line,
     waiting_lines,

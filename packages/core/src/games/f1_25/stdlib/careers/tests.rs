@@ -1119,6 +1119,21 @@ fn resume_needs_label_an_addon_mode_with_its_addon() {
 }
 
 #[test]
+fn an_addon_needed_only_for_the_drivers_look_never_names_the_mode() {
+    let mut list = parse(
+        r#"[{"career":"a","slot":"1","mode":"driver_career_1990","addons":[{"id":"x.look"},{"id":"x.mode"}]},
+          {"career":"b","slot":"2","mode":"driver_career_1990","addons":[{"id":"x.look"}]}]"#,
+    );
+    for c in &mut list {
+        c.addons[0].why = Some(LOOK_WHY.to_owned());
+    }
+    let installed = installed_of(&["x.look", "x.mode"]);
+    let out = resume_needs(&list, &[], &installed, None);
+    assert_eq!(out[0].mode_label, installed["x.mode"].name);
+    assert_eq!(out[1].mode_label, "");
+}
+
+#[test]
 fn resume_needs_say_what_is_off_missing_or_another_version() {
     let list = parse(&format!(
         r#"[{{"career":"c1","slot":"67cdf241e227f68c","addons":[

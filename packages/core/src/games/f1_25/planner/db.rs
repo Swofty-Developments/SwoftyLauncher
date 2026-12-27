@@ -189,6 +189,7 @@ impl<'a> Planner<'a> {
         for w in waiting {
             self.settle(&w.origin, w.errors, Some(db))?;
         }
+        report.warnings.extend(self.hidden_rows(db));
         self.row_ids = row_ids;
         Ok(added)
     }

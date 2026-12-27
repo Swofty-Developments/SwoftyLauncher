@@ -155,6 +155,7 @@ fn adder() -> Vec<(&'static str, String)> {
 struct Built {
     db: Gvdb,
     lines: Vec<String>,
+    hides: usize,
     copies: Vec<Copy>,
 }
 
@@ -173,6 +174,11 @@ fn build_with(keep: bool, ops: Vec<(&'static str, String)>) -> Built {
     let keys: HashSet<u64> = db.records.iter().map(|r| r.key).collect();
     assert!(stock.is_subset(&keys), "a stock record is gone");
     assert_eq!(keys.len(), db.records.len(), "a record is there twice");
+    let hides = report
+        .warnings
+        .iter()
+        .filter(|w| w.contains("row count hides"))
+        .count();
     let lines = report
         .lines
         .into_iter()
@@ -181,6 +187,7 @@ fn build_with(keep: bool, ops: Vec<(&'static str, String)>) -> Built {
     Built {
         db,
         lines,
+        hides,
         copies: p.take_copies(),
     }
 }
@@ -435,4 +442,15 @@ fn the_line_leaves_out_the_games_rows_when_the_count_hides_none() {
             "same: sets the row count of f1_2026_driver_pool to 17; the build keeps the rows other addons added (5 of adder); the count is 22"
         ]
     );
+}
+
+#[test]
+fn the_hidden_rows_warning_comes_only_when_the_rows_were_not_kept() {
+    let built = build(both(adder(), cutter()));
+    assert_eq!(built.hides, 0);
+    let off = build_with(false, both(adder(), cutter()));
+    assert_eq!(off.hides, 2);
+    let mut ops = both(adder(), cutter());
+    ops.push(("cutter", set("f1_2026_driver_pool", "_metadata_", "old_grid")));
+    assert_eq!(build(ops).hides, 1);
 }
