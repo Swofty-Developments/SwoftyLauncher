@@ -123,6 +123,10 @@ void SiteGuard::build(std::vector<runtime::CoreMixins> &out)
         out.push_back(std::move(set));
     }
     for (const SitePart &part : spec_.parts) {
+        if (!part_on(part.on_env, part.on_env && env_on(part.on_env))) {
+            swofty::log("%s", lines::off_by_default(part.name, part.on_env).c_str());
+            continue;
+        }
         if (!resolve(part.keeps, part.needs)) {
             swofty::log("%s", lines::unresolved(part.name, part.needs).c_str());
             continue;

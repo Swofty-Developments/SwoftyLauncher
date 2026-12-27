@@ -69,6 +69,9 @@
 // address. A snapshot holds a list's entries from begin to end, so the room is in no replay or flashback, and the next
 // entry the game adds overwrites it. No reader uses the set index of a first entry it takes this way.
 //
+// This set hasn't run in the game yet, so it goes in only with SWOFTY_TYRE_CANDIDATES=1, both hooks or neither: room
+// without the test in EvaluateStintTyre would hand the game an entry nobody skips.
+//
 // SWOFTY_EMPTY_STINTS_GUARD=0 turns both off.
 
 namespace {
@@ -364,6 +367,7 @@ guards::SiteGuard guard{
                        {EVALUATE, SWOFTY_MIXIN_WRAP, 100, (void *)&evaluate, (void **)&orig_evaluate}},
             .armed = "a car on a tyre without a strategy candidate counts it as worn out instead of "
                      "faulting",
+            .on_env = "SWOFTY_TYRE_CANDIDATES",
         }},
         .on_armed = hook_sites,
     }};
