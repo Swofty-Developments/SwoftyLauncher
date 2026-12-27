@@ -160,6 +160,8 @@ function slowNative(answer, options) {
         get state() { return state; },
         call: (cap, method) => new Promise((resolve) => setTimeout(() => { order.push(method); resolve({ status: "ok", reason: null, result: null }); }, answer)),
     });
+    if (!o.off)
+        career.waitForCars(true);
     return { career, sent, order, notices };
 }
 
@@ -244,4 +246,63 @@ test("a room's load is told at once, and as never sent, when the player starts s
     await assert.rejects(t.career.load("save2", { show: false }), (e) => e.notSent === true && /open the room's career again/.test(e.message));
     await own;
     assert.deepStrictEqual(t.sent, [["LoadGame", "save3"]]);
+});
+
+test("a load that was given up before the game was ready is not sent, and the next one is", async () => {
+    const sent = [];
+    const log = { core: { info() {}, warn() {}, error() {}, debug() {} }, flush: () => Promise.resolve() };
+    const quiet = define(QUIET, { "./log": log });
+    const http = { stats: () => ({}), failure: (r) => new Error("HTTP " + r.status), request: () => Promise.resolve({ status: 200, json: { career: null } }) };
+    let ready = null;
+    const game = { loadAll: () => new Promise((resolve) => { ready = () => resolve({ "common/core/Engine": { sendEvent: (...a) => sent.push(a) }, "project/utils/FrontendNavigation": {}, "project/data/FrontendScreens": {} }); }) };
+    const career = define(CAREER, { "../lib/log": log, "../lib/quiet": quiet, "../lib/http": http, "../lib/game": game, "../lib/data": { get: () => undefined, getMany: () => ({}), children: () => [] } });
+    career.setup({ bridge: { career: "http://127.0.0.1:1/career" }, careers: [], records: {} }, { emit() {} });
+    let wanted = true;
+    const first = career.load("save2", { show: false, wanted: () => wanted });
+    await new Promise((resolve) => setImmediate(resolve));
+    wanted = false;
+    const second = career.load("save2", { show: false });
+    await new Promise((resolve) => setImmediate(resolve));
+    ready();
+    await assert.rejects(first, /given up/);
+    await second;
+    assert.deepStrictEqual(sent, [["LoadGame", "save2"]]);
+    assert.strictEqual(career.isOpening(), true, "the first one's end takes nothing from the second");
+    assert.strictEqual(quiet.held(), true);
+});
+
+test("while loads don't wait for their season cars, one goes out after five seconds, says nothing and can't be dropped", async () => {
+    const t = slowNative(8000, { off: true });
+    const started = Date.now();
+    const load = t.career.load("save2");
+    await pass(30);
+    assert.strictEqual(t.career.dropLoad(true), false);
+    await load;
+    const took = Date.now() - started;
+    assert.ok(took >= 4900 && took < 7000, took + " ms");
+    assert.deepStrictEqual(t.order, ["load"]);
+    assert.deepStrictEqual(t.notices, []);
+});
+
+test("while loads wait for their season cars, one its caller gave up is not sent, and the next one of the same save is", async () => {
+    const t = slowNative(50);
+    let wanted = true;
+    const first = assert.rejects(t.career.load("save2", { show: false, wanted: () => wanted }), /given up/);
+    await pass(10);
+    wanted = false;
+    await t.career.load("save2", { show: false });
+    await first;
+    assert.deepStrictEqual(t.sent, [["LoadGame", "save2"]]);
+    assert.strictEqual(t.career.isOpening(), true);
+});
+
+test("the player's press on the save a room is opening sends it once, even if the room gives it up", async () => {
+    const t = slowNative(50);
+    let wanted = true;
+    const room = t.career.load("save2", { show: false, wanted: () => wanted });
+    await pass(10);
+    const player = t.career.load("save2");
+    wanted = false;
+    await Promise.all([room, player]);
+    assert.deepStrictEqual(t.sent, [["LoadGame", "save2"]]);
 });

@@ -462,6 +462,30 @@ fn graphics_allocation_with_low_system_headroom_prioritises_the_page_file() {
     assert_eq!(diagnose(&ev(&ample, &[])).unwrap().id, "out_of_memory");
 }
 
+/// The last checks before two crashes of one PC, with the game's own access violation after E_OUTOFMEMORY.
+#[test]
+fn graphics_allocation_with_windows_memory_used_up_counts_as_windows_running_out() {
+    let crash = |used: u32, limit: u32| {
+        let log = format!(
+            "2026-12-23 14:48:21.759 [22492] [perf] last 60 s: memory: RAM 15343/16280 MiB used, commit {used}/{limit} MiB used; game working set 7862 MiB, private 15110 MiB; VRAM gpu 0 4814/11342 MiB local used/budget, 1215/7477 MiB shared
+2026-12-23 14:48:26.414 [11816] [crash] #1 first-chance (the game may still handle it) ACCESS_VIOLATION (0xc0000005) on thread 11816, 130 s after load, at F1_25.exe+0x39badb6 .tls$ fn base+0x39bada0+0x16
+2026-12-23 14:48:26.414 [11816] [crash]   writing 0x1
+2026-12-23 14:48:26.415 [11816] [crash]   rsi=00000001c2e03440 rdi=000000008007000e rbp=000000008007000e rsp=000000007472d548
+"
+        );
+        diagnose(&ev(&log, &[])).unwrap()
+    };
+    for (used, limit) in [(28657, 28675), (27659, 28090)] {
+        let d = crash(used, limit);
+        assert_eq!(d.id, "windows_out_of_memory");
+        assert!(d.windows_ran_out(), "{used}/{limit}");
+    }
+    assert!(!crash(27066, 28090).windows_ran_out(), "1 GB was left");
+    let ample = crash(20000, 28090);
+    assert_eq!(ample.id, "out_of_memory");
+    assert!(!ample.windows_ran_out());
+}
+
 fn short_helmet() -> crate::games::ShortTexture {
     crate::games::ShortTexture {
         addon: "kizi.ai-tweaks".into(),
@@ -526,4 +550,43 @@ fn an_old_stream_descriptor_is_only_a_possible_cause() {
     let d = diagnose(&e).unwrap();
     assert!(d.what.contains("very likely the cause"), "{}", d.what);
     assert!(d.what.contains("helmets/helmet.erp"), "{}", d.what);
+}
+
+const TWO_FRAME_GENERATIONS: &str = "\
+2026-12-20 20:44:20.000 [19640] [overlay] at start the game's hardware settings (hardware_settings_config.xml) have frame generation on (frame_gen mode 3, multi_frame_gen 0); drawing before frame generation is on
+2026-12-20 20:44:25.842 [19640] [crash] #1 first-chance (the game may still handle it) ACCESS_VIOLATION (0xc0000005) on thread 19640, 7 s after load, at sl.common.dll+0x555ca
+2026-12-20 20:44:25.842 [19640] [crash]   reading 0x0
+2026-12-20 20:44:25.843 [19640] [crash]   stack:
+2026-12-20 20:44:25.843 [19640] [crash]   #0  sl.common.dll+0x555ca
+2026-12-20 20:44:25.843 [19640] [crash]   #1  sl.dlss_g.dll+0x23f4f
+2026-12-20 20:44:25.844 [19640] [crash]   #2  sl.interposer.dll+0x25462
+2026-12-20 20:44:25.844 [19640] [crash]   #3  DiscordHook64.dll+0x203f7
+2026-12-20 20:44:25.844 [19640] [crash]   #4  NvPresent64.dll+0x38912
+2026-12-20 20:44:25.844 [19640] [crash]   #5  F1_25.exe+0x39cbf2e
+2026-12-20 20:44:26.360 [19640] [crash] unhandled ACCESS_VIOLATION (0xc0000005) at sl.common.dll+0x555ca reached the top-level filter; passing it to the game's filter
+";
+
+#[test]
+fn a_crash_with_smooth_motion_and_frame_generation_on_names_both() {
+    let later = TWO_FRAME_GENERATIONS.replace("at start the game's", "the game's");
+    assert_eq!(
+        diagnose(&ev(&later, &["F1_25.exe"])).unwrap().id,
+        "two_frame_generations"
+    );
+    let d = diagnose(&ev(TWO_FRAME_GENERATIONS, &["F1_25.exe"])).unwrap();
+    assert_eq!(d.id, "two_frame_generations");
+    assert!(d.title.contains("probably"), "{}", d.title);
+    assert!(d.steps[0].starts_with("Turn off one of the two"), "{:?}", d.steps);
+}
+
+#[test]
+fn two_frame_generations_need_both_to_be_on() {
+    for log in [
+        TWO_FRAME_GENERATIONS.replace("NvPresent64.dll", "dxgi.dll"),
+        TWO_FRAME_GENERATIONS.replace("have frame generation on", "have frame generation off"),
+        TWO_FRAME_GENERATIONS.replace("sl.common.dll", "F1_25.exe"),
+    ] {
+        let id = diagnose(&ev(&log, &["F1_25.exe"])).map(|d| d.id);
+        assert_ne!(id, Some("two_frame_generations"), "{log}");
+    }
 }

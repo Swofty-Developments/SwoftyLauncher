@@ -1,4 +1,5 @@
 mod actions;
+mod ask_remove;
 mod ask_restore;
 mod banner;
 mod banner_data;

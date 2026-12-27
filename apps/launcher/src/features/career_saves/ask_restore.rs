@@ -32,22 +32,24 @@ pub(super) fn restore_question(modes: &[String], at: i64) -> String {
     )
 }
 
-fn ask(
+pub(super) fn ask(
+    title: &'static str,
     question: String,
-    restore: impl Fn(&mut Window, &mut App) + 'static,
+    answer: &'static str,
+    act: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let restore = Rc::new(restore);
+    let act = Rc::new(act);
     window.open_alert_dialog(cx, move |alert, _, _| {
-        let restore = restore.clone();
+        let act = act.clone();
         alert
             .width(px(480.))
-            .title(tr("Restore from the saved copy?"))
+            .title(title)
             .description(question.clone())
-            .footer(Answers::new(tr("Restore")))
+            .footer(Answers::new(answer))
             .on_ok(move |_, window, cx| {
-                restore(window, cx);
+                act(window, cx);
                 true
             })
     });
@@ -76,7 +78,9 @@ impl Shell {
         let shell = cx.entity().downgrade();
         let (source, modes) = (source.to_owned(), modes.to_vec());
         ask(
+            tr("Restore from the saved copy?"),
             restore_question(&modes, copy.written_at),
+            tr("Restore"),
             move |window, cx| {
                 shell
                     .update(cx, |s, cx| {
@@ -110,13 +114,21 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use gpui_kit::{App, TestAppContext, Window};
+    use swofty_i18n::tr;
 
     use super::{ask, copy_time, restore_question};
     use crate::app::dialog_keys::testing::{Deleted, Question};
 
     fn restore(restored: Deleted, window: &mut Window, cx: &mut App) {
         let question = restore_question(&["driver_career_26".to_owned()], 1_793_404_800);
-        ask(question, move |_, _| restored.add(), window, cx);
+        ask(
+            tr("Restore from the saved copy?"),
+            question,
+            tr("Restore"),
+            move |_, _| restored.add(),
+            window,
+            cx,
+        );
     }
 
     #[gpui_kit::test]
@@ -148,27 +160,9 @@ mod tests {
     /// A restore replaces a whole mode, so every button that starts one asks first.
     #[test]
     fn only_the_question_starts_a_restore() {
-        fn callers(dir: &std::path::Path, found: &mut Vec<String>) {
-            for entry in std::fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    callers(&path, found);
-                } else if path.extension().is_some_and(|e| e == "rs")
-                    && std::fs::read_to_string(&path).unwrap().lines().any(|l| {
-                        ["s", "this", "self"]
-                            .iter()
-                            .any(|s| l.contains(&format!("{s}.restore_{}(", "mode")))
-                    })
-                {
-                    found.push(path.file_name().unwrap().to_string_lossy().into_owned());
-                }
-            }
-        }
-        let mut found = Vec::new();
-        callers(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut found,
+        assert_eq!(
+            super::super::tests::callers_of("restore_mode"),
+            ["ask_restore.rs"]
         );
-        assert_eq!(found, ["ask_restore.rs"]);
     }
 }

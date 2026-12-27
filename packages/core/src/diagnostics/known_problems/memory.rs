@@ -1,3 +1,5 @@
+use crate::diagnostics::memory_end::{self, MemoryEnd};
+
 use super::evidence::Evidence;
 use super::wording::{SEND_LOGS, list, name};
 use super::{Crash, Diagnosis};
@@ -28,19 +30,20 @@ pub(super) fn heap_error(e: &Evidence) -> Option<(u32, String)> {
         })
 }
 
-/// How full Windows' memory commit was in the newest `[perf]` minute line that reports it, as a percentage of the
-/// commit limit.
+/// Windows' memory commit and its limit in MiB, in the newest `[perf]` minute line that reports them.
+fn commit(e: &Evidence) -> Option<(u64, u64)> {
+    e.loader.lines().rev().find_map(memory_end::commit)
+}
+
+/// How full Windows' memory commit was at the last check, as a percentage of the commit limit.
 pub(super) fn commit_percent(e: &Evidence) -> Option<u32> {
-    let line = e
-        .loader
-        .lines()
-        .rev()
-        .find(|l| l.contains("[perf] ") && l.contains(" memory: ") && l.contains(" MiB used, commit "))?;
-    let rest = line.split(" MiB used, commit ").nth(1)?;
-    let (used, rest) = rest.split_once('/')?;
-    let limit: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    let (used, limit) = (used.trim().parse::<u64>().ok()?, limit.parse::<u64>().ok()?);
-    (limit > 0).then(|| (used * 100 / limit).min(100) as u32)
+    commit(e).map(memory_end::percent)
+}
+
+/// Whether Windows had less than 1 GB left to give at the last check. F1 25 takes more than that within seconds of
+/// a load, so an allocation that failed then failed for want of Windows' memory.
+pub(super) fn commit_used_up(e: &Evidence) -> bool {
+    commit(e).is_some_and(|(used, limit)| limit.saturating_sub(used) < 1024)
 }
 
 /// Whether F1 25 used more of a graphics card's memory than Windows' budget for it in the newest `[perf]` minute line
@@ -65,6 +68,15 @@ pub(super) fn graphics_memory_over(e: &Evidence) -> bool {
 pub(super) const PAGE_FILE_STEP: &str = "Let Windows manage the page file: search Windows for View advanced system settings, open Performance \
      Settings, Advanced, Virtual memory, Change, and tick Automatically manage paging file size for all \
      drives. Keep 20 GB or more free on drive C.";
+
+pub(super) fn page_file_step(e: &Evidence) -> String {
+    match e.full_drive {
+        Some(drive) => format!(
+            "Free up space on drive {drive}: first. It is too full for Windows to make the page file bigger. {PAGE_FILE_STEP}"
+        ),
+        None => PAGE_FILE_STEP.to_owned(),
+    }
+}
 
 pub(super) fn windows_out_of_memory(code: u32, message: &str) -> bool {
     matches!(code, 0x5 | 0x58)
@@ -268,11 +280,32 @@ pub(super) fn windows_memory(e: &Evidence) -> Diagnosis {
                page file), not the graphics card's."
             .to_owned(),
         steps: vec![
-            PAGE_FILE_STEP.to_owned(),
+            page_file_step(e),
             "Close other programs, especially web browsers, while you play.".to_owned(),
             fewer,
         ],
     }
+}
+
+/// The exit code of a game Windows closed because it had stopped responding.
+pub(super) const NOT_RESPONDING: u32 = 0xcfff_ffff;
+
+/// A game that stopped responding with Windows' memory nearly used up and nothing in the log that says why it froze.
+pub(super) fn froze_nearly_full(c: &Crash) -> Option<Diagnosis> {
+    let e = c.evidence;
+    if !c.on_windows || e.code != Some(NOT_RESPONDING) {
+        return None;
+    }
+    let percent = MemoryEnd::read(&e.loader).nearly_full()?;
+    let mut d = windows_memory(e);
+    d.id = "windows_nearly_out_of_memory";
+    d.title = "F1 25 stopped responding".to_owned();
+    d.what = format!(
+        "Windows was nearly out of memory: it had {percent}% of its memory limit in use at the last check. That may \
+         be why F1 25 froze, but its log doesn't show the cause."
+    );
+    d.steps.push(SEND_LOGS.to_owned());
+    Some(d)
 }
 
 fn particle_heap() -> Diagnosis {

@@ -249,12 +249,16 @@ int Core::start(const Env &env)
     in.twin = twin != nullptr;
     in.conflict = conflict_.name;
     in.arm = arm_;
-    // A guest that saves by hand keeps what this wrote: the game's save takes the stop count and with it the race's pit stop
-    // results (rva 0x2227540).
-    in.held["race.puppet.laps"] = "it would stay in a career a guest saves";
     const auto off = [](const std::string &v) { return v == "off" || v == "0"; };
     if (off(env.replays_env))
         in.held["race.puppet.replays"] = "SWOFTY_F1M_REPLAYS turns it off";
+    if (off(env.ers_limit_env))
+        in.held["race.rules.ers_limit"] = "SWOFTY_F1M_ERS_LIMIT turns it off";
+    if (off(env.release_cards_env))
+        in.held["race.control.release_cards"] = "SWOFTY_F1M_RELEASE_CARDS turns it off";
+    live().stock_skipped_wear(off(env.ers_wear_env));
+    if (off(env.ers_wear_env))
+        log().line("race.rules: ERS wear of simulated sessions is left to the game: SWOFTY_F1M_ERS_WEAR");
     live().allow_messages(!off(env.messages_env));
     if (off(env.messages_env))
         log().line("race.puppet: messages of the host's race are off: SWOFTY_F1M_MESSAGES");
@@ -791,14 +795,20 @@ void Core::run(const Call &call, Reply reply)
         }
         const Status has = table_.status("race.puppet.events");
         s = has.ok() ? live().messages(args["on"].as_bool(), call.conn) : has;
-    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "host_state" || m == "hold_start")) {
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "host_state" || m == "hold_start" || m == "restart_camera")) {
         if (!args["on"].is_bool()) {
             reply(Status::refused(m + " takes {\"on\": true | false}"), {});
             return;
         }
-        const Status has = table_.status("race.puppet.start");
+        const Status has = table_.status(m == "restart_camera" ? "race.puppet.restart_camera" : "race.puppet.start");
         const bool on = args["on"].as_bool();
-        s = !has.ok() ? has : m == "hold_start" ? live().hold_start(on, call.conn) : live().host_state(on, call.conn);
+        const bool renews = on && m == "hold_start" && args["renews"].is_bool() && args["renews"].as_bool();
+        s = !has.ok()           ? has
+            : m == "hold_start" ? live().hold_start(on, call.conn, renews)
+            : m == "host_state" ? live().host_state(on, call.conn)
+                                : live().restart_camera(on, call.conn);
+        if (s.ok() && renews)
+            result = "{\"renewed_within_ms\":" + std::to_string(recording::Puppet::HOLD_RENEW_MS) + "}";
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "weather") {
         if (!args["on"].is_bool()) {
             reply(Status::refused("weather takes {\"on\": true | false}"), {});

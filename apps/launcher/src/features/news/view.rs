@@ -203,6 +203,14 @@ const COLUMN_MIN: f32 = 220.;
 
 const COLUMN_GAP: f32 = 24.;
 
+/// What the top bar, the news and the gaps between them keep of the page's height before the banner gets any.
+const BESIDE_HERO: f32 = 535.;
+
+/// Whether a page this high leaves the banner too little room for its title, three lines and buttons at full size.
+pub(super) fn tight_hero(page_height: f32, narrow: bool) -> bool {
+    page_height - BESIDE_HERO < if narrow { 236. } else { 260. }
+}
+
 const CELL_CHAR: f32 = 8.5;
 
 const CELL_PADDING: f32 = 25.;
@@ -500,7 +508,7 @@ impl Shell {
             .relative()
             .w_full()
             .h(px(if short { 210. } else { 306. }))
-            .min_h(px(180.))
+            .min_h(px(190.))
             .flex_shrink(1.)
             .rounded(px(12.))
             .overflow_hidden()
@@ -549,10 +557,15 @@ impl Shell {
                     .size_full()
                     .justify_end()
                     .items_start()
-                    .p(px(28.))
+                    .px(px(28.))
+                    .py(px(if short { 18. } else { 28. }))
                     .child(
                         div()
-                            .display(if narrow || short { 52. } else { 76. })
+                            .display(match (short, narrow) {
+                                (true, _) => 44.,
+                                (_, true) => 52.,
+                                _ => 76.,
+                            })
                             .text_color(p.on_accent)
                             .child(pitch.headline.to_uppercase())
                             .enter_nth(
@@ -563,9 +576,9 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .max_w(px(420.))
-                            .mt(px(8.))
-                            .mb(px(20.))
+                            .max_w(px(if short { 640. } else { 420. }))
+                            .mt(px(if short { 6. } else { 8. }))
+                            .mb(px(if short { 12. } else { 20. }))
                             .text_size(font_px(15.))
                             .line_height(line_px(21.))
                             .text_color(p.on_accent)
@@ -677,7 +690,12 @@ impl Shell {
         }
         let narrow = self.layout.content_width < 1000.;
         let status = self.news.subtitle();
-        let hero = self.home_hero(short, narrow, p, cx);
+        let hero = self.home_hero(
+            short || tight_hero(self.layout.page_height, narrow),
+            narrow,
+            p,
+            cx,
+        );
         let posts = self.news_posts(p, cx);
         let changelogs = self.changelogs(p, cx);
         let columns = h_flex()

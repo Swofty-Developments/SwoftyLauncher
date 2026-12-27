@@ -22,6 +22,7 @@ define(["require", "exports", "./http"], function (require, exports, http) {
     let pending = null;
     let lastPort = 0;
     let connectTried = false;
+    let patient = false;
 
     function ours(hello) {
         return hello && typeof hello === "object" && hello.name === NAME ? hello : null;
@@ -88,7 +89,7 @@ define(["require", "exports", "./http"], function (require, exports, http) {
         if (i >= list.length)
             return Promise.resolve(null);
         const port = list[i];
-        const limit = i === 0 ? LIKELY_TIMEOUT_MS : PORT_TIMEOUT_MS;
+        const limit = patient && i === 0 ? LIKELY_TIMEOUT_MS : PORT_TIMEOUT_MS;
         const ask = typeof WebSocket !== "undefined" ? () => http.exclusive(() => overSocket(port, keep, limit), null, limit, true) : () => overGet(port);
         return ask().then((found) => found || scan(list, i + 1, keep), () => scan(list, i + 1, keep));
     }
@@ -122,6 +123,7 @@ define(["require", "exports", "./http"], function (require, exports, http) {
         return opened;
     }
 
+    exports.bePatient = (on) => { patient = !!on; };
     exports.hello = hello;
     exports.connect = connect;
 });

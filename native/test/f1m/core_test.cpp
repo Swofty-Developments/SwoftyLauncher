@@ -299,16 +299,18 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(
-        defs.size() == 38,
-        "thirty-eight capabilities (std-native 1.0, career.import_file, career.import_in_place, race.control.no_pause, "
-        "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
-        "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
-        "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, "
-        "race.puppet.replays, race.puppet.laps, race.puppet.start, race.puppet.weather, race.puppet.tyres, race.puppet.stints, "
-        "track.ai_base, "
-        "career.looks, career.guard, track.guard, "
-        "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock, career.flow.after_save and string.guard)");
+    expect(defs.size() == 41,
+           "forty-one capabilities (std-native 1.0, race.control.release_cards, race.rules.ers_limit, career.import_file, "
+           "career.import_in_place, "
+           "race.control.no_pause, "
+           "race.control.practice_drivers, race.control.line_up, race.control.session_setup, "
+           "race.control.start_tyres, race.control.practice_setups, race.puppet.writes, "
+           "race.puppet.knowledge, race.puppet.feedback, race.puppet.events, "
+           "race.puppet.replays, race.puppet.laps, race.puppet.start, race.puppet.weather, race.puppet.tyres, "
+           "race.puppet.stints, race.puppet.restart_camera, "
+           "track.ai_base, "
+           "career.looks, career.guard, track.guard, "
+           "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock, career.flow.after_save and string.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");
@@ -648,6 +650,41 @@ static void core_start()
         c.stop();
         f1m::log().close();
     }
+    for (const char *ers_limit : {"", "0", "off"}) {
+        Game g(STEAM);
+        check::write(g.env.native_dir / "arm.json", arm_json("[\"race.rules\"]", "{\"swofty.std.career\": [\"race.rules\"]}"));
+        g.env.ers_limit_env = ers_limit;
+        Core c;
+        c.start(g.env);
+        swofty::json::Error err;
+        const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
+        expect(err.ok() && hello["capabilities"]["race.rules.ers_limit"].as_string() ==
+                               (*ers_limit ? "unavailable: SWOFTY_F1M_ERS_LIMIT turns it off" : "unavailable: ue.guobjectarray"),
+               "the environment leaves the ERS penalties to the game");
+        expect(hello["capabilities"]["race.rules"].as_string() == "unavailable: ue.guobjectarray",
+               "and nothing else of the rules");
+        c.stop();
+        f1m::log().close();
+    }
+    for (const char *release_cards : {"", "0", "off"}) {
+        Game g(STEAM);
+        check::write(g.env.native_dir / "arm.json", arm_json("[\"race.control\"]", "{\"swofty.mp\": [\"race.control\"]}"));
+        g.env.release_cards_env = release_cards;
+        Core c;
+        c.start(g.env);
+        const std::string said =
+            *release_cards ? "unavailable: SWOFTY_F1M_RELEASE_CARDS turns it off" : "unavailable: ue.guobjectarray";
+        swofty::json::Error err;
+        const swofty::json::Value hello = swofty::json::parse(c.hello_json(), &err);
+        expect(err.ok() && hello["capabilities"]["race.control.release_cards"].as_string() == said,
+               "the environment leaves the pit cards to the game");
+        expect(hello["capabilities"]["race.control.practice_setups"].as_string() == "unavailable: ue.guobjectarray",
+               "and nothing else of race.control");
+        expect(has(check::read(g.env.saved_dir / "Swofty" / "native.log"), "capability race.control.release_cards: " + said),
+               "the log has one line that says why it is off");
+        c.stop();
+        f1m::log().close();
+    }
     for (const char *replays : {"", "0", "off"}) {
         Game g(STEAM);
         check::write(g.env.native_dir / "arm.json",
@@ -664,8 +701,8 @@ static void core_start()
                "and that a guest's game shows what practice taught its cars");
         expect(hello["capabilities"]["race.puppet.feedback"].as_string() == "unavailable: ue.guobjectarray",
                "and what their drivers say of the set-ups");
-        expect(hello["capabilities"]["race.puppet.laps"].as_string() == "unavailable: it would stay in a career a guest saves",
-               "but not that it takes the pit stops its save would keep");
+        expect(hello["capabilities"]["race.puppet.laps"].as_string() == "unavailable: ue.guobjectarray",
+               "and the wear of their finished laps");
         expect(hello["capabilities"]["race.puppet.replays"].as_string() ==
                    (*replays ? "unavailable: SWOFTY_F1M_REPLAYS turns it off" : "unavailable: ue.guobjectarray"),
                "the environment turns the shared replays off");

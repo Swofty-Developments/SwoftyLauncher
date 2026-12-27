@@ -916,7 +916,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         }
         let anyBase = false;
         colours.install(modules.Color && modules.Color.Color, document.body, style.text);
-        for (const rec of r.colour)
+        for (const rec of r.colour.concat(colours.fromCareers(career.list(), r.colour, race.TEAM_HEX)))
             own(rec.addon + "#records", bind(rec, () => colours.set(rec.key, rec.data, rec.addon)));
         for (const rec of r.track) {
             const d = rec.data || {};
@@ -932,7 +932,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             const base = id === null ? null : slotId(d.base);
             if (base !== null && tracks.takesBase(id, base)) {
                 anyBase = true;
-                own(rec.addon + "#records", bind(rec, () => tracks.setBase(id, base, rec.addon)));
+                own(rec.addon + "#records", bind(rec, () => tracks.setBase(id, base, rec.addon, d.time_of_day)));
             }
         }
         let stage = null;
@@ -943,6 +943,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             });
         }
         race.setTeamImage((id) => teamLogos(id));
+        race.setTeamColour(colours.primary);
         race.setText(strings.display);
         for (const rec of r.font) {
             const d = rec.data;
@@ -1542,6 +1543,9 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
     }
 
     const CAREER_FIRST_WAIT_MS = 3000;
+    // Whether opening a career waits up to 16 s for its season cars. Off until a season career has been opened that way in the
+    // game, by Continue and from the load list.
+    const WAIT_FOR_CARS = false;
 
     function boot() {
         status.view = viewName();
@@ -1559,6 +1563,10 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         return Promise.all([loadRegistry(), loadModules(EARLY_MODULES)]).then((results) => {
             registry = results[0];
             career.setup(registry, bus);
+            if (WAIT_FOR_CARS) {
+                career.waitForCars(true);
+                native.bePatient(true);
+            }
             if (status.view === "Frontend")
                 picker.guard();
             if (registry.log && registry.log.url)

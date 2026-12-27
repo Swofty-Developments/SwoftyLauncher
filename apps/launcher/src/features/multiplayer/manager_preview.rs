@@ -8,7 +8,7 @@ use std::time::Instant;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use swofty_core::games::f1_manager_24::multiplayer::{
-    Career, Keep, LastDays, Link, Listed, LivePage, Look, MissingAddon, NotGot, Room, SaveChoice,
+    AddonAt, Career, Keep, LastDays, Link, Listed, LivePage, Look, MissingAddon, NotGot, Room, SaveChoice,
 };
 use swofty_core::social::Friend;
 
@@ -49,6 +49,8 @@ pub(super) const NAMES: &[&str] = &[
     "join-addons-start",
     "player-addons",
     "player-addons-off",
+    "host-addons",
+    "host-season",
     "live-host",
     "live-player",
     "live-away",
@@ -334,6 +336,33 @@ fn show(shell: &mut Shell, name: &str) {
             m.missing = rows.iter().map(|r| r.addon.clone()).collect();
             m.getting = Getting::preview(rows);
             m.off = Off::preview(&["Cleaner HUD", "My liveries"]);
+        }
+        "host-addons" => {
+            m.view.room = room(true);
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
+            m.missing = vec![MissingAddon {
+                id: "f1m-realistic-ai".into(),
+                version: "1.4.0".into(),
+                have: None,
+            }];
+        }
+        "host-season" => {
+            let season = AddonAt {
+                id: "swofty.f1m-seasons-2014".into(),
+                version: "1.0.8".into(),
+            };
+            m.missing = vec![MissingAddon {
+                id: season.id.clone(),
+                version: season.version.clone(),
+                have: None,
+            }];
+            m.view.room = room(true).map(|mut r| {
+                r.addons.push(season);
+                r
+            });
+            m.view.link = Some(Link::Live);
+            m.view.online = online();
         }
         "player-addons-off" => {
             m.view.room = room(false);

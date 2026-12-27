@@ -440,12 +440,11 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const SAVE_SETTLE_MS = 2000;
     const SLOT_WAIT_MS = 6000;
     const MENU_WAIT_MS = 20000;
-    const LOAD_WAIT_MS = 16000;
-    // With no native side after a full search there are no season cars to wait for.
-    const LOAD_WAIT_ABSENT_MS = 5000;
+    const LOAD_WAIT_MS = 5000;
+    const LOAD_QUIET_MS = 15000;
+    const CARS_WAIT_MS = 16000;
     const LOAD_NOTICE_MS = 1500;
     const LOAD_TRIES = 3;
-    const LOAD_QUIET_MS = 15000;
     const LOOK_TITLE = "Season cars";
 
     function scopedSets(id) {
@@ -506,7 +505,11 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     let waiting = null;
     let loadSent = 0;
     let opening = false;
-    // The career load that waits for its season cars, or the last one passed on: { key, show, sentAt, dropped, stale, promise }.
+    // Whether a career load waits for its season cars as long as CARS_WAIT_MS, says so, and is given up when the player goes
+    // back or picks another career. Off, it goes out after LOAD_WAIT_MS with whatever cars are set by then.
+    let waitsForCars = false;
+    // The career load that waits for its season cars, or the last one passed on: { key, show, wanted, sentAt, dropped, stale, promise }.
+    // Never set while loads don't wait for them.
     let loading = null;
 
     // Something else opens a career from this page. A season start the launcher tells of only after that stays with the
@@ -560,12 +563,13 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return e;
     }
 
-    // `absent`: a full search had found no native side before the load, whose own search hides that again.
+    // `absent`: a full search had found no native side before the load, whose own search hides that again. There are then no
+    // season cars to wait for.
     function loadWait(absent) {
         const started = Date.now();
         const look = () => {
             const passed = Date.now() - started;
-            if (passed >= LOAD_WAIT_MS || (passed >= LOAD_WAIT_ABSENT_MS && (absent || (nativeApi && nativeApi.state === "absent"))))
+            if (passed >= CARS_WAIT_MS || (passed >= LOAD_WAIT_MS && (absent || (nativeApi && nativeApi.state === "absent"))))
                 return true;
             return pause(250).then(look);
         };
@@ -1418,21 +1422,89 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         });
     }
 
+    let loads = 0;
+
+    // `opts.wanted` is asked right before the game is told to load: one that got ready after its caller gave it up is not sent.
     function load(slot, opts) {
+        if (waitsForCars)
+            return loadWithCars(slot, opts);
+        const wanted = opts && typeof opts.wanted === "function" ? opts.wanted : () => true;
+        const mine = ++loads;
+        const given = () => new Error("the load was given up before the game got ready for it");
+        const show = !opts || opts.show !== false;
+        const named = slot === undefined || slot === null ? null : String(slot);
+        return startClear(named === null ? "ContinueGame" : "LoadGame " + named).then((clear) => {
+            if (!clear)
+                throw new Error("the season is still being put into the new career");
+            if (!wanted())
+                throw given();
+            opensCareer();
+            return modules();
+        }).then((M) => {
+            if (!wanted()) {
+                if (mine === loads)
+                    opening = false;
+                throw given();
+            }
+            quiet.hold("career load", LOAD_QUIET_MS);
+            const wait = new Promise((resolve) => setTimeout(() => resolve(true), LOAD_WAIT_MS));
+            return Promise.race([forgetCreated().then(() => prepareLoad(named)), wait]).then((ok) => {
+                if (ok === false) {
+                    log.core.error("a stock career was blocked: career.looks.restore failed");
+                    if (show && ui && ui.blocked)
+                        ui.blocked(STUCK_TITLE, STUCK_MESSAGE);
+                    throw new Error(STUCK_MESSAGE);
+                }
+                if (!wanted())
+                    throw given();
+                const go = () => sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
+                const wrong = lookMismatch(current.type);
+                if (wrong)
+                    log.core.warn("career: " + current.type.id + " loads with the cars of " + mountedLook + ", which Play mounted");
+                if (wrong && show && ui && ui.blocked) {
+                    quiet.release("career load");
+                    ui.blocked(LOOK_TITLE, wrong, () => {
+                        quiet.hold("career load", LOAD_QUIET_MS);
+                        go();
+                    });
+                }
+                else
+                    go();
+            }).catch((e) => {
+                if (mine === loads) {
+                    opening = false;
+                    quiet.release("career load");
+                }
+                throw e;
+            });
+        });
+    }
+
+    function always() {
+        return true;
+    }
+
+    // As load, while loads wait for their season cars.
+    function loadWithCars(slot, opts) {
+        const wanted = opts && typeof opts.wanted === "function" ? opts.wanted : always;
         const show = !opts || opts.show !== false;
         const named = slot === undefined || slot === null ? null : String(slot);
         const key = named === null ? "ContinueGame" : "LoadGame " + named;
         const last = loading;
         if (last && !last.dropped) {
-            const waiting = !last.sentAt;
-            if (waiting && last.key === key)
+            const waits = !last.sentAt && last.wanted();
+            if (waits && last.key === key) {
+                // The player wants the save a room asked for: it goes out even if the room gives it up.
+                if (wanted === always)
+                    last.wanted = always;
                 return last.promise;
-            if (!show && last.key !== key && (waiting || Date.now() - last.sentAt < LOAD_QUIET_MS))
+            }
+            if (!show && last.key !== key && (waits || (last.sentAt && Date.now() - last.sentAt < LOAD_QUIET_MS)))
                 return Promise.reject(notSent("Another career is opening. Go back to the main menu and open the room's career again."));
-            if (waiting)
+            if (!last.sentAt)
                 dropLoad(true);
         }
-        const mine = { key, show, sentAt: 0, dropped: false, stale: false, promise: null, giveUp: null };
+        const mine = { key, show, wanted, sentAt: 0, dropped: false, stale: false, promise: null, giveUp: null };
         loading = mine;
         const given = new Promise((resolve, reject) => { mine.giveUp = reject; });
         mine.promise = Promise.race([given, openSave(mine, named)]).then((v) => {
@@ -1452,6 +1524,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         const checked = () => {
             if (mine.dropped)
                 throw notSent(mine.key + " was given up before it was sent");
+            if (!mine.wanted())
+                throw new Error("the load was given up before the game got ready for it");
         };
         const absent = !!nativeApi && nativeApi.state === "absent";
         const prepared = (tries) => {
@@ -1472,7 +1546,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             opensCareer();
             return modules();
         }).then((M) => {
-            quiet.hold("career load", LOAD_TRIES * LOAD_WAIT_MS + LOAD_QUIET_MS);
+            quiet.hold("career load", LOAD_TRIES * CARS_WAIT_MS + LOAD_QUIET_MS);
             noticeTimer = setTimeout(() => {
                 if (!mine.dropped)
                     notice(true);
@@ -1606,6 +1680,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.setNative = setNative;
     exports.applyLooks = applyLooks;
     exports.dropLoad = dropLoad;
+    exports.waitForCars = (on) => { waitsForCars = !!on; };
     exports.restoreLooks = restoreLooks;
     exports.looksStuck = looksStuck;
     exports.prepareLoad = prepareLoad;

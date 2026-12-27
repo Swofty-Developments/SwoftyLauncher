@@ -452,6 +452,7 @@
  },
  "unresolvable": {
   "career.slots.autosave_request": "not looked for on this Epic build yet: the row came after its port",
+  "race.cmd.driver_reply": "not ported to this Epic build: race.control is not available on it",
   "race.practice.assign": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "race.practice.seat": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "game.db.get_day": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
@@ -493,7 +494,10 @@
   "race.time_scale_pop": "no match in .srdata",
   "race.control.controller_for": "no match in .srdata",
   "race.control.start_tyre": "no match in .srdata",
+  "race.rules.ers_limit_call": "not ported to this Epic build: no copy of it was at hand",
+  "race.rules.part_limit_warning": "not ported to this Epic build: no copy of it was at hand",
   "race.control.practice_setup": "not ported to this Epic build: race.control is not available on it",
+  "race.control.release_card": "not ported to this Epic build: race.control is not available on it",
   "race.read.car_count_guard": "no match in .srdata",
   "career.humans.ai_teams_dayend": "no match in .srdata",
   "career.flow.advance_or_stop": "no match in .srdata",
@@ -557,7 +561,8 @@
   "race.puppet.tyres": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "race.puppet.stints": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "race.puppet.stints_values": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
-  "race.puppet.stints_next": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
+  "race.puppet.stints_next": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.puppet.restart": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
  },
  "capabilities": {
   "game": true,
@@ -567,6 +572,7 @@
   "career.humans": true,
   "career.looks": true,
   "race.rules": true,
+  "race.rules.ers_limit": false,
   "career.flow": false,
   "career.flow.after_save": false,
   "race.read": false,
@@ -593,10 +599,12 @@
   "race.control.session_setup": false,
   "race.control.start_tyres": false,
   "race.control.practice_setups": false,
+  "race.control.release_cards": false,
   "race.puppet.laps": false,
   "race.puppet.start": false,
   "race.puppet.weather": false,
   "race.puppet.tyres": false,
-  "race.puppet.stints": false
+  "race.puppet.stints": false,
+  "race.puppet.restart_camera": false
  }
 }
