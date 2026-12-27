@@ -155,7 +155,7 @@ Everything logs to `<game>/swofty/loader.log`, or to `%LOCALAPPDATA%\Swofty\stat
 | Feature | Key in `swofty/assets.json` | Status | Core part |
 |---|---|---|---|
 | `group` | `asset_groups`, `asset_groups_auto` | stable | `assets.cpp`: entries added to the asset manifest after it is parsed |
-| `erp` | `resource_erps`, `resources`, `resources_trace` | stable | `resources.cpp`: overlay archives the launcher built (`resource_erps`) or the core builds in `swofty/cache/` (`resources`), read first by every group that lists a target archive |
+| `erp` | `resource_erps`, `resources`, `resources_trace` | stable | `resources.cpp`: overlay archives the launcher built (`resource_erps`) or the core builds in `swofty/cache/` (`resources`), read first by every group that lists a target archive. An index entry of a launcher-built archive may state one byte too many (`SWOFTY_OVERLAY_LONG_ENTRIES=0`: exact lengths only) |
 | `db` | `db_edits`, `early_stage` | stable | `gamedb.cpp`: edits applied when the game database loads |
 | `lang` | `lang.<code>.strings`, `lang.<code>.table`, `lang.<code>.priority` | stable | `overlay.cpp`: string tables added after the stock table |
 | `file` | `overlay`, `lang.<code>.replace` | experimental | `overlay.cpp`: files under `swofty/overlay/` served in place of game paths |

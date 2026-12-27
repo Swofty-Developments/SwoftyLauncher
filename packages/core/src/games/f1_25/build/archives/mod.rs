@@ -594,7 +594,7 @@ impl Pipeline<'_, '_> {
 
 /// Whether an overlay archive loads as it is on the runtime route: its resource count, or why it goes in
 /// resource by resource.
-fn overlay_loads_whole(
+pub(super) fn overlay_loads_whole(
     erps: &ErpBuild,
     path: &Path,
     at: usize,
@@ -612,6 +612,14 @@ fn overlay_loads_whole(
         .any(|r| targets.iter().any(|t| erps.keeps(t, &r.name)));
     Ok(match merged_later(slices, at, targets, path)? {
         Some(why) => Err(why),
+        None if let Some(wrong) = &file.wrong_length => Err(format!(
+            "the in-game loader can't read {} for {} as it is: its index states {} bytes for {}, which takes {}",
+            path.file_name().unwrap_or_default().display(),
+            targets.join(", "),
+            wrong.stated,
+            wrong.entry,
+            wrong.real
+        )),
         None if menus => Err("it carries the track menu pictures".to_owned()),
         None if targets.iter().any(|t| !crate::erp::served_at_runtime(t)) => {
             Err("the in-game loader patches only archives under 2025_asset_groups".to_owned())
