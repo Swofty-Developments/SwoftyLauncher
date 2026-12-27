@@ -92,7 +92,7 @@ fn paks_under(dir: &Path, rel: &str, ext: &str, out: &mut Vec<(String, PathBuf)>
         if path.is_dir() {
             paks_under(&path, &child, ext, out);
         } else if name.to_ascii_lowercase().ends_with(ext)
-            && !crate::erp::is_apple_double(&name)
+            && !crate::games::is_apple_double(&name)
             && !ours_or_stock(&name, rel.is_empty())
         {
             out.push((child, path));

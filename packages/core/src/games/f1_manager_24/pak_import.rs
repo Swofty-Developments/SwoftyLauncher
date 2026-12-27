@@ -76,7 +76,7 @@ pub struct SetInfo {
 fn extension(path: &Path) -> Option<&'static str> {
     if path
         .file_name()
-        .is_some_and(|n| crate::erp::is_apple_double(&n.to_string_lossy()))
+        .is_some_and(|n| crate::games::is_apple_double(&n.to_string_lossy()))
     {
         return None;
     }
