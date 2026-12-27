@@ -32,6 +32,9 @@ on:
       - native/f1m/core/exit_*
       - native/test/f1m/stack_windows_test.cpp
       - native/test/run_f1m_stack_windows_test.sh
+      - native/src/core/hud/overlay/shader_*
+      - native/test/overlay_shaders_windows_test.cpp
+      - native/test/run_overlay_shaders_test.sh
       - .github/workflows/native-windows.yml
   push:
     branches: [main, "perf/guarded-reads-*", "perf/mem-page-cache"]
@@ -65,6 +68,9 @@ on:
       - native/f1m/core/exit_*
       - native/test/f1m/stack_windows_test.cpp
       - native/test/run_f1m_stack_windows_test.sh
+      - native/src/core/hud/overlay/shader_*
+      - native/test/overlay_shaders_windows_test.cpp
+      - native/test/run_overlay_shaders_test.sh
       - .github/workflows/native-windows.yml
   workflow_dispatch:
 
@@ -106,3 +112,14 @@ jobs:
         if: always()
         shell: bash
         run: bash native/test/run_f1m_stack_windows_test.sh
+      - name: Overlay shaders match their text
+        id: overlay-shaders
+        if: always()
+        shell: bash
+        run: bash native/test/run_overlay_shaders_test.sh
+      - name: Upload the overlay shaders compiled here
+        if: always() && steps.overlay-shaders.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: overlay-shader-code
+          path: native/build/overlay-shaders-test/shader_code.hpp

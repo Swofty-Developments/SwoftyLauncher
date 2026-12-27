@@ -28,6 +28,7 @@ static std::string text(const SetupTimes &t, bool ok)
 static void test_slow_setup()
 {
     SetupTimes t;
+    t.compiler = SetupTimes::loaded_now;
     t.add(SetupTimes::library, 2000.5);
     t.add(SetupTimes::vs, 1000);
     t.add(SetupTimes::ps, 400);
@@ -38,8 +39,16 @@ static void test_slow_setup()
     t.add(SetupTimes::buffers, 0.5);
     CHECK(text(t, true) == "[overlay] renderer setup took 4300 ms: shader compiler dll 2000.5 (loaded now), shaders VS 1000.0, "
                            "PS 400.0, CVS 50.0, CPS 300.0, root signatures 1.5, pipeline 547.5, lists and buffers 0.5");
-    t.library_loaded = true;
+    t.compiler = SetupTimes::already_loaded;
     CHECK(text(t, true).find("shader compiler dll 2000.5 (already loaded)") != std::string::npos);
+}
+
+static void test_shipped_shaders()
+{
+    SetupTimes t;
+    t.add(SetupTimes::roots, 1);
+    t.add(SetupTimes::pipeline, 199);
+    CHECK(text(t, true).find("took 200 ms: shader compiler dll 0.0 (not used), shaders VS 0.0,") != std::string::npos);
 }
 
 static void test_threshold()
@@ -89,6 +98,7 @@ static void test_small_buffer()
 int main()
 {
     test_slow_setup();
+    test_shipped_shaders();
     test_threshold();
     test_failed_setup();
     test_clock();

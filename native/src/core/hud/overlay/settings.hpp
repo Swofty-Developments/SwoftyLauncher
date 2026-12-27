@@ -20,6 +20,7 @@ public:
     float paper_white = 350;
     // Loaded fonts' letters are drawn on a worker instead of the thread that loads the font.
     bool fonts_apart = false;
+    bool shaders_shipped = false;
 
     static Settings read();
     bool killed(const char *what) const;
