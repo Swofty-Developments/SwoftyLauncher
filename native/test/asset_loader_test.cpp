@@ -355,7 +355,7 @@ static void test_damaged_list()
     constexpr uint64_t f = Game::info + 0x100;
     Game g;
     g.pending_one(5, 2);
-    for (uint64_t entry : {uint64_t(0), uint64_t(0xdead0000), ~0ull}) {
+    for (uint64_t entry : {uint64_t(0), uint64_t(0xdead0000), ~uint64_t(0)}) {
         g.m.put<uint64_t>(Game::list + 0x200 + 3 * 8, entry);
         CHECK(has(g.text(), "    not finished: cars/red_bull.erp, first resource not ready is 4 of 5: not readable\n"));
     }
@@ -367,7 +367,7 @@ static void test_damaged_list()
     g.pending_one(5, 2);
     g.m.put<uint32_t>(f + al::kResources, al::kMaxResources);
     CHECK(has(g.text(), "is 6 of 65536: not readable\n"));
-    for (uint64_t list : {uint64_t(0), ~0ull - 7}) {
+    for (uint64_t list : {uint64_t(0), ~uint64_t(7)}) {
         g.m.put<uint64_t>(f + al::kResourceList, list);
         CHECK(!has(g.text(), "part_"));
         CHECK(has(g.text(), "not readable\n"));

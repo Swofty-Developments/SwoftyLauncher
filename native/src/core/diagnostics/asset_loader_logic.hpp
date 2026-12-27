@@ -135,7 +135,7 @@ struct Blocked {
     uint64_t sum = 0, biggest = 0, own = 0;
 };
 
-enum Wait : uint8_t { Unknown, Memory, SwapMemory, SwapRelease };
+enum Wait : uint8_t { Unknown, NoMemory, SwapNoMemory, SwapRelease };
 
 struct Loader {
     bool read = false;
@@ -357,7 +357,7 @@ template <class Read> Wait swap_wait(Read &read, uint64_t swap, Blocked &b)
     if (b.resource.status)
         return SwapRelease;
     read_pieces(read, resource, b);
-    return SwapMemory;
+    return SwapNoMemory;
 }
 
 // Reads the loader behind the module global, and the archives' names from the manifest behind the other one, which may be 0. A
@@ -390,7 +390,7 @@ template <class Read> void capture(Read &&read, uint64_t global, uint64_t manife
     if (l.swap)
         l.wait = swap_wait(read, l.swap, l.blocked);
     else if (l.state == kWaiting) {
-        l.wait = Memory;
+        l.wait = NoMemory;
         l.blocked = blocked(read, at, in_hand);
     }
 }
@@ -404,9 +404,9 @@ inline const char *state_text(const Loader &l)
         return "reads a file";
     case kWaiting:
         switch (l.wait) {
-        case Memory:
+        case NoMemory:
             return "no memory for a resource: temporary memory or its own";
-        case SwapMemory:
+        case SwapNoMemory:
             return "no memory for a resource it swaps: temporary memory or its own";
         case SwapRelease:
             return "waits for the old data of a resource it swaps";
