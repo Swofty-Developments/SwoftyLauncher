@@ -5689,6 +5689,14 @@ pub type Ne_Vector_ReallocInsert_Elem40_NestedVec264_t =
 pub type Ne_Vector_Reserve_Elem72_TwoInnerVecs_t = unsafe extern "C" fn(vec: *mut c_void, n: u64);
 pub type Ne_Wwise_ConvolutionReverb_InitImpl_t =
     unsafe extern "C" fn(fx: *mut c_void, a2: u32, a3: u32) -> u64;
+pub type Render_VfxJob_RunParallelForEach_t = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    jobs: *mut c_void,
+    groups: *const u32,
+    nGroups: u32,
+    arg5: f32,
+    arg6: f32,
+);
 pub type Sess_Apply_ContentAvailability_t =
     unsafe extern "C" fn(self_: *mut c_void, availability: *mut c_void);
 pub type Sess_Assign_GarageSlotsByTeamOrder_t = unsafe extern "C" fn(
@@ -20362,6 +20370,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Render_VfxJob_RunParallelForEach: Binding = Binding {
+        id: "Render_VfxJob_RunParallelForEach",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Render_Write_PngFile: Binding = Binding {
         id: "Render_Write_PngFile",
         kind: "func",
@@ -24037,6 +24050,11 @@ pub mod bindings {
         kind: "data",
         status: Status::Experimental,
     };
+    pub const g_Game_Vfx_FloatParams: Binding = Binding {
+        id: "g_Game_Vfx_FloatParams",
+        kind: "data",
+        status: Status::Experimental,
+    };
     pub const g_Game_WeatherSurfaceState: Binding = Binding {
         id: "g_Game_WeatherSurfaceState",
         kind: "data",
@@ -25512,6 +25530,21 @@ pub mod bindings {
         kind: "call",
         status: Status::Experimental,
     };
+    pub const site_Game_CareerEvent_HideHeadWorld: Binding = Binding {
+        id: "site_Game_CareerEvent_HideHeadWorld",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CareerEvent_OnEventKeyReturn: Binding = Binding {
+        id: "site_Game_CareerEvent_OnEventKeyReturn",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CareerEvent_ShowHeadWorld: Binding = Binding {
+        id: "site_Game_CareerEvent_ShowHeadWorld",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_CareerEventsSequencerFirstRecord: Binding = Binding {
         id: "site_Game_CareerEventsSequencerFirstRecord",
         kind: "site",
@@ -25564,6 +25597,21 @@ pub mod bindings {
     };
     pub const site_Game_CrewWorkingOnCar_TeamRecord: Binding = Binding {
         id: "site_Game_CrewWorkingOnCar_TeamRecord",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CutScene_PartOptions_Return: Binding = Binding {
+        id: "site_Game_CutScene_PartOptions_Return",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CutScene_PartOptions_VehicleRead: Binding = Binding {
+        id: "site_Game_CutScene_PartOptions_VehicleRead",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CutScene_SpawnDriverVehicle: Binding = Binding {
+        id: "site_Game_CutScene_SpawnDriverVehicle",
         kind: "site",
         status: Status::Experimental,
     };
@@ -25669,6 +25717,16 @@ pub mod bindings {
     };
     pub const site_Game_ErsNewLap_VehicleLookup: Binding = Binding {
         id: "site_Game_ErsNewLap_VehicleLookup",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_FrontendLobbyTab_ReleaseData: Binding = Binding {
+        id: "site_Game_FrontendLobbyTab_ReleaseData",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_FrontendLobbyTab_ReleaseMode: Binding = Binding {
+        id: "site_Game_FrontendLobbyTab_ReleaseMode",
         kind: "site",
         status: Status::Experimental,
     };
@@ -26282,6 +26340,16 @@ pub mod bindings {
         kind: "call",
         status: Status::Experimental,
     };
+    pub const site_Ne_InputDeviceDirectInput_ResetEnd: Binding = Binding {
+        id: "site_Ne_InputDeviceDirectInput_ResetEnd",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Ne_InputDeviceDirectInput_ResetResult: Binding = Binding {
+        id: "site_Ne_InputDeviceDirectInput_ResetResult",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Ne_JobSignal_LateFinish: Binding = Binding {
         id: "site_Ne_JobSignal_LateFinish",
         kind: "site",
@@ -26339,6 +26407,16 @@ pub mod bindings {
     };
     pub const site_Sess_GarageSlots_GarageLoad: Binding = Binding {
         id: "site_Sess_GarageSlots_GarageLoad",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_GarageSlots_ListAssignments: Binding = Binding {
+        id: "site_Sess_GarageSlots_ListAssignments",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_GarageSlots_ListStandings: Binding = Binding {
+        id: "site_Sess_GarageSlots_ListStandings",
         kind: "site",
         status: Status::Experimental,
     };

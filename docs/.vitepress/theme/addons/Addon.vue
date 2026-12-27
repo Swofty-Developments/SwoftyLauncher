@@ -68,9 +68,12 @@ const shot = computed(() => a.value?.media?.[at.value]);
         <button v-if="!many && versions.length > 5" type="button" class="sw-btn" @click="many = true">Show all {{ versions.length }} versions</button>
       </div>
       <aside class="ab-side">
-        <a v-if="a.latest" class="sw-btn sw-btn--go sw-btn--wide" :href="to('/#download')">Get it in the launcher</a>
+        <a v-if="a.latest" class="sw-btn sw-btn--go sw-btn--wide" :href="`swofty://addon/${seg(a.id)}?game=${seg(a.game)}`">Open in Swofty Launcher</a>
         <p v-if="!a.latest" class="tt-quiet">The creator took every version down, so it can't be installed right now.</p>
-        <p v-else class="tt-quiet">Open Discover in the launcher and search for "{{ a.name }}". It installs in one click.</p>
+        <template v-else>
+          <p class="tt-quiet">Opens the addon in the launcher, where it installs in one click. If nothing opens, update the launcher, or search for "{{ a.name }}" in Discover.</p>
+          <p class="tt-quiet">No launcher yet? <a :href="to('/#download')">Download Swofty Launcher</a>.</p>
+        </template>
         <a v-if="mine" class="sw-btn sw-btn--wide" :href="`${to('/publish/')}?game=${a.game}#addon/${a.id}`">Edit addon</a>
         <dl>
           <div><dt>Downloads</dt><dd>{{ number(a.downloads) }}</dd></div>
