@@ -50,6 +50,19 @@ public:
         return false;
     }
 
+    // How long `thread` has been inside; false when it is not.
+    bool inside(uint32_t thread, uint64_t now, uint64_t &ms) const
+    {
+        for (const Slot &s : slots) {
+            uint64_t since = s.since.load();
+            if (thread && s.thread.load() == thread && since) {
+                ms = now > since ? now - since : 0;
+                return true;
+            }
+        }
+        return false;
+    }
+
 private:
     struct Slot {
         std::atomic<uint32_t> thread{0};
@@ -152,6 +165,36 @@ template <class Os> uint32_t wait(Os &os)
                 return r;
         }
     }
+}
+
+enum class State { NONE, ARMED, SEVERAL, REFUSED };
+
+// `slots` counts the slots taken when armed, else the ones found.
+struct Armed {
+    State state = State::NONE;
+    bool by_value = false;
+    int slots = 0;
+};
+
+// Takes the slots the import table names. Only when it names none are they looked for by the address they hold, and then
+// only a single one is taken: with several, one could be data that is not the game's import.
+template <class Os> Armed take_slots(Os &os)
+{
+    int seen = 0, taken = 0;
+    os.imports([&](const typename Os::Slot &s) {
+        seen++;
+        taken += os.take(s);
+    });
+    if (seen)
+        return {taken ? State::ARMED : State::REFUSED, false, taken ? taken : seen};
+    typename Os::Slot only{};
+    os.values([&](const typename Os::Slot &s) {
+        if (!seen++)
+            only = s;
+    });
+    if (seen != 1)
+        return {seen ? State::SEVERAL : State::NONE, true, seen};
+    return {os.take(only) ? State::ARMED : State::REFUSED, true, 1};
 }
 
 }

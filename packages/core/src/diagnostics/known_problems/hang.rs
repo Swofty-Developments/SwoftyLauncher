@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
+use crate::diagnostics::memory_end::NEARLY_FULL;
+
 use super::Diagnosis;
 use super::crash_record::{Fatal, crash_lines, module_at, raw_crash_lines, record_at, stamp, thread};
 use super::evidence::Evidence;
-use super::graphics::{DRIVERS, FRAME_GEN, FRAME_GEN_OFF, driver_steps, move_out, tools};
-use super::memory::{commit_percent, graphics_memory_over};
+use super::graphics::{DRIVERS, FRAME_GEN, FRAME_GEN_OFF, SMOOTH_MOTION, driver_steps, move_out, tools};
+use super::memory::{commit_percent, graphics_memory_over, page_file_step};
 use super::stall::boot_stall;
 use super::wording::{SEND_LOGS, name};
 
@@ -184,6 +186,39 @@ pub(super) fn stuck_in_fsr_frame_gen(e: &Evidence) -> bool {
         .is_some_and(|m| m.starts_with(FSR_FRAME_GEN))
 }
 
+/// Whether the crash report shows the freeze with NVIDIA Smooth Motion: its pacer thread is stopped in a window call
+/// that DXGI makes, while another thread waits in its library.
+pub(super) fn stuck_in_smooth_motion(e: &Evidence) -> bool {
+    let Some(report) = e.report.as_deref() else {
+        return false;
+    };
+    let mut threads: Vec<(bool, Vec<String>)> = Vec::new();
+    for l in report
+        .lines()
+        .skip_while(|l| *l != "== Threads")
+        .skip(1)
+        .take_while(|l| !l.starts_with("== "))
+    {
+        if l.starts_with("  thread ") {
+            threads.push((l.contains("\"nvp."), Vec::new()));
+        } else if l.trim_start().starts_with('#')
+            && let Some((_, modules)) = threads.last_mut()
+        {
+            modules.extend(module_at(l));
+        }
+    }
+    let stopped = threads.iter().any(|(own, modules)| {
+        *own && modules.first().is_some_and(|m| m == "win32u.dll") && modules.iter().any(|m| m == "dxgi.dll")
+    });
+    let waits = threads.iter().any(|(own, modules)| {
+        !own && modules
+            .iter()
+            .find(|m| !WAITS.contains(&m.as_str()))
+            .is_some_and(|m| m.starts_with(SMOOTH_MOTION))
+    });
+    stopped && waits
+}
+
 /// The number and PCI vendor of each graphics card in the log's `[system]` lines, without Windows' software adapter.
 fn graphics_cards(loader: &str) -> Vec<(&str, &str)> {
     loader
@@ -269,9 +304,33 @@ fn frame_gen_hang(e: &Evidence, f: &Fatal) -> Diagnosis {
     }
 }
 
-pub(super) fn hang(e: &Evidence, f: &Fatal, mods: &[(&'static str, Vec<String>)]) -> Diagnosis {
-    if stuck_in_fsr_frame_gen(e) {
-        let mut d = frame_gen_hang(e, f);
+/// The freeze with NVIDIA Smooth Motion ([`stuck_in_smooth_motion`]).
+fn smooth_motion_hang() -> Diagnosis {
+    Diagnosis {
+        id: "hang_smooth_motion",
+        title: "F1 25 froze and closed itself, probably because of NVIDIA Smooth Motion".to_owned(),
+        what: "F1 25 stopped responding, so its own watchdog closed it. When it closed, F1 25 was waiting for NVIDIA \
+               Smooth Motion, and Smooth Motion was stopped while it changed F1 25's window."
+            .to_owned(),
+        steps: vec![
+            "Turn off Smooth Motion for F1 25 in the NVIDIA app, then restart F1 25.".to_owned(),
+            SEND_LOGS.to_owned(),
+        ],
+    }
+}
+
+pub(super) fn hang(
+    e: &Evidence,
+    f: &Fatal,
+    mods: &[(&'static str, Vec<String>)],
+    on_windows: bool,
+) -> Diagnosis {
+    let known = if stuck_in_fsr_frame_gen(e) {
+        Some(frame_gen_hang(e, f))
+    } else {
+        stuck_in_smooth_motion(e).then(smooth_motion_hang)
+    };
+    if let Some(mut d) = known {
         if !mods.is_empty() {
             d.what.push_str(&graphics_mods_note(mods));
             d.steps.push(move_out(mods));
@@ -322,6 +381,14 @@ pub(super) fn hang(e: &Evidence, f: &Fatal, mods: &[(&'static str, Vec<String>)]
             "Close other programs while you play, especially ones that record or draw over the screen."
                 .to_owned(),
         );
+    }
+    if let Some(percent) = commit_percent(e).filter(|p| *p >= NEARLY_FULL) {
+        what.push_str(&format!(
+            " Windows was nearly out of memory: it had {percent}% of its memory limit in use at the last check."
+        ));
+        if on_windows {
+            steps.push(page_file_step(e));
+        }
     }
     Diagnosis {
         id: "hang_watchdog",

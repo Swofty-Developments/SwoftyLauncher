@@ -248,6 +248,17 @@ pub fn fingerprint(
     game_build: &Identity,
     game_version: Option<String>,
 ) -> Result<Fingerprint> {
+    comparing(store, profile, game_build, game_version, &[])
+}
+
+/// [`fingerprint`], with the cosmetic addons `compared` names printed as gameplay ones are.
+pub(super) fn comparing(
+    store: &Store,
+    profile: &Profile,
+    game_build: &Identity,
+    game_version: Option<String>,
+    compared: &[String],
+) -> Result<Fingerprint> {
     let registry_ids = registry_ids(&store.root);
     let installed = store.addons()?;
     let load = crate::profile::resolver::resolve(profile, &installed)?.order;
@@ -259,7 +270,7 @@ pub fn fingerprint(
     let mut options = BTreeMap::new();
     let mut place = 0;
     for m in load.iter().map(|id| &installed[id]) {
-        if m.multiplayer() == Multiplayer::Cosmetic {
+        if m.multiplayer() == Multiplayer::Cosmetic && !compared.contains(&m.id) {
             continue;
         }
         let order = changes_data(m).then(|| {
@@ -293,15 +304,7 @@ pub fn fingerprint(
             detail,
             stat_ids: stat_ids_of(&registry_ids, &m.id),
         });
-        let values: BTreeMap<String, Value> = m
-            .options
-            .iter()
-            .filter(|o| o.multiplayer != Some(Multiplayer::Cosmetic))
-            .map(|o| {
-                let v = profile.option(m, o);
-                (o.id.clone(), o.normalise(&v).unwrap_or(v))
-            })
-            .collect();
+        let values = counted_options(m, profile);
         if !values.is_empty() {
             options.insert(m.id.clone(), values);
         }
@@ -314,6 +317,18 @@ pub fn fingerprint(
         options,
         None,
     ))
+}
+
+/// Every option value of `m` the match counts, as `profile` has it.
+pub(super) fn counted_options(m: &AddonManifest, profile: &Profile) -> BTreeMap<String, Value> {
+    m.options
+        .iter()
+        .filter(|o| o.multiplayer != Some(Multiplayer::Cosmetic))
+        .map(|o| {
+            let v = profile.option(m, o);
+            (o.id.clone(), o.normalise(&v).unwrap_or(v))
+        })
+        .collect()
 }
 
 fn changes_data(m: &AddonManifest) -> bool {
@@ -370,6 +385,10 @@ pub struct Output {
     /// What the addon's build step said it made, as [`Detail::lines`] carries them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<String>,
+    /// The build left out the addon's database ops because they break the game's line-ups, so the game database
+    /// differs from that of a build that kept them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left_out_db: bool,
 }
 
 /// A file or folder an [`Output`] reads, as the operation names it.
@@ -395,6 +414,10 @@ impl Output {
         if !self.row_ids.is_empty() {
             h.update(b"\nrow ids\0");
             h.update(serde_json::to_vec(&self.row_ids).expect("serialisable"));
+        }
+        if self.left_out_db {
+            h.update(b"\nleft out db");
+            detail.parts.insert("database left out".into(), "yes".into());
         }
         for r in &self.reads {
             let (root, rel) = (r.source.root, &r.source.path);
@@ -484,6 +507,7 @@ impl OutputBuilder {
                 .collect(),
             row_ids: BTreeMap::new(),
             lines: self.lines,
+            left_out_db: false,
         }
     }
 }
@@ -869,6 +893,22 @@ mod tests {
         assert_eq!(
             fingerprint(&store, &seven, &game(), None).unwrap().digest,
             f.digest
+        );
+
+        let named = ["t.shaders".to_owned()];
+        let host = comparing(&store, &p, &game(), None, &named).unwrap();
+        assert_eq!(
+            ids(&host),
+            ["swofty.core", "t.cars", "t.kept-helmets", "t.shaders"]
+        );
+        let mut joined = profile(&["t.shaders", "t.kept-helmets", "t.cars"]);
+        joined.set_option(&installed["t.cars"], "laps", json!(7)).unwrap();
+        let joiner = |named: &[String]| comparing(&store, &joined, &game(), None, named).unwrap();
+        assert_eq!(joiner(&named).digest, host.digest);
+        assert_ne!(
+            joiner(&[]).digest,
+            host.digest,
+            "a launcher from before this prints no cosmetic addon"
         );
         std::fs::remove_dir_all(&store.root).ok();
     }
@@ -1275,6 +1315,25 @@ mod tests {
         let lent = with(vec![built(&store, &mut hashes, rebuilt)]);
         assert_eq!(lent.digest, host.digest);
         assert_eq!(*row_ids(&lent.addons[0]), ids);
+        std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn an_addon_whose_database_ops_were_left_out_prints_another_digest() {
+        let store = store("left-out");
+        let mut hashes = Hashes::open(store.root.join(HASHES_FILE));
+        let mut out = OutputBuilder::default();
+        out.made("Database", &"op");
+        let kept = out.finish();
+        assert!(!serde_json::to_string(&kept).unwrap().contains("left_out_db"));
+        let left_out = Output {
+            left_out_db: true,
+            ..kept.clone()
+        };
+        let (kept, _) = kept.digest(&store, "t.helmet", &mut hashes).unwrap();
+        let (other, detail) = left_out.digest(&store, "t.helmet", &mut hashes).unwrap();
+        assert_ne!(kept, other);
+        assert!(detail.parts.contains_key("database left out"), "{detail:?}");
         std::fs::remove_dir_all(&store.root).ok();
     }
 

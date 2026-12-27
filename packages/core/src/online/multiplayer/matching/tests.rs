@@ -504,6 +504,167 @@ fn a_matched_profile_keeps_the_players_own_cosmetic_option_values() {
     }
 }
 
+/// An addon with an option of each sort a career takes from the host or leaves alone.
+fn with_options(id: &str) -> AddonManifest {
+    let slider = |id: &str, more: serde_json::Value| {
+        let mut o = json!({ "id": id, "type": "slider", "label": id.to_uppercase(), "min": 1, "max": 30, "step": 1,
+            "default": 15, "binds": "db" });
+        o.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        o
+    };
+    let mut doc = serde_json::to_value(manifest(id, "1.0.0", &[], false)).unwrap();
+    doc["options"] = json!([
+        slider("minutes", json!({})),
+        slider("wear", json!({ "binds": "native" })),
+        slider("view", json!({ "binds": "native", "multiplayer": "cosmetic" })),
+        slider("probe", json!({ "binds": "native", "hidden": true })),
+        slider("start", json!({ "binds": "native" })),
+        { "id": "mode", "type": "choice", "values": ["short", "long"], "default": "short", "binds": "db" },
+        { "id": "key", "type": "keybind", "default": "none", "binds": "native" },
+        { "id": "open", "type": "action", "binds": "native" },
+    ]);
+    doc["career_setup"] = json!({ "route": "x", "options": ["start"] });
+    serde_json::from_value(doc).unwrap()
+}
+
+fn given(values: &serde_json::Value) -> BTreeMap<String, serde_json::Value> {
+    serde_json::from_value(values.clone()).unwrap()
+}
+
+#[test]
+fn a_career_takes_the_hosts_values_that_count_and_nothing_else() {
+    let m = with_options("x.quali");
+    let take = |values: serde_json::Value| career_options(&m, &given(&values), CareerKind::Standard, None);
+    let taken =
+        take(json!({ "minutes": 10, "mode": "long", "view": 2, "probe": 2, "start": 2, "key": "f7" }));
+    assert_eq!(
+        taken.values,
+        Some(given(&json!({
+            "minutes": 10, "wear": 15, "probe": 15, "start": 15, "mode": "long", "key": "none", "open": null
+        }))),
+        "every option the match counts, with the host's database values and the rest at their defaults"
+    );
+    let changed: Vec<(&str, String)> = taken
+        .changed
+        .iter()
+        .map(|(o, v)| (o.id.as_str(), o.text(v)))
+        .collect();
+    assert_eq!(
+        changed,
+        [("minutes", "10".to_owned()), ("mode", "long".to_owned())]
+    );
+    assert!(taken.refused.is_empty());
+    assert_eq!(
+        take(json!({ "wear": 3 })).values.unwrap()["wear"],
+        json!(3),
+        "a gameplay option that doesn't bind the database is part of the match too"
+    );
+
+    for nothing in [
+        json!({}),
+        json!({ "minutes": 15, "mode": "short" }),
+        json!({ "view": 2, "key": "f7" }),
+    ] {
+        assert_eq!(take(nothing), CareerOptions::default());
+    }
+
+    let bad = take(json!({ "minutes": 99, "wear": "3", "mode": "medium", "gone": 1 }));
+    assert_eq!(
+        (bad.values, bad.changed.len()),
+        (None, 0),
+        "all at their defaults"
+    );
+    assert_eq!(bad.refused.len(), 4, "a log line for each: {:?}", bad.refused);
+    let mixed = take(json!({ "minutes": 99, "wear": 3 }));
+    let values = mixed.values.unwrap();
+    assert_eq!((&values["minutes"], &values["wear"]), (&json!(15), &json!(3)));
+    assert_eq!(mixed.refused.len(), 1);
+
+    let plain = manifest("x.plain", "1.0.0", &[], false);
+    let none = career_options(
+        &plain,
+        &given(&json!({ "minutes": 10 })),
+        CareerKind::Standard,
+        None,
+    );
+    assert_eq!(
+        (none.values, none.refused.len()),
+        (None, 1),
+        "an addon without options"
+    );
+    let mut look = m.clone();
+    look.multiplayer = Some(Multiplayer::Cosmetic);
+    let own = career_options(
+        &look,
+        &given(&json!({ "minutes": 10 })),
+        CareerKind::Standard,
+        None,
+    );
+    assert_eq!(own, CareerOptions::default(), "each player's own");
+}
+
+#[test]
+fn values_the_room_server_would_not_take_stay_out_of_the_set() {
+    let mut doc = serde_json::to_value(manifest("x.text", "1.0.0", &[], false)).unwrap();
+    doc["options"] = json!([{ "id": "words", "type": "text", "default": "", "binds": "native" }]);
+    let m: AddonManifest = serde_json::from_value(doc).unwrap();
+    let take = |text: String| {
+        let values = BTreeMap::from([("words".to_owned(), json!(text))]);
+        career_options(&m, &values, CareerKind::Standard, None)
+    };
+    assert!(take("a".repeat(8000)).values.is_some());
+    for long in ["a".repeat(8192), "\u{96e8}".repeat(1400)] {
+        let taken = take(long);
+        assert_eq!(
+            (taken.values, taken.changed.len(), taken.refused.len()),
+            (None, 0, 1)
+        );
+    }
+}
+
+#[test]
+fn both_players_games_have_exactly_the_values_the_set_records() {
+    let all = installed(
+        &[manifest(CORE_ID, "1.0.0", &[], false), with_options("x.quali"), {
+            let mut m = with_options(PROGRESSIVE_ADDON);
+            m.options[5].id = "rnd_mode".into();
+            m
+        }],
+    );
+    let setup = json!({ "start_year": 2014, "single_season": false, "rnd_mode": "long" });
+    for (kind, setup) in [
+        (CareerKind::Standard, None),
+        (CareerKind::Progressive, Some(&setup)),
+    ] {
+        let mut set = CareerProfile {
+            rev: 1,
+            addons: Vec::new(),
+            options: BTreeMap::new(),
+        };
+        for (i, id) in ["x.quali", PROGRESSIVE_ADDON].into_iter().enumerate() {
+            set.addons.push(host(id, id, "1.0.0", None, Some(i)));
+            let taken = career_options(&all[id], &given(&json!({ "minutes": 10 })), kind, setup);
+            set.options.insert(id.to_owned(), taken.values.unwrap());
+        }
+        let recorded = set.options.clone();
+        let set = with_setup(set, kind, setup);
+        let mut other = Profile::new("mine");
+        other.options.insert(
+            "x.quali".into(),
+            given(&json!({ "minutes": 20, "wear": 1, "view": 4, "probe": 3 })),
+        );
+        for own in [Profile::new("mine"), other] {
+            let mut p = career_profile(&set, &[], &[], &all, None);
+            keep_own_options(&mut p, &own, &all);
+            for (id, values) in &recorded {
+                assert_eq!(&counted_options(&all[id], &p), values, "{kind:?} {id}");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_room_profile_is_hidden_and_a_player_cannot_name_one_like_it() {
     assert!(is_room_profile(ROOM_PROFILE));
@@ -918,6 +1079,9 @@ impl Rig {
         });
         if cosmetic {
             doc["multiplayer"] = json!("cosmetic");
+            doc["options"] = json!([
+                { "id": "amount", "type": "slider", "min": 0, "max": 10, "step": 1, "default": 5, "binds": "native" },
+            ]);
         }
         std::fs::write(src.join("swofty.json"), doc.to_string()).unwrap();
         std::fs::write(src.join("look.dds"), "stock").unwrap();
@@ -993,6 +1157,7 @@ fn a_rooms_game_takes_only_the_addon_browsers_cosmetic_addons_as_installed() {
 
     let (p, left_off) = rig.room(&[host("x.gameplay", "Gameplay", "1.0.0", None, Some(0))]);
     assert_eq!(on(&p), ["x.gameplay", "x.listed"]);
+    assert!(p.compared.is_empty());
     assert_eq!(
         why(&left_off),
         [
@@ -1009,6 +1174,109 @@ fn a_rooms_game_takes_only_the_addon_browsers_cosmetic_addons_as_installed() {
     assert!(check.barred.iter().all(|l| l.id != "x.gameplay"));
     assert_eq!(check.barred.len(), 5);
     assert!(check.listing);
+}
+
+#[test]
+fn a_private_race_rooms_host_lists_the_cosmetic_addons_that_arent_the_addon_browsers() {
+    let mut rig = Rig::new("host");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", true, false);
+    rig.add("x.edited", true, true);
+    std::fs::write(rig.file("x.edited", "look.dds"), "other").unwrap();
+    rig.add("x.gameplay", false, false);
+    let mine = rig.store.profile("mine").unwrap();
+    let compares = |listing: Option<Vec<Addon>>| host_compares(&rig.store, &mine, || listing).unwrap();
+    assert_eq!(compares(Some(rig.listing.clone())), ["x.file", "x.edited"]);
+    assert_eq!(
+        compares(None),
+        ["x.listed", "x.file", "x.edited"],
+        "what can't be checked is compared"
+    );
+}
+
+#[test]
+fn a_host_who_starts_without_the_listing_stops_naming_browser_addons_once_it_is_there() {
+    let mut rig = Rig::new("host-listing");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", true, false);
+    let mine = rig.store.profile("mine").unwrap();
+    let compares = HostCompares::default();
+    assert_eq!(
+        compares.ids(&rig.store, &mine, || None).unwrap(),
+        ["x.listed", "x.file"]
+    );
+    assert_eq!(
+        compares
+            .ids(&rig.store, &mine, || Some(rig.listing.clone()))
+            .unwrap(),
+        ["x.file"]
+    );
+    let kept = compares.ids(&rig.store, &mine, || panic!("read again")).unwrap();
+    assert_eq!(kept, ["x.file"]);
+}
+
+#[test]
+fn a_joiner_plays_the_hosts_cosmetic_addons_as_the_host_does_and_leaves_their_own_off() {
+    let mut rig = Rig::new("joiner");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", true, false);
+    rig.add("x.extra", true, false);
+    let installed = rig.store.addons().unwrap();
+    for id in ["x.listed", "x.file"] {
+        rig.store
+            .update_profile("mine", |p| p.set_option(&installed[id], "amount", json!(2)))
+            .unwrap();
+    }
+    let named = [host("x.file", "File", "1.0.0", None, None)];
+    let options = BTreeMap::from([(
+        "x.file".to_owned(),
+        BTreeMap::from([("amount".to_owned(), json!(9))]),
+    )]);
+    let join = |listing: Option<Vec<Addon>>| {
+        write_room_profile(&rig.store, &named, &options, "mine", || listing).unwrap()
+    };
+
+    let (p, left_off) = join(Some(rig.listing.clone()));
+    assert_eq!(on(&p), ["x.file", "x.listed"]);
+    assert_eq!(p.compared, ["x.file"]);
+    assert_eq!(p.options["x.file"]["amount"], json!(9));
+    assert_eq!(p.options["x.listed"]["amount"], json!(2));
+    assert_eq!(why(&left_off), [("x.extra", Barred::NotListed)]);
+
+    let (p, left_off) = join(None);
+    assert_eq!(
+        on(&p),
+        ["x.file"],
+        "the host's list is enough without the Addon Browser"
+    );
+    assert_eq!(p.compared, ["x.file"]);
+    assert_eq!(
+        why(&left_off),
+        [
+            ("x.extra", Barred::Unreachable),
+            ("x.listed", Barred::Unreachable)
+        ]
+    );
+}
+
+#[test]
+fn a_hosts_cosmetic_addon_from_a_file_that_isnt_here_is_named_as_missing() {
+    let named = [host("x.file", "File", "1.0.0", None, None)];
+    let missing = plan(&named, None, HostGame::default(), None, &own(&[], Vec::new()));
+    assert!(missing.installs.is_empty());
+    assert_eq!(
+        missing.blockers,
+        [Blocker::Addon {
+            name: "File".into(),
+            version: semver::Version::new(1, 0, 0),
+            why: Unlisted::NotListed,
+        }]
+    );
+    let here = own(&[("x.file", have("1.0.0", None))], Vec::new());
+    assert_eq!(
+        plan(&named, None, HostGame::default(), None, &here),
+        Plan::default()
+    );
 }
 
 #[test]
@@ -1034,6 +1302,7 @@ fn a_resumed_career_checks_the_players_cosmetic_addons_again() {
     rig.add("x.new", true, false);
     let (resumed, left_off) = rig.career();
     assert!(on(&resumed).is_empty());
+    assert!(resumed.compared.is_empty());
     assert_eq!(
         why(&left_off),
         [("x.hud", Barred::Changed), ("x.new", Barred::NotListed)]

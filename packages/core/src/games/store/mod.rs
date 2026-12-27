@@ -17,6 +17,7 @@ use crate::catalog::{self, Addon, Stage, Version};
 use crate::diagnostics::long_work;
 use crate::games::{Addons, Conflict, CoreOption, Installed, Listing, Unreadable};
 use crate::manifest::AddonManifest;
+use crate::store::replaced;
 use crate::store::swap::SwapLock;
 use crate::{Error, Result, io_err};
 
@@ -458,7 +459,21 @@ impl<M: Shelved> Store<M> {
             .collect()
     }
 
-    /// Deletes the addon and takes it off in every profile; its data folder is kept.
+    /// The data folder the store is in, or the store's own folder when it is in none.
+    fn data(&self) -> &Path {
+        self.dir
+            .parent()
+            .filter(|games| games.ends_with(GAMES_DIR))
+            .and_then(Path::parent)
+            .unwrap_or(&self.dir)
+    }
+
+    fn feed(&self) -> catalog::Feed {
+        catalog::Feed::game(M::GAME.id, self.catalog_path())
+    }
+
+    /// Deletes the addon, or keeps it for a while when the Addon Browser doesn't have the same one ([`replaced`]), and
+    /// takes it off in every profile; its data folder is kept.
     pub fn uninstall(&self, id: &str) -> Result<()> {
         if !valid_id(id) {
             return Err(Error::Other(format!("{id:?} is not an addon id")));
@@ -467,8 +482,26 @@ impl<M: Shelved> Store<M> {
         if !dir.is_dir() {
             return Err(Error::Other(format!("no addon named {id} is installed")));
         }
+        let data = self.data();
+        let listed = replaced::listed_again(data, M::GAME.id, id, &dir, &self.feed());
         let _quiet = M::changing_addons();
-        folders::remove(&dir)?;
+        if listed {
+            folders::remove(&dir)?;
+        } else {
+            let (name, version) = M::load(&dir).map_or_else(
+                |_| (id.to_owned(), "unread".to_owned()),
+                |m| (m.name().to_owned(), m.version().to_string()),
+            );
+            let gone = replaced::Removal {
+                id,
+                name: &name,
+                version: &version,
+                now: catalog::now_secs(),
+            };
+            replaced::remove_keeping(data, M::GAME.id, &gone, |kept| {
+                folders::remove_keeping(&dir, kept)
+            })?;
+        }
         let _held = enabled_lock();
         let mut ids = self.enabled();
         ids.retain(|i| i != id);
@@ -550,16 +583,19 @@ impl<M: Shelved> Store<M> {
 
     /// Installs the addon folder `src`; `listed` is the id and version the catalog says it holds.
     pub fn install_folder(&self, src: &Path, listed: Option<(&str, &semver::Version)>) -> Result<Stored<M>> {
-        self.install_folder_stepping(src, listed, &|_| {})
+        self.install_folder_stepping(src, listed, None, &|_| {})
+            .map(|(a, _)| a)
     }
 
-    /// [`Store::install_folder`], naming each part to `step` as it starts it.
+    /// [`Store::install_folder`], naming each part to `step` as it starts it. With `keep`, the copy it replaces is
+    /// kept ([`replaced`]), and where it is comes with the addon.
     fn install_folder_stepping(
         &self,
         src: &Path,
         listed: Option<(&str, &semver::Version)>,
+        keep: Option<Keep>,
         step: &dyn Fn(&str),
-    ) -> Result<Stored<M>> {
+    ) -> Result<(Stored<M>, Option<PathBuf>)> {
         let m = M::load(src)?;
         if let Some((id, version)) = listed
             && (m.id() != id || m.version() != version)
@@ -608,20 +644,45 @@ impl<M: Shelved> Store<M> {
         let quiet = M::changing_addons();
         step(REPLACING_STEP);
         let update = listed.is_some() && dest.exists();
-        folders::swap_in(&staging, &dest).inspect_err(|_| {
+        let version = M::load(&dest).map_or_else(|_| "unread".to_owned(), |m| m.version().to_string());
+        let to = replaced::Swap {
+            id: m.id(),
+            version: &version,
+            staging: &staging,
+            dest: &dest,
+            now: catalog::now_secs(),
+        };
+        let swap = |kept: Option<&Path>, may_copy| match kept {
+            Some(kept) => folders::swap_in_keeping(&staging, &dest, kept, may_copy),
+            None => folders::swap_in(&staging, &dest),
+        };
+        let swapped = match keep {
+            Some(Keep { data, may_copy }) => {
+                replaced::put_for_room(data, M::GAME.id, &to, |kept| swap(kept, may_copy))
+            }
+            None if listed.is_none() => {
+                replaced::put_by_hand(self.data(), M::GAME.id, m.name(), &self.feed(), &to, |kept| {
+                    swap(kept, true)
+                })
+                .map(|()| None)
+            }
+            None => swap(None, false).map(|()| None),
+        };
+        let kept = swapped.inspect_err(|_| {
             std::fs::remove_dir_all(&staging).ok();
         })?;
         drop(quiet);
         let vanilla = self.vanilla_active();
         if !update && !vanilla {
-            self.set_enabled(m.id(), true)?;
+            self.turn_on_installed(m.id())?;
         }
         let enabled = !vanilla && self.enabled().iter().any(|id| id == m.id());
-        Ok(Stored {
+        let stored = Stored {
             manifest: m,
             dir: dest,
             enabled,
-        })
+        };
+        Ok((stored, kept))
     }
 
     /// Downloads `v` of `addon`, checks its size and SHA-256 against the catalog and installs it.
@@ -632,26 +693,55 @@ impl<M: Shelved> Store<M> {
         v: &Version,
         progress: &dyn Fn(Event),
     ) -> Result<Vec<AddonManifest>> {
+        self.install_listed_keeping(root, addon, v, None, progress)
+            .map(|(listing, _)| vec![listing])
+    }
+
+    /// [`Store::install_listed`] for a room: the copy it replaces is kept, and where it is comes with the addon. One
+    /// that has to be copied to another disk for that is replaced only with `may_copy`.
+    pub fn install_for_room(
+        &self,
+        root: &Path,
+        addon: &Addon,
+        v: &Version,
+        may_copy: bool,
+        progress: &dyn Fn(Event),
+    ) -> Result<Option<PathBuf>> {
+        let keep = Keep { data: root, may_copy };
+        self.install_listed_keeping(root, addon, v, Some(keep), progress)
+            .map(|(_, kept)| kept)
+    }
+
+    fn install_listed_keeping(
+        &self,
+        root: &Path,
+        addon: &Addon,
+        v: &Version,
+        keep: Option<Keep>,
+        progress: &dyn Fn(Event),
+    ) -> Result<(AddonManifest, Option<PathBuf>)> {
         progress(Event::Addon(addon, v));
         let downloads = self.downloads_dir();
         std::fs::create_dir_all(&downloads).map_err(io_err(&downloads))?;
         let file = downloads.join(catalog::file_name(addon, v));
         let watched = long_work::watch(root, format!("install {} {}", addon.id, v.version));
-        let done = self.download_and_install(root, &file, addon, v, progress, &watched);
-        let listing = watched.finish(done)?;
+        let done = self.download_and_install(root, &file, addon, v, keep, progress, &watched);
+        let (listing, kept) = watched.finish(done)?;
         progress(Event::Installed(&listing));
-        Ok(vec![listing])
+        Ok((listing, kept))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn download_and_install(
         &self,
         root: &Path,
         file: &Path,
         addon: &Addon,
         v: &Version,
+        keep: Option<Keep>,
         progress: &dyn Fn(Event),
         watched: &long_work::Watched,
-    ) -> Result<AddonManifest> {
+    ) -> Result<(AddonManifest, Option<PathBuf>)> {
         watched.step("downloading");
         catalog::download_resumable(v, file, root, &|s| progress(Event::Stage(s)))?;
         progress(Event::Stage(Stage::Installing));
@@ -659,7 +749,7 @@ impl<M: Shelved> Store<M> {
         let installed = self.unpack(file).and_then(|scratch| {
             let found = crate::addons::import::found_addons(&scratch.0);
             match found.as_slice() {
-                [one] => self.install_folder_stepping(one, Some((&addon.id, &v.version)), &|s| {
+                [one] => self.install_folder_stepping(one, Some((&addon.id, &v.version)), keep, &|s| {
                     watched.step(s);
                     if M::GAME.game == GameId::F1Manager24 {
                         match s {
@@ -677,7 +767,16 @@ impl<M: Shelved> Store<M> {
             }
         });
         std::fs::remove_file(file).ok();
-        Ok(installed?.manifest.listing())
+        if installed.is_ok() {
+            let dir = self.addons_dir().join(&addon.id);
+            if let Err(e) = replaced::note_listed(root, M::GAME.id, &addon.id, v, &dir) {
+                catalog::log(
+                    root,
+                    &format!("{}: what was installed went unrecorded: {e}", addon.id),
+                );
+            }
+        }
+        installed.map(|(a, kept)| (a.manifest.listing(), kept))
     }
 }
 
@@ -714,6 +813,14 @@ fn copy_dir(src: &Path, dest: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// How an install keeps the copy it replaces.
+#[derive(Clone, Copy)]
+struct Keep<'a> {
+    data: &'a Path,
+    /// Whether it may be copied, when it can't be moved to the data folder's disk.
+    may_copy: bool,
 }
 
 struct Scratch(PathBuf, #[allow(dead_code)] Option<SwapLock>);
@@ -796,6 +903,10 @@ impl<M: Shelved> Addons for Shelf<M> {
         Store::<M>::new(root).save_profile(p)
     }
 
+    fn replace_profile(&self, root: &Path, p: &crate::profile::Profile) -> Result<()> {
+        Store::<M>::new(root).replace_profile(p)
+    }
+
     fn switch_profile(&self, root: &Path, to: &str) -> Result<()> {
         Store::<M>::new(root).switch_profile(to)
     }
@@ -853,7 +964,7 @@ impl<M: Shelved> Addons for Shelf<M> {
     }
 
     fn feed(&self, root: &Path) -> catalog::Feed {
-        catalog::Feed::game(M::GAME.id, Store::<M>::new(root).catalog_path())
+        Store::<M>::new(root).feed()
     }
 
     fn install_listed(

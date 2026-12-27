@@ -946,6 +946,8 @@ pub trait Addons: Sync {
     fn profile(&self, root: &Path, name: &str) -> crate::Result<crate::profile::Profile>;
     /// Writes the active profile's load order and the addons it has on.
     fn save_profile(&self, root: &Path, p: &crate::profile::Profile) -> crate::Result<()>;
+    /// Writes all of the profile `p`, active or not, its option values included.
+    fn replace_profile(&self, root: &Path, p: &crate::profile::Profile) -> crate::Result<()>;
     /// Makes `to` the active profile; the game's files follow at the next apply.
     fn switch_profile(&self, root: &Path, to: &str) -> crate::Result<()>;
     /// Makes the profile `name`, a copy of `from` or with no addon on.
@@ -1111,7 +1113,14 @@ pub fn recover_interrupted_installs(root: &Path) -> Vec<String> {
         .map(|s| s.addons_dir(root))
         .chain([levels])
         .collect();
-    let mut notes: Vec<String> = parents.iter().flat_map(|d| store::folders::recover(d)).collect();
+    let mut notes: Vec<String> = ALL
+        .iter()
+        .filter_map(|d| Some((d.info.id, d.addons?.addons_dir(root))))
+        .flat_map(|(game, addons)| {
+            crate::store::replaced::settle(root, game, &addons, crate::time::now_secs())
+        })
+        .collect();
+    notes.extend(parents.iter().flat_map(|d| store::folders::recover(d)));
     let downloads = shelves.map(|s| s.dir(root).join(store::DOWNLOADS_DIR));
     notes.extend(
         parents

@@ -44,6 +44,13 @@ bool own_car(Platform &p, uintptr_t sim, unsigned car)
            team == player;
 }
 
+bool others_car(Platform &p, uintptr_t sim, unsigned car)
+{
+    uint8_t team = 0, player = 0;
+    return car < sim::MAX_CARS && p.get(sim + sim::CARS + car * sim::CAR_STRIDE + sim::CAR_TEAM, &team) &&
+           p.get(sim + sim::PLAYER_TEAM, &player) && team != player;
+}
+
 bool before_session(Platform &p, uintptr_t sim)
 {
     uint8_t state = 0;
@@ -110,6 +117,21 @@ std::optional<std::string> run_plan_stop(Platform &p, uintptr_t sim, unsigned ca
     if (!p.put(block(sim, car) + RUN_PLAN_STOP, uint8_t(1)))
         return "the car's orders do not take a write";
     return std::nullopt;
+}
+
+// Later than any session's clock, so the time since then is never enough for a reply.
+constexpr float NEVER = 1e9f;
+
+NoReply::NoReply(Platform &p, uintptr_t handlers) : p_(p)
+{
+    if (handlers && p_.get(handlers + LAST_REPLY, &last_) && p_.put(handlers + LAST_REPLY, NEVER))
+        at_ = handlers + LAST_REPLY;
+}
+
+NoReply::~NoReply()
+{
+    if (at_)
+        p_.put(at_, last_);
 }
 
 std::optional<std::string> not_taken(Platform &p, uintptr_t sim, unsigned car, std::string_view command, uint8_t value)
