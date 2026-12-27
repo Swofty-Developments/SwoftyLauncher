@@ -135,11 +135,12 @@ Some addons can show which friends are online and invite them to play. Only addo
 While it is on, the addon can:
 
 - see your friends' names, pictures, whether they are online and what they play, as far as their own privacy settings allow;
-- see the people you played with recently;
 - show what you do in the addon as your activity;
 - send a friend an invite when you choose to.
 
-It never sees your messages, email, sign-in, blocked people or friend requests, and it doesn't get anyone's account id. Turn the switch off and all of this stops at once.
+It never sees your messages, email, sign-in, blocked people or friend requests, and it doesn't get other people's account ids. Any addon can read your own name, picture and account id. Turn the switch off and all of this stops at once. What the addon has already read, it may keep.
+
+To turn this off for every addon at once, set the environment variable `SWOFTY_ADDON_FRIENDS` to `0` and restart the launcher.
 
 An invite from a friend's addon arrives with your other launcher notifications and lasts 10 minutes.
 

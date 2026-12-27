@@ -306,7 +306,7 @@ Reply when signed out:
 
 ## Launcher API {#launcher-api}
 
-`friends`, `recent_players`, `player`, `set_activity`, `clear_activity`, `invite`, `invites`, `answer_invite`, `open` and `launcher`. Send them only when `hello.params.host_calls` lists `"launcher_api"`. See [Friends and invites](./friends).
+`friends`, `player`, `set_activity`, `clear_activity`, `invite`, `invites`, `answer_invite`, `open` and `launcher`. Send them only when `hello.params.host_calls` lists `"launcher_api"`. See [Friends and invites](./friends).
 
 ## Managing addons {#managing-addons}
 

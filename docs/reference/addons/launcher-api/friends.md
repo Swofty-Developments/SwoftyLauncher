@@ -34,26 +34,29 @@ Any other copy, such as one installed from a file or one you are still working o
 
 Keep files your addon writes out of its own folder, or it counts as changed.
 
+The launcher reads your files for this check once, and again when one of them changed, but not while a game runs. Until it has looked, these calls answer `busy` with `retry_after`. So a call soon after an install or an update can get `busy`: draw your page without friends and ask again.
+
+Calls from code inside the game, a DLL or JavaScript, are not possible yet: only a launcher plugin can make them.
+
 ## The Friends switch
 
 The player decides which of those addons gets an answer: each has a **Friends** switch in its panel in the Library, shown once the addon has asked. It is on until the player turns it off.
 
-While it is off, `friends`, `recent_players`, `player`, `set_activity`, `invite`, `invites` and `answer_invite` answer `not_allowed`. Show your page without friends then, and say where the switch is. `user`, `launcher` and `open` always work.
+While it is off, `friends`, `player`, `set_activity`, `invite`, `invites` and `answer_invite` answer `not_allowed`. Show your page without friends then, and say where the switch is. `user`, `launcher` and `open` always work.
 
 ## The calls
 
 | Call | Params | Result |
 |---|---|---|
 | `friends` | | A list of players: friends only, online first, then by name |
-| `recent_players` | `limit`, up to 50 | Players, each with `last_at` and `game` |
-| `player` | `id` | One player: yourself, a friend or a recent player |
+| `player` | `id` | One player: yourself or a friend |
 | `set_activity` | `text`, `join` (optional) | Shows as the player's activity while the game runs |
 | `clear_activity` | | Takes it away |
 | `invite` | `to`, `join`, `text` (optional) | `{ "id" }`. `to` is a friend's `id` |
 | `invites` | | The open invites for your addon |
 | `answer_invite` | `id`, `accept` | `{ "join" }` when accepted |
 | `open` | `page`: `friends`, `profile` or `chat`; `id` | Opens that page in the launcher |
-| `launcher` | | `version`, `game`, `methods`, `events`, `signed_in` |
+| `launcher` | | `version`, `game`, `methods`, `signed_in` |
 | `user` | | The [signed-in user](./host-calls#user), or null |
 
 `text` is one line of up to 80 characters. `join` is any string of up to 512 bytes.
@@ -66,7 +69,6 @@ In Rust these are methods of `cx` with the same names, except `open`, which is `
 {
   "id": "9f2c1a...",
   "name": "Jordi",
-  "handle": "jordi",
   "friend": true,
   "presence": {
     "status": "online",
@@ -80,6 +82,7 @@ In Rust these are methods of `cx` with the same names, except `open`, which is `
 
 - **`id`** is made for your addon and stays the same. Another addon sees a different id for the same person, and neither is an account id.
 - **`avatar_url`** is there only when the picture's address doesn't give away an account id.
+- **`name`** is the name they show, `Player` when they have none. It can change, and two people can have the same one, so keep the `id`.
 - **`presence`** is there only for friends, and follows their privacy settings.
 - **`presence.join`** is there only when your own addon set it.
 
@@ -109,11 +112,11 @@ An error has a `code` and a `message`. In a host call's reply, the `error` strin
 
 | Code | Meaning |
 |---|---|
-| `unavailable` | The launcher is closed, too old or offline, or the server can't do it yet |
+| `unavailable` | The launcher is closed, too old or offline, or friends for addons are off for now |
 | `signed_out` | Nobody is signed in |
 | `not_allowed` | The addon isn't [the Addon Browser's copy](#who), or its Friends switch is off. The message says which |
 | `refused` | Bad params, a text the server turned down, or not someone you can ask about |
-| `busy` | Over a limit. `retry_after` is in seconds |
+| `busy` | Over a limit, or the launcher is still [checking your addon](#who). `retry_after` is in seconds |
 | `failed` | Anything else |
 
 The server screens activity texts and refuses links in them.
@@ -134,33 +137,3 @@ The server also allows a player 20 invites in 10 minutes, over all addons.
 - Write names or join data to a log.
 
 Messages, email, sign-in tokens, blocked people and friend requests are not in this API.
-
-## From inside the game {#link}
-
-While F1 25 runs with an addon on, the launcher listens on `127.0.0.1` and writes `swofty/launcher-link.json` in the game folder. Code in the game makes the same calls over it.
-
-```json [launcher-link.json]
-{ "port": 50123, "token": "<64 hex characters>", "game": "f1_25", "addons": ["you.mod"] }
-```
-
-Connect over TCP and send one JSON object a line. The first is `hello`, with the token:
-
-```json
-{ "hello": { "token": "<token>", "game": "f1_25", "core": "1.0.0" } }
-{ "ok": { "version": "1.14.0", "game": "f1_25", "methods": ["friends", "..."], "events": ["friends", "..."], "signed_in": true } }
-{ "id": 1, "addon": "you.mod", "method": "friends", "params": {} }
-{ "id": 1, "result": [] }
-```
-
-An invite sent this way needs `"by_player": true` beside its `params`. Set it only when the player asked for the invite.
-
-Subscribe to hear changes:
-
-```json
-{ "subscribe": ["friends", "presence", "invite", "user"], "addon": "you.mod" }
-{ "event": "friends", "addon": "you.mod", "data": null }
-```
-
-`friends` has no data: ask again. `presence` carries a player, `invite` an invite and `user` the signed-in user or null. Launcher plugins don't get these events; call again when you draw your page.
-
-A line is at most 64 KB, and there can be 4 connections. A wrong token closes the connection. When the launcher restarts, read the file again, since the port can change.
