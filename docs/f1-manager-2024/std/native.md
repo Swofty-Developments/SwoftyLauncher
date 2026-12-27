@@ -122,7 +122,7 @@ Two addons can't drive the same part of the game. The first addon to change the 
 
 Another addon's changing call answers `busy` with the reason `in use by <addon id>`. Reading never claims.
 
-The claim ends when the holder releases it or its connection closes.
+The claim ends when the holder releases it or its connection closes. A [plugin DLL](/f1-manager-2024/std/plugins) has no connection: its claim lasts until it calls `release` or the game closes.
 
 ```js
 await std.native.release("career.flow");
@@ -134,11 +134,11 @@ await std.native.release("career.flow");
 
 When the launcher starts the game for a room, the career, the days and the race belong to the room, for the host and for every guest. An addon can still:
 
-- call `std.race.frame()` and `std.career.export()`
+- call `std.race.frame()`
 - listen to events
 - apply the car looks and race rules of the season it brings
 
-Every other call answers `refused` with a reason that starts with `not in a room`, such as `std.career.import()`, `std.career.load()`, `std.flow.hold()` and `std.flow.advance()`. This lasts until the game closes. Read the status and let your addon carry on without the call.
+Every other call answers `refused` with a reason that starts with `not in a room`, such as `std.career.export()`, `std.career.import()`, `std.career.load()`, `std.flow.hold()` and `std.flow.advance()`. This lasts until the game closes, even after the player leaves the room: start the game again to use the whole API. Read the status and let your addon carry on without the call.
 
 ## Statuses
 
