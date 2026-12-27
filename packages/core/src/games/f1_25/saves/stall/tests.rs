@@ -243,6 +243,12 @@ fn the_sweep_pins_a_stalled_store_save_and_offers_the_last_good_one_without_touc
         lines[1]
     );
     assert!(lines[1].contains("the save is left as it is"), "{}", lines[1]);
+    assert!(
+        lines
+            .iter()
+            .all(|l| !l.contains("offer") && !l.contains("restore")),
+        "{lines:?}"
+    );
     assert_eq!(data_of(&loc), bad, "the sweep never swaps the live save");
 
     let ledger = Ledger::read(&s.root);
@@ -326,9 +332,7 @@ fn with_no_other_version_nothing_is_offered_and_a_dismissal_holds() {
 
     let lines = sweep(&s, Some(&steam), Running::default(), T0 + 1_000);
     assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("holds no earlier version to offer")),
+        lines.iter().any(|l| l.contains("the save is left as it is")),
         "{lines:?}"
     );
     assert!(

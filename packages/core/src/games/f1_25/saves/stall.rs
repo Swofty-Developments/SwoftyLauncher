@@ -12,9 +12,9 @@
 //!
 //! Before Play and at launcher start, [`sweep`] finds a learned save in every save folder the launcher knows
 //! (each profile's launcher saves, and the Steam or EA app save of the copy Play uses), keeps a snapshot of it
-//! pinned [`PIN`], and records an [`Offer`] to restore the newest version the vault holds that is not a
-//! learned one. The Career Saves page shows the offer. The sweep never swaps or empties a save; the player
-//! decides. The launcher's copies between saves ([`refuse`]) never copy a learned save.
+//! pinned [`PIN`], and records the newest version the vault holds that is not a learned one. Nothing shows that
+//! record: a start that stops on the start screen does not prove that the save is the cause. The sweep never swaps
+//! or empties a save. The launcher's copies between saves ([`refuse`]) never copy a learned save.
 
 use std::path::{Path, PathBuf};
 
@@ -91,7 +91,7 @@ pub struct Moved {
     /// The snapshot put back in its place; set once the player restores.
     #[serde(default)]
     pub restored: Option<String>,
-    /// The snapshot of the same vault the page offers to restore.
+    /// The newest snapshot of the same vault that is not a learned save. No page shows it.
     #[serde(default)]
     pub offer: Option<String>,
     #[serde(default)]
@@ -340,7 +340,7 @@ pub fn learn(ledger: &mut Ledger, seen: &[Seen], now: i64) -> Vec<String> {
             None => {
                 out.push(format!(
                     "saves: the profile save {} ({} bytes) kept F1 25 on Loading... after Press any button in {} session(s) ({}), up to {} s; \
-                     the launcher no longer copies it and offers a restore on the Career Saves page",
+                     the launcher no longer copies it",
                     short(sha),
                     first.size,
                     sessions.len(),
@@ -495,20 +495,10 @@ fn flag(data: &Path, loc: &Location, ledger: &mut Ledger, now: i64) -> Option<St
         dismissed: false,
         at: now,
     });
-    Some(match offer {
-        Some(good) => format!(
-            "{what}; the career vault keeps a pinned snapshot of it ({}) and the Career Saves page offers the \
-             version from {} ({}); the save is left as it is",
-            kept.as_deref().unwrap_or("?"),
-            crate::saves::vault::human(good.at),
-            good.id
-        ),
-        None => format!(
-            "{what}; the career vault keeps a pinned snapshot of it ({}) and holds no earlier version to offer; the \
-             save is left as it is",
-            kept.as_deref().unwrap_or("?")
-        ),
-    })
+    Some(format!(
+        "{what}; the career vault keeps a pinned snapshot of it ({}); the save is left as it is",
+        kept.as_deref().unwrap_or("?")
+    ))
 }
 
 /// The learned saves still in their save folder that the player has not dismissed.
