@@ -211,8 +211,8 @@ impl Inputs {
             .collect();
         fitted.take_slots(&planner, setup.exe_dir.as_deref(), setup.loader.is_some())?;
         fitted.hash(&mut hash, &game.dir)?;
-        if !fitted.kept.is_empty() && !crate::activation::tile_mend::wanted(&store.config().launch.env) {
-            hash.update("track tiles|off;");
+        if !fitted.kept.is_empty() && crate::activation::tile_mend::wanted(&store.config().launch.env) {
+            hash.update("track tiles|on;");
         }
         let resolve = |rel: &str| run.original(rel);
         let addon_dir = |id: &str| run.addon_dir(id);

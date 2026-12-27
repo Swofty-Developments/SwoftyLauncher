@@ -16,7 +16,7 @@ use swofty_core::online::multiplayer::types::{Career, RoomInfo};
 use swofty_core::profile::CareerCalendar;
 use swofty_i18n::{tr, trf};
 
-use super::career::{Pick, coop_room_name, delete_question, delete_warning};
+use super::career::{Again, Pick, career_waits, coop_room_name, delete_question, delete_warning};
 use super::career_set::{grow_seasons, grows};
 use super::fix;
 use super::model::*;
@@ -330,6 +330,20 @@ impl Shell {
         window.focus(&self.rooms.name.focus_handle(cx), cx);
         self.room_check_unlisted(cx);
         cx.notify();
+    }
+
+    /// Opens another room for the career of the room that is over. An F1 25 that still runs is asked about first.
+    pub(super) fn room_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let again = self
+            .rooms
+            .state
+            .as_ref()
+            .and_then(|s| self.rooms.careers.again(s));
+        match again {
+            Some(Again::Continue(id)) => self.coop_start(Pick::Saved(id), window, cx),
+            Some(Again::Start(settings)) => self.room_play(Start::Create(settings), window, cx),
+            None => {}
+        }
     }
 
     /// Asks before deleting the saved career with `id`, which takes its save from both players.
@@ -932,6 +946,10 @@ impl Multiplayer {
             }
         }
         changed |= m.back_to_careers();
+        changed |= m
+            .state
+            .as_ref()
+            .is_some_and(|s| career_waits(s, crate::services::game::now_secs() as u64));
         if let Some(token) = needs.token {
             diag::NEWER.ask(token);
         }

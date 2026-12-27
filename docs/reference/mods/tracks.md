@@ -236,13 +236,11 @@ Some limits of F1 25 come from reading the game's code rather than from a crash 
   ```
 - **Detail of older collision tiles.** For collision tiles in the older format (version `0x20002`), the game builds the list of triangles per spot itself as it loads. It can use at most 131,072 bytes of that list per tile and 255 triangles per spot. Past the first limit it reads wrong data, so cars there can lose their position and the game can crash. Past the second, some ground or walls can be missing. The fix is to split the tile, or the spot, further.
 
-  The launcher mends such tiles in the copy it builds. It joins neighbouring spots until the list fits and divides spots with too many triangles. The triangles and their materials don't change, and the track's own files stay as they are:
+  The launcher can mend such tiles in the copy it builds. That is off by default, as no mended tile was driven on in the game yet. To turn it on, set `SWOFTY_TRACK_TILES` to `1` under `"env"` in `"launch"` in `$DATA/config.json`, then build again. `SWOFTY_TRACK_TILES=1` in the launcher's own environment does the same when `config.json` doesn't set it. It joins neighbouring spots until the list fits and divides spots with too many triangles. The triangles and their materials don't change, and the track's own files stay as they are:
 
   ```text
   testring: mended 1 collision tile(s) of Test Ring that F1 25 would read wrong, without changing the ground or walls: qt_10.vcqtc
   ```
-
-  To turn that off, set `SWOFTY_TRACK_TILES` to `0` under `"env"` in `"launch"` in `$DATA/config.json`, then build again. `SWOFTY_TRACK_TILES=0` in the launcher's own environment does the same when `config.json` doesn't set it.
 
   The build warns about the tiles it doesn't mend, and about tiles past 90 % of the first limit, which still work:
 

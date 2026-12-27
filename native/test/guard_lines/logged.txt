@@ -204,11 +204,17 @@
 %s
 [career] standings rules: not hooked: %s%s
 [career] standings rules: the hook failed
+%s
 [career] standings rules armed: a career season's rules go in before the game builds its standings
 %s
 [career] dropped scores: not hooked: %s%s
 [career] dropped scores: the hook failed
 [career] dropped scores armed (hook at base+0x%llx), first rule set
+[career] standings recount: the game built the standings before the season's points were in, with points of its own on top; they stay as they are until it builds them again
+[career] standings recount: the game built the standings before the season's points were in; it builds them once more, %llu ms after Team HQ's first update
+[career] standings recount: built in %.1f ms
+[career] standings recount: the drivers' points couldn't be read, so their order wasn't compared
+[career] standings recount: order changed by the recount: %s
 [career] dropped scores: data group %s %s
 
 [log career/standings_guard.cpp]
@@ -353,6 +359,14 @@
 [audio] reflection delay guard off: this build does not resolve both delay sites
 [audio] reflection delay guard off: the listener update could not be guarded
 [audio] reflection delay: %llu update(s) of a too distant reflection muted in this session, the longest %u m behind the direct sound
+
+[log engine/spare_heap_guard.cpp]
+[render] spare heap guard off: only SWOFTY_GRAPHICS_HEAP_SPARE=1 turns it on
+[render] spare heap guard off: needs %s, which this build does not resolve
+[render] spare heap guard off: the game's code for a spare block is not the code it was proven on
+[render] spare heap guard off: the order of a spare block could not be guarded
+[render] spare graphics memory: Windows refused the game a spare block, so it goes on without one (left out %llu time(s) since the start)%s
+[render] spare graphics memory: the game got a spare block again (left out %llu time(s) since the start)%s
 
 [log engine/ui_root_children_guard.cpp]
 [ui] root children: cleared the slot pointer of %llu element(s) before tree %d was freed (root %llx, %llu children under one element, past the 255 the game counts)
@@ -525,6 +539,7 @@
 [session] empty stint list guard: %s: the hook failed: %s
 [session] empty stint list guard: the pit stop prediction is not found on this build, so it is not guarded
 [session] empty stint list guard: %s: the hook failed: %s
+[session] empty stint list guard: %s
 
 [log session/estimate_laptime_guard.cpp]
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s

@@ -26,14 +26,14 @@ const MOST_TESTS: usize = 0x40_0000;
 const EMPTY: u16 = 0xffff;
 const LEAF: u16 = 0x8000;
 
-/// Whether tiles are mended: always, unless `SWOFTY_TRACK_TILES` is `0` in the game's environment, where
-/// `launch.env` in config.json overrides the launcher's own environment.
+/// Whether tiles are mended: only when `SWOFTY_TRACK_TILES` is `1` in the game's environment, where `launch.env` in
+/// config.json overrides the launcher's own environment. No mended tile was driven on in the game yet.
 pub fn wanted(launch_env: &BTreeMap<String, String>) -> bool {
-    let value = launch_env
-        .get(SWITCH)
-        .cloned()
-        .or_else(|| std::env::var(SWITCH).ok());
-    value.as_deref() != Some("0")
+    asked(launch_env, std::env::var(SWITCH).ok().as_deref())
+}
+
+fn asked(launch_env: &BTreeMap<String, String>, own: Option<&str>) -> bool {
+    launch_env.get(SWITCH).map(String::as_str).or(own) == Some("1")
 }
 
 pub fn note(who: &str, tiles: &[String]) -> String {
@@ -717,9 +717,14 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_switch_in_config_json_turns_it_off() {
+    fn tiles_are_mended_only_when_asked_and_config_json_goes_first() {
         let env = |value: &str| BTreeMap::from([(SWITCH.to_owned(), value.to_owned())]);
-        assert!(!wanted(&env("0")));
+        let unset = BTreeMap::new();
+        assert!(!asked(&unset, None));
+        assert!(!asked(&unset, Some("0")));
+        assert!(asked(&unset, Some("1")));
+        assert!(asked(&env("1"), Some("0")));
+        assert!(!asked(&env("0"), Some("1")));
         assert!(wanted(&env("1")));
     }
 }

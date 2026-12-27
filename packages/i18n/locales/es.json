@@ -25,6 +25,7 @@
   "The tours show again in a moment.": "Los recorridos volverán a mostrarse en un momento.",
   "Addons, mods and tracks, profiles, the DB Editor and online time trials.": "Complementos, mods y circuitos, perfiles, el editor de la base de datos y contrarrelojes en línea.",
   "Addons, custom levels to play and share, and a level editor in the game.": "Complementos, niveles personalizados para jugar y compartir, y un editor de niveles en el juego.",
+  "Your driver in {careers} wears a look from {addons}, which is off or not installed. F1 25 may crash when you open that career. Install it again or turn it on, then press Play again.": "Tu piloto en {careers} lleva un aspecto de {addons}, que está desactivado o no está instalado. F1 25 puede cerrarse al abrir esa trayectoria. Vuelve a instalarlo o actívalo y pulsa Jugar otra vez.",
   "Your games": "Tus juegos",
   "Pick the game to start with. You can switch any time from the bottom left.": "Elige el juego con el que empezar. Puedes cambiarlo cuando quieras abajo a la izquierda.",
   "Looking…": "Buscando…",
@@ -1708,6 +1709,7 @@
   "Host": "Anfitrión",
   "Public": "Pública",
   "Create a room": "Crear una sala",
+  "Create a new room": "Crear una sala nueva",
   "Who can join": "Quién puede unirse",
   "Join room": "Unirse a la sala",
   "Search rooms and hosts": "Sala o anfitrión",
@@ -2271,6 +2273,7 @@
   "Away, the AI runs the team": "Ausente, la IA lleva el equipo",
   "Free the team": "Liberar el equipo",
   "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "El launcher de {name} se cerró inesperadamente. Esperando, {time}",
+  "Lost the connection. Waiting for them, {time}": "Conexión perdida. Esperando, {time}",
   "Free {team}?": "¿Liberar {team}?",
   "Keep": "Conservar",
   "not in the Addon Browser": "no está en el Explorador de complementos",
@@ -2568,5 +2571,12 @@
   "{files}. Install it again from the file you installed it from.": "{files}. Vuelve a instalarlo desde el archivo con el que lo instalaste.",
   "{name} is missing its program": "A {name} le falta su programa",
   "{name} is damaged": "{name} está dañado",
-  "Reinstall": "Reinstalar"
+  "Reinstall": "Reinstalar",
+  "F1 25 was not started": "F1 25 no se ha iniciado",
+  "F1 25 was not started: EA AntiCheat's own file isn't back in the game folder": "F1 25 no se ha iniciado: el archivo propio de EA AntiCheat no ha vuelto a la carpeta del juego",
+  "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "El archivo propio de EA AntiCheat aún no ha vuelto a la carpeta del juego. Cierra F1 25 y la EA app, y luego pulsa Jugar de nuevo.",
+  "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Falta la copia de seguridad del archivo propio de EA AntiCheat. En la EA app, elige Reparar para F1 25 y luego pulsa Jugar de nuevo.",
+  "F1 25 left the lobby.": "F1 25 ha salido de la sala de espera.",
+  "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25 ha salido de la sala de espera. Nadie puede unirse hasta que pulses «Reintentar».",
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "El F1 25 de {host} no está en la sala de espera. {host} tiene que pulsar «Reintentar» en el launcher."
 }

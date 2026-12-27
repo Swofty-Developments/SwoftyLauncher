@@ -913,6 +913,37 @@ impl<'a> Donors<'a> {
         };
         shape.get_or_init(read).clone()
     }
+
+    /// The folder a stand-in for `team` is made from. None when the track has none for it.
+    fn source<'t>(&self, team: &'t AiTeam) -> Option<&'t str> {
+        let resources = &self.file.erp.resources;
+        let mut folders = std::iter::once(&team.from).chain(&team.or);
+        let found = folders.find(|from| {
+            let src = ai_dir(self.code, &team.from_package, from);
+            resources.iter().any(|r| r.name.starts_with(&src))
+        });
+        found.map(String::as_str)
+    }
+
+    /// Whether the track's AI data for a season's team has the few steps [`season_ai`] reads a season at. Reads
+    /// only the folders [`team_ai`] needs the shape of anyway.
+    fn any_coarse(&self, input: &PlaceInput) -> bool {
+        let of_season = |t: &&AiTeam| {
+            let mut seasons = input.season_ai.iter();
+            seasons.any(|s| s.package == t.package && s.team == t.team)
+        };
+        let folders: BTreeSet<(&str, &str)> = input
+            .ai_teams
+            .iter()
+            .filter(of_season)
+            .filter_map(|t| Some((t.from_package.as_str(), self.source(t)?)))
+            .collect();
+        let folders = Vec::from_iter(folders);
+        let coarse = in_parallel(&folders, stand_in_threads(), |(package, from)| {
+            self.shape(package, from).is_some_and(|s| s.is_coarse())
+        });
+        coarse.contains(&true)
+    }
 }
 
 /// The AI data an added track takes for `team`, at the season's pace where a reference fits.
@@ -928,14 +959,9 @@ fn team_ai(
     if file.erp.resources.iter().any(|r| r.name.starts_with(&own)) {
         return Ok(TeamAi::Own);
     }
-    let found = std::iter::once(&team.from).chain(&team.or).find(|from| {
-        let src = ai_dir(code, &team.from_package, from);
-        file.erp.resources.iter().any(|r| r.name.starts_with(&src))
-    });
-    let Some(found) = found else {
+    let Some(mut from) = donors.source(team) else {
         return Ok(TeamAi::Missing);
     };
-    let mut from = found.as_str();
     let mut standins = team_stand_ins(file, code, team, &team.from_package, from, packer)?;
     let mut from_package = team.from_package.as_str();
     let mut scaled = None;
@@ -1079,7 +1105,9 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             mended.push((i, res));
         }
     }
-    let out = cache.join(folder(&stamp, !fixed.is_empty(), !mended.is_empty()));
+    let donors = Donors::new(&file, code);
+    let coarse = donors.any_coarse(input);
+    let out = cache.join(folder(&stamp, !fixed.is_empty(), !mended.is_empty(), coarse));
     let mut placement = Placement {
         dir: out.clone(),
         repaired: fixed.iter().map(|(_, r)| r.name.clone()).collect(),
@@ -1126,7 +1154,6 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         true => None,
         false => main_lap_metres(&file, code),
     };
-    let donors = Donors::new(&file, code);
     let stand_ins = in_parallel(input.ai_teams, stand_in_threads(), |team| {
         (input.cancel)()?;
         team_ai(&donors, team, input.season_ai, season_lap, packer)
@@ -1378,6 +1405,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             lap_metres: *lap_metres,
             shipped: names.clone(),
             used: used.clone(),
+            knows_coarse: true,
         };
         if crate::write_json_shared(&out.join(KEPT_FILE), &keep).is_err() {
             std::fs::remove_file(out.join(KEPT_FILE)).ok();
@@ -1390,6 +1418,8 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
 /// while that archive's size, modified time and change time are unchanged.
 const KEPT_FILE: &str = "placement.json";
 const KEPT_VERSION: u32 = 8;
+/// Ends the folder of a track whose coarse AI data was given a season's pace.
+const COARSE: &str = "-coarse";
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
@@ -1412,6 +1442,17 @@ struct Kept {
     lap_metres: Option<f32>,
     shipped: BTreeSet<String>,
     used: BTreeSet<String>,
+    /// Placed knowing that AI data can be coarse.
+    #[serde(default)]
+    knows_coarse: bool,
+}
+
+impl Kept {
+    /// Placed when no season's pace fitted coarse AI data, with no team at a season's pace: only placing the
+    /// track again tells whether that is why.
+    fn may_be_coarse(&self, input: &PlaceInput) -> bool {
+        !self.knows_coarse && !input.season_ai.is_empty() && self.ai_scaled.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -1458,10 +1499,11 @@ fn shipped(input: &PlaceInput) -> BTreeMap<String, PathBuf> {
 
 /// The folder of a placement. One whose archive the launcher repaired has its own, so a copy placed before the
 /// launcher repaired such archives is not used.
-fn folder(stamp: &str, stats: bool, tiles: bool) -> String {
+fn folder(stamp: &str, stats: bool, tiles: bool, coarse: bool) -> String {
     let stats = if stats { "-stats" } else { "" };
     let tiles = if tiles { "-tiles" } else { "" };
-    format!("{stamp}{stats}{tiles}")
+    let coarse = if coarse { COARSE } else { "" };
+    format!("{stamp}{stats}{tiles}{coarse}")
 }
 
 /// The placement kept for `stamp` beside its archive, when the track's archive is the one it was read from.
@@ -1471,16 +1513,21 @@ fn kept(
     stamp: &str,
     at: (u64, crate::build::digests::Times),
 ) -> Option<Placement> {
-    let (out, keep) = [(false, false), (true, false), (false, true), (true, true)]
+    let (out, keep) = [false, true]
         .into_iter()
-        .find_map(|(stats, tiles)| {
-            let out = cache.join(folder(stamp, stats, tiles));
+        .flat_map(|stats| [(stats, false), (stats, true)])
+        .flat_map(|(stats, tiles)| [true, false].map(|coarse| folder(stamp, stats, tiles, coarse)))
+        .find_map(|name| {
+            let out = cache.join(name);
             if !out.join(".done").is_file() {
                 return None;
             }
             let keep: Kept = serde_json::from_slice(&std::fs::read(out.join(KEPT_FILE)).ok()?).ok()?;
-            let same = keep.version == KEPT_VERSION && keep.erp == at && keep.mend_tiles == input.mend_tiles;
-            same.then_some((out, keep))
+            let current = keep.version == KEPT_VERSION
+                && keep.erp == at
+                && keep.mend_tiles == input.mend_tiles
+                && !keep.may_be_coarse(input);
+            current.then_some((out, keep))
         })?;
     let shipped = shipped(input);
     if shipped.keys().ne(keep.shipped.iter()) {
@@ -2111,7 +2158,7 @@ mod tests {
     }
 
     #[test]
-    fn collision_tiles_the_game_reads_wrong_are_mended_unless_that_is_turned_off() {
+    fn collision_tiles_the_game_reads_wrong_are_mended_only_when_asked() {
         let dir = std::env::temp_dir().join(format!("swofty-place-tiles-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
