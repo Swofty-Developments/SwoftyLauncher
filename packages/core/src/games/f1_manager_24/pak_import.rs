@@ -1493,6 +1493,15 @@ mod tests {
             .unwrap()
             .unwrap();
         let sepang = id_of(&first);
+        let settle = || {
+            use crate::games::f1_manager_24::build::{
+                addons::{Folder, Source},
+                records::Schemas,
+            };
+            Folder::new(&d.0.join("data")).track_ids(&Schemas::built_in());
+            crate::games::f1_manager_24::tracks::ids::Known::at(&store.dir).store
+        };
+        assert_eq!(settle().into_values().collect::<Vec<_>>(), [sepang as u32]);
         store.uninstall(&first.manifest.id).unwrap();
         let second = store
             .install(&d.0.join("two"))
@@ -1510,6 +1519,8 @@ mod tests {
             .unwrap();
         assert_eq!(id_of(&back), sepang);
         assert_eq!(store.on().len(), 2);
+        let given: std::collections::BTreeSet<u32> = settle().into_values().collect();
+        assert_eq!(given, [sepang as u32, istanbul as u32].into());
     }
 
     #[test]

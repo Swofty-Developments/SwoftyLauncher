@@ -159,3 +159,13 @@ pub fn play_own(root: &Path, over: bool, now: i64) -> Vec<String> {
     }
     lines
 }
+
+/// Before every build for a start: only the room's own addons are built with the ids the host lent. A lent list left by
+/// a session whose end failed or was never seen goes now, and a start that can't get rid of it is refused, since a
+/// career would get races on another track's id.
+pub fn own_track_ids(root: &Path) -> crate::Result<()> {
+    match is_room_profile(&Store::new(root).active_profile()) {
+        true => Ok(()),
+        false => ids::take_back(root),
+    }
+}

@@ -128,6 +128,57 @@ fn ids_stay_over_builds_and_after_uninstall() {
 }
 
 #[test]
+fn a_track_imported_before_this_store_keeps_its_id_and_the_import_list_is_left_alone() {
+    let root = Root::new("imported");
+    let ledger = root.0.join(GAME_DIR).join(track_pack::LEDGER_FILE);
+    let sepang = root.addon("local.track-sepang", Some(126));
+    let list = json!({ "tracks": { "/game/circuits/sepang/lvl_imola": 126 } }).to_string();
+    std::fs::write(&ledger, &list).unwrap();
+    let id = |got: Given| got.ids["local.track-sepang/t"];
+    assert_eq!(id(root.give(std::slice::from_ref(&sepang))), 126);
+    root.give(&[root.addon("a.other", None)]);
+    assert_eq!(Known::read(&root.0).store["local.track-sepang/t"], 126);
+    assert_eq!(id(root.give(&[sepang])), 126, "imported a second time");
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), list);
+}
+
+#[test]
+fn an_id_an_import_was_given_is_never_picked() {
+    let root = Root::new("import-list");
+    let ledger = root.0.join(GAME_DIR);
+    let a = root.addon("a.one", None);
+    std::fs::write(
+        ledger.join(track_pack::LEDGER_FILE),
+        json!({ "tracks": { "/game/circuits/x/lvl_x": 45 } }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(root.give(&[a]).ids["a.one/t"], 46);
+}
+
+#[test]
+fn with_a_save_that_cant_be_read_no_id_a_track_ever_had_is_picked() {
+    let root = Root::new("unread");
+    let saves = root.0.join("SaveGames");
+    std::fs::create_dir_all(&saves).unwrap();
+    let dir = root.0.join(GAME_DIR);
+    let b = root.addon("b.two", None);
+    let store = json!({ "version": 1, "tracks": { "b.two/before": 45, "gone.one/t": 46 } }).to_string();
+    let give_with = |store: &str| {
+        std::fs::write(dir.join(FILE), store).unwrap();
+        let on = std::slice::from_ref(&b);
+        let schemas = Schemas::built_in();
+        give(&root.0, on, on, &Picks::default(), &schemas, Some(&saves))
+    };
+    let read = give_with(&store);
+    assert_eq!(read.ids["b.two/t"], 45, "its own record under another name");
+    assert!(read.warnings.is_empty());
+    std::fs::write(saves.join("save1.sav"), b"not a save").unwrap();
+    let unread = give_with(&store);
+    assert_eq!(unread.ids["b.two/t"], 47);
+    assert!(unread.warnings[0].contains("1 career save(s) can't be read"));
+}
+
+#[test]
 fn a_store_that_cant_be_read_is_made_again() {
     let root = Root::new("damaged");
     let a = root.addon("a.one", Some(60));

@@ -1,6 +1,8 @@
-//! The id each installed track of its own takes in this install, kept in `games/f1_manager_24/track-ids.json` by
-//! `<addon>/<record key>`. Careers keep their races by the id, so a key in the store keeps its id for good, whether
+//! The id each installed track of its own takes in this install, kept in
+//! `games/f1_manager_24/track-ids-given.json` by `<addon>/<record key>`. Careers keep their races by the id, so a key in the store keeps its id for good, whether
 //! its addon is on, off or uninstalled. A room's guest is lent the host's ids, which are never written to the store.
+//! The ids imported track packs were given are another list, `track-ids.json` ([`track_pack::Ledger`]), which this only
+//! reads.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -13,14 +15,15 @@ use super::{LAST_ID, MAX_ID, Slot};
 use crate::games::f1_manager_24::build::addons::{GAME_DIR, OnAddon};
 use crate::games::f1_manager_24::build::records::{self, Picks, Record, Resolved, Schemas};
 use crate::games::f1_manager_24::build::{self, schema};
+use crate::games::f1_manager_24::track_pack;
 use crate::{Loaded, Result, io_err};
 
-pub const FILE: &str = "track-ids.json";
+pub const FILE: &str = "track-ids-given.json";
 /// The host's ids while this install is a room's guest.
 pub const LENT_FILE: &str = "track-ids-lent.json";
 /// `off` gives a track only the id it declares: of two that declare one, the second is left out.
 pub const ENV: &str = "SWOFTY_F1M_TRACK_IDS";
-const LOCK: &str = "track-ids.lock";
+const LOCK: &str = "track-ids-given.lock";
 const VERSION: u32 = 1;
 /// The first id given to a track that can't have the one it declares.
 const FIRST_GIVEN: u32 = 45;
@@ -176,7 +179,7 @@ fn taken(kept: &BTreeMap<String, u32>, live: &BTreeSet<&str>, id: u32, addon: &s
 
 /// Gives each track of `wanted` with no id in `kept` one, in the order they come: those that can have the id they
 /// declare first. A declared id stands even when a career save uses it, so installing a track again repairs its
-/// careers. `held`, every id a save uses, only keeps the launcher from picking one. With `seeding` (no store yet) a
+/// careers. `held`, every id a save or an import uses, only keeps the launcher from picking one. With `seeding` (no store yet) a
 /// declared id stands whoever it is reserved for, so installed tracks keep the ids they had. Gives the keys no id is
 /// left for.
 fn assign(
@@ -365,10 +368,25 @@ pub fn give(
     };
     let seeding = found.is_none();
     let new = wanted.iter().any(|w| !kept.contains_key(&w.key));
-    let held = match saves_dir {
-        Some(saves) if new => careers::held(root, saves),
-        _ => BTreeSet::new(),
-    };
+    let mut held = BTreeSet::new();
+    if new {
+        held.extend(track_pack::Ledger::load(&dir).tracks.into_values());
+        let saves = saves_dir.map(|s| careers::held(root, s)).unwrap_or_default();
+        held.extend(saves.ids);
+        if saves.unread != Some(0) {
+            held.extend(kept.values());
+            held.extend(last_built(root).into_values());
+            held.extend(wanted.iter().filter_map(|w| w.declared));
+            let which = match saves.unread {
+                Some(n) => format!("{n} career save(s) can't be read"),
+                None => "the saves folder can't be read".to_owned(),
+            };
+            out.warnings.push(format!(
+                "track ids: {which}, so the ids their races use are unknown; a new track gets no id an installed or \
+                 imported track has had"
+            ));
+        }
+    }
     out.full = assign(&mut kept, &wanted, &held, seeding);
     if writable && found.as_ref() != Some(&kept) {
         let file = File {

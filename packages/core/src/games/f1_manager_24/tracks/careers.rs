@@ -167,13 +167,31 @@ fn referenced_in(save: &Listed, work: &Path) -> Result<Vec<u32>> {
     })
 }
 
-/// Every track id a career save in `saves_dir` uses that a track could take.
-pub(super) fn held(root: &Path, saves_dir: &Path) -> BTreeSet<u32> {
+/// The track ids the career saves in a folder use that a track could take.
+pub(super) struct Held {
+    pub ids: BTreeSet<u32>,
+    /// As [`unread`] tells it.
+    pub unread: Option<usize>,
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self {
+            ids: BTreeSet::new(),
+            unread: Some(0),
+        }
+    }
+}
+
+pub(super) fn held(root: &Path, saves_dir: &Path) -> Held {
     let work = build::build_dir(root);
-    saves::list(saves_dir)
-        .iter()
-        .flat_map(|save| referenced_in(save, &work).unwrap_or_default())
-        .collect()
+    Held {
+        ids: saves::list(saves_dir)
+            .iter()
+            .flat_map(|save| referenced_in(save, &work).unwrap_or_default())
+            .collect(),
+        unread: unread(root, saves_dir),
+    }
 }
 
 /// The file one read unpacks a save's database to, removed once the read is over. Each has its own name, so reads for
