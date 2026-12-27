@@ -25,7 +25,7 @@ use swofty_addon::view::{Body, Button, Notice, Style, Tone, View};
 
 use crate::platform::app_control::Block;
 
-use host_calls::{host_call, host_calls};
+use host_calls::{api_call, host_call, host_calls, is_api_call};
 use protocol::{JsonResult, Live, Run, reply_range, send};
 
 pub use pool::{Helpers, Pause};
@@ -478,6 +478,7 @@ impl HelperAddon {
             lines,
             next: 0,
             profile: cx.profile.clone(),
+            by_player: false,
         };
         let shook = self.handshake(&mut live, cx, &log, pid);
         let after = spawned.elapsed().as_secs_f32();
@@ -542,6 +543,7 @@ impl HelperAddon {
         progress: Option<&dyn Progress>,
         asked: Option<&mut Vec<reads::Asked>>,
     ) -> std::result::Result<std::result::Result<JsonResult, String>, String> {
+        live.by_player = matches!(call, Call::Event { .. });
         let id = self.request(live, cx, call)?;
         self.answer(live, cx, id, wait, progress, asked)
             .map_err(|e| e.text(wait))
@@ -626,12 +628,23 @@ impl HelperAddon {
                     i.section,
                 ),
                 Incoming::Call(Request { id: Some(host), call }) => {
-                    let kept = asked.is_some().then(|| call.clone());
-                    let answer = host_call(cx, call);
+                    // Friend data stays out of the replies a build keeps on disk.
+                    let api = is_api_call(&call);
+                    let kept = asked.is_some().then(|| match api {
+                        true => HostCall::Launcher,
+                        false => call.clone(),
+                    });
+                    let answer = match api {
+                        true => api_call(cx, call, live.by_player),
+                        false => host_call(cx, call),
+                    };
                     if let (Some(asked), Some(call)) = (asked.as_deref_mut(), kept) {
                         asked.push(reads::Asked {
                             call,
-                            answer: answer.clone(),
+                            answer: match api {
+                                true => Ok(Value::Null),
+                                false => answer.clone(),
+                            },
                         });
                     }
                     let reply = match answer {

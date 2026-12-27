@@ -445,6 +445,7 @@ pub fn restore_locked_with(
     steam: &dyn DepotHashes,
 ) -> Result<Restored> {
     refuse_foreign_session(data, &game.dir)?;
+    crate::launcher_api::link::remove_file(&crate::launcher_api::link::native_dir(&game.dir));
     let mut out = Restored::default();
     out.notes.extend(relocate_offline(data, &game.dir)?);
     if let Some(notes) = crate::offline::restore_pending(data, &game.dir)? {

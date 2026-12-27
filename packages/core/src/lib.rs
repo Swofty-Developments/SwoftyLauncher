@@ -1,3 +1,4 @@
+pub use swofty_addon::social as addon_social;
 pub use swofty_addon::{GAME_ID, asset, builder, game, launcher, manifest, ops, view};
 
 pub mod addons;
@@ -9,6 +10,7 @@ pub mod game_folder;
 pub mod games;
 pub mod home;
 pub mod install;
+pub mod launcher_api;
 pub mod online;
 pub mod platform;
 pub mod profile;

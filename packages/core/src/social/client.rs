@@ -208,6 +208,13 @@ impl Client {
             })
     }
 
+    /// Sends an add-on's invite (`POST /v1/social/invites`); its id.
+    pub fn addon_invite(&self, to: &str, game: &str, addon: &str, join: &str, text: &str) -> Result<String> {
+        let body = json!({ "to": to, "game": game, "addon": { "id": addon, "join": join, "text": text } });
+        let answer: InviteAnswer = self.call("POST", "/v1/social/invites", Some(&body))?;
+        Ok(answer.invite.id)
+    }
+
     pub fn patch_me(&self, edit: &ProfileEdit) -> Result<Profile> {
         let body = serde_json::to_value(edit).unwrap_or(Value::Null);
         let answer: ProfileAnswer = self.api.call_json("PATCH", "/v1/social/me", Some(&body))?;

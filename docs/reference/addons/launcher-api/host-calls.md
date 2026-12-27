@@ -76,6 +76,7 @@ install_addon            { path }         the addon it installed
 set_addon_enabled        { id, on }       null, or an error on the vanilla profile
 remove_addon             { id }           null
 move_addon        1.3.0  { id, delta }    null, or an error on the vanilla profile
+friends and the rest of the launcher API                                                        Launcher API
 ```
 
 Send a call with an `id` when you expect a reply. `progress`, `tasks` and `invalidate` go without one; `progress` with an `id` gets the error reply `progress takes no id`.
@@ -302,6 +303,70 @@ Reply when signed out:
 - Returns read-only public profile details of the account signed in to the launcher: `name`, optional `id` (Discord user id for Discord sign-ins, or server id for email accounts; omitted when an older saved session has not yet refreshed), and optional `avatar_url`.
 - Never includes session tokens, email addresses, or other secrets.
 - A Rust helper on [`run_helper`](./protocol#the-rust-side) reads it with `cx.user()?` (`Option<LauncherUser>`), which returns `Ok(None)` when signed out or on an older launcher that does not list `"user"` in `host_calls`.
+
+## Launcher API {#launcher-api}
+
+Friends, presence and invites. Send these only when `hello.params.host_calls` lists `"launcher_api"`. Native and JS add-ons make the same calls over the launcher link.
+
+```json
+{ "id": 20, "method": "friends" }
+{ "id": 20, "result": [ { "id": "9f2c1a...", "name": "Jordi", "handle": "jordi", "friend": true,
+    "presence": { "status": "online", "text": "In F1 25", "game": "f1_25", "since": 1760941234,
+                  "join": { "addon": "you.mod", "data": "lobby-7" } } } ] }
+{ "id": 21, "method": "recent_players", "params": { "limit": 10 } }
+{ "id": 22, "method": "player", "params": { "id": "9f2c1a..." } }
+{ "id": 23, "method": "set_activity", "params": { "text": "In my lobby", "join": "lobby-7" } }
+{ "id": 24, "method": "clear_activity" }
+{ "id": 25, "method": "invite", "params": { "to": "9f2c1a...", "join": "lobby-7", "text": "Race?" } }
+{ "id": 25, "result": { "id": "inv_1" } }
+{ "id": 26, "method": "invites" }
+{ "id": 26, "result": [ { "id": "inv_1", "from": { "id": "9f2c1a...", "name": "Jordi" }, "join": "lobby-7", "text": "", "at": 1760941234 } ] }
+{ "id": 27, "method": "answer_invite", "params": { "id": "inv_1", "accept": true } }
+{ "id": 27, "result": { "join": "lobby-7" } }
+{ "id": 28, "method": "open", "params": { "page": "profile", "id": "9f2c1a..." } }
+{ "id": 29, "method": "launcher" }
+{ "id": 29, "result": { "version": "1.10.0", "game": "f1_25", "methods": ["user"], "events": ["friends"], "signed_in": true } }
+```
+
+A Rust helper calls `cx.friends()`, `cx.recent_players(limit)`, `cx.player(id)`, `cx.set_activity(text, join)`, `cx.clear_activity()`, `cx.invite(to, join, text)`, `cx.invites()`, `cx.answer_invite(id, accept)`, `cx.open_in_launcher(page, id)` and `cx.launcher()`.
+
+- Each add-on has a **Friends** switch on its page in the launcher, shown once the add-on has asked. It is off until the player turns it on. Until then `friends`, `recent_players`, `player`, `set_activity`, `invite`, `invites` and `answer_invite` answer `not_allowed`.
+- A player's `id` is made for your add-on. Another add-on sees a different id for the same person.
+- Send `invite` only while you handle an `event` of a control the player used. Over the link, add `"by_player": true` only for the player's own act.
+- `join` data is given only to the add-on that set it.
+- An add-on that sends friend data to a server of its own must say so on its page.
+
+Errors carry `{ code, message }`. Over host calls the reply's `error` string holds that object as JSON.
+
+```text
+unavailable    launcher closed or too old, server has no such call, offline
+signed_out     nobody is signed in
+not_allowed    the Friends switch is off
+refused        bad params, or not someone you may ask about
+busy           over a limit; retry_after is in seconds
+failed         anything else
+```
+
+Limits per add-on: activity changes once per 5 s (the newest wins), 5 invites a minute and one per friend per 30 s, `open` once per 2 s.
+
+### The link
+
+While F1 25 runs with an add-on on, the launcher writes `swofty/launcher-link.json` in the game folder and listens on `127.0.0.1`.
+
+```json
+{ "port": 50123, "token": "<64 hex characters>", "game": "f1_25", "addons": ["you.mod"] }
+```
+
+```json
+{ "hello": { "token": "<token>", "game": "f1_25", "core": "1.0.0" } }
+{ "ok": { "version": "1.10.0", "game": "f1_25", "methods": ["user"], "events": ["friends"], "signed_in": true } }
+{ "id": 1, "addon": "you.mod", "method": "friends", "params": {} }
+{ "id": 1, "result": [] }
+{ "subscribe": ["friends", "presence", "invite", "user"], "addon": "you.mod" }
+{ "event": "friends", "addon": "you.mod", "data": null }
+```
+
+One JSON object a line, at most 64 KB a line and 4 connections.
 
 ## Managing addons {#managing-addons}
 

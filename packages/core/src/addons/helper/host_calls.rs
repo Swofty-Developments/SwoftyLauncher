@@ -3,10 +3,14 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
-use swofty_addon::helper::{ADDON_CALLS, HostCall, MOVE_ADDON, PROFILE_HEADS, SAVE_DIR, TASKS, USER};
+use swofty_addon::helper::{
+    ADDON_CALLS, HostCall, LAUNCHER_API, MOVE_ADDON, PROFILE_HEADS, SAVE_DIR, TASKS, USER,
+};
 use swofty_addon::launcher::Cx;
+use swofty_addon::social::{ApiError, ErrorCode};
 
 use super::protocol::to_value;
+use crate::launcher_api::{self, Caller};
 
 // Tasks is listed always, since a helper keeps its hello across calls; lists sent
 // where nothing shows them are dropped.
@@ -21,6 +25,9 @@ pub(super) fn host_calls(cx: &Cx) -> Vec<String> {
     }
     calls.push(SAVE_DIR);
     calls.push(USER);
+    if launcher_api::current().is_some() {
+        calls.push(LAUNCHER_API);
+    }
     calls.into_iter().map(String::from).collect()
 }
 
@@ -33,6 +40,9 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
         cx.addons()
             .ok_or_else(|| swofty_addon::Error::Other("addons can't be managed from here".into()))
     };
+    if is_api_call(&call) {
+        return api_call(cx, call, false);
+    }
     match call {
         HostCall::GetState => cx.state::<Option<Value>>().map(|v| v.unwrap_or(Value::Null)),
         HostCall::SetState(value) => cx.set_state(&value).map(|()| Value::Null),
@@ -85,8 +95,53 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
         HostCall::Progress { .. } => Err(swofty_addon::Error::Other("progress takes no id".into())),
         HostCall::Tasks(_) => Err(swofty_addon::Error::Other("tasks takes no id".into())),
         HostCall::Invalidate(_) => Err(swofty_addon::Error::Other("invalidate takes no id".into())),
+        HostCall::Friends
+        | HostCall::RecentPlayers { .. }
+        | HostCall::Player { .. }
+        | HostCall::SetActivity { .. }
+        | HostCall::ClearActivity
+        | HostCall::Invite { .. }
+        | HostCall::Invites
+        | HostCall::AnswerInvite { .. }
+        | HostCall::Open { .. }
+        | HostCall::Launcher => Err(swofty_addon::Error::Other("answered above".into())),
     }
     .map_err(|e| e.to_string())
+}
+
+/// The launcher API calls, answered by the same dispatch as the link's.
+pub(super) fn is_api_call(call: &HostCall) -> bool {
+    matches!(
+        call,
+        HostCall::Friends
+            | HostCall::RecentPlayers { .. }
+            | HostCall::Player { .. }
+            | HostCall::SetActivity { .. }
+            | HostCall::ClearActivity
+            | HostCall::Invite { .. }
+            | HostCall::Invites
+            | HostCall::AnswerInvite { .. }
+            | HostCall::Open { .. }
+            | HostCall::Launcher
+    )
+}
+
+/// An error goes back as the JSON of its code and message.
+pub(super) fn api_call(cx: &Cx, call: HostCall, by_player: bool) -> std::result::Result<Value, String> {
+    let error = |code, text: &str| serde_json::to_string(&ApiError::new(code, text)).unwrap_or_default();
+    let Some(api) = launcher_api::current() else {
+        return Err(error(ErrorCode::Unavailable, "the launcher is closed"));
+    };
+    let message = serde_json::to_value(&call).map_err(|e| error(ErrorCode::Failed, &e.to_string()))?;
+    let caller = Caller {
+        addon: cx.addon,
+        // A helper's game is F1 25 unless it was started for another one.
+        game: swofty_addon::GAME_ID,
+        by_player,
+    };
+    let method = message["method"].as_str().unwrap_or_default();
+    api.call(caller, method, &message["params"])
+        .map_err(|e| serde_json::to_string(&e).unwrap_or_default())
 }
 
 pub(super) fn path_value(path: Option<PathBuf>) -> Value {
