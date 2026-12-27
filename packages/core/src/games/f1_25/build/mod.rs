@@ -156,6 +156,8 @@ pub struct TrackLimitCheck {
     pub added: usize,
     /// The track addons left out because the game's track lists are full.
     pub limit: Option<crate::tracks::TrackLimit>,
+    /// How many tracks the game has room for.
+    pub room: crate::tracks::TrackRoom,
     /// How long reading the profile and counting its tracks took.
     pub counting: std::time::Duration,
     /// Whether the tracks were fitted to the game's track lists: false when too few are on to fill them.
@@ -167,12 +169,13 @@ pub struct TrackLimitCheck {
 /// The track addons `profile` would lose to the game's full track lists: the tracks the on addons' op files and
 /// track records add, fitted to the lists the way a build fits them, without planning or placing the rest of the
 /// build and without starting any addon's program. `std16` is [`crate::stdlib::deps::read_all`] of the installed
-/// addons. None, and no fitting, when too few tracks are on to fill the lists.
+/// addons and `in_room` whether the start is a room's. None, and no fitting, when too few tracks are on to fill the lists.
 pub fn track_limit(
     store: &Store,
     profile: &str,
     game: &Game,
     std16: &BTreeMap<String, crate::stdlib::deps::Std>,
+    in_room: bool,
 ) -> Result<TrackLimitCheck> {
     let started = std::time::Instant::now();
     let addons = store.registry()?.manifests();
@@ -180,6 +183,7 @@ pub fn track_limit(
     let order = resolve(&p, &addons)?.order;
     let mut check = TrackLimitCheck {
         added: crate::tracks::added_count(store, &order, &addons),
+        room: crate::tracks::TrackRoom::for_build(store, profile, &game.dir, in_room).0,
         counting: started.elapsed(),
         ..TrackLimitCheck::default()
     };
@@ -194,8 +198,9 @@ pub fn track_limit(
     let shipped = originals::Shipped::new(&store.root, game);
     start::trackless_options(store, &shipped, &p, &order, &addons, &mut on);
     let ops = tracks::track_ops(store, &p, &on, &order, &addons, std16)?;
-    let fit = tracks::fit_tracks(store, game, &addons, &order, std16, &p, ops)?;
+    let fit = tracks::fit_tracks(store, game, &addons, &order, std16, &p, ops, in_room)?;
     check.fitted = true;
+    check.room = fit.room.unwrap_or(check.room);
     check.limit = fit.limit;
     check.fitting = fitting.elapsed();
     Ok(check)

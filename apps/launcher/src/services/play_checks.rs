@@ -217,7 +217,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     false => timings.time("deps", || swofty_core::stdlib::deps::read_all(&store, &installed)),
                 };
                 let stop = timings.time("track limit", || {
-                    let (note, line, stop) = track_limit_note(&store, &game, build_id, &p, &all);
+                    let (note, line, stop) = track_limit_note(&store, &game, build_id, &p, &all, any_room);
                     notes.extend(note);
                     lines.extend(line);
                     stop
@@ -709,6 +709,7 @@ fn track_limit_note(
     build_id: Option<u64>,
     profile: &swofty_core::profile::Profile,
     std16: &std::collections::BTreeMap<String, swofty_core::stdlib::deps::Std>,
+    any_room: bool,
 ) -> (Option<Note>, Option<String>, Option<String>) {
     if profile.is_vanilla() {
         return (None, None, None);
@@ -734,7 +735,7 @@ fn track_limit_note(
         identity,
     };
     let checked = Instant::now();
-    let check = swofty_core::build::track_limit(store, &profile.name, &game, std16);
+    let check = swofty_core::build::track_limit(store, &profile.name, &game, std16, any_room);
     let checking = checked.elapsed();
     let check = match check {
         Ok(check) => check,
@@ -794,7 +795,8 @@ impl std::fmt::Display for LeftOut {
 }
 
 pub(crate) fn limit_line(check: &swofty_core::build::TrackLimitCheck, t: &LimitTimes) -> String {
-    use swofty_core::tracks::{FILL_FROM, TRACK_LIST_ROOM};
+    use swofty_core::tracks::FILL_FROM;
+    let room = check.room.places();
     let added = Tracks(check.added);
     let identity = t.identity.as_millis();
     let counting = check.counting.as_millis();
@@ -804,7 +806,7 @@ pub(crate) fn limit_line(check: &swofty_core::build::TrackLimitCheck, t: &LimitT
         let _ = write!(
             line,
             "[play] track limit: the on addons add {added}, under the {FILL_FROM} that can fill the game's track lists \
-             ({TRACK_LIST_ROOM} tracks), so nothing was fitted ({} ms: identity {identity} ms, counting {counting} ms, \
+             ({room} tracks), so nothing was fitted ({} ms: identity {identity} ms, counting {counting} ms, \
              record {record} ms)",
             t.total.as_millis(),
         );
@@ -814,7 +816,7 @@ pub(crate) fn limit_line(check: &swofty_core::build::TrackLimitCheck, t: &LimitT
     let _ = write!(
         line,
         "[play] track limit: the on addons add {added}, at least the {FILL_FROM} that can fill the game's track lists \
-         ({TRACK_LIST_ROOM} tracks), so the check fitted their tracks to the lists: {} ms (identity {identity} ms, \
+         ({room} tracks), so the check fitted their tracks to the lists: {} ms (identity {identity} ms, \
          counting {counting} ms, fitting {} ms, record {record} ms); {left_out}",
         t.total.as_millis(),
         check.fitting.as_millis(),
@@ -897,10 +899,25 @@ pub(crate) fn limit_text(room: usize, names: &[String]) -> String {
     )
 }
 
+fn kept_to_64_text(why: swofty_core::tracks::KeptTo64) -> String {
+    use swofty_core::tracks::KeptTo64;
+    match why {
+        KeptTo64::Room => tr("Rooms and co-op careers hold 64 tracks, so that every player has the same ones."),
+        KeptTo64::Failed => tr(
+            "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.",
+        ),
+    }
+    .to_string()
+}
+
 pub(crate) fn limit_note(limit: &swofty_core::tracks::TrackLimit) -> Note {
     let text = match limit.career {
         true => career_limit_text(limit.room, &limit.names, &limit.calendar),
         false => limit_text(limit.room, &limit.names),
+    };
+    let text = match limit.kept_to_64 {
+        Some(why) => format!("{text} {}", kept_to_64_text(why)),
+        None => text,
     };
     Note::warning(tr("Too many tracks"), text)
 }
@@ -1501,6 +1518,25 @@ mod tests {
     }
 
     #[test]
+    fn limit_note_says_why_a_build_keeps_to_64() {
+        use swofty_core::tracks::{KeptTo64, TrackLimit};
+        let note = |kept_to_64| {
+            limit_note(&TrackLimit {
+                room: 64,
+                names: vec!["Mugello".into()],
+                kept_to_64,
+                ..Default::default()
+            })
+            .body
+        };
+        let plain = note(None);
+        assert_eq!(plain, limit_text(64, &["Mugello".into()]));
+        assert!(note(Some(KeptTo64::Room)).ends_with("so that every player has the same ones."));
+        assert!(note(Some(KeptTo64::Failed)).starts_with(&plain));
+        assert!(note(Some(KeptTo64::Failed)).contains("did not start the last time"));
+    }
+
+    #[test]
     fn limit_line_without_a_fit_says_why() {
         let check = swofty_core::build::TrackLimitCheck {
             added: 5,
@@ -1522,6 +1558,7 @@ mod tests {
     fn limit_line_times_the_fit_and_counts_the_tracks_left_out() {
         let mut check = swofty_core::build::TrackLimitCheck {
             added: 31,
+            room: Default::default(),
             counting: Duration::from_millis(8),
             fitted: true,
             fitting: Duration::from_millis(412),

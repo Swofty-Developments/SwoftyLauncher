@@ -2656,5 +2656,7 @@
   "The launcher is sending your logs to the developers…": "런처가 개발자에게 로그를 보내는 중입니다…",
   "Your logs were already sent to the developers. You don't need to send them again.": "로그를 이미 개발자에게 보냈습니다. 다시 보낼 필요가 없습니다.",
   "Your logs couldn't be sent by themselves. {why}": "로그를 자동으로 보내지 못했습니다. {why}",
-  "Closed while not responding {when}": "응답 없음 상태에서 종료됨: {when}"
+  "Closed while not responding {when}": "응답 없음 상태에서 종료됨: {when}",
+  "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "방과 협동 커리어는 모든 플레이어의 트랙이 같도록 트랙을 64개까지 담습니다.",
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "지난번 게임 실행 때 Swofty에서 공간을 늘리는 부분이 시작되지 않았습니다. 다음 실행에서 정상 작동하면 그다음 플레이부터 다시 더 많이 담습니다."
 }

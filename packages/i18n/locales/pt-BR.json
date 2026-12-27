@@ -2656,5 +2656,7 @@
   "The launcher is sending your logs to the developers…": "O launcher está enviando seus logs aos desenvolvedores…",
   "Your logs were already sent to the developers. You don't need to send them again.": "Seus logs já foram enviados aos desenvolvedores. Você não precisa enviá-los de novo.",
   "Your logs couldn't be sent by themselves. {why}": "Não foi possível enviar seus logs automaticamente. {why}",
-  "Closed while not responding {when}": "Fechado enquanto não respondia: {when}"
+  "Closed while not responding {when}": "Fechado enquanto não respondia: {when}",
+  "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "Salas e carreiras cooperativas têm 64 pistas, para que todos os jogadores tenham as mesmas.",
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "A parte do Swofty que abre espaço para mais não iniciou na última vez que o jogo rodou. Quando ela funcionar em uma partida, o próximo Jogar volta a comportar mais."
 }

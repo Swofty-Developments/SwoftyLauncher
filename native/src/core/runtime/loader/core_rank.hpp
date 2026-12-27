@@ -59,6 +59,7 @@ enum class CoreRank : uint8_t {
     penalty_car,
     career_steps,
     spare_heap,
+    track_limit,
     player_name,
     items,
     ui,

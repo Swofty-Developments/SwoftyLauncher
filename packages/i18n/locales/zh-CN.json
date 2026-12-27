@@ -2613,5 +2613,7 @@
   "The launcher is sending your logs to the developers…": "启动器正在将你的日志发送给开发者…",
   "Your logs were already sent to the developers. You don't need to send them again.": "你的日志已发送给开发者，无需再次发送。",
   "Your logs couldn't be sent by themselves. {why}": "无法自动发送你的日志。{why}",
-  "Closed while not responding {when}": "未响应时被关闭：{when}"
+  "Closed while not responding {when}": "未响应时被关闭：{when}",
+  "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "房间和合作生涯最多包含 64 条赛道，以确保所有玩家的赛道相同。",
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "上次运行游戏时，Swofty 中用于增加赛道容量的部分未能启动。只要有一次启动时它正常工作，下次开始游戏就能再次容纳更多赛道。"
 }
