@@ -4254,6 +4254,33 @@ fn a_set_up_said_again_and_again_leaves_the_race_of_a_cut_room_log_its_place() {
 }
 
 #[test]
+fn a_set_up_changed_back_is_kept_in_a_cut_room_log() {
+    let dir = tmp("f1m-room-changed-back");
+    let path = dir.join("room.jsonl");
+    let order = |i: usize, fuel: &str| {
+        format!(
+            r#"{{"at_ms":{i},"dir":"received","from":"a","msg":{{"args":{{"fuel":{fuel}}},"car":8,"command":"car_setup","id":{i},"kind":"command","stage":9}}}}"#
+        )
+    };
+    let said = [order(1000, "101.5"), order(1001, "98.5"), order(1003, "101.5")];
+    let lines = room_log(12_000, |i| match i {
+        1000 | 1001 => Some(said[i - 1000].clone()),
+        1002 => Some(order(i, "98.5")),
+        1003 => Some(said[2].clone()),
+        _ => None,
+    });
+    put(&path, lines.concat());
+    let (data, ..) = read_cut_within(&path, 1 << 20, 4096, SCAN, &ROOM_LINES).unwrap();
+    let text = String::from_utf8(data).unwrap();
+    let kept: Vec<&str> = kept_for_known_problems(&text)
+        .iter()
+        .map(|l| l.trim_end())
+        .collect();
+    assert_eq!(kept, said);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn bundles_every_room_log_of_the_last_day_up_to_the_limit() {
     let root = tmp("f1m-day-of-rooms");
     let (store, game) = fake_data(&root);

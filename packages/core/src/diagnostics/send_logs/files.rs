@@ -120,7 +120,10 @@ pub(super) const ROOM_CARS: [&str; 1] = [r#""dir":"car""#];
 /// What a room can say again and again with only the time and the id changed: a car's set-up order, sent on every
 /// change of the screen, and the answer to an earlier one a later one replaced.
 const RESENT: [&str; 2] = [r#""command":"car_setup""#, r#""status":"replaced""#];
-/// How many different such lines are remembered, so one that comes again is left out.
+/// The part of such a line that says what was set. The rest before the car, with who sent it, the event and the stage,
+/// names the setting: only the last line kept of a setting is one that can come again.
+const SET: (&[u8], &[u8]) = (br#""args":"#, br#""car":"#);
+/// For how many settings the last line is remembered.
 const RESENT_REMEMBERED: usize = 32;
 /// The numbers that alone tell two sendings of one line apart.
 const COUNTERS: [&[u8]; 2] = [br#""at_ms":"#, br#""id":"#];
@@ -350,7 +353,8 @@ struct Evidence {
     also_capped: [bool; ROOM_GROUPS],
     also_room: [u64; ROOM_GROUPS],
     missed: Missed,
-    resent: VecDeque<Vec<u8>>,
+    /// The last kept line of each setting, newest first: its setting and the whole of it, both [`uncounted`].
+    resent: VecDeque<(Vec<u8>, Vec<u8>)>,
 }
 
 impl Evidence {
@@ -416,8 +420,11 @@ impl Evidence {
             if *capped {
                 continue;
             }
-            let again = (!also.is_empty() && holds_any(&line, &resent)).then(|| uncounted(&line));
-            if again.as_ref().is_some_and(|key| self.resent.contains(key)) {
+            let again = (!also.is_empty() && holds_any(&line, &resent)).then(|| {
+                let key = uncounted(&line);
+                (setting(&key), key)
+            });
+            if again.as_ref().is_some_and(|line| self.resent.contains(line)) {
                 continue;
             }
             if line.last() != Some(&b'\n') {
@@ -430,9 +437,10 @@ impl Evidence {
             *used += line.len() as u64;
             self.data.extend_from_slice(&line);
             self.lines += 1;
-            if let Some(key) = again {
+            if let Some((slot, key)) = again {
+                self.resent.retain(|(other, _)| *other != slot);
                 self.resent.truncate(RESENT_REMEMBERED - 1);
-                self.resent.push_front(key);
+                self.resent.push_front((slot, key));
             }
         }
     }
@@ -501,6 +509,16 @@ fn uncounted(line: &[u8]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// `key` without what it sets ([`SET`]), or whole when it sets nothing.
+fn setting(key: &[u8]) -> Vec<u8> {
+    let find = |from: &[u8], needle: &[u8]| from.windows(needle.len()).position(|w| w == needle);
+    let cut = find(key, SET.0).and_then(|at| find(&key[at..], SET.1).map(|len| (at, at + len)));
+    match cut {
+        Some((from, to)) => [&key[..from], &key[to..]].concat(),
+        None => key.to_vec(),
+    }
 }
 
 fn gap_note(left: u64, len: u64) -> String {
