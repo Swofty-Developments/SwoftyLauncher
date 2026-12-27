@@ -836,6 +836,40 @@ fn the_room_modules_sentences_for_a_silent_relay_are_known() {
     assert_eq!(relay_silent("Couldn't reach the relay."), None);
 }
 
+// The room module's tests hold these same sentences (`track_numbers.rs`: `the_warning_names_the_tracks_and_says_not_to_pick_them`
+// and `the_failed_join_names_the_track_only_as_surely_as_it_is_known`): change both sides together.
+#[test]
+fn the_room_modules_sentences_about_track_numbers_are_known() {
+    use super::model::track_numbers;
+    for text in [
+        "Hockenheim may have a different track number on another player's PC. Don't pick it for this room.",
+        "Hockenheim may have a different track number on the host's PC. Ask the host not to pick it.",
+        "Hockenheim may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+        "Hockenheim may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+        "The host's track, Hockenheim, isn't on this PC. The host should pick another track.",
+        "The host's track isn't on this PC. It is probably Hockenheim. The host should pick another track.",
+        "The host's track isn't on this PC. The host should pick another track.",
+        "The host's track, Hockenheim, isn't on this PC.",
+        "The host's track isn't on this PC. It is probably Hockenheim.",
+        "The host's track isn't on this PC.",
+    ] {
+        assert_eq!(track_numbers(text).as_deref(), Some(text));
+    }
+    for text in [
+        "Hockenheim and Sepang may have different track numbers on another player's PC. Don't pick them for this room.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. Ask the host not to pick them.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+        "Hockenheim and Sepang may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+    ] {
+        assert_eq!(
+            track_numbers(text),
+            Some(text.replace("Hockenheim and Sepang", "Hockenheim, Sepang")),
+            "no English word between the names in another language"
+        );
+    }
+    assert_eq!(track_numbers("F1 25 left the lobby."), None);
+}
+
 #[test]
 fn the_headline_shows_above_the_steps_only_for_what_no_step_says() {
     use super::tracker::{Banner, banner};
@@ -1464,6 +1498,8 @@ mod room_fit {
         let line = kept_line(&job.take_kept()).unwrap();
         assert!(line.contains("Look, Track") && line.contains("kept"), "{line}");
         assert_eq!(kept_line(&job.take_kept()), None);
+        let one = kept_line(&[("Look".into(), "kept/a".into())]).unwrap();
+        assert_eq!(one, "Your previous copy of Look is kept for 14 days in kept.");
     }
 
     #[test]
@@ -1749,8 +1785,8 @@ mod career {
     use std::time::{Duration, Instant};
 
     use swofty_core::online::multiplayer::types::{
-        CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSummary,
-        SessionState, StepState,
+        CAREER_PLAYERS, Career, GameStatus, MemberStage, Phase, RoomInfo, RoomMode, RoomSettings,
+        RoomSummary, SessionState, StepState,
     };
 
     use super::super::career::{
@@ -2241,6 +2277,31 @@ mod career {
             followed(Some(coop), None, coop, false).is_none(),
             "a room just left"
         );
+    }
+
+    #[test]
+    fn only_a_private_race_room_takes_any_addon() {
+        let career = career_room(Some("5"));
+        let race = |public| RoomInfo {
+            public,
+            mode: RoomMode::Race,
+            career_id: None,
+            ..career.clone()
+        };
+        assert!(race(false).takes_any_addon());
+        assert!(!race(true).takes_any_addon());
+        assert!(
+            !career.public && !career.takes_any_addon(),
+            "a career's room is private too"
+        );
+        let settings = |public, mode| RoomSettings {
+            public,
+            mode,
+            ..RoomSettings::default()
+        };
+        assert!(settings(false, RoomMode::Race).takes_any_addon());
+        assert!(!settings(true, RoomMode::Race).takes_any_addon());
+        assert!(!settings(false, RoomMode::Career).takes_any_addon());
     }
 
     #[test]
@@ -2797,6 +2858,13 @@ mod career {
         let cover = state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap();
         cover.step = swofty_core::online::multiplayer::types::LIFTED_STEP.into();
         assert!(!shows_game_button(&state), "the player already sees the game");
+        for step in swofty_core::online::multiplayer::types::SAVE_STEPS {
+            state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap().step = step.into();
+            assert!(
+                !shows_game_button(&state),
+                "{step}: the player sees the game and its notice"
+            );
+        }
         state.game = Some(game("main_menu", false, false));
         assert!(!shows_game_button(&state), "the start is over");
     }
@@ -4046,7 +4114,7 @@ mod room_cosmetics {
     }
 
     #[test]
-    fn a_host_with_a_cosmetic_addon_no_room_takes_is_named_and_blocked() {
+    fn only_a_public_room_blocks_a_cosmetic_addon_that_isnt_the_addon_browsers() {
         assert_eq!(create_check(false, None), CreateCheck::Checking);
         let barred = vec![left("Seats", Barred::NotListed)];
         let check = RoomCheck {
@@ -4054,16 +4122,17 @@ mod room_cosmetics {
             barred: barred.clone(),
             listing: true,
         };
-        assert_eq!(create_check(false, Some(&check)), CreateCheck::Barred(&barred));
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Ready);
         assert_eq!(
             create_check(true, Some(&check)),
             CreateCheck::Unlisted(&check.unlisted)
         );
-        let gameplay_only = RoomCheck {
-            barred: Vec::new(),
+        let changed = RoomCheck {
+            unlisted: Vec::new(),
             ..check.clone()
         };
-        assert_eq!(create_check(false, Some(&gameplay_only)), CreateCheck::Ready);
+        assert_eq!(create_check(true, Some(&changed)), CreateCheck::Barred(&barred));
+        assert_eq!(create_check(false, Some(&changed)), CreateCheck::Ready);
     }
 
     #[test]
@@ -4073,12 +4142,11 @@ mod room_cosmetics {
             barred: vec![left("Seats", Barred::Unreachable)],
             listing: false,
         };
-        for public in [true, false] {
-            assert_eq!(
-                create_check(public, Some(&check)),
-                CreateCheck::Unreachable(vec!["Seats".into()])
-            );
-        }
+        assert_eq!(
+            create_check(true, Some(&check)),
+            CreateCheck::Unreachable(vec!["Seats".into()])
+        );
+        assert_eq!(create_check(false, Some(&check)), CreateCheck::Ready);
         assert_eq!(
             barred_lines(&check.barred),
             ["Seats: the Addon Browser can't be reached"]
