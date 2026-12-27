@@ -3,8 +3,13 @@ use std::time::{Duration, Instant};
 
 use swofty_core::online::multiplayer::types::{
     GameStatus, MemberStage, MemberState, MemberStats, Phase, PrintMatch, Problem, RelayStatus, Role,
-    RoomAddon, RoomAddons, RoomMode, RoomSummary, Rtt, Screen, SessionState, SessionStep, StepState, User,
+    RoomAddon, RoomAddons, RoomMode, RoomSettings, RoomSummary, Rtt, Screen, SessionState, SessionStep,
+    StepState, User,
 };
+
+use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
+use swofty_core::profile::VANILLA;
+use swofty_core::store::Store;
 
 use super::model::{
     GameState, OwnPrint, RETURN_WAIT, Start, Tile, Tone, content_check, content_word, exit_leaves,
@@ -16,9 +21,11 @@ use super::model::{
     fix_lines, game_after_room, leaves_on_exit, lobby_hint, repeats, room_focus, shows_ad, starting,
     step_title,
 };
-use super::state::{Lobby, join_local, outro_wait, room_sizes, unasked};
+use super::state::{
+    Lobby, join_local, outro_wait, room_sizes, starts_on_room_profile, unasked, vanilla_local,
+    vanilla_room_note,
+};
 use swofty_core::game_folder::reading::ReadWatch;
-use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
 use swofty_core::online::multiplayer::types::RoomContent;
 
 #[test]
@@ -60,6 +67,70 @@ fn a_cancelled_join_leaves_the_saved_room_profile_as_it_is() {
     assert!(
         file.exists(),
         "one that goes on writes it for a profile that doesn't read"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn vanilla_starts_a_race_room_on_the_room_profile_and_a_career_as_before() {
+    let create = |mode| {
+        Start::Create(RoomSettings {
+            mode,
+            ..RoomSettings::default()
+        })
+    };
+    let race = create(RoomMode::Race);
+    for start in [
+        &race,
+        &Start::Return("F1-ABC123".into()),
+        &Start::Join("F1-ABC123".into()),
+    ] {
+        assert!(starts_on_room_profile("vanilla", start));
+        assert!(!starts_on_room_profile("mine", start));
+    }
+    assert!(!starts_on_room_profile("vanilla", &create(RoomMode::Career)));
+}
+
+#[test]
+fn a_room_for_vanilla_plays_a_profile_with_the_loader_and_nothing_on() {
+    let root = std::env::temp_dir().join(format!("swofty-vanilla-room-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join(swofty_core::GAME_EXE), "exe").unwrap();
+    let store = Store::new(root.join("data"));
+    store.create_profile("mine", None).unwrap();
+    let vanilla = store.profile(VANILLA).unwrap();
+
+    let cancelled = ReadWatch::default();
+    cancelled.stop();
+    assert!(vanilla_local(&store, &game, &cancelled).is_err());
+    let file = store.profiles_dir().join(format!("{ROOM_PROFILE}.json"));
+    assert!(!file.exists(), "a cancelled start writes no room profile");
+
+    vanilla_local(&store, &game, &ReadWatch::default()).unwrap();
+    let room = store.profile(ROOM_PROFILE).unwrap();
+    assert!(!room.is_vanilla(), "a vanilla build leaves the loader out");
+    let core = swofty_core::addons::builtin::CORE_ID;
+    assert!(room.enabled().eq([core]), "only the launcher's own core is on");
+    assert_eq!(store.profile(VANILLA).unwrap(), vanilla);
+
+    for own in [core, swofty_core::updates::managed::ID] {
+        store
+            .update_profile(ROOM_PROFILE, |p| p.set_enabled(own, true))
+            .unwrap();
+    }
+    assert!(vanilla_room_note(&store, VANILLA, Some(ROOM_PROFILE)).is_some());
+    assert_eq!(vanilla_room_note(&store, "mine", Some(ROOM_PROFILE)), None);
+    assert_eq!(vanilla_room_note(&store, VANILLA, Some("-career")), None);
+    assert_eq!(vanilla_room_note(&store, VANILLA, None), None);
+    store
+        .update_profile(ROOM_PROFILE, |p| p.set_enabled("t.hosts", true))
+        .unwrap();
+    assert_eq!(
+        vanilla_room_note(&store, VANILLA, Some(ROOM_PROFILE)),
+        None,
+        "the host's addons are on"
     );
     std::fs::remove_dir_all(&root).ok();
 }

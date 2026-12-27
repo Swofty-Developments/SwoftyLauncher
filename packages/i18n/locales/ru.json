@@ -2591,5 +2591,8 @@
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Нет резервной копии собственного файла EA AntiCheat. В EA app выберите для F1 25 «Восстановить», затем снова нажмите «Играть».",
   "F1 25 left the lobby.": "F1 25 вышла из лобби.",
   "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25 вышла из лобби. Никто не сможет присоединиться, пока вы не нажмёте «Повторить».",
-  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 игрока {host} не в лобби. Игроку {host} нужно нажать «Повторить» в лаунчере."
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 игрока {host} не в лобби. Игроку {host} нужно нажать «Повторить» в лаунчере.",
+  "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "Эта комната запускает F1 25 с загрузчиком Swofty и без EA AntiCheat. Ваши аддоны остаются выключенными, а профиль Vanilla не меняется.",
+  "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "F1 25 нельзя запустить для этой комнаты без загрузчика Swofty. Выберите другой профиль и повторите попытку.",
+  "This version of F1 25 isn't supported in rooms yet.": "Эта версия F1 25 пока не поддерживается в комнатах."
 }

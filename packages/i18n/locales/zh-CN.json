@@ -1163,6 +1163,7 @@
   "This table has no rows in the stock database.": "此表在原版数据库中没有行。",
   "This update is no longer available or another version is already queued.": "此更新已不可用，或另一个版本已在队列中。",
   "Time Trial": "计时赛",
+  "Time Trial laps won't count with {names} enabled.": "启用 {names} 时，计时赛圈速不会计入成绩。",
   "Time Trial boards": "计时赛排行榜",
   "Time Trial laps show up here once they are uploaded.": "计时赛圈速上传后会显示在这里。",
   "Track can't be used": "赛道无法使用",
@@ -2590,5 +2591,8 @@
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "EA AntiCheat 原始文件的备份缺失。请在 EA app 中为 F1 25 选择“修复”，然后再次按“开始游戏”。",
   "F1 25 left the lobby.": "F1 25 离开了大厅。",
   "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25 离开了大厅。在你点击“重试”之前，其他人无法加入。",
-  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "{host} 的 F1 25 不在大厅中。{host} 需要在启动器中点击“重试”。"
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "{host} 的 F1 25 不在大厅中。{host} 需要在启动器中点击“重试”。",
+  "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "此房间将使用 Swofty 的加载器启动 F1 25，且不使用 EA AntiCheat。你的插件会保持关闭，Vanilla 配置不会改变。",
+  "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "没有 Swofty 的加载器，就无法为此房间启动 F1 25。请选择其他配置，然后重试。",
+  "This version of F1 25 isn't supported in rooms yet.": "房间暂不支持此版本的 F1 25。"
 }

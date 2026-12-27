@@ -1159,6 +1159,7 @@
   "This table has no rows in the stock database.": "Diese Tabelle hat in der Original-Datenbank keine Zeilen.",
   "This update is no longer available or another version is already queued.": "Dieses Update ist nicht mehr verfügbar oder eine andere Version ist bereits in der Warteschlange.",
   "Time Trial": "Zeitfahren",
+  "Time Trial laps won't count with {names} enabled.": "Zeitfahren-Runden zählen nicht, solange {names} aktiviert ist.",
   "Time Trial boards": "Zeitfahren-Bestenlisten",
   "Time Trial laps show up here once they are uploaded.": "Zeitfahren-Runden erscheinen hier, sobald sie hochgeladen sind.",
   "To": "Bis",
@@ -2635,5 +2636,8 @@
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Für die eigene Datei von EA AntiCheat fehlt die Sicherungskopie. Wähle in der EA app für F1 25 „Reparieren“ und drücke dann erneut „Spielen“.",
   "F1 25 left the lobby.": "F1 25 hat die Lobby verlassen.",
   "F1 25 left the lobby. Nobody can join until you press Retry.": "F1 25 hat die Lobby verlassen. Niemand kann beitreten, bis du auf „Erneut versuchen“ drückst.",
-  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 von {host} ist nicht in der Lobby. {host} muss im Launcher auf „Erneut versuchen“ drücken."
+  "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.": "F1 25 von {host} ist nicht in der Lobby. {host} muss im Launcher auf „Erneut versuchen“ drücken.",
+  "This room starts F1 25 with Swofty's loader and without EA AntiCheat. Your addons stay off, and your Vanilla profile isn't changed.": "Dieser Raum startet F1 25 mit Swoftys Loader und ohne EA AntiCheat. Deine Addons bleiben aus, und dein Vanilla-Profil wird nicht geändert.",
+  "F1 25 can't start for this room without Swofty's loader. Pick another profile and try again.": "F1 25 kann für diesen Raum nicht ohne Swoftys Loader starten. Wähle ein anderes Profil und versuche es erneut.",
+  "This version of F1 25 isn't supported in rooms yet.": "Diese Version von F1 25 wird in Räumen noch nicht unterstützt."
 }
