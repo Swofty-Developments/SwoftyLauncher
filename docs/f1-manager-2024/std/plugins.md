@@ -121,7 +121,9 @@ career::export_live([](Status s, std::string_view database) {
 });
 ```
 
-The bytes are the running career's SQLite database. `career::import_live` puts one back, `career::save_slot` and `load_slot` use saves of your own, and `career::hold` keeps the player's Continue until `let_go`.
+The bytes are the running career's SQLite database. `career::import_live` puts one back, `career::save_slot` and `load_slot` use saves of your addon's own, and `career::hold` keeps the player's Continue until `let_go`.
+
+`import_live` and `load_slot` [back up the player's career first](/f1-manager-2024/std/native#the-players-career-is-backed-up-first). When that fails, nothing is replaced and your callback gets the reason.
 
 ## Unreal objects
 

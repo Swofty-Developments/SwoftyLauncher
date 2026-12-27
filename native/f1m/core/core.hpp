@@ -122,6 +122,12 @@ public:
                  bool plugin = false);
     // Takes a capability into use without a call, for a subscription to its events.
     Status take(std::string_view capability);
+    // Whose a call that changes the career or its slots is: `addon`'s, or nobody's when the capability is the multiplayer
+    // room's.
+    std::string career_caller(std::string_view capability, const std::string &addon) const
+    {
+        return rooms(capability) ? std::string() : addon;
+    }
     // Gives back what `addon` has of the capability; every one with an empty name.
     void release(std::string_view capability, const std::string &addon);
 

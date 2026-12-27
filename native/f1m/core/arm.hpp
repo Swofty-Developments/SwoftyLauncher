@@ -26,6 +26,9 @@ struct Arm {
     // tables: {slot id, base id 1..26}.
     std::vector<std::pair<int64_t, int64_t>> track_bases;
 
+    // The launcher's folder of career backups, as the game opens it; empty when not named.
+    std::string backups;
+
     bool armed(std::string_view capability) const;
     // Whether `addon` listed `capability`.
     bool allows(std::string_view addon, std::string_view capability) const;

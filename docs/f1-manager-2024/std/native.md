@@ -61,7 +61,13 @@ try {
 | `std.race.puppet.begin()`, `.end()`, `.apply(frame, poses)`, `.incidents(on)` | `race.puppet` |
 | `std.tracks.status`, `.added`, `.list`, `.allowed(id)` | [`track.slots`](#track-slots) |
 
-`career.export()` gives the live career as `{ size, bytes }` in base64, and `import` takes the same. `mode` is `"live"` or `"reload"`. `save` and `load` use slots of their own, never the player's saves (`name`: a-z, 0-9, `_`, `-`, up to 32).
+`career.export()` gives the live career as `{ size, bytes }` in base64, and `import` takes the same. `mode` is `"live"` or `"reload"`. `save` and `load` use slots of your addon's own, which no other addon reaches and which are never the player's saves. A `name` is up to 32 of a-z, 0-9, `_` and `-`, and doesn't begin with `mp-`.
+
+### The player's career is backed up first
+
+Before an import or a load puts another career in, Swofty Std native copies the running career to the launcher's data folder, in `$DATA/games/f1_manager_24/career-backups/`, as `<date>-<time>-before-addon-<first, career or again>-<addon id>.sav` with the time in UTC. If the player's autosave is of another career, it is copied too, because the game autosaves the new career over it. When a copy fails, for example on a full disk, nothing is replaced: the call answers `unavailable` or `failed` with the reason, and the player sees a message. No addon can turn this off.
+
+The player gets a career back [from the copies](/f1-manager-2024/guide/db-editor#a-career-an-addon-replaced). The game goes on autosaving after an import, into the career you put in.
 
 `std.tracks.list` has one entry for each added track: `id`, `name`, and `key`, `addon`, `version` and `hash` where the game knows them. `key` names the track on every install. `id` can differ between two players.
 
@@ -204,7 +210,7 @@ When nothing on needs them, Play takes them out again, and so does [**Remove add
 the game's exe (e1bee7f15ce2) is not a build Swofty Std native knows (Steam 1.11.0, Epic 1.10.0, Epic 1.11.0); every native capability will be unavailable: build
 native on Epic 1.10.0: race.read will answer unavailable, its rows aren't all found on this build yet
 ```
-- **Linux.** Proton and Wine load their own `version.dll` unless told otherwise. For a copy Steam installed, Play first sets the game's Steam launch option `WINEDLLOVERRIDES="version=n,b" %command%`. Steam restarts once if it is running. For a copy Heroic starts, Play adds `version=n,b` to the `WINEDLLOVERRIDES` environment variable in Heroic's settings for the game, `GamesConfig/<app name>.json` in `~/.config/heroic` or, for its Flatpak, `~/.var/app/com.heroicgameslauncher.hgl/config/heroic`. A value already there stays (`dxgi=n` becomes `dxgi=n;version=n,b`), and so does every other setting. Heroic reads a game's settings once and keeps them until it closes, so a change made while Heroic is open stops that start: `Heroic is open and keeps the game settings it read until it closes: quit Heroic, from its tray icon too, then press Play again`. A settings file the launcher can't read stays as it is, with a warning, and the game starts without the native layer.
+- **Linux.** Proton and Wine load their own `version.dll` unless told otherwise. For a copy Steam installed, Play first sets the game's Steam launch option `WINEDLLOVERRIDES="version=n,b" %command%`. Steam restarts once if it is running. For a copy Heroic starts, Play adds `version=n,b` to the `WINEDLLOVERRIDES` environment variable in Heroic's settings for the game, `GamesConfig/<app name>.json` in `~/.config/heroic` or, for its Flatpak, `~/.var/app/com.heroicgameslauncher.hgl/config/heroic`. A value already there stays (`dxgi=n` becomes `dxgi=n;version=n,b`), and so does every other setting. Heroic reads a game's settings once and keeps them until it closes, so a change made while Heroic is open stops that start: `Heroic is open and keeps the game settings it read until it closes: quit Heroic, from its tray icon too, then press Play again`. A settings file the launcher can't read stays as it is, with a warning, and the game starts without the native layer. The launcher changes these settings only when an addon on ships a DLL or lists a capability, or for a track with an id of its own. An addon that has only JavaScript and needs `std.native` on Linux lists what it uses in its manifest, such as `"native": ["race.read"]`. Without that its calls can answer `unavailable: Swofty Std native is not running`.
 
 ```text
 native: set WINEDLLOVERRIDES=version=n,b in Heroic's settings for F1 Manager 2024 (…/heroic/GamesConfig/<app name>.json), so Wine loads version.dll from the game folder

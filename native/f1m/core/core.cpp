@@ -157,6 +157,7 @@ int Core::start(const Env &env)
     }
     if (arm) {
         arm_ = std::move(*arm);
+        live().set_backups(from_utf8(arm_.backups));
         std::string caps;
         for (const auto &c : arm_.capabilities)
             caps += (caps.empty() ? "" : ", ") + c;
@@ -1058,8 +1059,8 @@ void Core::run(const Call &call, Reply reply)
             reply(Status::refused(m + " takes {\"name\": \"<slot>\"}"), {});
             return;
         }
-        s = m == "save_slot" ? live().save_slot(args["name"].as_string(), queued)
-                             : live().load_slot(args["name"].as_string(), queued, call.conn);
+        s = m == "save_slot" ? live().save_slot(args["name"].as_string(), queued, career_caller(cap, call.addon))
+                             : live().load_slot(args["name"].as_string(), queued, call.conn, career_caller(cap, call.addon));
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_IMPORT_FILE && m == "import") {
@@ -1069,6 +1070,7 @@ void Core::run(const Call &call, Reply reply)
             reply(st, {});
             return;
         }
+        as.backup_for = career_caller(cap, call.addon);
         if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
             reply(Status::refused("import takes {\"bytes\": \"<base64>\"}"), {});
             return;
@@ -1084,6 +1086,7 @@ void Core::run(const Call &call, Reply reply)
             reply(st, {});
             return;
         }
+        as.backup_for = career_caller(cap, call.addon);
         if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
             reply(Status::refused("import takes {\"bytes\": \"<base64>\", \"mode\": \"live\" | \"reload\" | \"in_place\"}"), {});
             return;

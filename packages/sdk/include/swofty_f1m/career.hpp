@@ -39,7 +39,8 @@ template <class F> Status export_live(F fn)
     return detail::queued(&SwoftyF1mHost::career, &SwoftyF1mCareer::export_live, std::move(fn));
 }
 
-// Replaces the live career. reload: through the game's own load, for a change the game only takes there.
+// Replaces the live career. reload: through the game's own load, for a change the game only takes there. The career is
+// backed up for the player first; when that fails nothing is replaced and fn gets the reason.
 template <class F> Status import_live(std::string_view bytes, bool reload, F fn)
 {
     return detail::queued(&SwoftyF1mHost::career, &SwoftyF1mCareer::import_live, std::move(fn),

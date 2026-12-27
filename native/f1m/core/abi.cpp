@@ -25,6 +25,11 @@ Status allowed(const Plugin *caller, const char *capability, const char *method)
     return core().admit(capability, method, caller ? caller->addon : std::string(), 0, true);
 }
 
+std::string career_caller(const Plugin *caller)
+{
+    return core().career_caller(SWOFTY_F1M_CAP_CAREER_LIVE, caller ? caller->addon : std::string());
+}
+
 const Plugin NO_PLUGIN;
 
 Status known(const Plugin *caller)
@@ -262,10 +267,14 @@ SwoftyF1mStatus career_export(SwoftyF1mDoneFn done, void *user)
 
 SwoftyF1mStatus career_import(const void *bytes, size_t size, int mode, SwoftyF1mDoneFn done, void *user)
 {
-    Status s = allowed(CALLER, SWOFTY_F1M_CAP_CAREER_LIVE, "import");
+    const Plugin *caller = CALLER;
+    Status s = allowed(caller, SWOFTY_F1M_CAP_CAREER_LIVE, "import");
     if (s.ok() && (!bytes || !size))
         s = Status::refused("an import needs the image's bytes");
-    return to_c(s.ok() ? live().career_import(std::string(static_cast<const char *>(bytes), size), mode, answer(done, user)) : s);
+    if (!s.ok())
+        return to_c(s);
+    return to_c(live().career_import(std::string(static_cast<const char *>(bytes), size), mode, answer(done, user),
+                                     {{}, false, career_caller(caller)}));
 }
 
 SwoftyF1mStatus career_slot(const Plugin *caller, const char *method, const char *name, SwoftyF1mDoneFn done, void *user)
@@ -276,7 +285,8 @@ SwoftyF1mStatus career_slot(const Plugin *caller, const char *method, const char
     if (!s.ok())
         return to_c(s);
     bool load = std::strcmp(method, "load_slot") == 0;
-    return to_c(load ? live().load_slot(name, answer(done, user)) : live().save_slot(name, answer(done, user)));
+    return to_c(load ? live().load_slot(name, answer(done, user), 0, career_caller(caller))
+                     : live().save_slot(name, answer(done, user), career_caller(caller)));
 }
 SwoftyF1mStatus career_save_slot(const char *name, SwoftyF1mDoneFn done, void *user)
 {

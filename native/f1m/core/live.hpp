@@ -319,8 +319,12 @@ public:
         notice_ms_ = notice_ms, job_ms_ = job_ms;
     }
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
-    Status save_slot(std::string_view name, Done done);
-    Status load_slot(std::string_view name, Done done, uint64_t conn = 0);
+    // `addon`: whose slot it is; empty for a multiplayer room's own.
+    Status save_slot(std::string_view name, Done done, std::string addon = {});
+    // For an addon the career that runs and an autosave of another one are backed up first (ImportAs::backup_for).
+    Status load_slot(std::string_view name, Done done, uint64_t conn = 0, std::string addon = {});
+    // Where the running career goes before an addon replaces it; the tests name the free space.
+    void set_backups(std::filesystem::path dir, std::function<uint64_t(const std::filesystem::path &)> space = {});
     // The self-healing marker of career.looks (looks_guard.hpp); set before the first look call.
     void set_looks_guard(std::unique_ptr<LooksGuard> guard);
     // SWOFTY_F1M_LOOKS from the environment, handed to career.looks (Looks::set_env).
@@ -719,6 +723,8 @@ private:
         int64_t started_ms = 0, until_ms = 0;
         uintptr_t world = 0, handler = 0;
         bool own = false;
+        // An addon's career, not a room's.
+        bool addon = false;
     };
     std::optional<SlotJob> slot_job_;
     struct Import {
@@ -780,6 +786,13 @@ private:
     std::atomic<uint64_t> page_free_conn_{0};
     void poll_in_place();
     void end_in_place(Status st, std::string result = {});
+    // Backs up the career that runs under `handler`, 0 for none, and the autosave on disk when it is of another career:
+    // the next career's first autosave goes over it. For no addon it does nothing.
+    Status back_up(uintptr_t handler, const std::string &addon);
+    Status write_backups(uintptr_t handler, const std::string &addon, std::string *names);
+    CareerBackups backups_;
+    // The player was told that a backup failed; again only after one that worked.
+    bool backup_told_ = false;
     Status put_in(uintptr_t handler, const std::string &bytes, const ImportAs &as, TablesDiffer *changed);
     void see_world(const GameState &g);
     bool steady() const;
@@ -799,7 +812,7 @@ private:
     uint64_t memory_ticks_ = 0;
     void log_memory(const char *when);
     int64_t last_slot_poll_ms_ = 0;
-    Status start_slot(bool load, std::string_view name, Done done, uint64_t conn = 0);
+    Status start_slot(bool load, std::string_view name, Done done, uint64_t conn, std::string addon);
     SlotSites slot_sites() const;
     CareerSites career_sites() const;
     // Whether no worker thread is computing the race's next second, which reads and writes what a save step reads.

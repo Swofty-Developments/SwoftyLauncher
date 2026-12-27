@@ -368,6 +368,10 @@ pub struct Arm {
     /// The names [`TRACK_SLOTS`] adds, in id order; only with that capability armed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub track_slots: Vec<TrackSlot>,
+    /// The launcher's career backups ([`super::saves::BACKUPS`]) as the game opens them, where the core keeps the
+    /// running career before an addon puts another in its place; only with [`API`] armed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub backups: String,
 }
 
 const CAREER_LOOKS: &str = "career.looks";
@@ -418,6 +422,7 @@ pub fn arm_of(asks: &[(String, Vec<String>)], exe_sha256: &str) -> Option<Arm> {
         capabilities,
         addons,
         track_slots: Vec::new(),
+        backups: String::new(),
     })
 }
 
@@ -1010,11 +1015,13 @@ pub fn arm_with(
             capabilities: Vec::new(),
             addons: BTreeMap::new(),
             track_slots: Vec::new(),
+            backups: String::new(),
         },
         None => return clear(),
     };
     if api {
         arm.capabilities.push(API.to_owned());
+        arm.backups = career_backups(build_dir);
     }
     if !built.track_slots.is_empty() {
         let mut slots = built.track_slots.clone();
@@ -1063,7 +1070,7 @@ pub fn arm_with(
                 built.warnings.push(if guard_only {
                 format!(
                     "the game's exe ({}) is not a build Swofty Std native knows ({known_builds}); the crash guard is \
-                     not placed in this copy, so a calendar track the game has no data for ends it at startup",
+                     not placed in this copy, so a calendar track the game has no data for ends it at startup{no_dlls}",
                     &sha[..12]
                 )
             } else {
@@ -1269,6 +1276,12 @@ impl Owner {
         crate::platform::process::alive(self.pid)
             && Owner::of(self.pid).is_some_and(|o| (o.started - self.started).abs() <= OWNER_SLACK_MS)
     }
+}
+
+/// The career backups beside the build folder, as the game opens them.
+fn career_backups(build_dir: &Path) -> String {
+    let dir = build_dir.with_file_name(super::saves::BACKUPS_DIR);
+    game_path(&std::path::absolute(&dir).unwrap_or(dir))
 }
 
 /// The copy's `session.json`.

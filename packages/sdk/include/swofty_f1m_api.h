@@ -15,7 +15,11 @@ extern "C" {
    entries at the end, so a plugin reads an entry only when the table's size covers it (SWOFTY_F1M_HAS). Every call
    answers a SwoftyF1mStatus; its reason is a string the core keeps for the life of the process. A call that needs the
    game thread is queued and answers through its completion callback, on the game thread; the status it returns at
-   once is SWOFTY_F1M_OK when it was queued. Events are called on the game thread unless the table says otherwise. */
+   once is SWOFTY_F1M_OK when it was queued. Events are called on the game thread unless the table says otherwise.
+
+   The core knows the calling plugin by the address its call returns to. A compiler can turn the last call of a function
+   into a jump, and the call is then refused as coming from no addon. The C++ headers in swofty_f1m/ see to that; build C
+   that calls the tables itself with -fno-optimize-sibling-calls. */
 
 #define SWOFTY_F1M_API_VERSION 1
 
@@ -84,7 +88,9 @@ typedef void (*SwoftyF1mJobFn)(void *user);
    capability: the status of a capability by name (SWOFTY_F1M_CAP_*).
    state: game.state() as JSON ({ build, screen, career_loaded, team_id, day, advancing, saving, weekend_stage,
    in_session }) into json (cap bytes, NUL-terminated); *len gets the length it needs.
-   subscribe / unsubscribe: an event callback (SWOFTY_F1M_EVENT_*), called on the game thread.
+   subscribe / unsubscribe: an event callback (SWOFTY_F1M_EVENT_*), called on the game thread. Unsubscribe on the game
+   thread too, for example in a post job: from another thread the callback may still run once afterwards, so keep what
+   user points at until then.
    post: runs job on the game thread at the next engine tick.
    build: the running exe's SHA-256, 64 hex digits.
    session_nonce: the nonce of the session grant the launcher wrote for this start, "" without one.
@@ -117,7 +123,11 @@ typedef struct SwoftyF1mGame {
    export_live: the live career database's bytes, through the game's own export under the save handler's lock.
    import_live: replaces the live career with bytes, mode SWOFTY_F1M_IMPORT_LIVE or SWOFTY_F1M_IMPORT_RELOAD. A live import that touches what the game only rebuilds on load is refused with reload
    suggested.
-   save_slot / load_slot: the game's own save and load into std-owned slots under SaveGames/Swofty/.
+   save_slot / load_slot: the game's own save and load into slots of the calling addon, which no other addon reaches. A
+   name is 1 to 32 of a-z, 0-9, _ and -, and does not begin with mp-.
+   import_live and load_slot back up the running career first, and the player's autosave when it is of another career, in
+   the launcher's folder of career backups. When that fails they answer unavailable or failed and the career stays. The
+   game autosaves the new career like any other.
    flow_hold / flow_release: keeps the player's Continue (reported as SWOFTY_F1M_EVENT_CONTINUE_PRESSED) instead of
    advancing, showing reason on the SWOFTY menu.
    flow_advance_to: runs days until `day` or until the game stops by itself (SWOFTY_F1M_EVENT_ADVANCED).

@@ -78,6 +78,11 @@ static void arm_files()
                "each addon is allowed only what it listed");
         expect(a->allows("swofty.mp", "game") && !a->allows("other", "game"), "game: allowed to an addon that listed anything");
     }
+    expect(a && a->backups.empty(), "an arm.json without a folder for career backups names none");
+    auto b = parse_arm("{\"schema\": 1, \"backups\": \"Z:\\\\career-backups\", " +
+                           arm_json("[]").substr(arm_json("[]").find("\"exe_sha256\"")),
+                       &why);
+    expect(b && b->backups == "Z:\\career-backups", "the folder for career backups is read from arm.json");
     expect(!parse_arm("{\"schema\": 2}", &why) && has(why, "schema"), "another schema does not parse");
     expect(!parse_arm("{\"schema\": 1, \"exe_sha256\": \"12\", \"capabilities\": []}", &why) && has(why, "exe_sha256"),
            "a short SHA-256 does not parse");
