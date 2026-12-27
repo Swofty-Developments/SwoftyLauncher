@@ -2,17 +2,19 @@
 //! started to play with the host uses. The player's own profiles stay as they are.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
+use super::fingerprint::counted_options;
 use super::types::{CareerKind, CareerProfile, HostAddon, HostPrint, RoomAddons, SetCandidate, is_companion};
 use crate::addons::builtin::CORE_ID;
 use crate::addons::files::{SinceInstall, since_install};
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage};
 use crate::install::Game;
-use crate::manifest::{AddonManifest, Binds, Multiplayer};
+use crate::manifest::{AddonManifest, AddonOption, Binds, Multiplayer};
 use crate::profile::{CareerCalendar, Profile};
 use crate::store::Store;
 
@@ -364,15 +366,16 @@ pub fn install_all(
 
 /// Installs a listed version from the Addon Browser the way its page does, with what it requires, into no
 /// profile in particular: a new addon goes into every profile, off. The download is checked against the
-/// listing's SHA-256.
+/// listing's SHA-256. `kept` is told the name of each addon whose copy it replaced, and where that copy is now.
 pub fn install_listed(
     store: &Store,
     catalog: &[Addon],
     addon: &Addon,
     v: &catalog::Version,
+    kept: &dyn Fn(&str, PathBuf),
     bytes: &dyn Fn(u64),
 ) -> Result<(), String> {
-    catalog::requires::install(store, catalog, addon, v, &|e| {
+    catalog::requires::install_for_room(store, catalog, addon, v, kept, &|e| {
         if let Event::Stage(Stage::Downloading(n)) = e {
             bytes(n);
         }
@@ -485,7 +488,7 @@ fn lacking(on: &[String], installed: &BTreeMap<String, AddonManifest>) -> Vec<St
 }
 
 /// Gives `p` the player's `own` option values that a match leaves out. A cosmetic addon plays with the player's
-/// own values, whether or not the host's list or a career's set has it too. Any other addon takes them only for
+/// own values, unless the room compares it. Any other addon takes them only for
 /// its cosmetic options that have no value yet: a value the host or a career's setup gives stays. One that binds
 /// the database changes what the build makes of the addon, which the match compares, so it keeps its default;
 /// the core's own are counted the same whatever their value.
@@ -493,7 +496,7 @@ fn keep_own_options(p: &mut Profile, own: &Profile, installed: &BTreeMap<String,
     let on: Vec<String> = p.enabled().map(str::to_owned).collect();
     for m in on.iter().filter_map(|id| installed.get(id)) {
         let own = own.options.get(&m.id);
-        if m.multiplayer() == Multiplayer::Cosmetic {
+        if m.multiplayer() == Multiplayer::Cosmetic && !p.compared.contains(&m.id) {
             p.options.remove(&m.id);
             if let Some(own) = own {
                 p.options.insert(m.id.clone(), own.clone());
@@ -535,8 +538,8 @@ pub fn listing_now(root: &Path) -> Option<Vec<Addon>> {
     catalog::fetch(root).ok().or_else(|| catalog::cached(root))
 }
 
-/// Why a room's game leaves off a cosmetic addon of the player's own. A cosmetic addon is not part of the
-/// match between players, so only the Addon Browser's copy, as installed, goes into one.
+/// Why a room's game leaves off a cosmetic addon of the player's own. The Addon Browser's copy, as installed,
+/// is not part of the match between players. Any other goes only into a private race room whose host has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Barred {
     /// The installed copy isn't a download the Addon Browser lists.
@@ -562,7 +565,7 @@ pub struct RoomCheck {
     /// The addons the Addon Browser doesn't list as installed here. A public room can't use them, as the
     /// players who join couldn't install them.
     pub unlisted: Vec<String>,
-    /// The cosmetic addons no room can use.
+    /// The cosmetic addons only a private race room can use, which compares them ([`host_compares`]).
     pub barred: Vec<LeftOff>,
     /// Whether the Addon Browser's listing was read.
     pub listing: bool,
@@ -611,6 +614,51 @@ fn barred_among<'a>(
         .into_iter()
         .filter_map(|m| barred(store, listed.as_deref(), m))
         .collect()
+}
+
+/// The cosmetic addons `profile` has on that its player, hosting a private race room, lists for everyone to have:
+/// the ones that aren't the Addon Browser's own copies, or can't be checked. It reads their files, so keep it off
+/// the UI thread.
+pub fn host_compares(
+    store: &Store,
+    profile: &Profile,
+    listing: impl FnOnce() -> Option<Vec<Addon>>,
+) -> crate::Result<Vec<String>> {
+    let left_off = barred_among(store, profile.enabled(), &store.addons()?, listing);
+    Ok(left_off.into_iter().map(|l| l.id).collect())
+}
+
+/// [`host_compares`] for one room, read again only once the profile has other addons or versions on. What was
+/// read without the Addon Browser's listing isn't kept.
+#[derive(Default)]
+pub struct HostCompares(Mutex<Option<(Vec<String>, Vec<String>)>>);
+
+impl HostCompares {
+    pub fn ids(
+        &self,
+        store: &Store,
+        profile: &Profile,
+        listing: impl FnOnce() -> Option<Vec<Addon>>,
+    ) -> crate::Result<Vec<String>> {
+        let installed = store.addons()?;
+        let on: Vec<String> = profile
+            .enabled()
+            .filter_map(|id| installed.get(id))
+            .map(|m| format!("{} {}", m.id, m.version))
+            .collect();
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, ids)) = known.as_ref().filter(|(at, _)| *at == on) {
+            return Ok(ids.clone());
+        }
+        let mut unchecked = false;
+        let ids = host_compares(store, profile, || {
+            let listed = listing();
+            unchecked = listed.is_none();
+            listed
+        })?;
+        *known = (!unchecked).then(|| (on, ids.clone()));
+        Ok(ids)
+    }
 }
 
 /// The cosmetic addons `profile` has on that a room can't use. It reads their files, so keep it off the UI
@@ -704,6 +752,16 @@ pub fn write_room_profile(
     cosmetic.retain(|id| left_off.iter().all(|l| l.id != *id));
     let kept = store.profile(ROOM_PROFILE).ok();
     let mut p = room_profile(addons, options, &cosmetic, &installed, kept.as_ref());
+    p.compared = p
+        .enabled()
+        .filter(|id| addons.iter().any(|h| h.id == *id))
+        .filter(|id| {
+            installed
+                .get(*id)
+                .is_some_and(|m| m.multiplayer() == Multiplayer::Cosmetic)
+        })
+        .map(str::to_owned)
+        .collect();
     if let Some(own) = &own {
         keep_own_options(&mut p, own, &installed);
     }
@@ -807,6 +865,82 @@ pub fn career_candidates(
         }
     }
     if missing.is_empty() { Ok(out) } else { Err(missing) }
+}
+
+/// The most the room server takes of one addon's option values, as JSON with every character in ASCII.
+const SET_OPTIONS_MAX: usize = 8 << 10;
+
+/// The option values an addon goes into a career's set with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CareerOptions {
+    /// Every value the match counts, the ones at their default too: the room server compares the whole list with
+    /// each player's fingerprint. `None` when all are at their default, which needs no list.
+    pub values: Option<BTreeMap<String, Value>>,
+    /// The options that aren't at their default because of the player's values, with those.
+    pub changed: Vec<(AddonOption, Value)>,
+    /// Why a value stays at its default, for the log.
+    pub refused: Vec<String>,
+}
+
+/// What a career of `kind` with `setup` takes of `given`, one player's option values for its addon `m`. An option
+/// that is cosmetic, a key, hidden or on a career setup page doesn't count: the career or each player decides it.
+/// A value `m` doesn't take stays at its default.
+pub fn career_options(
+    m: &AddonManifest,
+    given: &BTreeMap<String, Value>,
+    kind: CareerKind,
+    setup: Option<&Value>,
+) -> CareerOptions {
+    let mut out = CareerOptions::default();
+    if given.is_empty() || m.multiplayer() == Multiplayer::Cosmetic {
+        return out;
+    }
+    let pages = [&m.career_setup, &m.career_setup_my_team];
+    let set_up = |id: &String| pages.into_iter().flatten().any(|page| page.options.contains(id));
+    let mut p = Profile::new(CAREER_PROFILE);
+    let mut values = BTreeMap::new();
+    for (id, value) in given {
+        let Some(o) = m.options.iter().find(|o| o.id == *id) else {
+            out.refused.push(format!("{} has no option {id}", m.id));
+            continue;
+        };
+        if o.hidden || o.kind.is_button() || o.multiplayer == Some(Multiplayer::Cosmetic) || set_up(id) {
+            continue;
+        }
+        match o.normalise(value) {
+            None => out
+                .refused
+                .push(format!("{}.{id} doesn't take the value it has", m.id)),
+            Some(v) if v == o.default_value() => {}
+            Some(v) => {
+                out.changed.push((o.clone(), v.clone()));
+                values.insert(id.clone(), v);
+            }
+        }
+    }
+    if values.is_empty() {
+        return out;
+    }
+    if kind.addons().first() == Some(&m.id.as_str()) {
+        values.extend(kind.setup_options(setup));
+    }
+    p.options.insert(m.id.clone(), values);
+    let counted = counted_options(m, &p);
+    if ascii_len(&counted) > SET_OPTIONS_MAX {
+        out.changed.clear();
+        out.refused
+            .push(format!("{}'s values are more than a career's set holds", m.id));
+        return out;
+    }
+    out.values = Some(counted);
+    out
+}
+
+fn ascii_len(values: &BTreeMap<String, Value>) -> usize {
+    let text = serde_json::to_string(values).unwrap_or_default();
+    text.chars()
+        .map(|c| if c.is_ascii() { 1 } else { 6 * c.len_utf16() })
+        .sum()
 }
 
 /// `catalog` with the addons only career rooms list (`room`) that it doesn't have.

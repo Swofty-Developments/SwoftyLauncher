@@ -12,6 +12,7 @@
 #include "core/live/input_devices.hpp"
 #include "core/live/live_car.hpp"
 #include "core/frontend/view_state.hpp"
+#include "core/runtime/version.hpp"
 #include "core/services/lap_host.hpp"
 #include "core/services/lap_marks_logic.hpp"
 #include "core/services/lap_notice_logic.hpp"
@@ -440,10 +441,6 @@ int mark(int32_t lap, int32_t which, int32_t game_ms)
     marks_wake.notify_one();
     return 1;
 }
-
-#ifndef SWOFTY_CORE_VERSION
-#define SWOFTY_CORE_VERSION ""
-#endif
 
 const char *core_version() { return SWOFTY_CORE_VERSION; }
 

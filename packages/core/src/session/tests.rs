@@ -184,6 +184,19 @@ fn profiles_are_on_unless_turned_off() {
 }
 
 #[test]
+fn a_rooms_addons_are_installed_by_themselves_unless_turned_off() {
+    assert!(serde_json::from_str::<Config>("{}").unwrap().room_addons_auto);
+    let json = serde_json::to_string(&Config::default()).unwrap();
+    assert!(!json.contains("room_addons_auto"));
+    let off = Config {
+        room_addons_auto: false,
+        ..Config::default()
+    };
+    let json = serde_json::to_string(&off).unwrap();
+    assert!(!serde_json::from_str::<Config>(&json).unwrap().room_addons_auto);
+}
+
+#[test]
 fn off_addons_are_left_out_of_updates_unless_turned_on() {
     assert!(!Config::default().update_off_addons);
     assert!(!serde_json::from_str::<Config>("{}").unwrap().update_off_addons);
@@ -293,6 +306,20 @@ fn discord_rich_presence_is_opt_in_and_remembered() {
             .unwrap()
             .discord_rich_presence
     );
+}
+
+#[test]
+fn store_start_is_independent_after_migrating_shared_preference() {
+    use crate::game::GameId::*;
+    let mut config: Config = serde_json::from_str(r#"{"launch":{"start_steam":false}}"#).unwrap();
+    assert!(!config.launch.start_store_for(F1Manager24));
+    config.launch.set_start_store_for(F1Manager24, true);
+    assert!(!config.launch.start_store);
+    config.launch.set_start_store_for(F1_25, true);
+    let saved: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+    assert!(saved.launch.start_store_for(F1_25));
+    assert!(saved.launch.start_store_for(F1Manager24));
+    assert!(!saved.launch.start_store_for(Overcooked2));
 }
 
 #[test]
