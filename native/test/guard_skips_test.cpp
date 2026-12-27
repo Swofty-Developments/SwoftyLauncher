@@ -125,6 +125,11 @@ int main()
     for (const char *value : {"", "0", "off", "on", "true", "11", "2"})
         expect(!guards::switch_on(value), "anything but 1 leaves what is off by default off");
     expect(!guards::switch_on(nullptr), "an unset value leaves what is off by default off");
+    expect(guards::part_on(nullptr, false), "a part without a variable of its own goes in with its guard");
+    expect(!guards::part_on("SWOFTY_TYRE_CANDIDATES", guards::switch_on(nullptr)) &&
+               !guards::part_on("SWOFTY_TYRE_CANDIDATES", guards::switch_on("0")),
+           "a part that is off by default is not offered");
+    expect(guards::part_on("SWOFTY_TYRE_CANDIDATES", guards::switch_on("1")), "and is with its variable at 1");
 
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

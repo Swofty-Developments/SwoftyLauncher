@@ -274,6 +274,8 @@ pub struct Here {
     /// Every addon installed, on or off, by id and version: what a room session can play with, since it plays with
     /// exactly the room's addons on.
     pub installed: Vec<(String, String)>,
+    /// The id this install gives each addon track, by `<addon>/<record key>` ([`super::tracks::ids::settle`]).
+    pub track_ids: std::collections::BTreeMap<String, u32>,
     pub running: bool,
 }
 
@@ -307,6 +309,7 @@ impl Here {
             steam_build,
             addons: ids(store.on()),
             installed: ids(store.read().0),
+            track_ids: super::tracks::ids::Known::read(root).store,
             running: !super::play::running().is_empty(),
         }
     }

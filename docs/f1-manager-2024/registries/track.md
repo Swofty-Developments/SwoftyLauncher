@@ -235,6 +235,7 @@ The launcher gives each installed track its id and remembers it by `<addon id>/<
 - A track gets the `id` it declares when no other track has it. A career that already races that id is then repaired by installing the track.
 - Else it gets the lowest free id from 45 up, never one a career save uses.
 - Should no id be left, the track is left out with a warning.
+- With the environment variable `SWOFTY_F1M_TRACK_IDS=off`, a track gets only the id it declares, and the second of two with one id is left out.
 
 Careers keep their races by the id, so keep the record's key in every version of the addon, and keep an `id` you have published. Another computer can give a track another id when the one it declares is taken there. The published track addons have these, which no other track is given:
 

@@ -71,7 +71,7 @@ struct Within {
 
 // A further mixin set a SiteGuard offers in its own set, under the guard's variable: offered when its own bindings
 // resolve and its sites lie in the functions `within` names, whether or not the guard's set did, and settled with its
-// own armed or did-not-install line.
+// own armed or did-not-install line. A part with `on_env` is off by default: only that variable at 1 offers it.
 struct SitePart {
     const char *set;
     const char *name;
@@ -80,6 +80,7 @@ struct SitePart {
     std::vector<Within> within = {};
     std::vector<SwoftyMixin> mixins;
     const char *armed;
+    const char *on_env = nullptr;
 };
 
 struct SiteGuardSpec {

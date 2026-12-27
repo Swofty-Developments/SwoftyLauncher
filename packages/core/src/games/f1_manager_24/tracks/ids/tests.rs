@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use super::*;
+use crate::games::f1_manager_24::build::addons::{Folder, Source};
 
 fn want(addon: &str, declared: Option<u32>) -> Wanted {
     Wanted {
@@ -152,4 +153,35 @@ fn lent_ids_are_used_until_taken_back_and_never_kept() {
     take_back(&root.0).unwrap();
     take_back(&root.0).unwrap();
     assert_eq!(root.give(&on).ids, own);
+}
+
+#[test]
+fn switched_off_a_track_has_only_the_id_it_declares() {
+    let wanted = [
+        want("a.one", Some(31)),
+        want("b.two", Some(31)),
+        want("c.three", None),
+        want("d.four", Some(60)),
+        want("e.five", Some(5)),
+    ];
+    let got = declared_only(&wanted);
+    let ids = BTreeMap::from([("a.one/t".to_owned(), 31), ("d.four/t".to_owned(), 60)]);
+    assert_eq!(got.ids, ids);
+    let left = ["b.two/t", "c.three/t", "e.five/t"].map(str::to_owned);
+    assert_eq!(got.full, BTreeSet::from(left));
+}
+
+#[test]
+fn settling_gives_ids_before_any_build() {
+    let root = Root::new("settle");
+    for id in ["a.one", "b.two"] {
+        let addon = root.addon(id, Some(31));
+        let manifest =
+            json!({ "id": id, "name": id, "version": "1.0.0", "compat": { "game": "f1_manager_24" } });
+        std::fs::write(addon.dir.join("swofty.json"), manifest.to_string()).unwrap();
+    }
+    Folder::new(&root.0).track_ids(&Schemas::built_in());
+    let known = Known::read(&root.0).store;
+    let ids: BTreeSet<u32> = known.values().copied().collect();
+    assert_eq!((known.len(), ids.len()), (2, 2), "{known:?}");
 }

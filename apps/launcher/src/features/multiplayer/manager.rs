@@ -1618,6 +1618,7 @@ impl Shell {
         self.manager_run(
             Work::UpdateAddons,
             move |ask, client| {
+                swofty_core::games::f1_manager_24::tracks::ids::settle(&ask.root);
                 ask.with(|here| {
                     let on = |id: &str| here.addons.iter().any(|(on, _)| on == id);
                     if let Some(id) = super::manager_addons::season_dropped(&set, on) {
@@ -1810,6 +1811,7 @@ pub(crate) fn before_start(
     if let (Some(c), Some(t)) = (client.as_ref(), token)
         && c.room().is_some()
     {
+        swofty_core::games::f1_manager_24::tracks::ids::settle(root);
         c.live_start(t, &Here::read(root, &saves_folder()?, Some(copy)))
             .map_err(|e| sentence(&e))?;
     }

@@ -18,10 +18,16 @@ use crate::{Loaded, Result, io_err};
 pub const FILE: &str = "track-ids.json";
 /// The host's ids while this install is a room's guest.
 pub const LENT_FILE: &str = "track-ids-lent.json";
+/// `off` gives a track only the id it declares: of two that declare one, the second is left out.
+pub const ENV: &str = "SWOFTY_F1M_TRACK_IDS";
 const LOCK: &str = "track-ids.lock";
 const VERSION: u32 = 1;
 /// The first id given to a track that can't have the one it declares.
 const FIRST_GIVEN: u32 = 45;
+
+fn off() -> bool {
+    std::env::var(ENV).as_deref() == Ok("off")
+}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct File {
@@ -44,6 +50,8 @@ pub struct Given {
     ids: BTreeMap<String, u32>,
     /// The records no id is left for.
     full: BTreeSet<String>,
+    /// Only declared ids are given ([`ENV`]).
+    declared_only: bool,
     pub warnings: Vec<String>,
 }
 
@@ -68,8 +76,12 @@ impl Given {
                 return true;
             }
             if self.full.contains(&r.id) {
+                let why = match self.declared_only {
+                    true => "it declares no track id, or another track has it",
+                    false => "the game has no track id left for it; remove a track addon",
+                };
                 warnings.push(format!(
-                    "{}: {}: track {} is left out: the game has no track id left for it; remove a track addon",
+                    "{}: {}: track {} is left out: {why}",
                     r.addon, r.file, r.key
                 ));
                 return false;
@@ -93,6 +105,9 @@ impl Known {
 
     /// The ids kept in the game's data folder `dir`.
     pub(crate) fn at(dir: &Path) -> Self {
+        if off() {
+            return Self::default();
+        }
         Self {
             store: crate::read_json::<File>(&dir.join(FILE))
                 .map(|f| f.tracks)
@@ -212,6 +227,29 @@ fn assign(
     full
 }
 
+/// The declared ids alone, to the first track of `wanted` that asks for each.
+fn declared_only(wanted: &[Wanted]) -> Given {
+    let mut out = Given {
+        declared_only: true,
+        ..Given::default()
+    };
+    let mut used = BTreeSet::new();
+    for w in wanted {
+        match w
+            .declared
+            .filter(|&d| Slot::new_id(d).is_some() && used.insert(d))
+        {
+            Some(d) => {
+                out.ids.insert(w.key.clone(), d);
+            }
+            None => {
+                out.full.insert(w.key.clone());
+            }
+        }
+    }
+    out
+}
+
 /// Every installed record that takes an id of its own: the ones of the addons on first, the one that had a shared id
 /// before (the player's pick, else the higher priority, else the later addon) ahead of the other.
 fn wanted(on: &[OnAddon], installed: &[OnAddon], picks: &Picks, schemas: &Schemas) -> Vec<Wanted> {
@@ -291,6 +329,9 @@ pub fn give(
     if wanted.is_empty() {
         return out;
     }
+    if off() {
+        return declared_only(&wanted);
+    }
     let dir = root.join(GAME_DIR);
     let _held_lock = lock(&dir)
         .map_err(|e| out.warnings.push(format!("track ids: {e}")))
@@ -356,6 +397,12 @@ fn overlay(ids: &mut BTreeMap<String, u32>, lent: &BTreeMap<String, u32>, wanted
     ids.retain(|k, id| !lent.contains_key(k) && !theirs.contains(id));
     ids.extend(lent.iter().map(|(k, &id)| (k.clone(), id)));
     assign(ids, wanted, &theirs, false);
+}
+
+/// Gives every installed track in `root` its id now, as the next build would, so a room hears the host's before Play.
+pub fn settle(root: &Path) {
+    use crate::games::f1_manager_24::build::addons::{Folder, Source};
+    Folder::new(root).track_ids(&build::Std::find().schemas);
 }
 
 /// Has the next builds in `root` use the room host's ids `map`, by `<addon>/<record key>`, until [`take_back`].

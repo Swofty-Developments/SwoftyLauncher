@@ -96,7 +96,11 @@ SwoftyF1mStatus game_post(SwoftyF1mJobFn job, void *user)
 {
     if (!job)
         return to_c(Status::refused("no job"));
-    return to_c(game_queue().post([job, user] { job(user); }));
+    const auto at = reinterpret_cast<uintptr_t>(job);
+    return to_c(game_queue().post([job, user, at, owner = plugins().at(at)] {
+        if (plugins().at(at) == owner)
+            job(user);
+    }));
 }
 
 const char *game_build() { return intern(core().build_sha()); }
@@ -130,11 +134,7 @@ SwoftyF1mStatus game_release(const char *capability)
     return to_c(s);
 }
 
-const swofty::json::Value *option(const Plugin &p, const char *id)
-{
-    const auto it = p.options.find(id ? id : "");
-    return it == p.options.end() ? nullptr : &it->second;
-}
+const swofty::json::Value *option(const Plugin &p, const char *id) { return p.options.find(id ? id : ""); }
 
 Status no_option(const char *id, const char *kind)
 {

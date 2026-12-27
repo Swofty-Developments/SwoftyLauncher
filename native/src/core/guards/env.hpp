@@ -12,4 +12,7 @@ inline bool switch_off(const char *value)
 // For a switch that is off by default: only 1 turns it on.
 inline bool switch_on(const char *value) { return value && value[0] == '1' && value[1] == 0; }
 
+// Whether a part of a guard goes in: always without a variable of its own, else only with that variable at 1.
+inline bool part_on(const char *on_env, bool on) { return !on_env || on; }
+
 }

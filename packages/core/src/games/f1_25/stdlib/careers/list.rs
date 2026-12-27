@@ -1934,7 +1934,7 @@ mod tests {
     fn a_steam_session_lists_its_launcher_store_or_the_steam_save() {
         let root = scratch("steam");
         let steam = game_copy(&root, false);
-        let remote = root.join("Steam/userdata/843502855/3059520/remote");
+        let remote = root.join("Steam/userdata/123456789/3059520/remote");
         let own = Location::steam(&remote).unwrap();
         save_with(
             &remote,

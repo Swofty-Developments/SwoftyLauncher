@@ -398,6 +398,8 @@ void physics_ops_flow(uint32_t to, const char *name);
 void physics_ops_tick();
 // Finds the route record behind the load-stall report's front end boot route section (boot_route.cpp).
 void boot_route_setup();
+// Finds the resource module behind the load-stall report's asset loader section (asset_loader.cpp).
+void asset_loader_setup();
 void tyre_models_tick();
 void tyre_models_drop();
 void garage_placement_reset();

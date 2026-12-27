@@ -179,12 +179,14 @@ The answer to a `car_setup` order for another player's car has `setup` with what
 
 ## At Play
 
-With an addon on that lists a capability or ships a DLL, or with an added track, **Play** puts three files in the game's own folder, next to its exe in `F1Manager24/Binaries/Win64/`. They are the only files the launcher ever puts in the game folder:
+With an addon on that has JavaScript, ships a DLL or lists a capability, or with an added track, **Play** puts these files in the game's own folder, next to its exe in `F1Manager24/Binaries/Win64/`. They are the only files the launcher ever puts in the game folder:
 
 ```text
 version.dll                     Swofty Std native
 swofty/native/swofty_std.dll    Swofty Std native
-swofty/native/arm.json          the capabilities the addons on ask for, and the exe they are for
+swofty/native/arm.json          what the launcher turned on, and the exe it is for
+swofty/native/plugins.json      the addons' DLLs and the added tracks
+swofty/native/plugins/          the addons' DLLs
 ```
 
 ```text

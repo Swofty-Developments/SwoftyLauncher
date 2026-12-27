@@ -480,10 +480,10 @@ static void points_tests()
            "a sprint weekend's main race runs on the box's points");
     expect(*sprint == sprint_points, "and its sprint keeps the game's");
     expect(box.put_back() == 2 && *main_race == stock_ptr && *sprint == sprint_points, "put back restores the main race");
-    expect(era::race_sessions(ok, two.data(), false).size() == 1, "SWOFTY_SPRINT_WEEKEND_POINTS=0 leaves sprint weekends out");
-    expect(era::sprint_weekends_run(false, false) && !era::sprint_weekends_run(true, false),
-           "sprint weekends run on the box's points until the switch turns them off");
-    expect(!era::sprint_weekends_run(false, true), "a co-op career keeps the game's on both sides");
+    expect(era::race_sessions(ok, two.data(), false).size() == 1, "without the switch sprint weekends are left out");
+    expect(!era::sprint_weekends_run(false, false) && era::sprint_weekends_run(true, false),
+           "sprint weekends run on the box's points only with the switch on");
+    expect(!era::sprint_weekends_run(true, true), "a co-op career keeps the game's on both sides");
 
     era::PointsSwaps swaps;
     uint64_t ours = reinterpret_cast<uint64_t>(found);

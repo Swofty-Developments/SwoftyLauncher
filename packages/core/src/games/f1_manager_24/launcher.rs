@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::UNIX_EPOCH;
 
 use serde_json::Value;
@@ -207,8 +207,6 @@ impl GameFiles for Files {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-
-    use swofty_addon::launcher::GameFiles;
 
     use super::*;
     use crate::addons::registry::{Files as HostFiles, Host};

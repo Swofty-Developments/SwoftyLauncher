@@ -127,6 +127,26 @@ const std::vector<Need> &needs()
     return list;
 }
 
+// A hook on one instruction of the game's (its row's site), not on a function's start.
+bool at_site(Hook h)
+{
+    switch (h) {
+    case Hook::controller_for:
+    case Hook::start_tyre:
+    case Hook::practice_setup:
+    case Hook::release_card:
+    case Hook::ers_limit:
+    case Hook::warned_limit:
+    case Hook::ai_team_filter:
+    case Hook::team_data_build:
+    case Hook::team_row_copy:
+    case Hook::car_da_load:
+        return true;
+    default:
+        return false;
+    }
+}
+
 std::string team_names(const std::vector<int64_t> &teams)
 {
     std::string out = teams.size() == 1 ? "team " : "teams ";
@@ -297,9 +317,7 @@ void Live::install_hooks(const char *when)
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::start_tyre || n.hook == Hook::practice_setup ||
-                 n.hook == Hook::release_card || n.hook == Hook::ers_limit || n.hook == Hook::warned_limit ||
-                 n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build || n.hook == Hook::team_row_copy)
+        else if (at_site(n.hook))
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -359,7 +377,7 @@ void Live::install_hooks(const char *when)
                 why = "no game to hook";
             else if (it == rows_.end() || !it->second.why.empty())
                 why = id;
-            else if (h == Hook::car_da_load)
+            else if (at_site(h))
                 why = p_->hook(h, it->second.site, it->second.address, it->second.thunk);
             else
                 why = p_->hook(h, it->second.address, 0, it->second.thunk);
@@ -1985,6 +2003,30 @@ uintptr_t Live::row(const char *id) const
 }
 
 bool Live::resolved(const char *id) const { return row(id) != 0; }
+
+std::optional<RowResult> Live::found(std::string_view id) const
+{
+    std::lock_guard<std::mutex> lock(rows_m_);
+    auto it = rows_.find(std::string(id));
+    return it == rows_.end() ? std::nullopt : std::optional(it->second);
+}
+
+std::vector<std::pair<uintptr_t, std::string>> Live::own_sites() const
+{
+    std::vector<std::pair<uintptr_t, std::string>> out;
+    auto add = [&](Hook h, const char *id) {
+        const auto r = found(id);
+        if (const uintptr_t at = r && r->why.empty() ? (at_site(h) ? r->site : r->address) : 0)
+            out.emplace_back(at, id);
+    };
+    for (const auto &n : needs())
+        add(n.hook, n.row);
+    add(Hook::stage_proceed, "race.gate.stage_proceed");
+    add(Hook::grid_place, "race.grid.place");
+    add(Hook::car_setup, "car.setup.func");
+    add(Hook::car_da_load, "car.setup.da_call");
+    return out;
+}
 
 std::string Live::fields_missing() const
 {

@@ -371,9 +371,17 @@ public:
     // gone.
     uintptr_t sim();
 
+    // For the ue and mixin tables: the game's memory and calls (nullptr where there is no game), whether this is the thread
+    // the queue runs on (false until the first engine tick), and the rows as this build has them.
+    Platform *platform() const { return p_; }
+    bool on_game_thread() const;
+    std::optional<RowResult> found(std::string_view id) const;
+    uintptr_t row(const char *id) const;
+    // Every place a hook or guard of the core's own is, or may still go in while the game runs, and the row it is of.
+    std::vector<std::pair<uintptr_t, std::string>> own_sites() const;
+
 private:
     Looks *looks();
-    uintptr_t row(const char *id) const;
     bool resolved(const char *id) const;
     // Empty when the frame may carry each car's FCarData fields (race.read's method "fields"), else why not.
     std::string fields_missing() const;
@@ -606,7 +614,6 @@ private:
     std::atomic<uint32_t> game_thread_{0};
     // How often the car setup hooks ran, and off the game thread (where career.looks is not asked).
     std::atomic<uint64_t> car_da_calls_{0}, car_setups_{0}, car_off_thread_{0};
-    bool on_game_thread() const;
     void gate_log(const std::string &text);
     void release_gate_now(std::string_view why, bool disarm);
     std::string hold_reason_;

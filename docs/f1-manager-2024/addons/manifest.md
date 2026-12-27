@@ -52,7 +52,7 @@ The comments are for this page; `swofty.json` is plain JSON.
 - **`options`**: still read. Each entry becomes an [`option`](/f1-manager-2024/registries/option) record with its `id` as the key.
 - **`icon`**: a png in the addon folder. Optional.
 - **`category`**: what the addon is for, one of F1 25's [categories](/reference/addons/manifest#category): `seasons`, `tracks`, `cars`, `helmets`, `shaders`, `career`, `ai`, `performance` or `utility`. The Library groups and filters by it. Discover for F1 Manager 2024 lists **Seasons**, **Tracks**, **Cars**, **Helmets**, **Career** and **Utility**, and hides a category with no addons. Without one, a `track` addon is under Tracks, a `database` one under Career and a `ui` one under Utility. Optional.
-- **`native`**: the [native capabilities](/f1-manager-2024/std/native) the addon uses, such as `["track.slots"]`. Most addons have none.
+- **`native`**: [native capabilities](/f1-manager-2024/std/native) to set up as the game starts, such as `["career.looks"]`. Leave it out: every addon has the whole native API without it, and the launcher adds what a record needs.
 - **`requires`**: other addons that must be installed, as `[{ "id", "version" }]`, the same as [F1 25's `requires`](/reference/addons/manifest#requires-conflicts-load-after). Optional.
 - **`operations.native`**, **`conflicts`**, **`load_after`**, **`launcher`**: see below. Optional.
 

@@ -10,6 +10,8 @@
 #include <atomic>
 #include <cstring>
 #include <ctime>
+#include <list>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -581,6 +583,42 @@ public:
         PROCESS_MEMORY_COUNTERS m{};
         return K32GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m) ? m.PagefileUsage : 0;
     }
+    std::string attach(uintptr_t at, void *detour, void **original, bool thunk) override
+    {
+        auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), detour, safetyhook::InlineHook::StartDisabled);
+        if (!h)
+            return hook_error(h.error());
+        if (thunk && h->original_bytes().size() > 5)
+            return "no memory near the thunk for the trampoline";
+        *original = h->original<void *>();
+        // Never taken out: a thread may be anywhere in it.
+        static auto *kept = new std::list<safetyhook::InlineHook>;
+        static std::mutex m;
+        std::lock_guard<std::mutex> lock(m);
+        kept->push_back(std::move(*h));
+        if (auto on = kept->back().enable(); !on) {
+            kept->pop_back();
+            *original = nullptr;
+            return hook_error(on.error());
+        }
+        return {};
+    }
+    bool run_guarded(const std::function<void()> &body) override
+    {
+        return guarded([&] { body(); });
+    }
+    std::vector<std::pair<uintptr_t, size_t>> code() override
+    {
+        std::vector<std::pair<uintptr_t, size_t>> out;
+        auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+        auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
+        const IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt);
+        for (WORD i = 0; i < nt->FileHeader.NumberOfSections; i++, s++)
+            if ((s->Characteristics & IMAGE_SCN_MEM_READ) && (s->Characteristics & IMAGE_SCN_MEM_EXECUTE))
+                out.emplace_back(base + s->VirtualAddress, s->Misc.VirtualSize);
+        return out;
+    }
     std::string hook(f1m::Hook which, uintptr_t at, uintptr_t target, bool) override
     {
         switch (which) {
@@ -920,17 +958,20 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
     });
     if (dropped)
         f1m::log().line("plugin %s: dropped its %zu services and subscriptions", name.c_str(), dropped);
+    // Out of the game before its unload frees what they use, and again for any its unload put in.
+    f1m::ue_drop(entry);
+    f1m::mixin_drop(entry);
     if (unload) {
         DWORD ufault = 0;
         guarded_unload(unload, &ufault);
         if (ufault)
             f1m::log().line("plugin %s: faulted in swofty_f1m_plugin_unload too (0x%08lx)", name.c_str(), ufault);
     }
-    f1m::ue_drop(entry);
-    f1m::mixin_drop(entry);
     f1m::core().release({}, entry->addon);
     f1m::plugins().unloaded(entry);
-    FreeLibrary(m);
+    f1m::ue_drop(entry);
+    f1m::mixin_drop(entry);
+    // Its image stays in memory, unused: a call it queued or an event on its way may still reach its code.
     return 1;
 }
 
