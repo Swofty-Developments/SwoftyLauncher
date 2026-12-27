@@ -2,6 +2,7 @@ use swofty_formats::gvdb::Record;
 use swofty_formats::hash::fnv1a64;
 
 use super::*;
+use crate::addons::builtin::CORE_ID;
 
 const COUNT: &str = "l.list_0._entrant_instancecount_";
 
@@ -139,4 +140,18 @@ fn each_addon_whose_rows_are_hidden_gets_its_own_warning_from_the_addon_that_hid
     let mut lost = planned.conflicts[0].overridden.clone();
     lost.sort_by(|a, b| a.addon.cmp(&b.addon));
     assert_eq!(lost, ["adder", "cutter", "other"].map(origin));
+}
+
+#[test]
+fn a_pair_with_the_core_gets_the_warning_without_advice_the_player_cannot_follow() {
+    for (adder, cutter) in [(CORE_ID, "season"), ("season", CORE_ID)] {
+        let (_, warnings, planned) = build(&[(adder, add_entrant("kubica")), (cutter, set_count(3))]);
+        assert_eq!(
+            warnings,
+            [format!(
+                "{cutter}: its row count hides 1 row(s) that {adder} added to l.list_0.entrant (pool): the count is 3, and the game reads no row past it"
+            )]
+        );
+        assert_eq!(planned.conflicts.len(), 1);
+    }
 }

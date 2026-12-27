@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use swofty_formats::gvdb::{Gvdb, instance_count_path};
 use swofty_formats::hash::fnv1a64;
 
+use crate::addons::builtin::CORE_ID;
 use crate::asset::Origin;
 
 use super::{Planner, Target, hidden_rows_line, stat_row};
@@ -59,6 +60,8 @@ impl Planner<'_> {
                 label.as_deref(),
                 count.trim(),
                 rows,
+                // The core is always on and loads first.
+                by.addon != CORE_ID && addon != CORE_ID,
             ));
             let key = fnv1a64(&path);
             let name = match label {
