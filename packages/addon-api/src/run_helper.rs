@@ -55,6 +55,7 @@ struct Session {
     data_dir: PathBuf,
     cache_dir: PathBuf,
     profile: ProfileInfo,
+    game: Option<String>,
     manages_addons: bool,
     shows_tasks: bool,
     reads_user: bool,
@@ -78,6 +79,7 @@ fn dispatch(
             data_dir: hello.data_dir,
             cache_dir: hello.cache_dir,
             profile: hello.profile,
+            game: hello.game,
             manages_addons: ADDON_CALLS
                 .iter()
                 .all(|c| hello.host_calls.iter().any(|h| h == c)),
@@ -100,6 +102,10 @@ fn dispatch(
         game,
         host as &dyn StateStore,
     );
+    let cx = match &session.game {
+        Some(id) => cx.with_game_id(id),
+        None => cx,
+    };
     // An older launcher stops a plugin that sends a host call it doesn't know.
     let cx = match session.manages_addons {
         true => cx.with_addons(host as &dyn AddonStore),

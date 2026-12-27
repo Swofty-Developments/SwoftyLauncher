@@ -14,6 +14,7 @@ pub mod conflicts;
 pub mod elements;
 pub mod game_sqlite;
 pub mod home;
+pub mod launcher;
 pub mod manifest;
 pub mod modules;
 pub mod movies;

@@ -677,6 +677,7 @@ fn hello(cx: &Cx) -> Hello {
         data_dir: cx.data_dir.to_path_buf(),
         cache_dir: cx.cache_dir.to_path_buf(),
         profile: cx.profile.clone(),
+        game: Some(cx.game_id().to_owned()),
         launcher: Some(env!("CARGO_PKG_VERSION").into()),
         host_calls: host_calls(cx),
         capabilities: vec![

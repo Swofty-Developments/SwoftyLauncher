@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::build::{Built, Placed};
+use super::plugins::{PLUGINS_DIR, PLUGINS_FILE, PluginsFile, SCHEMA as PLUGINS_SCHEMA};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
@@ -83,6 +84,15 @@ pub const STRING_GUARD: &str = "string.guard";
 /// timestamp): the ones that only act on a fault at a place whose bytes the core checks, and patch nothing.
 pub const FILE_GUARDS: [&str; 3] = [TRACK_GUARD, HEAP_GUARD, SQL_GUARD];
 pub const CAREER_GUARD: &str = "career.guard";
+/// The capability `arm.json` lists when an addon on has a DLL or scripts in the game: the core gives every addon the
+/// whole API, and a hook goes in only at the first call that needs it. No addon is listed under it.
+pub const API: &str = "api";
+/// `off` leaves [`API`] out of `arm.json`.
+pub const API_ENV: &str = "SWOFTY_F1M_API";
+
+pub fn api_off() -> bool {
+    std::env::var(API_ENV).as_deref() == Ok("off")
+}
 /// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
 /// back negative.
@@ -945,6 +955,11 @@ pub fn arm_with(
     {
         asks.push(("swofty.tracks".to_owned(), vec![TRACK_SLOTS.to_owned()]));
     }
+    let api = (built.scripts || !built.plugins.is_empty()) && !api_off();
+    let no_dlls = match built.plugins.is_empty() {
+        true => "",
+        false => "; the addons' DLLs are not placed",
+    };
     let guards = [
         (TRACK_GUARD, "swofty.track-guard"),
         (HEAP_GUARD, "swofty.heap-guard"),
@@ -967,13 +982,13 @@ pub fn arm_with(
             }
         }
     }
-    if arm_of(&asks, "").is_none() {
+    if !api && arm_of(&asks, "").is_none() {
         return clear();
     }
     let Some(dist) = dist.filter(|d| holds_dist(d)) else {
         built.warnings.push(format!(
             "addons on ask for native capabilities, but Swofty Std native for F1 Manager 2024 is not installed with \
-             this launcher ({BUNDLED} is missing; set {ENV} to its folder); they will answer unavailable"
+             this launcher ({BUNDLED} is missing; set {ENV} to its folder); they will answer unavailable{no_dlls}"
         ));
         return clear();
     };
@@ -982,14 +997,25 @@ pub fn arm_with(
         Ok(sha) => sha,
         Err(e) => {
             built.warnings.push(format!(
-                "native capabilities are off: could not hash the game's exe: {e}"
+                "native capabilities are off: could not hash the game's exe: {e}{no_dlls}"
             ));
             return clear();
         }
     };
-    let Some(mut arm) = arm_of(&asks, &sha) else {
-        return clear();
+    let mut arm = match arm_of(&asks, &sha) {
+        Some(arm) => arm,
+        None if api => Arm {
+            schema: 1,
+            exe_sha256: sha.to_ascii_lowercase(),
+            capabilities: Vec::new(),
+            addons: BTreeMap::new(),
+            track_slots: Vec::new(),
+        },
+        None => return clear(),
     };
+    if api {
+        arm.capabilities.push(API.to_owned());
+    }
     if !built.track_slots.is_empty() {
         let mut slots = built.track_slots.clone();
         slots.sort_by_key(|s| s.id);
@@ -1021,7 +1047,7 @@ pub fn arm_with(
         }
         built.warnings.push(format!(
             "the game's exe ({}) is not the file of {} Swofty Std native knows, though its image is the same; only \
-             the fault guards ({}) are placed in this copy, and custom tracks need the Steam copy",
+             the fault guards ({}) are placed in this copy, and custom tracks need the Steam copy{no_dlls}",
             &sha[..12],
             build.label(),
             arm.capabilities.join(", ")
@@ -1043,7 +1069,7 @@ pub fn arm_with(
             } else {
                 format!(
                     "the game's exe ({}) is not a build Swofty Std native knows ({known_builds}); native is not \
-                     placed in this copy, and custom tracks need the Steam copy",
+                     placed in this copy, and custom tracks need the Steam copy{no_dlls}",
                     &sha[..12]
                 )
             });
@@ -1054,7 +1080,7 @@ pub fn arm_with(
                     .capabilities
                     .iter()
                     .map(String::as_str)
-                    .filter(|c| !build.has(c))
+                    .filter(|c| *c != API && !build.has(c))
                     .collect();
                 if !lacking.is_empty() {
                     built.warnings.push(format!(
@@ -1097,6 +1123,29 @@ pub fn arm_with(
                 .join(", ")
         ));
     }
+    let whole = !matches!(twin, Some(Some(_)));
+    let mut with_plugins = Vec::new();
+    if whole && (!built.plugins.is_empty() || !built.added_tracks.is_empty()) {
+        let mut tracks = built.added_tracks.clone();
+        tracks.sort_by_key(|t| t.id);
+        let listed = parent.join(PLUGINS_FILE);
+        crate::write_json(
+            &listed,
+            &PluginsFile {
+                schema: PLUGINS_SCHEMA,
+                plugins: built.plugins.iter().map(|p| p.plugin.clone()).collect(),
+                tracks,
+            },
+        )?;
+        with_plugins.push(Placed {
+            name: win64_name(&format!("{NATIVE_DIR}/{PLUGINS_FILE}")),
+            src: listed,
+        });
+        with_plugins.extend(built.plugins.iter().map(|p| Placed {
+            name: win64_name(&format!("{NATIVE_DIR}/{PLUGINS_DIR}/{}", p.plugin.file)),
+            src: p.src.clone(),
+        }));
+    }
     built.files.extend([
         Placed {
             name: win64_name(LOADER),
@@ -1111,6 +1160,7 @@ pub fn arm_with(
             src: staged,
         },
     ]);
+    built.files.extend(with_plugins);
     Ok(())
 }
 

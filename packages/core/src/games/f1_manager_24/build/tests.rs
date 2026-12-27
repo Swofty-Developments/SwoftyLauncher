@@ -610,8 +610,27 @@ fn a_build_names_every_record_it_left_out_unless_its_addon_is_off_and_play_sees_
                 name: "Addon a.on".into(),
             }],
             late: false,
+            either: false,
         })
         .collect();
+    let culprit = |name: &str| Culprit {
+        id: name.into(),
+        name: name.into(),
+    };
+    let clash = Problem {
+        text: String::new(),
+        turn_off: vec![culprit("One"), culprit("Two")],
+        late: false,
+        either: true,
+    };
+    assert_eq!(
+        way_out(std::slice::from_ref(&clash)).as_deref(),
+        Some("Turn off one of One and Two in the Library to play.")
+    );
+    assert_eq!(
+        way_out(&[many[0].clone(), clash]).as_deref(),
+        Some("Turn off Addon a.on and one of One and Two in the Library to play without them.")
+    );
     let summary = dir.join(SAVED_FILE);
     let text = refusal(&many, &summary);
     assert!(
@@ -4301,4 +4320,99 @@ fn a_full_disk_is_told_apart_from_other_failures() {
     assert!(!out_of_space(&crate::Error::Formats(at(Error::from(
         ErrorKind::PermissionDenied
     )))));
+}
+
+#[test]
+fn two_conflicting_addons_stop_play_and_the_problem_names_both() {
+    let t = Tree::new("conflicting");
+    let core = t.core();
+    t.addon("a.one", "ui".into(), json!({ "conflicts": [{ "id": "b.*" }] }));
+    t.addon("b.two", "ui".into(), json!({ "conflicts": [{ "id": "a.one" }] }));
+    t.enable(&["a.one", "b.two"]);
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    assert_eq!(built.problems.len(), 1, "{:?}", built.problems);
+    let off: Vec<&str> = built.problems[0].turn_off.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(off, ["a.one", "b.two"]);
+    t.enable(&["a.one"]);
+    let alone = run(&t, &FakeStock::pages(), Some(&core));
+    assert!(alone.problems.is_empty(), "{:?}", alone.problems);
+}
+
+#[test]
+fn load_after_moves_an_addon_down_and_a_cycle_keeps_the_players_order() {
+    let t = Tree::new("load-after");
+    t.addon("a.first", "ui".into(), json!({ "load_after": ["z.*"] }));
+    t.addon("m.mid", "ui".into(), json!({}));
+    t.addon("z.base", "ui".into(), json!({}));
+    t.enable(&["a.first", "m.mid", "z.base"]);
+    let ordered = || {
+        let mut on = Folder::new(&t.data()).on().0;
+        let warning = super::addons::load_order(&mut on);
+        (on.into_iter().map(|a| a.id).collect::<Vec<_>>(), warning)
+    };
+    let (ids, warning) = ordered();
+    assert_eq!(ids, ["m.mid", "z.base", "a.first"]);
+    assert_eq!(warning, None);
+
+    t.addon("z.base", "ui".into(), json!({ "load_after": ["a.first"] }));
+    let (ids, warning) = ordered();
+    assert_eq!(ids, ["a.first", "m.mid", "z.base"]);
+    assert!(warning.is_some_and(|w| w.contains("circle")));
+    let core = t.core();
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    let circles = built.warnings.iter().filter(|w| w.contains("circle")).count();
+    assert_eq!(circles, 1, "{:?}", built.warnings);
+}
+
+#[test]
+fn a_build_lists_each_plugin_in_load_order_with_the_players_options() {
+    let t = Tree::new("plugins");
+    let core = t.core();
+    t.addon(
+        "you.late",
+        "ui".into(),
+        json!({ "load_after": ["you.mod"], "operations": { "native": [{ "dll": "late.dll" }] } }),
+    );
+    t.addon(
+        "you.mod",
+        "ui".into(),
+        json!({
+            "operations": { "native": [{ "dll": "native/x.dll" }, { "dll": "native/y.dll" }] },
+            "options": [
+                { "id": "speed", "type": "slider", "default": 2, "min": 1, "max": 5 },
+                { "id": "name", "type": "text", "default": "a" }
+            ],
+        }),
+    );
+    let addons = "data/games/f1_manager_24/addons";
+    for dll in [
+        "you.late/late.dll",
+        "you.mod/native/x.dll",
+        "you.mod/native/y.dll",
+    ] {
+        t.file(&format!("{addons}/{dll}"), b"MZ");
+    }
+    t.file(
+        &format!("{addons}/you.mod/registry/options.json"),
+        br#"{"records":[{"registry":"option","key":"hud","data":{"type":"toggle","default":true}}]}"#,
+    );
+    let saved = "data/games/f1_manager_24/addon-data/you.mod/options.json";
+    t.file(saved, br#"{"speed":4}"#);
+    t.enable(&["you.late", "you.mod"]);
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    let files: Vec<&str> = built.plugins.iter().map(|p| p.plugin.file.as_str()).collect();
+    assert_eq!(
+        files,
+        ["000-you.mod-0.dll", "000-you.mod-1.dll", "001-you.late-0.dll"]
+    );
+    let options = &built.plugins[0].plugin.options;
+    assert_eq!(options["speed"], 4);
+    assert_eq!(options["name"], "a");
+    assert_eq!(options["hud"], true);
+    assert!(built.plugins[0].plugin.data.ends_with("you.mod"));
+
+    t.file(saved, br#"{"speed":5}"#);
+    let changed = run(&t, &FakeStock::pages(), Some(&core));
+    assert!(!changed.reused);
+    assert_eq!(changed.plugins[0].plugin.options["speed"], 5);
 }

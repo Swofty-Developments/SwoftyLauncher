@@ -37,6 +37,18 @@ impl Shelved for Manifest {
         Manifest::load(dir)
     }
 
+    fn home(root: &Path) -> Option<std::sync::Arc<dyn crate::addons::home::Home>> {
+        Some(std::sync::Arc::new(Store::new(root)))
+    }
+
+    fn stop_program(id: &str) {
+        super::launcher::forget(id);
+    }
+
+    fn starts_off(&self) -> bool {
+        self.launcher.is_some()
+    }
+
     fn changing_addons() -> Option<Box<dyn std::any::Any>> {
         Some(Box::new(super::play::applying_for_change()))
     }
@@ -203,6 +215,28 @@ pub fn addon_options(store: &Store, a: &Stored) -> Vec<CoreOption> {
             seen.insert(id).then_some(option)
         })
         .collect()
+}
+
+/// Every option's value for an addon in `dir`, from its manifest's `options` and its `option` records: the
+/// player's in `saved` where it fits, the default otherwise.
+pub fn option_values(manifest: &[Value], dir: &Path, saved: &Map<String, Value>) -> Map<String, Value> {
+    let mut values = Map::new();
+    for o in manifest.iter().cloned().chain(option_records(dir)) {
+        let Some(id) = o.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if values.contains_key(id) {
+            continue;
+        }
+        let value = match CoreOption::from_manifest(&o, saved.get(id)) {
+            Some(option) => Some(option.value),
+            None => saved.get(id).or_else(|| o.get("default")).cloned(),
+        };
+        if let Some(value) = value {
+            values.insert(id.to_owned(), value);
+        }
+    }
+    values
 }
 
 /// The `option` records in the addon folder `dir`'s own `registry/*.json` files, each as an option object with its

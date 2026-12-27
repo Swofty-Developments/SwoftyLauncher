@@ -301,6 +301,14 @@ impl<M> Store<M> {
         self.write_options(&p)
     }
 
+    /// Keeps `value` as the launcher state of `addon` in the profile `name`.
+    pub fn set_state(&self, name: &str, addon: &str, value: Value) -> Result<()> {
+        let _held = super::enabled_lock();
+        let mut p = self.profile(name)?;
+        p.set_state(addon, value)?;
+        crate::write_json(&self.profile_path(name), &p)
+    }
+
     /// Turns on `id`, just installed, in the live files: where the active profile lists it, after the addons it has
     /// before it, else last; with the option values the profile keeps for it while it has none of its own.
     pub(super) fn turn_on_installed(&self, id: &str) -> Result<()> {
