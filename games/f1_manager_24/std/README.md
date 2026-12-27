@@ -368,7 +368,7 @@ boot when an addon's `native` list asks for more than `track.slots`.
 |---|---|
 | `std.native.available` | The view is connected to Swofty Std native |
 | `std.native.ready` | Opens the socket; a promise of `available` once the connection try is over |
-| `std.native.capabilities`, `std.native.status(name)` | `{ name: "ok" \| "unavailable: <reason>" }` |
+| `std.native.capabilities`, `std.native.status(name)` | `{ name: "ok" \| "unavailable: <reason>" }`; `ok` is ready to use, not in use: the first call or `on` puts in its hooks and may take a moment |
 | `std.native.session`, `std.native.build`, `std.native.version` | The session grant (`{ state, capabilities }`), the game build, the native version |
 | `std.native.call(capability, method, args)` | A promise of `{ status, reason, result }`; `status` is `ok`, `unavailable`, `busy` (retry later), `refused` or `failed`. It never rejects |
 | `std.native.on(event, fn)`, `std.native.off(event, fn)` | Native events (below). `connection` (`{ available, state, reason }`) is the std lib's own |

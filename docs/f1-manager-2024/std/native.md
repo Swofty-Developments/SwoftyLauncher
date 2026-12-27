@@ -21,13 +21,15 @@ define(["require", "exports"], function (require, exports) {
 
 The connection opens at the first use: `ready`, `call`, `on`, `release` or a typed wrapper. Await `ready` before you read `available`, `status` or `capabilities`.
 
+A status of `ok` means a capability is ready to use, not that it is in use. The first call or `on` that needs it puts in its hooks, and may take a moment.
+
 ## std.native
 
 | Member | What it is |
 |---|---|
 | `ready` | A promise of `available` |
 | `available` | The view is connected to Swofty Std native |
-| `capabilities`, `status(name)` | What this game can do: `{ name: "ok" \| "unavailable: <reason>" }` |
+| `capabilities`, `status(name)` | What is ready to use in this game: `{ name: "ok" \| "unavailable: <reason>" }` |
 | `call(capability, method, args)` | A promise of `{ status, reason, result }`. It never rejects |
 | `on(event, fn)`, `off(event, fn)` | Events. `connection` gives `{ available, state, reason }` |
 | `release(capability)` | Gives back a [claim](#claims) |
@@ -147,7 +149,7 @@ In a multiplayer room, the capabilities the room covers belong to the room. Only
 | [`race.rules`](/f1-manager-2024/registries/race-rules) | Switches DRS and ERS off for every car while a career of a season runs, and puts them back after |
 | `career.guard` | Keeps the game from crashing when an email asks for a team the career database has no row for (`GetTeamData`): the Blueprint reads an empty team. Armed by Play on every modded copy |
 
-`career.looks`, `race.rules`, `track.slots` and the guards are set up by the launcher when the game starts. The others start with the first call or subscription that needs them.
+`career.looks`, `race.rules`, `track.slots` and the guards are set up by the launcher when the game starts. The others start with the first call or `on` that needs them. An event that can't fire is named in the log with the reason.
 
 ## Session start
 
