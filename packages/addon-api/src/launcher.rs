@@ -283,6 +283,7 @@ pub struct Cx<'a> {
     pub data_dir: &'a Path,
     pub cache_dir: &'a Path,
     pub game: Option<&'a dyn GameFiles>,
+    game_id: &'a str,
     state: &'a dyn StateStore,
     addons: Option<&'a dyn AddonStore>,
     tasks: Option<&'a dyn Tasks>,
@@ -304,11 +305,22 @@ impl<'a> Cx<'a> {
             data_dir,
             cache_dir,
             game,
+            game_id: crate::game::F1_25.id,
             state,
             addons: None,
             tasks: None,
             account: None,
         }
+    }
+
+    /// The game this addon runs for: `f1_25` or `f1_manager_24`.
+    pub fn game_id(&self) -> &'a str {
+        self.game_id
+    }
+
+    pub fn with_game_id(mut self, id: &'a str) -> Self {
+        self.game_id = id;
+        self
     }
 
     pub fn with_addons(mut self, addons: &'a dyn AddonStore) -> Self {
