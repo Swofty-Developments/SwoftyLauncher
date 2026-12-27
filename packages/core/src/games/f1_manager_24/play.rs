@@ -978,7 +978,7 @@ pub fn start_with(
         Route::Direct => {
             let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
             if let Some(line) = profile.and_then(|p| other_account(game_dir, &p)) {
-                note(ClientNote::Warn(line));
+                note(ClientNote::OtherAccount(line));
             }
             note(ClientNote::Log(format!(
                 "starting {} for the session {}",
