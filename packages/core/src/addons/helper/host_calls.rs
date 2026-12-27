@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use swofty_addon::helper::{
-    ADDON_CALLS, HostCall, LAUNCHER_API, MOVE_ADDON, PROFILE_HEADS, SAVE_DIR, TASKS, USER,
+    ADDON_CALLS, Call, HostCall, LAUNCHER_API, MOVE_ADDON, PROFILE_HEADS, SAVE_DIR, TASKS, USER,
 };
 use swofty_addon::launcher::Cx;
 use swofty_addon::social::{ApiError, ErrorCode};
+use swofty_addon::view::Event;
 
 use super::protocol::to_value;
 use crate::launcher_api::{self, Caller};
@@ -106,6 +107,11 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
         | HostCall::Launcher => Err(swofty_addon::Error::Other("answered above".into())),
     }
     .map_err(|e| e.to_string())
+}
+
+/// Whether the player's own act led to `call`. The launcher itself sends [`Event::Startup`] at every start.
+pub(super) fn player_did(call: &Call) -> bool {
+    matches!(call, Call::Event { event, .. } if *event != Event::Startup {})
 }
 
 /// The launcher API calls, answered by [`launcher_api`].

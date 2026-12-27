@@ -25,7 +25,7 @@ use swofty_addon::view::{Body, Button, Notice, Style, Tone, View};
 
 use crate::platform::app_control::Block;
 
-use host_calls::{api_call, host_call, host_calls, is_api_call};
+use host_calls::{api_call, host_call, host_calls, is_api_call, player_did};
 use protocol::{JsonResult, Live, Run, reply_range, send};
 
 pub use pool::{Helpers, Pause};
@@ -543,7 +543,7 @@ impl HelperAddon {
         progress: Option<&dyn Progress>,
         asked: Option<&mut Vec<reads::Asked>>,
     ) -> std::result::Result<std::result::Result<JsonResult, String>, String> {
-        live.by_player = matches!(call, Call::Event { .. });
+        live.by_player = player_did(&call);
         let id = self.request(live, cx, call)?;
         self.answer(live, cx, id, wait, progress, asked)
             .map_err(|e| e.text(wait))
