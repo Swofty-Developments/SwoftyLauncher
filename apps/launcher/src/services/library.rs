@@ -667,6 +667,34 @@ mod tests {
     }
 
     #[test]
+    fn an_f1_manager_library_lists_the_sections_of_the_addons_on() {
+        let root = std::env::temp_dir().join(format!("swofty-launcher-f1m-sections-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let shelf = swofty_core::games::def(swofty_core::game::GameId::F1Manager24)
+            .addons
+            .unwrap();
+        let dir = shelf.addons_dir(&root).join("t.tool");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(swofty_core::manifest::MANIFEST_FILE),
+            r#"{"id":"t.tool","name":"Tool","version":"1.0.0","compat":{"game":"f1_manager_24"},
+              "launcher":{"program":{"linux":"tool","windows":"tool.exe"},
+                "sections":[{"id":"items","title":"Items","icon":"map"}]}}"#,
+        )
+        .unwrap();
+        let read = || super::Library::of_side(shelf, &root, &shelf.list(&root), None);
+        assert!(read().sections.is_empty());
+        shelf.set_enabled(&root, "t.tool", true).unwrap();
+        let ids: Vec<String> = read()
+            .sections
+            .iter()
+            .map(|s| format!("{}/{}", s.addon, s.spec.id))
+            .collect();
+        assert_eq!(ids, ["t.tool/items"]);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn lists_track_addons_unless_the_sidebar_shows_a_tracks_page() {
         let addons = [addon("t.mod", false), addon("t.okayama", true)];
         let ids = |page| -> Vec<&str> { listed(&addons, page).map(|m| m.manifest.id.as_str()).collect() };
