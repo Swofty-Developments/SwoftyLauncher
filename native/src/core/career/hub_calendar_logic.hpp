@@ -514,6 +514,71 @@ inline bool race_dates(uint64_t calendar, uint16_t day, const Layout &L, Read rd
     return true;
 }
 
+// Which calendars of a season to look through: the vector's two ends, the size of one, and where its owner's key is.
+struct CalendarList {
+    uint64_t begin = 0, end = 0, size = 0, key_at = 0;
+};
+
+// A season's calendars belong to its drivers in Driver Career and to its teams in My Team: ScheduleComponent builds the
+// drivers' (ScheduleSeason +0x40, 0xc8 each) or the teams' (+0x60, 0xd8 each) by two flags. Both hold the same activity
+// list at the same place, and the owner's key at +0xc0, a team's in the form of EntrantRecord.team_stat_id. Read from
+// the code only (KB: ScheduleSeason, 0x14126c120, 0x140c9cab0), not yet seen in a running game.
+constexpr uint64_t TEAM_CALENDARS_BEGIN = 0x60, TEAM_CALENDARS_END = 0x68, TEAM_CALENDAR_SIZE = 0xd8, CALENDAR_OWNER = 0xc0;
+constexpr size_t MAX_OWNER_CALENDARS = 256;
+
+inline bool list_reads(const CalendarList &l)
+{
+    return l.begin && l.end > l.begin && l.size && (l.end - l.begin) % l.size == 0 &&
+           (l.end - l.begin) / l.size <= MAX_OWNER_CALENDARS;
+}
+
+inline CalendarList team_calendars(uint64_t season, Read rd, void *user)
+{
+    CalendarList l{0, 0, TEAM_CALENDAR_SIZE, CALENDAR_OWNER};
+    if (!season || !get(rd, user, season + TEAM_CALENDARS_BEGIN, l.begin) || !get(rd, user, season + TEAM_CALENDARS_END, l.end))
+        l.begin = l.end = 0;
+    return l;
+}
+
+// The calendar of one owner, or with no owner the first one with the most race weekends. least and most are the race
+// weekends of every calendar that reads, so a line can say whether it mattered which one was taken.
+struct CalendarPick {
+    uint64_t at = 0;
+    size_t calendars = 0, read = 0, least = 0, most = 0;
+};
+
+inline bool same_owner(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffff00ffu) == 0; }
+
+inline CalendarPick pick_calendar(const CalendarList &l, const uint32_t *owner, uint16_t day, const Layout &L, Read rd,
+                                  void *user)
+{
+    CalendarPick p;
+    if (!list_reads(l))
+        return p;
+    p.calendars = size_t((l.end - l.begin) / l.size);
+    for (uint64_t at = l.begin; at < l.end; at += l.size) {
+        RaceDates d;
+        if (!race_dates(at, day, L, rd, user, d))
+            continue;
+        bool first = !p.read++;
+        uint32_t key = 0;
+        if (owner ? !p.at && get(rd, user, at + l.key_at, key) && same_owner(key, *owner) : first || d.weekends > p.most)
+            p.at = at;
+        p.least = first ? d.weekends : std::min(p.least, d.weekends);
+        p.most = std::max(p.most, d.weekends);
+    }
+    return p;
+}
+
+// Ends the race dates line when it was not counted from the calendar of a career's one human driver.
+inline std::string source_text(const char *owners, const CalendarPick &p, bool chosen)
+{
+    auto n = [](size_t v) { return std::to_string(v); };
+    return std::string("; source: ") + owners + " calendars, " +
+           (chosen ? "the player's" : "the one with the most race weekends") + " (" + n(p.read) + " of " + n(p.calendars) +
+           " read, " + n(p.least) + " to " + n(p.most) + " race weekends each)";
+}
+
 // The rounds still to start: a weekend in progress is not one of them, nor is its date one of the dates left.
 inline uint32_t rounds_left(const Weekend &w)
 {

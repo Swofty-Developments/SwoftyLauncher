@@ -600,6 +600,59 @@ static void race_dates_left()
     expect(!hc::race_dates(CAL, 14, L, read, &none, d), "nor is one longer than MAX_ITEMS");
 }
 
+static void whose_calendar()
+{
+    constexpr uint64_t SEASON = 0x1000, LISTED = 0x100000;
+    const uint32_t own = 0x01230001, other = 0x01240001, none = 0x01250001;
+    std::vector<Def> defs{{1, hc::START_SEASON, 1}, {2, hc::RACE_WEEKEND, 4}, {3, hc::RACE_WEEKEND, 4}, {5, hc::END_SEASON, 1}};
+    auto fill = [&](Memory &m, uint64_t size, const std::vector<std::pair<uint32_t, size_t>> &owners) {
+        calendar(m, {{0, 2}, {10, 2}, {20, 0}, {60, 0}}, defs, {0, 1, 2, 3});
+        for (size_t i = 0; i < owners.size(); ++i) {
+            uint64_t at = LISTED + i * size;
+            m.put<uint64_t>(at + 0x50, LIST);
+            m.put<uint64_t>(at + 0x58, LIST + 16 * owners[i].second);
+            m.put<uint32_t>(at + hc::CALENDAR_OWNER, owners[i].first);
+        }
+    };
+    Memory team;
+    fill(team, hc::TEAM_CALENDAR_SIZE, {{other, 2}, {own, 4}, {none, 3}});
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_BEGIN, LISTED);
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_END, LISTED + 3 * hc::TEAM_CALENDAR_SIZE);
+    hc::CalendarList l = hc::team_calendars(SEASON, read, &team);
+    hc::CalendarPick p = hc::pick_calendar(l, &own, 14, L, read, &team);
+    expect(hc::list_reads(l) && p.at == LISTED + hc::TEAM_CALENDAR_SIZE && p.calendars == 3 && p.read == 3 && p.least == 1 &&
+               p.most == 2,
+           "My Team: the calendar of the player's team");
+    hc::RaceDates d;
+    expect(hc::race_dates(p.at, 14, L, read, &team, d) && d.weekends == 2 && d.left == 1 && d.first == 0 && d.last == 60,
+           "which holds its race dates");
+    std::string text = hc::source_text("team", p, true);
+    expect(text == "; source: team calendars, the player's (3 of 3 read, 1 to 2 race weekends each)", "named in the line" + text);
+    const uint32_t absent = 0x0fff0001, renumbered = own ^ 0x0500;
+    expect(!hc::pick_calendar(l, &absent, 14, L, read, &team).at, "a team with no calendar gets none, not another team's");
+    expect(hc::pick_calendar(l, &renumbered, 14, L, read, &team).at == p.at, "the key's second byte does not count");
+    p = hc::pick_calendar(l, nullptr, 14, L, read, &team);
+    expect(p.at == LISTED + hc::TEAM_CALENDAR_SIZE, "with no owner the first one with the most race weekends");
+    text = hc::source_text("driver", p, false);
+    expect(text.find("driver calendars, the one with the most race weekends (3 of 3") != std::string::npos, "said so" + text);
+
+    Memory drivers;
+    fill(drivers, 0xc8, {{other, 1}, {own, 4}});
+    expect(hc::pick_calendar({LISTED, LISTED + 2 * 0xc8, 0xc8, 0xc0}, nullptr, 14, L, read, &drivers).at == LISTED + 0xc8,
+           "two human drivers: the fullest driver calendar");
+    expect(hc::pick_calendar({LISTED, LISTED + 3 * 0xc8, 0xc8, 0xc0}, nullptr, 14, L, read, &drivers).read == 2,
+           "one that does not read is counted apart");
+
+    Memory empty;
+    expect(!hc::list_reads(hc::team_calendars(SEASON, read, &empty)) && !hc::list_reads(hc::team_calendars(0, read, &team)),
+           "a season that does not read has no list");
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_END, LISTED);
+    expect(!hc::list_reads(hc::team_calendars(SEASON, read, &team)), "nor has an empty one");
+    team.put<uint64_t>(SEASON + hc::TEAM_CALENDARS_END, LISTED + hc::TEAM_CALENDAR_SIZE + 8);
+    l = hc::team_calendars(SEASON, read, &team);
+    expect(!hc::list_reads(l) && !hc::pick_calendar(l, &own, 14, L, read, &team).calendars, "nor one of another size");
+}
+
 static void rounds_against_dates()
 {
     auto left = [](uint32_t round, uint32_t rounds, uint32_t progress) {
@@ -627,6 +680,7 @@ static void rounds_against_dates()
 int main()
 {
     race_dates_left();
+    whose_calendar();
     rounds_against_dates();
     more_weekends_than_rounds();
     secret_meeting_on_p1();

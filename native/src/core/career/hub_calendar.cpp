@@ -49,7 +49,8 @@
 // core looks again a few seconds later in the same visit (hub_calendar_tick) and, when that says the same, writes one
 // "[career] race dates warning" line per state (race_dates_warning_logic.hpp). With SWOFTY_RACE_DATES_POPUP=1 the game's
 // own popup tells the player too; in a room only the host. With two human drivers there is no single player calendar, so
-// the driver calendar with the most race weekends is counted. All of it only reads the career;
+// the driver calendar with the most race weekends is counted. My Team has no driver calendars: there the line is counted
+// from the team calendars, says so, and gives no warning yet. All of it only reads the career;
 // SWOFTY_RACE_DATES_CHECK=0 leaves it out.
 
 namespace swofty::game {
@@ -73,6 +74,7 @@ template <class...> constexpr bool missing_layout = false;
 constexpr size_t MAX_SEASONS = 64;
 constexpr size_t MAX_CALENDARS = 256;
 constexpr const char *NO_PLAYER = "no single human driver";
+constexpr const char *NO_DRIVER_CALENDARS = "the season's driver calendars do not read";
 
 std::mutex lock;
 hc::SessionWatch watch;
@@ -105,17 +107,18 @@ template <class T> T rd(uintptr_t a, T def = T{})
     return a && mem::read(a, v) ? v : def;
 }
 
-bool same_key(uint32_t a, uint32_t b) { return ((a ^ b) & 0xffff00ffu) == 0; }
+bool same_key(uint32_t a, uint32_t b) { return hc::same_owner(a, b); }
 
 struct Snapshot {
     std::string stop;
     uint32_t driver = 0, season = 0;
     uint16_t day = 0;
     bool season_over = false;
-    uintptr_t calendar = 0;
+    uintptr_t calendar = 0, season_at = 0;
     size_t total = 0;
     uint64_t state_offset = 0, day_offset = 0;
     hc::Layout layout{};
+    hc::CalendarPick pick;
     std::vector<hc::Item> today;
 };
 
@@ -184,10 +187,7 @@ Snapshot snapshot(bool any_driver = false)
         if (!b || e <= b || (e - b) % sizeof(Z) || (e - b) / sizeof(Z) > MAX_SEASONS || s.season >= (e - b) / sizeof(Z))
             return s.stop = "the season records do not read", s;
         uintptr_t season = b + s.season * sizeof(Z);
-        uintptr_t cb = rd<uintptr_t>(season + offsetof(Z, driver_calendars_begin));
-        uintptr_t ce = rd<uintptr_t>(season + offsetof(Z, driver_calendars_end));
-        if (!cb || ce <= cb || (ce - cb) % sizeof(C) || (ce - cb) / sizeof(C) > MAX_CALENDARS)
-            return s.stop = "the season's driver calendars do not read", s;
+        s.season_at = season;
         hc::Layout L{offsetof(C, activities_begin),
                      offsetof(C, activities_end),
                      offsetof(A, day),
@@ -199,14 +199,17 @@ Snapshot snapshot(bool any_driver = false)
         s.state_offset = L.item_state;
         s.day_offset = L.item_day;
         s.layout = L;
-        size_t most = 0;
-        for (uintptr_t c = cb; c < ce && (any_driver || !s.calendar); c += sizeof(C)) {
+        uintptr_t cb = rd<uintptr_t>(season + offsetof(Z, driver_calendars_begin));
+        uintptr_t ce = rd<uintptr_t>(season + offsetof(Z, driver_calendars_end));
+        if (!cb || ce <= cb || (ce - cb) % sizeof(C) || (ce - cb) / sizeof(C) > MAX_CALENDARS)
+            return s.stop = NO_DRIVER_CALENDARS, s;
+        if (any_driver) {
+            s.pick = hc::pick_calendar({cb, ce, sizeof(C), offsetof(C, driver)}, nullptr, s.day, L, read_raw, nullptr);
+            s.calendar = uintptr_t(s.pick.at);
+        }
+        for (uintptr_t c = cb; c < ce && !any_driver && !s.calendar; c += sizeof(C)) {
             uint32_t key = 0;
-            hc::RaceDates d;
-            if (any_driver) {
-                if (hc::race_dates(c, s.day, L, read_raw, nullptr, d) && (!s.calendar || d.weekends > most))
-                    s.calendar = c, most = d.weekends;
-            } else if (mem::read(c + offsetof(C, driver), key) && same_key(key, s.driver))
+            if (mem::read(c + offsetof(C, driver), key) && same_key(key, s.driver))
                 s.calendar = c;
         }
         if (!s.calendar)
@@ -415,8 +418,33 @@ struct Count {
     uint32_t season = 0;
     uint16_t day = 0;
     int championship = -1;
-    bool two_players = false;
+    bool two_players = false, team = false;
+    std::string source;
 };
+
+// My Team keeps no driver calendars, so its dates are looked for in the team calendars (hub_calendar_logic.hpp).
+bool take_team_calendar(Snapshot &s, Count &c)
+{
+    SwoftyCareerState career{};
+    if (s.stop != NO_DRIVER_CALENDARS || !career_now(career) || career.mode != SWOFTY_CAREER_MY_TEAM)
+        return false;
+    c.team = true;
+    mem::Trust trust(runtime::HEAP_TRUST_MS);
+    hc::CalendarList list = hc::team_calendars(s.season_at, read_raw, nullptr);
+    const uint32_t *team = career.has_player ? &career.player_team : nullptr;
+    hc::CalendarPick p = hc::pick_calendar(list, team, s.day, s.layout, read_raw, nullptr);
+    if (!p.at) {
+        char why[192];
+        snprintf(why, sizeof why, "%s, and of the season's %zu team calendars %zu read and none is of the player's team 0x%08x",
+                 NO_DRIVER_CALENDARS, p.calendars, p.read, team ? *team : 0u);
+        s.stop = why;
+        return false;
+    }
+    s.calendar = uintptr_t(p.at);
+    s.stop.clear();
+    c.source = hc::source_text("team", p, team != nullptr);
+    return true;
+}
 
 Count count_race_dates(Snapshot s)
 {
@@ -425,6 +453,8 @@ Count count_race_dates(Snapshot s)
         c.two_players = true;
         s = snapshot(true);
     }
+    if (!take_team_calendar(s, c) && c.two_players && s.stop.empty())
+        c.source = hc::source_text("driver", s.pick, false);
     c.stop = s.stop;
     c.season = s.season;
     c.day = s.day;
@@ -441,7 +471,7 @@ race_dates_warning::Seen look_at(const Count &c, const hc::Weekend &w)
 {
     race_dates_warning::Seen seen;
     SwoftyCareerState career{};
-    if (!c.stop.empty() || !career_now(career))
+    if (!c.stop.empty() || c.team || !career_now(career))
         return seen;
     seen.career = career.key;
     seen.season = c.championship;
@@ -457,7 +487,7 @@ void race_dates(const Snapshot &s, const hc::Weekend &w)
     if (!c.stop.empty())
         swofty::log("[career] race dates: not counted (%s)", c.stop.c_str());
     else
-        swofty::log("%s", hc::race_dates_line(c.dates, w, c.day, c.season, c.championship).c_str());
+        swofty::log("%s%s", hc::race_dates_line(c.dates, w, c.day, c.season, c.championship).c_str(), c.source.c_str());
     std::lock_guard<std::mutex> g(warning_lock);
     race_dates_warning::Seen seen = look_at(c, w);
     if (seen.warning.kind == race_dates_warning::Kind::none && !seen.warning.unsure)
