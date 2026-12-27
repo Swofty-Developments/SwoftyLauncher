@@ -21,6 +21,10 @@ inline constexpr size_t GUARD_SLOTS = 16;
 inline constexpr size_t PEEK_BYTES = 32;
 // What reserve_stack keeps free on a thread for the handlers of its own stack overflow.
 inline constexpr uint32_t STACK_RESERVE = 64 * 1024;
+// Off until a real game has run with it; SWOFTY_F1M_STACK_RESERVE=1 turns it on for one start.
+inline constexpr bool STACK_RESERVE_ON = false;
+// Whether the crash context names who touched a guard page. It needs no reserve.
+inline constexpr bool GUARD_PAGE_LINES_ON = true;
 inline constexpr size_t WRITTEN_SLOTS = 8192;
 inline constexpr size_t WRITTEN_LINES = 8;
 inline constexpr uint64_t WRITTEN_BEFORE = 0x40;
@@ -141,8 +145,12 @@ bool guarded(uint32_t thread);
 bool install(const wchar_t *file, const wchar_t *previous);
 
 // Has Windows report the calling thread's stack overflow while `bytes` of its stack are still free, so this record and
-// the handlers after it have room to run. The calling thread is the game thread to the guard page lines. Only ever raises what the thread has. False when it did not go in.
+// the handlers after it have room to run. Only ever raises what the thread has. False when it did not go in. Without it
+// a stack overflow is recorded as if none of this were here.
 bool reserve_stack(uint32_t bytes);
+
+// Starts the guard page lines, with the calling thread as the game thread.
+void watch_guard_pages();
 
 // The return addresses on the stack from `rsp` up, into `out`'s frames. Lock-free, so safe at process exit.
 void stack_from(uint64_t rsp, Fault *out);

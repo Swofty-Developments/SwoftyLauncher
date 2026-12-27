@@ -559,10 +559,15 @@ public:
     uint32_t thread_id() override { return GetCurrentThreadId(); }
     std::string reserve_stack() override
     {
+        if (f1m::crash::GUARD_PAGE_LINES_ON)
+            f1m::crash::watch_guard_pages();
         char value[8] = {};
         const DWORD n = GetEnvironmentVariableA("SWOFTY_F1M_STACK_RESERVE", value, sizeof value);
-        if (n && n < sizeof value && (!std::strcmp(value, "0") || !std::strcmp(value, "off")))
-            return "stack reserve: off (SWOFTY_F1M_STACK_RESERVE=0)";
+        const bool set = n && n < sizeof value;
+        const bool on = set && (!std::strcmp(value, "1") || !std::strcmp(value, "on"));
+        const bool off = set && (!std::strcmp(value, "0") || !std::strcmp(value, "off"));
+        if (off || (!on && !f1m::crash::STACK_RESERVE_ON))
+            return "stack reserve: off";
         if (!f1m::crash::reserve_stack(f1m::crash::STACK_RESERVE))
             return "stack reserve: off (Windows refused it, error " + std::to_string(GetLastError()) + ")";
         return "stack reserve: " + std::to_string(f1m::crash::STACK_RESERVE / 1024) + " KB on the game thread";

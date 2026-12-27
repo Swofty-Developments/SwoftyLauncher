@@ -53,6 +53,7 @@ std::atomic<uint64_t> g_damaged[f1m::crash::MAX_RECORDS];
 constexpr size_t GAME_GUARD_PAGES = 3, GUARD_PAGES = 4;
 std::atomic<uint64_t> g_guard_pages[GUARD_PAGES];
 std::atomic<uint64_t> g_game_stack[2];
+std::atomic<bool> g_reserved{false};
 std::atomic<bool> g_guard_busy{false};
 f1m::crash::Fault g_guard_fault;
 char g_guard_text[2048];
@@ -262,6 +263,8 @@ void note_guard_page(const EXCEPTION_POINTERS *p)
 LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
 {
     if (p && p->ExceptionRecord && p->ContextRecord && p->ExceptionRecord->ExceptionCode == EXCEPTION_GUARD_PAGE) {
+        if (!g_game_stack[1].load())
+            return EXCEPTION_CONTINUE_SEARCH;
         const DWORD last_error = GetLastError();
         note_guard_page(p);
         SetLastError(last_error);
@@ -273,9 +276,10 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
         const EXCEPTION_RECORD *rec = p->ExceptionRecord;
         uint64_t target = rec->NumberParameters >= 2 ? rec->ExceptionInformation[1] : 0;
         f1m::crash::BlameExempt exempt = g_exempt.load();
-        // A stack overflow leaves the flag alone: the launcher marks it for one, unless it had asked the game to close.
-        if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && rec->ExceptionCode != EXCEPTION_STACK_OVERFLOW &&
-                                         !f1m::crash::guarded(GetCurrentThreadId()) &&
+        // With the reserve a stack overflow leaves the flag alone: the launcher marks it for one, unless it had asked the
+        // game to close.
+        const bool left = g_reserved.load() && rec->ExceptionCode == EXCEPTION_STACK_OVERFLOW;
+        if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && !left && !f1m::crash::guarded(GetCurrentThreadId()) &&
                                          !(exempt && exempt(reinterpret_cast<uint64_t>(rec->ExceptionAddress), target))) {
             DWORD wrote = 0;
             LARGE_INTEGER start = {};
@@ -291,7 +295,7 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     __try {
-        if (g_fault.code == EXCEPTION_STACK_OVERFLOW)
+        if (g_reserved.load() && g_fault.code == EXCEPTION_STACK_OVERFLOW)
             scan_outer(p->ContextRecord->Rsp, &g_fault);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -348,13 +352,20 @@ void disarm_fault_flag(const wchar_t *path)
 
 bool reserve_stack(uint32_t bytes)
 {
-    g_game_stack[0].store(__readgsqword(TEB_STACK_ALLOCATION));
-    g_game_stack[1].store(__readgsqword(TEB_STACK_BASE));
     ULONG had = 0;
     if (!SetThreadStackGuarantee(&had))
         return false;
     ULONG want = bytes;
-    return had >= bytes || SetThreadStackGuarantee(&want);
+    if (had < bytes && !SetThreadStackGuarantee(&want))
+        return false;
+    g_reserved.store(true);
+    return true;
+}
+
+void watch_guard_pages()
+{
+    g_game_stack[0].store(__readgsqword(TEB_STACK_ALLOCATION));
+    g_game_stack[1].store(__readgsqword(TEB_STACK_BASE));
 }
 
 void stack_from(uint64_t rsp, Fault *out)

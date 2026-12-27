@@ -79,6 +79,8 @@ static DWORD take_page(const wchar_t *how, const char *at)
 // Another thread reads the page Windows keeps below this one's stack in use; then the stack grows past it, far from full.
 static DWORD WINAPI grows(void *)
 {
+    if (!wcsstr(GetCommandLineW(), L"unwatched"))
+        f1m::crash::watch_guard_pages();
     if (g_reserve && !f1m::crash::reserve_stack(g_reserve))
         ExitProcess(94);
     g_limit = __readgsqword(0x10);
@@ -121,6 +123,7 @@ static DWORD WINAPI scan_faults(void *page)
 
 static int survives_a_faulting_scan()
 {
+    f1m::crash::watch_guard_pages();
     void *page = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE | PAGE_GUARD);
     for (int i = 0; i < 32; i++) {
         HANDLE t = CreateThread(nullptr, 0, scan_faults, page, 0, nullptr);

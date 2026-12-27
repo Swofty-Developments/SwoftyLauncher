@@ -53,6 +53,10 @@ expect "the record has the calls that repeat" own
 expect "the record has how much of the stack was in use" used
 expect "the record has how the thread got there" start
 expect "the car look flag is left to the launcher" unflagged
+# Without the reserve an overflow that is recorded at all is recorded as before: the flag marked, no outer part.
+as_before() { ! recorded "$1" || { [[ -s $OUT/$1.log.flag ]] && ! grep -q '^stack in use' "$OUT/$1.log"; }; }
+overflow 0
+expect "without the reserve nothing of this is in the record" as_before 0
 for room in 0 4096 16384; do
     overflow "$room"
     if recorded "$room"; then echo "seen: with $room bytes reserved: recorded ($code)"; else
@@ -77,6 +81,13 @@ guard guard3-0 0 0xc0000005
 guard guard3-64k 65536 0x00000000
 guard guard16-64k 65536 0x00000000
 guard guard17-64k 65536 0xc0000005
+# Not asked for: the pages are used up as before, and nothing is written.
+overflow unwatched-guard3-0 0
+if [[ $code == "exit code 0xc0000005" ]] && ! grep -qE "^(guard page|exception): " "$OUT/unwatched-guard3-0.log"; then echo "ok  : without the lines nothing is recorded"; else
+    echo "FAIL: without the lines: $code"
+    cat "$OUT/unwatched-guard3-0.log"
+    status=1
+fi
 for how in api outside bad asks; do
     overflow "$how-guard3-0" 0
     echo "seen: $how: $code, $(grep -c '^guard page: ' "$OUT/$how-guard3-0.log") guard page lines, pages:$(cat "$OUT/$how-guard3-0.log.pages")"
