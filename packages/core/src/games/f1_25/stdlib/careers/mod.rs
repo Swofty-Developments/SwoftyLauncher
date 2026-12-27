@@ -27,7 +27,7 @@ pub use list::{
     ListSave, READY as SEVERITY_READY, ResumeRow, RowAddon, UNOWNED_TEXT, VERSION as SEVERITY_VERSION,
     date_text, list_save, resume_list_for, resume_rows, save_file_careers, wanted as resume_list_wanted,
 };
-pub use play::{in_save_of, missing, needing, play_line, stop_line, unowned_line};
+pub use play::{in_save_of, look_line, missing, missing_looks, needing, play_line, stop_line, unowned_line};
 pub use record::{lost_cars, record_cars, record_session, refresh_versions};
 pub use resume::{
     CareerNeeds, MissingRows, ResumeNeed, RowSet, given_suffixes, mark_missing_modes, mark_unowned_modes,
@@ -53,6 +53,9 @@ pub const OWN_WHY: &str = "the career's team, car or driver";
 /// missing when it loaded the save.
 pub const CAR_WHY: &str = "the career's My Team car";
 
+/// The `why` of an addon a career needs only for the look its own driver wears, which the core writes as `look_raw`.
+pub const LOOK_WHY: &str = "the look of the career's driver";
+
 fn is_guess(a: &CareerAddon) -> bool {
     matches!(a.why.as_deref(), Some(ROWS_WHY | TRACK_WHY))
 }
@@ -61,8 +64,12 @@ fn is_proven(a: &CareerAddon) -> bool {
     matches!(a.why.as_deref(), Some(OWN_WHY | CAR_WHY))
 }
 
+fn only_look(a: &CareerAddon) -> bool {
+    a.why.as_deref() == Some(LOOK_WHY)
+}
+
 fn launcher_wrote(a: &CareerAddon) -> bool {
-    is_guess(a) || is_proven(a)
+    is_guess(a) || is_proven(a) || only_look(a)
 }
 
 /// Whether addon version `now` matches the version `made_with` a career records with no range: the same
@@ -86,6 +93,9 @@ pub struct CareerAddon {
     pub need: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// It owns the look the career's driver wears, whatever else the career needs it for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub look: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

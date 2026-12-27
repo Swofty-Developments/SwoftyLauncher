@@ -17,6 +17,7 @@ pub const WATCHED: [&str; 4] = [
 pub const SHORT_LIVED: Duration = Duration::from_secs(30);
 pub const EVENT_WINDOW_MS: u64 = 24 * 3_600_000;
 pub const EVENTS_KEPT: usize = 40;
+pub const STEAM_EVENTS_KEPT: usize = 10;
 pub const EVENTS_READ: usize = 400;
 pub const LOG_FILES: usize = 4;
 pub const LOG_TAIL: u64 = 256 << 10;
@@ -236,6 +237,8 @@ pub fn ea_app_elevation() -> Option<Option<bool>> {
         .map(|p| crate::platform::process::elevation(p.pid))
 }
 
+const STEAM_PROGRAMS: [&str; 2] = ["steam.exe", "steamwebhelper.exe"];
+
 pub fn event_query(window_ms: u64) -> String {
     format!("*[System[TimeCreated[timediff(@SystemTime) <= {window_ms}]]]")
 }
@@ -263,9 +266,38 @@ pub fn is_relevant(event: &str) -> bool {
             || lower.contains("overcooked2.exe"))
 }
 
+/// Whether a crash or hang entry is about Steam itself. The program is the first one the entry names, whatever
+/// language its labels are in.
+fn is_steam_crash(event: &str) -> bool {
+    let lower = event.to_ascii_lowercase();
+    ["application error", "windows error reporting", "application hang"]
+        .iter()
+        .any(|source| lower.contains(source))
+        && lower
+            .split(|c: char| {
+                c.is_whitespace() || matches!(c, ',' | ':' | ';' | '"' | '\u{ff0c}' | '\u{ff1a}' | '\u{3001}')
+            })
+            .find(|word| word.ends_with(".exe"))
+            .is_some_and(|program| STEAM_PROGRAMS.contains(&program))
+}
+
+/// The newest `keep` entries about our programs, and the newest [`STEAM_EVENTS_KEPT`] about Steam.
 pub fn relevant_events(text: &str, keep: usize) -> Vec<&str> {
-    let all: Vec<&str> = events(text).into_iter().filter(|e| is_relevant(e)).collect();
-    all.into_iter().take(keep).collect()
+    let (mut ours, mut steam) = (0, 0);
+    events(text)
+        .into_iter()
+        .filter(|event| {
+            let (count, limit) = if is_relevant(event) {
+                (&mut ours, keep)
+            } else if is_steam_crash(event) {
+                (&mut steam, STEAM_EVENTS_KEPT)
+            } else {
+                return false;
+            };
+            *count += 1;
+            *count <= limit
+        })
+        .collect()
 }
 
 /// The fields of a Windows event that name the computer or the account.
@@ -374,13 +406,13 @@ fn scrub_events_for(text: &str, user: &str, computer: &str) -> String {
 pub fn events_report(text: &str) -> String {
     let kept = relevant_events(text, EVENTS_KEPT);
     if kept.is_empty() {
-        return "no Application log entries naming the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, EAAntiCheat or the EA app \
-                in the last 24 hours\n"
+        return "no Application log entries naming the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, Steam, EAAntiCheat or the EA \
+                app in the last 24 hours\n"
             .to_owned();
     }
     let mut out = format!(
         "{} Application log entries from the last 24 hours that name the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, \
-         EAAntiCheat or the EA app, newest first\n\n",
+         Steam, EAAntiCheat or the EA app, newest first\n\n",
         kept.len()
     );
     for e in kept {
@@ -791,6 +823,52 @@ Description:\nFaulting application name: F1Manager24.exe, version: 0.0.0.0\nExce
         assert!(is_relevant(OVERCOOKED_2_CRASH));
         assert_eq!(relevant_events(OVERCOOKED_2_CRASH, 10).len(), 1);
         assert!(events_report(OVERCOOKED_2_CRASH).starts_with("1 Application log entries"));
+    }
+
+    #[test]
+    fn takes_only_crashes_of_steam_itself() {
+        let crash = |line: &str| format!("Source: Application Error\nDescription:\n{line}\n");
+        assert!(is_steam_crash(&crash(
+            "Faulting application name: steam.exe, version: 1.0"
+        )));
+        assert!(is_steam_crash(&crash(
+            "Nom de l\u{2019}application d\u{e9}faillante Steam.exe, version : 1.0"
+        )));
+        assert!(is_steam_crash(&crash(
+            "\u{540d}\u{79f0}\u{ff1a}steam.exe\u{ff0c}\u{7248}\u{672c}"
+        )));
+        assert!(is_steam_crash(
+            "Source: Windows Error Reporting\nFault bucket 1, type 4\nP1: steamwebhelper.exe\n"
+        ));
+        assert!(is_steam_crash(
+            "Source: Application Hang\nThe program steam.exe version 1.0 stopped\n"
+        ));
+        assert!(!is_steam_crash(&crash(
+            "Faulting application name: mysteam.exe, version: 1.0"
+        )));
+        assert!(!is_steam_crash(&crash(
+            "Faulting application name: other.exe, version: 1.0\nParent: steam.exe"
+        )));
+        assert!(!is_steam_crash(&crash(r"Path: C:\Steam\steam.exe")));
+        assert!(!is_steam_crash(
+            "Source: Steam Client Service\nsteam.exe was updated"
+        ));
+    }
+
+    #[test]
+    fn many_steam_crashes_do_not_push_out_a_game_crash() {
+        let mut text = String::new();
+        for n in 0..50 {
+            text.push_str(&format!(
+                "Event[{n}]:\n  Source: Application Error\n  Description:\nFaulting application name: steamwebhelper.exe, version: {n}\n\n"
+            ));
+        }
+        text.push_str(SAMPLE);
+        let kept = relevant_events(&text, EVENTS_KEPT);
+        assert_eq!(kept.len(), STEAM_EVENTS_KEPT + 2);
+        assert!(kept[0].contains("version: 0"));
+        assert!(kept[STEAM_EVENTS_KEPT].contains("F1_25.exe"));
+        assert_eq!(relevant_events(&text, 1).len(), STEAM_EVENTS_KEPT + 1);
     }
 
     #[test]

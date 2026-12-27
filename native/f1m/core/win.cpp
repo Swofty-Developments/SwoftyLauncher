@@ -557,6 +557,21 @@ public:
     bool try_lock(uintptr_t cs) override { return cs && guarded_try_lock(reinterpret_cast<LPCRITICAL_SECTION>(cs)); }
     void unlock(uintptr_t cs) override { LeaveCriticalSection(reinterpret_cast<LPCRITICAL_SECTION>(cs)); }
     uint32_t thread_id() override { return GetCurrentThreadId(); }
+    std::string reserve_stack() override
+    {
+        if (f1m::crash::GUARD_PAGE_LINES_ON)
+            f1m::crash::watch_guard_pages();
+        char value[8] = {};
+        const DWORD n = GetEnvironmentVariableA("SWOFTY_F1M_STACK_RESERVE", value, sizeof value);
+        const bool set = n && n < sizeof value;
+        const bool on = set && (!std::strcmp(value, "1") || !std::strcmp(value, "on"));
+        const bool off = set && (!std::strcmp(value, "0") || !std::strcmp(value, "off"));
+        if (off || (!on && !f1m::crash::STACK_RESERVE_ON))
+            return "stack reserve: off";
+        if (!f1m::crash::reserve_stack(f1m::crash::STACK_RESERVE))
+            return "stack reserve: off (Windows refused it, error " + std::to_string(GetLastError()) + ")";
+        return "stack reserve: " + std::to_string(f1m::crash::STACK_RESERVE / 1024) + " KB on the game thread";
+    }
     int64_t process_cpu_us() override { return f1m::process_cpu_us(); }
     uint64_t committed() override
     {
@@ -814,7 +829,8 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
         env.looks_env = looks_env;
     for (auto [name, into] :
          {std::pair{"SWOFTY_F1M_MESSAGES", &env.messages_env}, std::pair{"SWOFTY_F1M_REPLAYS", &env.replays_env},
-          std::pair{"SWOFTY_F1M_ERS_LIMIT", &env.ers_limit_env}, std::pair{"SWOFTY_F1M_RELEASE_CARDS", &env.release_cards_env}}) {
+          std::pair{"SWOFTY_F1M_ERS_LIMIT", &env.ers_limit_env}, std::pair{"SWOFTY_F1M_ERS_WEAR", &env.ers_wear_env},
+          std::pair{"SWOFTY_F1M_RELEASE_CARDS", &env.release_cards_env}}) {
         char value[16] = {};
         if (GetEnvironmentVariableA(name, value, sizeof value) < sizeof value)
             *into = value;

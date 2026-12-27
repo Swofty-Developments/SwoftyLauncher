@@ -106,9 +106,11 @@ const std::vector<std::string> OFFERED = {
     "pad_focus",
     "track_space_gap",
     "particle_life",
+    "ffb_reset",
     "cutscene_car",
     "coop_list",
     "scene_head",
+    "lobby_tab",
 };
 
 const std::vector<std::string> SETTLED = {
@@ -199,9 +201,11 @@ const std::vector<std::string> SETTLED = {
     "pad_focus",
     "track_space_gap",
     "particle_life",
+    "ffb_reset",
     "cutscene_car",
     "coop_list",
     "scene_head",
+    "lobby_tab",
 };
 
 // The order 1.9.63 armed the hook guards in, each from its own SWOFTY_ON_LOAD entry, as the armed lines of a 1.9.63
@@ -219,7 +223,7 @@ const std::vector<std::string> HOOKED = {
     "teamhq_track",      "setup_vm",         "teammate_pairs",   "race_retirement",
     "sequencer_records", "activity_resume",  "grid_reveal",      "track_probe",
     "reflect_delay",     "blank_element",    "option_condition", "ui_root_children",
-    "penalty_car",       "career_steps",
+    "penalty_car",       "career_steps",     "spare_heap",
 };
 
 int failures = 0;

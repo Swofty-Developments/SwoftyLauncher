@@ -445,6 +445,8 @@ void Live::on_engine_tick(float delta)
         crash::context().game_thread.store(game_thread_.load(), std::memory_order_relaxed);
         if (log_)
             log_("engine tick: first call, on thread " + std::to_string(game_thread_.load()));
+        if (auto line = p_->reserve_stack(); !line.empty() && log_)
+            log_(line);
     }
     if (int64_t now = now_ms(); p_ && load_.frame(now)) {
         auto line = load_.line(now, {p_->process_cpu_us(), bridge_cpu_us});
@@ -3296,6 +3298,7 @@ RaceRules *Live::rules()
 {
     if (!rules_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool")) {
         rules_ = std::make_unique<RaceRules>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")));
+        rules_->stock_skipped_wear(stock_skipped_wear_);
         rules_->on_log([this](const std::string &line) {
             if (log_)
                 log_(line);

@@ -237,7 +237,15 @@ void era_session_unloaded(const char *state, int to);
 void era_career_unloaded();
 // Before the game builds a career's standings (standings_drop.cpp hooks Career_Rebuild_ChampionshipStandings and
 // Career_Rebuild_SeasonStandings): the career season's rules, points included, go into the career's setup mode first.
-void era_career_standings_rebuild(const char *what, bool season_changed = false);
+// Returns what the standings built next count with.
+namespace standings_recount {
+enum class Rules;
+}
+standings_recount::Rules era_career_standings_rebuild(const char *what, bool season_changed = false);
+// Whether the loaded career's season points are in its setup mode now; never for an online career.
+bool era_career_points_in();
+// Whether the last career rules written held points: one load, for a check every frame.
+bool era_career_points_written();
 // Career saves (career_saves.cpp): the career index and per-career addon data.
 void career_saves_start();
 // The loaded career becomes saves::current() before the first career.loaded handler runs (career.cpp's run_load); the
@@ -290,6 +298,10 @@ int career_apply_data_ratings(const std::string &data_group, int year);
 // each driver's best N results; 0 counts every result.
 int standings_drop_set(const std::string &data_group, uint32_t best);
 void standings_rules_setup();
+// Every flow frame, one load while no rebuild is owed: has the game rebuild a career's standings once when it built them
+// before the season's points were in. True when it did. standings_recount_unloaded allows the next career its own.
+bool standings_recount_frame();
+void standings_recount_unloaded();
 // The addon that registered the career content of data_group (and its save container name), or empty.
 std::string career_content_owner(const std::string &data_group, std::string *save_name = nullptr);
 struct MyTeamContent {
@@ -373,6 +385,9 @@ void pit_stream_trace_setup();
 void part_pool_flow(uint32_t to, const char *name);
 // Logs, as a session ends, how many too distant reflections the reflection delay guard muted in it.
 void reflect_delay_flow(uint32_t to, const char *name);
+// Logs when the game began to do without a refused spare block of graphics memory, and when it got one again. Only the
+// load-stall thread calls this.
+void spare_heap_poll();
 // Lets the UI root children guard log again as a session loads.
 void ui_root_children_flow(uint32_t to, const char *name);
 // Forgets the session's parsed barrier components as a session unloads or loads, and the material pair overrides as
@@ -500,6 +515,8 @@ bool flow_link_listen(FlowLinkListener listener);
 // Despawns the front end's main scene (the menu backdrop) once; a direct start never runs StateFrontend's exit.
 void direct_start_despawn_frontend_scene(const char *when);
 std::string direct_start_request_text();
+// What a direct start holds the first-run state before the main menu for, or null when it doesn't. Takes no lock.
+const char *direct_start_hold();
 // For the cover: 0 while a session target is on its way, 1 once its session is on screen, -1 when it failed.
 int direct_start_cover_signal();
 // A UI screen opened (ui.cpp): the session's own screen takes the cover off.

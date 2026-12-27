@@ -181,6 +181,8 @@ core/guards/session/results_points_guard.cpp: const swofty_core::guards::MidHook
 core/guards/session/grid_reveal_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_TEAM
 core/guards/session/track_probe_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ENTRY
 core/guards/engine/phys_freed_body_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_QUEUE
+core/guards/engine/spare_heap_guard.cpp: auto wait = safetyhook::MidHook::create(reinterpret_cast<void *>(order), order_spare); => mid sig S_ORDER
+core/guards/engine/spare_heap_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_REFUSED
 core/guards/session/pit_route_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ROUTE
 core/guards/cars/audio_cue_route_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ROUTE
 core/guards/cars/tyre_compounds_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_build, at, S_BUILD.what, reinterpret_cast<void *>(&build)); => inline sig S_BUILD
@@ -362,13 +364,13 @@ core/render/d3d12/srv_clamp.cpp: bool ok = install(hooks.create_srv, target, det
 core/render/d3d12/stock_lens.cpp: install(create_graphics, slot(device, 10), reinterpret_cast<void *>(&graphics_hook), "stock lens graphics PSO") && => outside d3d12
 core/render/d3d12/stock_lens.cpp: install(create_stream, slot(v2, 47), reinterpret_cast<void *>(&stream_hook), "stock lens stream PSO") && => outside d3d12
 core/render/d3d12/stock_lens.cpp: install(draw, slot(list, 13), reinterpret_cast<void *>(&draw_hook), "stock lens indexed draw"); => outside d3d12
-core/render/d3d12/swapchain_hooks.cpp: if (runtime::write_slot(s.slot, reinterpret_cast<void *>(&wait_hook))) => import kernel32.dll!WaitForSingleObject
 core/render/d3d12/swapchain_hooks.cpp: if (!install(*w.h, target, w.detour, w.what)) { => outside d3d12
 core/render/d3d12/swapchain_hooks.cpp: install(hooks.present, sc_vt[8], reinterpret_cast<void *>(&present_hook), "IDXGISwapChain::Present"); => outside d3d12
 core/render/d3d12/swapchain_hooks.cpp: install(hooks.present1, sc_vt[22], reinterpret_cast<void *>(&present1_hook), "IDXGISwapChain1::Present1"); => outside d3d12
 core/render/d3d12/swapchain_hooks.cpp: install(hooks.resize, sc_vt[13], reinterpret_cast<void *>(&resize_hook), "IDXGISwapChain::ResizeBuffers"); => outside d3d12
 core/render/d3d12/swapchain_hooks.cpp: install(hooks.resize1, sc_vt[39], reinterpret_cast<void *>(&resize1_hook), "IDXGISwapChain3::ResizeBuffers1"); => outside d3d12
 core/render/d3d12/swapchain_hooks.cpp: install(hooks.color_space, sc_vt[38], reinterpret_cast<void *>(&color_space_hook), "IDXGISwapChain3::SetColorSpace1"); => outside d3d12
+core/render/d3d12/window_wait_guard.hpp: return runtime::write_slot(s.slot, reinterpret_cast<void *>(&wait_hook)); => import kernel32.dll!WaitForSingleObject
 core/runtime/game_mem.cpp: if (!VirtualProtect(p, n, PAGE_READWRITE, &old)) => none
 core/runtime/imports.hpp: if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) => via
 core/runtime/loader/hook_install.cpp: Installed install(safetyhook::MidHook &h, uintptr_t at, const char *what, safetyhook::MidHookFn fn) => via

@@ -864,6 +864,84 @@ fn the_room_modules_sentences_for_a_silent_relay_are_known() {
     assert_eq!(relay_silent("Couldn't reach the relay."), None);
 }
 
+// The room module's tests hold these same sentences (`track_numbers.rs`: `the_warning_names_the_tracks_and_says_not_to_pick_them`
+// and `the_failed_join_names_the_track_only_as_surely_as_it_is_known`): change both sides together.
+#[test]
+fn the_room_modules_sentences_about_track_numbers_are_known() {
+    use super::model::track_numbers;
+    for text in [
+        "Hockenheim may have a different track number on another player's PC. Don't pick it for this room.",
+        "Hockenheim may have a different track number on the host's PC. Ask the host not to pick it.",
+        "Hockenheim may have a different track number on the host's PC. If it is on the calendar, you may not be able to join this career.",
+        "Hockenheim may have a different track number on another player's PC. If it is on the calendar, that player may not be able to join this career.",
+        "The host's track, Hockenheim, isn't on this PC. The host should pick another track.",
+        "The host's track isn't on this PC. It is probably Hockenheim. The host should pick another track.",
+        "The host's track isn't on this PC. The host should pick another track.",
+        "The host's track, Hockenheim, isn't on this PC.",
+        "The host's track isn't on this PC. It is probably Hockenheim.",
+        "The host's track isn't on this PC.",
+    ] {
+        assert_eq!(track_numbers(text).as_deref(), Some(text));
+    }
+    for text in [
+        "Hockenheim and Sepang may have different track numbers on another player's PC. Don't pick them for this room.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. Ask the host not to pick them.",
+        "Hockenheim and Sepang may have different track numbers on the host's PC. If one of them is on the calendar, you may not be able to join this career.",
+        "Hockenheim and Sepang may have different track numbers on another player's PC. If one of them is on the calendar, that player may not be able to join this career.",
+    ] {
+        assert_eq!(
+            track_numbers(text),
+            Some(text.replace("Hockenheim and Sepang", "Hockenheim, Sepang")),
+            "no English word between the names in another language"
+        );
+    }
+    assert_eq!(track_numbers("F1 25 left the lobby."), None);
+}
+
+// The room module's test `the_sentences_the_launcher_translates_keep_their_words` holds these same sentences: change
+// both sides together.
+#[test]
+fn the_room_modules_sentences_about_a_left_lobby_are_known() {
+    use super::model::{left_lobby, room_status, wait_in_language};
+    use swofty_core::online::multiplayer::types::{Progress, Step};
+    for text in [
+        "F1 25 left the lobby.",
+        "F1 25 left the lobby. Nobody can join until you press Retry.",
+    ] {
+        assert_eq!(left_lobby(text), Some(text));
+    }
+    assert_eq!(left_lobby("F1 25 crashed."), None);
+    let wait = |s: &str| wait_in_language(s.to_owned());
+    for host in ["Ana", "ana", "it's F1 25", "Bo."] {
+        assert_eq!(
+            wait(&format!(
+                "{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher to open the lobby"
+            )),
+            format!("{host}'s F1 25 isn't in the lobby. {host} needs to press Retry in the launcher.")
+        );
+    }
+    for other in [
+        "Waiting for Ana to open the lobby",
+        "Ana's F1 25 isn't in the lobby. Bo needs to press Retry in the launcher to open the lobby",
+    ] {
+        assert_eq!(wait(other), other);
+    }
+
+    let said = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher to open the lobby";
+    let shown = "ana's F1 25 isn't in the lobby. ana needs to press Retry in the launcher.";
+    let mut build = step("build", "active");
+    build.detail = Some(said.into());
+    let mut state = stepped(Phase::WaitingForGame(said.into()), false, vec![build]);
+    let card = StepCard::of(&state, false).unwrap();
+    assert_eq!(row(&card, "build").detail.as_deref(), Some(shown));
+    state.progress = Some(Progress {
+        step: Step::StartingGame,
+        label: crate::ui::format::capitalised(said),
+        percent: 30,
+    });
+    assert_eq!(room_status(&state).progress.label, shown);
+}
+
 #[test]
 fn the_headline_shows_above_the_steps_only_for_what_no_step_says() {
     use super::tracker::{Banner, banner};
@@ -1493,6 +1571,8 @@ mod room_fit {
         let line = kept_line(&job.take_kept()).unwrap();
         assert!(line.contains("Look, Track") && line.contains("kept"), "{line}");
         assert_eq!(kept_line(&job.take_kept()), None);
+        let one = kept_line(&[("Look".into(), "kept/a".into())]).unwrap();
+        assert_eq!(one, "Your previous copy of Look is kept for 14 days in kept.");
     }
 
     #[test]
@@ -1825,10 +1905,10 @@ mod career {
     };
 
     use super::super::career::{
-        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
-        career_by_hand, career_code_hint, career_doing, career_member_word, career_meta, career_steps,
-        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, open_elsewhere,
-        outdated_lines, pickable,
+        Again, CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
+        career_by_hand, career_code_hint, career_doing, career_lost_word, career_member_word, career_meta,
+        career_steps, career_title, career_wait_lines, career_waits, coop_room_name, delete_question,
+        delete_warning, open_elsewhere, outdated_lines, pickable,
     };
     use super::super::model::{
         ChangeStep, JoinAnswer, OwnFix, RoomHeld, StepCard, after_access_change, back_word, change_step,
@@ -2893,6 +2973,13 @@ mod career {
         let cover = state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap();
         cover.step = swofty_core::online::multiplayer::types::LIFTED_STEP.into();
         assert!(!shows_game_button(&state), "the player already sees the game");
+        for step in swofty_core::online::multiplayer::types::SAVE_STEPS {
+            state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap().step = step.into();
+            assert!(
+                !shows_game_button(&state),
+                "{step}: the player sees the game and its notice"
+            );
+        }
         state.game = Some(game("main_menu", false, false));
         assert!(!shows_game_button(&state), "the start is over");
     }
@@ -3076,6 +3163,69 @@ mod career {
             None,
             "a player who dropped out"
         );
+    }
+
+    #[test]
+    fn a_career_room_says_how_long_it_waits_for_a_lost_player() {
+        let mut m = member(false, Some(MemberStage::InLobby));
+        assert_eq!(career_lost_word(&m, 100), None, "an older module or server");
+        m.lost_until = Some(400);
+        assert_eq!(
+            career_lost_word(&m, 105).as_deref(),
+            Some("Lost the connection. Waiting for them, 4:55")
+        );
+        assert_eq!(career_lost_word(&m, 400), None, "the wait is over");
+        let mut state = in_career_room(Phase::InLobby, false, Some("4411"));
+        state.members = vec![m.clone()];
+        assert!(career_waits(&state, 105) && career_waits(&state, 401));
+        assert!(!career_waits(&state, 402));
+        state.phase = Phase::Ended("The host is gone".into());
+        assert!(!career_waits(&state, 105), "nothing waits in a room that is over");
+        m.connected = true;
+        assert_eq!(career_lost_word(&m, 105), None, "they are back");
+    }
+
+    #[test]
+    fn the_host_of_a_career_room_that_is_over_opens_another_for_the_same_career() {
+        let over = || Phase::Ended("The room closed".into());
+        let mut saved = career("4411", &[("u1", "Ana"), ("u2", "Ben")]);
+        saved.room = Some("F1-7KQ2MX".into());
+        let mut c = listed(vec![saved.clone()]);
+        let state = in_career_room(over(), true, Some("4411"));
+        assert_eq!(c.again(&state), None, "still open as far as the list knows");
+        c.polling = true;
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Continue("4411".into())));
+        assert!(c.outrun, "the read that is out may still list the room");
+        assert_eq!(
+            c.again(&in_career_room(Phase::InLobby, true, Some("4411"))),
+            None,
+            "the room is open"
+        );
+        assert_eq!(
+            c.again(&in_career_room(over(), false, Some("4411"))),
+            None,
+            "a partner joins the host's room"
+        );
+        assert_eq!(c.again(&session(over(), true)), None, "a race room");
+
+        saved.room = Some("F1-OTHER1".into());
+        let mut c = listed(vec![saved]);
+        c.saw(&state);
+        assert_eq!(c.again(&state), None, "another room has the career open");
+    }
+
+    #[test]
+    fn a_career_that_was_never_created_starts_again_with_the_same_settings() {
+        let state = in_career_room(Phase::Ended("The room closed".into()), true, None);
+        let mut c = listed(Vec::new());
+        assert_eq!(c.again(&state), None, "a host who came back with the code");
+        let settings = c.settings("Ana's career".into(), &Pick::New).unwrap();
+        c.asks(Some(&settings));
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Start(settings)));
+        c.left();
+        assert_eq!(c.again(&state), None);
     }
 
     #[test]
