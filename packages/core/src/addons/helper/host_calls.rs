@@ -41,7 +41,7 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
             .ok_or_else(|| swofty_addon::Error::Other("addons can't be managed from here".into()))
     };
     if is_api_call(&call) {
-        return api_call(cx, call, false);
+        return api_call(cx, swofty_addon::GAME_ID, call, false);
     }
     match call {
         HostCall::GetState => cx.state::<Option<Value>>().map(|v| v.unwrap_or(Value::Null)),
@@ -127,7 +127,12 @@ pub(super) fn is_api_call(call: &HostCall) -> bool {
 }
 
 /// An error goes back as the JSON of its code and message.
-pub(super) fn api_call(cx: &Cx, call: HostCall, by_player: bool) -> std::result::Result<Value, String> {
+pub(super) fn api_call(
+    cx: &Cx,
+    game: &str,
+    call: HostCall,
+    by_player: bool,
+) -> std::result::Result<Value, String> {
     let error = |code, text: &str| serde_json::to_string(&ApiError::new(code, text)).unwrap_or_default();
     let Some(api) = launcher_api::current() else {
         return Err(error(ErrorCode::Unavailable, "the launcher is closed"));
@@ -135,8 +140,7 @@ pub(super) fn api_call(cx: &Cx, call: HostCall, by_player: bool) -> std::result:
     let message = serde_json::to_value(&call).map_err(|e| error(ErrorCode::Failed, &e.to_string()))?;
     let caller = Caller {
         addon: cx.addon,
-        // A helper's game is F1 25 unless it was started for another one.
-        game: swofty_addon::GAME_ID,
+        game,
         by_player,
     };
     let method = message["method"].as_str().unwrap_or_default();

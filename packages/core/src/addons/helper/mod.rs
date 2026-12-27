@@ -635,7 +635,7 @@ impl HelperAddon {
                         false => call.clone(),
                     });
                     let answer = match api {
-                        true => api_call(cx, call, live.by_player),
+                        true => api_call(cx, &self.manifest.compat.game, call, live.by_player),
                         false => host_call(cx, call),
                     };
                     if let (Some(asked), Some(call)) = (asked.as_deref_mut(), kept) {
