@@ -1,6 +1,7 @@
 //! Reading the files a bundle sends: the tail of a log, both ends of one too long to send whole, and whether
 //! two files are the same.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -66,8 +67,14 @@ pub(super) const ROOM_LINES: [Group; ROOM_GROUPS] = [
         share: 16,
         name: "the game's refusals",
     },
+    Group {
+        lines: &ROOM_CARS,
+        keep: ROOM_KEEP,
+        share: 8,
+        name: "the cars' lines",
+    },
 ];
-const ROOM_GROUPS: usize = 3;
+const ROOM_GROUPS: usize = 4;
 pub(super) const ROOM_ORDERS: [&str; 3] = [
     r#""kind":"command""#,
     r#""kind":"command_result""#,
@@ -108,6 +115,15 @@ pub(super) const ROOM_TURNS: [&str; 31] = [
     r#""method":"import""#,
     r#""method":"set_human_teams""#,
 ];
+/// The players' cars in the host's game: fuel, lap, pit state and damage, once a minute and with some orders.
+pub(super) const ROOM_CARS: [&str; 1] = [r#""dir":"car""#];
+/// What a room can say again and again with only the time and the id changed: a car's set-up order, sent on every
+/// change of the screen, and the answer to an earlier one a later one replaced.
+const RESENT: [&str; 2] = [r#""command":"car_setup""#, r#""status":"replaced""#];
+/// How many different such lines are remembered, so one that comes again is left out.
+const RESENT_REMEMBERED: usize = 32;
+/// The numbers that alone tell two sendings of one line apart.
+const COUNTERS: [&[u8]; 2] = [br#""at_ms":"#, br#""id":"#];
 /// A call the game refused, with its reason.
 pub(super) const ROOM_REFUSALS: [&str; 1] = [r#""status":{"reason""#];
 const SEARCH_CHUNK: u64 = 1 << 20;
@@ -334,6 +350,7 @@ struct Evidence {
     also_capped: [bool; ROOM_GROUPS],
     also_room: [u64; ROOM_GROUPS],
     missed: Missed,
+    resent: VecDeque<Vec<u8>>,
 }
 
 impl Evidence {
@@ -362,6 +379,7 @@ impl Evidence {
         }
         let problems: Vec<Finder> = known_problems::log_needles().iter().map(Finder::new).collect();
         let loads = SESSION_LOAD.map(Finder::new);
+        let resent = RESENT.map(Finder::new);
         let also: Vec<Vec<Finder>> = self
             .also
             .iter()
@@ -398,6 +416,10 @@ impl Evidence {
             if *capped {
                 continue;
             }
+            let again = (!also.is_empty() && holds_any(&line, &resent)).then(|| uncounted(&line));
+            if again.as_ref().is_some_and(|key| self.resent.contains(key)) {
+                continue;
+            }
             if line.last() != Some(&b'\n') {
                 line.push(b'\n');
             }
@@ -408,6 +430,10 @@ impl Evidence {
             *used += line.len() as u64;
             self.data.extend_from_slice(&line);
             self.lines += 1;
+            if let Some(key) = again {
+                self.resent.truncate(RESENT_REMEMBERED - 1);
+                self.resent.push_front(key);
+            }
         }
     }
 
@@ -456,6 +482,25 @@ impl Evidence {
 
 fn holds_any(line: &[u8], needles: &[Finder]) -> bool {
     needles.iter().any(|n| n.find(line).is_some())
+}
+
+/// `line` without the digits of its [`COUNTERS`], and without its line end.
+fn uncounted(line: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(line.len());
+    let mut rest = line.strip_suffix(b"\n").unwrap_or(line);
+    while let Some((&byte, after)) = rest.split_first() {
+        if let Some(counter) = COUNTERS.iter().find(|c| rest.starts_with(c)) {
+            out.extend_from_slice(counter);
+            rest = &rest[counter.len()..];
+            while let Some((b'0'..=b'9', after)) = rest.split_first() {
+                rest = after;
+            }
+        } else {
+            out.push(byte);
+            rest = after;
+        }
+    }
+    out
 }
 
 fn gap_note(left: u64, len: u64) -> String {
