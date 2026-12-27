@@ -121,6 +121,8 @@ python3 packed_game.py make "$OUT/packed/F1_25.exe" "$PK" "$PP"
 }
 environment() {
 export WINEPREFIX="$OUT/prefix" WINEDLLOVERRIDES="version=n,b;mscoree,mshtml=;winemenubuilder.exe,winedbg.exe=d" WINEDEBUG=-all
+# The t_chain addons put a site and a redirect on one call; off is checked in case_stages.
+export SWOFTY_SHARED_CALL_SITES=1
 status=0
 LOG=$OUT/game/swofty/loader.log
 check() {
@@ -1457,6 +1459,22 @@ check "stages: the ambiguous pattern hits more than once" 'scan \.xtls \[48 B8 5
 count "stages: no binding needs the under-hook fallback once all resolve at attach" 0 'its bytes carry an installed hook'
 once "stages: the plugin with wrong or ambiguous patterns fails its init" 'addon t_stage_refused\.dll: SwoftyAddonInit returned 0 \(FAILED\)'
 once "stages: the exe matches the KB build's timestamp and size, so the KB addresses are used" '\[core\] binding resolution: [0-9]+ of [0-9]+ pattern\(s\) carry their KB address'
+echo "==== stages, shared call sites off"
+SWOFTY_SHARED_CALL_SITES= SWOFTY_EARLY_STAGE=1 game_run "$SG/F1_25.exe" stages || exited "stages off: the game" $?
+once "stages off: a redirect on a call under an early site is refused as no call" \
+    '\[core\] addon t_stage_redirect\.dll dropped: redirect target wine-test:call_Fake_Callee is not a call rel32'
+count "stages off: no conflict line for it" 0 '\[core\] conflict: redirect wine-test:call_Fake_Callee'
+echo "==== shared call sites off, one pass"
+# t_chain_a and t_chain_c are dropped, so the game's own checks of them fail: only the log counts here.
+LOG=$OUT/game/swofty/loader.log
+rm -f "$LOG"
+SWOFTY_SHARED_CALL_SITES= game_run "$OUT/game/F1_25.exe" >/dev/null 2>&1 || true
+once "off: a site and a redirect on one call conflict" \
+    '\[core\] conflict: site wine-test:site_Fake_CalleeCall at 0x[0-9a-f]+ overlaps redirect wine-test:call_Fake_Callee at 0x[0-9a-f]+: t_chain_c\.dll\(0\) vs t_chain_a\.dll\(0\)'
+for addon in t_chain_a t_chain_c; do
+    once "off: $addon is dropped" "\[core\] addon $addon\.dll dropped: it conflicts with another addon"
+done
+LOG=$SG/swofty/loader.log
 echo "==== stages, exe size differs from the KB build"
 python3 - "$SG/swofty/addons/core/bindings.wine-test.json" <<'EOF'
 import json, sys
