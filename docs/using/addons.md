@@ -128,6 +128,21 @@ An addon from the DB Editor has **Edit in DB Editor**.
 
 Change a value under **Settings** in the addon's panel. **Reset to defaults** puts every setting back. Settings save to the active profile; you can change them in game too, see [In-game addon settings](/using/swofty-mod).
 
+## Let an addon see your friends {#friends}
+
+Some addons can show which friends are online and invite them to play. Such an addon has a **Friends** switch in its panel. The switch appears once the addon has asked for your friends, and it is off until you turn it on.
+
+While it is on, the addon can:
+
+- see your friends' names, pictures, whether they are online and what they play, as far as their own privacy settings allow;
+- see the people you played with recently;
+- show what you do in the addon as your activity;
+- send a friend an invite when you choose to.
+
+It never sees your messages, email, sign-in, blocked people or friend requests, and it doesn't get anyone's account id. Turn the switch off and all of this stops at once.
+
+An invite from a friend's addon arrives with your other launcher notifications and lasts 10 minutes.
+
 ## Remove an addon
 
 Select **Uninstall** in the addon's panel and confirm. Uninstalling an addon takes it out of every profile, with its settings and its place in the order. Built-in addons can't be uninstalled.
