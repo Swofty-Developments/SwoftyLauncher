@@ -306,3 +306,14 @@ off [lobby] tab guard off (SWOFTY_LOBBY_TAB_GUARD=%s)
 unresolved [lobby] tab guard off: needs site_Game_FrontendLobbyTab_ReleaseData and site_Game_FrontendLobbyTab_ReleaseMode, which this build does not resolve
 armed [lobby] tab guard armed: a lobby tab that closes before it has its data skips releasing it instead of faulting
 not_installed [lobby] tab guard did not install (see the [core] lines)
+
+[save_pool]
+off [saves] temp pool guard off (SWOFTY_SAVE_POOL_FIT=1 turns it on)
+unresolved [saves] temp pool guard off: needs Ne_MemoryHeap_GetLargestFreeBlock, site_Game_SavePool_Ready, site_Game_LoadPool_ReadyA and site_Game_LoadPool_ReadyB, which this build does not resolve
+armed [saves] temp pool guard armed: when Windows is short of memory a save takes a smaller temp pool that fits
+not_installed [saves] temp pool guard did not install (see the [core] lines)
+
+[hook spare_heap]
+off [render] spare heap guard off (SWOFTY_GRAPHICS_HEAP_SPARE=%s)
+failed [render] spare heap guard: the hook failed: %s
+armed [render] spare heap guard armed: a spare block of graphics memory that Windows refuses is left out instead of freezing or ending the game

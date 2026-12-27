@@ -125,6 +125,9 @@ pub(super) fn show_launch_failed(
             crate::dialogs::admin_needed::run_as_admin_title(),
             crate::dialogs::admin_needed::run_as_admin_text(r),
         ),
+        launch::Cause::EaFileOut { repair } => {
+            (tr("F1 25 was not started"), ea_file_out_text(*repair).to_owned())
+        }
         _ => (f.title(), f.text()),
     };
     window.open_alert_dialog(cx, move |alert, _, _| {
@@ -216,12 +219,27 @@ pub(super) fn show_restore_refused(r: &Refused, data: PathBuf, window: &mut Wind
     });
 }
 
+/// Why a start without mods was stopped before the EA app started F1 25, and what to do.
+fn ea_file_out_text(repair: bool) -> &'static str {
+    match repair {
+        false => tr(
+            "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.",
+        ),
+        true => tr(
+            "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.",
+        ),
+    }
+}
+
 /// The play bar's line for a launch that failed without a crash.
 pub(super) fn launch_headline(f: &launch::Failure) -> String {
     match &f.cause {
         launch::Cause::RunAsAdmin(r) => crate::dialogs::admin_needed::run_as_admin_headline(r),
         launch::Cause::MissingEntrants { .. } => {
             tr("F1 25 was not started: its line-ups name drivers that are missing").to_owned()
+        }
+        launch::Cause::EaFileOut { .. } => {
+            tr("F1 25 was not started: EA AntiCheat's own file isn't back in the game folder").to_owned()
         }
         _ => f.headline(),
     }
@@ -323,9 +341,19 @@ pub(super) fn note_notification(note: &play_checks::Note) -> Notification {
 mod tests {
     use gpui_kit::component::{Root, WindowExt};
     use gpui_kit::{AppContext, Context, IntoElement, Render, TestAppContext, Window, div};
+    use swofty_core::diagnostics::launch::{Cause, Failure};
     use swofty_core::saves::plain::inject::{self, Refused};
 
-    use super::show_restore_refused;
+    use super::{ea_file_out_text, launch_headline, show_restore_refused};
+
+    #[test]
+    fn a_start_stopped_for_eas_file_says_what_the_cli_says() {
+        for repair in [false, true] {
+            let f = Failure::new(Cause::EaFileOut { repair });
+            assert_eq!(ea_file_out_text(repair), f.text());
+            assert_eq!(launch_headline(&f), f.headline());
+        }
+    }
 
     struct Page;
 

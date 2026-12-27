@@ -88,8 +88,9 @@ struct SiteGuardSpec {
     const char *set;
     // The start of every line the guard logs: its channel and what it calls itself ("[ers] mode guard").
     const char *name;
-    // The environment variable whose 0 or off turns the guard off.
+    // The environment variable whose 0 or off turns the guard off, or with `off_by_default` whose 1 turns it on.
     const char *env;
+    bool off_by_default = false;
     // Resolved first, each into its address; the guard is off when one does not resolve.
     std::vector<Keep> keeps = {};
     // Every binding the guard needs, in the order its off line names them. Those that are not keeps are resolved

@@ -8,7 +8,7 @@ use gpui_kit::*;
 use swofty_core::online::multiplayer::types::{MemberState, Phase, Problem, RoomContent, SessionState};
 use swofty_i18n::{tr, trf};
 
-use super::career::{career_member_word, is_career};
+use super::career::{career_lost_word, career_member_word, is_career};
 use super::model::*;
 use crate::features::social::people::Person;
 use crate::shell::{Page, Shell};
@@ -301,6 +301,14 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| this.room_show_game(cx))),
                 )
             })
+            .when(!m.leaving && m.careers.again(state).is_some(), |d| {
+                d.child(
+                    Btn::new("mp-room-again", tr("Create a new room"), p)
+                        .icon(IconName::Plus)
+                        .disabled(m.careers.preparing.is_some())
+                        .on_click(cx.listener(|this, _, window, cx| this.room_again(window, cx))),
+                )
+            })
             .child(
                 Btn::new(
                     "mp-leave",
@@ -453,6 +461,8 @@ impl Shell {
             let career = career.and_then(|created| career_member_word(m, created));
             (career.unwrap_or(word), tone)
         });
+        let lost = career.and_then(|_| career_lost_word(m, crate::services::game::now_secs() as u64));
+        let word = lost.unwrap_or_else(|| word.to_owned());
         let who = Person::from(m);
         let open = (!m.me).then(|| m.id.clone());
         let add = (!m.me && !self.person_friend(&who)).then(|| {

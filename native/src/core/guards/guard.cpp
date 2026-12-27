@@ -111,7 +111,12 @@ SiteGuard::SiteGuard(CoreSetId id, SiteGuardSpec spec) : Guard(id), spec_(std::m
 void SiteGuard::build(std::vector<runtime::CoreMixins> &out)
 {
     char value[16];
-    if (env_off(spec_.env, value)) {
+    if (spec_.off_by_default) {
+        if (!env_on(spec_.env)) {
+            swofty::log("%s", lines::off_by_default(spec_.name, spec_.env).c_str());
+            return;
+        }
+    } else if (env_off(spec_.env, value)) {
         swofty::log("%s", lines::off(spec_.name, spec_.env, value).c_str());
         return;
     }
