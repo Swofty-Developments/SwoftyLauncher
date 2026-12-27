@@ -783,6 +783,7 @@ impl Multiplayer {
                     let joining = matches!(start, Start::Join(_));
                     let (read, roomed) = match (&listed, joining) {
                         (Some(addons), true) => (room_local(&store, &profile, &dir, addons), true),
+                        _ if starts_on_room_profile(&profile, &start) => (vanilla_local(&store, &dir), true),
                         (_, false) => match &compares {
                             Some(compares) => {
                                 let listing =
@@ -1297,9 +1298,12 @@ impl Multiplayer {
         if let Some(built) = m.played.built() {
             room.profile = Some(built.to_owned());
         }
+        let vanilla = vanilla_room_note(needs.store, needs.profile, m.played.built());
         let started = Launching::play_for(host, Some(room), window, cx);
         if !started {
             <H as Host<Self>>::split(host).0.launch_result(false);
+        } else if let Some(text) = vanilla {
+            post(Notification::info(text).autohide(false), cx);
         }
         cx.notify();
     }
