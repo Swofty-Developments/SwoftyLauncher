@@ -1162,6 +1162,7 @@
   "This table has no rows in the stock database.": "此表在原版数据库中没有行。",
   "This update is no longer available or another version is already queued.": "此更新已不可用，或另一个版本已在队列中。",
   "Time Trial": "计时赛",
+  "Time Trial laps won't count with {names} enabled.": "启用 {names} 时，计时赛圈速不会计入成绩。",
   "Time Trial boards": "计时赛排行榜",
   "Time Trial laps show up here once they are uploaded.": "计时赛圈速上传后会显示在这里。",
   "Track can't be used": "赛道无法使用",

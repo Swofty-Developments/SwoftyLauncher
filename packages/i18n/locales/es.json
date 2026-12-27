@@ -1162,6 +1162,7 @@
   "This table has no rows in the stock database.": "Esta tabla no tiene filas en la base de datos original.",
   "This update is no longer available or another version is already queued.": "Esta actualización ya no está disponible o ya hay otra versión en cola.",
   "Time Trial": "Contrarreloj",
+  "Time Trial laps won't count with {names} enabled.": "Las vueltas de Contrarreloj no contarán mientras {names} esté activado.",
   "Time Trial boards": "Clasificaciones de Contrarreloj",
   "Time Trial laps show up here once they are uploaded.": "Las vueltas de Contrarreloj aparecen aquí cuando se suben.",
   "Track can't be used": "No se puede usar el circuito",
