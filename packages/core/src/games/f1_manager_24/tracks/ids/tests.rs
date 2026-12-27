@@ -94,10 +94,10 @@ fn a_published_addons_id_is_its_own() {
 }
 
 #[test]
-fn an_id_a_save_holds_is_not_given_to_another_track() {
+fn a_declared_id_a_save_holds_is_still_the_tracks() {
     let got = given(&[want("a.one", Some(60)), want("b.two", None)], &[45, 60], false);
-    assert_eq!(got["a.one/t"], 46);
-    assert_eq!(got["b.two/t"], 47);
+    assert_eq!(got["a.one/t"], 60, "installing it again repairs the career");
+    assert_eq!(got["b.two/t"], 46, "the launcher never picks an id a save holds");
 }
 
 #[test]

@@ -232,7 +232,7 @@ A track with `levels` has no map view yet: at 16x, and with the camera toggle, t
 
 The launcher gives each installed track its id and remembers it by `<addon id>/<record key>`, so it stays the same whether the addon is on, off or uninstalled and installed again. No track is left out because another has its id.
 
-- A track gets the `id` it declares when no other track has it and no career save uses it for another.
+- A track gets the `id` it declares when no other track has it. A career that already races that id is then repaired by installing the track.
 - Else it gets the lowest free id from 45 up, never one a career save uses.
 - Should no id be left, the track is left out with a warning.
 

@@ -160,8 +160,9 @@ fn taken(kept: &BTreeMap<String, u32>, live: &BTreeSet<&str>, id: u32, addon: &s
 }
 
 /// Gives each track of `wanted` with no id in `kept` one, in the order they come: those that can have the id they
-/// declare first. `held` is every id a career save uses. With `seeding` (no store yet) a declared id stands whoever
-/// it is reserved for and whatever the saves hold, so installed tracks keep the ids they had. Gives the keys no id is
+/// declare first. A declared id stands even when a career save uses it, so installing a track again repairs its
+/// careers. `held`, every id a save uses, only keeps the launcher from picking one. With `seeding` (no store yet) a
+/// declared id stands whoever it is reserved for, so installed tracks keep the ids they had. Gives the keys no id is
 /// left for.
 fn assign(
     kept: &mut BTreeMap<String, u32>,
@@ -182,11 +183,9 @@ fn assign(
     for w in new {
         let addon = w.addon.as_str();
         let fits = w.declared.filter(|&d| {
-            let owner = reserved(d);
-            let known = owner == Some(addon) || kept.iter().any(|(k, &v)| v == d && addon_of(k) == addon);
             Slot::new_id(d).is_some()
                 && !taken(kept, &live, d, addon)
-                && (seeding || (owner.is_none_or(|a| a == addon) && (known || !held.contains(&d))))
+                && (seeding || reserved(d).is_none_or(|a| a == addon))
         });
         match fits {
             Some(d) => {
