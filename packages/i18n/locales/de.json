@@ -2647,5 +2647,7 @@
   "the game has no room for it": "das Spiel hat keinen Platz dafür",
   "its addon can't add it": "ihr Addon kann sie nicht hinzufügen",
   "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "ihre Nummer auf diesem PC hat sich geändert; wähle sie bei geladener Karriere vor diesem Rennen mit „Replace track“ im Karriere-Editor neu",
-  "no addon on this PC has it": "kein Addon auf diesem PC hat sie"
+  "no addon on this PC has it": "kein Addon auf diesem PC hat sie",
+  "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "Räume und Koop-Karrieren haben 64 Strecken, damit alle Spieler dieselben haben.",
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "Der Teil von Swofty, der Platz für mehr schafft, ist beim letzten Spielstart nicht angelaufen. Sobald er bei einem Start funktioniert, passen beim nächsten „Spielen“ wieder mehr hinein."
 }

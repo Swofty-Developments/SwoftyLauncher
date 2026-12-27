@@ -2602,5 +2602,7 @@
   "the game has no room for it": "游戏没有空位容纳它",
   "its addon can't add it": "其插件无法添加它",
   "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "它在此电脑上的编号已更改；请在该站之前载入生涯，用生涯编辑器中的“Replace track”重新选择它",
-  "no addon on this PC has it": "这台电脑上没有插件包含它"
+  "no addon on this PC has it": "这台电脑上没有插件包含它",
+  "Rooms and co-op careers hold 64 tracks, so that every player has the same ones.": "房间和合作生涯最多包含 64 条赛道，以确保所有玩家的赛道相同。",
+  "The part of Swofty that makes room for more did not start the last time the game ran. Once a start has it working, the next Play holds more again.": "上次运行游戏时，Swofty 中用于增加赛道容量的部分未能启动。只要有一次启动时它正常工作，下次开始游戏就能再次容纳更多赛道。"
 }

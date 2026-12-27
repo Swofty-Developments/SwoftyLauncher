@@ -1506,7 +1506,7 @@ fn the_track_check_fits_34_tracks_like_the_build_without_building() {
     }
     let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
     let started = std::time::Instant::now();
-    let check = track_limit(&store, "default", &game, &all).unwrap();
+    let check = track_limit(&store, "default", &game, &all, false).unwrap();
     let took = started.elapsed();
     assert_eq!(check.added, 34);
     assert!(check.fitted);
@@ -1548,7 +1548,7 @@ fn a_career_whose_calendar_races_more_tracks_than_fit_names_the_ones_it_cannot_l
             })
             .unwrap();
         let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
-        track_limit(&store, "default", &game, &all)
+        track_limit(&store, "default", &game, &all, false)
             .unwrap()
             .limit
             .unwrap()
@@ -1569,7 +1569,12 @@ fn a_career_whose_calendar_races_more_tracks_than_fit_names_the_ones_it_cannot_l
         })
         .unwrap();
     let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
-    let limit = |game: &Game| track_limit(&store, "default", game, &all).unwrap().limit.unwrap();
+    let limit = |game: &Game| {
+        track_limit(&store, "default", game, &all, false)
+            .unwrap()
+            .limit
+            .unwrap()
+    };
     let unsure = limit(&game);
     assert_eq!(unsure.racing, codes[23..].to_vec());
     assert_eq!(unsure.names, full.names);
@@ -1601,7 +1606,7 @@ fn the_track_check_under_the_fill_mark_reads_no_database() {
     }
     std::fs::remove_file(game.dir.join(GVDB)).unwrap();
     let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
-    let check = track_limit(&store, "default", &game, &all).unwrap();
+    let check = track_limit(&store, "default", &game, &all, false).unwrap();
     assert_eq!(check.added, 21);
     assert!(!check.fitted);
     assert_eq!(check.limit, None);
@@ -1636,7 +1641,7 @@ fn the_track_check_never_starts_an_addon_program_and_still_finds_the_limit() {
     assert!(store.registry().unwrap().get("mod.added_03").unwrap().helper);
     let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
     let started = std::time::Instant::now();
-    let check = track_limit(&store, "default", &game, &all).unwrap();
+    let check = track_limit(&store, "default", &game, &all, false).unwrap();
     let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
     assert!(!started_mark.exists(), "the check started the addon's program");
@@ -2823,5 +2828,117 @@ fn a_career_round_at_a_track_the_full_lists_leave_out_is_missing() {
         (r.round, r.track.as_deref(), r.why.clone()),
         (2, Some("added_21"), Why::NoRoom)
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+// Gives `game` an exe the core's track limit guard is proven on, by its size and its link time.
+#[cfg(unix)]
+fn proven_exe(game: &Game) {
+    use std::io::Write;
+    let (size, stamp) = crate::build_support::BUILD_1_0_145;
+    let mut pe = vec![0u8; 0x200];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe[0x88..0x8c].copy_from_slice(&stamp.to_le_bytes());
+    let mut file = std::fs::File::create(game.dir.join(crate::GAME_EXE)).unwrap();
+    file.write_all(&pe).unwrap();
+    file.set_len(size).unwrap();
+    assert_eq!(
+        crate::build_support::identity(&game.dir.join(crate::GAME_EXE)),
+        Some((size, stamp))
+    );
+}
+
+#[cfg(unix)]
+fn track_limit_switch(store: &Store, value: &str) {
+    let mut config = store.config();
+    config
+        .launch
+        .env
+        .insert("SWOFTY_TRACK_LIMIT_GUARD".into(), value.into());
+    store.save_config(&config).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_raised_track_limit_is_off_unless_it_is_turned_on_and_never_holds_in_a_room() {
+    use crate::tracks::{KeptTo64, TrackRoom};
+    let root = std::env::temp_dir().join(format!("swofty-build-track-switch-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let game = track_room_game(&root, 43);
+    let store = Store::new(root.join("data"));
+    for i in 0..22 {
+        track_room_addon(&store, &root, &format!("added_{i:02}"), "");
+    }
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let check = |room| track_limit(&store, "default", &game, &all, room).unwrap();
+    let before = check(false);
+    assert_eq!(before.limit.as_ref().unwrap().names, ["added_21"]);
+    proven_exe(&game);
+    for value in [None, Some("0"), Some("off")] {
+        if let Some(value) = value {
+            track_limit_switch(&store, value);
+        }
+        for room in [false, true] {
+            let off = check(room);
+            assert_eq!((off.room, &off.limit), (TrackRoom::Listed, &before.limit));
+        }
+    }
+    track_limit_switch(&store, "1");
+    let on = check(false);
+    assert_eq!((on.room, on.limit), (TrackRoom::StatIds, None));
+    let room = check(true);
+    assert_eq!(room.room, TrackRoom::Listed);
+    let limit = room.limit.unwrap();
+    assert_eq!(limit.names, ["added_21"]);
+    assert_eq!(limit.kept_to_64, Some(KeptTo64::Room));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_career_round_past_the_limit_in_force_is_missing_at_64_tracks_and_at_254() {
+    use crate::stdlib::careers::Why;
+    let root = std::env::temp_dir().join(format!("swofty-career-limits-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(root.join("data"));
+    // The made-up game has 44 track rows, so 210 added tracks fit the 254 ids and the last one doesn't.
+    let codes: Vec<String> = (0..211).map(|i| format!("added_{i:03}")).collect();
+    let ids: Vec<(&str, i64)> = codes.iter().map(String::as_str).zip(44..).collect();
+    let game = career_track_game(&root, &store, &ids);
+    proven_exe(&game);
+    for code in &codes {
+        track_room_addon(&store, &root, code, "");
+    }
+    let all = crate::stdlib::deps::read_all(&store, &store.addons().unwrap());
+    let rounds = career_of(&[("0", 44), ("1", 64), ("2", 65), ("3", 253), ("4", 254)]);
+    let missing = || -> Vec<(usize, String, Why)> {
+        career_tracks(&store, "default", &game, &all, &rounds)
+            .unwrap()
+            .missing
+            .into_iter()
+            .map(|r| (r.round, r.track.unwrap(), r.why))
+            .collect()
+    };
+    assert_eq!(
+        missing(),
+        [
+            (3, "added_021".into(), Why::NoRoom),
+            (4, "added_209".into(), Why::NoRoom),
+            (5, "added_210".into(), Why::NoRoom),
+        ]
+    );
+    track_limit_switch(&store, "1");
+    assert_eq!(missing(), [(5, "added_210".into(), Why::NoRoom)]);
+    // The last start said the guard failed, so this one holds 64 again.
+    let session = store.sessions_dir().join("20261227-010000");
+    std::fs::create_dir_all(&session).unwrap();
+    std::fs::write(
+        session.join("loader.log"),
+        "[tracks] track limit guard: the hook failed: no room for a trampoline\n",
+    )
+    .unwrap();
+    assert_eq!(missing().len(), 3);
     std::fs::remove_dir_all(&root).ok();
 }

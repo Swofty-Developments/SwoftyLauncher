@@ -139,7 +139,7 @@ pub fn career_tracks(
     start::trackless_options(store, &shipped, &p, &order, &addons, &mut on);
     let ops = track_ops(store, &p, &on, &order, &addons, std16)?;
     let present = Present {
-        fitted: fit_tracks(store, game, &addons, &order, std16, &p, ops)?,
+        fitted: fit_tracks(store, game, &addons, &order, std16, &p, ops, false)?,
         owners: crate::row_ids::track_owners(&store.root, profile),
         last: crate::tracks::for_profile(&store.root, game, profile)
             .map(|t| t.tracks.iter().map(|t| i64::from(t.stat_id)).collect())

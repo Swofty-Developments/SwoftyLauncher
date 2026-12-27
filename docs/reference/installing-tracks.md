@@ -70,6 +70,13 @@ Play shows the same count and the first four names as a warning titled **Too man
 
 The check fits the tracks of the on addons' op files and track records the way a build fits them, without building the profile or starting any addon's program. A track that an addon's program adds while the profile builds counts in the build's notice only.
 
+On Steam 1.0.145, `SWOFTY_TRACK_LIMIT_GUARD` set to `1` or `on`, in `launch.env` of `config.json` or in the launcher's environment, makes room for more. It is off by default, because a race on a track past the 64th hasn't been tested. With it on, the core lifts the limit of the lists and a build holds 254 tracks. The game reads a track's `statId` as one byte, and every track row takes one: the 43 rows the game ships and each track that is added under a new code. That leaves 211 added tracks. Some builds hold 64 even then, and the **Too many tracks** warning says why:
+
+- A room or a co-op career. Its players match addons and stat ids, not the tracks a build left out, so every PC leaves out the same ones.
+- `loader.log` of the last start says the track limit guard was off or its hook failed. The guard tries again at every start, so once a start has it working, the next Play holds 254 again.
+
+A track left out this way keeps its `statId` ([The database](#the-database)).
+
 A change from any addon to a row of a left-out track is skipped, and the rest of the profile still loads:
 
 ```text

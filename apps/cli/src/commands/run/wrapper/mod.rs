@@ -190,6 +190,7 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         retain: None,
     };
     crate::commands::build::with_session_env(request.netplay.is_some());
+    swofty_core::tracks::starting_room(request.netplay.is_some());
     let retained = if apply {
         say("info", &format!("installing profile {profile}"));
         let hash = crate::commands::build::install_session(store, &profile, g, true, reuse, &info)?;

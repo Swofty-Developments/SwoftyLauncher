@@ -7,6 +7,7 @@ mod older;
 mod profile;
 mod records;
 mod refs;
+mod room;
 mod schedule;
 mod video;
 
@@ -22,7 +23,7 @@ pub use self::addons::{
 pub(crate) use self::changes::{changed_records, keep_changes};
 pub(crate) use self::lists::weekend_is_at;
 pub use self::lists::{
-    FILL_FROM, ListedTracks, TRACK_LIST_ROOM, TrackLimit, fit_track_lists, may_fill_track_lists,
+    FILL_FROM, ListedTracks, TRACK_LIST_ROOM, TrackLimit, TrackRoom, fit_track_lists, may_fill_track_lists,
     record_track_limit, recorded_track_limit, track_lists_full_warning,
 };
 pub use self::older::{
@@ -38,6 +39,7 @@ pub use self::records::{
 };
 use self::refs::TRACK_DATA;
 pub(crate) use self::refs::{keep_track_refs, untracked_weekends};
+pub use self::room::{KeptTo64, lifts_limit, starting_room};
 pub(crate) use self::schedule::{
     Schedule, drop_left_out_orders, option_tracks, restore_weekends, season_tracks,
 };
