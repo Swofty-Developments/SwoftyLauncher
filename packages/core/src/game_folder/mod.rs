@@ -8,6 +8,7 @@ pub mod entitlement;
 pub mod exe_version;
 pub mod journal;
 pub mod placed;
+pub mod reading;
 pub mod recovery;
 pub mod setup;
 pub mod stock;

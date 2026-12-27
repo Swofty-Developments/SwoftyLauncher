@@ -13,6 +13,7 @@ use crate::addons::builtin::CORE_ID;
 use crate::addons::files::{SinceInstall, since_install};
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage};
+use crate::game_folder::reading::{ReadWatch, Reading};
 use crate::install::Game;
 use crate::manifest::{AddonManifest, AddonOption, Binds, Multiplayer};
 use crate::profile::{CareerCalendar, Profile};
@@ -365,6 +366,8 @@ pub struct Progress {
     pub name: String,
     pub version: String,
     pub replacing: Option<String>,
+    /// How far reading the addon files is, once the installs are in.
+    pub reading: Option<Reading>,
 }
 
 /// Installs one listed version, reporting the bytes downloaded so far.
@@ -797,13 +800,15 @@ pub fn room_check(
 
 /// Writes the room profile for the host's addons ([`room_profile`]) with this player's cosmetic addons and
 /// cosmetic option values from `own_profile` when that profile reads, and returns it as the store reads it
-/// back, with the cosmetic addons it left off ([`Barred`]).
+/// back, with the cosmetic addons it left off ([`Barred`]). A stopped `watch` leaves the saved one as it is, also when
+/// it stops while the listing is fetched: the player may be on the way to another room by then.
 pub fn write_room_profile(
     store: &Store,
     addons: &[HostAddon],
     options: &BTreeMap<String, BTreeMap<String, Value>>,
     own_profile: &str,
     listing: impl FnOnce() -> Option<Vec<Addon>>,
+    watch: &ReadWatch,
 ) -> crate::Result<(Profile, Vec<LeftOff>)> {
     let installed = store.addons()?;
     let own = store.profile(own_profile).ok();
@@ -826,6 +831,7 @@ pub fn write_room_profile(
         keep_own_options(&mut p, own, &installed);
     }
     left_off.retain(|l| p.enabled().all(|id| id != l.id));
+    watch.check()?;
     store.save_profile(&p)?;
     Ok((store.profile(ROOM_PROFILE)?, left_off))
 }
