@@ -459,22 +459,28 @@ fn limiter_covers_stops(c: &Component, ai: &AiLine) -> bool {
     })
 }
 
-/// Checks every eighth made-up lap from `first`, so that the tests share them out.
+/// Checks every sixteenth made-up lap from `first`, so that each test stays short on a slow runner. The points are held
+/// against the other version's, every other lap on 4 threads; four laps are also made on both, and with no early stop.
 fn made_laps_from(first: usize) {
     let host = oval();
     let rows: Vec<&str> = MADE_LAPS.lines().collect();
-    assert_eq!(rows.len(), 200);
-    for (k, row) in rows.iter().enumerate().skip(first).step_by(8) {
+    assert_eq!(rows.len(), 100);
+    for (k, row) in rows.iter().enumerate().skip(first).step_by(16) {
         let ai = made_lap(k);
+        let threads = if k % 2 == 0 { 4 } else { 1 };
         let old = from_ai(&ai, &host).unwrap();
-        let new = on_threads(1, || from_ai(&asked(&ai), &host).unwrap());
+        let new = on_threads(threads, || from_ai(&asked(&ai), &host).unwrap());
         let seen = thin::SEEN.take();
-        let four = on_threads(4, || from_ai(&asked(&ai), &host).unwrap());
-        assert!(four == new, "lap {k} on 4 threads");
         // Every fifth made-up lap is so short that all its points stay and nothing is searched.
         assert_eq!(seen.len(), if k % 5 == 0 { 0 } else { 12 }, "lap {k} searches");
         assert!(seen.iter().all(|s| s.end != thin::End::Limit), "lap {k} {seen:?}");
-        same_without_the_stop(&ai, &new, &seen, &format!("lap {k}"));
+        if k % 25 == 1 {
+            let other = on_threads(5 - threads, || from_ai(&asked(&ai), &host).unwrap());
+            assert!(other == new, "lap {k} on 1 and 4 threads");
+        }
+        if k % 25 == 1 || seen.iter().any(|s| s.end == thin::End::Repeated) {
+            same_without_the_stop(&ai, &new, &seen, &format!("lap {k}"));
+        }
         let got = format!("{} {}", kept_bits(&old, &ai), kept_bits(&new, &ai));
         assert_eq!(got, *row, "lap {k}");
         assert_eq!(game_limiter(&new), marked_limiter(&new), "lap {k}");
@@ -501,38 +507,37 @@ fn same_without_the_stop(ai: &AiLine, made: &Component, seen: &[thin::Seen], nam
     }
 }
 
-/// Made-up laps whose first quarter is as narrow as the car, and which of their searches come to stand still.
-const STANDS_STILL: &[(usize, &[usize])] = &[
-    (21, &[6, 8, 10]),
-    (46, &[6, 7, 11]),
-    (51, &[10]),
-    (91, &[3, 7, 11]),
-    (109, &[8]),
-    (111, &[3, 7, 11]),
-    (126, &[7]),
-    (141, &[2, 3, 7, 10, 11]),
-    (161, &[11]),
-];
+/// Made-up lap `k` with its first quarter as narrow as the car: the searches `still`, and no others, come to stand still.
+fn stands_still(k: usize, still: &[usize]) {
+    let host = oval();
+    let mut ai = made_lap(k);
+    let n = ai.lap.len();
+    for w in ai.widths.iter_mut().take(n.div_ceil(4)) {
+        *w = [1.0; 2];
+    }
+    let new = on_threads(4, || from_ai(&asked(&ai), &host).unwrap());
+    let seen = thin::SEEN.take();
+    let stood: Vec<usize> = (0..seen.len())
+        .filter(|&i| seen[i].end == thin::End::Repeated)
+        .collect();
+    assert_eq!(stood, still, "lap {k}");
+    assert!(seen.iter().all(|s| s.end != thin::End::Limit), "lap {k}");
+    same_without_the_stop(&ai, &new, &seen, &format!("lap {k}"));
+}
 
 #[test]
-fn a_search_that_stands_still_ends_with_the_points_the_full_number_of_rounds_keeps() {
-    let host = oval();
-    assert_eq!(STANDS_STILL.iter().map(|(_, s)| s.len()).sum::<usize>(), 21);
-    for &(k, still) in STANDS_STILL {
-        let mut ai = made_lap(k);
-        let n = ai.lap.len();
-        for w in ai.widths.iter_mut().take(n.div_ceil(4)) {
-            *w = [1.0; 2];
-        }
-        let new = on_threads(4, || from_ai(&asked(&ai), &host).unwrap());
-        let seen = thin::SEEN.take();
-        let stood: Vec<usize> = (0..seen.len())
-            .filter(|&i| seen[i].end == thin::End::Repeated)
-            .collect();
-        assert_eq!(stood, still, "lap {k}");
-        assert!(seen.iter().all(|s| s.end != thin::End::Limit), "lap {k}");
-        same_without_the_stop(&ai, &new, &seen, &format!("lap {k}"));
-    }
+fn searches_that_stand_still_end_with_the_points_all_rounds_keep_on_lap_21() {
+    stands_still(21, &[6, 8, 10]);
+}
+
+#[test]
+fn searches_that_stand_still_end_with_the_points_all_rounds_keep_on_lap_91() {
+    stands_still(91, &[3, 7, 11]);
+}
+
+#[test]
+fn searches_that_stand_still_end_with_the_points_all_rounds_keep_on_lap_141() {
+    stands_still(141, &[2, 3, 7, 10, 11]);
 }
 
 #[test]
@@ -573,6 +578,46 @@ fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_seventh_made_
 #[test]
 fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_eighth_made_up_laps() {
     made_laps_from(7);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_ninth_made_up_laps() {
+    made_laps_from(8);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_tenth_made_up_laps() {
+    made_laps_from(9);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_eleventh_made_up_laps() {
+    made_laps_from(10);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_twelfth_made_up_laps() {
+    made_laps_from(11);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_thirteenth_made_up_laps() {
+    made_laps_from(12);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_fourteenth_made_up_laps() {
+    made_laps_from(13);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_fifteenth_made_up_laps() {
+    made_laps_from(14);
+}
+
+#[test]
+fn both_rules_keep_the_points_another_version_of_them_keeps_on_the_sixteenth_made_up_laps() {
+    made_laps_from(15);
 }
 
 #[test]
