@@ -5,11 +5,13 @@ description: A native plugin is a DLL an F1 Manager 2024 addon ships with operat
 
 # Native plugins
 
+<a href="/f1m-addon-example.zip" download>Download the example addon</a>, with the headers its DLL needs.
+
 A native plugin is your own code in the game: a 64-bit Windows DLL your addon names in `operations.native`. Swofty Std native loads it and hands it the whole API. There is nothing to list and nothing to ask for.
 
 ## A whole plugin
 
-This is `templates/f1m-native-addon`. It follows the race leader, hooks one of the engine's functions, and answers a call from the addon's page:
+This is the example addon. It follows the race leader, hooks one of the engine's functions, and answers a call from the addon's page:
 
 <<< @/../templates/f1m-native-addon/src/plugin.cpp{cpp} [src/plugin.cpp]
 
@@ -21,9 +23,10 @@ The page asks the plugin over [`std.native`](#calls-from-the-page):
 
 ## Build
 
+Unpack the <a href="/f1m-addon-example.zip" download>example addon</a> and build it:
+
 ```sh
-cp -r templates/f1m-native-addon ~/pit-wall && cd ~/pit-wall
-cp -r <the repository>/packages/sdk/include include
+unzip f1m-addon-example.zip && cd f1m-addon-example
 ./build.sh
 ```
 
@@ -33,7 +36,7 @@ cp -r <the repository>/packages/sdk/include include
 zig c++ -target x86_64-windows-gnu -std=c++23 -O2 -Iinclude -shared -s -o native/pit_wall.dll src/plugin.cpp
 ```
 
-Visual Studio and clang build the same source: a 64-bit DLL, C++23 (`/std:c++latest`), with `packages/sdk/include` as an include path. The headers are `swofty_f1m/*.hpp`, or all of them with `swofty_f1m/std.hpp`. They stand on a C API, [`swofty_f1m_api.h`](https://github.com/Swofty-Developments/SwoftyLauncher/blob/main/packages/sdk/include/swofty_f1m_api.h), which any language that makes a DLL can use. Both are under the MIT licence. The core knows your plugin by the address a call returns to, so build plain C with `-fno-optimize-sibling-calls`; the C++ headers need no flag.
+Visual Studio and clang build the same source: a 64-bit DLL, C++23 (`/std:c++latest`), with the example's `include` folder as an include path. The headers are `swofty_f1m/*.hpp`, or all of them with `swofty_f1m/std.hpp`. They stand on a C API, [`swofty_f1m_api.h`](https://github.com/Swofty-Developments/SwoftyLauncher/blob/main/packages/sdk/include/swofty_f1m_api.h), which any language that makes a DLL can use. Both are under the MIT licence. The core knows your plugin by the address a call returns to, so build plain C with `-fno-optimize-sibling-calls`; the C++ headers need no flag.
 
 ## Install
 

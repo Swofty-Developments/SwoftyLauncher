@@ -5,6 +5,8 @@ description: The four parts of the F1 Manager 2024 addon API - records, JavaScri
 
 # What an addon can do
 
+<a href="/f1m-addon-example.zip" download>Download the example addon</a>, with the headers its DLL needs.
+
 An F1 Manager 2024 addon has four ways to change the game. One addon can use any of them together.
 
 | You want to | Use | Start at |
