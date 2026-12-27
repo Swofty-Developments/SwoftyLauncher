@@ -549,7 +549,7 @@ fn in_order<S, T: Send>(
             // One that doesn't start leaves its jobs to the others.
             std::thread::Builder::new()
                 .name("line thinning".into())
-                .spawn_scoped(scope, &run)
+                .spawn_scoped(scope, run)
                 .ok();
         }
         run();
