@@ -2,6 +2,7 @@ use swofty_formats::gvdb::{Record, instance_count_path};
 use swofty_formats::hash::fnv1a64;
 
 use super::*;
+use crate::game_db::entrant_lists::dangling;
 
 const LISTS: &str = "entrants.entrant_lists";
 const POOL_25: &str = "entrants.entrant_lists.entrant_list_0";
@@ -65,7 +66,42 @@ fn pools() -> Gvdb {
             records.push(Record::new(&format!("{row}.entrant_reference"), 4, *driver));
         }
     }
+    let entrants = "entrants.entrant_lists.entrants";
+    let more = added();
+    let others = ["own_0", "own_1", "late_0", "late_1"];
+    let known: BTreeSet<&str> = STOCK_25
+        .into_iter()
+        .chain(STOCK_26)
+        .chain(others)
+        .chain(more.iter().map(String::as_str))
+        .collect();
+    let (more, game): (Vec<&str>, Vec<&str>) = known.into_iter().partition(|d| d.starts_with("added_"));
+    records.push(Record::new(
+        &instance_count_path(entrants, "entrant"),
+        0,
+        (game.len() + more.len()).to_string(),
+    ));
+    for (i, driver) in game.into_iter().chain(more).enumerate() {
+        records.push(Record::new(
+            &format!("{entrants}.entrant_{i}._metadata_"),
+            4,
+            driver,
+        ));
+    }
     Gvdb::new(records)
+}
+
+/// Lowers the entrants table's count by `n`, which takes the last `n` of the added drivers' entrants away.
+fn fewer_entrants(n: usize) -> String {
+    let had: usize = pools()
+        .get_text(&instance_count_path("entrants.entrant_lists.entrants", "entrant"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    format!(
+        r#"{{"op":"db.set","select":"{LISTS}.entrants","field":"_entrant_instancecount_","value":"{}"}}"#,
+        had - n
+    )
 }
 
 fn add(pool: &str, driver: &str) -> String {
@@ -140,7 +176,7 @@ fn build_with(keep: bool, ops: Vec<(&'static str, String)>) -> Built {
     let lines = report
         .lines
         .into_iter()
-        .filter(|l| l.contains("sets the row count of"))
+        .filter(|l| l.contains("; the count is ") || l.contains("sets the row count of"))
         .collect();
     Built {
         db,
@@ -209,8 +245,8 @@ fn the_build_says_what_it_kept_only_when_rows_were_hidden() {
     assert_eq!(
         built.lines,
         [
-            "cutter: sets the row count of f1_2025_driver_pool to 17; the build takes out 1 row(s) and keeps the rows other addons added (5 of adder), so the count is 22",
-            "cutter: sets the row count of f1_2026_driver_pool to 16; the build takes out 1 row(s) and keeps the rows other addons added (5 of adder), so the count is 21",
+            "cutter: sets the row count of f1_2025_driver_pool to 17; the build takes out 1 row(s); the build keeps the rows other addons added (5 of adder); the count is 22",
+            "cutter: sets the row count of f1_2026_driver_pool to 16; the build takes out 1 row(s); the build keeps the rows other addons added (5 of adder); the count is 21",
         ]
     );
     assert!(build(both(cutter(), adder())).lines.is_empty());
@@ -301,4 +337,102 @@ fn the_written_database_holds_its_records_in_the_order_the_game_searches() {
     assert_eq!(drivers(&written, POOL_26), drivers(&built.db, POOL_26));
     let past = fnv1a64(format!("{POOL_26}.entrant_21._metadata_"));
     assert!(written.records.iter().all(|r| r.key != past));
+}
+
+#[test]
+fn a_pool_the_addon_gives_another_name_keeps_the_count_it_sets() {
+    let mut ops = both(adder(), cutter());
+    ops.push(("cutter", set("f1_2026_driver_pool", "_metadata_", "old_grid")));
+    let built = build(ops);
+    assert_eq!(drivers(&built.db, POOL_26), expected(&STOCK_26, "tsolov", &[]));
+    assert_eq!(
+        drivers(&built.db, POOL_25),
+        expected(&STOCK_25, "tsolov", &added())
+    );
+    assert_eq!(built.lines.len(), 1);
+}
+
+#[test]
+fn an_addon_with_several_files_is_read_as_a_whole() {
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let apply = |last: String| {
+        let mut p = Planner::new(&features, &opt_in);
+        for (addon, json) in &both(adder(), cutter()) {
+            p.push(op(addon, json));
+        }
+        let mut file = op("cutter", &last);
+        file.origin.item = Some("second".into());
+        p.push(file);
+        let mut db = pools();
+        let stock: HashSet<u64> = db.records.iter().map(|r| r.key).collect();
+        p.apply_db_report(&mut db, &stock, &HashSet::new(), &mut DbReport::default())
+            .unwrap();
+        db
+    };
+    let renamed = apply(set("f1_2026_driver_pool", "_metadata_", "old_grid"));
+    assert_eq!(drivers(&renamed, POOL_26), expected(&STOCK_26, "tsolov", &[]));
+    let fewer = apply(fewer_entrants(2));
+    assert_eq!(
+        drivers(&fewer, POOL_26),
+        expected(&STOCK_26, "tsolov", &added()[..3])
+    );
+}
+
+#[test]
+fn a_grid_keeps_the_count_an_addon_sets() {
+    let mut ops = vec![("game", set("f1_2026_driver_pool", "_metadata_", "f1_2026"))];
+    ops.extend(
+        added()
+            .into_iter()
+            .map(|driver| ("adder", add("f1_2026", &driver))),
+    );
+    ops.push(("season", count("f1_2026", 16)));
+    let built = build(ops);
+    let stock: Vec<String> = STOCK_26[..16].iter().map(|d| (*d).to_owned()).collect();
+    assert_eq!(drivers(&built.db, POOL_26), stock);
+    assert!(built.lines.is_empty());
+}
+
+#[test]
+fn an_added_row_whose_entrant_is_gone_is_not_kept() {
+    let mut ops = both(adder(), cutter());
+    ops.push(("cutter", fewer_entrants(2)));
+    let built = build(ops);
+    for (list, stock) in [(POOL_25, &STOCK_25[..]), (POOL_26, &STOCK_26[..])] {
+        assert_eq!(drivers(&built.db, list), expected(stock, "tsolov", &added()[..3]));
+    }
+    assert!(dangling(&built.db).is_empty());
+    assert_eq!(
+        built.lines[1],
+        "cutter: sets the row count of f1_2026_driver_pool to 16; the build takes out 1 row(s); the build takes out 2 added row(s) whose entrant has no row any more; the build keeps the rows other addons added (3 of adder); the count is 19"
+    );
+}
+
+#[test]
+fn a_later_addon_that_takes_the_entrants_away_takes_the_kept_rows_out() {
+    let mut ops = both(adder(), cutter());
+    ops.push(("later", fewer_entrants(5)));
+    let built = build(ops);
+    for (list, stock) in [(POOL_25, &STOCK_25[..]), (POOL_26, &STOCK_26[..])] {
+        assert_eq!(drivers(&built.db, list), expected(stock, "tsolov", &[]));
+    }
+    assert!(dangling(&built.db).is_empty());
+    assert_eq!(
+        built.lines[3],
+        "later: takes away entrants that rows of f1_2026_driver_pool use; the build takes out 5 added row(s) whose entrant has no row any more; the count is 16"
+    );
+}
+
+#[test]
+fn the_line_leaves_out_the_games_rows_when_the_count_hides_none() {
+    let mut ops = adder();
+    ops.push(("same", count("f1_2026_driver_pool", STOCK_26.len())));
+    let built = build(ops);
+    assert_eq!(
+        built.lines,
+        [
+            "same: sets the row count of f1_2026_driver_pool to 17; the build keeps the rows other addons added (5 of adder); the count is 22"
+        ]
+    );
 }

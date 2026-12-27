@@ -1,9 +1,10 @@
-//! The rows addons add to the game's entrant lists, when a later addon sets a list's row count.
+//! The rows addons add to the game's driver pools, when a later addon sets a pool's row count.
 //!
-//! An addon that takes a driver out of a list sets the count that fits the list as the game ships it. After another
-//! addon added rows, that count hides all of them. [`Planner::keep_list_rows`] reads the count as if the other
-//! addons' rows weren't there: it takes out the rows the count hides then, and moves the rows after them down in order.
-//! Only values move, so no stock record is removed. `SWOFTY_KEEP_LIST_ROWS=0` leaves the count as it was set.
+//! An addon that takes a driver out of a pool sets the count that fits the pool as the game ships it. After another
+//! addon added rows, that count hides all of them. [`Planner::keep_rows`] reads the count as if the other addons' rows
+//! weren't there: it takes out the rows the count hides then, and moves the rows after them down in order. Only values
+//! move, so no stock record is removed. In a grid the count is the number of cars, so it stays as it was set there, and
+//! so does the count of a pool the addon gave another name. `SWOFTY_KEEP_LIST_ROWS=0` leaves every count as it was set.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -11,7 +12,7 @@ use swofty_formats::gvdb::{Gvdb, instance_count_path};
 use swofty_formats::hash::fnv1a64;
 
 use crate::asset::Origin;
-use crate::game_db::entrant_lists::MAX_ENTRANTS;
+use crate::game_db::entrant_lists::{MAX_ENTRANTS, entrant_names};
 use crate::ops::{FieldNames, row_keys};
 
 use super::Planner;
@@ -19,13 +20,15 @@ use super::Planner;
 const OFF_ENV: &str = "SWOFTY_KEEP_LIST_ROWS";
 const LIST: &str = "entrants.entrant_lists.entrant_list_";
 const ROW: &str = "entrant";
+const POOL: &str = "_driver_pool";
 
 pub(crate) fn off() -> bool {
     std::env::var(OFF_ENV).is_ok_and(|v| v.trim() == "0")
 }
 
-/// A list before an addon's ops: its row count, and the addon that added each row another addon added.
+/// A driver pool before an addon's ops: its label, its row count, and the addon that added each row another addon added.
 pub(super) struct Before {
+    label: String,
     count: usize,
     others: BTreeMap<usize, String>,
 }
@@ -37,14 +40,18 @@ fn list_row(path: &str) -> Option<(&str, usize)> {
     Some((list, row.parse().ok()?))
 }
 
+fn label(db: &Gvdb, list: &str) -> Option<String> {
+    db.get_text(&format!("{list}._metadata_"))
+}
+
 fn count(db: &Gvdb, list: &str) -> Option<usize> {
     let text = db.get_text(&instance_count_path(list, ROW))?;
     text.trim().parse().ok().filter(|n| *n <= MAX_ENTRANTS)
 }
 
 impl Planner<'_> {
-    /// The entrant lists that hold rows of addons other than `addon`.
-    pub(super) fn lists_with_added_rows(&self, db: &Gvdb, addon: &str) -> BTreeMap<String, Before> {
+    /// The driver pools that hold rows of addons other than `addon`.
+    pub(super) fn pools_with_added_rows(&self, db: &Gvdb, addon: &str) -> BTreeMap<String, Before> {
         let mut lists: BTreeMap<String, BTreeMap<usize, String>> = BTreeMap::new();
         if !self.keep_list_rows {
             return BTreeMap::new();
@@ -58,14 +65,17 @@ impl Planner<'_> {
         lists
             .into_iter()
             .filter_map(|(list, mut others)| {
+                let label = label(db, &list).filter(|l| l.ends_with(POOL))?;
                 let count = count(db, &list)?;
                 others.retain(|row, by| *row < count && by.as_str() != addon);
-                (!others.is_empty()).then_some((list, Before { count, others }))
+                (!others.is_empty()).then_some((list, Before { label, count, others }))
             })
             .collect()
     }
 
-    /// Keeps the rows of other addons that `origin`'s ops hid by lowering the count of a list in `before`.
+    /// Keeps the rows of other addons that `origin`'s ops hid by lowering the count of a pool in `before`. Of those rows,
+    /// and of the ones an earlier addon's count would have hidden, it takes out the ones whose entrant has no row any
+    /// more: the game reads that name without a check.
     pub(super) fn keep_rows(
         &mut self,
         db: &mut Gvdb,
@@ -74,10 +84,19 @@ impl Planner<'_> {
         names: &dyn FieldNames,
     ) -> Vec<String> {
         let mut lines = Vec::new();
-        for (list, Before { count: had, others }) in before {
-            let Some(set) = count(db, &list).filter(|set| *set < had) else {
+        for (list, pool) in before {
+            let Before {
+                label: name,
+                count: had,
+                mut others,
+            } = pool;
+            let Some(set) = count(db, &list).filter(|_| label(db, &list).as_ref() == Some(&name)) else {
                 continue;
             };
+            let lowered = set < had;
+            if !lowered && !self.kept_pools.contains(&list) {
+                continue;
+            }
             let own: BTreeSet<usize> = self
                 .copies
                 .iter()
@@ -85,20 +104,34 @@ impl Planner<'_> {
                 .filter_map(|c| list_row(&c.row).filter(|(l, _)| *l == list))
                 .map(|(_, row)| row)
                 .collect();
-            let end = own.last().map_or(had, |last| had.max(last + 1));
-            let cut: BTreeSet<usize> = (0..end)
-                .filter(|row| own.contains(row) || !others.contains_key(row))
+            others.retain(|row, _| !own.contains(row));
+            let end = own.last().map_or(0, |last| last + 1).max(had).max(set);
+            let mut cut: BTreeSet<usize> = (0..end)
+                .filter(|row| !others.contains_key(row))
                 .skip(set)
                 .collect();
-            let left: Vec<usize> = (0..end).filter(|row| !cut.contains(row)).collect();
-            let label = db
-                .get_text(&format!("{list}._metadata_"))
-                .unwrap_or_else(|| list.clone());
+            let hidden = cut.len();
+            let entrants = entrant_names(db);
+            others.retain(|row, _| {
+                let named = db.get_text(&format!("{list}.{ROW}_{row}.entrant_reference"));
+                let gone = named.is_some_and(|e| !e.is_empty() && !entrants.contains(&e));
+                if gone {
+                    cut.insert(*row);
+                }
+                !gone
+            });
+            let nameless = cut.len() - hidden;
+            if !lowered && nameless == 0 {
+                continue;
+            }
             let by = self.name(&origin.addon).to_owned();
+            let left: Vec<usize> = (0..end).filter(|row| !cut.contains(row)).collect();
             if !self.move_rows(db, &list, &cut, &left, end, names) {
-                lines.push(format!(
-                    "{by}: sets the row count of {label} to {set}, which hides rows other addons added; the build can't move them, because the list's rows don't all have the same fields"
-                ));
+                if lowered {
+                    lines.push(format!(
+                        "{by}: sets the row count of {name} to {set}, which hides rows other addons added; the build can't move them, because the list's rows don't all have the same fields"
+                    ));
+                }
                 continue;
             }
             let key = fnv1a64(instance_count_path(&list, ROW));
@@ -109,19 +142,31 @@ impl Planner<'_> {
             if let Some((_, r)) = self.rewrites.iter_mut().rev().find(|(_, r)| r.key == key) {
                 r.now = Some(now);
             }
+            self.kept_pools.insert(list);
             let mut kept: BTreeMap<&str, usize> = BTreeMap::new();
-            for (row, addon) in &others {
-                if !own.contains(row) {
-                    *kept.entry(self.name(addon)).or_default() += 1;
-                }
+            for addon in others.values() {
+                *kept.entry(self.name(addon)).or_default() += 1;
             }
             let kept: Vec<String> = kept.iter().map(|(name, n)| format!("{n} of {name}")).collect();
-            lines.push(format!(
-                "{by}: sets the row count of {label} to {set}; the build takes out {} row(s) and keeps the rows other addons added ({}), so the count is {}",
-                cut.len(),
-                kept.join(", "),
-                left.len()
-            ));
+            let mut line = match lowered {
+                true => format!("{by}: sets the row count of {name} to {set}"),
+                false => format!("{by}: takes away entrants that rows of {name} use"),
+            };
+            if hidden > 0 {
+                line += &format!("; the build takes out {hidden} row(s)");
+            }
+            if nameless > 0 {
+                line += &format!(
+                    "; the build takes out {nameless} added row(s) whose entrant has no row any more"
+                );
+            }
+            if !kept.is_empty() {
+                line += &format!(
+                    "; the build keeps the rows other addons added ({})",
+                    kept.join(", ")
+                );
+            }
+            lines.push(format!("{line}; the count is {}", left.len()));
         }
         lines
     }

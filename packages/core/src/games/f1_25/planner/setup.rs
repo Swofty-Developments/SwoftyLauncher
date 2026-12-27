@@ -40,10 +40,11 @@ impl<'a> Planner<'a> {
             mipmaps: None,
             row_ids: None,
             keep_list_rows: true,
+            kept_pools: BTreeSet::new(),
         }
     }
 
-    /// Whether a row count an addon sets on an entrant list leaves the rows other addons added; on unless set.
+    /// Whether a row count an addon sets on a driver pool leaves the rows other addons added; on unless set.
     pub fn keep_list_rows(mut self, on: bool) -> Self {
         self.keep_list_rows = on;
         self

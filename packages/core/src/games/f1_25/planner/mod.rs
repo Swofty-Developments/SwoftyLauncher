@@ -160,6 +160,8 @@ pub struct Planner<'a> {
     mipmaps: Option<&'a MipmapNames<'a>>,
     row_ids: Option<RefCell<crate::row_ids::Store>>,
     keep_list_rows: bool,
+    // The driver pools whose added rows a lowered count would have hidden, by path.
+    kept_pools: BTreeSet<String>,
 }
 
 /// The resource names in an `erp.overlay` op's archive.
