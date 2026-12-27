@@ -347,7 +347,8 @@ pub(crate) enum Prompt {
         /// The stopped start was on Steam's saves for once.
         steam_saves_once: bool,
     },
-    Rtss(Vec<String>),
+    /// The addons, and whether the player already answered about the careers' missing tracks.
+    Rtss(Vec<String>, bool),
     Notice(Notification),
     Damaged {
         addon: Damaged,
@@ -429,7 +430,7 @@ impl PromptHost<Launching> for Shell {
                 missing,
                 steam_saves_once,
             } => self.ask_career_tracks(missing, steam_saves_once, window, cx),
-            Prompt::Rtss(addons) => self.rtss_warning(addons, window, cx),
+            Prompt::Rtss(addons, tracks_ack) => self.rtss_warning(addons, tracks_ack, window, cx),
             Prompt::Notice(note) => window.notify(note, cx),
             Prompt::Damaged { addon, room } => {
                 let note = self.damaged_notification(&addon, room, cx);
@@ -606,7 +607,7 @@ impl Launching {
                 missing: career_tracks,
                 steam_saves_once: acks.steam_saves_once,
             }),
-            Step::Rtss => Some(Prompt::Rtss(rtss)),
+            Step::Rtss => Some(Prompt::Rtss(rtss, acks.tracks)),
             Step::Stop(stop) => {
                 crate::app::app_log::scrubbed(&format!("[play] stopped: {stop}"));
                 launching.notice = Some(stop);

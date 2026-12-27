@@ -2619,12 +2619,13 @@
   "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "Die eigene Datei von EA AntiCheat ist noch nicht wieder im Spielordner. Schließe F1 25 und die EA app und drücke dann erneut „Spielen“.",
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Für die eigene Datei von EA AntiCheat fehlt die Sicherungskopie. Wähle in der EA app für F1 25 „Reparieren“ und drücke dann erneut „Spielen“.",
   "Your careers race tracks the game won't have": "Deine Karrieren fahren auf Strecken, die im Spiel fehlen werden",
-  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to turn the track on first, or play anyway and leave that career alone.": "Wenn du eines dieser Rennen ohne seine Strecke fährst, setzt das Spiel dort eine andere Strecke ein, und die Karriere behält sie für immer. Geh zurück und schalte die Strecke zuerst ein, oder spiele trotzdem und lade diese Karriere nicht.",
+  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to put the track right first, or play anyway and stop before the career reaches that round.": "Wenn du eines dieser Rennen ohne seine Strecke fährst, setzt das Spiel dort eine andere Strecke ein, und die Karriere behält sie für immer. Geh zurück und bring die Strecke zuerst in Ordnung, oder spiele trotzdem und hör auf, bevor die Karriere dieses Rennen erreicht.",
   "{career}, round {round}: {track}, {why}": "{career}, Rennen {round}: {track}, {why}",
   "a track Swofty doesn't know (number {id})": "eine Strecke, die Swofty nicht kennt (Nummer {id})",
   "its addon is off": "ihr Addon ist aus",
   "its addon isn't installed": "ihr Addon ist nicht installiert",
   "the game has no room for it": "das Spiel hat keinen Platz dafür",
   "its addon can't add it": "ihr Addon kann sie nicht hinzufügen",
+  "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "ihre Nummer auf diesem PC hat sich geändert; wähle sie bei geladener Karriere vor diesem Rennen mit „Replace track“ im Karriere-Editor neu",
   "no addon on this PC has it": "kein Addon auf diesem PC hat sie"
 }

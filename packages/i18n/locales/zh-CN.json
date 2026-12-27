@@ -2574,12 +2574,13 @@
   "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "EA AntiCheat 的原始文件尚未恢复到游戏文件夹。请关闭 F1 25 和 EA app，然后再次按“开始游戏”。",
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "EA AntiCheat 原始文件的备份缺失。请在 EA app 中为 F1 25 选择“修复”，然后再次按“开始游戏”。",
   "Your careers race tracks the game won't have": "你的生涯中有游戏将缺少的赛道",
-  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to turn the track on first, or play anyway and leave that career alone.": "如果在缺少对应赛道时进行其中一站，游戏会换上另一条赛道，并永久保留在该生涯中。请返回并先启用该赛道，或仍然开始游戏但不要载入该生涯。",
+  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to put the track right first, or play anyway and stop before the career reaches that round.": "如果在缺少对应赛道时进行其中一站，游戏会换上另一条赛道，并永久保留在该生涯中。请返回并先处理好该赛道，或仍然开始游戏，但在生涯到达该站之前停下。",
   "{career}, round {round}: {track}, {why}": "{career}，第 {round} 站：{track}，{why}",
   "a track Swofty doesn't know (number {id})": "Swofty 不认识的赛道（编号 {id}）",
   "its addon is off": "其插件已关闭",
   "its addon isn't installed": "其插件未安装",
   "the game has no room for it": "游戏没有空位容纳它",
   "its addon can't add it": "其插件无法添加它",
+  "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "它在此电脑上的编号已更改；请在该站之前载入生涯，用生涯编辑器中的“Replace track”重新选择它",
   "no addon on this PC has it": "这台电脑上没有插件包含它"
 }

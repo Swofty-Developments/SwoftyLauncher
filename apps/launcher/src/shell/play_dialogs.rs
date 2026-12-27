@@ -83,7 +83,8 @@ impl Shell {
                 .title(tr("Your careers race tracks the game won't have"))
                 .description(tr(
                     "If you play one of these rounds without its track, the game puts another track there, and the career \
-                     keeps it for good. Go back to turn the track on first, or play anyway and leave that career alone.",
+                     keeps it for good. Go back to put the track right first, or play anyway and stop before the career \
+                     reaches that round.",
                 ))
                 .child(season_list(&lines))
                 .footer(footer)
@@ -105,7 +106,13 @@ impl Shell {
         }
     }
 
-    pub(crate) fn rtss_warning(&mut self, addons: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn rtss_warning(
+        &mut self,
+        addons: Vec<String>,
+        tracks_ack: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let shell = cx.entity().downgrade();
         let text = crate::services::play_checks::rtss_text(&addons);
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -121,8 +128,10 @@ impl Shell {
                             let room = s.rooms.game.take_held();
                             let is_room = room.is_some();
                             s.launching.rtss_ack_once = true;
+                            s.launching.tracks_ack_once = tracks_ack;
                             if !Launching::play_for(s, room, window, cx) {
                                 s.launching.rtss_ack_once = false;
+                                s.launching.tracks_ack_once = false;
                                 if is_room {
                                     s.rooms.launch_result(false);
                                 }

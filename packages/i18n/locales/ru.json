@@ -2574,12 +2574,13 @@
   "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press Play again.": "Собственный файл EA AntiCheat ещё не вернулся в папку игры. Закройте F1 25 и EA app, затем снова нажмите «Играть».",
   "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press Play again.": "Нет резервной копии собственного файла EA AntiCheat. В EA app выберите для F1 25 «Восстановить», затем снова нажмите «Играть».",
   "Your careers race tracks the game won't have": "В ваших карьерах есть трассы, которых не будет в игре",
-  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to turn the track on first, or play anyway and leave that career alone.": "Если проехать один из этих этапов без его трассы, игра поставит туда другую, и она останется в карьере навсегда. Вернитесь и сначала включите трассу или играйте так, но не загружайте эту карьеру.",
+  "If you play one of these rounds without its track, the game puts another track there, and the career keeps it for good. Go back to put the track right first, or play anyway and stop before the career reaches that round.": "Если проехать один из этих этапов без его трассы, игра поставит туда другую, и она останется в карьере навсегда. Вернитесь и сначала исправьте трассу или играйте так, но остановитесь до того, как карьера дойдёт до этого этапа.",
   "{career}, round {round}: {track}, {why}": "{career}, этап {round}: {track}, {why}",
   "a track Swofty doesn't know (number {id})": "трасса, которую Swofty не знает (номер {id})",
   "its addon is off": "её аддон выключен",
   "its addon isn't installed": "её аддон не установлен",
   "the game has no room for it": "в игре для неё нет места",
   "its addon can't add it": "её аддон не может её добавить",
+  "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "её номер на этом ПК изменился; загрузите карьеру и до этого этапа выберите трассу заново через «Replace track» в редакторе карьеры",
   "no addon on this PC has it": "её нет ни в одном аддоне на этом ПК"
 }

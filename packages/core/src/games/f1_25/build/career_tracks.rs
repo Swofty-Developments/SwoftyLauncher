@@ -69,11 +69,13 @@ impl Present<'_> {
             if !self.fitted.recorded.is_empty() || self.last.contains(&id) {
                 return Found::Unsure;
             }
-            let named = self.owners.before.get(&id).map(|k| self.name(k));
-            return Found::Missing(
-                named.or_else(|| codes.last().map(|c| (*c).to_owned())),
-                Why::Unknown,
-            );
+            return match self.owners.before.get(&id) {
+                Some(key) if self.addons.contains_key(&key.addon) => {
+                    Found::Missing(Some(self.name(key)), Why::Moved)
+                }
+                Some(key) => Found::Missing(Some(self.name(key)), Why::NotInstalled),
+                None => Found::Missing(codes.last().map(|c| (*c).to_owned()), Why::Unknown),
+            };
         };
         let why = if !self.addons.contains_key(&key.addon) {
             Why::NotInstalled

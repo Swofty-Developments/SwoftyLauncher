@@ -97,6 +97,8 @@ pub enum Why {
     NoRoom,
     /// Its addon is on and doesn't add it.
     NotAdded,
+    /// Its addon is installed and the track has another id by now, so turning it on doesn't bring the round's id back.
+    Moved,
     /// Nothing on this PC says which track the id was.
     Unknown,
 }

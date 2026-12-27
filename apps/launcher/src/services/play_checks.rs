@@ -686,6 +686,9 @@ pub(crate) fn career_track_line(r: &MissingRound) -> String {
         Why::NotInstalled => tr("its addon isn't installed"),
         Why::NoRoom => tr("the game has no room for it"),
         Why::NotAdded => tr("its addon can't add it"),
+        Why::Moved => tr(
+            "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round",
+        ),
         Why::Unknown => tr("no addon on this PC has it"),
     };
     trf!(
@@ -1716,6 +1719,11 @@ mod tests {
         assert_eq!(
             line(Some("Mugello"), Why::Off),
             "Driver Career 26 (Career Save 1), round 3: Mugello, its addon is off"
+        );
+        assert_eq!(
+            line(Some("Mugello"), Why::Moved),
+            "Driver Career 26 (Career Save 1), round 3: Mugello, its number on this PC has changed; with the career \
+             loaded, choose it again with Replace track in Career Editor before that round"
         );
         assert_eq!(
             line(None, Why::Unknown),
