@@ -551,11 +551,11 @@ Playing from Steam or the EA app runs F1 25 without the launcher. The vault noti
 
 The change alone raises no notice. The file's size decides nothing: a notice comes from [the plain store](#careers-the-newest-generation-lacks) when a container or career is missing.
 
-### A save that stalls at load
+### Starts that stop on the start page
 
-A profile save last played with addon content that is off now (a career, livery or item from an addon the profile or Vanilla leaves out) can keep F1 25 on Loading... after Press any button: the spinner turns and team radio plays, and the main menu never comes. It does the same from Steam or the EA app without the launcher, through Verify and reinstalls, because the save is the cause.
+F1 25 can stay on Loading... after Press any button: the spinner turns and team radio plays, and the main menu never comes. The game reads the profile save just before that, on every start, so a start that stops there doesn't show that the save is the cause.
 
-The save is encrypted, so the launcher learns such a save from its sessions. A session stalled on the save when the core logged a profile load and the session's perf.log (kept from `state/perf-fallback.log` in the data folder when the game can't write in its folder) ends on `screen splash_transition` for 120 s or more (99 in 100 menu loads take under 82 s), with no addon known to stall the boot on and no [withdrawn](/using/addons#withdrawn) addon on. Two such sessions on the same save, or one of 15 minutes, make it a stalling save, keyed by the SHA-256 of `savegame@profile#NXDSMWW.BWW` from the session's `before-session` snapshot. A save that any session got past the boot screens with, or that the game wrote during the session, never counts. `$DATA/state/stalled-saves.json` keeps what was learned and offered:
+The launcher records which save such a start had read. A session counts when the core logged a profile load and the session's perf.log (kept from `state/perf-fallback.log` in the data folder when the game can't write in its folder) ends on `screen splash_transition` for 120 s or more (99 in 100 menu loads take under 82 s), with no addon known to stall the boot on and no [withdrawn](/using/addons#withdrawn) addon on. Two such sessions on the same save, or one of 15 minutes, make it a recorded save, keyed by the SHA-256 of `savegame@profile#NXDSMWW.BWW` from the session's `before-session` snapshot. A save that any session got past the boot screens with, or that the game wrote during the session, never counts. `$DATA/state/stalled-saves.json` keeps the record:
 
 ```json
 {
@@ -563,24 +563,18 @@ The save is encrypted, so the launcher learns such a save from its sessions. A s
     { "sha256": "9f1c…", "size": 932920, "sessions": ["20261104-023037", "20261104-023146"], "secs": 162, "profile": "colorgrading-testing", "found_at": 1793770000 }
   ],
   "moved": [
-    { "source": "launcher-colorgrading-testing", "sha256": "9f1c…", "kept": "20261104-023003-manual", "offer": "20261101-123709-after-session", "dismissed": false, "at": 1793770000 }
+    { "source": "launcher-colorgrading-testing", "sha256": "9f1c…", "kept": "20261104-023003-manual", "at": 1793770000 }
   ]
 }
 ```
 
-At launcher start and before every Play, `stall::sweep` looks at every profile's launcher saves and the Steam or EA app save of the copy Play uses. It never swaps or empties a save. A stalling save gets a snapshot pinned `stalled-at-load`, and the newest snapshot of the same vault that isn't a stalling save becomes the offer. The Career Saves page shows a banner with **Restore** and **Dismiss**; the player decides. **Restore** is the whole-save restore of the offered snapshot, which keeps the save it replaces as `before-restore`. **Dismiss** leaves the save as it is. With no earlier snapshot the banner says so and offers no restore. Each find is one line:
+At launcher start and before every Play, `stall::sweep` looks at every profile's launcher saves and the Steam or EA app save of the copy Play uses. A recorded save gets a snapshot pinned `stalled-at-load`, once per save folder. Nothing else happens to it: the save is never swapped or emptied, no page offers another version, and import, Copy careers to… and Export to Steam treat it like any other save. Each find is one line:
 
 ```text
-saves: the profile save in C:\Users\you\AppData\Local\Swofty\saves\colorgrading-testing\remote kept F1 25 on Loading... after Press any button; the career vault keeps a pinned snapshot of it (20261104-023003-manual) and the Career Saves page offers the version from 2026-11-01 12:37 UTC (20261101-123709-after-session); the save is left as it is
+saves: the profile save in C:\Users\you\AppData\Local\Swofty\saves\colorgrading-testing\remote kept F1 25 on Loading... after Press any button; the career vault keeps a pinned snapshot of it (20261104-023003-manual); the save is left as it is
 ```
 
-A save the sweep found once is not flagged again. Import, Copy careers to… and Export to Steam refuse a stalling save:
-
-```text
-swofty: the profile save in /home/you/.local/share/Steam/userdata/123456789/3059520/remote kept F1 25 on Loading... after Press any button, so the launcher does not copy it; the career vault keeps it to restore once the addons it was saved with are back
-```
-
-A session that read the profile save and then sat on the start screen for 120 s or more shows the known problem `stalled_save` (**F1 25 stayed on the loading screen after reading your save**) in the crash window.
+A session that read the profile save and then sat on the start screen for 120 s or more shows the known problem `stalled_save` (**F1 25 didn't get past its start page**) in the crash window. It says that this doesn't mean anything is wrong with the save, and asks to press Play again and to send the logs if it happens again.
 
 ### A save stuck in a started race weekend
 

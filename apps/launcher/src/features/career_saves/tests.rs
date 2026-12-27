@@ -972,7 +972,7 @@ fn a_recorded_start_page_stall_raises_no_banner_and_hides_no_other() {
     let ledger = stall::Ledger::path(&d);
     std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
     std::fs::write(&ledger, recorded.to_string()).unwrap();
-    assert_eq!(stall::offers(&d).len(), 1, "the old entry is a live one");
+    assert_eq!(stall::Ledger::read(&d).moved.len(), 1, "the old entry is read");
     assert!(banner_from(&d, loc.source.clone(), "p".into()).is_none());
     assert_eq!(std::fs::read(&file).unwrap(), vec![9u8; 65]);
     assert!(v.find(&good).is_ok(), "the earlier version stays in Versions");
