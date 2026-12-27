@@ -145,7 +145,7 @@
 //
 // Every My Team creation is followed by one "[myteam] create" line with what decides whether the game adds the player
 // (create_report_logic.hpp): the picked engine, the stock cars, the player's driver and the entrant rows. When no human row
-// exists afterwards an ERROR line says the career is broken. Reads only, every one guarded; SWOFTY_MYTEAM_CREATE_REPORT=0
+// exists afterwards an ERROR line says the career is probably broken. Reads only, every one guarded; SWOFTY_MYTEAM_CREATE_REPORT=0
 // turns both lines off.
 //
 // SWOFTY_MYTEAM_ADOPT=0 turns the adoption off. SWOFTY_TEST_MYTEAM_ADOPT=<team>[,<teammate>] adopts that team (database labels or
@@ -1451,7 +1451,7 @@ std::optional<uint32_t> player_driver(uintptr_t setup)
     return driver;
 }
 
-// Ent_Get_Driver_Thunk's lookup, read without the call.
+// Ent_Get_Driver_Thunk's lookup, read without the call. A null table counts as unread: the offsets are not checked on EA.
 std::optional<bool> driver_listed(uintptr_t setup, uint32_t driver)
 {
     uintptr_t customisation = 0, system = 0, table = 0, begin = 0, end = 0, record = 0;
@@ -1459,10 +1459,8 @@ std::optional<bool> driver_listed(uintptr_t setup, uint32_t driver)
     if (kind >= DRIVER_KINDS)
         return false;
     if (!mem::read(setup + SETUP_CUSTOMISATION, customisation) || !mem::read(customisation + CUSTOMISATION_DRIVERS, system) ||
-        !mem::read(system + DRIVER_TABLES + kind * DRIVER_TABLE_STRIDE, table))
+        !mem::read(system + DRIVER_TABLES + kind * DRIVER_TABLE_STRIDE, table) || !table)
         return std::nullopt;
-    if (!table)
-        return false;
     if (!mem::read(table + DRIVER_SLOTS, begin) || !mem::read(table + DRIVER_SLOTS + sizeof begin, end) || end < begin ||
         (end - begin) / DRIVER_SLOT > MAX_DRIVERS)
         return std::nullopt;
@@ -1532,8 +1530,8 @@ void run_create(void *setup, void *data)
     }
     swofty::log("[myteam] create: %s", cr::line(f).c_str());
     if (cr::broken(f))
-        swofty::log("[myteam] create: ERROR: the game made this career without a human player (%s). The career is broken: "
-                    "Advance at Team HQ will crash the game",
+        swofty::log("[myteam] create: ERROR: the game made this career without a human player (%s). The career is probably "
+                    "broken: Advance at Team HQ can crash the game",
                     cr::cause(f));
 }
 
