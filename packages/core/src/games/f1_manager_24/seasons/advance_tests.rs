@@ -1295,16 +1295,19 @@ fn a_season_change_keeps_the_created_team_and_the_team_the_player_manages() {
 #[test]
 fn a_season_change_moves_the_design_screen_as_far_as_the_score() {
     let teams = "CREATE TABLE {db}.Parts_TeamExpertise (TeamID INTEGER, PartType INTEGER, PartStat INTEGER,
-           Expertise REAL, SeasonStartExpertise REAL, NextSeasonExpertise REAL);
-         CREATE TABLE {db}.Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, Value REAL, UnitValue REAL,
-           DesignFocus REAL, ExpertiseGain REAL, ExpertiseEffect REAL);";
-    for (step, off, moved) in [
-        (PACE, false, 0.25),
-        (PACE_DELTA, false, 0.25),
-        (YOUR_CAR, false, 0.25),
-        (PACE, true, 0.2),
-        (PACE_DELTA, true, 0.2),
-        (YOUR_CAR, true, 0.2),
+           Expertise decimal(8,4), SeasonStartExpertise decimal(8,4), NextSeasonExpertise decimal(8,4));
+         CREATE TABLE {db}.Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, Value decimal(8,4),
+           UnitValue decimal(8,4), DesignFocus decimal(8,4), ExpertiseGain decimal(8,4), ExpertiseEffect decimal(8,4));";
+    for (step, off, to, moved) in [
+        (PACE, false, 700.0, 0.25),
+        (PACE_DELTA, false, 700.0, 0.25),
+        (YOUR_CAR, false, 700.0, 0.25),
+        (PACE, false, 700.4, 0.2505),
+        (PACE_DELTA, false, 700.4, 0.2505),
+        (YOUR_CAR, false, 700.4, 0.2505),
+        (PACE, true, 700.4, 0.2004),
+        (PACE_DELTA, true, 700.4, 0.2004),
+        (YOUR_CAR, true, 700.4, 0.2004),
     ] {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch("ATTACH ':memory:' AS s; ATTACH ':memory:' AS v")
@@ -1321,8 +1324,12 @@ fn a_season_change_moves_the_design_screen_as_far_as_the_score() {
              INSERT INTO main.Parts_CarLoadout VALUES (1, 100);
              INSERT INTO main.Parts_Designs_StatValues VALUES (100, 3, 400, 40, 0.7, 0, 0.3), (101, 3, 400, 40, 0.5, 0, 0.3);
              INSERT INTO main.Parts_TeamExpertise VALUES (1, 3, 3, 500, 500, 500);
-             INSERT INTO v.Parts_TeamExpertise VALUES (1, 3, 3, 500, 500, 500);
-             INSERT INTO s.Parts_TeamExpertise VALUES (1, 3, 3, 700, 700, 700);",
+             INSERT INTO v.Parts_TeamExpertise VALUES (1, 3, 3, 500, 500, 500);",
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO s.Parts_TeamExpertise VALUES (1, 3, 3, ?1, ?1, ?1)",
+            [to],
         )
         .unwrap();
         c.execute_batch(&paced(step, off)).unwrap();
@@ -1335,8 +1342,11 @@ fn a_season_change_moves_the_design_screen_as_far_as_the_score() {
             .unwrap()
         };
         let (score, effect) = read(100);
-        assert!((score - 600.0).abs() < 1e-9, "{score}");
-        assert!((effect - 0.3 - moved).abs() < 1e-9, "off {off}: {effect}");
+        assert!((score - (to - 100.0)).abs() < 1e-9, "{score}");
+        assert!(
+            (effect - 0.3 - moved).abs() < 1e-9,
+            "off {off}, to {to}: {effect}"
+        );
         assert_eq!(read(101), (400.0, 0.3));
     }
 }

@@ -322,7 +322,7 @@ fn carry_junior_triggers(conn: &Connection) -> Result<()> {
 /// change moves the effect by a 1000th of the score as before.
 pub(super) fn paced(step: &str, off: bool) -> Cow<'_, str> {
     if off {
-        Cow::Owned(step.replace("x.dx / 800", "x.dx / 1000"))
+        Cow::Owned(step.replace("x.dx / 800.0", "x.dx / 1000"))
     } else {
         Cow::Borrowed(step)
     }
