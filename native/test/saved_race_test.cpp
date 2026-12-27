@@ -1,6 +1,7 @@
 // Host-native unit test for the core's saved race log (native/src/core/guards/session/saved_race_logic.hpp), on made-up
 // car records. Built and run by native/test/run_tests.sh saved_race.
 
+#include "core/guards/env.hpp"
 #include "core/guards/session/saved_race_logic.hpp"
 
 #include <algorithm>
@@ -315,6 +316,14 @@ int main()
     check(sr::saved_line({.id = 6, .retired = true, .parts = {.count = 62, .off = 3, .last_off = 59}}) ==
               "car 6 (retired): 3 of 62 parts off (last 59)",
           "a saved car's line");
+
+    int asked = 0;
+    auto layout = [&] { return ++asked > 0; };
+    for (const char *value : {static_cast<const char *>(nullptr), "", "0", "off", "on"})
+        check(!sr::armed(swofty_core::guards::switch_on(value), layout), "without SWOFTY_SAVED_RACE_LOG=1 nothing is hooked");
+    check(!asked, "and the layout isn't looked up");
+    check(sr::armed(swofty_core::guards::switch_on("1"), layout), "SWOFTY_SAVED_RACE_LOG=1 turns the log on");
+    check(!sr::armed(true, [] { return false; }), "but not on a build whose layout doesn't hold");
 
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

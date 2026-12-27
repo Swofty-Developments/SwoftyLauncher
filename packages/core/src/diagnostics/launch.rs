@@ -74,6 +74,11 @@ pub enum Cause {
     /// An EA app repair replaced offline play's file, so the game started
     /// without mods; the session put the file back.
     EaRepaired,
+    /// A start without mods was stopped, as offline play still had EA AntiCheat's launcher out of the game folder.
+    EaFileOut {
+        /// Whether its backup is gone too, so only a repair in the EA app brings it back.
+        repair: bool,
+    },
     /// Windows won't start a program an EA app session needs: it is set to
     /// run as administrator.
     RunAsAdmin(crate::platform::run_as_admin::RunAsAdmin),
@@ -143,6 +148,7 @@ impl Failure {
             } => "Windows may have blocked a Swofty program",
             Cause::StartRefused { .. } => "Windows did not start F1 25",
             Cause::EaRepaired => "The EA app repaired F1 25",
+            Cause::EaFileOut { .. } => "F1 25 was not started",
             Cause::RunAsAdmin(_) => crate::platform::run_as_admin::RunAsAdmin::TITLE,
             Cause::MissingEntrants { .. } => "F1 25 would crash with these addons",
             Cause::Failed { .. } => "The launch through Steam failed",
@@ -169,6 +175,9 @@ impl Failure {
             Cause::StartRefused { .. } => "Windows did not let the EA app start F1 25's launch file".into(),
             Cause::EaRepaired => {
                 "the EA app's repair replaced offline play's file, so F1 25 started without mods".into()
+            }
+            Cause::EaFileOut { .. } => {
+                "F1 25 was not started: EA AntiCheat's own file isn't back in the game folder".into()
             }
             Cause::RunAsAdmin(r) => r.headline(),
             Cause::MissingEntrants { .. } => {
@@ -217,6 +226,16 @@ impl Failure {
                  launcher again. If the EA app asks to repair F1 25 again, it checks that file on this PC \
                  and modded play can't start through it: play the vanilla profile instead, which leaves \
                  the file as the EA app installed it."
+                    .into()
+            }
+            Cause::EaFileOut { repair: false } => {
+                "EA AntiCheat's own file isn't back in the game folder yet. Close F1 25 and the EA app, then press \
+                 Play again."
+                    .into()
+            }
+            Cause::EaFileOut { repair: true } => {
+                "EA AntiCheat's own file is missing its backup. In the EA app, choose Repair for F1 25, then press \
+                 Play again."
                     .into()
             }
             Cause::RunAsAdmin(r) => r.text(),

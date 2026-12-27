@@ -22,6 +22,11 @@ namespace runtime::saved_race {
 
 namespace bp = build_proof;
 
+inline constexpr const char *ENV = "SWOFTY_SAVED_RACE_LOG";
+
+// Whether the hooks go in: only when turned on, and then when the build's layout holds.
+template <class Layout> bool armed(bool on, Layout &&layout_holds) { return on && layout_holds(); }
+
 inline constexpr bp::Proof LAYOUT{"the recorded car state (CarLive +0x2e0, +0x5d8, +0x5e0 and its record)",
                                   bp::bit(bp::Build::kb) | bp::bit(bp::Build::steam_1_0_145)};
 

@@ -63,6 +63,7 @@ fn host(id: &str, name: &str, v: &str, registry: Option<&str>, order: Option<usi
         name: name.into(),
         version: semver::Version::parse(v).unwrap(),
         registry: registry.map(str::to_owned),
+        content: None,
         order,
         builtin: false,
     }
@@ -766,6 +767,91 @@ fn each_host_addon_gets_its_need_in_the_hosts_order() {
             ..
         })
     ));
+}
+
+#[test]
+fn copies_are_the_same_or_differ_only_when_both_sides_named_their_contents() {
+    let listed = host("x.a", "A", "1.0.0", Some(&sha('a')), None);
+    let with = |content: Option<&str>| HostAddon {
+        content: content.map(str::to_owned),
+        ..listed.clone()
+    };
+    assert_eq!(copies(&with(Some("c1")), Some("c1")), Copies::Same);
+    assert_eq!(copies(&with(Some("c1")), Some("c2")), Copies::Differ);
+    assert_eq!(copies(&with(None), Some("c1")), Copies::Unknown, "an older host");
+    assert_eq!(copies(&with(Some("c1")), None), Copies::Unknown);
+}
+
+#[test]
+fn only_the_same_version_with_other_files_differs_and_unsaid_contents_are_unsure() {
+    use crate::online::multiplayer::fingerprint::{AddonPrint, Fingerprint, Source};
+    let print = |id: &str, v: &str, content: Option<&str>| AddonPrint {
+        id: id.into(),
+        name: id.into(),
+        version: semver::Version::parse(v).unwrap(),
+        source: Source::Content(sha('a')),
+        registry: None,
+        content: content.map(str::to_owned),
+        inputs: None,
+        order: None,
+        detail: None,
+        stat_ids: BTreeMap::new(),
+    };
+    let game = crate::game_folder::baseline::Identity {
+        build_id: "1".into(),
+        exe_sha256: sha('e'),
+    };
+    let mine = Fingerprint::new(
+        game,
+        None,
+        vec![
+            print("x.same", "1.0.0", Some("c1")),
+            print("x.differs", "1.0.0", Some("c2")),
+            print("x.older", "0.9.0", Some("c2")),
+            print("x.unsaid", "1.0.0", None),
+        ],
+        BTreeMap::new(),
+        None,
+    );
+    let hosts = ["x.same", "x.differs", "x.older", "x.unsaid", "x.cosmetic"].map(|id| HostAddon {
+        content: Some("c1".into()),
+        ..host(id, &id.to_uppercase(), "1.0.0", None, None)
+    });
+    let names = |list: &[HostAddon]| list.iter().map(|h| h.id.clone()).collect::<Vec<_>>();
+    let compared = compare_copies(&hosts, &mine);
+    assert_eq!(names(&compared.differing), ["x.differs"]);
+    assert_eq!(names(&compared.unsure), ["x.unsaid"]);
+
+    let older = |own: &str| {
+        let mut hosts = hosts.clone();
+        for h in &mut hosts {
+            h.content = None;
+            h.registry = Some(own.into());
+        }
+        let mut mine = mine.clone();
+        for a in &mut mine.addons {
+            a.registry = Some(sha('d'));
+        }
+        compare_copies(&hosts, &mine)
+    };
+    assert_eq!(
+        older(&sha('D')),
+        Compared::default(),
+        "one download, whoever names it"
+    );
+    assert_eq!(
+        names(&older(&sha('f')).unsure),
+        ["x.same", "x.differs", "x.unsaid"],
+        "an older host can't be compared with"
+    );
+}
+
+#[test]
+fn a_host_print_without_contents_still_reads() {
+    let old = json!({ "id": "x.a", "name": "A", "version": "1.0.0", "registry": null, "order": 0, "builtin": false });
+    let read: HostAddon = serde_json::from_value(old).unwrap();
+    assert_eq!(read.content, None);
+    assert_eq!(serde_json::to_value(&read).unwrap().get("content"), None);
 }
 
 #[test]

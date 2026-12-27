@@ -1,5 +1,6 @@
 #include "core/capacity/vehicle_table.hpp"
 #include "core/guards/guard.hpp"
+#include "core/guards/lines.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -33,7 +34,7 @@
 // runs for every played frame of a replay or flashback; there the hook tests one flag and goes on to the game's code.
 // The tyres are in the list only when the game's setting Game.VehicleDamage.tyres is on. It writes nothing to the game.
 //
-// SWOFTY_SAVED_RACE_LOG=0 turns it off.
+// Off unless SWOFTY_SAVED_RACE_LOG=1, until a race was saved and restored in game with it: nothing is hooked then.
 
 namespace {
 
@@ -295,7 +296,10 @@ public:
 private:
     bool admit() override
     {
-        if (!runtime::holds(GATE))
+        const bool on = guards::env_on(sr::ENV);
+        if (!on)
+            swofty::log("%s", guards::lines::off_by_default("[replay] saved race log", sr::ENV).c_str());
+        if (!sr::armed(on, [] { return runtime::holds(GATE); }))
             return false;
         tyre_setting = uintptr_t(runtime::find(TYRE_SETTING, "replay"));
         return true;

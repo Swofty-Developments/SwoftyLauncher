@@ -209,7 +209,7 @@ impl Pipeline<'_, '_> {
 }
 
 /// What the caches take as a file's contents: its path, length and modified time.
-fn identity(path: &Path) -> Option<String> {
+pub(super) fn identity(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok()?;
     Some(format!(
         "{}|{}|{:?}",
@@ -223,7 +223,7 @@ const EDIT_KEY_VERSION: u32 = 1;
 
 /// The archive cache key of a put file's `stage` edit, from the build pipeline and `text`, which names its source and
 /// settings.
-fn edit_key(stage: &str, text: &str) -> String {
+pub(super) fn edit_key(stage: &str, text: &str) -> String {
     let pipeline = env!("SWOFTY_PIPELINE");
     let digest =
         <sha2::Sha256 as sha2::Digest>::digest(format!("put {stage} {EDIT_KEY_VERSION} {pipeline}|{text}"));
@@ -234,7 +234,7 @@ fn edit_key(stage: &str, text: &str) -> String {
 /// `edit` gave from the archive cache in `cache`, where an earlier build kept them under `key`. A record
 /// beside the archive keeps the count and the lines; an edit that changed nothing keeps only the record.
 /// Without a key, or without hard links, nothing is cached.
-fn cached_edit(
+pub(super) fn cached_edit(
     cache: &Path,
     key: Option<&str>,
     out: &Path,
