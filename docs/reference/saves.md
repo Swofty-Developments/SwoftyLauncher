@@ -61,12 +61,12 @@ The game's corrupt-save upload to Steam is off in these sessions.
 The first launcher start after updating to 1.7.0, while F1 25 isn't running, copies the Steam save of the copy Play uses into every profile's store that is empty. A store that already holds files is left alone. Each import is snapshotted in the vault as `Imported from Steam saves`, and `$DATA/saves/imported.json` records that the import ran, so it never repeats on its own:
 
 ```text
-swofty-launcher: saves: copied the Steam save (2 file(s), 961752 bytes, /home/you/.local/share/Steam/userdata/843502855/3059520/remote) into the launcher saves of profile default (/home/you/.local/share/swofty/saves/default/remote); the vault holds it as snapshot 20261031-201502-imported
+swofty-launcher: saves: copied the Steam save (2 file(s), 961752 bytes, /home/you/.local/share/Steam/userdata/123456789/3059520/remote) into the launcher saves of profile default (/home/you/.local/share/swofty/saves/default/remote); the vault holds it as snapshot 20261031-201502-imported
 swofty-launcher: saves: copied the Steam save (2 file(s), 961752 bytes, ...) into the launcher saves of profile progressive (...)
 ```
 
 ```json
-{ "at": 1793477702, "launcher": "1.7.0", "profiles": ["default", "progressive"], "note": "imported from /home/you/.local/share/Steam/userdata/843502855/3059520/remote", "seen": false }
+{ "at": 1793477702, "launcher": "1.7.0", "profiles": ["default", "progressive"], "note": "imported from /home/you/.local/share/Steam/userdata/123456789/3059520/remote", "seen": false }
 ```
 
 The launcher shows one dialog about the import when `profiles` isn't empty and `seen` is `false`, then writes `"seen": true`. `launcher_saves::notice_due` and `launcher_saves::mark_seen` are the two calls.
@@ -79,8 +79,8 @@ When F1 25 is running at that start, the launcher logs that the import waits and
 
 ```text
 $ swofty saves import
-[info] saves: imported 2 file(s) from /home/you/.local/share/Steam/userdata/843502855/3059520/remote into the launcher saves of profile default
-imported 2 file(s), 400416 bytes, from /home/you/.local/share/Steam/userdata/843502855/3059520/remote into /home/you/.local/share/swofty/saves/default/remote
+[info] saves: imported 2 file(s) from /home/you/.local/share/Steam/userdata/123456789/3059520/remote into the launcher saves of profile default
+imported 2 file(s), 400416 bytes, from /home/you/.local/share/Steam/userdata/123456789/3059520/remote into /home/you/.local/share/swofty/saves/default/remote
 the vault holds it as snapshot 20261031-153037-imported
 
 $ swofty saves import --from-profile default --profile progressive
@@ -90,7 +90,7 @@ the vault holds it as snapshot 20261031-153038-imported-profile
 
 $ swofty saves export --to steam --profile default
 the Steam save it replaced is snapshot 20261031-203010-before-restore
-exported the launcher saves of profile default into /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+exported the launcher saves of profile default into /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 start Steam to upload the exported save; if it asks which copy to keep, keep the local files (this computer)
 ```
 
@@ -248,8 +248,8 @@ A snapshot is taken at launcher start, before every Play, after every Play once 
 
 ```text
 $ swofty saves list
-vault /home/you/.local/share/swofty/career-vault/steam-843502855: 6 snapshot(s), 4.7 MB of 500.0 MB
-save /home/you/.local/share/Steam/userdata/843502855/3059520/remote: 2 file(s), 961752 bytes, Steam Cloud: synced
+vault /home/you/.local/share/swofty/career-vault/steam-123456789: 6 snapshot(s), 4.7 MB of 500.0 MB
+save /home/you/.local/share/Steam/userdata/123456789/3059520/remote: 2 file(s), 961752 bytes, Steam Cloud: synced
 20261031-201502-after-session  after Play, profile default, 2 file(s), 961752 bytes
 20261031-183010-before-session  before Play, profile default, 2 file(s), 958120 bytes
 20261031-120044-changed-outside  changed outside the launcher, 2 file(s), 640312 bytes
@@ -269,7 +269,7 @@ The vault is in your [data folder](/guide/installation#where-your-files-are-stor
 
 ```text
 career-vault/
-  steam-843502855/                     # userdata/<steamid3> of the account
+  steam-123456789/                     # userdata/<steamid3> of the account
     blobs/<sha256>                     # one file per distinct save file content, stored as-is
     snapshots/20261031-201502-after-session.json
     events.jsonl                       # what the vault did, one JSON object per line
@@ -302,9 +302,9 @@ Highlights, ghosts and mid-session saves stay out. Steam and the launcher saves 
   "profile": "default",
   "launcher": "1.7.0",
   "exe_sha256": "9c1e…",
-  "source": "steam-843502855",
+  "source": "steam-123456789",
   "layout": "steam",
-  "save_dir": "/home/you/.local/share/Steam/userdata/843502855/3059520/remote",
+  "save_dir": "/home/you/.local/share/Steam/userdata/123456789/3059520/remote",
   "files": [
     {
       "name": "profile/NXDSMWW.BWW",
@@ -337,7 +337,7 @@ Highlights, ghosts and mid-session saves stay out. Steam and the launcher saves 
 $ swofty saves show 20261030-221500-after-session
 20261030-221500-after-session  after Play, profile progressive, 2 file(s), 961336 bytes, pinned (before-outside-change)
 taken 2026-10-30 22:15 UTC by launcher 1.7.0
-save folder /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+save folder /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 session 91aa03d1
 F1_25.exe sha256 9c1e…
 Steam Cloud when taken: synced
@@ -577,7 +577,7 @@ saves: the profile save in C:\Users\you\AppData\Local\Swofty\saves\colorgrading-
 A save the sweep found once is not flagged again. Import, Copy careers to… and Export to Steam refuse a stalling save:
 
 ```text
-swofty: the profile save in /home/you/.local/share/Steam/userdata/843502855/3059520/remote kept F1 25 on Loading... after Press any button, so the launcher does not copy it; the career vault keeps it to restore once the addons it was saved with are back
+swofty: the profile save in /home/you/.local/share/Steam/userdata/123456789/3059520/remote kept F1 25 on Loading... after Press any button, so the launcher does not copy it; the career vault keeps it to restore once the addons it was saved with are back
 ```
 
 A session that read the profile save and then sat on the start screen for 120 s or more shows the known problem `stalled_save` (**F1 25 stayed on the loading screen after reading your save**) in the crash window.
@@ -616,9 +616,9 @@ $ swofty saves backup
 saved and pinned snapshot 20261031-170210-manual (961752 bytes)
 
 $ swofty saves restore 20261030-221500-after-session
-[info] [vault] restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+[info] [vault] restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 the save it replaced is snapshot 20261031-120044-changed-outside
-restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/843502855/3059520/remote
+restored 20261030-221500-after-session into /home/you/.local/share/Steam/userdata/123456789/3059520/remote
 start Steam to upload the restored save; if it asks which copy to keep, keep the local files (this computer)
 
 $ swofty saves restore 20261031-201502-imported --source launcher-default
