@@ -982,14 +982,28 @@ pub(crate) fn module_why(e: &Unavailable) -> String {
     let Some(fault) = &e.fault else {
         return e.why.clone();
     };
-    load_refused(&fault.file, fault.code)
+    if fault.smart_app_control {
+        let path = fault.file.to_string_lossy();
+        return trf!(
+            "Smart App Control is on, and it blocks programs that aren't code-signed, as Swofty's are, so Windows didn't load {name}. Open Windows Security > App & browser control > Smart App Control settings, select Off, then try again. Older builds of Windows can only turn it back on by resetting Windows.",
+            name = file_name(&path)
+        );
+    }
+    match fault.code {
+        Some(code) => load_refused(&fault.file, code),
+        None => e.why.clone(),
+    }
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 fn load_refused(file: &Path, code: i32) -> String {
     let found = Block::from_code(file, code);
     let Some((block, blocker)) = found.as_ref().and_then(|b| Some((b, b.blocker()?))) else {
         let path = file.to_string_lossy();
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+        let name = file_name(&path);
         return match code {
             126 | 193 => trf!(
                 "Windows couldn't load {name} (error {code}): the file is damaged, or a file it needs is missing. Restart Swofty Launcher, and send your logs if it stays.",
@@ -1415,8 +1429,32 @@ pub(crate) enum RoomFilter {
 
 #[cfg(test)]
 mod module_tests {
-    use super::load_refused;
+    use super::{load_refused, module_why};
     use std::path::Path;
+    use swofty_core::online::modules::Unavailable;
+    use swofty_core::online::modules::library::Fault;
+
+    #[test]
+    fn smart_app_control_being_on_is_said_whatever_the_error_number() {
+        for code in [None, Some(126), Some(4556)] {
+            let failed = Unavailable {
+                fault: Some(Fault {
+                    file: r"C:\Swofty\modules\mp.dll".into(),
+                    code,
+                    smart_app_control: true,
+                }),
+                ..Unavailable::from("module mp: couldn't be loaded")
+            };
+            let text = module_why(&failed);
+            assert!(text.starts_with("Smart App Control is on"), "{text}");
+            assert!(
+                text.contains("didn't load mp.dll") && text.contains("select Off"),
+                "{text}"
+            );
+        }
+        let plain = Unavailable::from("the server was busy");
+        assert_eq!(module_why(&plain), "the server was busy");
+    }
 
     #[test]
     fn a_refused_module_says_what_to_do_by_the_error_number() {

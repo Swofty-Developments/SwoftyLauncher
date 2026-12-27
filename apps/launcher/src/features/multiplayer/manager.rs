@@ -428,7 +428,7 @@ pub(super) struct Ask {
 
 impl Ask {
     /// The module, loaded for this sign-in.
-    fn ready(&self) -> Result<Arc<Client>, String> {
+    pub(super) fn ready(&self) -> Result<Arc<Client>, String> {
         mp::load(&self.root, &self.token).map_err(|e| sentence(&module_why(&e)))
     }
 

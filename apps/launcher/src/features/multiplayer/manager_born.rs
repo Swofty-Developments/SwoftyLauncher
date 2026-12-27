@@ -23,7 +23,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Client, Here, L
 use swofty_core::games::f1_manager_24::seasons::start;
 use swofty_i18n::{tr, trf};
 
-use super::manager::{Dialog, Work, sentence};
+use super::manager::{Ask, Dialog, Work, sentence};
 use super::room_dialog::dialog_card;
 use crate::app::app_log::note;
 use crate::shell::Shell;
@@ -307,9 +307,16 @@ impl Shell {
                 return;
             }
         };
-        if let Err(e) = self.manager_ask() {
-            self.manager.error = Some(e);
-            cx.notify();
+        let ask = match self.manager_ask() {
+            Ok(ask) => ask,
+            Err(e) => {
+                self.manager.error = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        if mp::loaded().is_none() {
+            self.manager_load_then_create(ask, window, cx);
             return;
         }
         self.manager.pending = Some(Pending {
@@ -323,6 +330,38 @@ impl Shell {
         self.manager.dialog = None;
         self.manager.error = None;
         self.play_side(window, cx);
+        cx.notify();
+    }
+
+    /// Loads the module the new room is made with and then makes it. Without the module the game is not started:
+    /// it would make the career and no room.
+    fn manager_load_then_create(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        if self.manager.working.is_some() {
+            return;
+        }
+        self.manager.working = Some(Work::Create);
+        self.manager.error = None;
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move { ask.ready().map(drop) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.manager.working = None;
+                match loaded {
+                    Ok(()) => this.manager_create(window, cx),
+                    Err(e) => {
+                        note(&format!(
+                            "play: F1 Manager 2024: multiplayer: no room was made: {e}"
+                        ));
+                        this.manager.error = Some(e);
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 

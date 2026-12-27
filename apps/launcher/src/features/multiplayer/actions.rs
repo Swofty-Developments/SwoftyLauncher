@@ -302,7 +302,7 @@ impl Shell {
             let grown = cx
                 .background_executor()
                 .spawn(async move {
-                    diag::load(&store.root, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::load(&store.root, Some(&token)).map_err(|e| module_why(&e))?;
                     grow_seasons(&store, &token, &career)
                 })
                 .await;
@@ -649,7 +649,7 @@ impl Multiplayer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::load(&data, Some(&token)).map_err(|e| module_why(&e))?;
                     diag::rooms(&token)
                 })
                 .await;
@@ -678,7 +678,7 @@ impl Multiplayer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::load(&data, Some(&token)).map_err(|e| module_why(&e))?;
                     diag::careers(&token)
                 })
                 .await;
@@ -716,7 +716,7 @@ impl Multiplayer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::load(&data, Some(&token)).map_err(|e| module_why(&e))?;
                     diag::delete_career(&token, &asked)
                 })
                 .await;
@@ -806,7 +806,7 @@ impl Multiplayer {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    diag::load(&store.root, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::load(&store.root, Some(&token)).map_err(|e| module_why(&e))?;
                     let joining = matches!(start, Start::Join(_));
                     let (read, roomed) = match (&listed, joining) {
                         (Some(addons), true) => (room_local(&store, &profile, &dir, addons, &watch), true),

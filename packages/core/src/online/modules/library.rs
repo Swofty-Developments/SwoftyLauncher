@@ -67,11 +67,13 @@ struct HostState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fault {
     pub file: PathBuf,
-    /// The system's error number.
-    pub code: i32,
+    /// The system's error number, when it gave one.
+    pub code: Option<i32>,
+    /// Windows Smart App Control was on, which refuses programs that aren't code-signed.
+    pub smart_app_control: bool,
 }
 
-/// Why a module didn't open: `why` for the log, and `fault` when the system gave an error number.
+/// Why a module didn't open: `why` for the log, and `fault` when the system refused to load its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenError {
     pub why: String,
@@ -79,17 +81,25 @@ pub struct OpenError {
 }
 
 impl OpenError {
-    fn load(name: &str, file: &Path, e: &(dyn std::error::Error + 'static)) -> Self {
+    fn load(name: &str, file: &Path, e: &(dyn std::error::Error + 'static), smart_app_control: bool) -> Self {
         let cause = e.source();
         let system = cause.map_or_else(String::new, |c| format!(": {c}"));
         let code = cause
             .and_then(|c| c.downcast_ref::<std::io::Error>())
             .and_then(std::io::Error::raw_os_error);
         Self {
-            why: format!("module {name}: couldn't be loaded: {e}{system}"),
-            fault: code.map(|code| Fault {
+            why: format!(
+                "module {name}: couldn't be loaded: {e}{system}{}",
+                if smart_app_control {
+                    " (Smart App Control is on)"
+                } else {
+                    ""
+                }
+            ),
+            fault: Some(Fault {
                 file: file.to_path_buf(),
                 code,
+                smart_app_control,
             }),
         }
     }
@@ -208,7 +218,8 @@ impl Library {
         let failed = |what: &str, e: &dyn std::fmt::Display| format!("module {name}: {what}: {e}");
         // SAFETY: the file is a module the caller verified (or a developer's own build); loading it runs its
         // initialisers, as loading any library does.
-        let lib = unsafe { libloading::Library::new(path) }.map_err(|e| OpenError::load(name, path, &e))?;
+        let lib = unsafe { libloading::Library::new(path) }
+            .map_err(|e| OpenError::load(name, path, &e, crate::loader_check::smart_app_control_on()))?;
         // SAFETY: the symbol types are the module ABI's.
         let (abi_fn, open, call, free, close) = unsafe {
             (
@@ -333,7 +344,7 @@ mod tests {
         for code in [126, 193, 225, 4551] {
             let system = std::io::Error::from_raw_os_error(code);
             let words = system.to_string();
-            let e = OpenError::load("mp", file, &Refused(system));
+            let e = OpenError::load("mp", file, &Refused(system), false);
             assert_eq!(
                 e.why,
                 format!("module mp: couldn't be loaded: LoadLibraryExW failed: {words}")
@@ -341,9 +352,23 @@ mod tests {
             assert!(e.why.contains(&format!("(os error {code})")), "{}", e.why);
             let fault = Fault {
                 file: file.to_path_buf(),
-                code,
+                code: Some(code),
+                smart_app_control: false,
             };
             assert_eq!(Unavailable::from(e).fault, Some(fault));
         }
+    }
+
+    #[test]
+    fn a_refused_load_with_no_system_error_still_says_smart_app_control_is_on() {
+        let file = Path::new("/data/modules/mp.dll");
+        let e = OpenError::load("mp", file, &std::fmt::Error, true);
+        assert!(e.why.ends_with(" (Smart App Control is on)"), "{}", e.why);
+        let fault = Fault {
+            file: file.to_path_buf(),
+            code: None,
+            smart_app_control: true,
+        };
+        assert_eq!(e.fault, Some(fault));
     }
 }
