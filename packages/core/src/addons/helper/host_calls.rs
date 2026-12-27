@@ -96,7 +96,6 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
         HostCall::Tasks(_) => Err(swofty_addon::Error::Other("tasks takes no id".into())),
         HostCall::Invalidate(_) => Err(swofty_addon::Error::Other("invalidate takes no id".into())),
         HostCall::Friends
-        | HostCall::RecentPlayers { .. }
         | HostCall::Player { .. }
         | HostCall::SetActivity { .. }
         | HostCall::ClearActivity
@@ -109,12 +108,11 @@ pub(super) fn host_call(cx: &Cx, call: HostCall) -> std::result::Result<Value, S
     .map_err(|e| e.to_string())
 }
 
-/// The launcher API calls, answered by the same dispatch as the link's.
+/// The launcher API calls, answered by [`launcher_api`].
 pub(super) fn is_api_call(call: &HostCall) -> bool {
     matches!(
         call,
         HostCall::Friends
-            | HostCall::RecentPlayers { .. }
             | HostCall::Player { .. }
             | HostCall::SetActivity { .. }
             | HostCall::ClearActivity

@@ -1,13 +1,10 @@
-use std::io::{ErrorKind, Read, Write};
-use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::json;
 use swofty_addon::launcher::LauncherUser;
 use swofty_addon::social::{ApiError, ErrorCode};
 
-use super::link::{FILE, LINE_CAP, Server};
 use super::*;
 use crate::social::{Activity, Presence, RoomRef};
 use swofty_addon::helper::HostCall;
@@ -19,7 +16,7 @@ const FRIEND: &str = "222222222222222222";
 struct Fake {
     snapshot: Mutex<Snapshot>,
     on: Mutex<bool>,
-    unlisted: Mutex<bool>,
+    listed: Mutex<Option<bool>>,
     sent: Mutex<Vec<String>>,
 }
 
@@ -27,8 +24,8 @@ impl Social for Fake {
     fn snapshot(&self) -> Arc<Snapshot> {
         Arc::new(self.snapshot.lock().unwrap().clone())
     }
-    fn is_from_browser(&self, _: &str) -> bool {
-        !*self.unlisted.lock().unwrap()
+    fn from_browser(&self, _: &str) -> Option<bool> {
+        *self.listed.lock().unwrap()
     }
     fn friends_allowed(&self, _: &str) -> bool {
         *self.on.lock().unwrap()
@@ -69,6 +66,7 @@ fn setup() -> (tempdir::Dir, Arc<Fake>, Arc<Api>) {
     let dir = tempdir::Dir::new();
     let fake = Arc::new(Fake::default());
     *fake.on.lock().unwrap() = true;
+    *fake.listed.lock().unwrap() = Some(true);
     *fake.snapshot.lock().unwrap() = Snapshot {
         reach: Reach::Ready,
         user: Some(LauncherUser {
@@ -78,7 +76,6 @@ fn setup() -> (tempdir::Dir, Arc<Fake>, Arc<Api>) {
         }),
         addon_social: true,
         friends: vec![card(FRIEND, "Jordi")],
-        recent: Vec::new(),
         invites: vec![Invited {
             id: "i1".into(),
             from: card(FRIEND, "Jordi"),
@@ -154,12 +151,11 @@ fn ids_are_per_addon_and_nothing_private_leaves() {
 }
 
 #[test]
-fn the_switch_holds_friend_calls_and_events() {
+fn the_switch_holds_friend_calls() {
     let (_dir, fake, api) = setup();
     *fake.on.lock().unwrap() = false;
     for method in [
         "friends",
-        "recent_players",
         "player",
         "invite",
         "invites",
@@ -169,7 +165,6 @@ fn the_switch_holds_friend_calls_and_events() {
         let result = api.call(caller("you.mine", true), method, &json!({}));
         assert_eq!(code(result), ErrorCode::NotAllowed, "{method}");
     }
-    assert!(api.event("you.mine", &Change::Friends).is_none());
     assert!(api.call(caller("you.mine", false), "user", &json!({})).is_ok());
 }
 
@@ -179,10 +174,9 @@ fn an_addon_from_elsewhere_gets_no_friends_even_with_the_switch_on() {
     let set = json!({ "text": "Lobby" });
     api.call(caller("you.mine", true), "set_activity", &set).unwrap();
     assert!(api.activity("f1_25").is_some());
-    *fake.unlisted.lock().unwrap() = true;
+    *fake.listed.lock().unwrap() = Some(false);
     for method in [
         "friends",
-        "recent_players",
         "player",
         "invite",
         "invites",
@@ -195,7 +189,6 @@ fn an_addon_from_elsewhere_gets_no_friends_even_with_the_switch_on() {
         assert_eq!(error.code, ErrorCode::NotAllowed, "{method}");
         assert!(error.message.contains("Addon Browser"), "{}", error.message);
     }
-    assert!(api.event("you.mine", &Change::Friends).is_none());
     assert!(api.activity("f1_25").is_none(), "what it set before is gone too");
     for method in ["user", "launcher"] {
         assert!(
@@ -203,6 +196,52 @@ fn an_addon_from_elsewhere_gets_no_friends_even_with_the_switch_on() {
             "{method}"
         );
     }
+}
+
+#[test]
+fn until_the_launcher_has_looked_at_the_files_an_addon_waits() {
+    let (_dir, fake, api) = setup();
+    *fake.listed.lock().unwrap() = None;
+    let error = api
+        .call(caller("you.mine", false), "friends", &json!({}))
+        .unwrap_err();
+    assert_eq!((error.code, error.retry_after), (ErrorCode::Busy, Some(2)));
+    assert!(api.activity("f1_25").is_none());
+}
+
+#[test]
+fn switched_off_for_everyone_no_friend_leaves_and_an_activity_already_set_is_gone() {
+    let (_dir, fake, api) = setup();
+    let set = json!({ "text": "Lobby" });
+    api.call(caller("you.mine", true), "set_activity", &set).unwrap();
+    fake.snapshot.lock().unwrap().addon_social = false;
+    for (method, params) in [
+        ("friends", json!({})),
+        ("player", json!({ "id": api.opaque_id("you.mine", FRIEND) })),
+        ("set_activity", set),
+        ("invites", json!({})),
+    ] {
+        let result = api.call(caller("you.mine", true), method, &params);
+        assert_eq!(code(result), ErrorCode::Unavailable, "{method}");
+    }
+    assert!(api.activity("f1_25").is_none());
+}
+
+#[test]
+fn people_the_player_only_met_are_not_in_the_api() {
+    let (_dir, _, api) = setup();
+    let result = api.call(caller("you.mine", true), "recent_players", &json!({}));
+    assert_eq!(code(result), ErrorCode::Unavailable);
+    let met = json!({ "id": api.opaque_id("you.mine", "someone met once") });
+    assert_eq!(
+        code(api.call(caller("you.mine", true), "player", &met)),
+        ErrorCode::Refused
+    );
+    let open = json!({ "page": "profile", "id": met["id"] });
+    assert_eq!(
+        code(api.call(caller("you.mine", true), "open", &open)),
+        ErrorCode::Refused
+    );
 }
 
 #[test]
@@ -221,7 +260,7 @@ fn only_an_unchanged_download_the_browser_lists_is_from_the_browser() {
         let all = json!({ "addons": [{ "id": id, "name": "Mine", "latest": entry, "versions": [entry] }] });
         std::fs::write(store.catalog_path(), all.to_string()).unwrap();
     };
-    let listed = || browser::from_browser(root, "you.mine");
+    let listed = || browser::look(root, "you.mine", None, true).unwrap().listed;
 
     listing("you.mine");
     assert!(!listed(), "a copy put in by hand, under a listed id");
@@ -235,8 +274,33 @@ fn only_an_unchanged_download_the_browser_lists_is_from_the_browser() {
     assert!(listed());
     listing("someone.else");
     assert!(!listed(), "no longer listed");
-    assert!(!browser::from_browser(root, "not.installed"));
-    assert!(!browser::from_browser(root, "../you.mine"));
+    for other in ["not.installed", "../you.mine"] {
+        assert!(!browser::look(root, other, None, true).unwrap().listed);
+    }
+
+    listing("you.mine");
+    assert_eq!(browser::look(root, "you.mine", None, false), None, "a game runs");
+    let first = browser::look(root, "you.mine", None, true).unwrap();
+    assert!(first.listed);
+    let again = browser::look(root, "you.mine", Some(&first), false);
+    assert_eq!(
+        again.as_ref(),
+        Some(&first),
+        "nothing changed, so nothing is read"
+    );
+    listing("someone.else");
+    let gone = browser::look(root, "you.mine", Some(&first), false).unwrap();
+    assert!(
+        !gone.listed,
+        "a listing that changed counts without reading the files"
+    );
+    listing("you.mine");
+    std::fs::write(addon.join("main.js"), "longer").unwrap();
+    assert_eq!(browser::look(root, "you.mine", Some(&first), false), None);
+    let changed = browser::look(root, "you.mine", Some(&first), true).unwrap();
+    assert!(!changed.listed);
+    std::fs::write(addon.join("added.js"), "").unwrap();
+    assert_eq!(browser::look(root, "you.mine", Some(&changed), false), None);
 }
 
 #[test]
@@ -317,134 +381,10 @@ fn expired_invites_and_refused_texts_are_gone() {
     assert_eq!(code(again), ErrorCode::Refused);
 }
 
-fn talk(port: u16, first: &str) -> (TcpStream, Option<Value>) {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    stream.write_all(format!("{first}\n").as_bytes()).ok();
-    let reply = read(&stream);
-    (stream, reply)
-}
-
-// A byte at a time, so that nothing past the line is taken off the socket.
-fn read(mut stream: &TcpStream) -> Option<Value> {
-    let mut line = Vec::new();
-    let mut byte = [0; 1];
-    while stream.read(&mut byte).ok()? == 1 && byte[0] != b'\n' {
-        line.push(byte[0]);
-    }
-    serde_json::from_slice(&line).ok()
-}
-
-/// Whether the launcher closed the connection, rather than only saying nothing.
-fn closed(port: u16, sent: &[u8]) -> bool {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-    stream.write_all(sent).ok();
-    shut(&stream)
-}
-
-fn shut(mut stream: &TcpStream) -> bool {
-    match stream.read(&mut [0; 1]) {
-        Ok(n) => n == 0,
-        Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
-    }
-}
-
-fn serving(api: &Arc<Api>, dir: &tempdir::Dir) -> Server {
-    let addons = vec!["you.mine".to_owned()];
-    Server::start(api.clone(), dir.path(), "f1_25", addons, None).unwrap()
-}
-
-fn hello(server: &Server) -> String {
-    json!({ "hello": { "token": server.file().token, "game": "f1_25" } }).to_string()
-}
-
-fn ask(stream: &mut TcpStream, message: Value) -> Value {
-    stream.write_all(format!("{message}\n").as_bytes()).unwrap();
-    read(stream).unwrap()
-}
-
-#[test]
-fn http_requests_are_closed_at_the_first_line() {
-    let (dir, _, api) = setup();
-    let server = serving(&api, &dir);
-    let port = server.file().port;
-    for method in ["GET", "POST", "OPTIONS"] {
-        let request = format!(
-            "{method} / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://example.org\r\n\
-             Content-Type: application/json\r\n\r\n{}\n",
-            hello(&server)
-        );
-        assert!(closed(port, request.as_bytes()), "{method}");
-    }
-}
-
-#[test]
-fn a_long_line_a_wrong_token_and_no_hello_are_closed() {
-    let (dir, _, api) = setup();
-    let server = serving(&api, &dir);
-    let file = server.file();
-    assert_eq!(file.token.len(), 64);
-    assert!(closed(file.port, &vec![b'a'; LINE_CAP + 2]));
-    let wrong = b"{\"hello\":{\"token\":\"no\",\"game\":\"f1_25\"}}\n";
-    assert!(closed(file.port, wrong));
-    let request = b"{\"id\":1,\"addon\":\"you.mine\",\"method\":\"friends\"}\n";
-    assert!(closed(file.port, request));
-    let (mut stream, reply) = talk(file.port, &hello(&server));
-    assert_eq!(reply.unwrap()["ok"]["game"], "f1_25");
-    stream.write_all(&vec![b'a'; LINE_CAP + 2]).ok();
-    assert!(shut(&stream));
-}
-
-#[test]
-fn a_fifth_connection_is_closed() {
-    let (dir, _, api) = setup();
-    let server = serving(&api, &dir);
-    let port = server.file().port;
-    let held: Vec<_> = (0..4).map(|_| talk(port, &hello(&server))).collect();
-    assert!(held.iter().all(|(_, reply)| reply.is_some()));
-    assert!(closed(port, format!("{}\n", hello(&server)).as_bytes()));
-}
-
-#[test]
-fn an_addon_that_is_not_on_is_refused() {
-    let (dir, _, api) = setup();
-    let server = serving(&api, &dir);
-    let (mut stream, _) = talk(server.file().port, &hello(&server));
-    let call = ask(
-        &mut stream,
-        json!({ "id": 1, "addon": "you.else", "method": "friends" }),
-    );
-    assert_eq!(call["error"]["code"], "refused");
-    let events = ask(
-        &mut stream,
-        json!({ "addon": "you.else", "subscribe": ["friends"] }),
-    );
-    assert_eq!(events["error"]["code"], "refused");
-}
-
-#[test]
-fn a_restarted_launcher_serves_the_same_port_and_token() {
-    let (dir, _, api) = setup();
-    let server = serving(&api, &dir);
-    let file = server.file();
-    let left = std::fs::read(dir.path().join(FILE)).unwrap();
-    drop(server);
-    assert!(!dir.path().join(FILE).exists());
-    let addons = vec!["you.mine".to_owned()];
-    let none = Server::resume(api.clone(), dir.path(), "f1_25", addons.clone()).unwrap();
-    assert!(none.is_none());
-    std::fs::write(dir.path().join(FILE), left).unwrap();
-    let again = Server::resume(api, dir.path(), "f1_25", addons).unwrap().unwrap();
-    assert_eq!(again.file(), file);
-    let (_stream, reply) = talk(file.port, &hello(&again));
-    assert!(reply.is_some());
-}
-
 const SECRETS: [&str; 7] = [
     "ACCOUNT-ME",
     "ACCOUNT-FRIEND",
-    "ACCOUNT-RECENT",
+    "HANDLE",
     "discordapp",
     "ROOM-SECRET",
     "OTHER-JOIN",
@@ -454,6 +394,7 @@ const SECRETS: [&str; 7] = [
 fn recognisable(fake: &Fake) {
     let mut s = fake.snapshot.lock().unwrap();
     let mut friend = card("ACCOUNT-FRIEND", "Jordi");
+    friend.handle = "HANDLE-FRIEND".into();
     let presence = friend.presence.as_mut().unwrap();
     let activity = presence.activity.as_mut().unwrap();
     activity.room = Some(RoomRef {
@@ -463,15 +404,12 @@ fn recognisable(fake: &Fake) {
     });
     activity.addon.as_mut().unwrap().join = Some("OTHER-JOIN".into());
     activity.addon.as_mut().unwrap().id = "you.theirs".into();
-    let mut recent = card("ACCOUNT-RECENT", "Ash");
-    recent.avatar = Some("https://pictures.example/ACCOUNT-RECENT.png".into());
+    let mut nameless = card("ACCOUNT-FRIEND-2", "");
+    nameless.handle = "HANDLE-NAMELESS".into();
+    nameless.avatar = Some("https://pictures.example/ACCOUNT-FRIEND-2.png".into());
+    nameless.presence = None;
     s.user.as_mut().unwrap().id = Some("ACCOUNT-ME".into());
-    s.friends = vec![friend.clone()];
-    s.recent = vec![RecentPlayer {
-        user: recent,
-        room_name: "ROOM-SECRET-NAME".into(),
-        ..RecentPlayer::default()
-    }];
+    s.friends = vec![friend.clone(), nameless];
     s.invites = vec![
         Invited {
             id: "mine".into(),
@@ -489,13 +427,6 @@ fn recognisable(fake: &Fake) {
             ..Invited::default()
         },
     ];
-}
-
-fn all_changes(fake: &Fake) -> Vec<Change> {
-    let s = fake.snapshot.lock().unwrap().clone();
-    let mut changes = vec![Change::Friends, Change::Presence(Box::new(s.friends[0].clone()))];
-    changes.extend(s.invites.into_iter().map(|i| Change::Invite(Box::new(i))));
-    changes
 }
 
 /// Every call but `user`, which keeps its shape for the add-ons that use it, with the good and the bad params.
@@ -516,9 +447,10 @@ fn all_calls(api: &Api) -> Vec<HostCall> {
     };
     vec![
         HostCall::Friends,
-        HostCall::RecentPlayers { limit: None },
-        HostCall::RecentPlayers { limit: Some(99) },
         HostCall::Player { id: friend.clone() },
+        HostCall::Player {
+            id: api.opaque_id("you.mine", "ACCOUNT-FRIEND-2"),
+        },
         HostCall::Player {
             id: api.opaque_id("you.mine", "ACCOUNT-ME"),
         },
@@ -532,7 +464,7 @@ fn all_calls(api: &Api) -> Vec<HostCall> {
         HostCall::ClearActivity,
         invite(&friend),
         invite(&friend),
-        invite("ACCOUNT-RECENT"),
+        invite("ACCOUNT-FRIEND-2"),
         HostCall::Invites,
         answer("theirs"),
         answer("mine"),
@@ -559,72 +491,15 @@ fn nothing_private_leaves_over_host_calls() {
         };
         nothing_private(&left);
     }
-    for change in all_changes(&fake) {
-        if let Some((_, data)) = api.event("you.mine", &change) {
-            nothing_private(&data.to_string());
-        }
-    }
-}
-
-#[test]
-fn nothing_private_leaves_over_the_link() {
-    let (dir, fake, api) = setup();
-    recognisable(&fake);
-    let server = serving(&api, &dir);
-    let (mut stream, reply) = talk(server.file().port, &hello(&server));
-    nothing_private(&reply.unwrap().to_string());
-    let subscribe = json!({ "addon": "you.mine", "subscribe": EVENTS });
-    stream.write_all(format!("{subscribe}\n").as_bytes()).unwrap();
-    ask(
-        &mut stream,
-        json!({ "id": 0, "addon": "you.mine", "method": "launcher" }),
-    );
-    server.publish(&all_changes(&fake));
-    let mut heard = Vec::new();
-    for _ in 0..3 {
-        let event = read(&stream).unwrap();
-        nothing_private(&event.to_string());
-        heard.push(event["event"].as_str().unwrap().to_owned());
-    }
-    assert_eq!(heard, ["friends", "presence", "invite"]);
-    for call in all_calls(&api) {
-        let mut message = serde_json::to_value(&call).unwrap();
-        let params = message["params"].clone();
-        message["id"] = json!(1);
-        message["addon"] = json!("you.mine");
-        message["by_player"] = json!(true);
-        let reply = ask(&mut stream, message);
-        // A refusal may not echo what was asked.
-        nothing_private(&reply.to_string());
-        assert!(
-            reply.get("result").is_some() || reply["error"]["code"].is_string(),
-            "{params}"
-        );
-    }
-}
-
-#[test]
-fn switching_off_stops_events_at_once() {
-    let (dir, fake, api) = setup();
-    let server = serving(&api, &dir);
-    let (mut stream, _) = talk(server.file().port, &hello(&server));
-    let subscribe = json!({ "addon": "you.mine", "subscribe": ["friends", "presence", "invite"] });
-    stream.write_all(format!("{subscribe}\n").as_bytes()).unwrap();
-    let ping = json!({ "id": 0, "addon": "you.mine", "method": "launcher" });
-    ask(&mut stream, ping.clone());
-    server.publish(&[Change::Friends]);
-    assert_eq!(read(&stream).unwrap()["event"], "friends");
-    *fake.on.lock().unwrap() = false;
-    server.publish(&all_changes(&fake));
-    let next = ask(&mut stream, ping);
-    assert!(next.get("event").is_none(), "{next}");
+    let friends = api.call(caller("you.mine", true), "friends", &json!({})).unwrap();
+    assert_eq!(friends[1]["name"], "Player", "no name, so a neutral one");
 }
 
 #[test]
 fn the_api_writes_no_log_line() {
     let sources = [
         include_str!("mod.rs"),
-        include_str!("link.rs"),
+        include_str!("browser.rs"),
         include_str!("limits.rs"),
     ];
     for source in sources {

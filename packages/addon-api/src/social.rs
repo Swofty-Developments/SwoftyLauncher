@@ -1,13 +1,12 @@
-//! The launcher API: friends, presence and invites for add-ons. The shapes here are also what a native or JS
-//! add-on reads over the launcher link.
+//! The launcher API: friends, presence and invites for add-ons. The shapes here are what the host
+//! calls carry.
 
 use serde::{Deserialize, Serialize};
 
 /// The methods the launcher answers, as `launcher` lists them.
-pub const METHODS: [&str; 11] = [
+pub const METHODS: [&str; 10] = [
     "user",
     "friends",
-    "recent_players",
     "player",
     "set_activity",
     "clear_activity",
@@ -17,16 +16,12 @@ pub const METHODS: [&str; 11] = [
     "open",
     "launcher",
 ];
-/// The events a link connection can subscribe to.
-pub const EVENTS: [&str; 4] = ["friends", "presence", "invite", "user"];
 
 /// Another player, as one add-on sees them. `id` is made for that add-on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
     pub id: String,
     pub name: String,
-    #[serde(default)]
-    pub handle: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar_url: Option<String>,
     #[serde(default)]
@@ -56,15 +51,6 @@ pub struct ActivityJoin {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecentlyPlayed {
-    #[serde(flatten)]
-    pub player: Player,
-    pub last_at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub game: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddonInvite {
     pub id: String,
     pub from: Player,
@@ -91,7 +77,6 @@ pub struct LauncherInfo {
     pub version: String,
     pub game: String,
     pub methods: Vec<String>,
-    pub events: Vec<String>,
     pub signed_in: bool,
 }
 

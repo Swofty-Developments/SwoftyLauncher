@@ -1,29 +1,29 @@
-//! The launcher API for add-ons: one dispatch of add-on id, method and params, used by helper programs in
-//! process and by native and JS add-ons over [`link`]. It knows no game and draws nothing: the launcher gives it
-//! a [`Social`]. Names, texts, join data and params are never logged.
+//! The launcher API for add-ons: one dispatch of add-on id, method and params, used by the helper programs the launcher
+//! starts. It knows no game and draws nothing: the launcher gives it a [`Social`]. Names, texts, join data and params are
+//! never logged.
 
 pub mod browser;
 mod limits;
-pub mod link;
 #[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Instant;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 use swofty_addon::helper::HostCall;
 use swofty_addon::launcher::LauncherUser;
 use swofty_addon::social::{
-    ActivityJoin, AddonInvite, AnsweredInvite, ApiError, EVENTS, ErrorCode, LauncherInfo, METHODS, Player,
-    PlayerPresence, RecentlyPlayed, SentInvite,
+    ActivityJoin, AddonInvite, AnsweredInvite, ApiError, ErrorCode, LauncherInfo, METHODS, Player,
+    PlayerPresence, SentInvite,
 };
 
-use crate::social::{AddonActivity, Friendship, RecentPlayer, Status, UserCard};
+use crate::social::{AddonActivity, Status, UserCard};
 use crate::time::now_secs;
 use limits::{ACTIVITY_EVERY, Limits};
 
@@ -31,7 +31,10 @@ use limits::{ACTIVITY_EVERY, Limits};
 pub const FRIENDS_DEFAULT: bool = true;
 const TEXT_CHARS: usize = 80;
 const JOIN_BYTES: usize = 512;
-const RECENT_MOST: usize = 50;
+/// The name of someone whose card has none. Never the handle, which names the same person to every add-on.
+const NO_NAME: &str = "Player";
+/// Seconds an add-on waits while the launcher still reads its files.
+const CHECKING_WAIT: u64 = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Reach {
@@ -59,10 +62,9 @@ pub struct Invited {
 pub struct Snapshot {
     pub reach: Reach,
     pub user: Option<LauncherUser>,
-    /// The server takes add-on activity and invites.
+    /// Friends for add-ons are on, here and on the server.
     pub addon_social: bool,
     pub friends: Vec<UserCard>,
-    pub recent: Vec<RecentPlayer>,
     pub invites: Vec<Invited>,
 }
 
@@ -76,8 +78,9 @@ pub enum Page {
 /// The launcher's side of the API. Every call may come from any thread.
 pub trait Social: Send + Sync {
     fn snapshot(&self) -> Arc<Snapshot>;
-    /// Whether this add-on is one the Addon Browser lists, as installed from there ([`browser::from_browser`]).
-    fn is_from_browser(&self, addon: &str) -> bool;
+    /// Whether this add-on is one the Addon Browser lists, as installed from there ([`browser::look`]); none until the
+    /// launcher has looked, which it never does on this call.
+    fn from_browser(&self, addon: &str) -> Option<bool>;
     /// Whether this add-on's Friends switch is on, as it is until the player turns it off.
     fn friends_allowed(&self, addon: &str) -> bool;
     /// The add-on asked for something behind the switch: the launcher looks where it is from, and its page shows the
@@ -113,43 +116,6 @@ pub(crate) fn host(api: &Api, caller: Caller<'_>, call: &HostCall) -> Result<Val
     api.call(caller, method, &message["params"]).map_err(text)
 }
 
-/// Something the subscribers may want to hear about.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Change {
-    Friends,
-    Presence(Box<UserCard>),
-    Invite(Box<Invited>),
-    User,
-}
-
-/// What changed between two snapshots.
-pub fn changes(was: &Snapshot, now: &Snapshot) -> Vec<Change> {
-    let mut out = Vec::new();
-    if was.user != now.user {
-        out.push(Change::User);
-    }
-    let ids = |s: &Snapshot| s.friends.iter().map(|f| f.id.clone()).collect::<HashSet<_>>();
-    if ids(was) != ids(now) {
-        out.push(Change::Friends);
-    } else {
-        for friend in &now.friends {
-            if was
-                .friends
-                .iter()
-                .any(|f| f.id == friend.id && f.presence != friend.presence)
-            {
-                out.push(Change::Presence(Box::new(friend.clone())));
-            }
-        }
-    }
-    for invite in &now.invites {
-        if !was.invites.iter().any(|i| i.id == invite.id) {
-            out.push(Change::Invite(Box::new(invite.clone())));
-        }
-    }
-    out
-}
-
 #[derive(Debug, Clone)]
 struct Set {
     game: String,
@@ -183,7 +149,7 @@ pub struct Api {
 
 static CURRENT: RwLock<Option<Arc<Api>>> = RwLock::new(None);
 
-/// Makes `api` the one helper programs, the link and the activity report use.
+/// Makes `api` the one helper programs and the activity report use.
 pub fn install(api: Arc<Api>) {
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(api);
 }
@@ -203,6 +169,20 @@ fn random() -> std::io::Result<[u8; 32]> {
     Ok(bytes)
 }
 
+/// Writes a file only the player's own user can read.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let temp = path.with_extension("new");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(&temp)?.write_all(bytes)?;
+    std::fs::rename(&temp, path)
+}
+
 fn secret(root: &Path) -> std::io::Result<[u8; 32]> {
     let dir = root.join("launcher-api");
     let file = dir.join("secret");
@@ -214,7 +194,7 @@ fn secret(root: &Path) -> std::io::Result<[u8; 32]> {
     }
     let fresh = random()?;
     std::fs::create_dir_all(&dir)?;
-    link::write_private(&file, &fresh)?;
+    write_private(&file, &fresh)?;
     Ok(fresh)
 }
 
@@ -325,10 +305,9 @@ impl Api {
         Player {
             id: self.opaque_id(addon, &card.id),
             name: match card.name.is_empty() {
-                true => card.handle.clone(),
+                true => NO_NAME.to_owned(),
                 false => card.name.clone(),
             },
-            handle: card.handle.clone(),
             avatar_url: picture(card),
             friend,
             presence,
@@ -341,34 +320,11 @@ impl Api {
         friends.into_iter().map(|f| self.player(addon, f, true)).collect()
     }
 
-    fn recent(&self, addon: &str, snapshot: &Snapshot) -> Vec<RecentlyPlayed> {
-        snapshot
-            .recent
-            .iter()
-            .filter(|r| r.friendship != Friendship::Blocked)
-            .map(|r| {
-                let friend = snapshot.friends.iter().find(|f| f.id == r.user.id);
-                RecentlyPlayed {
-                    player: self.player(addon, friend.unwrap_or(&r.user), friend.is_some()),
-                    last_at: r.last_at,
-                    game: r.game.clone(),
-                }
-            })
-            .collect()
-    }
-
-    /// The account behind an opaque id: yourself, a friend or a recent player.
+    /// The account behind an opaque id: yourself or a friend.
     fn account(&self, addon: &str, id: &str, snapshot: &Snapshot) -> Option<String> {
         let me = snapshot.user.as_ref().and_then(|u| u.id.as_deref());
         me.into_iter()
             .chain(snapshot.friends.iter().map(|f| f.id.as_str()))
-            .chain(
-                snapshot
-                    .recent
-                    .iter()
-                    .filter(|r| r.friendship != Friendship::Blocked)
-                    .map(|r| r.user.id.as_str()),
-            )
             .find(|account| self.opaque_id(addon, account) == id)
             .map(str::to_owned)
     }
@@ -416,7 +372,6 @@ impl Api {
                     version: env!("CARGO_PKG_VERSION").into(),
                     game: caller.game.into(),
                     methods: METHODS.map(String::from).to_vec(),
-                    events: EVENTS.map(String::from).to_vec(),
                     signed_in: snapshot.user.is_some(),
                 });
             }
@@ -428,11 +383,20 @@ impl Api {
             _ => {}
         }
         self.social.asked(addon);
-        if !self.social.is_from_browser(addon) {
-            return Err(ApiError::new(
-                ErrorCode::NotAllowed,
-                "only add-ons installed from the Addon Browser can use friends",
-            ));
+        match self.social.from_browser(addon) {
+            Some(true) => {}
+            Some(false) => {
+                return Err(ApiError::new(
+                    ErrorCode::NotAllowed,
+                    "only add-ons installed from the Addon Browser can use friends",
+                ));
+            }
+            None => {
+                return Err(ApiError {
+                    retry_after: Some(CHECKING_WAIT),
+                    ..ApiError::new(ErrorCode::Busy, "the launcher is still checking this add-on")
+                });
+            }
         }
         if !self.social.friends_allowed(addon) {
             return Err(ApiError::new(
@@ -447,25 +411,14 @@ impl Api {
             }
             Reach::Ready => {}
         }
-        let server_has_it = || match snapshot.addon_social {
-            true => Ok(()),
-            false => Err(ApiError::new(
+        if !snapshot.addon_social {
+            return Err(ApiError::new(
                 ErrorCode::Unavailable,
-                "the server has no such call",
-            )),
-        };
+                "friends for add-ons are off for now",
+            ));
+        }
         match method {
             "friends" => answer(self.friends(addon, &snapshot)),
-            "recent_players" => {
-                let limit: Option<usize> = param(params, "limit")?;
-                let limit = limit.unwrap_or(RECENT_MOST);
-                if limit > RECENT_MOST {
-                    return Err(refused("limit is at most 50"));
-                }
-                let mut recent = self.recent(addon, &snapshot);
-                recent.truncate(limit);
-                answer(recent)
-            }
             "player" => {
                 let id: String = param(params, "id")?;
                 let account = self
@@ -473,9 +426,6 @@ impl Api {
                     .ok_or_else(|| refused("not someone you know"))?;
                 if let Some(friend) = snapshot.friends.iter().find(|f| f.id == account) {
                     return answer(self.player(addon, friend, true));
-                }
-                if let Some(recent) = snapshot.recent.iter().find(|r| r.user.id == account) {
-                    return answer(self.player(addon, &recent.user, false));
                 }
                 let user = snapshot
                     .user
@@ -488,7 +438,6 @@ impl Api {
                 })
             }
             "set_activity" => {
-                server_has_it()?;
                 let text: String = param(params, "text")?;
                 let join: Option<String> = param(params, "join")?;
                 line(&text)?;
@@ -513,7 +462,6 @@ impl Api {
                 answer(Value::Null)
             }
             "invite" => {
-                server_has_it()?;
                 if !caller.by_player {
                     return Err(refused("an invite comes from the player's own act"));
                 }
@@ -537,7 +485,6 @@ impl Api {
                 answer(SentInvite { id })
             }
             "invites" => {
-                server_has_it()?;
                 let open: Vec<AddonInvite> = self
                     .open_invites(addon, &snapshot)
                     .into_iter()
@@ -546,7 +493,6 @@ impl Api {
                 answer(open)
             }
             "answer_invite" => {
-                server_has_it()?;
                 let id: String = param(params, "id")?;
                 let accept: bool = param(params, "accept")?;
                 let join = self
@@ -671,19 +617,6 @@ impl Api {
     }
 
     fn friends_on(&self, addon: &str) -> bool {
-        self.social.is_from_browser(addon) && self.social.friends_allowed(addon)
-    }
-
-    /// The event `addon` gets for `change`, or none when it may not.
-    pub fn event(&self, addon: &str, change: &Change) -> Option<(&'static str, Value)> {
-        let allowed = self.friends_on(addon);
-        match change {
-            Change::User => Some(("user", json!(self.social.snapshot().user))),
-            Change::Friends => allowed.then_some(("friends", Value::Null)),
-            Change::Presence(card) => allowed.then(|| ("presence", json!(self.player(addon, card, true)))),
-            Change::Invite(invited) => {
-                (allowed && invited.addon == addon).then(|| ("invite", json!(self.invite_of(addon, invited))))
-            }
-        }
+        self.social.from_browser(addon) == Some(true) && self.social.friends_allowed(addon)
     }
 }

@@ -36,10 +36,6 @@ pub enum HostCall {
     ProfileHeads,
     User,
     Friends,
-    RecentPlayers {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        limit: Option<u32>,
-    },
     Player {
         id: String,
     },

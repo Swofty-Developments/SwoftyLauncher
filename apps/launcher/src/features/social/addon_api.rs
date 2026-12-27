@@ -1,22 +1,22 @@
-//! The launcher's side of the add-on API (`swofty_core::launcher_api`): what it already holds about friends, the
-//! player's Friends switches, and the link while F1 25 runs.
+//! The launcher's side of the add-on API (`swofty_core::launcher_api`): what it already holds about friends and the
+//! player's Friends switches.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 use swofty_core::addon_social::{ApiError, ErrorCode};
-use swofty_core::addons::builtin::CORE_ID;
 use swofty_core::game::GameId;
 use swofty_core::launcher::LauncherUser;
 use swofty_core::launcher_api::{
-    self, Api, FRIENDS_DEFAULT, Invited, Page as ApiPage, Reach, Snapshot, link,
+    self, Api, FRIENDS_DEFAULT, Invited, Page as ApiPage, Reach, Snapshot, browser,
 };
 use swofty_core::online::server::sign_in::Session;
 use swofty_core::social::client::{Client, SocialError};
-use swofty_core::social::{Friendship, Notification, NotificationKind, RecentPlayer};
+use swofty_core::social::{Notification, NotificationKind};
 use swofty_core::time::now_secs;
 
 use super::{Data, Load, Social};
@@ -24,10 +24,12 @@ use crate::shell::{Page, Shell};
 
 /// The feature a server lists when it takes add-on activity and invites.
 const FEATURE: &str = "addon_social";
-/// How long an add-on found to be the Addon Browser's counts as that before its files are read again.
-const LISTED_FOR: Duration = Duration::from_secs(300);
-/// The same for one that isn't, which the player may have installed from there since.
-const UNLISTED_FOR: Duration = Duration::from_secs(30);
+/// How long a look at an add-on counts. The next one reads the files again only when one of them changed.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+/// The same while a game runs, when a look only compares the file list and the listing.
+const LOOK_IN_GAME: Duration = Duration::from_secs(300);
+/// `0` turns friends for add-ons off in this launcher, whatever the server says.
+const ENV: &str = "SWOFTY_ADDON_FRIENDS";
 
 enum Action {
     Asked(String),
@@ -43,8 +45,11 @@ pub(crate) struct Bridge {
     actions: Mutex<Vec<Action>>,
     /// The launcher's data folder, once the API runs.
     root: RwLock<Option<PathBuf>>,
-    /// Whether each add-on that asked is the Addon Browser's, and when that was looked up.
-    listed: RwLock<BTreeMap<String, (bool, Instant)>>,
+    /// What the last look at each add-on that asked found, and when that was.
+    looked: RwLock<BTreeMap<String, (browser::Looked, Instant)>>,
+    /// The add-ons that asked and have no switch yet.
+    asking: Mutex<BTreeSet<String>>,
+    looking: AtomicBool,
 }
 
 impl Bridge {
@@ -64,39 +69,48 @@ impl Bridge {
         *self.root.write().unwrap_or_else(|e| e.into_inner()) = Some(root.to_path_buf());
     }
 
-    fn known_listed(&self, addon: &str) -> Option<(bool, Instant)> {
-        self.listed
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(addon)
-            .copied()
+    fn asking(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.asking.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn stale(&self, addon: &str) -> bool {
-        self.known_listed(addon).is_none_or(|(listed, at)| {
-            at.elapsed()
-                >= match listed {
-                    true => LISTED_FOR,
-                    false => UNLISTED_FOR,
-                }
-        })
-    }
-
-    /// Looks up whether `addon` is the Addon Browser's. It reads the add-on's files, so never on the UI thread.
-    fn look_up(&self, addon: &str) {
+    /// Looks up whether `addon` is the Addon Browser's. It may read the add-on's files, so never on the UI thread nor on
+    /// an add-on's call, and with `may_read` false, while a game runs, it doesn't.
+    fn look_up(&self, addon: &str, may_read: bool) {
         let root = self.root.read().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(root) = root else { return };
-        let listed = launcher_api::browser::from_browser(&root, addon);
-        self.listed
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(addon.to_owned(), (listed, Instant::now()));
+        let before = {
+            let all = self.looked.read().unwrap_or_else(|e| e.into_inner());
+            all.get(addon).map(|(looked, _)| looked.clone())
+        };
+        let found = browser::look(&root, addon, before.as_ref(), may_read);
+        let listed = found.as_ref().is_some_and(|l| l.listed);
+        {
+            let mut all = self.looked.write().unwrap_or_else(|e| e.into_inner());
+            match found {
+                Some(found) => all.insert(addon.to_owned(), (found, Instant::now())),
+                None => all.remove(addon),
+            };
+        }
+        if listed && self.asking().remove(addon) {
+            self.actions().push(Action::Asked(addon.to_owned()));
+        }
     }
 
-    /// The add-ons with a switch whose place in the Addon Browser has to be looked up again.
-    fn to_look_up(&self) -> Vec<String> {
-        let switches = self.switches.read().unwrap_or_else(|e| e.into_inner());
-        switches.keys().filter(|id| self.stale(id)).cloned().collect()
+    /// The add-ons that can ask, `plugins` being those with a launcher plugin, whose last look is older than `every`.
+    /// Looking before they ask spares them the wait, above all when they first ask while a game runs.
+    fn to_look_up(&self, plugins: Vec<String>, every: Duration) -> Vec<String> {
+        let mut ids: BTreeSet<String> = self.asking().clone();
+        ids.extend(plugins);
+        ids.extend(
+            self.switches
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .keys()
+                .cloned(),
+        );
+        let looked = self.looked.read().unwrap_or_else(|e| e.into_inner());
+        ids.retain(|id| looked.get(id).is_none_or(|(_, at)| at.elapsed() >= every));
+        ids.into_iter().collect()
     }
 }
 
@@ -105,8 +119,12 @@ impl launcher_api::Social for Bridge {
         self.snapshot.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn is_from_browser(&self, addon: &str) -> bool {
-        self.known_listed(addon).is_some_and(|(listed, _)| listed)
+    fn from_browser(&self, addon: &str) -> Option<bool> {
+        self.looked
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(addon)
+            .map(|(looked, _)| looked.listed)
     }
 
     fn friends_allowed(&self, addon: &str) -> bool {
@@ -115,19 +133,18 @@ impl launcher_api::Social for Bridge {
     }
 
     fn asked(&self, addon: &str) {
-        if !self.is_from_browser(addon) && self.stale(addon) {
-            self.look_up(addon);
-        }
-        if !self.is_from_browser(addon) {
-            return;
-        }
         let known = self
             .switches
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .contains_key(addon);
-        if !known {
+        if known {
+            return;
+        }
+        if self.from_browser(addon) == Some(true) {
             self.actions().push(Action::Asked(addon.to_owned()));
+        } else {
+            self.asking().insert(addon.to_owned());
         }
     }
 
@@ -194,9 +211,9 @@ fn launcher_user(session: &Session) -> LauncherUser {
     }
 }
 
-/// What the API may see of the social data: friends, recent players and add-on invites, without anyone blocked.
-/// Requests, messages and room chat are left out.
-fn held(data: &Data, recent: &[RecentPlayer], now: i64) -> Snapshot {
+/// What the API may see of the social data: friends and add-on invites, without anyone blocked. Requests, messages, room
+/// chat and the people met in rooms are left out.
+fn held(data: &Data, now: i64) -> Snapshot {
     let blocked = |id: &str| data.blocked.iter().any(|b| b.id == id);
     Snapshot {
         friends: data
@@ -204,11 +221,6 @@ fn held(data: &Data, recent: &[RecentPlayer], now: i64) -> Snapshot {
             .iter()
             .map(|f| f.user.clone())
             .filter(|u| !blocked(&u.id))
-            .collect(),
-        recent: recent
-            .iter()
-            .filter(|r| r.friendship != Friendship::Blocked && !blocked(&r.user.id))
-            .cloned()
             .collect(),
         invites: data
             .notifications
@@ -220,8 +232,13 @@ fn held(data: &Data, recent: &[RecentPlayer], now: i64) -> Snapshot {
     }
 }
 
+/// Whether friends for add-ons are on: the server takes them and this launcher isn't told otherwise.
+fn offered(features: &[String], env: Option<&str>) -> bool {
+    env != Some("0") && features.iter().any(|f| f == FEATURE)
+}
+
 impl Shell {
-    fn addon_snapshot(&self, addon_social: bool) -> Snapshot {
+    fn addon_snapshot(&self) -> Snapshot {
         let social = &self.social;
         Snapshot {
             reach: match (&social.load, social.offline) {
@@ -230,19 +247,15 @@ impl Shell {
                 _ => Reach::Unavailable,
             },
             user: self.account.session.as_ref().map(launcher_user),
-            addon_social,
-            ..held(
-                &social.data,
-                social.recent.as_deref().unwrap_or_default(),
-                now_secs(),
-            )
+            addon_social: offered(&social.data.features, std::env::var(ENV).ok().as_deref()),
+            ..held(&social.data, now_secs())
         }
     }
 
     /// Whether the player turned `addon`'s Friends switch on; none until the add-on is known to use it, and none for
     /// one that isn't the Addon Browser's.
     pub(crate) fn addon_friends(&self, addon: &str) -> Option<bool> {
-        launcher_api::Social::is_from_browser(&*self.social.addon_bridge, addon)
+        (launcher_api::Social::from_browser(&*self.social.addon_bridge, addon) == Some(true))
             .then(|| self.store.config().addon_friends.get(addon).copied())
             .flatten()
     }
@@ -297,51 +310,13 @@ impl Shell {
         }
     }
 
-    /// Opens and closes F1 25's link with the game.
-    fn addon_link(&mut self, served: &mut bool) {
-        let Some(install) = self.game.install.clone() else {
-            return;
-        };
-        let native = link::native_dir(&install.dir);
-        let ours = self.launching.launch.is_some();
-        let running = !self.game.processes.is_empty();
-        if !ours && !running {
-            if *served {
-                link::disarm(&native);
-                if let Some(api) = launcher_api::current() {
-                    api.game_stopped(GameId::F1_25.id());
-                }
-                *served = false;
-            }
-            return;
-        }
-        let addons: Vec<String> = self
-            .library
-            .profile
-            .enabled()
-            .filter(|id| *id != CORE_ID)
-            .map(str::to_owned)
-            .collect();
-        let root = &self.store.root;
-        let done = match ours {
-            true => link::arm(root, &native, GameId::F1_25.id(), addons),
-            false => link::relink(root, &native, GameId::F1_25.id(), addons),
-        };
-        match done {
-            Ok(()) => *served = true,
-            Err(e) => crate::app::app_log::action("open the add-on link").failed(&e),
-        }
-    }
-
     /// Keeps the add-on API up to date with what the launcher holds, once a second.
     pub(crate) fn addon_api_ticker(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let mut served = false;
-            let mut asked: Option<String> = None;
-            let mut addon_social = false;
+            let mut played: Vec<GameId> = Vec::new();
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                let Ok((fetch, bridge)) = this.update(cx, |shell, cx| {
+                let Ok((bridge, playing, plugins)) = this.update(cx, |shell, cx| {
                     let bridge = shell.social.addon_bridge.clone();
                     if launcher_api::current().is_none() {
                         bridge.set_switches(shell.store.config().addon_friends);
@@ -352,38 +327,57 @@ impl Shell {
                         }
                     }
                     let token = shell.social.token.clone().filter(|_| !shell.social.mock);
-                    *bridge.token.write().unwrap_or_else(|e| e.into_inner()) = token.clone();
-                    if token != asked {
-                        addon_social = false;
-                    }
-                    let snapshot = shell.addon_snapshot(addon_social);
-                    let changes = launcher_api::changes(&launcher_api::Social::snapshot(&*bridge), &snapshot);
-                    *bridge.snapshot.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(snapshot);
-                    link::publish(&changes);
+                    *bridge.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+                    let snapshot = Arc::new(shell.addon_snapshot());
+                    *bridge.snapshot.write().unwrap_or_else(|e| e.into_inner()) = snapshot;
                     shell.addon_actions(cx);
-                    shell.addon_link(&mut served);
-                    let ready = shell.social.load == Load::Ready;
-                    (token.filter(|t| ready && asked.as_ref() != Some(t)), bridge)
+                    let plugins: Vec<String> = shell
+                        .library
+                        .addons
+                        .iter()
+                        .filter(|a| a.manifest.launcher.is_some())
+                        .map(|a| a.manifest.id.clone())
+                        .collect();
+                    (bridge, shell.addon_games_running(), plugins)
                 }) else {
                     break;
                 };
-                let due = bridge.to_look_up();
-                if !due.is_empty() {
-                    cx.background_executor()
-                        .spawn(async move { due.iter().for_each(|id| bridge.look_up(id)) })
-                        .await;
-                    this.update(cx, |_, cx| cx.notify()).ok();
-                }
-                if let Some(token) = fetch {
-                    let client = Client::new(&token);
-                    let me = cx.background_executor().spawn(async move { client.me() }).await;
-                    if let Ok(me) = me {
-                        addon_social = me.features.iter().any(|f| f == FEATURE);
-                        asked = Some(token);
+                if let Some(api) = launcher_api::current() {
+                    for closed in played.iter().filter(|g| !playing.contains(g)) {
+                        api.game_stopped(closed.id());
                     }
                 }
+                let may_read = playing.is_empty();
+                played = playing;
+                let every = if may_read { LOOK_EVERY } else { LOOK_IN_GAME };
+                let due = bridge.to_look_up(plugins, every);
+                if due.is_empty() || bridge.looking.swap(true, Ordering::AcqRel) {
+                    continue;
+                }
+                let this = this.clone();
+                cx.spawn(async move |cx| {
+                    let looks = bridge.clone();
+                    cx.background_executor()
+                        .spawn(async move { due.iter().for_each(|id| looks.look_up(id, may_read)) })
+                        .await;
+                    bridge.looking.store(false, Ordering::Release);
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                })
+                .detach();
             }
         })
+    }
+
+    /// The games that run or that the launcher is starting.
+    fn addon_games_running(&self) -> Vec<GameId> {
+        let f1_25 = self.launching.launch.is_some() || !self.game.processes.is_empty();
+        [
+            (GameId::F1_25, f1_25),
+            (GameId::F1Manager24, self.manager_running()),
+        ]
+        .into_iter()
+        .filter_map(|(game, runs)| runs.then_some(game))
+        .collect()
     }
 }
 
@@ -391,14 +385,14 @@ impl Shell {
 mod tests {
     use serde_json::json;
     use swofty_core::online::server::sign_in::Session;
-    use swofty_core::social::{Notification, RecentPlayer};
+    use swofty_core::social::Notification;
 
     // Named one by one: a glob would bring in gpui's own `test` attribute.
     use std::time::Instant;
 
     use swofty_core::launcher_api::Social as _;
 
-    use super::{Bridge, Data, held, invited, launcher_user};
+    use super::{Action, Bridge, Data, FEATURE, LOOK_EVERY, browser, held, invited, launcher_user, offered};
 
     fn read<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
         serde_json::from_value(value).unwrap()
@@ -409,7 +403,7 @@ mod tests {
         let card = |id: &str| json!({ "id": id, "name": id });
         let mut data = Data {
             friends: vec![read(card("friend")), read(card("BLOCKED-friend"))],
-            blocked: vec![read(card("BLOCKED-friend")), read(card("BLOCKED-recent"))],
+            blocked: vec![read(card("BLOCKED-friend"))],
             incoming: vec![read(json!({ "id": "r1", "user": card("REQUEST-in") }))],
             outgoing: vec![read(json!({ "id": "r2", "user": card("REQUEST-out") }))],
             ..Data::default()
@@ -425,12 +419,11 @@ mod tests {
             "id": "n1", "kind": "addon_invite", "actor": card("BLOCKED-friend"),
             "data": { "invite_id": "i1", "addon": { "id": "you.mine", "join": "BLOCKED-join" } }
         }))];
-        let recent: Vec<RecentPlayer> = vec![read(card("BLOCKED-recent")), read(card("recent"))];
-        let seen = format!("{:?}", held(&data, &recent, 0));
+        let seen = format!("{:?}", held(&data, 0));
         for private in ["BLOCKED", "REQUEST", "MESSAGE", "ROOM"] {
             assert!(!seen.contains(private), "{private}");
         }
-        assert!(seen.contains("friend") && seen.contains("recent"));
+        assert!(seen.contains("friend"));
     }
 
     #[test]
@@ -445,18 +438,42 @@ mod tests {
     fn an_addon_that_is_not_the_browsers_gets_no_switch_and_is_looked_up_again() {
         let bridge = Bridge::default();
         bridge.asked("you.mine");
-        assert!(!bridge.is_from_browser("you.mine"), "nothing is known yet");
+        assert_eq!(
+            bridge.from_browser("you.mine"),
+            None,
+            "the call itself looks at nothing"
+        );
         assert!(bridge.actions().is_empty());
-        bridge.set_switches([("you.mine".to_owned(), true)].into());
-        assert_eq!(bridge.to_look_up(), ["you.mine"]);
+        assert_eq!(bridge.to_look_up(Vec::new(), LOOK_EVERY), ["you.mine"]);
+        let plugins = vec!["a.plugin".to_owned()];
+        assert_eq!(
+            bridge.to_look_up(plugins, LOOK_EVERY),
+            ["a.plugin", "you.mine"],
+            "one with a launcher plugin is looked at before it asks"
+        );
         let found = |listed| {
-            let mut all = bridge.listed.write().unwrap();
-            all.insert("you.mine".into(), (listed, Instant::now()));
+            let looked = browser::Looked {
+                listed,
+                ..browser::Looked::default()
+            };
+            let mut all = bridge.looked.write().unwrap();
+            all.insert("you.mine".into(), (looked, Instant::now()));
         };
         found(false);
-        assert!(!bridge.is_from_browser("you.mine") && bridge.to_look_up().is_empty());
+        bridge.asked("you.mine");
+        assert_eq!(bridge.from_browser("you.mine"), Some(false));
+        assert!(bridge.actions().is_empty() && bridge.to_look_up(Vec::new(), LOOK_EVERY).is_empty());
         found(true);
-        assert!(bridge.is_from_browser("you.mine") && bridge.friends_allowed("you.mine"));
+        bridge.asked("you.mine");
+        assert!(matches!(&bridge.actions()[..], [Action::Asked(id)] if id == "you.mine"));
+        assert!(bridge.friends_allowed("you.mine"));
+    }
+
+    #[test]
+    fn friends_need_the_servers_word_and_can_be_turned_off_here() {
+        let features = [FEATURE.to_owned()];
+        assert!(offered(&features, None) && offered(&features, Some("1")));
+        assert!(!offered(&features, Some("0")) && !offered(&[], None));
     }
 
     #[test]

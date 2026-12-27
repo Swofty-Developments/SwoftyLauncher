@@ -8,9 +8,7 @@ use serde_json::Value;
 
 use crate::asset::{AssetBatch, Features};
 use crate::manifest::AddonManifest;
-use crate::social::{
-    AddonInvite, AnsweredInvite, ApiError, ErrorCode, LauncherInfo, Player, RecentlyPlayed, SentInvite,
-};
+use crate::social::{AddonInvite, AnsweredInvite, ApiError, ErrorCode, LauncherInfo, Player, SentInvite};
 use crate::view::{Effect, Event, SectionSpec, View};
 use crate::{Error, Result};
 
@@ -372,10 +370,6 @@ impl<'a> Cx<'a> {
     /// Accepted friends, online first. Needs the player's Friends switch for this add-on.
     pub fn friends(&self) -> std::result::Result<Vec<Player>, ApiError> {
         self.api_call("friends", Value::Null)
-    }
-
-    pub fn recent_players(&self, limit: Option<u32>) -> std::result::Result<Vec<RecentlyPlayed>, ApiError> {
-        self.api_call("recent_players", serde_json::json!({ "limit": limit }))
     }
 
     pub fn player(&self, id: &str) -> std::result::Result<Player, ApiError> {
