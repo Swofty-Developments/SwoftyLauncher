@@ -83,30 +83,79 @@ fn a_lent_track_id_is_the_one_the_build_gives_even_where_a_turned_off_track_keep
     let lent = track_build(&mut store, &on, &[]);
     assert_eq!(lent["bahrain_outer"], STOCK_TRACKS);
     assert_eq!(lent["brhgp"], STOCK_TRACKS + 6);
-    assert_eq!(store.lent_missed(), None);
+    assert_eq!(store.lent_missed(None), None);
     assert!(!store.unsaved(), "row-ids.json keeps the player's own ids");
 }
 
 #[test]
-fn a_lent_track_id_a_track_of_the_build_adds_is_refused_by_name() {
-    let mut store = Store::default();
+fn a_row_the_game_has_takes_a_room_hosts_id_but_none_a_career_lends_its_host() {
+    let lent = |career, id| {
+        let mut store = Store::default();
+        let host = Overrides {
+            rows: BTreeMap::from([(
+                "mod.hockenheim".to_owned(),
+                BTreeMap::from([(track_row("hockenheim"), id)]),
+            )]),
+            career,
+            ..Overrides::default()
+        };
+        store.lend(&host, &["mod.hockenheim".to_owned()]).unwrap();
+        store.lent_track_id("mod.hockenheim", "hockenheim")
+    };
+    assert_eq!(
+        Store::default().lent_track_id("mod.hockenheim", "hockenheim"),
+        None
+    );
+    assert_eq!(lent(false, 70), Some(70));
+    assert_eq!(lent(true, 70), None);
+    for id in [-1, 0, 42, TRACK_STAT_MAX + 1, 300] {
+        assert_eq!(lent(false, id), None, "no added track has {id}");
+    }
+    assert_eq!(lent(false, TRACK_STAT_MAX), Some(TRACK_STAT_MAX));
+}
+
+#[test]
+fn a_lent_track_id_another_track_has_refuses_only_a_careers_build() {
     let on = [
         ("mod.lemans", "le_mans_2017"),
         ("track.bahrain_outer", "bahrain_outer"),
     ];
-    track_build(&mut store, &on, &[]);
-    let host = Overrides {
-        rows: BTreeMap::from([(
-            "track.bahrain_outer".to_owned(),
-            BTreeMap::from([(track_row("bahrain_outer"), STOCK_TRACKS)]),
-        )]),
-        ..Overrides::default()
-    };
     let order: Vec<String> = on.iter().map(|(a, _)| (*a).to_owned()).collect();
-    assert_eq!(store.lend(&host, &order), Ok(1));
-    track_build(&mut store, &on, &[]);
-    let err = store.lent_missed().unwrap();
-    assert!(err.contains("le_mans_2017"), "{err}");
+    let lend = |career_host, id| {
+        let mut store = Store::default();
+        track_build(&mut store, &on, &[]);
+        let host = Overrides {
+            rows: BTreeMap::from([(
+                "track.bahrain_outer".to_owned(),
+                BTreeMap::from([(track_row("bahrain_outer"), id)]),
+            )]),
+            career: career_host,
+            ..Overrides::default()
+        };
+        assert_eq!(store.lend(&host, &order), Ok(1));
+        let ids = track_build(&mut store, &on, &[]);
+        let holder = |id: i64| (id == 3).then(|| "leftover".to_owned());
+        (ids, store.lent_missed(None), store.lent_missed(Some(&holder)))
+    };
+    // The id of a track the build adds: that one gives way.
+    let (ids, room, career) = lend(false, STOCK_TRACKS);
+    assert_eq!((room, career), (None, None));
+    assert_eq!(ids["bahrain_outer"], STOCK_TRACKS);
+    assert_ne!(ids["le_mans_2017"], STOCK_TRACKS);
+    // The id of a row the game has: the lent track gets another.
+    let (ids, room, career) = lend(false, 3);
+    assert_eq!(room, None);
+    let why = career.unwrap();
+    assert!(
+        why.contains("bahrain_outer") && why.contains("leftover"),
+        "a career's guest: {why}"
+    );
+    assert!(ids["bahrain_outer"] >= STOCK_TRACKS && ids["bahrain_outer"] != ids["le_mans_2017"]);
+
+    assert!(
+        lend(true, 3).2.unwrap().contains("bahrain_outer"),
+        "a career's host"
+    );
 }
 
 #[test]

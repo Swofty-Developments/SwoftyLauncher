@@ -1543,6 +1543,9 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
     }
 
     const CAREER_FIRST_WAIT_MS = 3000;
+    // Whether opening a career waits up to 16 s for its season cars. Off until a season career has been opened that way in the
+    // game, by Continue and from the load list.
+    const WAIT_FOR_CARS = false;
 
     function boot() {
         status.view = viewName();
@@ -1560,6 +1563,10 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         return Promise.all([loadRegistry(), loadModules(EARLY_MODULES)]).then((results) => {
             registry = results[0];
             career.setup(registry, bus);
+            if (WAIT_FOR_CARS) {
+                career.waitForCars(true);
+                native.bePatient(true);
+            }
             if (status.view === "Frontend")
                 picker.guard();
             if (registry.log && registry.log.url)
