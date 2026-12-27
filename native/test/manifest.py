@@ -228,6 +228,7 @@ UNITS = [
     Unit('unload_unstick', 'Unload unstick decision unit test'),
     Unit('grid_portrait', 'Grid portrait timeout decision unit test'),
     Unit('boot_route', 'Load-stall report front end boot route section unit test'),
+    Unit('asset_loader', 'Load-stall report asset loader and memory section unit test'),
     Unit('setup_vm', 'Setup screen car guard unit test'),
     Unit('srv_clamp', 'Shader resource view clamp unit test'),
     Unit('srv_hook', 'Shader resource view addon callbacks unit test'),

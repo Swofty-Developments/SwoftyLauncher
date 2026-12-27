@@ -637,6 +637,8 @@ bool stall_report(int index, int max, const char *why, const char *state)
         t.n += runtime::session_loader_report(t.b + t.n, t.cap - t.n, stall_frame);
     if (t.n + 1 < t.cap)
         t.n += runtime::boot_route_report(t.b + t.n, t.cap - t.n, stall_frame);
+    if (t.n + 1 < t.cap)
+        t.n += runtime::asset_loader_report(t.b + t.n, t.cap - t.n);
     if (n < 0)
         t.put("\n== Threads\n  the thread list is not available (error %lu)\n", GetLastError());
     else {
