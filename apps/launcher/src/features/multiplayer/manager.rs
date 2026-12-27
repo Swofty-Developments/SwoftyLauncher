@@ -23,7 +23,7 @@ use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
 use super::manager_start::{LAUNCHER_WAIT, NotStarted, fault_text, refused_start, wait_for_launchers};
-use super::model::{OwnFix, module_why, newer_line, older_line};
+use super::model::{OwnFix, module_log, module_why, newer_line, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
@@ -925,8 +925,11 @@ impl Shell {
             let armed = cx
                 .background_executor()
                 .spawn(async move {
-                    let saves = saves_folder()?;
-                    let client = mp::load(&root, &signed).map_err(|e| sentence(&module_why(&e)))?;
+                    // Each failure as the page says it and as the log keeps it.
+                    let both = |said: String| (said.clone(), said);
+                    let saves = saves_folder().map_err(both)?;
+                    let client =
+                        mp::load(&root, &signed).map_err(|e| (sentence(&module_why(&e)), module_log(&e)))?;
                     // The server keeps one connection per account: this one would put the other launcher out.
                     let plays = manager_other::plays(&root, copy.as_deref(), client.room().as_ref());
                     let held = manager_other::keeps_out(plays, stayed_out, manager_other::another_launcher);
@@ -936,7 +939,7 @@ impl Shell {
                     client
                         .live_start(&signed, &Here::read(&root, &saves, copy.as_deref()))
                         .map(|()| None)
-                        .map_err(|e| sentence(&e))
+                        .map_err(|e| both(sentence(&e)))
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -959,10 +962,10 @@ impl Shell {
                         m.attach_tried = None;
                         m.attach_failed = None;
                     }
-                    Err(e) => {
-                        note(&format!("multiplayer: F1 Manager 2024: {e}"));
+                    Err((said, logged)) => {
+                        note(&format!("multiplayer: F1 Manager 2024: {logged}"));
                         m.arm_failed = Some(Instant::now());
-                        m.error = Some(e);
+                        m.error = Some(said);
                     }
                 }
                 cx.notify();
