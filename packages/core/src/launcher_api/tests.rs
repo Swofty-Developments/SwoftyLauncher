@@ -502,7 +502,7 @@ fn the_api_writes_no_log_line() {
         include_str!("browser.rs"),
         include_str!("limits.rs"),
     ];
-    for source in sources {
+    for source in sources.map(|s| s.replace("catalog::", "")) {
         for writer in ["println!", "eprint", "dbg!", "log::", "app_log", "diagnostics"] {
             assert!(!source.contains(writer), "{writer}");
         }
