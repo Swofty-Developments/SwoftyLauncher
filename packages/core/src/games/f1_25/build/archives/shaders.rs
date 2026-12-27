@@ -113,7 +113,7 @@ pub(super) fn complete(built: &mut Built, run: Run, file_ops: &[Op]) -> Result<S
         run.cancel()?;
         let src = source.resolve(&source_dir(run.store, &origin.addon, source.root))?;
         let name = run.origin_name(&origin.to_string());
-        let who = format!("shaders: {target}: {origin} puts the whole file");
+        let who = format!("shader archive: {target}: {origin} puts the whole file");
         let Some(game) = stock(run, target) else {
             built.lines.push(format!(
                 "{who}; the game folder has no copy to compare it with, left as it is"

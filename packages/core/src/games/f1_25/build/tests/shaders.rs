@@ -82,7 +82,7 @@ impl Rig {
 }
 
 fn line(built: &Built) -> &str {
-    let mut lines = built.lines.iter().filter(|l| l.starts_with("shaders: "));
+    let mut lines = built.lines.iter().filter(|l| l.starts_with("shader archive: "));
     let line = lines.next().expect("a line on the shader archive");
     assert_eq!(lines.next(), None, "one line per archive");
     line
@@ -123,7 +123,7 @@ fn a_mod_without_the_game_s_shader_gets_it_from_the_game_s_copy() {
     assert_eq!(
         line(&built),
         format!(
-            "shaders: {PAINT}: mod.audi puts the whole file with 1 resource(s); it lacks the game's shader {SHADER}; \
+            "shader archive: {PAINT}: mod.audi puts the whole file with 1 resource(s); it lacks the game's shader {SHADER}; \
              1 resource(s) it lacks kept from the game's copy"
         )
     );
@@ -144,7 +144,7 @@ fn a_mod_with_the_game_s_shader_is_placed_as_it_is() {
     assert_eq!(
         line(&built),
         format!(
-            "shaders: {PAINT}: mod.audi puts the whole file with 2 resource(s); it carries the game's shader; nothing \
+            "shader archive: {PAINT}: mod.audi puts the whole file with 2 resource(s); it carries the game's shader; nothing \
              to add"
         )
     );
@@ -222,7 +222,7 @@ fn an_addon_no_importer_made_replaces_the_archive_whole() {
     rig.put(false, archive_of("Material", &[LIVERY], MODS));
     let built = rig.build();
     assert_eq!(built.plan.data[PAINT], rig.mods_file());
-    assert!(!built.lines.iter().any(|l| l.starts_with("shaders: ")));
+    assert!(!built.lines.iter().any(|l| l.starts_with("shader archive: ")));
 }
 
 #[test]
