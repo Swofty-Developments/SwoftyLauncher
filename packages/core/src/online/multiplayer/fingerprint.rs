@@ -363,6 +363,16 @@ fn changes_data(m: &AddonManifest) -> bool {
     ops || m.launcher.as_ref().is_some_and(|l| l.build) || m.kind.iter().any(|k| *k != Kind::Native)
 }
 
+fn core_print(h: &mut Sha256, dll: Option<&str>, list_rows_off: bool) {
+    h.update(format!("dll {}\0", dll.unwrap_or("none")));
+    h.update(CORE_MANIFEST);
+    h.update(CORE_DB);
+    // The driver pools can then hold other rows than those of a player who builds with it on.
+    if list_rows_off {
+        h.update(b"\0list rows off");
+    }
+}
+
 fn source(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<Source> {
     if store.is_builtin(&m.id) {
         let mut h = Sha256::new();
@@ -370,9 +380,7 @@ fn source(store: &Store, m: &AddonManifest, hashes: &mut Hashes) -> Result<Sourc
         if m.id == CORE_ID {
             let dll = loader_dir().map(|d| d.join(CORE_DLL)).filter(|p| p.is_file());
             let dll = dll.map(|p| hashes.sha256(&p)).transpose()?;
-            h.update(format!("dll {}\0", dll.as_deref().unwrap_or("none")));
-            h.update(CORE_MANIFEST);
-            h.update(CORE_DB);
+            core_print(&mut h, dll.as_deref(), crate::planner::list_rows::off());
         } else {
             h.update(serde_json::to_vec(m).expect("serialisable"));
         }
@@ -1334,6 +1342,16 @@ mod tests {
         assert_eq!(*sha, hex(&h.finalize()));
         assert_eq!(f.launcher, env!("CARGO_PKG_VERSION"));
         std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn a_player_who_builds_without_keeping_list_rows_has_another_core_print() {
+        let print = |off| {
+            let mut h = Sha256::new();
+            core_print(&mut h, None, off);
+            hex(&h.finalize())
+        };
+        assert_ne!(print(true), print(false));
     }
 
     const PACKAGE: &str = "content.package:t.a/season";
