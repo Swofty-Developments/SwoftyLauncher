@@ -4124,3 +4124,85 @@ fn play_places_nothing_when_a_track_is_left_out_while_building() {
     assert!(applied::Applied::read(&store).is_none());
     assert_eq!(snapshot(&game), stock);
 }
+
+fn built_with_a_plugin(t: &Tree) -> build::Built {
+    build::Built {
+        plugins: vec![plugins::Shipped {
+            src: t.file("addon/native/x.dll", b"MZ plugin"),
+            plugin: plugins::Plugin {
+                file: "000-you.mod-0.dll".into(),
+                addon: "you.mod".into(),
+                name: "Mod".into(),
+                version: "1.0.0".into(),
+                dir: "dir".into(),
+                data: "data".into(),
+                options: serde_json::Map::new(),
+            },
+        }],
+        ..build::Built::default()
+    }
+}
+
+#[test]
+fn a_plugin_is_placed_with_plugins_json_and_restore_and_the_sweep_take_it_out() {
+    let t = Tree::new("plugins-apply");
+    let game = game(&t);
+    let dist = dist(&t);
+    let build_dir = t.0.join("build");
+    let mut built = built_with_a_plugin(&t);
+    arm_known(&build_dir, &game, Some(&dist), &mut built).unwrap();
+    let names: Vec<&str> = built.files.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "@win64/version.dll",
+            "@win64/swofty/native/swofty_std.dll",
+            "@win64/swofty/native/arm.json",
+            "@win64/swofty/native/plugins.json",
+            "@win64/swofty/native/plugins/000-you.mod-0.dll",
+        ]
+    );
+    let arm: native::Arm = crate::read_json(&build_dir.join("native").join(native::ARM_FILE)).unwrap();
+    assert_eq!(arm.addons["you.mod"], ["game"]);
+    let listed: plugins::PluginsFile = crate::read_json(&built.files[3].src).unwrap();
+    assert_eq!(listed.schema, plugins::SCHEMA);
+    assert_eq!(listed.plugins, [built.plugins[0].plugin.clone()]);
+
+    let store = addons::Store::new(&t.0.join("data"));
+    let mods = applied::mods_dir(&game);
+    let wanted: Vec<applied::Wanted> = built
+        .files
+        .iter()
+        .map(|p| applied::Wanted {
+            name: p.name.clone(),
+            src: p.src.clone(),
+        })
+        .collect();
+    let dll = native::native_dir(&game).join("plugins/000-you.mod-0.dll");
+    let before = snapshot(&game);
+    applied::apply(&store, &game, &mods, &wanted, "x").unwrap();
+    assert!(dll.is_file());
+    applied::restore(&store, "x").unwrap();
+    assert_eq!(snapshot(&game), before);
+    assert!(!native::native_dir(&game).exists());
+
+    applied::apply(&store, &game, &mods, &wanted, "x").unwrap();
+    applied::sweep_in(&game, None);
+    assert_eq!(snapshot(&game), before);
+}
+
+#[test]
+fn an_unknown_game_build_gets_no_plugin_and_one_warning_says_so() {
+    let t = Tree::new("plugins-unknown");
+    let game = game(&t);
+    let dist = dist(&t);
+    let mut built = built_with_a_plugin(&t);
+    native::arm_with(&t.0.join("build"), &game, Some(&dist), &mut built, |_| None).unwrap();
+    assert!(built.files.is_empty());
+    let said = built
+        .warnings
+        .iter()
+        .filter(|w| w.contains("DLLs are not placed"))
+        .count();
+    assert_eq!(said, 1, "{:?}", built.warnings);
+}
