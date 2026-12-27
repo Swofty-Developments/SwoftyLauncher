@@ -106,8 +106,11 @@ const std::vector<std::string> OFFERED = {
     "pad_focus",
     "track_space_gap",
     "particle_life",
+    "ffb_reset",
     "cutscene_car",
     "coop_list",
+    "scene_head",
+    "lobby_tab",
     "save_pool",
 };
 
@@ -199,8 +202,11 @@ const std::vector<std::string> SETTLED = {
     "pad_focus",
     "track_space_gap",
     "particle_life",
+    "ffb_reset",
     "cutscene_car",
     "coop_list",
+    "scene_head",
+    "lobby_tab",
     "save_pool",
 };
 

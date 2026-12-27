@@ -407,6 +407,7 @@ void postfx_setup();
 void telemetry_setup();
 void telemetry_tick();
 void telemetry_session_enter();
+void telemetry_session_end();
 bool telemetry_wants_udp();
 void telemetry_udp(const uint8_t *buf, size_t len);
 struct LiveEvent {
@@ -499,6 +500,8 @@ bool flow_link_listen(FlowLinkListener listener);
 // Despawns the front end's main scene (the menu backdrop) once; a direct start never runs StateFrontend's exit.
 void direct_start_despawn_frontend_scene(const char *when);
 std::string direct_start_request_text();
+// What a direct start holds the first-run state before the main menu for, or null when it doesn't. Takes no lock.
+const char *direct_start_hold();
 // For the cover: 0 while a session target is on its way, 1 once its session is on screen, -1 when it failed.
 int direct_start_cover_signal();
 // A UI screen opened (ui.cpp): the session's own screen takes the cover off.

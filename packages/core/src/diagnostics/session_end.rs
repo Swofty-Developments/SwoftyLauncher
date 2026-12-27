@@ -45,7 +45,10 @@ impl SessionEnd {
             .or(loader.unhandled);
         let after_heap_error = |then: String| match &loader.heap_error {
             Some(h) => format!("{}; {then}", h.sentence()),
-            None => then,
+            None => match loader.memory.sentence() {
+                Some(memory) => format!("{memory}; {then}"),
+                None => then,
+            },
         };
         if loader.fatal_zero_exit {
             return end(
@@ -305,6 +308,50 @@ mod tests {
         assert_eq!(quit.end, Ending::Quit);
     }
 
+    const READING: &str = "2026-12-26 02:33:28.770 [36104] [perf] last 60 s: memory: RAM 26442/32648 MiB used, commit \
+                           54391/57024 MiB used; game working set 6461 MiB\n";
+    const REFUSED: &str = "2026-12-26 02:33:44.519 [39984] [render] graphics heap failure 1: CreateHeap of 128.0 MiB \
+                           returned 0x8007000e, 0.5 s ago\n";
+    const STALLED: &str = "2026-12-26 02:33:59.519 [39984] [stall] end of load-stall report 1\n";
+    const CLOSED_BY_WINDOWS: &str = "02:34:03.464 [stub] [offline] game exited with code 3489660927\n";
+
+    #[test]
+    fn a_freeze_without_memory_left_names_the_memory() {
+        let end = resolve(&format!(
+            "{ATTACHED}{READING}{REFUSED}{STALLED}{CLOSED_BY_WINDOWS}"
+        ));
+        assert_eq!((end.end, end.crash_code), (Ending::Crash, Some(0xcfff_ffff)));
+        assert_eq!(
+            end.reason,
+            "F1 25 couldn't get 128.0 MiB for its graphics (0x8007000e) 15 s before its log ended, and Windows had 95% of \
+             its memory limit in use at the last check; F1 25 exited with a crash code (0xcfffffff)"
+        );
+        for log in [
+            format!("{ATTACHED}{STALLED}{CLOSED_BY_WINDOWS}"),
+            format!("{ATTACHED}{READING}{REFUSED}{ATTACHED}{STALLED}{CLOSED_BY_WINDOWS}"),
+        ] {
+            assert_eq!(
+                resolve(&log).reason,
+                "F1 25 exited with a crash code (0xcfffffff)",
+                "{log}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_heap_error_is_named_before_the_last_memory_reading() {
+        let end = resolve(&format!("{ATTACHED}{READING}{NO_MEMORY}{DIED}"));
+        assert!(end.reason.starts_with(RAN_OUT), "{}", end.reason);
+        assert!(!end.reason.contains("memory limit"), "{}", end.reason);
+        let quit = SessionEnd::resolve(
+            Some(0),
+            "",
+            None,
+            Some(&seen(&format!("{ATTACHED}{READING}{REFUSED}"))),
+        );
+        assert_eq!(quit.reason, "F1 25 exited with code 0");
+    }
+
     #[test]
     fn an_exit_that_ends_a_close_is_a_quit() {
         const CLOSE: &str = "[crash] TerminateProcess(4294967295) ends a close the game was asked for (WM_CLOSE 5.2 s \
@@ -406,6 +453,23 @@ mod tests {
     }
 
     #[test]
+    fn a_hang_the_game_came_back_from_leaves_the_end_as_it_was() {
+        let hang = "2026-12-22 20:40:00.100 [21244] [stall] load-stall report 1 of at most 3: the session froze: the game \
+                    has drawn no frame for 6.4 s, 37.3 s after the session started running; 90 thread(s) read in 12 ms; \
+                    written to swofty/stall-1.txt\n";
+        let raced_on = "2026-12-22 20:41:30.000 [ 3564] [perf] last 60 s: 3451 frame(s) (58 fps, p99 23.6 ms, 0 over 50 \
+                        ms); swofty 19.451 ms/s on game threads; worst call 1.00 ms\n";
+        assert_eq!(
+            resolve(&format!("{ATTACHED}{hang}{raced_on}{ASKED}{FAULT}{DIED}")).end,
+            Ending::ClosedFault
+        );
+        let hung = resolve(&format!("{ATTACHED}{hang}{DIED}"));
+        assert_eq!((hung.end, hung.crash_code), (Ending::Crash, Some(0xc000_0005)));
+        let crashed = resolve(&format!("{ATTACHED}{hang}{raced_on}{FAULT}{DIED}"));
+        assert_eq!((crashed.end, crashed.fault), (Ending::Crash, None));
+    }
+
+    #[test]
     fn a_fault_in_an_earlier_process_or_long_after_the_close_stays_a_crash() {
         let late = FAULT.replace("22:27:06.808", "22:28:06.808");
         assert_eq!(
@@ -414,6 +478,16 @@ mod tests {
         );
         let restarted = format!("{ATTACHED}{ASKED}{ATTACHED}{FAULT}{DIED}");
         assert_eq!(resolve(&restarted).end, Ending::Crash);
+    }
+
+    #[test]
+    fn an_early_report_alone_is_not_a_crash() {
+        let early = "[crash] #1 first-chance (the game may still handle it) ACCESS_VIOLATION (0xc0000005) on thread 6276\n\
+                     [crash] early report swofty\\jump-20261227-123300.txt: a jump to 0x0, where there is no code; the \
+                     fault is passed on and the game may go on\n\
+                     [crash] ExitProcess(0) on thread 6276, 52 s after load\n";
+        let end = resolve(&format!("{ATTACHED}{early}"));
+        assert_ne!(end.end, Ending::Crash, "{}", end.reason);
     }
 
     #[test]
