@@ -234,6 +234,11 @@ Some limits of F1 25 come from reading the game's code rather than from a crash 
   ```text
   testring: Test Ring's AI racing line has gates with fewer than 5 waypoints: gate 3 has 4. F1 25 fills in missing waypoints only after the first 5, so a session on Test Ring can hang or crash as it loads. Ask the track's author to fix it.
   ```
+- **Detail of older collision tiles.** For collision tiles in the older format (version `0x20002`), the game builds the list of triangles per spot itself as it loads. It can use at most 131,072 bytes of that list per tile and 255 triangles per spot. Past the first limit it reads wrong data, so cars there can lose their position and the game can crash. Past the second, some ground or walls can be missing. The fix is to split the tile, or the spot, further. The build also names tiles past 90 % of the first limit, which still work:
+
+  ```text
+  testring: Test Ring has collision tiles too detailed for the older tile format they are in: qt_10.vcqtc (132480 bytes). F1 25 can use at most 131072 bytes per tile and reads wrong data past that, so cars there can lose their position and the game can crash. Ask the track's author to split these tiles into smaller ones.
+  ```
 - **Marshal light zones.** The game copies every `marshal_light_zone` of the track markup into a list of 21 in its UDP telemetry session data, so zones past 21 overwrite the session fields after that list, which telemetry apps then read wrong:
 
   ```text

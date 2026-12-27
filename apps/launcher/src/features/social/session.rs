@@ -178,7 +178,7 @@ impl Social {
         self.pump = None;
         self.token = None;
         self.data = Default::default();
-        self.dismissed_notifications.clear();
+        self.cleared_up_to = None;
         self.load = Load::Off;
         self.selected = None;
         self.set_away = false;
@@ -307,10 +307,12 @@ impl Shell {
     }
 
     fn social_fetched(&mut self, fetched: Fetched, cx: &mut Context<Self>) {
-        let start = presence::start_status(self.store.config().social_status);
+        let config = self.store.config();
+        let start = presence::start_status(config.social_status);
         let s = &mut self.social;
         match fetched.me {
             Ok(me) => {
+                s.cleared_up_to = config.notices_cleared.get(&me.profile.user.id).cloned();
                 s.data.took_me(me);
                 s.set_away = false;
                 if s.data.me.as_ref().and_then(|p| p.status) != Some(start) {
@@ -860,7 +862,8 @@ impl Shell {
     }
 
     /// Opens a room from a friend's activity or an invite, through the normal join by code: an F1 Manager 2024 room
-    /// (`shared_career`) on that game's Multiplayer page, any other on F1 25's.
+    /// (`shared_career`) on that game's Multiplayer page, any other on F1 25's: on Co-op when a friend is known to be
+    /// in it and it is a co-op room, else on Multiplayer.
     pub(crate) fn social_join_room(
         &mut self,
         code: String,
@@ -872,9 +875,9 @@ impl Shell {
             self.manager_join_from(code, window, cx);
             return;
         }
+        let coop = super::invite::friend_in_coop(&self.social.data.friends, &code);
         self.show_game_then(GameId::F1_25, window, cx, move |shell, window, cx| {
-            shell.open_page(Page::Multiplayer, cx);
-            shell.room_join_by_code(code, window, cx);
+            shell.join_from_invite(code, coop, window, cx);
         });
     }
 

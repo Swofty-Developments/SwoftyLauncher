@@ -16,6 +16,15 @@ on:
       - native/test/pdh_test.cpp
       - native/test/run_pdh_test.sh
       - packages/sdk/include/swofty/mem.hpp
+      - native/src/core/render/com.hpp
+      - native/src/core/render/d3d12/refused_resize*
+      - native/test/refused_resize_windows_test.cpp
+      - native/test/run_refused_resize_test.sh
+      - native/src/core/render/d3d12/window_wait*
+      - native/src/core/runtime/iat_scan*
+      - native/src/core/runtime/imports.hpp
+      - native/test/window_wait_windows_test.cpp
+      - native/test/run_window_wait_test.sh
       - native/include/pe_imports.h
       - native/test/pe_imports_test.cpp
       - native/test/run_pe_imports_test.sh
@@ -40,6 +49,15 @@ on:
       - native/test/pdh_test.cpp
       - native/test/run_pdh_test.sh
       - packages/sdk/include/swofty/mem.hpp
+      - native/src/core/render/com.hpp
+      - native/src/core/render/d3d12/refused_resize*
+      - native/test/refused_resize_windows_test.cpp
+      - native/test/run_refused_resize_test.sh
+      - native/src/core/render/d3d12/window_wait*
+      - native/src/core/runtime/iat_scan*
+      - native/src/core/runtime/imports.hpp
+      - native/test/window_wait_windows_test.cpp
+      - native/test/run_window_wait_test.sh
       - native/include/pe_imports.h
       - native/test/pe_imports_test.cpp
       - native/test/run_pe_imports_test.sh
@@ -76,6 +94,14 @@ jobs:
         if: always()
         shell: bash
         run: bash native/test/run_pdh_test.sh
+      - name: Refused swapchain resize
+        if: always()
+        shell: bash
+        run: bash native/test/run_refused_resize_test.sh
+      - name: Window wait during a stuck Present
+        if: always()
+        shell: bash
+        run: bash native/test/run_window_wait_test.sh
       - name: F1 Manager 2024 stack overflow record
         if: always()
         shell: bash

@@ -212,6 +212,22 @@ When an addon's ops rename one of the stock lists, remove it, lower `_entrant_li
 warning: My Mod: renames or removes the entrant list(s) f2_2026; F2 menus may crash with it
 ```
 
+A line-up row names its entrant by label (`entrant_reference`), and the game crashes before the main menu when no row of `entrants.entrant_lists.entrants` has that label. After every addon's ops, the build looks for such references that were not there before. When the changes of an addon the mod importer made cause one, the build starts again without any of that addon's database changes and keeps its other files. Play shows **Part of a mod is left out**, and the build warns:
+
+```text
+warning: My Helmet: its database changes are left out: with them the line-ups name lando_norris, which no row has, and the game would crash before the main menu. Its other files are still used
+```
+
+### Missing entrants
+
+A line-up entry (`entrants.entrant_lists.entrant_list_N.entrant_N`) takes the fields it leaves empty from the row of `entrants.entrant_lists.entrants` that its `entrant_reference` names. The game does not check that the row exists, and crashes before the main menu when it doesn't. After every addon's ops, waiting ones included, the build looks for such entries in the lists the game reads at start-up: the ones a content set offers or the database marks as `available`, and the ones their `entrant_list_references` name. An entrant a later addon adds counts, and so does one the core adds in game for a driver of a `content.package` record in an addon's `registry/` files. An entry with every field of its own is left alone. The database stays as the addons made it, with one warning per addon:
+
+```text
+warning: My Mod: the line-up(s) f1_2026 name entrants that no row has: dm_208; F1 25 crashes on them before the main menu
+```
+
+The addon is the one whose change came last: it wrote the reference, renamed or removed the row, or lowered the table's row count below it. On Play, the launcher asks before it starts the game with such a build. In a multiplayer room, where the other players can't see the question, it starts the game and shows the same text as a notice. A start from Steam or `swofty run` only gets the warning. Set the environment variable `SWOFTY_ENTRANT_CHECK` to `0` for the launcher to start without asking.
+
 ### Track layer overrides
 
 A row of `content_sets.content_set_N.track_layer_override_N` names two track layers (`track_data.track_layers`) by label: after the track database loads, the game copies the `override` layer's world onto the `target` layer, for every game setup mode. The game checks neither label. After every addon's ops, the build drops each override row whose `target` or `override` names no track layer row, moves the rows after it down and lowers the count, with one line per row:
@@ -246,6 +262,11 @@ Some game structures have a fixed size that one addon stays inside but several a
 
   ```text
   warning: database: track_data.track_layers has 15 rows besides the launcher's own (11 the game's; Season 1950 adds 1, Season 1951 adds 1, Season 1952 adds 1, Season 1953 adds 1). Season packs that each add their own track layer loaded in game with 14 such rows and crashed loading a race with 15; the layers are the likely cause, not a proven one. If a race crashes while it loads, turn some of these addons off or have them share one track layer.
+  ```
+- **Driver body types.** The game has two, `generic_male` and `generic_female`, and shared buffers for exactly two. It takes the body type of a driver's head as the index into them without a check, so drivers with a third type overwrite other data. In our tests with such a season addon 14 of 39 race loads ended in a crash, 3 as the race loaded and 11 as it closed, and none of 15 with the game's own type. The season packages in those tests differed in more than the body type, so the cause rests on the game's code:
+
+  ```text
+  warning: database: entrants.animation.driver_body_types has 3 rows (2 the game's; Season 1950 adds 1), and F1 25 has shared buffers for 2 body types: it takes the body type of a driver's head as the index without a check, so drivers with a third type overwrite a buffer's address, and the game can crash in its ACTOR_BULK heap as a race loads or closes. Give the heads the game's own generic_male or generic_female body type. The cause is read from the game's code and fits the crash reports; no run has confirmed the fix on its own yet.
   ```
 
 A row's addon is the one whose `add-row` added it, else the last addon to write its `_metadata_`. The build doesn't check how many setup modes match a game mode: an era tile press collected them in a 256-byte stack buffer that held 9, and the in-game core now grows that list on the heap. [Setup layouts](/reference/std/setup-layout#tabs-without-a-section) that leave a tab empty get their own warning.

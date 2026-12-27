@@ -3053,6 +3053,50 @@ fn a_switch_keeps_the_live_files_in_the_profile_left_and_writes_the_next_ones() 
 }
 
 #[test]
+fn a_profile_written_whole_keeps_the_order_and_options_of_addons_that_install_later() {
+    let t = Tree::new("profiles-replace");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    let install = |id: &str| {
+        store
+            .install_folder(&ui_addon(&t, &format!("src/{id}"), id, "f1_manager_24"), None)
+            .unwrap();
+    };
+    install("a.one");
+    install("a.three");
+    let size = |n: i32| std::collections::BTreeMap::from([("size".to_owned(), serde_json::json!(n))]);
+
+    store.create_profile("shared", None).unwrap();
+    let mut p = store.profile("shared").unwrap();
+    for id in ["a.one", "a.two", "a.three"] {
+        p.add_addon(id).unwrap();
+        p.set_enabled(id, true).unwrap();
+    }
+    p.options.insert("a.one".into(), size(2));
+    p.options.insert("a.two".into(), size(7));
+    store.replace_profile(&p).unwrap();
+    assert_eq!(store.active_profile(), "default");
+    assert_eq!(store.enabled(), ["a.one", "a.three"]);
+    assert_eq!(options_of(&data, "a.one"), None);
+
+    store.switch_profile("shared").unwrap();
+    assert_eq!(store.enabled(), ["a.one", "a.three"]);
+    assert_eq!(options_of(&data, "a.one").unwrap()["size"], 2);
+    assert_eq!(store.profile("shared").unwrap().options["a.two"]["size"], 7);
+
+    install("a.two");
+    assert_eq!(store.enabled(), ["a.one", "a.two", "a.three"]);
+    assert_eq!(options_of(&data, "a.two").unwrap()["size"], 7);
+
+    let mut again = store.profile("shared").unwrap();
+    again.options.insert("a.three".into(), size(5));
+    again.options.remove("a.one");
+    store.replace_profile(&again).unwrap();
+    assert_eq!(options_of(&data, "a.three").unwrap()["size"], 5);
+    assert_eq!(options_of(&data, "a.one"), None);
+}
+
+#[test]
 fn profiles_are_renamed_and_deleted_as_f1_25_s_are() {
     let t = Tree::new("profiles-names");
     let data = t.0.join("data");
@@ -3889,6 +3933,30 @@ fn a_copy_with_an_egstore_folder_is_followed_through_the_epic_restart() {
 }
 
 #[test]
+fn a_copy_in_another_accounts_folder_is_named_before_its_exe_starts() {
+    let other = |game: &str| play::other_account(Path::new(game), Path::new("/Users/User"));
+    let said = other("/Users/Sam/Epic Games/F1Manager2024")
+        .unwrap()
+        .replace('\\', "/");
+    assert!(said.contains(" in /Users/Sam, the folder"), "{said}");
+    for own in [
+        "/Users/User/Epic Games/F1Manager2024",
+        "/users/USER/Epic Games/F1Manager2024",
+        "/Users/Public/F1Manager2024",
+        "/Program Files/Epic Games/F1Manager2024",
+        "/Games/F1Manager2024",
+        "/Users/F1Manager2024",
+        "/",
+    ] {
+        assert_eq!(other(own), None, "{own}");
+    }
+    assert_eq!(
+        play::other_account(Path::new("/Users/Sam/Game"), Path::new("")),
+        None
+    );
+}
+
+#[test]
 fn a_restart_counts_only_when_it_runs_from_the_game_folder() {
     let dir = Path::new(r"E:\Games\F1Manager2024");
     assert!(crate::games::runs_from(
@@ -3974,4 +4042,85 @@ fn an_addon_update_and_removal_wait_for_the_apply_that_reads_the_addons() {
     });
     assert!(done.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!store.addons_dir().join("a.wait").exists());
+}
+
+#[test]
+fn the_players_own_copy_stays_when_a_file_goes_over_it_or_after_an_uninstall() {
+    use crate::store::replaced;
+    let t = Tree::new("keep-own");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    let source = |name: &str, code: &str| {
+        let dir = ui_addon(&t, &format!("{name}/a.one"), "a.one", "f1_manager_24");
+        std::fs::write(dir.join("own.txt"), code).unwrap();
+        dir
+    };
+    let code = |dir: &Path| std::fs::read_to_string(dir.join("own.txt")).unwrap();
+    let kept = || {
+        replaced::take_news(&data)
+            .into_iter()
+            .map(|(_, at)| at)
+            .collect::<Vec<_>>()
+    };
+    let install = |src: &Path| store.install(src).remove(0).unwrap().dir;
+    let (mine, host) = (source("mine", "mine"), source("host", "host"));
+
+    let dest = install(&mine);
+    install(&mine);
+    assert!(kept().is_empty(), "nothing was there, then the same files");
+    install(&host);
+    let over = kept();
+    assert_eq!((over.len(), &*code(&over[0]), &*code(&dest)), (1, "mine", "host"));
+    assert!(over[0].starts_with(replaced::dir(&data, "f1_manager_24")));
+
+    install(&over[0]);
+    assert_eq!((code(&dest), kept().len()), ("mine".to_owned(), 1));
+    store.uninstall("a.one").unwrap();
+    let removed = kept();
+    assert_eq!((removed.len(), &*code(&removed[0])), (1, "mine"));
+    crate::games::recover_interrupted_installs(&data);
+    assert!(!dest.exists());
+    install(&host);
+    assert_eq!((&*code(&removed[0]), &*code(&dest)), ("mine", "host"));
+}
+
+#[test]
+fn play_places_nothing_when_a_track_is_left_out_while_building() {
+    use crate::games::Addons as _;
+    let t = Tree::new("track-left-out");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let stock = snapshot(&game);
+    let src = ui_addon(&t, "src/o", "a.track", "f1_manager_24");
+    t.file(
+        "src/o/registry/track.json",
+        serde_json::json!({ "records": [{ "registry": "track", "key": "korea", "data": {
+            "slot": "sochi", "base": "bahrain", "layout": "lines/korea.line.json", "name": "Korea" } }] })
+        .to_string()
+        .as_bytes(),
+    );
+    t.file(
+        "src/o/lines/korea.line.json",
+        br#"{ "lap": [[0, 0, 0]], "pit": [[0, 0, 0]], "start": [0, 0, 0], "thinning": 2 }"#,
+    );
+    let store = addons::Store::new(&data);
+    store.install_folder(&src, None).unwrap();
+    assert!(SHELF.core_problems(&data).is_empty(), "only the build finds it");
+
+    let mut host = FakeHost::default();
+    let e = play::start_with(&data, &game, &play::Route::Direct, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("isn't whole, so nothing was placed in the game"),
+        "{e}"
+    );
+    assert!(e.contains("track korea is left out"), "{e}");
+    assert!(
+        host.asked.is_empty() && host.launched.is_none(),
+        "{:?}",
+        host.asked
+    );
+    assert!(applied::Applied::read(&store).is_none());
+    assert_eq!(snapshot(&game), stock);
 }
