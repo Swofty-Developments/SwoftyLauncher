@@ -132,7 +132,7 @@ static void date_past_the_season()
     hc::Weekend w = weekend(10, 13, hc::WEEKEND_COMPLETE);
     w.to_come = 1;
     warns(d, w, Kind::ask, 11, "a round that would go has started or does not read", 3, 3);
-    rw::Warning two = rw::judge(d, weekend(10, 13, hc::WEEKEND_COMPLETE), 3, 3, true);
+    rw::Warning two = rw::judge(d, weekend(10, 13, hc::WEEKEND_COMPLETE), 3, 3, false);
     expect(two.kind == Kind::ask && two.last == 11, "the same with two players: " + show(two));
     warns(dates(13, 12, 0, 1), weekend(11, 13, hc::WEEKEND_COMPLETE), Kind::gone, 11, "the round after", 3, 3);
     warns(dates(0, 0, 0), weekend(12, 13, hc::WEEKEND_IN_PROGRESS), Kind::gone, 11, "the next year's first day", 4, 3);
@@ -178,12 +178,21 @@ static void a_year_late()
 
 static void two_players()
 {
-    rw::Warning w = rw::judge(dates(20, 5, 15), weekend(5, 22, hc::WEEKEND_COMPLETE), 4, 4, true);
+    rw::Warning w = rw::judge(dates(20, 5, 15), weekend(5, 22, hc::WEEKEND_COMPLETE), 4, 4, false);
     expect(w.kind == Kind::ask && w.last == 20, "two players are never sent to the repair: " + show(w));
-    w = rw::judge(dates(20, 20, 0), weekend(20, 22, hc::WEEKEND_COMPLETE), 4, 4, true);
+    w = rw::judge(dates(20, 20, 0), weekend(20, 22, hc::WEEKEND_COMPLETE), 4, 4, false);
     expect(w.kind == Kind::gone, "with no date left they get the same advice: " + show(w));
-    expect(rw::judge(dates(24, 4, 20), weekend(4, 24, hc::WEEKEND_COMPLETE), 0, 0, true).kind == Kind::none,
+    expect(rw::judge(dates(24, 4, 20), weekend(4, 24, hc::WEEKEND_COMPLETE), 0, 0, false).kind == Kind::none,
            "a normal career of two says nothing");
+}
+
+static void my_team()
+{
+    hc::RaceDates d = dates(13, 11, 1, 1);
+    rw::Warning w = rw::judge(d, weekend(10, 13, hc::WEEKEND_COMPLETE), 3, 3, false);
+    expect(w.kind == Kind::ask && w.last == 11, "the editor can't cut a My Team season, so it isn't advised: " + show(w));
+    expect(rw::judge(dates(24, 4, 20), weekend(4, 24, hc::WEEKEND_COMPLETE), 0, 0, false).kind == Kind::none,
+           "a normal My Team career says nothing");
 }
 
 static void second_look()
@@ -280,6 +289,7 @@ int main()
     leftover_dates();
     a_year_late();
     two_players();
+    my_team();
     second_look();
     once_per_state();
     texts();

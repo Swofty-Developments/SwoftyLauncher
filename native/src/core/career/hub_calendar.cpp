@@ -50,7 +50,8 @@
 // "[career] race dates warning" line per state (race_dates_warning_logic.hpp). With SWOFTY_RACE_DATES_POPUP=1 the game's
 // own popup tells the player too; in a room only the host. With two human drivers there is no single player calendar, so
 // the driver calendar with the most race weekends is counted. My Team has no driver calendars: there the line is counted
-// from the team calendars, says so, and gives no warning yet. All of it only reads the career;
+// from the team calendars and says so. SWOFTY_MY_TEAM_CALENDAR=1 lets the warning and the fixes above use the team
+// calendar too; without it My Team gets the line only. All of it only reads the career;
 // SWOFTY_RACE_DATES_CHECK=0 leaves it out.
 
 namespace swofty::game {
@@ -119,6 +120,8 @@ struct Snapshot {
     uint64_t state_offset = 0, day_offset = 0;
     hc::Layout layout{};
     hc::CalendarPick pick;
+    bool team = false;
+    std::string source;
     std::vector<hc::Item> today;
 };
 
@@ -155,7 +158,7 @@ template <class T = g::CareerTimeComponent> bool today(uint16_t &day)
 
 template <class S = g::ScheduleComponent, class Z = g::ScheduleSeason, class C = g::DriverCalendar, class A = g::CalendarActivity,
           class D = g::ActivityDef>
-Snapshot snapshot(bool any_driver = false)
+Snapshot driver_snapshot(bool any_driver)
 {
     Snapshot s;
     if constexpr (requires(S *x, Z *z, C *c, A *a, D *d) {
@@ -223,6 +226,58 @@ Snapshot snapshot(bool any_driver = false)
                       "CalendarActivity.state, ActivityDef.id or duration, or another field snapshot() reads");
         return s;
     }
+}
+
+bool career_now(SwoftyCareerState &s)
+{
+    const SwoftyCareer *career = runtime::career_table();
+    return career && career->state && career->state(&s) == SWOFTY_ASSET_OK;
+}
+
+// My Team keeps no driver calendars, so its dates are looked for in the team calendars (hub_calendar_logic.hpp).
+bool take_team_calendar(Snapshot &s)
+{
+    SwoftyCareerState career{};
+    bool my_team = career_now(career) && career.mode == SWOFTY_CAREER_MY_TEAM;
+    if (!hc::looks_at_teams(my_team, s.stop == NO_DRIVER_CALENDARS))
+        return false;
+    s.team = true;
+    mem::Trust trust(runtime::HEAP_TRUST_MS);
+    hc::CalendarList list = hc::team_calendars(s.season_at, read_raw, nullptr);
+    const uint32_t *team = career.has_player ? &career.player_team : nullptr;
+    hc::CalendarPick p = hc::pick_calendar(list, team, s.day, s.layout, read_raw, nullptr);
+    if (!p.at) {
+        char why[192];
+        snprintf(why, sizeof why, "%s, and of the season's %zu team calendars %zu read and none is of the player's team 0x%08x",
+                 NO_DRIVER_CALENDARS, p.calendars, p.read, team ? *team : 0u);
+        s.stop = why;
+        return false;
+    }
+    s.calendar = uintptr_t(p.at);
+    s.stop.clear();
+    s.source = hc::source_text("team", p, team != nullptr);
+    return true;
+}
+
+bool my_team_calendar_on()
+{
+    static const bool on = [] {
+        char v[8] = {};
+        DWORD n = GetEnvironmentVariableA("SWOFTY_MY_TEAM_CALENDAR", v, sizeof v);
+        return n > 0 && n < sizeof v && !std::strcmp(v, "1");
+    }();
+    return on;
+}
+
+Snapshot snapshot(bool any_driver = false)
+{
+    Snapshot s = driver_snapshot(any_driver);
+    if (!my_team_calendar_on() || !take_team_calendar(s))
+        return s;
+    mem::Trust trust(runtime::HEAP_TRUST_MS);
+    if (!hc::collect(s.calendar, s.day, s.layout, read_raw, nullptr, s.today, &s.total))
+        s.stop = "the team calendar's activity list does not read";
+    return s;
 }
 
 void log_items(const Snapshot &s)
@@ -406,12 +461,6 @@ std::string game_language()
     return lang && lang->language && lang->language(code, sizeof code, &n) == SWOFTY_ASSET_OK ? code : "";
 }
 
-bool career_now(SwoftyCareerState &s)
-{
-    const SwoftyCareer *career = runtime::career_table();
-    return career && career->state && career->state(&s) == SWOFTY_ASSET_OK;
-}
-
 struct Count {
     std::string stop;
     hc::RaceDates dates;
@@ -422,30 +471,6 @@ struct Count {
     std::string source;
 };
 
-// My Team keeps no driver calendars, so its dates are looked for in the team calendars (hub_calendar_logic.hpp).
-bool take_team_calendar(Snapshot &s, Count &c)
-{
-    SwoftyCareerState career{};
-    if (s.stop != NO_DRIVER_CALENDARS || !career_now(career) || career.mode != SWOFTY_CAREER_MY_TEAM)
-        return false;
-    c.team = true;
-    mem::Trust trust(runtime::HEAP_TRUST_MS);
-    hc::CalendarList list = hc::team_calendars(s.season_at, read_raw, nullptr);
-    const uint32_t *team = career.has_player ? &career.player_team : nullptr;
-    hc::CalendarPick p = hc::pick_calendar(list, team, s.day, s.layout, read_raw, nullptr);
-    if (!p.at) {
-        char why[192];
-        snprintf(why, sizeof why, "%s, and of the season's %zu team calendars %zu read and none is of the player's team 0x%08x",
-                 NO_DRIVER_CALENDARS, p.calendars, p.read, team ? *team : 0u);
-        s.stop = why;
-        return false;
-    }
-    s.calendar = uintptr_t(p.at);
-    s.stop.clear();
-    c.source = hc::source_text("team", p, team != nullptr);
-    return true;
-}
-
 Count count_race_dates(Snapshot s)
 {
     Count c;
@@ -453,8 +478,10 @@ Count count_race_dates(Snapshot s)
         c.two_players = true;
         s = snapshot(true);
     }
-    if (!take_team_calendar(s, c) && c.two_players && s.stop.empty())
-        c.source = hc::source_text("driver", s.pick, false);
+    if (!s.team)
+        take_team_calendar(s);
+    c.team = s.team;
+    c.source = c.two_players && !s.team && s.stop.empty() ? hc::source_text("driver", s.pick, false) : s.source;
     c.stop = s.stop;
     c.season = s.season;
     c.day = s.day;
@@ -471,11 +498,11 @@ race_dates_warning::Seen look_at(const Count &c, const hc::Weekend &w)
 {
     race_dates_warning::Seen seen;
     SwoftyCareerState career{};
-    if (!c.stop.empty() || c.team || !career_now(career))
+    if (!c.stop.empty() || (c.team && !my_team_calendar_on()) || !career_now(career))
         return seen;
     seen.career = career.key;
     seen.season = c.championship;
-    seen.warning = race_dates_warning::judge(c.dates, w, c.season, c.championship, c.two_players);
+    seen.warning = race_dates_warning::judge(c.dates, w, c.season, c.championship, !c.two_players && !c.team);
     return seen;
 }
 

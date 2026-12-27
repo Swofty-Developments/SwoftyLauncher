@@ -570,6 +570,9 @@ inline CalendarPick pick_calendar(const CalendarList &l, const uint32_t *owner, 
     return p;
 }
 
+// Only a My Team career whose driver calendars don't read is looked up among the teams.
+inline bool looks_at_teams(bool my_team, bool no_driver_calendars) { return my_team && no_driver_calendars; }
+
 // Ends the race dates line when it was not counted from the calendar of a career's one human driver.
 inline std::string source_text(const char *owners, const CalendarPick &p, bool chosen)
 {

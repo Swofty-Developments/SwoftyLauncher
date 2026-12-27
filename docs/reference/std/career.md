@@ -225,7 +225,7 @@ In a career with two human drivers there is no single player calendar, so the co
 ; source: driver calendars, the one with the most race weekends (22 of 22 read, 24 to 24 race weekends each)
 ```
 
-A My Team career has no driver calendars. The core counts the calendar of the player's team there, and the line ends with `; source: team calendars, the player's (...)`. Where the game keeps the team calendars is known from its code only, so in My Team the line gives no warning yet.
+A My Team career has no driver calendars. The core counts the calendar of the player's team there, and the line ends with `; source: team calendars, the player's (...)`. Where the game keeps the team calendars is known from its code only, so in My Team the line gives no warning yet. `SWOFTY_MY_TEAM_CALENDAR=1` turns on, for My Team, the warning, the season break fix and the overlapping race weekend fix on the team calendar. It is off by default. The warning never advises **Repair the round count** there, because the Career Mode Editor can't change the number of rounds in My Team.
 
 When rounds are left without a date, the core counts again 5 seconds later in the same Team HQ visit, because an add-on may still be writing dates after a load. When both counts say the same, the log gets a second line:
 

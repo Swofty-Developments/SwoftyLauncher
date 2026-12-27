@@ -20,9 +20,9 @@
 // that count can be one too high, so judge waits until those days are over. It also says nothing when a figure it needs
 // did not read, or for a round in progress in this season with no date of its own. At the end of a year the championship
 // is a season ahead of the calendar until the next year begins, so round 1 not started a season ahead says nothing. A new
-// season whose calendar has no race weekend at all yet says nothing either. Career Mode Editor doesn't edit a career with
-// two players, so they are never sent to the repair. unsure marks a shortage left unsaid, which doesn't forget what the
-// player was told before.
+// season whose calendar has no race weekend at all yet says nothing either. Career Mode Editor doesn't edit the rounds of
+// a career with two players or of My Team, so without editor nobody is sent to the repair. unsure marks a shortage left
+// unsaid, which doesn't forget what the player was told before.
 //
 // When the calendar and the championship are in different seasons, judge counts the calendar's season and the editor the
 // championship's, so their numbers can differ; the repair is never advised then.
@@ -45,7 +45,7 @@ struct Warning {
 };
 
 inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weekend &w, uint32_t season, int championship,
-                     bool two_players = false)
+                     bool editor = true)
 {
     namespace hc = hub_calendar;
     if (!w.round || w.round > w.rounds || w.progress > hc::WEEKEND_COMPLETE || championship < 0 || d.unknown || d.first < 0 ||
@@ -72,7 +72,7 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
     else if (w.round > out.last || (w.round == out.last && w.progress == hc::WEEKEND_COMPLETE))
         out.kind = Kind::gone;
     else
-        out.kind = !two_players && championship == int(season) && w.to_come >= out.without ? Kind::repair : Kind::ask;
+        out.kind = editor && championship == int(season) && w.to_come >= out.without ? Kind::repair : Kind::ask;
     return out;
 }
 
