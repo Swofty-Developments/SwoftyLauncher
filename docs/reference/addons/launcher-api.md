@@ -231,7 +231,7 @@ The same `launcher` block works in an [F1 Manager 2024 addon](/f1-manager-2024/a
 
 - `hello` carries `game`, which is `"f1_manager_24"` or `"f1_25"`. Older launchers leave it out. In Rust, `cx.game_id()` answers it.
 - `build` is refused in the manifest, so there is no build hook.
-- `commands` and the profile card line are not shown.
+- `commands` are not added to `swofty`.
 - The profile and its state are F1 Manager 2024's own.
 - `game_dir` is the copy Play uses. `addon_game_dir` is the addon's data folder, the one `plugins.json` gives its DLLs.
 - `game_status` watches `F1Manager24.exe`, with no `session`.
