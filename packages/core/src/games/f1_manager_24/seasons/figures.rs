@@ -7,6 +7,24 @@ const MARKER_KEY: &str = "part_figures";
 const SHARED: &str = "Swofty_Lineage";
 const DURABILITY: i64 = 15;
 const OFF: f64 = 0.05;
+/// `0` leaves the design screen's part of a new career's chassis designs as the season wrote it.
+const DESIGN_OFF_ENV: &str = "SWOFTY_F1M_DESIGN_FIGURES";
+const DESIGN_OFF: f64 = 0.5;
+const DESIGN_TABLES: [&str; 4] = [
+    "Parts_Designs",
+    "Parts_Designs_StatValues",
+    "Parts_Designs_StaffEffects",
+    "Parts_Designs_BuildingEffects",
+];
+/// The game's design screen doesn't read a fitted part's score. It adds it up again as 800 times the expertise
+/// effect plus 100 times each staff and building effect, so this is the effect that gives the stored score.
+const DESIGN_EFFECTS: &str = "SELECT v.rowid, v.ExpertiseEffect, (v.Value \
+     - 100.0 * COALESCE((SELECT SUM(e.Value) FROM main.Parts_Designs_StaffEffects e \
+         WHERE e.DesignID = v.DesignID AND e.PartStat = v.PartStat), 0) \
+     - 100.0 * COALESCE((SELECT SUM(e.Value) FROM main.Parts_Designs_BuildingEffects e \
+         WHERE e.DesignID = v.DesignID AND e.PartStat = v.PartStat), 0)) / 800.0 \
+     FROM main.Parts_Designs_StatValues v JOIN main.Parts_Designs d ON d.DesignID = v.DesignID \
+     WHERE d.PartType BETWEEN 3 AND 8 AND d.DesignNumber = 1 AND v.DesignFocus = 0.5 AND v.PartStat <> 15";
 
 pub fn relation(part: i64, stat: i64) -> Option<(f64, f64)> {
     let chassis = part >= 3;
@@ -62,6 +80,39 @@ pub fn fit(conn: &Connection) -> Result<usize> {
         if (figure - stock).abs() > OFF {
             changed += set
                 .execute(rusqlite::params![(stock * 100.0).round() / 100.0, rowid])
+                .map_err(sql)?;
+        }
+    }
+    Ok(changed)
+}
+
+pub(super) fn design_off() -> bool {
+    std::env::var(DESIGN_OFF_ENV).is_ok_and(|v| v.trim() == "0")
+}
+
+/// Sets the expertise effect of the chassis designs a career starts with, so the design screen shows the score the
+/// race uses. The score itself stays as it is, and the effect may go below 0 for a score under its staff's share.
+pub(super) fn fit_design_screen(conn: &Connection) -> Result<usize> {
+    for t in DESIGN_TABLES {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    let rows: Vec<(i64, f64, f64)> = conn
+        .prepare(DESIGN_EFFECTS)
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+        .map_err(sql)?;
+    let mut set = conn
+        .prepare("UPDATE main.Parts_Designs_StatValues SET ExpertiseEffect = ?1 WHERE rowid = ?2")
+        .map_err(sql)?;
+    let mut changed = 0;
+    for (rowid, held, effect) in rows {
+        if (held - effect).abs() * 800.0 > DESIGN_OFF {
+            changed += set
+                .execute(rusqlite::params![(effect * 10000.0).round() / 10000.0, rowid])
                 .map_err(sql)?;
         }
     }

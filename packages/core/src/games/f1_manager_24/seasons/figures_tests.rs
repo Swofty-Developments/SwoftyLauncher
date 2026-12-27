@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use rusqlite::Connection;
 
-use super::figures::{fit, relation, repair};
+use super::figures::{fit, fit_design_screen, relation, repair};
 use super::shift::chassis;
 use super::start::{repair_before_share, repair_before_share_while};
 use crate::games::f1_manager_24::saves;
@@ -185,4 +185,46 @@ fn a_new_careers_chassis_designs_take_the_packs_targets() {
         );
     }
     assert_eq!(got.len(), want.len());
+}
+
+#[test]
+fn the_design_screen_adds_up_to_the_stored_score_of_every_start_design() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, PartType INTEGER, DesignNumber INTEGER);
+         CREATE TABLE Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, Value REAL, UnitValue REAL,
+           DesignFocus REAL, ExpertiseEffect REAL);
+         CREATE TABLE Parts_Designs_StaffEffects (DesignID INTEGER, PartStat INTEGER, StaffType INTEGER, Value REAL);
+         CREATE TABLE Parts_Designs_BuildingEffects (DesignID INTEGER, PartStat INTEGER, BuildingType INTEGER,
+           Value REAL);
+         INSERT INTO Parts_Designs VALUES (1, 3, 1), (2, 8, 1), (3, 3, 2), (4, 0, 1);
+         INSERT INTO Parts_Designs_StatValues VALUES (1, 3, 312, 31.2, 0.5, 0.5297), (1, 4, 400, 40, 0.5, 0.4),
+           (1, 5, 300, 30, 0.6, 0.9), (1, 15, 500, 5150, 0.5, 0.9), (2, 7, 47.7, 3.1, 0.5, 0.45),
+           (3, 3, 312, 31.2, 0.5, 0.9), (4, 10, 500, 90, 0.5, 0.9);
+         INSERT INTO Parts_Designs_StaffEffects VALUES (1, 3, 2, 0.5), (1, 3, 3, 0.2), (1, 4, 2, 0.8), (2, 7, 2, 0.8);
+         INSERT INTO Parts_Designs_BuildingEffects VALUES (1, 3, 1, 0.02), (2, 7, 1, 0.26);
+         CREATE TABLE seen (n INTEGER);
+         CREATE TRIGGER pack AFTER UPDATE OF Value, UnitValue ON Parts_Designs_StatValues
+           BEGIN INSERT INTO seen VALUES (1); END;",
+    )
+    .unwrap();
+    let read = |column: &str| -> Vec<f64> {
+        c.prepare(&format!(
+            "SELECT {column} FROM Parts_Designs_StatValues ORDER BY DesignID, PartStat"
+        ))
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    };
+    let scores = (read("Value"), read("UnitValue"));
+    assert_eq!(fit_design_screen(&c).unwrap(), 2);
+    assert_eq!(read("ExpertiseEffect"), [0.3, 0.4, 0.9, 0.9, -0.0729, 0.9, 0.9]);
+    assert_eq!((read("Value"), read("UnitValue")), scores);
+    let fired: i64 = c
+        .query_row("SELECT count(*) FROM seen", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(fired, 0);
+    assert_eq!(fit_design_screen(&c).unwrap(), 0);
 }

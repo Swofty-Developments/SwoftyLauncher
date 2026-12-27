@@ -584,6 +584,14 @@ fn body(
         ));
     }
     figures::fit(conn)?;
+    if !figures::design_off() {
+        let shown = figures::fit_design_screen(conn)?;
+        if shown > 0 {
+            repairs.push(format!(
+                "set the expertise share of {shown} chassis stat(s), so the design screen shows the scores the race uses"
+            ));
+        }
+    }
     figures::mark(conn)?;
     let removed = allocation::trim(conn)?;
     repairs.extend(allocation::told(conn, removed)?);
