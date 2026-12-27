@@ -1,7 +1,7 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Condvar, Mutex};
 
 use crate::erp::encoders::encode;
 use crate::erp::file::{ErpFile, open, replace};
@@ -19,7 +19,7 @@ pub const REFIT_VERSION: u32 = 1;
 /// The longest zstd frame header: magic, descriptor, window, dictionary id and content size.
 const FRAME_HEAD: usize = 18;
 /// How much unpacked data is held at a time.
-const BATCH: u64 = 64 << 20;
+pub const REFIT_BATCH: u64 = 64 << 20;
 
 /// Everything beside an archive that decides what its refit writes.
 pub fn refit_stamp() -> String {
@@ -80,6 +80,31 @@ fn fitted(raw: &[u8], size: u64) -> Result<Vec<u8>> {
     }
 }
 
+static ENCODING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// A turn at packing a frame. Archives refitted side by side share [`parallelism`] turns, so their number
+/// adds neither to the cores a build takes nor to the frames it holds unpacked.
+struct Turn;
+
+impl Turn {
+    fn take() -> Self {
+        let (taken, freed) = &ENCODING;
+        let mut taken = taken.lock().unwrap_or_else(|e| e.into_inner());
+        while *taken >= parallelism() {
+            taken = freed.wait(taken).unwrap_or_else(|e| e.into_inner());
+        }
+        *taken += 1;
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *ENCODING.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        ENCODING.1.notify_one();
+    }
+}
+
 /// [`fitted`] for each of `frames`, several at a time, in the same order.
 fn fitted_all(frames: &[(Vec<u8>, u64)]) -> Vec<Result<Vec<u8>>> {
     let next = AtomicUsize::new(0);
@@ -90,6 +115,7 @@ fn fitted_all(frames: &[(Vec<u8>, u64)]) -> Vec<Result<Vec<u8>>> {
                 loop {
                     let at = next.fetch_add(1, Relaxed);
                     let Some((raw, size)) = frames.get(at) else { break };
+                    let _turn = Turn::take();
                     *done[at].lock().unwrap_or_else(|e| e.into_inner()) = Some(fitted(raw, *size));
                 }
             });
@@ -190,7 +216,7 @@ impl ErpFile {
             let mut to = from;
             let mut held = 0;
             let mut frames = Vec::new();
-            while to < frags.len() && (held < BATCH || !oversized[to]) {
+            while to < frags.len() && (held < REFIT_BATCH || !oversized[to]) {
                 if oversized[to] {
                     let f = &frags[to].1;
                     let raw = self.stored_bytes(&mut src, f)?;

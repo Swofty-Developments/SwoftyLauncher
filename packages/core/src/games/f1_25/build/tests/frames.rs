@@ -1,7 +1,7 @@
 use swofty_formats::erp::{Erp, ErpFile, Fragment, HEADER_LEN, MAGIC, Resource, STORED, ZSTD};
 
 use super::*;
-use crate::build::frames::{Owner, fit_frames, frames_key, in_track};
+use crate::build::frames::{Budget, Owner, fit_frames, frames_key, in_track};
 
 /// A zstd frame of one raw block with an 8 MiB window and no content size.
 fn wide_frame(data: &[u8]) -> Vec<u8> {
@@ -333,6 +333,129 @@ fn a_result_with_a_frame_kept_as_it_is_is_not_reused() {
     fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
     assert!(built.lines[0].contains("kept as it is"), "{:?}", built.lines);
     assert_eq!(entries(&rig, "json"), 0);
+}
+
+/// A plan of many archives of different sizes: ones to pack, ones with nothing to pack and broken ones.
+fn many(rig: &Rig, n: usize) -> Built {
+    let mut built = rig.built(n, &rig.track);
+    for at in 0..24 {
+        let data = format!("kerb {at} ").repeat(200 + 997 * (at % 5));
+        let bytes = match at % 4 {
+            3 => b"no archive".to_vec(),
+            2 => archive(Fragment::new(*b"mesh", 3, 0, STORED, b"abc".to_vec())),
+            _ => archive(Fragment::new(
+                *b"mesh",
+                data.len() as u64,
+                0,
+                ZSTD,
+                wide_frame(data.as_bytes()),
+            )),
+        };
+        let src = rig.root.join(format!("addon/{at:02}.erp"));
+        std::fs::write(&src, bytes).unwrap();
+        built.plan.added.insert(format!("tracks/{at:02}.erp"), src);
+    }
+    built
+}
+
+#[test]
+fn archives_refitted_side_by_side_come_out_as_one_at_a_time_in_the_plans_order() {
+    let together = Rig::new("together");
+    let mut built = many(&together, 1);
+    let plan = built.plan.added.clone();
+    fit_frames(&mut built, &together.cache(), true, &nothing, &|| Ok(())).unwrap();
+
+    let alone = Rig::new("alone");
+    let mut lines = Vec::new();
+    for (rel, src) in &plan {
+        let mut one = alone.built(1, &alone.track);
+        one.plan.added.clear();
+        one.plan.added.insert(rel.clone(), src.clone());
+        fit_frames(&mut one, &alone.cache(), true, &nothing, &|| Ok(())).unwrap();
+        assert_eq!(
+            std::fs::read(&one.plan.added[rel]).unwrap(),
+            std::fs::read(&built.plan.added[rel]).unwrap(),
+            "{rel}"
+        );
+        lines.extend(one.lines);
+    }
+    let shape = |lines: &[String]| {
+        lines
+            .iter()
+            .map(|l| l.split(": ").take(3).collect::<Vec<_>>().join(": "))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shape(&built.lines), shape(&lines));
+}
+
+#[test]
+fn a_path_both_replaced_and_added_is_written_to_two_files() {
+    let rig = Rig::new("both");
+    let other = rig.root.join("addon/other.erp");
+    let data = b"pit wall ".repeat(900);
+    let fragment = Fragment::new(*b"mesh", data.len() as u64, 0, ZSTD, wide_frame(&data));
+    std::fs::write(&other, archive(fragment)).unwrap();
+    let mut built = rig.built(1, &rig.track);
+    built.plan.data.insert("tracks/RING.erp".into(), other);
+    fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
+    let held = |path: &Path| {
+        let file = ErpFile::open(path).unwrap();
+        let res = file.load(&file.erp.resources[0]).unwrap();
+        res.fragments[0].data().unwrap()
+    };
+    assert_ne!(
+        built.plan.data["tracks/RING.erp"],
+        built.plan.added["tracks/ring.ERP"]
+    );
+    assert_eq!(held(&built.plan.data["tracks/RING.erp"]), data);
+    assert_eq!(held(&built.plan.added["tracks/ring.ERP"]), rig.data);
+}
+
+#[test]
+fn a_cancel_among_many_archives_stops_the_build_and_leaves_no_half_written_one() {
+    let rig = Rig::new("cancel-many");
+    let mut built = many(&rig, 1);
+    let asked = std::cell::Cell::new(0);
+    let stop = || {
+        asked.set(asked.get() + 1);
+        match asked.get() > 7 {
+            true => Err(Error::Other("stopped".into())),
+            false => Ok(()),
+        }
+    };
+    let plan = built.plan.added.clone();
+    let done = fit_frames(&mut built, &rig.cache(), true, &nothing, &stop);
+    assert!(matches!(done, Err(Error::Other(e)) if e == "stopped"));
+    assert_eq!(asked.get(), 8, "asked no more once cancelled");
+    assert_eq!(built.plan.added, plan);
+    let halves = std::fs::read_dir(built.overlay.join("frames/tracks"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "tmp"))
+        .count();
+    assert_eq!(halves, 0);
+}
+
+#[test]
+fn a_second_large_archive_waits_for_the_first_and_a_small_one_does_not() {
+    let budget = Budget::default();
+    let large = budget.take(u64::MAX);
+    drop(budget.take(1 << 20));
+    let (entered, enters) = std::sync::mpsc::channel();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _second = budget.take(u64::MAX);
+            entered.send(()).unwrap();
+        });
+        assert!(
+            enters
+                .recv_timeout(std::time::Duration::from_millis(100))
+                .is_err()
+        );
+        drop(large);
+        enters.recv().unwrap();
+    });
 }
 
 #[test]
