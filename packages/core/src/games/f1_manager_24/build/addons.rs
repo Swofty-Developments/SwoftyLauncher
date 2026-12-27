@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use super::super::addons::{Store, startup_intro};
 use super::records::{CAREER_LOOKS, Dropped};
 use crate::Result;
+use crate::games::f1_manager_24::tracks::ids;
 
 pub const GAME_DIR: &str = "games/f1_manager_24";
 pub const ADDONS_DIR: &str = "addons";
@@ -216,6 +217,16 @@ pub trait Source {
     fn standins(&self, _schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
         Vec::new()
     }
+
+    /// The kept track ids, for reading records outside a build.
+    fn known_tracks(&self) -> ids::Known {
+        ids::Known::default()
+    }
+
+    /// The track ids this build gives, keeping the new ones.
+    fn track_ids(&self, _schemas: &super::records::Schemas) -> ids::Given {
+        ids::Given::default()
+    }
 }
 
 /// Another source with the options bridge URL `url` and the launcher's home data `home`, which leaves out the
@@ -298,6 +309,14 @@ impl Source for Bridged<'_> {
 
     fn home(&self) -> Option<super::super::home::Home> {
         self.home.clone()
+    }
+
+    fn known_tracks(&self) -> ids::Known {
+        self.source.known_tracks()
+    }
+
+    fn track_ids(&self, schemas: &super::records::Schemas) -> ids::Given {
+        self.source.track_ids(schemas)
     }
 
     /// None in a live room session: the room's addons decide its tracks, and every player's game has to offer the
@@ -520,5 +539,23 @@ impl Source for Folder {
 
     fn standins(&self, schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
         crate::games::f1_manager_24::tracks::careers::standins(self, schemas)
+    }
+
+    fn known_tracks(&self) -> ids::Known {
+        ids::Known::at(&self.dir)
+    }
+
+    fn track_ids(&self, schemas: &super::records::Schemas) -> ids::Given {
+        let Some(root) = self.dir.ancestors().nth(2) else {
+            return ids::Given::default();
+        };
+        ids::give(
+            root,
+            &self.on().0,
+            &self.installed(),
+            &self.picks(),
+            schemas,
+            crate::games::f1_manager_24::saves::folder().as_deref(),
+        )
     }
 }

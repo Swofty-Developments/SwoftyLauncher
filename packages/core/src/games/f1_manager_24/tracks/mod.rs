@@ -1,7 +1,7 @@
 //! The `track` registry's build half: a custom track in one of the game's 26 track slots, built from the player's
 //! own copy of the game. The slot's level is the base track's level under the slot's name with its race line kept,
 //! turned round or taken from the addon; the slot's race-sim data and database rows are the base track's; its names
-//! and pictures become `string` and `image` records for the runtime. Records come in settled: one per slot.
+//! and pictures become `string` and `image` records for the runtime. Each record comes with its id ([`ids`]).
 
 pub mod assets;
 pub mod audio;
@@ -9,6 +9,7 @@ pub mod cameras;
 pub mod careers;
 pub mod component;
 pub mod generate;
+pub mod ids;
 pub mod info;
 pub mod loading;
 pub mod minimap;
@@ -21,19 +22,22 @@ pub mod tiles;
 mod tests;
 
 use std::cell::OnceCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use swofty_formats::unreal::zen::Package as Zen;
 
 use super::build::addons::{Kind, OnAddon};
 use super::build::apply::{Applier, Ctx, Out, StandIn};
 use super::build::container::Package;
 use super::build::records::Record;
+use super::plugins::AddedTrack;
 use super::volta::{Change, Named, Set};
+use crate::game_folder::baseline::{Hashes, hex};
 use crate::games::NotReady;
 use crate::{Error, Result};
 
@@ -298,7 +302,8 @@ const NEW_ROW: &str = "CountryID, Laps, FirstRace, ProfileText, TrackLength, Typ
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Track {
     pub slot: String,
-    /// The track's own id, for `"slot": "new"`.
+    /// The track's own id, for `"slot": "new"`: the record declares the one it would like, and [`ids`] puts the
+    /// given one here.
     #[serde(default)]
     pub id: Option<u32>,
     pub base: String,
@@ -539,27 +544,6 @@ impl Applier for Tracks {
                 off.join(", ")
             ));
         }
-        let mut claimed: BTreeMap<u32, &str> = BTreeMap::new();
-        let mut clash = Vec::new();
-        for p in &planned {
-            if let Some(first) = claimed.get(&p.slot.id) {
-                clash.push((p.slot.id, (*first).to_owned(), p.record.id.clone()));
-            } else {
-                claimed.insert(p.slot.id, p.record.id.as_str());
-            }
-        }
-        for (id, first, second) in &clash {
-            for p in planned
-                .iter()
-                .filter(|p| p.slot.id == *id && p.record.id == *second)
-            {
-                out.warnings.push(format!(
-                    "{}: {}: track {} is refused: {first} already takes the track id {id}",
-                    p.record.addon, p.record.file, p.record.key
-                ));
-            }
-        }
-        planned.retain(|p| !clash.iter().any(|c| c.0 == p.slot.id && c.2 == p.record.id));
         let mut built = Vec::new();
         for mut p in planned {
             if let Some(why) = p.track.levels.as_ref().and_then(|l| levels_problem(p.addon, l)) {
@@ -588,7 +572,7 @@ impl Applier for Tracks {
         let stand: Vec<(&'static Slot, &'static Slot, &StandIn)> = out
             .standins
             .iter()
-            .filter(|s| !built.iter().any(|p| p.slot.id == s.id) && !clash.iter().any(|c| c.0 == s.id))
+            .filter(|s| !built.iter().any(|p| p.slot.id == s.id))
             .filter_map(|s| {
                 Some((
                     SLOTS
@@ -705,6 +689,7 @@ impl Applier for Tracks {
                  stock names: {e}"
             )),
         }
+        out.added = added(&built, cx);
         let mut listed = Vec::new();
         for p in &built {
             pictures(p, out);
@@ -775,6 +760,104 @@ impl Applier for Tracks {
         }
         list_loading(listed, cx, out);
     }
+}
+
+/// The built tracks as `plugins.json` lists them.
+fn added(built: &[Planned], cx: &Ctx) -> Vec<AddedTrack> {
+    let mut hashes = Hashes::open(cx.work.join("track-hashes.json"));
+    let out = built
+        .iter()
+        .filter(|p| p.slot.is_new())
+        .filter_map(|p| {
+            Some(AddedTrack {
+                id: u8::try_from(p.slot.id).ok()?,
+                enum_name: p.slot.name.to_owned(),
+                key: p.record.id.clone(),
+                addon: p.record.addon.clone(),
+                version: p.addon.version.clone(),
+                name: p.track.name.clone(),
+                hash: track_hash(&p.record.data, &p.track, &p.addon.dir, &mut hashes),
+            })
+        })
+        .collect();
+    hashes.save();
+    out
+}
+
+/// The files of the addon folder `dir` a track uses, in path order: the ones its record names, and the containers
+/// that hold its levels.
+fn track_files(track: &Track, dir: &Path) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = track
+        .minimap
+        .values()
+        .chain(track.art.values())
+        .chain(&track.cameras)
+        .cloned()
+        .collect();
+    if let Layout::File(file) | Layout::Line(file) = track.layout() {
+        out.insert(file);
+    }
+    let levels: Vec<String> = track
+        .levels
+        .iter()
+        .flat_map(|l| l.add.iter().cloned())
+        .chain(track.level.clone())
+        .collect();
+    out.extend(tiles::holding(dir, &levels));
+    out
+}
+
+/// `value` as JSON with every object's keys in order.
+fn canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            let sorted: BTreeMap<&String, &Value> = map.iter().collect();
+            out.push('{');
+            for (i, (key, v)) in sorted.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::from(key.as_str()).to_string());
+                out.push(':');
+                canonical(v, out);
+            }
+            out.push('}');
+        }
+        Value::Array(list) => {
+            out.push('[');
+            for (i, v) in list.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                canonical(v, out);
+            }
+            out.push(']');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+/// SHA-256 over the record's data without its id, then each file it uses: its path, size and digest. Equal in every
+/// install that has the same track.
+fn track_hash(data: &Value, track: &Track, dir: &Path, hashes: &mut Hashes) -> String {
+    let mut data = data.clone();
+    if let Some(map) = data.as_object_mut() {
+        map.remove("id");
+    }
+    let mut text = String::new();
+    canonical(&data, &mut text);
+    let mut hash = Sha256::new();
+    hash.update(text);
+    hash.update("\n");
+    for rel in track_files(track, dir) {
+        let Some(path) = crate::games::store::pack_path(&rel).map(|p| dir.join(p)) else {
+            continue;
+        };
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let sha = hashes.sha256(&path).unwrap_or_default();
+        hash.update(format!("{rel}\0{size}\0{sha}\n"));
+    }
+    hex(&hash.finalize())
 }
 
 /// Why a track's `levels` can't stream: a name that isn't a package name, an addon that places no `paks/`, or an

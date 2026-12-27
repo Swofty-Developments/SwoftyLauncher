@@ -1889,13 +1889,10 @@ fn a_career_with_rounds_in_a_free_slot_is_found_once_an_own_id_addon_is_on_and_t
 }
 
 #[test]
-fn a_track_in_a_stock_slot_or_with_a_taken_id_is_left_out() {
+fn a_track_in_a_stock_slot_is_left_out() {
     let dir = Dir::new("additive");
     let paks = Paks::new(Path::new("/nonexistent"));
-    let one = addon(&dir.0);
-    let mut two = addon(&dir.0);
-    two.id = "swofty.f1m-other".to_owned();
-    let on = vec![one, two];
+    let on = vec![addon(&dir.0)];
     let resolved = Resolved::default();
     let cx = Ctx {
         stock: &paks,
@@ -1916,35 +1913,6 @@ fn a_track_in_a_stock_slot_or_with_a_taken_id_is_left_out() {
             out.dropped[0].text
         );
     }
-
-    let mut a = record(
-        &on[0],
-        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "A" }),
-    );
-    a.id = "swofty.f1m-bahrain-reverse:track:a".to_owned();
-    let mut b = record(
-        &on[1],
-        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "B" }),
-    );
-    b.id = "swofty.f1m-other:track:b".to_owned();
-    b.addon = "swofty.f1m-other".to_owned();
-    let mut out = Out::default();
-    Tracks.apply(&[a, b], &cx, &mut out);
-    assert!(
-        out.warnings.iter().any(|w| w.starts_with("swofty.f1m-other:")
-            && w.contains("is refused")
-            && w.contains("swofty.f1m-bahrain-reverse:track:a")
-            && w.contains("track id 43")),
-        "the first takes the id and the second is refused, naming both: {:?}",
-        out.warnings
-    );
-    assert!(
-        out.dropped
-            .iter()
-            .all(|d| !d.text.contains("swofty.f1m-other:track:b")),
-        "{:?}",
-        out.dropped
-    );
 }
 
 fn rows_of(c: &Connection, new: &[u32]) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -3143,43 +3111,24 @@ fn the_built_race_data_has_an_entry_for_count_paul_ricard_and_sochi_and_keeps_ev
 }
 
 #[test]
-fn two_tracks_with_one_id_keep_the_first_and_refuse_the_second_with_a_warning() {
-    let dir = Dir::new("same-id");
-    let on = vec![addon(&dir.0)];
-    let make = |key: &str, order: u32| {
-        Record::new(
-            &on[0],
-            (0, order as usize),
-            "track",
-            key,
-            json!({ "slot": "new", "id": 29, "base": "jeddah", "name": key }),
-            "registry/track.json",
+fn the_hash_is_the_same_in_every_install_and_follows_the_files() {
+    let (one, two) = (Dir::new("hash-one"), Dir::new("hash-two"));
+    for dir in [&one, &two] {
+        dir.file("art/flag.svg", b"<svg/>");
+    }
+    let data = |id: u32| json!({ "slot": "new", "id": id, "base": "jeddah", "name": "X", "art": { "flag": "art/flag.svg" } });
+    let hash = |dir: &Dir, id: u32| {
+        let track: Track = serde_json::from_value(data(id)).unwrap();
+        track_hash(
+            &data(id),
+            &track,
+            &dir.0,
+            &mut Hashes::open(dir.0.join("hashes.json")),
         )
     };
-    let (first, second) = (make("first", 0), make("second", 1));
-    let paks = Paks::new(Path::new("/nonexistent"));
-    let resolved = Resolved::default();
-    let cx = Ctx {
-        stock: &paks,
-        on: &on,
-        resolved: &resolved,
-        work: &dir.0,
-        culture: None,
-        own_ids_off: None,
-    };
-    let mut out = Out::default();
-    Tracks.apply(&[first.clone(), second.clone()], &cx, &mut out);
-    let refused: Vec<&String> = out.warnings.iter().filter(|w| w.contains("is refused")).collect();
-    assert_eq!(refused.len(), 1, "{:?}", out.warnings);
-    assert!(
-        refused[0].contains("track second") && refused[0].contains(&first.id),
-        "{refused:?}"
-    );
-    assert!(
-        out.dropped.iter().all(|d| !d.text.contains("refused")),
-        "refusing the second does not stop Play: {:?}",
-        out.dropped
-    );
+    assert_eq!(hash(&one, 29), hash(&two, 45));
+    two.file("art/flag.svg", b"<svg></svg>");
+    assert_ne!(hash(&one, 29), hash(&two, 29));
 }
 
 #[test]

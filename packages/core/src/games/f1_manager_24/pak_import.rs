@@ -609,7 +609,12 @@ impl Ids {
             store: store.map(Path::to_path_buf),
             ledger: store.map(track_pack::Ledger::load).unwrap_or_default(),
             used: store.map_or_else(BTreeMap::new, |s| {
-                track_pack::used_ids(&s.join(crate::games::store::ADDONS_DIR))
+                let mut used = track_pack::used_ids(&s.join(crate::games::store::ADDONS_DIR));
+                for (key, id) in crate::games::f1_manager_24::tracks::ids::Known::at(s).store {
+                    let owner = key.split_once('/').map_or(key.as_str(), |k| k.0).to_owned();
+                    used.entry(id).or_insert(owner);
+                }
+                used
             }),
             taken: Default::default(),
         }
