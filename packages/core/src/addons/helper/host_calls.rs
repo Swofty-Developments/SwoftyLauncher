@@ -126,26 +126,22 @@ pub(super) fn is_api_call(call: &HostCall) -> bool {
     )
 }
 
-/// An error goes back as the JSON of its code and message.
 pub(super) fn api_call(
     cx: &Cx,
     game: &str,
     call: HostCall,
     by_player: bool,
 ) -> std::result::Result<Value, String> {
-    let error = |code, text: &str| serde_json::to_string(&ApiError::new(code, text)).unwrap_or_default();
     let Some(api) = launcher_api::current() else {
-        return Err(error(ErrorCode::Unavailable, "the launcher is closed"));
+        let closed = ApiError::new(ErrorCode::Unavailable, "the launcher is closed");
+        return Err(serde_json::to_string(&closed).unwrap_or_default());
     };
-    let message = serde_json::to_value(&call).map_err(|e| error(ErrorCode::Failed, &e.to_string()))?;
     let caller = Caller {
         addon: cx.addon,
         game,
         by_player,
     };
-    let method = message["method"].as_str().unwrap_or_default();
-    api.call(caller, method, &message["params"])
-        .map_err(|e| serde_json::to_string(&e).unwrap_or_default())
+    launcher_api::host(&api, caller, &call)
 }
 
 pub(super) fn path_value(path: Option<PathBuf>) -> Value {

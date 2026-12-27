@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -9,7 +9,8 @@ use swofty_addon::social::{ApiError, ErrorCode};
 
 use super::link::{FILE, LINE_CAP, Server};
 use super::*;
-use crate::social::{Activity, Presence};
+use crate::social::{Activity, Presence, RoomRef};
+use swofty_addon::helper::HostCall;
 
 const ME: &str = "111111111111111111";
 const FRIEND: &str = "222222222222222222";
@@ -254,36 +255,311 @@ fn talk(port: u16, first: &str) -> (TcpStream, Option<Value>) {
     (stream, reply)
 }
 
-fn read(stream: &TcpStream) -> Option<Value> {
-    let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).ok()?;
-    serde_json::from_str(&line).ok()
+// A byte at a time, so that nothing past the line is taken off the socket.
+fn read(mut stream: &TcpStream) -> Option<Value> {
+    let mut line = Vec::new();
+    let mut byte = [0; 1];
+    while stream.read(&mut byte).ok()? == 1 && byte[0] != b'\n' {
+        line.push(byte[0]);
+    }
+    serde_json::from_slice(&line).ok()
+}
+
+/// Whether the launcher closed the connection, rather than only saying nothing.
+fn closed(port: u16, sent: &[u8]) -> bool {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    stream.write_all(sent).ok();
+    shut(&stream)
+}
+
+fn shut(mut stream: &TcpStream) -> bool {
+    match stream.read(&mut [0; 1]) {
+        Ok(n) => n == 0,
+        Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+    }
+}
+
+fn serving(api: &Arc<Api>, dir: &tempdir::Dir) -> Server {
+    let addons = vec!["you.mine".to_owned()];
+    Server::start(api.clone(), dir.path(), "f1_25", addons, None).unwrap()
+}
+
+fn hello(server: &Server) -> String {
+    json!({ "hello": { "token": server.file().token, "game": "f1_25" } }).to_string()
+}
+
+fn ask(stream: &mut TcpStream, message: Value) -> Value {
+    stream.write_all(format!("{message}\n").as_bytes()).unwrap();
+    read(stream).unwrap()
 }
 
 #[test]
-fn the_link_takes_only_its_token_and_listed_addons() {
+fn http_requests_are_closed_at_the_first_line() {
     let (dir, _, api) = setup();
-    let addons = vec!["you.mine".to_owned()];
-    let server = Server::start(api.clone(), dir.path(), "f1_25", addons.clone(), None).unwrap();
+    let server = serving(&api, &dir);
+    let port = server.file().port;
+    for method in ["GET", "POST", "OPTIONS"] {
+        let request = format!(
+            "{method} / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://example.org\r\n\
+             Content-Type: application/json\r\n\r\n{}\n",
+            hello(&server)
+        );
+        assert!(closed(port, request.as_bytes()), "{method}");
+    }
+}
+
+#[test]
+fn a_long_line_a_wrong_token_and_no_hello_are_closed() {
+    let (dir, _, api) = setup();
+    let server = serving(&api, &dir);
     let file = server.file();
     assert_eq!(file.token.len(), 64);
-    assert!(
-        talk(file.port, r#"{"hello":{"token":"no","game":"f1_25"}}"#)
-            .1
-            .is_none()
-    );
-    assert!(talk(file.port, "GET / HTTP/1.1").1.is_none());
-    assert!(talk(file.port, &"a".repeat(LINE_CAP + 2)).1.is_none());
-    let hello = json!({ "hello": { "token": file.token, "game": "f1_25" } }).to_string();
-    let (mut stream, reply) = talk(file.port, &hello);
+    assert!(closed(file.port, &vec![b'a'; LINE_CAP + 2]));
+    let wrong = b"{\"hello\":{\"token\":\"no\",\"game\":\"f1_25\"}}\n";
+    assert!(closed(file.port, wrong));
+    let request = b"{\"id\":1,\"addon\":\"you.mine\",\"method\":\"friends\"}\n";
+    assert!(closed(file.port, request));
+    let (mut stream, reply) = talk(file.port, &hello(&server));
     assert_eq!(reply.unwrap()["ok"]["game"], "f1_25");
-    stream
-        .write_all(b"{\"id\":1,\"addon\":\"you.else\",\"method\":\"friends\"}\n")
-        .unwrap();
-    assert_eq!(read(&stream).unwrap()["error"]["code"], "refused");
+    stream.write_all(&vec![b'a'; LINE_CAP + 2]).ok();
+    assert!(shut(&stream));
+}
+
+#[test]
+fn a_fifth_connection_is_closed() {
+    let (dir, _, api) = setup();
+    let server = serving(&api, &dir);
+    let port = server.file().port;
+    let held: Vec<_> = (0..4).map(|_| talk(port, &hello(&server))).collect();
+    assert!(held.iter().all(|(_, reply)| reply.is_some()));
+    assert!(closed(port, format!("{}\n", hello(&server)).as_bytes()));
+}
+
+#[test]
+fn an_addon_that_is_not_on_is_refused() {
+    let (dir, _, api) = setup();
+    let server = serving(&api, &dir);
+    let (mut stream, _) = talk(server.file().port, &hello(&server));
+    let call = ask(
+        &mut stream,
+        json!({ "id": 1, "addon": "you.else", "method": "friends" }),
+    );
+    assert_eq!(call["error"]["code"], "refused");
+    let events = ask(
+        &mut stream,
+        json!({ "addon": "you.else", "subscribe": ["friends"] }),
+    );
+    assert_eq!(events["error"]["code"], "refused");
+}
+
+#[test]
+fn a_restarted_launcher_serves_the_same_port_and_token() {
+    let (dir, _, api) = setup();
+    let server = serving(&api, &dir);
+    let file = server.file();
+    let left = std::fs::read(dir.path().join(FILE)).unwrap();
     drop(server);
     assert!(!dir.path().join(FILE).exists());
+    let addons = vec!["you.mine".to_owned()];
+    let none = Server::resume(api.clone(), dir.path(), "f1_25", addons.clone()).unwrap();
+    assert!(none.is_none());
+    std::fs::write(dir.path().join(FILE), left).unwrap();
+    let again = Server::resume(api, dir.path(), "f1_25", addons).unwrap().unwrap();
+    assert_eq!(again.file(), file);
+    let (_stream, reply) = talk(file.port, &hello(&again));
+    assert!(reply.is_some());
+}
 
-    let again = Server::start(api, dir.path(), "f1_25", addons, Some(file.clone())).unwrap();
-    assert_eq!(again.file().token, file.token);
+const SECRETS: [&str; 7] = [
+    "ACCOUNT-ME",
+    "ACCOUNT-FRIEND",
+    "ACCOUNT-RECENT",
+    "discordapp",
+    "ROOM-SECRET",
+    "OTHER-JOIN",
+    "OTHER-TEXT",
+];
+
+fn recognisable(fake: &Fake) {
+    let mut s = fake.snapshot.lock().unwrap();
+    let mut friend = card("ACCOUNT-FRIEND", "Jordi");
+    let presence = friend.presence.as_mut().unwrap();
+    let activity = presence.activity.as_mut().unwrap();
+    activity.room = Some(RoomRef {
+        code: Some("ROOM-SECRET".into()),
+        host: Some("ROOM-SECRET-HOST".into()),
+        ..RoomRef::default()
+    });
+    activity.addon.as_mut().unwrap().join = Some("OTHER-JOIN".into());
+    activity.addon.as_mut().unwrap().id = "you.theirs".into();
+    let mut recent = card("ACCOUNT-RECENT", "Ash");
+    recent.avatar = Some("https://pictures.example/ACCOUNT-RECENT.png".into());
+    s.user.as_mut().unwrap().id = Some("ACCOUNT-ME".into());
+    s.friends = vec![friend.clone()];
+    s.recent = vec![RecentPlayer {
+        user: recent,
+        room_name: "ROOM-SECRET-NAME".into(),
+        ..RecentPlayer::default()
+    }];
+    s.invites = vec![
+        Invited {
+            id: "mine".into(),
+            from: friend.clone(),
+            addon: "you.mine".into(),
+            join: "my-join".into(),
+            ..Invited::default()
+        },
+        Invited {
+            id: "theirs".into(),
+            from: friend,
+            addon: "you.theirs".into(),
+            join: "OTHER-JOIN".into(),
+            text: "OTHER-TEXT".into(),
+            ..Invited::default()
+        },
+    ];
+}
+
+fn all_changes(fake: &Fake) -> Vec<Change> {
+    let s = fake.snapshot.lock().unwrap().clone();
+    let mut changes = vec![Change::Friends, Change::Presence(Box::new(s.friends[0].clone()))];
+    changes.extend(s.invites.into_iter().map(|i| Change::Invite(Box::new(i))));
+    changes
+}
+
+/// Every call but `user`, which keeps its shape for the add-ons that use it, with the good and the bad params.
+fn all_calls(api: &Api) -> Vec<HostCall> {
+    let friend = api.opaque_id("you.mine", "ACCOUNT-FRIEND");
+    let invite = |to: &str| HostCall::Invite {
+        to: to.into(),
+        join: "my-join".into(),
+        text: None,
+    };
+    let answer = |id: &str| HostCall::AnswerInvite {
+        id: id.into(),
+        accept: true,
+    };
+    let open = |page: &str, id: &str| HostCall::Open {
+        page: page.into(),
+        id: Some(id.into()),
+    };
+    vec![
+        HostCall::Friends,
+        HostCall::RecentPlayers { limit: None },
+        HostCall::RecentPlayers { limit: Some(99) },
+        HostCall::Player { id: friend.clone() },
+        HostCall::Player {
+            id: api.opaque_id("you.mine", "ACCOUNT-ME"),
+        },
+        HostCall::Player {
+            id: "ACCOUNT-FRIEND".into(),
+        },
+        HostCall::SetActivity {
+            text: "Lobby".into(),
+            join: None,
+        },
+        HostCall::ClearActivity,
+        invite(&friend),
+        invite(&friend),
+        invite("ACCOUNT-RECENT"),
+        HostCall::Invites,
+        answer("theirs"),
+        answer("mine"),
+        open("chat", &friend),
+        open("chat", "ACCOUNT-FRIEND"),
+        HostCall::Launcher,
+    ]
+}
+
+fn nothing_private(left: &str) {
+    for secret in SECRETS {
+        assert!(!left.contains(secret), "{secret} in {left}");
+    }
+}
+
+#[test]
+fn nothing_private_leaves_over_host_calls() {
+    let (_dir, fake, api) = setup();
+    recognisable(&fake);
+    for call in all_calls(&api) {
+        let left = match host(&api, caller("you.mine", true), &call) {
+            Ok(result) => result.to_string(),
+            Err(error) => error,
+        };
+        nothing_private(&left);
+    }
+    for change in all_changes(&fake) {
+        if let Some((_, data)) = api.event("you.mine", &change) {
+            nothing_private(&data.to_string());
+        }
+    }
+}
+
+#[test]
+fn nothing_private_leaves_over_the_link() {
+    let (dir, fake, api) = setup();
+    recognisable(&fake);
+    let server = serving(&api, &dir);
+    let (mut stream, reply) = talk(server.file().port, &hello(&server));
+    nothing_private(&reply.unwrap().to_string());
+    let subscribe = json!({ "addon": "you.mine", "subscribe": EVENTS });
+    stream.write_all(format!("{subscribe}\n").as_bytes()).unwrap();
+    ask(
+        &mut stream,
+        json!({ "id": 0, "addon": "you.mine", "method": "launcher" }),
+    );
+    server.publish(&all_changes(&fake));
+    let mut heard = Vec::new();
+    for _ in 0..3 {
+        let event = read(&stream).unwrap();
+        nothing_private(&event.to_string());
+        heard.push(event["event"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(heard, ["friends", "presence", "invite"]);
+    for call in all_calls(&api) {
+        let mut message = serde_json::to_value(&call).unwrap();
+        let params = message["params"].clone();
+        message["id"] = json!(1);
+        message["addon"] = json!("you.mine");
+        message["by_player"] = json!(true);
+        let reply = ask(&mut stream, message);
+        // A refusal may not echo what was asked.
+        nothing_private(&reply.to_string());
+        assert!(
+            reply.get("result").is_some() || reply["error"]["code"].is_string(),
+            "{params}"
+        );
+    }
+}
+
+#[test]
+fn switching_off_stops_events_at_once() {
+    let (dir, fake, api) = setup();
+    let server = serving(&api, &dir);
+    let (mut stream, _) = talk(server.file().port, &hello(&server));
+    let subscribe = json!({ "addon": "you.mine", "subscribe": ["friends", "presence", "invite"] });
+    stream.write_all(format!("{subscribe}\n").as_bytes()).unwrap();
+    let ping = json!({ "id": 0, "addon": "you.mine", "method": "launcher" });
+    ask(&mut stream, ping.clone());
+    server.publish(&[Change::Friends]);
+    assert_eq!(read(&stream).unwrap()["event"], "friends");
+    *fake.on.lock().unwrap() = false;
+    server.publish(&all_changes(&fake));
+    let next = ask(&mut stream, ping);
+    assert!(next.get("event").is_none(), "{next}");
+}
+
+#[test]
+fn the_api_writes_no_log_line() {
+    let sources = [
+        include_str!("mod.rs"),
+        include_str!("link.rs"),
+        include_str!("limits.rs"),
+    ];
+    for source in sources {
+        for writer in ["println!", "eprint", "dbg!", "log::", "app_log", "diagnostics"] {
+            assert!(!source.contains(writer), "{writer}");
+        }
+    }
 }

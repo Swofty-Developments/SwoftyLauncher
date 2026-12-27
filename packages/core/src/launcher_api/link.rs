@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,7 @@ pub struct Server {
     dir: PathBuf,
     port: u16,
     shared: Arc<Shared>,
+    accepting: Option<JoinHandle<()>>,
 }
 
 impl Server {
@@ -110,14 +112,32 @@ impl Server {
             accepted: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
         });
-        let server = Self {
+        let mut server = Self {
             dir: dir.to_path_buf(),
             port,
             shared: shared.clone(),
+            accepting: None,
         };
         server.write()?;
-        std::thread::spawn(move || accept(listener, shared));
+        server.accepting = Some(std::thread::spawn(move || accept(listener, shared)));
         Ok(server)
+    }
+
+    /// The server again for a game an earlier launcher left a link file for, on its port and token.
+    pub fn resume(
+        api: Arc<Api>,
+        dir: &Path,
+        game: &str,
+        addons: Vec<String>,
+    ) -> std::io::Result<Option<Self>> {
+        let kept = std::fs::read(dir.join(FILE))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<LinkFile>(&b).ok())
+            .filter(|k| k.game == game && !k.token.is_empty());
+        match kept {
+            Some(kept) if !addons.is_empty() => Self::start(api, dir, game, addons, Some(kept)).map(Some),
+            _ => Ok(None),
+        }
     }
 
     pub fn file(&self) -> LinkFile {
@@ -171,6 +191,10 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::SeqCst);
+        // The port is free once the listener's thread has ended.
+        if let Some(accepting) = self.accepting.take() {
+            accepting.join().ok();
+        }
         remove_file(&self.dir);
     }
 }
@@ -205,15 +229,7 @@ pub fn relink(root: &Path, native_dir: &Path, game: &str, addons: Vec<String>) -
     if let Some(server) = servers.iter().find(|s| s.dir == native_dir) {
         return server.keep(addons);
     }
-    let kept = std::fs::read(native_dir.join(FILE))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<LinkFile>(&b).ok())
-        .filter(|k| k.game == game && !k.token.is_empty());
-    if let Some(kept) = kept
-        && !addons.is_empty()
-    {
-        servers.push(Server::start(api, native_dir, game, addons, Some(kept))?);
-    }
+    servers.extend(Server::resume(api, native_dir, game, addons)?);
     Ok(())
 }
 

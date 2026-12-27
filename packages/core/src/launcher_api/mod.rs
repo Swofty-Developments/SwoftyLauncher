@@ -15,6 +15,7 @@ use std::time::Instant;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use swofty_addon::helper::HostCall;
 use swofty_addon::launcher::LauncherUser;
 use swofty_addon::social::{
     ActivityJoin, AddonInvite, AnsweredInvite, ApiError, EVENTS, ErrorCode, LauncherInfo, METHODS, Player,
@@ -97,6 +98,15 @@ pub struct Caller<'a> {
     pub game: &'a str,
     /// The player's own act asked for this call.
     pub by_player: bool,
+}
+
+/// A helper's host call through the same dispatch; an error goes back as the JSON of its code and message.
+pub(crate) fn host(api: &Api, caller: Caller<'_>, call: &HostCall) -> Result<Value, String> {
+    let text = |e: ApiError| serde_json::to_string(&e).unwrap_or_default();
+    let message =
+        serde_json::to_value(call).map_err(|e| text(ApiError::new(ErrorCode::Failed, e.to_string())))?;
+    let method = message["method"].as_str().unwrap_or_default();
+    api.call(caller, method, &message["params"]).map_err(text)
 }
 
 /// Something the subscribers may want to hear about.

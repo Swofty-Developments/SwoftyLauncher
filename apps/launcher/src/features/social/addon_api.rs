@@ -13,11 +13,12 @@ use swofty_core::launcher::LauncherUser;
 use swofty_core::launcher_api::{
     self, Api, FRIENDS_DEFAULT, Invited, Page as ApiPage, Reach, Snapshot, link,
 };
+use swofty_core::online::server::sign_in::Session;
 use swofty_core::social::client::{Client, SocialError};
-use swofty_core::social::{Friendship, Notification, NotificationKind};
+use swofty_core::social::{Friendship, Notification, NotificationKind, RecentPlayer};
 use swofty_core::time::now_secs;
 
-use super::{Load, Social};
+use super::{Data, Load, Social};
 use crate::shell::{Page, Shell};
 
 /// The feature a server lists when it takes add-on activity and invites.
@@ -126,43 +127,57 @@ fn invited(n: &Notification, now: i64) -> Option<Invited> {
     })
 }
 
+/// The signed-in player as `user` gives them: never the token or the email.
+fn launcher_user(session: &Session) -> LauncherUser {
+    LauncherUser {
+        id: session.id.clone(),
+        name: session.name.clone(),
+        avatar_url: session.avatar.clone(),
+    }
+}
+
+/// What the API may see of the social data: friends, recent players and add-on invites, without anyone blocked.
+/// Requests, messages and room chat are left out.
+fn held(data: &Data, recent: &[RecentPlayer], now: i64) -> Snapshot {
+    let blocked = |id: &str| data.blocked.iter().any(|b| b.id == id);
+    Snapshot {
+        friends: data
+            .friends
+            .iter()
+            .map(|f| f.user.clone())
+            .filter(|u| !blocked(&u.id))
+            .collect(),
+        recent: recent
+            .iter()
+            .filter(|r| r.friendship != Friendship::Blocked && !blocked(&r.user.id))
+            .cloned()
+            .collect(),
+        invites: data
+            .notifications
+            .iter()
+            .filter_map(|n| invited(n, now))
+            .filter(|i| !blocked(&i.from.id))
+            .collect(),
+        ..Snapshot::default()
+    }
+}
+
 impl Shell {
     fn addon_snapshot(&self, addon_social: bool) -> Snapshot {
         let social = &self.social;
-        let now = now_secs();
-        let blocked = |id: &str| social.data.blocked.iter().any(|b| b.id == id);
         Snapshot {
             reach: match (&social.load, social.offline) {
                 (Load::Off | Load::Banned(_), _) => Reach::SignedOut,
                 (Load::Ready, false) => Reach::Ready,
                 _ => Reach::Unavailable,
             },
-            user: self.account.session.as_ref().map(|s| LauncherUser {
-                id: s.id.clone(),
-                name: s.name.clone(),
-                avatar_url: s.avatar.clone(),
-            }),
+            user: self.account.session.as_ref().map(launcher_user),
             addon_social,
-            friends: social
-                .data
-                .friends
-                .iter()
-                .map(|f| f.user.clone())
-                .filter(|u| !blocked(&u.id))
-                .collect(),
-            recent: social
-                .recent
-                .iter()
-                .flatten()
-                .filter(|r| r.friendship != Friendship::Blocked && !blocked(&r.user.id))
-                .cloned()
-                .collect(),
-            invites: social
-                .data
-                .notifications
-                .iter()
-                .filter_map(|n| invited(n, now))
-                .collect(),
+            ..held(
+                &social.data,
+                social.recent.as_deref().unwrap_or_default(),
+                now_secs(),
+            )
         }
     }
 
@@ -300,5 +315,63 @@ impl Shell {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn read<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn requests_messages_room_chat_and_blocked_people_stay_in_the_launcher() {
+        let card = |id: &str| json!({ "id": id, "name": id });
+        let mut data = Data {
+            friends: vec![read(card("friend")), read(card("BLOCKED-friend"))],
+            blocked: vec![read(card("BLOCKED-friend")), read(card("BLOCKED-recent"))],
+            incoming: vec![read(json!({ "id": "r1", "user": card("REQUEST-in") }))],
+            outgoing: vec![read(json!({ "id": "r2", "user": card("REQUEST-out") }))],
+            ..Data::default()
+        };
+        data.conversation("friend").add(read(
+            json!({ "id": "m1", "from": "friend", "body": "MESSAGE-direct" }),
+        ));
+        data.room_chat.insert(
+            "ROOM-code".into(),
+            vec![read(json!({ "id": "c1", "body": "MESSAGE-room" }))],
+        );
+        data.notifications = vec![read(json!({
+            "id": "n1", "kind": "addon_invite", "actor": card("BLOCKED-friend"),
+            "data": { "invite_id": "i1", "addon": { "id": "you.mine", "join": "BLOCKED-join" } }
+        }))];
+        let recent: Vec<RecentPlayer> = vec![read(card("BLOCKED-recent")), read(card("recent"))];
+        let seen = format!("{:?}", held(&data, &recent, 0));
+        for private in ["BLOCKED", "REQUEST", "MESSAGE", "ROOM"] {
+            assert!(!seen.contains(private), "{private}");
+        }
+        assert!(seen.contains("friend") && seen.contains("recent"));
+    }
+
+    #[test]
+    fn the_session_token_and_email_stay_in_the_launcher() {
+        let session: Session = read(json!({
+            "token": "SECRET-token", "name": "Me", "allowed": true, "email": "SECRET@example.org"
+        }));
+        assert!(!format!("{:?}", launcher_user(&session)).contains("SECRET"));
+    }
+
+    #[test]
+    fn an_expired_invite_is_never_taken_up() {
+        let n: Notification = read(json!({
+            "id": "n1", "kind": "addon_invite", "actor": { "id": "friend" },
+            "data": { "invite_id": "i1", "expires_at": 10, "addon": { "id": "you.mine", "join": "j" } }
+        }));
+        assert!(invited(&n, 9).is_some());
+        assert!(invited(&n, 10).is_none());
     }
 }
