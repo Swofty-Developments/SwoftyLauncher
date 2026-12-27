@@ -68,7 +68,7 @@ fn put(loc: &Location, bytes: &[u8]) {
 }
 
 fn steam(root: &Path, bytes: &[u8]) -> Location {
-    let remote = root.join("steam/userdata/221994709/3059520/remote");
+    let remote = root.join("steam/userdata/123456789/3059520/remote");
     std::fs::create_dir_all(&remote).unwrap();
     let loc = Location::steam(&remote).unwrap();
     put(&loc, bytes);

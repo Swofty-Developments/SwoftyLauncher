@@ -3390,7 +3390,7 @@ const OC2_CORE_LOG: &str = "\
 22:24:25 [core] error: t.bad failed: Bad.Load threw InvalidOperationException: boom
 22:24:25 [core] addons: 1 loaded, 1 failed
 22:24:39 [core] main menu shown
-22:24:53 [core] in Steam lobby 109775241663747047 as host
+22:24:53 [core] in Steam lobby 109775240000000001 as host
 22:25:10 [core] holding the load of s_dlc_01 until every Swofty player has the level
 22:25:20 [core] warning: Sam didn't confirm the level was dropped; loading s_dlc_01 anyway
 22:25:21 [core] sent the held load of s_dlc_01
@@ -3589,7 +3589,7 @@ fn bundles_the_newest_overcooked_2_sessions_and_says_what_they_show() {
         "\n  core.log online lines (5)\n\
          \x20   22:24:23 [core] session /data/games/overcooked_2/sessions/20261129-112423/session.json from launcher \
          1.10.75, 1 addon(s)\n\
-         \x20   22:24:53 [core] in Steam lobby 109775241663747047 as host\n\
+         \x20   22:24:53 [core] in Steam lobby 109775240000000001 as host\n\
          \x20   22:25:10 [core] holding the load of s_dlc_01 until every Swofty player has the level\n\
          \x20   22:25:20 [core] warning: Sam didn't confirm the level was dropped; loading s_dlc_01 anyway\n\
          \x20   22:25:21 [core] sent the held load of s_dlc_01\n",

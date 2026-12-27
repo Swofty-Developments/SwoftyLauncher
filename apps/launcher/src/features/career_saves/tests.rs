@@ -178,7 +178,7 @@ fn a_missed_steam_save_is_told_apart_from_an_empty_one() {
 #[test]
 fn a_picked_folder_may_be_remote_the_app_folder_or_the_steam_root() {
     let base = std::env::temp_dir().join(format!("swofty-pick-{}", std::process::id()));
-    let remote = base.join("Steam Ünï/userdata/843502855/3059520/remote");
+    let remote = base.join("Steam Ünï/userdata/123456789/3059520/remote");
     std::fs::create_dir_all(&remote).unwrap();
     assert!(steam_save_in(&remote).is_none());
     std::fs::write(remote.join("savegame@profile#X"), b"x").unwrap();
@@ -274,7 +274,7 @@ fn steam_source(d: &std::path::Path) -> vault::Location {
     let remote = d
         .join("steam")
         .join("userdata")
-        .join("843502855")
+        .join("123456789")
         .join("3059520")
         .join("remote");
     std::fs::create_dir_all(&remote).unwrap();
