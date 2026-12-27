@@ -242,26 +242,33 @@ void hook_predict()
 
 void hook_site(Site site)
 {
-    Reader &reader = reader_of(site);
     switch (site) {
     case Site::wheel:
-        return hook_reader(reader, S_WHEEL, wheel);
+        hook_reader(reader_of(Site::wheel), S_WHEEL, wheel);
+        break;
     case Site::tyre_row:
-        return hook_reader(reader, S_TYRE_ROW, tyre_row);
+        hook_reader(reader_of(Site::tyre_row), S_TYRE_ROW, tyre_row);
+        break;
     case Site::racing_line:
-        return hook_reader(reader, S_RACING_LINE, racing_line);
+        hook_reader(reader_of(Site::racing_line), S_RACING_LINE, racing_line);
+        break;
     case Site::final_lap:
-        return hook_reader(reader, S_FINAL_LAP, final_lap);
+        hook_reader(reader_of(Site::final_lap), S_FINAL_LAP, final_lap);
+        break;
     case Site::pit_lap:
-        return hook_reader(reader, S_PIT_LAP, pit_lap);
+        hook_reader(reader_of(Site::pit_lap), S_PIT_LAP, pit_lap);
+        break;
     case Site::pit_lap_flag:
-        return hook_pit_lap_flag();
+        hook_pit_lap_flag();
+        break;
     case Site::laps_to_stop:
-        return hook_reader(reader, S_LAPS_TO_STOP, laps_to_stop);
+        hook_reader(reader_of(Site::laps_to_stop), S_LAPS_TO_STOP, laps_to_stop);
+        break;
     case Site::laps_left:
-        return hook_reader(reader, S_LAPS_LEFT, laps_left);
+        hook_reader(reader_of(Site::laps_left), S_LAPS_LEFT, laps_left);
+        break;
     case Site::count:
-        return;
+        break;
     }
 }
 
