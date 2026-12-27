@@ -1790,10 +1790,10 @@ mod career {
     };
 
     use super::super::career::{
-        CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
-        career_by_hand, career_code_hint, career_doing, career_member_word, career_meta, career_steps,
-        career_title, career_wait_lines, coop_room_name, delete_question, delete_warning, open_elsewhere,
-        outdated_lines, pickable,
+        Again, CAREERS_EVERY, CAREERS_RETRY, CareerCard, CareerNow, Careers, Listing, Offer, Part, Pick,
+        career_by_hand, career_code_hint, career_doing, career_lost_word, career_member_word, career_meta,
+        career_steps, career_title, career_wait_lines, career_waits, coop_room_name, delete_question,
+        delete_warning, open_elsewhere, outdated_lines, pickable,
     };
     use super::super::model::{
         ChangeStep, JoinAnswer, OwnFix, RoomHeld, StepCard, after_access_change, back_word, change_step,
@@ -3048,6 +3048,69 @@ mod career {
             None,
             "a player who dropped out"
         );
+    }
+
+    #[test]
+    fn a_career_room_says_how_long_it_waits_for_a_lost_player() {
+        let mut m = member(false, Some(MemberStage::InLobby));
+        assert_eq!(career_lost_word(&m, 100), None, "an older module or server");
+        m.lost_until = Some(400);
+        assert_eq!(
+            career_lost_word(&m, 105).as_deref(),
+            Some("Lost the connection. Waiting for them, 4:55")
+        );
+        assert_eq!(career_lost_word(&m, 400), None, "the wait is over");
+        let mut state = in_career_room(Phase::InLobby, false, Some("4411"));
+        state.members = vec![m.clone()];
+        assert!(career_waits(&state, 105) && career_waits(&state, 401));
+        assert!(!career_waits(&state, 402));
+        state.phase = Phase::Ended("The host is gone".into());
+        assert!(!career_waits(&state, 105), "nothing waits in a room that is over");
+        m.connected = true;
+        assert_eq!(career_lost_word(&m, 105), None, "they are back");
+    }
+
+    #[test]
+    fn the_host_of_a_career_room_that_is_over_opens_another_for_the_same_career() {
+        let over = || Phase::Ended("The room closed".into());
+        let mut saved = career("4411", &[("u1", "Ana"), ("u2", "Ben")]);
+        saved.room = Some("F1-7KQ2MX".into());
+        let mut c = listed(vec![saved.clone()]);
+        let state = in_career_room(over(), true, Some("4411"));
+        assert_eq!(c.again(&state), None, "still open as far as the list knows");
+        c.polling = true;
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Continue("4411".into())));
+        assert!(c.outrun, "the read that is out may still list the room");
+        assert_eq!(
+            c.again(&in_career_room(Phase::InLobby, true, Some("4411"))),
+            None,
+            "the room is open"
+        );
+        assert_eq!(
+            c.again(&in_career_room(over(), false, Some("4411"))),
+            None,
+            "a partner joins the host's room"
+        );
+        assert_eq!(c.again(&session(over(), true)), None, "a race room");
+
+        saved.room = Some("F1-OTHER1".into());
+        let mut c = listed(vec![saved]);
+        c.saw(&state);
+        assert_eq!(c.again(&state), None, "another room has the career open");
+    }
+
+    #[test]
+    fn a_career_that_was_never_created_starts_again_with_the_same_settings() {
+        let state = in_career_room(Phase::Ended("The room closed".into()), true, None);
+        let mut c = listed(Vec::new());
+        assert_eq!(c.again(&state), None, "a host who came back with the code");
+        let settings = c.settings("Ana's career".into(), &Pick::New).unwrap();
+        c.asks(Some(&settings));
+        c.saw(&state);
+        assert_eq!(c.again(&state), Some(Again::Start(settings)));
+        c.left();
+        assert_eq!(c.again(&state), None);
     }
 
     #[test]
