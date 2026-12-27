@@ -1057,11 +1057,11 @@ mod tests {
             ids(&p)[1..],
             [
                 "x.loose",
+                "a.barriers",
                 "u.career-editor",
                 "u.my-team-existing",
                 "u.driver-manager",
                 "s.progressive",
-                "a.barriers",
             ]
         );
         assert!(ProfileOrder::new(&p, &all, &is_pinned).problems().is_empty());
