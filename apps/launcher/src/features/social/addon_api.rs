@@ -321,8 +321,11 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use swofty_core::online::server::sign_in::Session;
+    use swofty_core::social::{Notification, RecentPlayer};
 
-    use super::*;
+    // Named one by one: a glob would bring in gpui's own `test` attribute.
+    use super::{Data, held, invited, launcher_user};
 
     fn read<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
         serde_json::from_value(value).unwrap()

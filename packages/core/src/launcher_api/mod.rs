@@ -380,11 +380,11 @@ impl Api {
     }
 
     fn open_invites<'a>(&self, addon: &str, snapshot: &'a Snapshot) -> Vec<&'a Invited> {
-        let answered = &self.state().answered;
+        let state = self.state();
         snapshot
             .invites
             .iter()
-            .filter(|i| i.addon == addon && !answered.contains(&i.id))
+            .filter(|i| i.addon == addon && !state.answered.contains(&i.id))
             .filter(|i| i.expires_at.is_none_or(|at| at > now_secs()))
             .collect()
     }
