@@ -90,8 +90,10 @@ void Overlay::draw_target(IDXGISwapChain3 *sc, ID3D12CommandQueue *q, const Rend
     UINT mode = settings().killed("hdr") ? 0 : output.pick(sc, t.fmt, color_space);
     switch (renderer.render(t, q, verts, batches, mode, settings().paper_white)) {
     case Renderer::drawn:
-        if (!stats.drawn && !last_draw_ms.load())
+        if (!stats.drawn && !last_draw_ms.load()) {
             swofty::log("[overlay] first overlay frame submitted: %zu vertices", verts.size());
+            log_font_times();
+        }
         last_draw_ms.store(now);
         stats.drawn++;
         break;
