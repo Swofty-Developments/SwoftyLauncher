@@ -342,6 +342,7 @@ void online_career_restore(const std::string &career, const std::string &shared)
 bool online_career_may_write(const std::string &career, const char *addon);
 bool online_career_terms(const std::string &json, std::string &why);
 bool online_career_in_room();
+bool online_career_guest(); // in a room, and not known to be its host
 bool online_career_room_set(std::set<std::string> &out);
 void myteam_vehicle_heal_entrants(const myteam_heal::Load &load);
 bool myteam_keep_forced(const std::string &label);

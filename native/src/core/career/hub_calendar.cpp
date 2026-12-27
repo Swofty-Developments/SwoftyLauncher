@@ -10,6 +10,7 @@
 
 #include "core/apply/moments.hpp"
 #include "core/career/hub_calendar_logic.hpp"
+#include "core/career/race_dates_warning_logic.hpp"
 #include "core/guards/tracks/track_list_guard_logic.hpp"
 
 // Career hub calendar diagnostic (hub_calendar_logic.hpp). When SessionStateCareerHub enters, the core logs the
@@ -44,8 +45,10 @@
 // memory is not writable, is left; SWOFTY_HUB_BREAK_FIX=0 turns this off too.
 //
 // Last at each Team HQ entry comes one "[career] race dates" line: the rounds left, the dates left to race them on and
-// the season the calendar and the championship are each in (hc::race_dates). It reads only; SWOFTY_RACE_DATES_CHECK=0
-// leaves it out.
+// the season the calendar and the championship are each in (hc::race_dates). When rounds are left without a date, the
+// game's own popup tells the player once per state (race_dates_warning_logic.hpp). In a room only the host is told. With
+// two human drivers there is no single player calendar, so the driver calendar with the most race weekends is counted.
+// Both only read the career; SWOFTY_RACE_DATES_CHECK=0 leaves both out.
 
 namespace swofty::game {
 struct ActivityDef;
@@ -60,16 +63,19 @@ namespace {
 
 namespace g = swofty::game;
 namespace hc = runtime::hub_calendar;
+namespace race_dates_warning = runtime::race_dates_warning;
 namespace mem = swofty::mem;
 
 template <class...> constexpr bool missing_layout = false;
 
 constexpr size_t MAX_SEASONS = 64;
 constexpr size_t MAX_CALENDARS = 256;
+constexpr const char *NO_PLAYER = "no single human driver";
 
 std::mutex lock;
 hc::SessionWatch watch;
 hc::AddLog adds;
+race_dates_warning::Told told;
 
 bool read_raw(uint64_t at, void *out, size_t n, void *)
 {
@@ -132,7 +138,7 @@ template <class T = g::CareerTimeComponent> bool today(uint16_t &day)
 
 template <class S = g::ScheduleComponent, class Z = g::ScheduleSeason, class C = g::DriverCalendar, class A = g::CalendarActivity,
           class D = g::ActivityDef>
-Snapshot snapshot()
+Snapshot snapshot(bool any_driver = false)
 {
     Snapshot s;
     if constexpr (requires(S *x, Z *z, C *c, A *a, D *d) {
@@ -150,8 +156,8 @@ Snapshot snapshot()
                       d->duration;
                   }) {
         mem::Trust trust(runtime::HEAP_TRUST_MS);
-        if (!player_driver(s.driver))
-            return s.stop = "no single human driver", s;
+        if (!any_driver && !player_driver(s.driver))
+            return s.stop = NO_PLAYER, s;
         uintptr_t schedule = component("ScheduleComponent");
         if (!schedule)
             return s.stop = "no ScheduleComponent", s;
@@ -168,13 +174,6 @@ Snapshot snapshot()
         uintptr_t ce = rd<uintptr_t>(season + offsetof(Z, driver_calendars_end));
         if (!cb || ce <= cb || (ce - cb) % sizeof(C) || (ce - cb) / sizeof(C) > MAX_CALENDARS)
             return s.stop = "the season's driver calendars do not read", s;
-        for (uintptr_t c = cb; c < ce && !s.calendar; c += sizeof(C)) {
-            uint32_t key = 0;
-            if (mem::read(c + offsetof(C, driver), key) && same_key(key, s.driver))
-                s.calendar = c;
-        }
-        if (!s.calendar)
-            return s.stop = "no driver calendar for the human driver", s;
         hc::Layout L{offsetof(C, activities_begin),
                      offsetof(C, activities_end),
                      offsetof(A, day),
@@ -186,6 +185,18 @@ Snapshot snapshot()
         s.state_offset = L.item_state;
         s.day_offset = L.item_day;
         s.layout = L;
+        size_t most = 0;
+        for (uintptr_t c = cb; c < ce && (any_driver || !s.calendar); c += sizeof(C)) {
+            uint32_t key = 0;
+            hc::RaceDates d;
+            if (any_driver) {
+                if (hc::race_dates(c, s.day, L, read_raw, nullptr, d) && (!s.calendar || d.weekends > most))
+                    s.calendar = c, most = d.weekends;
+            } else if (mem::read(c + offsetof(C, driver), key) && same_key(key, s.driver))
+                s.calendar = c;
+        }
+        if (!s.calendar)
+            return s.stop = any_driver ? "no driver calendar reads" : "no driver calendar for the human driver", s;
         if (!hc::collect(s.calendar, s.day, L, read_raw, nullptr, s.today, &s.total))
             s.stop = "the calendar's activity list does not read";
         return s;
@@ -360,10 +371,46 @@ int championship_season()
     return count <= MAX_SEASONS && index < count ? int(index) : -1;
 }
 
-void race_dates(const Snapshot &s, const hc::Weekend &w)
+std::string game_language()
+{
+    const SwoftyLang *lang = runtime::lang_table();
+    char code[16] = {};
+    size_t n = 0;
+    return lang && lang->language && lang->language(code, sizeof code, &n) == SWOFTY_ASSET_OK ? code : "";
+}
+
+std::string career_key()
+{
+    const SwoftyCareer *career = runtime::career_table();
+    SwoftyCareerState s{};
+    return career && career->state && career->state(&s) == SWOFTY_ASSET_OK ? s.key : "";
+}
+
+void warn_race_dates(const hc::RaceDates &d, const hc::Weekend &w, uint32_t season, int championship)
+{
+    namespace rw = race_dates_warning;
+    rw::Warning warning = rw::judge(d, w, season, championship);
+    std::string career = career_key();
+    if (!told.due(career, championship, warning))
+        return;
+    const char *result = "left to the room's host";
+    if (!runtime::online_career_guest()) {
+        rw::Text text = rw::text(warning, game_language());
+        if (runtime::popup_show(text.title, text.body, "swofty_core (race dates)") != SWOFTY_ASSET_OK) {
+            told.forget(career);
+            result = "the popup is not available";
+        } else
+            result = "the player is told";
+    }
+    swofty::log("[career] race dates warning: %s; %s", rw::describe(warning).c_str(), result);
+}
+
+void race_dates(Snapshot s, const hc::Weekend &w)
 {
     if (race_dates_off())
         return;
+    if (s.stop == NO_PLAYER)
+        s = snapshot(true);
     if (!s.stop.empty()) {
         swofty::log("[career] race dates: not counted (%s)", s.stop.c_str());
         return;
@@ -374,7 +421,9 @@ void race_dates(const Snapshot &s, const hc::Weekend &w)
         swofty::log("[career] race dates: not counted (the calendar's activity list does not read)");
         return;
     }
-    swofty::log("%s", hc::race_dates_line(d, w, s.day, s.season, championship_season()).c_str());
+    int championship = championship_season();
+    swofty::log("%s", hc::race_dates_line(d, w, s.day, s.season, championship).c_str());
+    warn_race_dates(d, w, s.season, championship);
 }
 
 void opened()

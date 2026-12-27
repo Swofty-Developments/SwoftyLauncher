@@ -217,7 +217,24 @@ Last at each Team HQ entry the core sets the rounds left against the dates left 
 [career] race dates: 3 round(s) left (round 7/10, weekend complete), 0 race date(s) left from day 284; season days 0 to 313; 7 race weekend(s) on the calendar: 7 started or done, 0 missed, 0 outside the season, 0 on a day already counted; 0 unknown item(s); calendar season 0, championship season 0
 ```
 
-A date counts as left when it is a race weekend of the player's calendar for the season that has not started, begins that day or later, lies between the season's `StartSeason` and `EndSeason` items and is the only one counted for its day. A weekend in progress is neither a round left nor a date left. `calendar season` is the season the calendar runs in and `championship season` the one the championship is in; the line ends `(they differ)` when the two are not the same. The line only reports; `SWOFTY_RACE_DATES_CHECK=0` leaves it out.
+A date counts as left when it is a race weekend of the player's calendar for the season that has not started, begins that day or later, lies between the season's `StartSeason` and `EndSeason` items and is the only one counted for its day. A weekend in progress is neither a round left nor a date left. `calendar season` is the season the calendar runs in and `championship season` the one the championship is in; the line ends `(they differ)` when the two are not the same. The line only reports.
+
+In a career with two human drivers there is no single player calendar, so the core counts the driver calendar with the most race weekends.
+
+When rounds are left without a date, the player gets the game's own popup with what to do, and the log a second line:
+
+```text
+[career] race dates warning: 2 round(s) without a race date, the season stops after round 20 of 22 (the calendar repair can shorten the season); the player is told
+```
+
+| Case | What the popup says |
+| --- | --- |
+| The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Keep a copy of the save and repair before that last round is finished |
+| The repair can't put it right, because a race weekend lies outside the season or the calendar and the championship are in different seasons | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
+| No date is left | Don't advance, load a save from before the last round with a date was finished |
+| No round of the season has a date | Don't advance, keep a copy, ask for help with **Send logs** |
+
+The popup comes once per state of a career while the game runs, not at every visit: again when the case changes, after an earlier save is loaded that is in another case, and after the next game start. In a room only the host gets it. It shows in German, Spanish, Brazilian Portuguese, Korean, Russian and Simplified Chinese when the game runs in that language, and in English otherwise. When a figure doesn't read, the core says nothing. `SWOFTY_RACE_DATES_CHECK=0` turns off the lines and the popup.
 
 A career session enters `SessionStateCareerHub` (`#42843edb`) right after `StateSession` and leaves it in the same frame. As the hub opens, the core logs the player's calendar items running that day and the item the game's calendar check picks. When `StateSession` ends within 2 seconds of entering after the hub opened, the core logs `session ended <N> ms after start`, with the weekend and the calendar items again, before `session.end`:
 

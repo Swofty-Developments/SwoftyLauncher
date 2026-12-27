@@ -52,7 +52,8 @@
 // season's own calendar that have not started (state 0), begin today or later and inside the season, one per day. A
 // season's calendar holds StartSeason on its first day and EndSeason on its last. The rest is counted apart, so a log
 // shows why a date does not count. The season the championship is in and the season the calendar is in are two
-// counters; race_dates_line says when they differ.
+// counters; race_dates_line says when they differ. running and waiting are the race weekends whose days include today,
+// started and not started: race_dates_warning_logic.hpp gives the player the benefit of the doubt with them.
 
 namespace runtime::hub_calendar {
 
@@ -465,6 +466,7 @@ private:
 
 struct RaceDates {
     size_t weekends = 0, left = 0, begun = 0, past = 0, outside = 0, same_day = 0, unknown = 0;
+    size_t running = 0, waiting = 0;
     int first = -1, last = -1;
 };
 
@@ -492,6 +494,9 @@ inline bool race_dates(uint64_t calendar, uint16_t day, const Layout &L, Read rd
     out.weekends = weekends.size();
     std::vector<uint16_t> days;
     for (const Item &it : weekends) {
+        bool today = it.first <= day && it.last >= day;
+        out.running += today && it.state == STARTED;
+        out.waiting += today && it.state == 0 && it.first < day;
         if (it.state != 0)
             out.begun++;
         else if (it.first < day)

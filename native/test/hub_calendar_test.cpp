@@ -559,6 +559,15 @@ static void race_dates_left()
     expect(hc::race_dates(CAL, 21, L, read, &healthy, d) && d.left == 1 && d.past == 1,
            "one whose first day went by without a start is missed, not left");
     expect(hc::race_dates(CAL, 60, L, read, &healthy, d) && !d.left && d.past == 2, "past dates are never dates left");
+    expect(hc::race_dates(CAL, 22, L, read, &healthy, d) && d.waiting == 1 && !d.running,
+           "a race weekend whose days run without a start is waiting");
+    expect(hc::race_dates(CAL, 24, L, read, &healthy, d) && !d.waiting, "and no longer after its last day");
+
+    Memory racing;
+    calendar(racing, {{0, 2}, {10, 2}, {20, 1}, {30, 0}, {60, 0}}, defs, {0, 1, 2, 3, 4});
+    expect(hc::race_dates(CAL, 22, L, read, &racing, d) && d.running == 1 && !d.waiting && d.left == 1 && d.begun == 2,
+           "a started race weekend is running on its days");
+    expect(hc::race_dates(CAL, 24, L, read, &racing, d) && !d.running, "and not after them");
 
     Memory late;
     calendar(late, {{0, 2}, {10, 2}, {60, 0}, {61, 0}, {400, 0}}, defs, {0, 1, 4, 2, 3});

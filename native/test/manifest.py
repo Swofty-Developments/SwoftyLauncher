@@ -131,6 +131,7 @@ UNITS = [
     Unit('hud_osd', 'HUD runtime headers test'),
     Unit('career_calendar', 'Data career calendar and ratings plan unit test'),
     Unit('hub_calendar', 'Career hub calendar diagnostic unit test'),
+    Unit('race_dates_warning', 'Race dates warning unit test'),
     Unit('input_devices', 'Lap host input devices table unit test'),
     Unit('lap_marks', 'Lap timing marks and lap host table unit test'),
     Unit('leaderboard_guard', 'Leaderboard guard unit test'),
