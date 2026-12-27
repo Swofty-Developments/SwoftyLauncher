@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 use swofty_formats::erp::{ErpFile, refit_stamp};
 
+use super::buildhash::{hook_written, small_file_digest};
 use super::files::{cached_edit, identity};
 use super::tracks::Tracks;
 use super::{Built, Pipeline};
@@ -77,15 +78,20 @@ fn record(archives: &Path, key: &str) -> PathBuf {
     ArchiveEntry::at(archives, key).path().with_extension("json")
 }
 
-/// What the cache takes as the contents of `src`; None when it has no frame to pack. A file a build made is
-/// known by its data, since each build writes it to a folder of its own, and one with nothing to pack also by
+/// What the cache takes as the contents of `src`; None when it has no frame to pack. Another file is known as
+/// the build hash knows it: a small one by its data, a larger one by its path, size and write time. A file a
+/// build made is known by its data, since each build writes it to a folder of its own, and one with nothing to pack also by
 /// its size and write time, which a link keeps, so a later build does not open it.
 fn contents(src: &Path, cache: &Path, archives: &Path, name: &str) -> Result<Option<String>> {
     let unreadable = || Error::Other(format!("{} can't be read", src.display()));
-    if !src.starts_with(cache) {
-        return identity(src).ok_or_else(unreadable).map(Some);
-    }
     let meta = std::fs::metadata(src).map_err(io_err(src))?;
+    if !src.starts_with(cache) {
+        let hook = cache.parent().is_some_and(|root| hook_written(root, src));
+        return match small_file_digest(src, &meta, hook)? {
+            Some(digest) => Ok(Some(format!("sha256 {digest}"))),
+            None => identity(src).ok_or_else(unreadable).map(Some),
+        };
+    }
     let written = meta.modified().map_err(io_err(src))?;
     let key = frames_key(&format!("nothing|{}|{written:?}", meta.len()), name);
     let nothing = record(archives, &key);

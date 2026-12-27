@@ -224,7 +224,72 @@ fn a_refit_writes_the_bytes_its_version_stands_for() {
     fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
     let out = std::fs::read(&built.plan.added["tracks/ring.ERP"]).unwrap();
     let written = crate::game_folder::baseline::hex(&<sha2::Sha256 as sha2::Digest>::digest(&out));
-    assert_eq!((swofty_formats::erp::REFIT_VERSION, written.as_str()), (1, ""));
+    assert_eq!(
+        (swofty_formats::erp::REFIT_VERSION, written.as_str()),
+        (
+            1,
+            "4651d5d9ed42d3c2354cd3ba18cf91bf3e0174c7c176ff08ae4eba4cc46dc7e1"
+        )
+    );
+}
+
+/// A frame of one raw block behind the header `head`, the part after the magic.
+fn headed_frame(head: &[u8]) -> Vec<u8> {
+    let mut raw = vec![0x28, 0xb5, 0x2f, 0xfd];
+    raw.extend_from_slice(head);
+    raw.extend_from_slice(&[0x19, 0, 0, b'a', b'b', b'c']);
+    raw
+}
+
+/// What counts as nothing to pack is kept like a refit is, so a change of it needs another
+/// `REFIT_VERSION` too. The limit is a reach of 1 MiB, told by a window or by a content size.
+#[test]
+fn a_frame_is_packed_again_only_past_the_reach_its_version_stands_for() {
+    let rig = Rig::new("reach");
+    let sized = |size: u32| [&[0xa0][..], &size.to_le_bytes()].concat();
+    let zstd = |head: &[u8]| Fragment::new(*b"mesh", 3, 0, ZSTD, headed_frame(head));
+    let found: Vec<bool> = [
+        Fragment::new(*b"mesh", 3, 0, STORED, b"abc".to_vec()),
+        zstd(&[0, 0x50]),
+        zstd(&[0, 0x51]),
+        zstd(&sized(1 << 20)),
+        zstd(&sized((1 << 20) + 1)),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(at, fragment)| {
+        let src = rig.root.join(format!("addon/{at}.erp"));
+        std::fs::write(&src, archive(fragment)).unwrap();
+        ErpFile::open(&src).unwrap().needs_refit().unwrap()
+    })
+    .collect();
+    assert_eq!(
+        (swofty_formats::erp::REFIT_VERSION, found),
+        (1, vec![false, false, true, false, true])
+    );
+}
+
+#[test]
+fn a_small_file_replaced_with_its_size_and_write_time_kept_is_packed_again() {
+    let rig = Rig::new("replaced");
+    let src = rig.root.join("addon/car.erp");
+    let placed: Vec<Vec<u8>> = [b"kerb ".repeat(900), b"apex ".repeat(900)]
+        .iter()
+        .enumerate()
+        .map(|(n, data)| {
+            let written = std::fs::metadata(&src).and_then(|m| m.modified()).ok();
+            let fragment = Fragment::new(*b"mesh", data.len() as u64, 0, ZSTD, wide_frame(data));
+            std::fs::write(&src, archive(fragment)).unwrap();
+            if let Some(written) = written {
+                let file = std::fs::File::options().write(true).open(&src).unwrap();
+                file.set_modified(written).unwrap();
+            }
+            let mut built = rig.built(n, &src);
+            fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
+            std::fs::read(&built.plan.added["tracks/ring.ERP"]).unwrap()
+        })
+        .collect();
+    assert_ne!(placed[0], placed[1]);
 }
 
 #[test]
