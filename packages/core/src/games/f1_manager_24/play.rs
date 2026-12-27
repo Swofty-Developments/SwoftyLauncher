@@ -1146,6 +1146,7 @@ pub fn native_asked_in(root: &Path, saves_dir: Option<&Path>) -> bool {
             .native
             .iter()
             .any(|n| native::CAPABILITIES.contains(&n.as_str()))
+            || !a.manifest.operations.is_empty()
     }) || standins_asked_in(root, saves_dir)
 }
 
