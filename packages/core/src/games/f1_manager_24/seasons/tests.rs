@@ -4028,6 +4028,112 @@ fn a_feeder_save_without_duplicates_a_non_2026_save_and_a_bare_db_are_left_alone
     assert_eq!(super::shift::repair_feeder_duplicates(&bare).unwrap(), 0);
 }
 
+fn feeder_expired_db() -> Connection {
+    let c = feeder_duplicates_db();
+    c.execute_batch(
+        "UPDATE Player_State SET Day = 46068, CurrentSeason = 2026;
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, State INTEGER);
+         INSERT INTO Races VALUES (1, 2025, 1), (2, 2026, 2), (3, 2026, 0);
+         DELETE FROM Staff_Contracts;
+         INSERT INTO Staff_GameData VALUES (900, 0);
+         INSERT INTO Staff_Contracts VALUES
+           (649, 0, 5, 2, 46023, 2026, 1),
+           (649, 0, 12, 2, 45340, 2024, 1),
+           (700, 0, 12, 2, 46023, 2026, 1),
+           (701, 0, 16, 1, 46023, 2027, 1),
+           (701, 0, 14, 1, 45340, 2024, 1),
+           (702, 0, 14, 1, 46023, 2026, 1),
+           (703, 0, 16, 2, 45340, 2024, 1),
+           (900, 0, 16, 2, 45340, 2028, 1),
+           (704, 0, 9, 1, 45340, 2024, 1),
+           (300, 0, 9, 1, 45340, 2028, 1);
+         UPDATE Staff_DriverData SET FeederSeriesAssignedCarNumber = 2 WHERE StaffID IN (649, 700, 703);
+         UPDATE Staff_DriverData SET FeederSeriesAssignedCarNumber = 1 WHERE StaffID IN (701, 702);",
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn a_feeder_contract_that_ran_out_ends_only_where_another_driver_has_the_seat() {
+    let c = feeder_expired_db();
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 2);
+    assert_eq!(
+        feeder_duplicates_state(&c),
+        "5:2:649:1 9:1:300:1 9:1:704:1 12:2:700:1 14:1:702:1 16:1:701:1 16:2:703:1 16:2:900:1",
+        "team 9 is no junior team, and 900 is an engineer, so 703 still is the only driver of that seat"
+    );
+    let number = |id: i64| -> Option<i64> {
+        c.query_row(
+            "SELECT FeederSeriesAssignedCarNumber FROM Staff_DriverData WHERE StaffID = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        [649, 700, 701, 702, 703].map(number),
+        [None, Some(2), Some(1), Some(1), Some(2)]
+    );
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 0);
+}
+
+#[test]
+fn expired_feeder_contracts_wait_until_the_race_weekend_is_over() {
+    let c = feeder_expired_db();
+    c.execute("UPDATE Races SET State = 1 WHERE RaceID = 3", [])
+        .unwrap();
+    let state = feeder_duplicates_state(&c);
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 0);
+    assert_eq!(feeder_duplicates_state(&c), state);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_DriverData WHERE FeederSeriesAssignedCarNumber IS NULL"
+        ),
+        6
+    );
+
+    c.execute("UPDATE Races SET State = 2 WHERE RaceID = 3", [])
+        .unwrap();
+    assert_eq!(super::shift::repair_feeder_expired(&c).unwrap(), 2);
+    assert_ne!(feeder_duplicates_state(&c), state);
+}
+
+#[test]
+fn a_feeder_seat_that_ran_out_goes_to_no_free_driver() {
+    let c = feeder_expired_db();
+    let mut done = Vec::new();
+    super::shift::repair_save_done(&c, &mut Vec::new(), &mut done).unwrap();
+    assert!(done.contains(&super::shift::FEEDER_EXPIRED), "{done:?}");
+    assert!(!done.contains(&super::shift::FEEDER_DUPLICATES), "{done:?}");
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_Contracts WHERE StaffID IN (650, 706, 707)"
+        ),
+        0
+    );
+}
+
+#[test]
+fn feeder_contracts_the_season_rollover_left_and_other_careers_are_left_alone() {
+    let rolled = feeder_duplicates_db();
+    rolled
+        .execute_batch("CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, State INTEGER);")
+        .unwrap();
+    let state = feeder_duplicates_state(&rolled);
+    assert_eq!(super::shift::repair_feeder_expired(&rolled).unwrap(), 0);
+    assert_eq!(feeder_duplicates_state(&rolled), state);
+
+    let other = feeder_expired_db();
+    stamp(&other, &[("career", "stock".into())]).unwrap();
+    assert_eq!(super::shift::repair_feeder_expired(&other).unwrap(), 0);
+
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(super::shift::repair_feeder_expired(&bare).unwrap(), 0);
+}
+
 #[test]
 fn the_feeder_duplicates_repair_runs_once_inside_the_save_repair_and_a_second_run_changes_nothing() {
     let c = feeder_duplicates_db();
@@ -4302,6 +4408,80 @@ fn stuck_feeder_save(d: &Dir) -> PathBuf {
     )
     .unwrap();
     path
+}
+
+const RACE_CLAIM: [&str; 3] = ["RaceWeekendInProgress", "SessionInProgress", "WeekendStage"];
+const NO_WEEKEND: &str = "CREATE TABLE Save_Weekend (RaceID INTEGER, WeekendStage INTEGER);";
+const OPEN_WEEKEND: &str = "CREATE TABLE Save_Weekend (RaceID INTEGER, WeekendStage INTEGER);
+     INSERT INTO Save_Weekend VALUES (3, 9);";
+const DESCRIPTIONS: [(&str, i32); 3] = [("MetaData", 0), ("m_metadataBackup", 0), ("m_metadataBackup", 1)];
+
+fn claim_a_race(save: &mut saves::Save, on: bool) {
+    use crate::games::f1_manager_24::saves::gvas::{Value, build};
+    for (meta, index) in DESCRIPTIONS {
+        let Some(Value::Struct(fields)) = save.gvas.get_mut(meta, index).map(|p| &mut p.value) else {
+            panic!("no {meta} {index}");
+        };
+        fields.push(build::flag(RACE_CLAIM[0], on));
+        fields.push(build::flag(RACE_CLAIM[1], on));
+        fields.push(build::prop(RACE_CLAIM[2], Value::Int8(9)));
+    }
+}
+
+fn claims(save: &saves::Save) -> [bool; 3] {
+    DESCRIPTIONS.map(|(meta, index)| {
+        let has = RACE_CLAIM.map(|field| save.gvas.get(meta, index).unwrap().field(field).is_some());
+        assert!(has == [has[0]; 3], "{meta} {index}: {has:?}");
+        has[0]
+    })
+}
+
+fn with_sql(db: &[u8], sql: &str) -> Vec<u8> {
+    let db = Db::open(db).unwrap();
+    db.conn.execute_batch(sql).unwrap();
+    db.bytes().unwrap()
+}
+
+#[test]
+fn a_new_season_describes_the_older_copy_it_replaced_like_the_career() {
+    use crate::games::f1_manager_24::{career::tests::fixture_db, saves::tests::career_file};
+    for (sql, left) in [(NO_WEEKEND, false), (OPEN_WEEKEND, true), ("", true)] {
+        let bytes = with_sql(&fixture_db(), sql);
+        let mut save = saves::Save::parse(&career_file([&bytes, &bytes, b"oldest"])).unwrap();
+        claim_a_race(&mut save, true);
+        super::start::refresh(&Db::open(&bytes).unwrap(), &mut save).unwrap();
+        let back = saves::Save::parse(&save.to_bytes()).unwrap();
+        assert_eq!(claims(&back), [left, left, true], "after `{sql}`");
+    }
+}
+
+#[test]
+fn a_repair_takes_a_race_weekend_only_from_a_description_whose_database_has_none_open() {
+    let d = Dir::new("feeder-claim");
+    let path = stuck_feeder_save(&d);
+    let stuck = saves::read(&path).unwrap();
+    let all = [NO_WEEKEND, OPEN_WEEKEND, ""];
+    for (on, [main, first, second], left) in [
+        (true, all, [false, true, true]),
+        (true, [OPEN_WEEKEND, "", NO_WEEKEND], [true, true, false]),
+        (true, ["", NO_WEEKEND, OPEN_WEEKEND], [true, false, true]),
+        (false, [NO_WEEKEND; 3], [true; 3]),
+    ] {
+        let mut save = stuck.clone();
+        save.db = with_sql(&stuck.db, main);
+        save.older = [
+            with_sql(&stuck.older[0], first),
+            with_sql(&stuck.older[1], second),
+        ];
+        claim_a_race(&mut save, on);
+        std::fs::write(&path, save.to_bytes()).unwrap();
+        assert_eq!(claims(&saves::read(&path).unwrap()), [true; 3]);
+        assert!(super::start::repair_feeder(&d.0, &path).unwrap());
+        let back = saves::read(&path).unwrap();
+        assert_eq!(claims(&back), left, "said on: {on}, main `{main}`");
+        assert_ne!(back.db, save.db);
+        assert_eq!(back.meta().unwrap().day, save.meta().unwrap().day);
+    }
 }
 
 #[test]

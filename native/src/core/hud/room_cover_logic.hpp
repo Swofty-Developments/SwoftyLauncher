@@ -20,19 +20,25 @@ enum class Why { none, shown, failed, timeout };
 enum class Event { none, went_up, came_off };
 
 // Why the game is shown under a room launch's cover before the room is ready.
-enum class Lift { none, stalled, device, asked };
+enum class Lift { none, stalled, device, asked, save, question };
 
 inline const char *lift_name(Lift l)
 {
-    return l == Lift::stalled  ? "the start makes no progress"
-           : l == Lift::device ? "the game asks about a device"
-           : l == Lift::asked  ? "the player asked for the game"
-                               : "none";
+    return l == Lift::stalled    ? "the start makes no progress"
+           : l == Lift::device   ? "the game asks about a device"
+           : l == Lift::asked    ? "the player asked for the game"
+           : l == Lift::save     ? "the game could not load the save, or asks about it"
+           : l == Lift::question ? "the game asks something the launcher does not know"
+                                 : "none";
 }
 
 // The line under the shown game. taken: the player has it, and nothing presses the title for them any more.
 inline const char *lift_line(Lift l, bool menus_reached, bool taken)
 {
+    if (l == Lift::save && !menus_reached)
+        return "F1 25 has a problem with your save. Read its message and choose an answer yourself.";
+    if (l == Lift::question && !menus_reached)
+        return "F1 25 asks you something. Read it and choose yourself, then the start goes on.";
     if (menus_reached)
         return "This is F1 25. The room goes on by itself.";
     if (!taken)
@@ -51,6 +57,25 @@ constexpr const char *LIFTED_STEP = "Waiting for you in F1 25";
 // The messages the game holds its front end for until the player answers: a connected device it has no controls for,
 // and the device the player used being gone.
 inline bool device_message(std::string_view id) { return id == "device_not_supported_msg" || id == "device_unplugged"; }
+
+enum class Kind { none, room, session };
+
+// What a game message before the main menu means for a start that presses buttons for the player.
+enum class Ask { none, device, save, unknown };
+
+// The questions about a save (Game_SaveUi_StepSaveLoadMessageDialogs, re 0x14365e360) can end in one being overwritten or
+// deleted. The box of the EA log-in (ea_login_start) closes by itself. Every other message may be a question too.
+inline Ask ask_of(std::string_view id)
+{
+    auto has = [&](std::string_view part) { return id.find(part) != std::string_view::npos; };
+    if (device_message(id))
+        return Ask::device;
+    if (id.empty() || id == "ea_login_start")
+        return Ask::none;
+    if (has("save") || has("corrupt") || has("overwrite") || has("delete") || id.substr(0, 5) == "load_" || has("_load_"))
+        return Ask::save;
+    return Ask::unknown;
+}
 
 constexpr uint64_t STALL_MS = 25000;
 constexpr uint64_t LIFTED_CAP_MS = 600000;
@@ -161,7 +186,7 @@ private:
 };
 
 // Who has the shown game. A stalled start still presses the title, which passes a slow one after minutes, until the
-// player presses something, asks for the game or gets a question about a device.
+// player presses something, asks for the game or gets a question from the game.
 class Hand {
 public:
     void lifted(Lift why)
@@ -173,7 +198,7 @@ public:
     // True when the player gets the game with this.
     bool take(Lift why)
     {
-        if (why == Lift::none || (taken_ && why != Lift::device))
+        if (why == Lift::none || (taken_ && why != Lift::device && why != Lift::save))
             return false;
         why_ = why;
         return !std::exchange(taken_, true);
@@ -208,12 +233,139 @@ private:
     bool due_ = false;
 };
 
+// The questions the game has asked since the start began. Nothing answers them but the player: message() and
+// save_failed() are true when the presses have to stop, which holds until the main menu.
+class Questions {
+public:
+    // saves: false with SWOFTY_SAVE_QUESTION=0, when only a question about a device counts.
+    void begin(Kind kind, bool saves)
+    {
+        kind_ = kind;
+        saves_ = saves;
+    }
+
+    // over: the cover has ended and the main menu is still to come.
+    bool message(std::string_view id, bool menus_reached, bool title_passed, bool over)
+    {
+        Ask ask = ask_of(id);
+        if (ask == Ask::device && kind_ == Kind::room) {
+            asked_ = Lift::device;
+            return true;
+        }
+        if (kind_ == Kind::none || !saves_ || menus_reached)
+            return false;
+        if (ask == Ask::save) {
+            asked_ = Lift::save;
+            return true;
+        }
+        // Past the title a session shows messages of its own.
+        if (ask != Ask::unknown || over || (kind_ == Kind::session && title_passed))
+            return false;
+        if (asked_ == Lift::none)
+            asked_ = Lift::question;
+        return true;
+    }
+
+    bool save_failed(bool menus_reached)
+    {
+        if (kind_ == Kind::none || !saves_ || menus_reached)
+            return false;
+        asked_ = Lift::save;
+        return true;
+    }
+
+    // A message that may only be a notice shows the game once the start stands still.
+    Lift lift(bool stalled, bool lifted) const { return asked_ == Lift::question && !stalled && !lifted ? Lift::none : asked_; }
+
+private:
+    Kind kind_ = Kind::none;
+    bool saves_ = true;
+    Lift asked_ = Lift::none;
+};
+
+// What a room start tells the player once the game gets no profile.
+enum class SaveNotice { none, failed, waiting };
+
+constexpr uint64_t SAVE_FAILED_MS = 15000, SAVE_WAIT_MS = 120000;
+
+// A room start holds the front end before the main menu until the profile has loaded (direct_start.cpp). A save the game
+// can't read at all never reaches the load the core sees, so neither a load nor a failed one follows. The game asks
+// load_retry_confirmation_msg and then save_disable_msg, and wants to go on without the save. After a load that failed it
+// offers to overwrite the save and goes on without another load. Either, together with the hold, is a load that won't come;
+// alone it is a question the player can still go back from. A load that comes after all ends the notice, and the start goes
+// on. In the logs of 295 room starts that reached the main menu the profile had loaded before the game wanted to go on in
+// every one, so none was ever held here.
+class SaveWait {
+public:
+    // on: false for any start but a room's, and with SWOFTY_ROOM_SAVE_NOTICE=0.
+    void begin(bool on) { on_ = on; }
+
+    void message(std::string_view id, uint64_t now)
+    {
+        if (id == "save_disable_msg")
+            failed(now);
+    }
+
+    // The game goes on without the save, or the load it did failed.
+    void failed(uint64_t now)
+    {
+        without_ = true;
+        without_at_ = now;
+    }
+
+    // The game wants to go on to the main menu and is held for the profile.
+    void held(uint64_t now)
+    {
+        if (!held_)
+            held_at_ = now;
+        held_ = true;
+    }
+
+    void loaded() { loaded_ = true; }
+
+    SaveNotice notice(uint64_t now) const
+    {
+        if (!on_ || !held_ || loaded_)
+            return SaveNotice::none;
+        if (without_ && now >= std::max(held_at_, without_at_) + SAVE_FAILED_MS)
+            return SaveNotice::failed;
+        return now >= held_at_ + SAVE_WAIT_MS ? SaveNotice::waiting : SaveNotice::none;
+    }
+
+private:
+    bool on_ = false, held_ = false, without_ = false, loaded_ = false;
+    uint64_t held_at_ = 0, without_at_ = 0;
+};
+
+constexpr size_t SAVE_LINES = 3;
+
+inline const char *save_line(SaveNotice n, size_t i)
+{
+    constexpr const char *FAILED[SAVE_LINES] = {
+        "F1 25 didn't load your save, so the room can't start.",
+        "Close F1 25 with Alt+F4 or with Stop in Swofty Launcher, then start it once without a room.",
+        "Check your careers. If one is missing, don't play on, and press Send logs in Swofty Launcher."};
+    constexpr const char *WAITING[SAVE_LINES] = {
+        "F1 25 hasn't loaded your save yet, so the room can't start yet.", "If F1 25 asks you something, answer it.",
+        "If nothing changes, close F1 25 with Alt+F4 or with Stop in Swofty Launcher, then start it once without a room."};
+    if (n == SaveNotice::none || i >= SAVE_LINES)
+        return "";
+    return n == SaveNotice::failed ? FAILED[i] : WAITING[i];
+}
+
+// The step a room's status names while the notice stands; the launcher knows both by this text (SAVE_STEPS in
+// packages/core).
+inline const char *save_step(SaveNotice n)
+{
+    return n == SaveNotice::failed    ? "F1 25 didn't load your save"
+           : n == SaveNotice::waiting ? "F1 25 hasn't loaded your save yet"
+                                      : "";
+}
+
 inline const char *why_name(Why w)
 {
     return w == Why::shown ? "shown" : w == Why::failed ? "failed" : w == Why::timeout ? "timeout" : "none";
 }
-
-enum class Kind { none, room, session };
 
 inline Kind request_kind(const std::string &env, const std::string &file_text)
 {

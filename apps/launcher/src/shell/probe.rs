@@ -104,14 +104,19 @@ impl Shell {
         self.note_slow("probe", self.page_name(), started);
     }
 
-    pub(super) fn take_low_memory(&mut self, now: Option<Shortage>, cx: &mut Context<Self>) {
+    pub(super) fn take_low_memory(&mut self, now: Option<Shortage>, running: bool, cx: &mut Context<Self>) {
         if self.low_memory == now {
             return;
         }
         let same = matches!((&self.low_memory, &now), (Some(was), Some(now)) if was.same_kind(now));
         if !same {
             let left = swofty_core::diagnostics::live_memory::now().unwrap_or_default();
-            crate::app::app_log::note(&format!("memory before Play: short {now:?}; {left}"));
+            let when = if running {
+                "with the game running"
+            } else {
+                "before Play"
+            };
+            crate::app::app_log::note(&format!("memory {when}: short {now:?}; {left}"));
         }
         self.low_memory = now;
         cx.notify();
@@ -259,10 +264,12 @@ impl Shell {
             .launch_failed
             .as_ref()
             .filter(|f| f.at > self.seen.launch_failed)
+            // Its question can start the game again, so it waits until the stopped start put the game files back.
+            .filter(|f| !(f.asks() && self.launching.launch.is_some()))
         {
             self.seen.launch_failed = f.at;
             self.launching.notice = Some(launch_headline(f));
-            show_launch_failed(f, window, cx);
+            show_launch_failed(f, cx.entity().downgrade(), window, cx);
         }
         if let Some(n) = probe
             .integrity_missing
@@ -304,6 +311,20 @@ impl Shell {
             crate::app::app_log::note(&format!("play: {text}"));
             let note = Notification::warning(text)
                 .title(crate::services::play_checks::hud_editor_title())
+                .autohide(false);
+            self.addons.toasts.push(note);
+        }
+        if let Some(text) = self.launching.left_out_db_warning(&self.store) {
+            crate::app::app_log::note(&format!("play: {text}"));
+            let note = Notification::warning(text)
+                .title(crate::services::play_checks::left_out_db_title())
+                .autohide(false);
+            self.addons.toasts.push(note);
+        }
+        if let Some(text) = self.launching.missing_entrants_warning(&self.store) {
+            crate::app::app_log::note(&format!("play: {text}"));
+            let note = Notification::warning(text)
+                .title(crate::services::play_checks::missing_entrants_title())
                 .autohide(false);
             self.addons.toasts.push(note);
         }

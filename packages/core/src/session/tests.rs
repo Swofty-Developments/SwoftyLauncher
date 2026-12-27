@@ -184,6 +184,19 @@ fn profiles_are_on_unless_turned_off() {
 }
 
 #[test]
+fn a_rooms_addons_are_installed_by_themselves_unless_turned_off() {
+    assert!(serde_json::from_str::<Config>("{}").unwrap().room_addons_auto);
+    let json = serde_json::to_string(&Config::default()).unwrap();
+    assert!(!json.contains("room_addons_auto"));
+    let off = Config {
+        room_addons_auto: false,
+        ..Config::default()
+    };
+    let json = serde_json::to_string(&off).unwrap();
+    assert!(!serde_json::from_str::<Config>(&json).unwrap().room_addons_auto);
+}
+
+#[test]
 fn off_addons_are_left_out_of_updates_unless_turned_on() {
     assert!(!Config::default().update_off_addons);
     assert!(!serde_json::from_str::<Config>("{}").unwrap().update_off_addons);
@@ -296,6 +309,20 @@ fn discord_rich_presence_is_opt_in_and_remembered() {
 }
 
 #[test]
+fn store_start_is_independent_after_migrating_shared_preference() {
+    use crate::game::GameId::*;
+    let mut config: Config = serde_json::from_str(r#"{"launch":{"start_steam":false}}"#).unwrap();
+    assert!(!config.launch.start_store_for(F1Manager24));
+    config.launch.set_start_store_for(F1Manager24, true);
+    assert!(!config.launch.start_store);
+    config.launch.set_start_store_for(F1_25, true);
+    let saved: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+    assert!(saved.launch.start_store_for(F1_25));
+    assert!(saved.launch.start_store_for(F1Manager24));
+    assert!(!saved.launch.start_store_for(Overcooked2));
+}
+
+#[test]
 fn starting_the_store_is_on_unless_turned_off() {
     assert!(Config::default().launch.start_store);
     let old: Config = serde_json::from_str(r#"{ "launch": { "winedebug": "-all" } }"#).unwrap();
@@ -343,6 +370,20 @@ fn config_remembers_vr_per_profile() {
     assert_eq!(back.launch_mode("Other"), LaunchMode::Normal);
     config.set_launch_mode("Default", LaunchMode::Normal);
     assert!(config.vr_profiles.is_empty());
+}
+
+#[test]
+fn config_remembers_cleared_notices_per_account() {
+    let mut config = Config::default();
+    assert!(
+        !serde_json::to_string(&config)
+            .unwrap()
+            .contains("notices_cleared")
+    );
+    config.notices_cleared.insert("u_1".into(), "n_5".into());
+    let back: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+    assert_eq!(back.notices_cleared["u_1"], "n_5");
+    assert!(!back.notices_cleared.contains_key("u_2"));
 }
 
 #[test]
