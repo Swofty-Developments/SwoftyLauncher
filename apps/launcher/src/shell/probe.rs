@@ -28,6 +28,8 @@ pub(crate) struct GameWatch {
     pub(crate) processes: Vec<GameProcess>,
     /// The running game has frozen, which the status strip says until it draws again or closes.
     pub(crate) frozen: bool,
+    /// The running game still loads and Windows marks its window as not responding.
+    pub(crate) loading_silent: bool,
     pub(crate) owners: Vec<Owner>,
     pub(crate) session: Option<SessionRecord>,
     pub(crate) build: Option<Busy>,
@@ -44,6 +46,7 @@ impl GameWatch {
             rediscover: true,
             processes: Vec::new(),
             frozen: false,
+            loading_silent: false,
             owners: Vec::new(),
             session: None,
             build: None,
@@ -165,6 +168,7 @@ impl Shell {
             self.game.processes.clone(),
             self.game.session.clone(),
             self.game.frozen,
+            self.game.loading_silent,
         );
         let was_live = self.launching.launch.is_some();
         self.requests = probe.requests;
@@ -203,6 +207,7 @@ impl Shell {
         self.game
             .take_processes(probe.busy.take(), std::mem::take(&mut probe.processes));
         self.game.frozen = probe.frozen;
+        self.game.loading_silent = probe.loading_silent;
         self.sync_shaders(false, cx);
         self.game.attribute();
         self.finish_launch(&probe);
@@ -218,6 +223,7 @@ impl Shell {
                     self.game.processes.clone(),
                     self.game.session.clone(),
                     self.game.frozen,
+                    self.game.loading_silent,
                 )
             || self.painted.elapsed() >= REPAINT
         {

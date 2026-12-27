@@ -197,6 +197,7 @@ UNITS = [
     Unit('focus_hold', 'Pad focus hold unit test'),
     Unit('replay_grid', 'Replay recorder grid guard unit test'),
     Unit('replay_read', 'Replay stored state guard unit test'),
+    Unit('saved_race', 'Saved race log unit test'),
     Unit('replay_angle', 'Replay wheel angle guard unit test'),
     Unit('overtake_log', 'Overtake log replay limit unit test'),
     Unit('rnd_suppliers', 'R&D supplier budget unit test'),
