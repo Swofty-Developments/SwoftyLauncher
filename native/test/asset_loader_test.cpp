@@ -1,7 +1,7 @@
 // Host-native unit test for the load-stall report's asset loader and memory section
 // (native/src/core/diagnostics/asset_loader_logic.hpp): every loader state, the queue and the unfinished files, the resource
-// the loader waits with, the temporary memory's figures, unreadable and moved fields, and the sums of the memory line. Built
-// and run by native/test/run_tests.sh asset_loader.
+// the loader waits with, a swap, requests left behind, the temporary memory's figures, unreadable and moved fields, and the
+// sums of the memory line. Built and run by native/test/run_tests.sh asset_loader.
 
 #include "core/diagnostics/asset_loader_logic.hpp"
 
@@ -160,7 +160,8 @@ static void test_waits_for_room()
     CHECK(g.text() == "  asset loader: state 2 (waits for room in its temporary memory); waiting requests 3; files read but not "
                       "finished 0\n"
                       "    file in hand: resources done 3 of 9\n"
-                      "    waits with resource eaid://some_package/some.image, biggest temporary piece 12.00 MB\n"
+                      "    waits with resource eaid://some_package/some.image, temporary pieces 3, together "
+                      "19.00 MB, biggest 12.00 MB\n"
                       "    temporary memory: 48.00 of 64.00 MB used, largest free piece 4.00 MB\n");
     g.m.put<uint64_t>(Game::resource, 1);
     CHECK(has(g.text(), "waits with resource eaid://some_package/some.image\n"));
@@ -170,21 +171,56 @@ static void test_waits_for_room()
     CHECK(!has(g.text(), "waits with resource"));
 }
 
-static void test_swap_and_other_states()
+static void test_swap()
 {
     Game g;
     g.waits();
-    g.m.put<uint64_t>(Game::loader + al::kSwap, 0x77);
-    CHECK(has(g.text(), "state 2 (waits for a resource to be swapped)"));
+    constexpr uint64_t swap = Game::info + 0x400;
+    g.m.put<uint64_t>(Game::loader + al::kFile, 0);
+    g.m.put<uint64_t>(Game::loader + al::kBlocked + 8, 0xdead0000);
+    g.m.put<uint64_t>(Game::loader + al::kSwap, swap);
+    g.m.put<uint64_t>(swap + al::kSwapResource, Game::resource);
+    g.m.put<uint8_t>(Game::resource + al::kStatus, 4);
+    CHECK(has(g.text(), "state 2 (waits for the old data of a resource it swaps)"));
+    CHECK(has(g.text(), "waits with resource eaid://some_package/some.image\n"));
+    g.m.put<uint8_t>(Game::resource + al::kStatus, 0);
+    CHECK(has(g.text(), "state 2 (waits for room in its temporary memory, to swap a resource)"));
+    CHECK(has(g.text(), "some.image, temporary pieces 3, together 19.00 MB, biggest 12.00 MB\n"));
+    g.m.put<uint64_t>(swap + al::kSwapResource, 0xdead0000);
+    CHECK(has(g.text(), "state 2 (waits, the reason is not readable)"));
     CHECK(!has(g.text(), "waits with resource"));
-    g.m.put<uint64_t>(Game::loader + al::kSwap, 0);
+    g.m.put<uint64_t>(Game::loader + al::kSwap, 0xdead0000);
+    CHECK(has(g.text(), "state 2 (waits, the reason is not readable)"));
+}
+
+static void test_other_states()
+{
+    Game g;
+    g.waits();
     g.m.put<uint32_t>(Game::loader + al::kState, al::kReading);
     CHECK(has(g.text(), "state 1 (reads a file)"));
     CHECK(!has(g.text(), "waits with resource"));
+    g.m.put<uint32_t>(Game::loader + al::kState, al::kStopped);
+    CHECK(has(g.text(), "state 0 (stands still after a look at a swap that was not ready)"));
     g.m.put<uint32_t>(Game::loader + al::kState, al::kFailed);
     CHECK(has(g.text(), "state 4 (had a failed read)"));
     g.m.put<uint32_t>(Game::loader + al::kState, 5);
     CHECK(g.text() == "  asset loader: not readable\n");
+}
+
+static void test_left_behind()
+{
+    const char *line = "    requests wait although nothing is in hand: none is taken before another request comes\n";
+    Game g;
+    CHECK(!has(g.text(), line));
+    g.m.put<uint64_t>(Game::loader + al::kQueueEnd, Game::queue + 5 * 8);
+    CHECK(has(g.text(), "state 3 (has nothing in hand); waiting requests 5;"));
+    CHECK(has(g.text(), line));
+    g.m.put<uint64_t>(Game::loader + al::kSwap, 0x77);
+    CHECK(!has(g.text(), line));
+    g.m.put<uint64_t>(Game::loader + al::kSwap, 0);
+    g.m.put<uint64_t>(Game::loader + al::kFile, Game::info);
+    CHECK(!has(g.text(), line));
 }
 
 static void test_unfinished_files()
@@ -255,6 +291,8 @@ static void test_memory()
     CHECK(has(memory_text(m), "(7 processes, 1 not readable)"));
     m.game = 60 * GB;
     CHECK(has(memory_text(m), "everything else 0.0 GB"));
+    m.processes = 0;
+    CHECK(has(memory_text(m), ", launcher not seen\n"));
     m.launcher_read = false;
     CHECK(!has(memory_text(m), "everything else"));
     CHECK(has(memory_text(m), "launcher not readable"));
@@ -294,7 +332,9 @@ int main()
 {
     test_idle();
     test_waits_for_room();
-    test_swap_and_other_states();
+    test_swap();
+    test_other_states();
+    test_left_behind();
     test_unfinished_files();
     test_heap();
     test_not_readable();
