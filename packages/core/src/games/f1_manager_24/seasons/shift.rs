@@ -593,6 +593,7 @@ fn body(
         }
     }
     figures::mark(conn)?;
+    super::bonuses::install(conn)?;
     let removed = allocation::trim(conn)?;
     repairs.extend(allocation::told(conn, removed)?);
     allocation::mark(conn)?;
