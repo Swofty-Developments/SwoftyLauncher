@@ -210,7 +210,10 @@ impl Client {
 
     /// Sends an add-on's invite (`POST /v1/social/invites`); its id.
     pub fn addon_invite(&self, to: &str, game: &str, addon: &str, join: &str, text: &str) -> Result<String> {
-        let body = json!({ "to": to, "game": game, "addon": { "id": addon, "join": join, "text": text } });
+        let mut body = json!({ "to": to, "game": game, "addon": { "id": addon, "join": join } });
+        if !text.trim().is_empty() {
+            body["addon"]["text"] = text.into();
+        }
         let answer: InviteAnswer = self.call("POST", "/v1/social/invites", Some(&body))?;
         Ok(answer.invite.id)
     }
@@ -306,11 +309,35 @@ impl Client {
 
     /// Tells the server what the launcher is doing; `None` clears it.
     pub fn presence(&self, activity: Option<&ActivityReport>) -> Result<()> {
-        let body = json!({ "activity": activity });
-        self.api
-            .call_json::<Value>("PUT", "/v1/social/presence", Some(&body))
-            .map(drop)
-            .map_err(SocialError::from)
+        let put = |activity: Option<&ActivityReport>| {
+            let body = json!({ "activity": activity });
+            self.api
+                .call_json::<Value>("PUT", "/v1/social/presence", Some(&body))
+                .map(drop)
+                .map_err(SocialError::from)
+        };
+        let sent = put(activity);
+        let (Err(e), Some(report)) = (&sent, activity) else {
+            return sent;
+        };
+        let Some(addon) = &report.addon else {
+            return sent;
+        };
+        if !matches!(e.status(), 400 | 403 | 422) {
+            return sent;
+        }
+        // A refused update leaves the one before it showing, so it goes again without the add-on's part.
+        let plain = ActivityReport {
+            addon: None,
+            ..report.clone()
+        };
+        put(Some(&plain))?;
+        if matches!(e.status(), 400 | 422)
+            && let Some(api) = crate::launcher_api::current()
+        {
+            api.refused_activity(addon);
+        }
+        Ok(())
     }
 
     /// Up to `limit` messages with `user_id` before the message `before` (the newest without it), oldest first.

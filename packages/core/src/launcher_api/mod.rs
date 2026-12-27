@@ -22,6 +22,7 @@ use swofty_addon::social::{
 };
 
 use crate::social::{AddonActivity, Friendship, RecentPlayer, Status, UserCard};
+use crate::time::now_secs;
 use limits::{ACTIVITY_EVERY, Limits};
 
 /// What an add-on's Friends switch is before the player touches it.
@@ -47,6 +48,8 @@ pub struct Invited {
     pub join: String,
     pub text: String,
     pub at: i64,
+    /// Unix seconds; past it the invite is gone.
+    pub expires_at: Option<i64>,
 }
 
 /// What the launcher already holds about the player's friends.
@@ -152,6 +155,8 @@ struct State {
     limits: Limits,
     activity: BTreeMap<String, Shown>,
     answered: HashSet<String>,
+    /// Add-on ids and texts the server turned down, which are not sent again.
+    refused: HashSet<(String, String)>,
     order: u64,
 }
 
@@ -370,6 +375,7 @@ impl Api {
             .invites
             .iter()
             .filter(|i| i.addon == addon && !answered.contains(&i.id))
+            .filter(|i| i.expires_at.is_none_or(|at| at > now_secs()))
             .collect()
     }
 
@@ -466,6 +472,12 @@ impl Api {
                 let text: String = param(params, "text")?;
                 let join: Option<String> = param(params, "join")?;
                 line(&text)?;
+                if text.trim().is_empty() {
+                    return Err(refused("text is needed"));
+                }
+                if self.state().refused.contains(&(addon.to_owned(), text.clone())) {
+                    return Err(refused("the server turned this text down"));
+                }
                 if let Some(join) = &join {
                     join_data(join)?;
                 }
@@ -505,6 +517,7 @@ impl Api {
                 answer(SentInvite { id })
             }
             "invites" => {
+                server_has_it()?;
                 let open: Vec<AddonInvite> = self
                     .open_invites(addon, &snapshot)
                     .into_iter()
@@ -513,6 +526,7 @@ impl Api {
                 answer(open)
             }
             "answer_invite" => {
+                server_has_it()?;
                 let id: String = param(params, "id")?;
                 let accept: bool = param(params, "accept")?;
                 let join = self
@@ -610,8 +624,18 @@ impl Api {
             .filter(|(addon, _)| self.social.friends_allowed(addon))
             .filter_map(|(_, shown)| shown.now.as_ref())
             .filter(|set| set.game == game)
+            .filter(|set| {
+                let text = (set.activity.id.clone(), set.activity.text.clone());
+                !state.refused.contains(&text)
+            })
             .max_by_key(|set| set.order)
             .map(|set| set.activity.clone())
+    }
+
+    /// Stops sending an activity the server turned down.
+    pub fn refused_activity(&self, activity: &AddonActivity) {
+        let text = (activity.id.clone(), activity.text.clone());
+        self.state().refused.insert(text);
     }
 
     /// Forgets what add-ons set for a game that closed.

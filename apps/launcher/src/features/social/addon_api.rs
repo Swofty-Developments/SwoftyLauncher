@@ -122,6 +122,7 @@ fn invited(n: &Notification, now: i64) -> Option<Invited> {
         join: addon["join"].as_str()?.to_owned(),
         text: addon["text"].as_str().unwrap_or_default().to_owned(),
         at: n.at,
+        expires_at: n.data["expires_at"].as_i64(),
     })
 }
 

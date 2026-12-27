@@ -333,7 +333,8 @@ A Rust helper calls `cx.friends()`, `cx.recent_players(limit)`, `cx.player(id)`,
 - Each add-on has a **Friends** switch on its page in the launcher, shown once the add-on has asked. It is off until the player turns it on. Until then `friends`, `recent_players`, `player`, `set_activity`, `invite`, `invites` and `answer_invite` answer `not_allowed`.
 - A player's `id` is made for your add-on. Another add-on sees a different id for the same person.
 - Send `invite` only while you handle an `event` of a control the player used. Over the link, add `"by_player": true` only for the player's own act.
-- `join` data is given only to the add-on that set it.
+- `join` data is given only to the add-on that set it. An invite needs a non-empty `join` and lasts 10 minutes.
+- `set_activity` needs some text. The server screens it and refuses links; a text it turned down answers `refused` afterwards.
 - An add-on that sends friend data to a server of its own must say so on its page.
 
 Errors carry `{ code, message }`. Over host calls the reply's `error` string holds that object as JSON.
@@ -347,7 +348,7 @@ busy           over a limit; retry_after is in seconds
 failed         anything else
 ```
 
-Limits per add-on: activity changes once per 5 s (the newest wins), 5 invites a minute and one per friend per 30 s, `open` once per 2 s.
+Limits per add-on: activity changes once per 5 s (the newest wins), 5 invites a minute and one per friend per 30 s (the server also allows you 20 in 10 minutes), `open` once per 2 s.
 
 ### The link
 

@@ -81,6 +81,7 @@ fn setup() -> (tempdir::Dir, Arc<Fake>, Arc<Api>) {
             join: "room".into(),
             text: String::new(),
             at: 0,
+            expires_at: None,
         }],
     };
     let api = Arc::new(Api::new(dir.path(), fake.clone()).unwrap());
@@ -216,6 +217,33 @@ fn invites_and_activity_are_limited() {
     assert_eq!(api.activity_at("f1_25", start).unwrap().text, "one");
     let later = start + Duration::from_secs(5);
     assert_eq!(api.activity_at("f1_25", later).unwrap().text, "three");
+}
+
+#[test]
+fn expired_invites_and_refused_texts_are_gone() {
+    let (_dir, fake, api) = setup();
+    fake.snapshot.lock().unwrap().invites[0].expires_at = Some(1);
+    let invites = api
+        .call(caller("you.mine", false), "invites", &json!({}))
+        .unwrap();
+    assert_eq!(invites, json!([]));
+    let answered = api.call(
+        caller("you.mine", false),
+        "answer_invite",
+        &json!({ "id": "i1", "accept": true }),
+    );
+    assert_eq!(code(answered), ErrorCode::Refused);
+    api.refused_activity(&AddonActivity {
+        id: "you.mine".into(),
+        text: "bad".into(),
+        join: None,
+    });
+    let again = api.call(
+        caller("you.mine", false),
+        "set_activity",
+        &json!({ "text": "bad" }),
+    );
+    assert_eq!(code(again), ErrorCode::Refused);
 }
 
 fn talk(port: u16, first: &str) -> (TcpStream, Option<Value>) {
