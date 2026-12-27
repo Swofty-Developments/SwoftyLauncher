@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/career/hub_calendar_logic.hpp"
 
@@ -17,7 +18,12 @@
 // judge says nothing when a figure it needs did not read. It gives the player the benefit of the doubt with a race
 // weekend that runs today or shares its day with another. At the end of a year the championship is a season ahead of the
 // calendar until the next year begins, so round 1 not started a season ahead says nothing. A new season whose calendar
-// has no race weekend at all yet says nothing either.
+// has no race weekend at all yet says nothing either. Career Mode Editor doesn't edit a career with two players, so
+// they are never sent to the repair.
+//
+// Add-ons may still write dates after Team HQ opens: Career Mode Editor puts the dates of added rounds back after a
+// load. So a warning waits for a second look (SecondLook), SECOND_LOOK_MS later in the same Team HQ visit, and is only
+// given when both looks say the same.
 
 namespace runtime::race_dates_warning {
 
@@ -31,7 +37,8 @@ struct Warning {
     bool operator==(const Warning &) const = default;
 };
 
-inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weekend &w, uint32_t season, int championship)
+inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weekend &w, uint32_t season, int championship,
+                     bool two_players = false)
 {
     namespace hc = hub_calendar;
     if (!w.round || w.round > w.rounds || w.progress > hc::WEEKEND_COMPLETE || championship < 0 || d.unknown || d.first < 0 ||
@@ -55,7 +62,7 @@ inline Warning judge(const hub_calendar::RaceDates &d, const hub_calendar::Weeke
     else if (w.round > out.last || (w.round == out.last && w.progress == hc::WEEKEND_COMPLETE))
         out.kind = Kind::gone;
     else
-        out.kind = championship == int(season) && d.weekends == out.last ? Kind::repair : Kind::ask;
+        out.kind = !two_players && championship == int(season) && d.weekends == out.last ? Kind::repair : Kind::ask;
     return out;
 }
 
@@ -109,6 +116,45 @@ private:
         bool operator==(const State &) const = default;
     };
     std::map<std::string, State> last_;
+};
+
+constexpr uint64_t SECOND_LOOK_MS = 5000;
+
+struct Seen {
+    std::string career;
+    int season = -1;
+    Warning warning;
+
+    bool operator==(const Seen &) const = default;
+};
+
+class SecondLook {
+public:
+    void look(uint64_t now, Seen seen)
+    {
+        waiting_ = seen.warning.kind != Kind::none;
+        at_ = now + SECOND_LOOK_MS;
+        seen_ = std::move(seen);
+    }
+
+    bool due(uint64_t now) const { return waiting_ && now >= at_; }
+    void cancel() { waiting_ = false; }
+
+    // Whether the second look agrees with the one before it. One that doesn't, but still has a warning, waits for the next.
+    bool agrees(uint64_t now, const Seen &seen)
+    {
+        if (waiting_ && seen == seen_) {
+            waiting_ = false;
+            return true;
+        }
+        look(now, seen);
+        return false;
+    }
+
+private:
+    bool waiting_ = false;
+    uint64_t at_ = 0;
+    Seen seen_;
 };
 
 struct Text {

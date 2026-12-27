@@ -221,20 +221,22 @@ A date counts as left when it is a race weekend of the player's calendar for the
 
 In a career with two human drivers there is no single player calendar, so the core counts the driver calendar with the most race weekends.
 
-When rounds are left without a date, the player gets the game's own popup with what to do, and the log a second line:
+When rounds are left without a date, the core counts again 5 seconds later in the same Team HQ visit, because an add-on may still be writing dates after a load. When both counts say the same, the log gets a second line:
 
 ```text
-[career] race dates warning: 2 round(s) without a race date, the season stops after round 20 of 22 (the calendar repair can shorten the season); the player is told
+[career] race dates warning: 2 round(s) without a race date, the season stops after round 20 of 22 (the calendar repair can shorten the season); the popup is off (SWOFTY_RACE_DATES_POPUP=1 turns it on)
 ```
+
+With `SWOFTY_RACE_DATES_POPUP=1` the game's own popup tells the player what to do. It is off by default:
 
 | Case | What the popup says |
 | --- | --- |
 | The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Keep a copy of the save and repair before that last round is finished |
-| The repair can't put it right, because a race weekend lies outside the season or the calendar and the championship are in different seasons | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
+| The repair can't put it right: a race weekend lies outside the season, the calendar and the championship are in different seasons, or the career has two players | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
 | No date is left | Don't advance, load a save from before the last round with a date was finished |
 | No round of the season has a date | Don't advance, keep a copy, ask for help with **Send logs** |
 
-The popup comes once per state of a career while the game runs, not at every visit: again when the case changes, after an earlier save is loaded that is in another case, and after the next game start. In a room only the host gets it. It shows in German, Spanish, Brazilian Portuguese, Korean, Russian and Simplified Chinese when the game runs in that language, and in English otherwise. When a figure doesn't read, the core says nothing. `SWOFTY_RACE_DATES_CHECK=0` turns off the lines and the popup.
+The line and the popup come once per state of a career while the game runs, not at every visit: again when the case changes, after an earlier save is loaded that is in another case, and after the next game start. In a room only the host's game does this. The popup shows in German, Spanish, Brazilian Portuguese, Korean, Russian and Simplified Chinese when the game runs in that language, and in English otherwise. When a figure doesn't read, the core says nothing. `SWOFTY_RACE_DATES_CHECK=0` turns off all of it.
 
 A career session enters `SessionStateCareerHub` (`#42843edb`) right after `StateSession` and leaves it in the same frame. As the hub opens, the core logs the player's calendar items running that day and the item the game's calendar check picks. When `StateSession` ends within 2 seconds of entering after the hub opened, the core logs `session ended <N> ms after start`, with the weekend and the calendar items again, before `session.end`:
 

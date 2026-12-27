@@ -46,9 +46,11 @@
 //
 // Last at each Team HQ entry comes one "[career] race dates" line: the rounds left, the dates left to race them on and
 // the season the calendar and the championship are each in (hc::race_dates). When rounds are left without a date, the
-// game's own popup tells the player once per state (race_dates_warning_logic.hpp). In a room only the host is told. With
-// two human drivers there is no single player calendar, so the driver calendar with the most race weekends is counted.
-// Both only read the career; SWOFTY_RACE_DATES_CHECK=0 leaves both out.
+// core looks again a few seconds later in the same visit (hub_calendar_tick) and, when that says the same, writes one
+// "[career] race dates warning" line per state (race_dates_warning_logic.hpp). With SWOFTY_RACE_DATES_POPUP=1 the game's
+// own popup tells the player too; in a room only the host. With two human drivers there is no single player calendar, so
+// the driver calendar with the most race weekends is counted. All of it only reads the career;
+// SWOFTY_RACE_DATES_CHECK=0 leaves it out.
 
 namespace swofty::game {
 struct ActivityDef;
@@ -75,7 +77,9 @@ constexpr const char *NO_PLAYER = "no single human driver";
 std::mutex lock;
 hc::SessionWatch watch;
 hc::AddLog adds;
+std::mutex warning_lock;
 race_dates_warning::Told told;
+race_dates_warning::SecondLook second_look;
 
 bool read_raw(uint64_t at, void *out, size_t n, void *)
 {
@@ -257,6 +261,16 @@ bool race_dates_off()
     return off;
 }
 
+bool race_dates_popup()
+{
+    static const bool on = [] {
+        char v[8] = {};
+        DWORD n = GetEnvironmentVariableA("SWOFTY_RACE_DATES_POPUP", v, sizeof v);
+        return n > 0 && n < sizeof v && !std::strcmp(v, "1");
+    }();
+    return on;
+}
+
 bool writable(uintptr_t p, size_t n)
 {
     MEMORY_BASIC_INFORMATION mbi{};
@@ -379,51 +393,83 @@ std::string game_language()
     return lang && lang->language && lang->language(code, sizeof code, &n) == SWOFTY_ASSET_OK ? code : "";
 }
 
-std::string career_key()
+bool career_now(SwoftyCareerState &s)
 {
     const SwoftyCareer *career = runtime::career_table();
-    SwoftyCareerState s{};
-    return career && career->state && career->state(&s) == SWOFTY_ASSET_OK ? s.key : "";
+    return career && career->state && career->state(&s) == SWOFTY_ASSET_OK;
 }
 
-void warn_race_dates(const hc::RaceDates &d, const hc::Weekend &w, uint32_t season, int championship)
+struct Count {
+    std::string stop;
+    hc::RaceDates dates;
+    uint32_t season = 0;
+    uint16_t day = 0;
+    int championship = -1;
+    bool two_players = false;
+};
+
+Count count_race_dates(Snapshot s)
+{
+    Count c;
+    if (s.stop == NO_PLAYER) {
+        c.two_players = true;
+        s = snapshot(true);
+    }
+    c.stop = s.stop;
+    c.season = s.season;
+    c.day = s.day;
+    if (!c.stop.empty())
+        return c;
+    mem::Trust trust(runtime::HEAP_TRUST_MS);
+    if (!hc::race_dates(s.calendar, s.day, s.layout, read_raw, nullptr, c.dates))
+        c.stop = "the calendar's activity list does not read";
+    c.championship = championship_season();
+    return c;
+}
+
+race_dates_warning::Seen look_at(const Count &c, const hc::Weekend &w)
+{
+    race_dates_warning::Seen seen;
+    SwoftyCareerState career{};
+    if (!c.stop.empty() || !career_now(career))
+        return seen;
+    seen.career = career.key;
+    seen.season = c.championship;
+    seen.warning = race_dates_warning::judge(c.dates, w, c.season, c.championship, c.two_players);
+    return seen;
+}
+
+void race_dates(const Snapshot &s, const hc::Weekend &w)
+{
+    if (race_dates_off())
+        return;
+    Count c = count_race_dates(s);
+    if (!c.stop.empty())
+        swofty::log("[career] race dates: not counted (%s)", c.stop.c_str());
+    else
+        swofty::log("%s", hc::race_dates_line(c.dates, w, c.day, c.season, c.championship).c_str());
+    std::lock_guard<std::mutex> g(warning_lock);
+    race_dates_warning::Seen seen = look_at(c, w);
+    if (seen.warning.kind == race_dates_warning::Kind::none)
+        told.forget(seen.career);
+    second_look.look(GetTickCount64(), std::move(seen));
+}
+
+void warn_race_dates(const race_dates_warning::Seen &seen)
 {
     namespace rw = race_dates_warning;
-    rw::Warning warning = rw::judge(d, w, season, championship);
-    std::string career = career_key();
-    if (!told.due(career, championship, warning))
+    if (runtime::online_career_guest() || !told.due(seen.career, seen.season, seen.warning))
         return;
-    const char *result = "left to the room's host";
-    if (!runtime::online_career_guest()) {
-        rw::Text text = rw::text(warning, game_language());
+    const char *result = "the popup is off (SWOFTY_RACE_DATES_POPUP=1 turns it on)";
+    if (race_dates_popup()) {
+        rw::Text text = rw::text(seen.warning, game_language());
         if (runtime::popup_show(text.title, text.body, "swofty_core (race dates)") != SWOFTY_ASSET_OK) {
-            told.forget(career);
+            told.forget(seen.career);
             result = "the popup is not available";
         } else
             result = "the player is told";
     }
-    swofty::log("[career] race dates warning: %s; %s", rw::describe(warning).c_str(), result);
-}
-
-void race_dates(Snapshot s, const hc::Weekend &w)
-{
-    if (race_dates_off())
-        return;
-    if (s.stop == NO_PLAYER)
-        s = snapshot(true);
-    if (!s.stop.empty()) {
-        swofty::log("[career] race dates: not counted (%s)", s.stop.c_str());
-        return;
-    }
-    mem::Trust trust(runtime::HEAP_TRUST_MS);
-    hc::RaceDates d;
-    if (!hc::race_dates(s.calendar, s.day, s.layout, read_raw, nullptr, d)) {
-        swofty::log("[career] race dates: not counted (the calendar's activity list does not read)");
-        return;
-    }
-    int championship = championship_season();
-    swofty::log("%s", hc::race_dates_line(d, w, s.day, s.season, championship).c_str());
-    warn_race_dates(d, w, s.season, championship);
+    swofty::log("[career] race dates warning: %s; %s", rw::describe(seen.warning).c_str(), result);
 }
 
 void opened()
@@ -575,6 +621,26 @@ void hub_calendar_team_hq()
     Snapshot calendar_now = team_hq_calendar();
     more_weekends(w);
     race_dates(calendar_now, w);
+}
+
+void hub_calendar_tick()
+{
+    uint64_t now = GetTickCount64();
+    std::lock_guard<std::mutex> g(warning_lock);
+    if (!second_look.due(now))
+        return;
+    SwoftyCareerState career{};
+    hc::Weekend w;
+    if (!career_now(career) || !career.hub || !current_weekend(w)) {
+        second_look.cancel();
+        return;
+    }
+    Count c = count_race_dates(snapshot());
+    race_dates_warning::Seen seen = look_at(c, w);
+    if (second_look.agrees(now, seen))
+        warn_race_dates(seen);
+    else if (c.stop.empty())
+        swofty::log("%s; the second look differs", hc::race_dates_line(c.dates, w, c.day, c.season, c.championship).c_str());
 }
 
 std::string hub_calendar_now() { return calendar(snapshot()); }

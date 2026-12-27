@@ -141,6 +141,50 @@ static void a_year_late()
     warns(dates(32, 0, 0, 32), weekend(1, 26, hc::WEEKEND_IN_PROGRESS), Kind::no_dates, 0, "round 1 opened without one", 3, 2);
 }
 
+static void two_players()
+{
+    rw::Warning w = rw::judge(dates(20, 5, 15), weekend(5, 22, hc::WEEKEND_COMPLETE), 4, 4, true);
+    expect(w.kind == Kind::ask && w.last == 20, "two players are never sent to the repair: " + show(w));
+    w = rw::judge(dates(20, 20, 0), weekend(20, 22, hc::WEEKEND_COMPLETE), 4, 4, true);
+    expect(w.kind == Kind::gone, "with no date left they get the same advice: " + show(w));
+    expect(rw::judge(dates(24, 4, 20), weekend(4, 24, hc::WEEKEND_COMPLETE), 0, 0, true).kind == Kind::none,
+           "a normal career of two says nothing");
+}
+
+static void second_look()
+{
+    const uint64_t wait = rw::SECOND_LOOK_MS;
+    auto at = [](size_t weekends) {
+        return rw::Seen{"a", 0, rw::judge(dates(weekends, 4, weekends - 4), weekend(4, 20, hc::WEEKEND_COMPLETE), 0, 0)};
+    };
+    rw::SecondLook look;
+    look.look(1000, at(16));
+    expect(!look.due(1000) && !look.due(1000 + wait - 1) && look.due(1000 + wait), "a warning waits for the second look");
+    expect(look.agrees(1000 + wait, at(16)) && !look.due(1000 + 9 * wait), "one that says the same is given, once");
+
+    look.look(1000, at(16));
+    expect(!look.agrees(1000 + wait, at(20)) && !look.due(1000 + 9 * wait),
+           "rounds the player added, their dates back by the second look, say nothing");
+
+    look.look(1000, at(16));
+    expect(!look.agrees(1000 + wait, at(18)) && !look.due(1000 + wait + 1) && look.due(1000 + 2 * wait),
+           "a second look with other figures waits for a third");
+    expect(look.agrees(1000 + 2 * wait, at(18)), "which gives what stays");
+
+    look.look(1000, rw::Seen{"a", 1, rw::judge(dates(0, 0, 0), weekend(2, 20, hc::WEEKEND_NOT_STARTED), 1, 1)});
+    expect(look.due(1000 + wait) && !look.agrees(1000 + wait, at(20)), "a calendar still empty at the first look says nothing");
+
+    look.look(1000, at(20));
+    expect(!look.due(1000 + 9 * wait), "a normal career has no second look");
+    look.look(1000, at(16));
+    look.cancel();
+    expect(!look.due(1000 + 9 * wait), "leaving Team HQ ends it");
+    look.look(1000, at(16));
+    rw::Seen other = at(16);
+    other.career = "b";
+    expect(!look.agrees(1000 + wait, other), "another career does not confirm it");
+}
+
 static void once_per_state()
 {
     rw::Told told;
@@ -198,6 +242,8 @@ int main()
     date_past_the_season();
     leftover_dates();
     a_year_late();
+    two_players();
+    second_look();
     once_per_state();
     texts();
     std::printf("%s\n", failed ? "FAILED" : "all passed");

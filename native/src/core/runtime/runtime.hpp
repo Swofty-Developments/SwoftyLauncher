@@ -354,6 +354,7 @@ void watchdog_load(const char *why);
 void watchdog_screen(const char *name);
 void hub_calendar_flow(uint32_t hash, uint32_t to);
 void hub_calendar_team_hq();
+void hub_calendar_tick();
 void hub_calendar_load_loop();
 std::string hub_calendar_now();
 std::string standings_place();
