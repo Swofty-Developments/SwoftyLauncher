@@ -340,12 +340,10 @@ fn past_the_lists_every_new_track_row_takes_a_stat_id() {
 fn an_exe_the_core_guard_is_not_proven_on_keeps_the_games_64_tracks() {
     use crate::build_support::{BUILD_1_0_145, BUILD_1_0_145_EA};
     assert_eq!(TrackRoom::at(None), TrackRoom::Listed);
-    assert_eq!(TrackRoom::at(Some(BUILD_1_0_145_EA)), TrackRoom::Listed);
-    assert_eq!(
-        TrackRoom::at(Some((BUILD_1_0_145.0 + 1, BUILD_1_0_145.1))),
-        TrackRoom::Listed
-    );
-    assert_eq!(TrackRoom::at(Some(BUILD_1_0_145)), TrackRoom::StatIds);
+    for (size, stamp) in [BUILD_1_0_145, BUILD_1_0_145_EA] {
+        assert_eq!(TrackRoom::at(Some((size, stamp))), TrackRoom::StatIds);
+        assert_eq!(TrackRoom::at(Some((size + 1, stamp))), TrackRoom::Listed);
+    }
     assert_eq!(
         (TrackRoom::Listed.places(), TrackRoom::StatIds.places()),
         (64, 254)

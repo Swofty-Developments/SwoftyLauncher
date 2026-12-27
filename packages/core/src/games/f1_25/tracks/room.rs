@@ -1,4 +1,4 @@
-//! How many tracks a build may hold: the game's 64, or more on the exe the core's track limit guard is proven on when
+//! How many tracks a build may hold: the game's 64, or more on an exe the core's track limit guard is proven on when
 //! `SWOFTY_TRACK_LIMIT_GUARD` turns the guard on. It is off by default, and a build then says nothing about it.
 
 use std::collections::BTreeMap;
