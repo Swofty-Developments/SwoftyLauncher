@@ -58,8 +58,9 @@ impl SeasonTeams {
     }
 }
 
-/// Give each row of a career in such a mode the name its team has in the season the career index records. The
-/// stock team's colour goes with its name.
+/// Give each row of a career in such a mode the name its team has in the season its slot is in. The career index
+/// records a year and the season it is the year of (`season_index`, 1-based as the row's season); a year recorded for
+/// another season than the slot's names nothing. A team that changes its name loses the stock colour with it.
 pub(super) fn rename(
     rows: &mut [ResumeRow],
     saved: &[SaveCareer],
@@ -70,22 +71,27 @@ pub(super) fn rename(
         let Some(file) = files.iter().find(|f| f.mode == row.game_mode) else {
             continue;
         };
-        let Some(stat) = saved
+        let Some((stat, season)) = saved
             .iter()
             .find(|c| c.mode == row.game_mode && key_of(&c.slot) == row.key)
-            .and_then(|c| c.slot.team)
+            .and_then(|c| Some((c.slot.team?, i64::from(c.slot.season?) + 1)))
         else {
             continue;
         };
         let year = careers
             .iter()
             .filter(|c| c.field("slot") == Some(row.key.as_str()) && c.field("mode").is_some())
-            .find_map(|c| c.extra.get("season").and_then(serde_json::Value::as_i64));
-        if let Some(name) = year.and_then(|y| file.name(y, stat)) {
+            .filter(|c| number(c, "season_index") == Some(season))
+            .find_map(|c| number(c, "season"));
+        if let Some(name) = year.and_then(|y| file.name(y, stat)).filter(|n| *n != row.team) {
             row.team = name.to_owned();
             row.colour = None;
         }
     }
+}
+
+fn number(c: &Career, name: &str) -> Option<i64> {
+    c.extra.get(name).and_then(serde_json::Value::as_i64)
 }
 
 #[cfg(test)]
@@ -132,11 +138,16 @@ mod tests {
     }
 
     fn renamed(game_mode: &str, season: i64) -> (String, Option<u32>) {
+        recorded(game_mode, season, Some(1))
+    }
+
+    fn recorded(game_mode: &str, season: i64, season_index: Option<i64>) -> (String, Option<u32>) {
         let career: Career = serde_json::from_value(serde_json::json!({
             "career": "driver_career_sw_progressive:611c61237d0b8efb",
             "slot": "611c61237d0b8efb",
             "mode": "driver_career",
             "season": season,
+            "season_index": season_index,
         }))
         .unwrap();
         let mut rows = [row(game_mode)];
@@ -154,6 +165,16 @@ mod tests {
             renamed("driver_career_sw_progressive", 2009),
             ("Prawn GP".into(), None)
         );
+    }
+
+    #[test]
+    fn a_year_recorded_for_another_season_than_the_slots_names_nothing() {
+        for season_index in [None, Some(0), Some(2)] {
+            assert_eq!(
+                recorded("driver_career_sw_progressive", 2009, season_index),
+                ("Mercedes".into(), Some(1))
+            );
+        }
     }
 
     #[test]
