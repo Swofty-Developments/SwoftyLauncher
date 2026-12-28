@@ -230,6 +230,7 @@ const std::vector<std::string> HOOKED = {
     "sequencer_records", "activity_resume",  "grid_reveal",      "track_probe",
     "reflect_delay",     "blank_element",    "option_condition", "ui_root_children",
     "penalty_car",       "career_steps",     "spare_heap",       "track_limit",
+    "acclim_mode",
 };
 
 int failures = 0;

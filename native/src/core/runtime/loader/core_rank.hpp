@@ -60,6 +60,7 @@ enum class CoreRank : uint8_t {
     career_steps,
     spare_heap,
     track_limit,
+    acclim_mode,
     player_name,
     items,
     ui,

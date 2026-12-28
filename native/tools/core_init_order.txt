@@ -224,6 +224,7 @@ init
   src/core/guards/career/career_steps_guard.cpp
   src/core/guards/engine/spare_heap_guard.cpp
   src/core/guards/tracks/track_limit_guard.cpp
+  src/core/guards/tracks/track_acclim_mode_guard.cpp
   src/core/frontend/player_name/copies.cpp
   src/core/frontend/player_name.cpp
   src/core/hud/toast.cpp
@@ -320,6 +321,7 @@ exit
   src/core/hud/toast.cpp
   src/core/frontend/player_name.cpp
   src/core/frontend/player_name/copies.cpp
+  src/core/guards/tracks/track_acclim_mode_guard.cpp
   src/core/guards/tracks/track_limit_guard.cpp
   src/core/guards/engine/spare_heap_guard.cpp
   src/core/guards/career/career_steps_guard.cpp
@@ -580,6 +582,7 @@ mixins
   src/core/guards/career/career_steps_guard.cpp  SWOFTY_MID_HOOK_GUARD(career_steps)
   src/core/guards/engine/spare_heap_guard.cpp  SWOFTY_MID_HOOK_GUARD(spare_heap)
   src/core/guards/tracks/track_limit_guard.cpp  SWOFTY_HOOK_GUARD(track_limit)
+  src/core/guards/tracks/track_acclim_mode_guard.cpp  SWOFTY_MID_HOOK_GUARD(acclim_mode)
   src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   src/core/assets/items.cpp  SWOFTY_ON_LOAD
   src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
@@ -633,6 +636,7 @@ on-load
   src/core/guards/career/career_steps_guard.cpp  SWOFTY_MID_HOOK_GUARD(career_steps), arms career_steps
   src/core/guards/engine/spare_heap_guard.cpp  SWOFTY_MID_HOOK_GUARD(spare_heap), arms spare_heap
   src/core/guards/tracks/track_limit_guard.cpp  SWOFTY_HOOK_GUARD(track_limit), arms track_limit
+  src/core/guards/tracks/track_acclim_mode_guard.cpp  SWOFTY_MID_HOOK_GUARD(acclim_mode), arms acclim_mode
   src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   src/core/assets/items.cpp  SWOFTY_ON_LOAD
   src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
@@ -687,6 +691,7 @@ explicit
   career_steps  src/core/guards/career/career_steps_guard.cpp  SWOFTY_MID_HOOK_GUARD(career_steps), arms career_steps
   spare_heap  src/core/guards/engine/spare_heap_guard.cpp  SWOFTY_MID_HOOK_GUARD(spare_heap), arms spare_heap
   track_limit  src/core/guards/tracks/track_limit_guard.cpp  SWOFTY_HOOK_GUARD(track_limit), arms track_limit
+  acclim_mode  src/core/guards/tracks/track_acclim_mode_guard.cpp  SWOFTY_MID_HOOK_GUARD(acclim_mode), arms acclim_mode
   player_name  src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   items  src/core/assets/items.cpp  SWOFTY_ON_LOAD
   ui  src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
