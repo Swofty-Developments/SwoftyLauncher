@@ -24,6 +24,7 @@ pub mod play;
 pub mod saves;
 pub mod seasons;
 pub mod stand_in;
+pub mod steam_file;
 pub mod track_pack;
 pub mod tracks;
 pub mod volta;

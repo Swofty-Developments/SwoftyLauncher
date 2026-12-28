@@ -1806,6 +1806,8 @@
   "Your {name} is {mine} and the host has {version}; press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "Tienes {name} {mine} y el anfitrión tiene {version}; pulsa Update en Swofty Launcher, reiniciándolo antes si el botón Jugar no dice Update",
   "The host's {name} is {version}, older than your {mine}; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "El anfitrión tiene {name} {version}, anterior a tu {mine}; pídele que pulse Update en Swofty Launcher, reiniciándolo antes si el botón Jugar no dice Update",
   "You don't have {name} yet. Swofty Launcher installs it by itself: restart it, wait for that to finish, then join": "Todavía no tienes {name}. Swofty Launcher lo instala solo: reinícialo, espera a que termine y únete",
+  "{file} in your game folder isn't the original file.": "{file} en la carpeta del juego no es el archivo original.",
+  "The game may not start. Verify the game files in Steam.": "Puede que el juego no arranque. Verifica los archivos del juego en Steam.",
   "The host's launcher has {name} {version} built in; update to the same version to join": "El launcher del anfitrión trae integrado {name} {version}; actualiza a la misma versión para unirte",
   "{name} {version} isn't on the Addon Browser": "{name} {version} no está en el Explorador de complementos",
   "The Addon Browser's {name} {version} isn't the host's copy": "{name} {version} del Explorador de complementos no es la copia del anfitrión",

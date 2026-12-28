@@ -213,6 +213,26 @@ impl Shell {
                     "The Swofty Core for this game is missing; reinstall the launcher",
                 )))
                 .into_any_element(),
+            SideState::Ready if side.odd_file => row
+                .items_start()
+                .child(div().mt(px(6.)).child(dot(p.warning)))
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(div().min_w_0().truncate().child(trf!(
+                            "{file} in your game folder isn't the original file.",
+                            file = "steam_api64.dll"
+                        )))
+                        .child(
+                            div()
+                                .text_size(font_px(12.))
+                                .text_color(p.text_muted)
+                                .truncate()
+                                .child(tr("The game may not start. Verify the game files in Steam.")),
+                        ),
+                )
+                .into_any_element(),
             SideState::Ready => {
                 let failed = side.ended.as_ref().filter(|e| !e.failed.is_empty()).map(|e| {
                     trf!(

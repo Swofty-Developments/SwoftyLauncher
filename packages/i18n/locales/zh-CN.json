@@ -1806,6 +1806,8 @@
   "Your {name} is {mine} and the host has {version}; press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "你的 {name} 版本为 {mine}，房主为 {version}；请在 Swofty Launcher 中点击“Update”，如果开始游戏按钮没有显示“Update”，请先重启启动器",
   "The host's {name} is {version}, older than your {mine}; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "房主的 {name} 版本为 {version}，比你的 {mine} 旧；请让房主在 Swofty Launcher 中点击“Update”，如果开始游戏按钮没有显示“Update”，请先重启启动器",
   "You don't have {name} yet. Swofty Launcher installs it by itself: restart it, wait for that to finish, then join": "你还没有 {name}。Swofty Launcher 会自动安装：重启启动器，等安装完成后再加入",
+  "{file} in your game folder isn't the original file.": "游戏文件夹中的 {file} 不是原始文件。",
+  "The game may not start. Verify the game files in Steam.": "游戏可能无法启动。请在 Steam 中验证游戏文件。",
   "The host's launcher has {name} {version} built in; update to the same version to join": "房主的启动器内置了 {name} {version}；请更新到相同版本以加入",
   "{name} {version} isn't on the Addon Browser": "插件浏览器中没有 {name} {version}",
   "The Addon Browser's {name} {version} isn't the host's copy": "插件浏览器中的 {name} {version} 与房主的副本不同",

@@ -1880,6 +1880,8 @@
   "Your {name} is {mine} and the host has {version}; press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "내 {name}은(는) {mine}, 호스트는 {version}입니다. Swofty Launcher에서 Update를 누르세요. 플레이 버튼에 Update가 표시되지 않으면 먼저 다시 시작하세요",
   "The host's {name} is {version}, older than your {mine}; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "호스트의 {name}은(는) {version}로 내 {mine}보다 이전 버전입니다. 호스트에게 Swofty Launcher에서 Update를 누르라고 하세요. 플레이 버튼에 Update가 표시되지 않으면 먼저 다시 시작해야 합니다",
   "You don't have {name} yet. Swofty Launcher installs it by itself: restart it, wait for that to finish, then join": "아직 {name}이(가) 없습니다. Swofty Launcher가 알아서 설치합니다. 다시 시작하고 설치가 끝나기를 기다린 다음 참가하세요",
+  "{file} in your game folder isn't the original file.": "게임 폴더의 {file}은(는) 원본 파일이 아닙니다.",
+  "The game may not start. Verify the game files in Steam.": "게임이 시작되지 않을 수 있습니다. Steam에서 게임 파일 무결성을 확인하세요.",
   "The host's launcher has {name} {version} built in; update to the same version to join": "호스트의 런처에는 {name} {version}이(가) 내장되어 있습니다. 참여하려면 같은 버전으로 업데이트하세요",
   "{name} {version} isn't on the Addon Browser": "{name} {version}은(는) Addon Browser에 없습니다",
   "The Addon Browser's {name} {version} isn't the host's copy": "Addon Browser의 {name} {version}은(는) 호스트의 사본과 다릅니다",

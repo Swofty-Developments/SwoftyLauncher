@@ -193,6 +193,8 @@ pub(crate) struct Side {
     pub(crate) checking_undo: bool,
     /// Why no native files are placed in the copy, for Settings.
     pub(crate) native_note: Option<String>,
+    /// The copy's Steam API file is not the one Steam installed, which the play bar says; set off the UI thread.
+    pub(crate) odd_file: bool,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
     /// late.
     pub(crate) gave_up: Option<SystemTime>,
@@ -235,6 +237,7 @@ impl Side {
             unloadable: Lookup::default(),
             checking_undo: false,
             native_note: None,
+            odd_file: false,
             gave_up: None,
             following: false,
         };
@@ -1032,19 +1035,30 @@ impl Shell {
                                 swofty_core::games::detect::play_copy(d.info, &copies, picked.as_deref())
                                     .map(|c| &c.dir);
                             let made = copy.and_then(|dir| d.launch?.made_setup(&root, dir));
-                            (d.info.game, copies, d.loader.and_then(|l| l.core_dir()), made)
+                            let odd_file = d.info.game == GameId::F1Manager24
+                                && copy.is_some_and(|dir| {
+                                    swofty_core::games::f1_manager_24::steam_file::not_original(dir)
+                                });
+                            (
+                                d.info.game,
+                                copies,
+                                d.loader.and_then(|l| l.core_dir()),
+                                made,
+                                odd_file,
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let root = this.store.root.clone();
-                for (game, copies, core, made) in found {
+                for (game, copies, core, made, odd_file) in found {
                     if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
                         side.copies = copies;
                         side.core = core;
                         side.detected = true;
                         side.made_setup = made;
+                        side.odd_file = odd_file;
                         side.refresh_copy(&root);
                         side.follow_copy(&root);
                     }

@@ -1806,6 +1806,8 @@
   "Your {name} is {mine} and the host has {version}; press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "У вас {name} {mine}, а у хоста {version}; нажмите «Update» в Swofty Launcher, а если на кнопке игры нет «Update», сначала перезапустите его",
   "The host's {name} is {version}, older than your {mine}; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update": "У хоста {name} {version}, это старее вашей {mine}; попросите его нажать «Update» в Swofty Launcher, а если на кнопке игры нет «Update», сначала перезапустить его",
   "You don't have {name} yet. Swofty Launcher installs it by itself: restart it, wait for that to finish, then join": "У вас ещё нет {name}. Swofty Launcher установит его сам: перезапустите его, дождитесь окончания и присоединяйтесь",
+  "{file} in your game folder isn't the original file.": "Файл {file} в папке игры не оригинальный.",
+  "The game may not start. Verify the game files in Steam.": "Игра может не запуститься. Проверьте целостность файлов игры в Steam.",
   "The host's launcher has {name} {version} built in; update to the same version to join": "В лаунчер хоста встроен {name} {version}; обновитесь до той же версии, чтобы войти",
   "{name} {version} isn't on the Addon Browser": "{name} {version} нет в каталоге аддонов",
   "The Addon Browser's {name} {version} isn't the host's copy": "{name} {version} в каталоге аддонов отличается от копии хоста",
