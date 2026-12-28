@@ -562,7 +562,7 @@ impl Shell {
         });
         v_flex()
             .gap(px(16.))
-            .child(self.setups_grid(330.).children(boxes))
+            .child(self.setups_grid(if mixed { 420. } else { 330. }).children(boxes))
             .children(more)
             .into_any_element()
     }
@@ -609,7 +609,11 @@ impl Shell {
                     )
                     .child(quiet(car))
                     .when(mixed, |d| {
-                        d.child(quiet(format!("{} \u{b7} {}", track_name(r), r.season)))
+                        d.child(quiet(if self.online.setups.place.season.is_some() {
+                            track_name(r)
+                        } else {
+                            format!("{} \u{b7} {}", track_name(r), r.season)
+                        }))
                     }),
             )
             .child(
