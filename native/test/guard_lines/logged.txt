@@ -85,6 +85,9 @@
 
 [log career/driver_head_miss_guard.cpp]
 [drivers] %s
+[drivers] menu driver: head group %u is not in the table (a driver with no look record?); it wears the first group
+[drivers] menu driver guard: the hook failed: %s
+[drivers] menu driver guard armed: a driver with no head group is given the first one instead of faulting
 [drivers] head guard off (SWOFTY_DRIVER_HEAD_GUARD=%s)
 [drivers] head guard off: the lookup site is not readable
 [drivers] head guard off: the lookup functions are not where they were proven to be

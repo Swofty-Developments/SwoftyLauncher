@@ -237,6 +237,7 @@ core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fo
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fold_b, at[2], S_FOLD_B.what, fold_b)); => mid sig S_FOLD_B
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_world, at[3], S_WORLD.what, world)); => mid sig S_WORLD
 core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_lookup, at, S_HEAD_LOOKUP.what, head_lookup); => mid sig S_HEAD_LOOKUP
+core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_group, at, S_HEAD_GROUP.what, menu_group); => mid sig S_HEAD_GROUP
 core/guards/career/team_move_sort_guard.cpp: runtime::loader::Installed f = runtime::loader::install(h_first_key, first, S_FIRST_KEY.what, first_lookup); => mid sig S_FIRST_KEY
 core/guards/career/team_move_sort_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_compare, compare_at, S_COMPARE.what, compare); => mid sig S_COMPARE
 core/guards/career/teamhq_track_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, fn); => via
