@@ -18,7 +18,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
-use swofty_preview::car::{CarScene, PARTS, Pose};
+use swofty_preview::car::{CarScene, PARTS, Pose, View};
 
 use self::areas::{AREAS, WHOLE};
 use self::motion::{Job, Worker, advance, nearest};
@@ -41,6 +41,10 @@ const TITLE_H: f32 = 25.;
 const ROW_H: f32 = 19.;
 const BOX_PAD: f32 = 18.;
 const ELBOW: f32 = 22.;
+/// The line under the boxes that names the car's maker.
+const FOOT: f32 = 20.;
+/// The free width between the boxes, in stage heights, the views are made for.
+const ROOM: f32 = 1.32;
 
 /// The narrowest stage its boxes leave the car room on, in the design's pixels.
 const NARROWEST: f32 = 860.;
@@ -252,6 +256,16 @@ impl SetupStage {
         (s.width.as_f32(), s.height.as_f32())
     }
 
+    /// The view from as far away as the car needs to fit between the boxes.
+    fn fitted(&self, view: View) -> View {
+        let (w, h) = self.size();
+        let free = (w - 2. * (BOX_W + MARGIN) * scale::current()) / h.max(1.);
+        View {
+            distance: view.distance * (ROOM / free.max(0.1)).clamp(1., 1.8),
+            ..view
+        }
+    }
+
     fn ask(&mut self) {
         let (w, h) = self.size();
         if w < 1. || h < 1. {
@@ -259,10 +273,9 @@ impl SetupStage {
         }
         let by = self.ratio.min(WIDEST / w);
         let size = ((w * by).round() as u32, (h * by).round() as u32);
-        let mut job = Job {
-            scene: self.now.clone(),
-            size,
-        };
+        let mut scene = self.now.clone();
+        scene.view = self.fitted(scene.view);
+        let mut job = Job { scene, size };
         for _ in 0..2 {
             let worker = self.worker.get_or_insert_with(Worker::start);
             match worker.jobs.send(job) {
@@ -298,15 +311,18 @@ impl SetupStage {
     /// Where each box belongs: the areas on the left of the picture on its left side, both sides from top to bottom,
     /// so that no two arrows cross.
     fn places(&self) -> [[f32; 2]; AREAS.len()] {
-        let (w, h) = self.size();
+        let (w, tall) = self.size();
         let u = scale::current();
+        let h = tall - FOOT * u;
         let mut spots: Vec<(usize, [f32; 2])> = AREAS
             .iter()
             .enumerate()
             .map(|(i, a)| {
                 (
                     i,
-                    self.goal.view.project(w / h.max(1.), a.at).unwrap_or([0.5, 0.5]),
+                    self.fitted(self.goal.view)
+                        .project(w / tall.max(1.), a.at)
+                        .unwrap_or([0.5, 0.5]),
                 )
             })
             .collect();
@@ -315,8 +331,8 @@ impl SetupStage {
         let (left, right) = spots.split_at_mut(AREAS.len() / 2);
         for (group, x) in [(left, MARGIN * u), (right, w - (BOX_W + MARGIN) * u)] {
             group.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
-            let tall: f32 = group.iter().map(|(i, _)| self.box_height(*i)).sum();
-            let gap = ((h - tall) / (group.len() as f32 + 1.)).max(2.);
+            let boxes: f32 = group.iter().map(|(i, _)| self.box_height(*i)).sum();
+            let gap = ((h - boxes) / (group.len() as f32 + 1.)).max(2.);
             let mut top = gap;
             for (i, _) in group.iter() {
                 out[*i] = [x, top];
@@ -384,7 +400,7 @@ impl SetupStage {
             .iter()
             .enumerate()
             .filter_map(|(i, a)| {
-                let p = self.now.view.project(w / h.max(1.), a.at)?;
+                let p = self.fitted(self.now.view).project(w / h.max(1.), a.at)?;
                 Some((i, (p[0] * w - x).hypot(p[1] * h - y)))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -487,12 +503,18 @@ impl SetupStage {
             if self.picked.is_some() && !on {
                 continue;
             }
-            let Some(at) = self.now.view.project(w / h.max(1.), area.at) else {
+            let Some(at) = self.fitted(self.now.view).project(w / h.max(1.), area.at) else {
                 continue;
             };
-            let end = [at[0] * w, at[1] * h];
             let [left, top] = self.boxes[i];
             let on_left = left + BOX_W * u / 2. < w / 2.;
+            // A picked pair is seen from the middle: the arrow goes to the one on its box's side.
+            let twin = [-area.at[0], area.at[1], area.at[2]];
+            let at = match self.fitted(self.now.view).project(w / h.max(1.), twin) {
+                Some(other) if on && (other[0] < at[0]) == on_left => other,
+                _ => at,
+            };
+            let end = [at[0] * w, at[1] * h];
             let from = [
                 if on_left { left + BOX_W * u } else { left },
                 top + (BOX_PAD + TITLE_H) / 2. * u,

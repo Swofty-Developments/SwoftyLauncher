@@ -36,7 +36,7 @@ pub(super) const AREAS: [Area; 10] = [
         rows: &[("front_wing", "Angle", Unit::Plain)],
         compound: false,
         at: [0.62, -2.8, 0.24],
-        view: view(-28., 15., 4.4, [0., -2.45, 0.2]),
+        view: view(-28., 15., 4.9, [0., -2.3, 0.1]),
         parts: &[Part::FrontWing, Part::FrontFlap],
     },
     Area {
@@ -49,7 +49,7 @@ pub(super) const AREAS: [Area; 10] = [
         ],
         compound: false,
         at: [0.4, -1.95, 0.42],
-        view: view(-34., 24., 3.9, [0.1, -1.95, 0.35]),
+        view: view(-34., 22., 5.0, [0.1, -1.75, 0.12]),
         parts: &[Part::FrontSuspension],
     },
     Area {
@@ -61,7 +61,7 @@ pub(super) const AREAS: [Area; 10] = [
         ],
         compound: false,
         at: [0.72, -2.05, 0.64],
-        view: view(0., 9., 4.9, [0., -2.0, 0.34]),
+        view: view(0., 9., 5.2, [0., -2.0, 0.2]),
         parts: &[Part::FrontLeft, Part::FrontRight],
     },
     Area {
@@ -118,7 +118,7 @@ pub(super) const AREAS: [Area; 10] = [
         ],
         compound: false,
         at: [0.0, 1.2, 0.38],
-        view: view(-128., 22., 4.6, [0., 1.0, 0.35]),
+        view: view(-128., 22., 5.0, [0., 1.0, 0.2]),
         parts: &[Part::Differential],
     },
     Area {
@@ -131,7 +131,7 @@ pub(super) const AREAS: [Area; 10] = [
         ],
         compound: false,
         at: [0.42, 1.15, 0.42],
-        view: view(-140., 28., 4.2, [0.1, 1.1, 0.35]),
+        view: view(-140., 26., 5.0, [0.1, 1.0, 0.15]),
         parts: &[Part::RearSuspension],
     },
     Area {
@@ -143,7 +143,7 @@ pub(super) const AREAS: [Area; 10] = [
         ],
         compound: false,
         at: [0.72, 1.275, 0.6],
-        view: view(-180., 10., 4.9, [0., 1.2, 0.34]),
+        view: view(-180., 10., 5.2, [0., 1.2, 0.25]),
         parts: &[Part::RearLeft, Part::RearRight],
     },
 ];

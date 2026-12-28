@@ -25,7 +25,7 @@ use crate::ui::theme::{Palette, ScrollArea};
 
 const TYPING: Duration = Duration::from_millis(300);
 /// What the bars over the page and a few rows of the list take of the window's height.
-const BELOW: f32 = 170.;
+const BELOW: f32 = 235.;
 const BARS: f32 = 190.;
 /// In a window lower than this the car opens under its row and scrolls with the list.
 const SHORT: f32 = 500. + BARS + BELOW;

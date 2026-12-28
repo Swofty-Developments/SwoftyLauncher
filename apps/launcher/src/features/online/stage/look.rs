@@ -36,6 +36,8 @@ const PAINTS: [(&str, u32); 27] = [
     ("virgin", 0x7d1218),
 ];
 const SILVER: u32 = 0x9aa0a8;
+/// The studio's lights wash out paint lighter than this.
+const LIGHTEST: f32 = 0.2;
 
 pub(super) fn linear(c: Hsla) -> Vec3 {
     let c = Rgba::from(c);
@@ -54,7 +56,9 @@ pub(super) fn paint(car: &str) -> Vec3 {
         .iter()
         .find(|(word, _)| car.contains(word))
         .map_or(SILVER, |(_, c)| *c);
-    linear(gpui_kit::rgb(hex).into())
+    let c = linear(gpui_kit::rgb(hex).into());
+    let light = c[0] * 0.21 + c[1] * 0.72 + c[2] * 0.07;
+    c.map(|v| v * (LIGHTEST / light).min(1.))
 }
 
 pub(super) fn tyre(setup: &Setup) -> [f32; 4] {
