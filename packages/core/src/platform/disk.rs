@@ -73,6 +73,11 @@ pub(crate) fn links(path: &Path) -> Option<u64> {
     sys::links(path)
 }
 
+/// The volume and number of the file at `path`, the same for each of its hard links. None when it can't be told.
+pub(crate) fn file_id(path: &Path) -> Option<(u64, u128)> {
+    sys::file_id(path).filter(|(_, id)| *id != 0 && *id != u128::MAX)
+}
+
 /// `bytes` in the binary gigabytes Windows shows, to one decimal.
 pub fn gb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
@@ -130,8 +135,40 @@ mod sys {
         ) -> i32;
     }
 
-    pub fn links(path: &Path) -> Option<u64> {
+    /// What Windows tells about the file at `path` as `T`, the structure of `class`.
+    ///
+    /// # Safety
+    /// `T` must be the `repr(C)` structure `class` stands for, valid for any bytes.
+    unsafe fn info<T: Default>(path: &Path, class: i32) -> Option<T> {
         use std::os::windows::io::AsRawHandle;
+        let file = std::fs::File::open(path).ok()?;
+        let mut info = T::default();
+        // SAFETY: the handle is open for the call, and the caller says `info` is `class`'s structure, of the size passed.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                class,
+                (&raw mut info).cast(),
+                std::mem::size_of::<T>() as u32,
+            )
+        } != 0;
+        ok.then_some(info)
+    }
+
+    pub fn file_id(path: &Path) -> Option<(u64, u128)> {
+        const FILE_ID_INFO: i32 = 18;
+        #[repr(C)]
+        #[derive(Default)]
+        struct IdInfo {
+            volume: u64,
+            id: [u8; 16],
+        }
+        // SAFETY: `IdInfo` is FILE_ID_INFO.
+        let info: IdInfo = unsafe { info(path, FILE_ID_INFO) }?;
+        Some((info.volume, u128::from_le_bytes(info.id)))
+    }
+
+    pub fn links(path: &Path) -> Option<u64> {
         const FILE_STANDARD_INFO: i32 = 1;
         #[repr(C)]
         #[derive(Default)]
@@ -142,18 +179,9 @@ mod sys {
             deleting: u8,
             folder: u8,
         }
-        let file = std::fs::File::open(path).ok()?;
-        let mut info = StandardInfo::default();
-        // SAFETY: the handle is open for the call, and `info` is a FILE_STANDARD_INFO of the size passed.
-        let ok = unsafe {
-            GetFileInformationByHandleEx(
-                file.as_raw_handle(),
-                FILE_STANDARD_INFO,
-                (&raw mut info).cast(),
-                std::mem::size_of::<StandardInfo>() as u32,
-            )
-        } != 0;
-        ok.then_some(info.links.into())
+        // SAFETY: `StandardInfo` is FILE_STANDARD_INFO.
+        let info: StandardInfo = unsafe { info(path, FILE_STANDARD_INFO) }?;
+        Some(info.links.into())
     }
 
     pub fn short(path: &Path) -> Option<std::path::PathBuf> {
@@ -290,6 +318,10 @@ mod sys {
         std::fs::metadata(path).ok().map(|m| m.nlink())
     }
 
+    pub fn file_id(path: &Path) -> Option<(u64, u128)> {
+        std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino().into()))
+    }
+
     /// The device `path` is on.
     pub fn drive(path: &Path) -> Option<u64> {
         std::fs::metadata(path).ok().map(|m| m.dev())
@@ -332,6 +364,10 @@ mod sys {
     }
 
     pub fn links(_: &Path) -> Option<u64> {
+        None
+    }
+
+    pub fn file_id(_: &Path) -> Option<(u64, u128)> {
         None
     }
 
@@ -398,6 +434,24 @@ mod tests {
         let both = volumes([(dir.as_path(), 5), (dir.join("x").as_path(), 7)]);
         assert_eq!(both.len(), 1);
         assert_eq!((&both[0].1, both[0].2), (&v, 12));
+    }
+
+    #[test]
+    fn hard_links_are_one_file_and_a_copy_is_another() {
+        let dir = std::env::temp_dir().join(format!("swofty-file-id-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let [a, linked, copied] = ["a", "linked", "copied"].map(|n| dir.join(n));
+        std::fs::write(&a, b"one").unwrap();
+        std::fs::hard_link(&a, &linked).unwrap();
+        std::fs::copy(&a, &copied).unwrap();
+        let id = file_id(&a);
+        assert!(id.is_some());
+        assert_eq!(file_id(&linked), id);
+        assert_ne!(file_id(&copied), id);
+        assert_eq!((links(&a), links(&copied)), (Some(2), Some(1)));
+        assert_eq!(file_id(&dir.join("missing")), None);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

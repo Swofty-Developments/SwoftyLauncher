@@ -426,6 +426,17 @@ fn stamp(hasher: &mut Sha256, path: &Path) {
     hasher.update(format!("{}|{len}|{mtime:?};", path.display()));
 }
 
+/// Like [`stamp`], but the same for every hard link of a file: each build has a folder of its own and links the
+/// archives it kept there, so by its path a file nothing changed would look new in every build. By its path where
+/// the drive tells no file number.
+fn stamp_file(hasher: &mut Sha256, path: &Path) {
+    let Some((volume, id)) = crate::platform::disk::file_id(path) else {
+        return stamp(hasher, path);
+    };
+    let (len, mtime) = std::fs::metadata(path).map_or((0, None), |m| (m.len(), m.modified().ok()));
+    hasher.update(format!("file {volume:x} {id:x}|{len}|{mtime:?};"));
+}
+
 /// The stand-in each world missing from a package's own archive gets, as `place` picks it.
 fn stand_ins(code: &str, shipped: &Path) -> BTreeMap<String, String> {
     let Ok(file) = ErpFile::open(shipped) else {
@@ -448,7 +459,7 @@ fn stand_ins(code: &str, shipped: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The worlds of the tracks scanned before, by a hash of each track's files' paths, sizes and
+/// The worlds of the tracks scanned before, by a hash of which files each track has, their sizes and
 /// modification times and the worlds asked for: a build scans only a track whose files changed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorldsCache {
@@ -475,7 +486,7 @@ fn job_key(code: &str, files: &[PathBuf], worlds: &BTreeMap<String, String>) -> 
     let mut h = Sha256::new();
     h.update(format!("{VERSION}|{SCAN_REV}|{code}|{worlds:?};"));
     for f in files {
-        stamp(&mut h, f);
+        stamp_file(&mut h, f);
     }
     crate::game_folder::baseline::hex(&h.finalize())[..16].to_owned()
 }
@@ -1027,6 +1038,80 @@ mod tests {
             .set_modified(later)
             .unwrap();
         assert!(write(&data, &other).unwrap(), "a changed file writes again");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_build_scans_again_only_the_tracks_whose_files_changed() {
+        let root = std::env::temp_dir().join(format!("swofty-track-kept-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let kept = root.join("kept");
+        let (first, second) = (root.join("first"), root.join("second"));
+        for dir in [&kept, &first, &second] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let db = root.join("built.bin");
+        std::fs::write(&db, database().to_bytes()).unwrap();
+        let bytes = archive(worlds("added", &["f1", "f1_26", "f1_26_myteam"]));
+        let shipped = root.join("shipped.erp");
+        std::fs::write(&shipped, &bytes).unwrap();
+        std::fs::write(kept.join("added.erp"), &bytes).unwrap();
+        std::fs::hard_link(kept.join("added.erp"), first.join("added.erp")).unwrap();
+        std::fs::hard_link(kept.join("added.erp"), second.join("added.erp")).unwrap();
+        let game = root.join("game");
+        let file = |rel: &str| game.join(rel);
+        let run = |build: &Path, cache: &mut WorldsCache| {
+            let scan = Scan {
+                profile: "default",
+                db: db.clone(),
+                game: &game,
+                file: &file,
+                placed: Vec::new(),
+                added: vec![Added {
+                    code: "added".into(),
+                    shipped: shipped.clone(),
+                    placed: build.join("added.erp"),
+                    base: None,
+                    ui_lists: Vec::new(),
+                    video: None,
+                }],
+                edits: None,
+            };
+            facts(&scan, None, cache).unwrap().unwrap().tracks["added"].worlds["f1_26"].grid
+        };
+        let mut cache = WorldsCache::default();
+        assert_eq!(run(&first, &mut cache), 22);
+        assert_eq!(cache.tracks.len(), 1);
+        // A mark in the kept scan tells whether a build took it or scanned the files.
+        for worlds in cache.tracks.values_mut() {
+            worlds.get_mut("f1_26").unwrap().grid = 99;
+        }
+        assert_eq!(
+            run(&second, &mut cache),
+            99,
+            "the same file in the next build's folder"
+        );
+        assert_eq!(cache.tracks.len(), 1);
+
+        // Another file, of the same size and time, in the same place.
+        let placed = second.join("added.erp");
+        let was = std::fs::metadata(&placed).unwrap().modified().unwrap();
+        let set = |at: std::time::SystemTime| {
+            let f = std::fs::File::options().write(true).open(&placed).unwrap();
+            f.set_modified(at).unwrap();
+        };
+        std::fs::remove_file(&placed).unwrap();
+        std::fs::write(&placed, &bytes).unwrap();
+        set(was);
+        assert_eq!(run(&second, &mut cache), 22, "another file is scanned");
+        assert_eq!(cache.tracks.len(), 2);
+
+        // The same file, written later.
+        for worlds in cache.tracks.values_mut() {
+            worlds.get_mut("f1_26").unwrap().grid = 99;
+        }
+        set(was + std::time::Duration::from_secs(5));
+        assert_eq!(run(&second, &mut cache), 22, "a changed file is scanned");
         std::fs::remove_dir_all(&root).ok();
     }
 
