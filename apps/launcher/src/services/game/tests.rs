@@ -5,7 +5,7 @@ use swofty_core::platform::app_control::Block;
 use swofty_core::store::Store;
 
 use super::import_retry::{IMPORT_RETRY_SECS, RetryGate, should_retry_import};
-use super::run::{cause_first, crash, failure_line, launch_failure, not_started, run_args};
+use super::run::{cause_first, crash, explain, failure_line, launch_failure, not_started, run_args};
 use swofty_core::session::LaunchMode;
 
 fn idle_steam() -> RetryGate {
@@ -335,4 +335,29 @@ fn a_row_an_earlier_addon_removed_leads_with_that_addon() {
     );
     let failure = failure_line(&log).unwrap();
     assert_eq!(cause_first(&failure), format!("{what} ({doing})"));
+}
+
+#[test]
+fn a_launch_that_left_no_reason_names_the_drive_with_little_room() {
+    let bare = "swofty: the wrapper exited (exit code: 101) before the game started: swofty:\n";
+    let short = [("C:".to_owned(), 0)];
+    let said = explain(bare, None, &short);
+    assert!(said.contains("C: has only 0.0 GB free"), "{said}");
+    assert!(said.contains("Settings > Storage"), "{said}");
+    let said = explain(bare, None, &[]);
+    assert!(said.contains("Press Send logs"), "{said}");
+    assert!(!said.ends_with("swofty"), "{said}");
+}
+
+#[test]
+fn a_full_drive_is_said_even_after_room_was_freed() {
+    let log =
+        "swofty: the wrapper exited (exit code: 228) before the game started: a drive ran out of space\n";
+    assert!(explain(log, None, &[]).starts_with("a drive ran out of space"));
+}
+
+#[test]
+fn a_launch_with_a_reason_keeps_it() {
+    let short = [("C:".to_owned(), 0)];
+    assert_eq!(explain("swofty: no room\n", None, &short), "no room");
 }
