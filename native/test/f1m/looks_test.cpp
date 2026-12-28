@@ -1948,6 +1948,35 @@ void relay_reloads_an_unloaded_stock_asset()
     expect(m.season(again), "a stock data asset freed and loaded again before the car's setup has the season paths at setup");
 }
 
+void the_first_car_load_after_an_apply_is_traced()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out, j = set_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok(), "a following set applies: " + out);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    l.tick(1000);
+    expect(log.count("first car load") == 0, "a follow pass of the tick is not traced");
+    s.w.free_object(s.stock_mat);
+    s.w.assets.erase(s.STOCK_MAT);
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    l.repair_now(10000);
+    expect(log.count("first car load: follow pass begins") == 1 && log.count("first car load: follow pass done") == 1,
+           "the follow pass before the first car load is traced");
+    expect(l.car_da_path(car + 0x100) != 0, "the relay serves the car");
+    const std::string load = std::string("first car load: stock asset load of ") + s.STOCK_MAT;
+    expect(log.count(load + " begins") == 1 && log.count(load + " returned nothing") == 1,
+           "each stock asset load of the first car load has a line before and after");
+    size_t lines = log.count("first car load");
+    l.repair_now(20000);
+    l.car_da_path(car + 0x100);
+    expect(log.count("first car load") == lines, "no later car load is traced");
+}
+
 void env_dropstock_gives_the_maps_their_stock_paths_back()
 {
     MapScene m;
@@ -2723,6 +2752,7 @@ int main()
     setup_gives_a_rebuilt_map_the_season_paths_again();
     setup_reloads_an_unloaded_stock_asset_nobody_has_loaded();
     relay_reloads_an_unloaded_stock_asset();
+    the_first_car_load_after_an_apply_is_traced();
     env_dropstock_gives_the_maps_their_stock_paths_back();
     setup_takes_materials_the_map_does_not();
     moved_maps_are_not_written();

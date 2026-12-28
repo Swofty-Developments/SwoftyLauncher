@@ -9,6 +9,7 @@
 
 #include "crash.hpp"
 #include "guard_veh.hpp"
+#include "guarded_call.hpp"
 
 extern "C" {
 uint32_t guarded_load(void);
@@ -221,6 +222,20 @@ __asm__(".text\n"
         "  ret\n");
 
 extern "C" void bad_base_site(void);
+
+static std::string swallowed_lines;
+static int swallowed_count = 0;
+static volatile uintptr_t unmapped_address = 0x10000000000ull;
+
+__attribute__((noinline)) static uint64_t read_unmapped() { return *reinterpret_cast<volatile uint64_t *>(unmapped_address); }
+
+__attribute__((noinline)) static uint64_t answer_seven() { return 7; }
+
+static void keep_line(const char *line)
+{
+    swallowed_lines += line;
+    swallowed_count++;
+}
 
 static int fails = 0;
 static int caught_count = 0;
@@ -461,6 +476,20 @@ int main()
         check(faults_at(0x3000ull, &got) == EXCEPTION_ACCESS_VIOLATION && file_text(log).size() > before + first.size(),
               "and the next fault is recorded too");
         VirtualFree(pages, 0, MEM_RELEASE);
+    }
+    {
+        f1m::crash::reset();
+        uint64_t ret = 1;
+        auto call = [&](uint64_t (*fn)()) {
+            return f1m::seh::call(reinterpret_cast<uintptr_t>(fn), [&] { ret = fn(); }, keep_line);
+        };
+        check(call(answer_seven) && ret == 7 && swallowed_count == 0, "a call that returns gives its value and no line");
+        check(!call(read_unmapped) && ret == 7 && swallowed_count == 1, "a call that faults answers false, with one line");
+        check(swallowed_lines.find("EXCEPTION_ACCESS_VIOLATION (0xc0000005) at guard_wine_test.exe+0x") != std::string::npos &&
+                  swallowed_lines.find(" in the core, calling guard_wine_test.exe+0x") != std::string::npos,
+              "the line names the module and offset, the step and the function called");
+        check(!call(read_unmapped) && swallowed_count == 1, "the same fault again gives no line");
+        check(!f1m::crash::guarded(GetCurrentThreadId()), "the thread is not left guarded");
     }
     std::printf("f1m track guard (wine): %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;

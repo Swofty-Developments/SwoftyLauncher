@@ -101,7 +101,14 @@ uintptr_t Looks::load(const std::string &path, std::string *why, bool ours)
     std::vector<uint8_t> params(total, 0);
     std::memcpy(params.data() + arg->offset + looks::SOFT_PTR_PATH, &pkg, 8);
     std::memcpy(params.data() + arg->offset + looks::SOFT_PTR_PATH + 8, &name, 8);
-    if (!call(load_cdo_, load_, params)) {
+    trace_load("asset load of " + path + " begins");
+    bool called = false;
+    {
+        crash::Step step("asset load");
+        called = call(load_cdo_, load_, params);
+    }
+    trace_load("asset load of " + path + (called ? " returned" : " faulted"));
+    if (!called) {
         *why = "LoadAsset_Blocking faulted for " + path;
         return 0;
     }
@@ -779,6 +786,12 @@ void Looks::note(const std::string &line) const
         log_("career.looks pending: " + line);
 }
 
+void Looks::trace_load(const std::string &line) const
+{
+    if (tracing_)
+        note("first car load: " + line);
+}
+
 void Looks::note_writes(const std::vector<uintptr_t> &at, uint32_t size, const std::string &where)
 {
     for (size_t i = 0; i < at.size() && write_lines_ <= WRITE_LINES; i += WRITE_ADDRESSES) {
@@ -1283,6 +1296,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         note_writes(at, targets[i].size, targets[i].cls + " " + r_.object_name(targets[i].object));
     }
     applied_ = true;
+    load_traces_ = looks::TRACED_LOADS;
     state_ = "applied";
     reason_.clear();
     set_ = std::string(in["set"].as_string());
@@ -1462,7 +1476,11 @@ void Looks::repair_now(int64_t now_ms)
     const int64_t keep_hitch = last_hitch_ms_;
     last_hitch_ms_ = 0;
     last_follow_ms_ = 0;
+    tracing_ = load_traces_ > 0 && load_traces_--;
+    trace_load("follow pass begins");
     follow_pass(now_ms, true);
+    trace_load("follow pass done");
+    tracing_ = false;
     last_hitch_ms_ = keep_hitch;
     const EntryState after = entry_state();
     note("setup repair: before the first car setup of a burst the season paths were held by " + std::to_string(before.held) +
@@ -1874,8 +1892,11 @@ uintptr_t Looks::car_da_path(uintptr_t path)
     else if (!relay_serves(r_.class_of(actor)))
         why = r_.object_name(actor) + " is a " + r_.class_name(actor) + ", which no relayed write names";
     if (why.empty()) {
+        tracing_ = load_traces_ > 0;
+        load_traces_ = 0;
         log_state("relay", actor);
         resync_known("relay");
+        tracing_ = false;
         return reinterpret_cast<uintptr_t>(relay_path_.data());
     }
     if (relay_skips_++ < looks::SETUP_LOG_MAX)
@@ -1908,6 +1929,7 @@ uintptr_t Looks::setup_object(size_t w, std::string *why)
     if (alive(s.loaded, s.loaded_index, s.loaded_serial, s.loaded_name, s.loaded_class) && !dying(s.loaded, s.loaded_index))
         return s.loaded;
     uintptr_t got = 0;
+    crash::Step step("setup asset load");
     if (!tryload_ || !p_.call(tryload_, reinterpret_cast<uintptr_t>(s.path.data()), 0, 0, &got) || !got) {
         *why = writes_[w].asset + " is gone and TryLoad did not load it again";
         return 0;
@@ -2143,7 +2165,14 @@ size_t Looks::reload_stock(std::map<uintptr_t, size_t> &known, std::vector<Targe
             if (have)
                 continue;
             uintptr_t got = 0;
-            if (!p_.call(tryload_, reinterpret_cast<uintptr_t>(soft.data()), 0, 0, &got) || !got) {
+            trace_load("stock asset load of " + path + " begins");
+            bool called = false;
+            {
+                crash::Step step("stock asset load");
+                called = p_.call(tryload_, reinterpret_cast<uintptr_t>(soft.data()), 0, 0, &got);
+            }
+            trace_load("stock asset load of " + path + (!called ? " faulted" : got ? " returned it" : " returned nothing"));
+            if (!called || !got) {
                 (*failed)++;
                 continue;
             }

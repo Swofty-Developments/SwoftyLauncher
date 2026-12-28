@@ -13,7 +13,16 @@ struct Seen {
     uint64_t target;
 };
 
+struct Swallowed {
+    const char *step;
+    uint64_t at;
+    uint64_t callee;
+};
+
 Seen g_seen[MAX_RECORDS];
+Swallowed g_swallowed[MAX_SWALLOWED];
+std::atomic<size_t> g_swallows{0};
+thread_local const char *t_step = nullptr;
 std::atomic<size_t> g_records{0};
 std::atomic<uint32_t> g_guard[GUARD_SLOTS];
 
@@ -213,6 +222,8 @@ void reset()
     for (auto &g : g_guard)
         g.store(0);
     std::memset(g_seen, 0, sizeof g_seen);
+    g_swallows.store(0);
+    std::memset(g_swallowed, 0, sizeof g_swallowed);
     context().guarded_faults.store(0);
     for (auto &w : g_written) {
         w.at.store(0);
@@ -256,6 +267,37 @@ Writing::Writing(const char *part) : before_(t_part) { t_part = part; }
 Writing::~Writing() { t_part = before_; }
 
 const char *writing_part() { return t_part; }
+
+Step::Step(const char *name) : before_(t_step) { t_step = name; }
+
+Step::~Step() { t_step = before_; }
+
+size_t format_swallowed(uint32_t code, const Place &at, const Place &callee, char *out, size_t cap)
+{
+    const char *step = t_step ? t_step : t_part;
+    size_t seen = g_swallows.load(std::memory_order_relaxed);
+    for (size_t i = 0; i < seen && i < MAX_SWALLOWED; i++)
+        if (g_swallowed[i].step == step && g_swallowed[i].at == at.address && g_swallowed[i].callee == callee.address)
+            return 0;
+    size_t mine = g_swallows.fetch_add(1, std::memory_order_relaxed);
+    if (mine >= MAX_SWALLOWED)
+        return 0;
+    g_swallowed[mine] = {step, at.address, callee.address};
+    Text t(out, cap);
+    t.str("guarded call: swallowed ");
+    t.str(code_name(code));
+    t.str(" (");
+    t.hex(code);
+    t.str(") at ");
+    place(t, at);
+    t.str(" in ");
+    t.str(step);
+    t.str(", calling ");
+    place(t, callee);
+    if (mine + 1 == MAX_SWALLOWED)
+        t.str(" (no more of these are logged)");
+    return t.finish();
+}
 
 size_t format_damaged(uint64_t rva, uint64_t value, char *out, size_t cap)
 {
