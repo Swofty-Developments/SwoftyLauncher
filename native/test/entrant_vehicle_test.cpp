@@ -60,5 +60,16 @@ int main()
     CHECK(miss.key() == "entrants.entrant_lists.entrant_list_88.entrant_3=gone_26", "one log key per entrant and vehicle");
     CHECK(ev::missing(mem, 0x7000, 0x3000, miss) && miss.list == "(unreadable)" && miss.entrant == "(unreadable)",
           "an unreadable row cursor still skips");
+
+    std::string vehicle;
+    const char *stock = nullptr;
+    CHECK(ev::answer(mem, 0x2000, true, vehicle, stock) == ev::Answer::game, "a lookup with a row runs the game's code");
+    CHECK(ev::answer(mem, 0x5000, false, vehicle, stock) == ev::Answer::game, "an empty lookup runs the game's code");
+    CHECK(ev::answer(mem, 0x3000, false, vehicle, stock) == ev::Answer::none && vehicle == "gone_26",
+          "a lookup without a row gets no vehicle");
+    CHECK(ev::answer(mem, 0x3000, true, vehicle, stock) == ev::Answer::none, "a safety car with no stock one gets no vehicle");
+    mem.rows["safety_car_aml"] = ev::Row::present;
+    CHECK(ev::answer(mem, 0x3000, true, vehicle, stock) == ev::Answer::stock && std::string(stock) == "safety_car_aml",
+          "a safety car without a row becomes a stock one that has a row");
     return failures ? 1 : 0;
 }

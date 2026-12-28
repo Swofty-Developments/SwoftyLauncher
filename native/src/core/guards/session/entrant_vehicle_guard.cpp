@@ -1,9 +1,11 @@
 #include "core/guards/guard.hpp"
 #include "core/guards/session/entrant_vehicle_logic.hpp"
+#include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
 
+#include <safetyhook.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
@@ -24,7 +26,13 @@
 // binding's pattern holds. Each list, entrant and name is logged once. A name with a row, or a database that can't be
 // read, runs the game's code unchanged.
 //
-// SWOFTY_ENTRANT_VEHICLE_GUARD=0 turns it off.
+// The parser is one caller of Ent_Pack_VehicleRef among many. The track data reader (Game_TrackDataRecord_Ctor) passes
+// it TrackSafetyCarData.safety_car_vehicle the same way, and a key with no row there faults at boot too
+// (F1_25.exe+0xc94d29e on Steam build 26566308). So once the site is armed the guard also wraps the function: a name
+// with no row gives the empty ref, and the track reader gets one of the game's own safety cars instead. The function and
+// the track reader's return address come from the reader's call (S_TRACK_CAR, S_TRACK_RETURN).
+//
+// SWOFTY_ENTRANT_VEHICLE_GUARD=0 turns both off.
 
 namespace {
 
@@ -67,6 +75,58 @@ void vehicle_ref(SwoftyContext *c)
                     miss.entrant.c_str(), miss.list.c_str(), miss.vehicle.c_str(), line.tail);
 }
 
+constexpr const char *TRACK_CALL = "48 8B 50 48 4C 89 E1 E8 ?? ?? ?? ?? 8B 84 24 10 04 00 00 89 87 68 02 00 00";
+const runtime::Sig S_TRACK_CAR{"Ent_Pack_VehicleRef", TRACK_CALL, 0x25069b0, runtime::Sig::rel32, 7, 5, 8};
+const runtime::Sig S_TRACK_RETURN{"site_Game_TrackData_SafetyCarRefReturn", TRACK_CALL, 0x2e47bdd, runtime::Sig::addr, 0, 0xc, 0};
+
+safetyhook::InlineHook h_pack;
+uintptr_t track_return = 0;
+guards::FirstKeys<std::string, ev::LOG_LIMIT> looked_up{"vehicles"};
+
+uint32_t *pack_vehicle_ref(uint32_t *out, const char *name)
+{
+    const uintptr_t caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+    const bool safety_car = caller == track_return;
+    Game game;
+    std::string vehicle;
+    const char *stock = nullptr;
+    const ev::Answer answer = ev::answer(game, reinterpret_cast<uint64_t>(name), safety_car, vehicle, stock);
+    if (answer == ev::Answer::game)
+        return h_pack.call<uint32_t *>(out, name);
+    if (auto line = looked_up.note(std::to_string(caller) + "=" + vehicle)) {
+        if (answer == ev::Answer::stock)
+            swofty::log("[session] entrant vehicle: a track's safety car names vehicle '%s', which has no entrants.vehicles "
+                        "row (the addon that adds it is off or gone, or an import replaced its rows); the game's %s is used%s",
+                        vehicle.c_str(), stock, line.tail);
+        else
+            swofty::log("[session] entrant vehicle: %s (return address F1_25.exe+0x%llx) looks up vehicle '%s', which has "
+                        "no entrants.vehicles row; it gets no vehicle%s",
+                        safety_car ? "a track's safety car" : "the game",
+                        (unsigned long long)(caller - swofty::api->module_base()), vehicle.c_str(), line.tail);
+    }
+    if (answer == ev::Answer::stock)
+        return h_pack.call<uint32_t *>(out, stock);
+    *out = ev::EMPTY_REF;
+    return out;
+}
+
+void wrap_lookup()
+{
+    const uintptr_t pack = runtime::find(S_TRACK_CAR, "entrant vehicle guard", "session");
+    track_return = runtime::find(S_TRACK_RETURN, "entrant vehicle guard", "session");
+    if (!pack || !track_return) {
+        swofty::log("[session] entrant vehicle guard: the vehicle lookup is not found on this build, so only entrant rows "
+                    "are guarded");
+        return;
+    }
+    auto placed = runtime::loader::install(h_pack, pack, S_TRACK_CAR.what, reinterpret_cast<void *>(&pack_vehicle_ref));
+    if (!placed) {
+        swofty::log("[session] entrant vehicle guard: the lookup hook failed: %s", placed.error.c_str());
+        return;
+    }
+    swofty::log("[session] entrant vehicle guard armed: every vehicle lookup of a name with no row is answered without a fault");
+}
+
 guards::SiteGuard guard{guards::CoreSetId::entrant_vehicle,
                         {
                             .set = MIXIN,
@@ -77,6 +137,7 @@ guards::SiteGuard guard{guards::CoreSetId::entrant_vehicle,
                             .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&vehicle_ref, nullptr}},
                             .armed = "an entrant whose vehicle has no entrants.vehicles row is read without a vehicle "
                                      "instead of faulting",
+                            .on_armed = wrap_lookup,
                         }};
 
 }

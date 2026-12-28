@@ -541,6 +541,11 @@
 
 [log session/entrant_vehicle_guard.cpp]
 [session] entrant vehicle: %s of %s names vehicle '%s', which has no entrants.vehicles row (the addon that adds it is off or gone, or names it wrongly); the entrant is read as one that names no vehicle%s
+[session] entrant vehicle: a track's safety car names vehicle '%s', which has no entrants.vehicles row (the addon that adds it is off or gone, or an import replaced its rows); the game's %s is used%s
+[session] entrant vehicle: %s (return address F1_25.exe+0x%llx) looks up vehicle '%s', which has no entrants.vehicles row; it gets no vehicle%s
+[session] entrant vehicle guard: the vehicle lookup is not found on this build, so only entrant rows are guarded
+[session] entrant vehicle guard: the lookup hook failed: %s
+[session] entrant vehicle guard armed: every vehicle lookup of a name with no row is answered without a fault
 
 [log session/empty_stints_guard.cpp]
 [session] race strategy: car %u has no stints, so its strategy updates are skipped and it gets no pit calls
