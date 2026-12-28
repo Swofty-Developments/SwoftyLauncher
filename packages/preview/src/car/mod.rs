@@ -3,7 +3,7 @@
 
 mod view;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 pub use view::{Pose, Vec3, View};
 
@@ -558,17 +558,52 @@ impl CarStage {
     }
 }
 
+/// How much light each stored value is, and the stored value of each of `STEPS` amounts of light.
+struct Curve {
+    light: [f32; 256],
+    stored: Vec<u8>,
+}
+
+const STEPS: usize = 4096;
+
+static CURVE: LazyLock<Curve> = LazyLock::new(|| Curve {
+    light: std::array::from_fn(|i| {
+        let v = i as f32 / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    }),
+    stored: (0..STEPS)
+        .map(|i| {
+            let v = i as f32 / (STEPS - 1) as f32;
+            let v = if v <= 0.003_130_8 {
+                v * 12.92
+            } else {
+                1.055 * v.powf(1. / 2.4) - 0.055
+            };
+            (v * 255.).round() as u8
+        })
+        .collect(),
+});
+
+/// Takes the alpha back out of a pixel's colour. The two were multiplied as light, before the colour was stored.
 /// Light added over nothing has colour and no alpha; it gets the alpha its brightest channel needs.
 fn straight(p: &mut [u8]) {
-    let a = p[..4].iter().copied().max().unwrap_or(0);
-    if a == 0 || a == 255 {
-        p[3] = a;
+    if p[3] == 255 {
         return;
     }
-    for c in &mut p[..3] {
-        *c = (u32::from(*c) * 255 / u32::from(a)) as u8;
+    let curve = &*CURVE;
+    let light = [p[0], p[1], p[2]].map(|c| curve.light[usize::from(c)]);
+    let alpha = light.into_iter().fold(f32::from(p[3]) / 255., f32::max);
+    if alpha <= 0. {
+        return;
     }
-    p[3] = a;
+    for (c, l) in p.iter_mut().zip(light) {
+        *c = curve.stored[(l / alpha * (STEPS - 1) as f32) as usize];
+    }
+    p[3] = (alpha * 255.).round() as u8;
 }
 
 #[cfg(test)]
@@ -592,16 +627,21 @@ mod tests {
     }
 
     #[test]
-    fn added_light_gets_alpha_and_solid_pixels_stay() {
-        let mut glow = [10, 20, 40, 0];
+    fn half_covered_pixels_keep_their_colour_and_added_light_gets_alpha() {
+        let half = |v: u8| CURVE.stored[(CURVE.light[usize::from(v)] * 0.5 * (STEPS - 1) as f32) as usize];
+        let mut edge = [half(200), half(100), half(50), 128];
+        straight(&mut edge);
+        for (got, want) in edge.into_iter().zip([200_u8, 100, 50, 128]) {
+            assert!(got.abs_diff(want) <= 3, "{edge:?}");
+        }
+        let mut glow = [0, 120, 200, 0];
         straight(&mut glow);
-        assert_eq!(glow, [63, 127, 255, 40]);
-        let mut solid = [10, 20, 40, 255];
-        straight(&mut solid);
-        assert_eq!(solid, [10, 20, 40, 255]);
-        let mut nothing = [0; 4];
-        straight(&mut nothing);
-        assert_eq!(nothing, [0; 4]);
+        assert!(glow[2] == 255 && glow[1] < 200 && glow[3] > 100, "{glow:?}");
+        for still in [[10, 20, 40, 255], [0; 4]] {
+            let mut p = still;
+            straight(&mut p);
+            assert_eq!(p, still);
+        }
     }
 
     #[test]
