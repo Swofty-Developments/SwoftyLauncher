@@ -9,7 +9,6 @@
 #include <deque>
 #include <functional>
 #include <mutex>
-#include <string>
 #include <thread>
 #include <utility>
 
@@ -165,7 +164,7 @@ public:
     static constexpr uint64_t SLOW_MS = 1000;
     static constexpr int THREADS = 64;
 
-    std::string addon = "an unnamed addon";
+    char addon[64] = "an unnamed addon";
 
     // False, without calling, on a thread that holds the post-processing lock. `slow` is how long the call took when
     // it is the first to take SLOW_MS or more, else 0.
@@ -204,7 +203,7 @@ public:
             if (!from || !kind || at >= cap)
                 continue;
             int n = std::snprintf(out + at, cap - at, "  thread %u is in the %s observer of %s for %llu ms\n",
-                                  unsigned(s.thread.load()), kind, addon.c_str(),
+                                  unsigned(s.thread.load()), kind, addon,
                                   static_cast<unsigned long long>(now > from ? now - from : 0));
             if (n > 0)
                 at += std::min<size_t>(size_t(n), cap - at - 1);
@@ -235,6 +234,6 @@ private:
     std::atomic<bool> told{false};
 };
 
-inline ObserverCalls observer_calls;
+inline constinit ObserverCalls observer_calls;
 
 }

@@ -130,7 +130,7 @@ int main()
         std::promise<void> inside, release;
         auto entered = inside.get_future(), go = release.get_future();
         auto a = std::async(std::launch::async, [&] {
-            observer_calls.addon = "test.addon";
+            std::snprintf(observer_calls.addon, sizeof observer_calls.addon, "test.addon");
             observer_calls.call(
                 "barrier",
                 [&] {

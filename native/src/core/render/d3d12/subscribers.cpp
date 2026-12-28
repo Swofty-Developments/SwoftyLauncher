@@ -5,6 +5,8 @@
 #include <swofty/d3d12.hpp>
 #include <swofty/mixin.hpp>
 
+#include <cstdio>
+
 namespace render::d3d12 {
 
 constinit Subscribers subscribers;
@@ -58,7 +60,7 @@ template <class Call> void call_addon(const char *kind, Call run)
     uint64_t slow = 0;
     render::postfx::observer_calls.call(kind, run, slow);
     if (slow)
-        swofty::log("[d3d12] the %s observer of %s took %llu ms (said once)", kind, render::postfx::observer_calls.addon.c_str(),
+        swofty::log("[d3d12] the %s observer of %s took %llu ms (said once)", kind, render::postfx::observer_calls.addon,
                     static_cast<unsigned long long>(slow));
 }
 
@@ -72,7 +74,7 @@ void name_addon(const void *code)
         return;
     std::string id = render::postfx::addon_of_module(module, exe);
     if (!id.empty())
-        render::postfx::observer_calls.addon = id;
+        std::snprintf(render::postfx::observer_calls.addon, sizeof render::postfx::observer_calls.addon, "%s", id.c_str());
 }
 
 void observer_reset(ID3D12GraphicsCommandList *list)
