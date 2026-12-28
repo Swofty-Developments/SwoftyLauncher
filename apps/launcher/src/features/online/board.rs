@@ -14,7 +14,7 @@ use swofty_i18n::tr;
 
 /// The width of a row's Web and Add to game buttons, and what See setup adds to it.
 const LAP_BUTTONS: f32 = 160.;
-const SETUP_BUTTON: f32 = 92.;
+pub(super) const SETUP_BUTTON: f32 = 124.;
 
 impl Shell {
     pub(crate) fn online_board(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -367,11 +367,11 @@ impl Shell {
                     .justify_end()
                     .gap(px(4.))
                     .child(self.lap_buttons(&format!("{idx}-{}", r.lap_id), &r.lap_id, r.game_replay, cx))
-                    .children(
-                        r.setup
-                            .is_some()
-                            .then(|| self.setup_button(&format!("{idx}-{}", r.lap_id), &r.lap_id, cx)),
-                    ),
+                    .children(r.setup.is_some().then(|| {
+                        self.setup_button(&format!("{idx}-{}", r.lap_id), &r.lap_id, cx)
+                            .outline()
+                            .tap_xs()
+                    })),
             )
             .into_any_element()
     }
@@ -491,19 +491,16 @@ impl Shell {
         )
     }
 
-    pub(super) fn setup_button(&self, id: &str, lap: &str, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn setup_button(&self, id: &str, lap: &str, cx: &mut Context<Self>) -> Button {
         let open = self.online.setup_open.as_deref() == Some(lap);
         let lap = lap.to_owned();
         Button::new(SharedString::from(format!("setup-{id}")))
-            .outline()
-            .tap_xs()
             .label(if open { tr("Hide setup") } else { tr("See setup") })
             .on_click(cx.listener(move |this, _, _, cx| {
                 let same = this.online.setup_open.as_deref() == Some(lap.as_str());
                 this.online.setup_open = (!same).then(|| lap.clone());
                 cx.notify();
             }))
-            .into_any_element()
     }
 
     pub(super) fn setup_panel(

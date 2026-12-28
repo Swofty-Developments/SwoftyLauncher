@@ -3,13 +3,14 @@
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
 
+use super::board::SETUP_BUTTON;
 use super::look::top_line;
 use super::model::*;
 use super::{Load, Online, art_urls};
@@ -289,8 +290,8 @@ impl Shell {
             .border_color(p.border_variant)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .w(px(240.))
+                    .flex_shrink_0()
                     .truncate()
                     .font_weight(FontWeight::MEDIUM)
                     .child(track),
@@ -298,8 +299,8 @@ impl Shell {
             .child(
                 h_flex()
                     .id(SharedString::from(format!("setup-driver-{}", r.lap_id)))
-                    .w(px(200.))
-                    .flex_shrink_0()
+                    .flex_1()
+                    .min_w_0()
                     .gap(px(10.))
                     .items_center()
                     .cursor_pointer()
@@ -320,11 +321,11 @@ impl Shell {
                     .child(lap_time(r.time_ms)),
             )
             .child(
-                h_flex()
-                    .w(px(92.))
-                    .flex_shrink_0()
-                    .justify_end()
-                    .child(self.setup_button(&format!("shared-{}", r.lap_id), &r.lap_id, cx)),
+                h_flex().w(px(SETUP_BUTTON)).flex_shrink_0().justify_end().child(
+                    self.setup_button(&format!("shared-{}", r.lap_id), &r.lap_id, cx)
+                        .ghost()
+                        .tap_sm(),
+                ),
             )
             .into_any_element()
     }

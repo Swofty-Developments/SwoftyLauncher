@@ -6,7 +6,7 @@ use super::{Load, Online};
 use crate::shell::{Page, Shell};
 use crate::ui::format::{iso_date, lap_time};
 use crate::ui::kit::DisplayText;
-use crate::ui::scale::{font_px, px};
+use crate::ui::scale::{Hit, font_px, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
@@ -399,7 +399,11 @@ impl Shell {
                     .text_color(p.text_muted)
                     .child(iso_date(&b.date).to_owned()),
             )
-            .children(b.setup.is_some().then(|| self.setup_button(key, &b.lap_id, cx)))
+            .children(
+                b.setup
+                    .is_some()
+                    .then(|| self.setup_button(key, &b.lap_id, cx).outline().tap_xs()),
+            )
             .on_click(cx.listener(move |this, _, _, cx| this.tt_open_board(&lap, cx)))
             .into_any_element()
     }
