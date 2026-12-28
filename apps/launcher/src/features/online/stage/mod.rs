@@ -521,6 +521,7 @@ impl SetupStage {
         let (w, h) = self.size();
         let u = scale::current();
         let shown = self.now.reveal;
+        let middle = self.now.view.yaw.to_radians().sin().abs() < 0.3;
         let mut lines: Vec<([Point<Pixels>; 3], Hsla, f32)> = Vec::new();
         for (i, area) in AREAS.iter().enumerate() {
             let on = self.picked == Some(i);
@@ -532,10 +533,10 @@ impl SetupStage {
             };
             let [left, top] = self.boxes[i];
             let on_left = left + BOX_W * u / 2. < w / 2.;
-            // A picked pair is seen from the middle: the arrow goes to the one on its box's side.
+            // A picked pair seen from straight ahead or behind: the arrow goes to the one on its box's side.
             let twin = [-area.at[0], area.at[1], area.at[2]];
             let at = match self.fitted(self.now.view).project(w / h.max(1.), twin) {
-                Some(other) if on && (other[0] < at[0]) == on_left => other,
+                Some(other) if middle && on && (other[0] < at[0]) == on_left => other,
                 _ => at,
             };
             let end = [at[0] * w, at[1] * h];

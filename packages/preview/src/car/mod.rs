@@ -603,7 +603,9 @@ fn straight(p: &mut [u8]) {
     for (c, l) in p.iter_mut().zip(light) {
         *c = curve.stored[(l / alpha * (STEPS - 1) as f32) as usize];
     }
-    p[3] = (alpha * 255.).round() as u8;
+    // The window mixes stored colours, not light, which would hide the faint floor: it gets more cover, edges hardly any.
+    let seen = f32::from(curve.stored[(alpha * (STEPS - 1) as f32) as usize]) / 255.;
+    p[3] = ((alpha + (seen - alpha) * (1. - alpha).powi(2)) * 255.).round() as u8;
 }
 
 #[cfg(test)]
@@ -631,9 +633,10 @@ mod tests {
         let half = |v: u8| CURVE.stored[(CURVE.light[usize::from(v)] * 0.5 * (STEPS - 1) as f32) as usize];
         let mut edge = [half(200), half(100), half(50), 128];
         straight(&mut edge);
-        for (got, want) in edge.into_iter().zip([200_u8, 100, 50, 128]) {
+        for (got, want) in edge.into_iter().zip([200_u8, 100, 50]) {
             assert!(got.abs_diff(want) <= 3, "{edge:?}");
         }
+        assert!((128..150).contains(&edge[3]), "{edge:?}");
         let mut glow = [0, 120, 200, 0];
         straight(&mut glow);
         assert!(glow[2] == 255 && glow[1] < 200 && glow[3] > 100, "{glow:?}");

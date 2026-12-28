@@ -142,7 +142,7 @@ pub(super) const AREAS: [Area; 10] = [
         ],
         compound: false,
         at: [0.0, 1.2, 0.38],
-        view: view(-128., 22., 5.0, [0., 1.0, 0.2]),
+        view: view(-140., 24., 5.6, [0.1, 0.75, 0.15]),
         parts: &[Part::Differential],
     },
     Area {
