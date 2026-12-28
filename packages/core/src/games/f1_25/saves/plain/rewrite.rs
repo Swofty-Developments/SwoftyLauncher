@@ -293,8 +293,8 @@ impl Plain {
         out
     }
 
-    /// Writes a generation that is `m` with `bytes` as its container `name` and asks the core to put that
-    /// container in place of the loaded one, only while the loaded one is still the one of `m`.
+    /// Writes a generation that is `m` with `bytes` as its container `name`. The request to put that container in
+    /// place of the loaded one, only while the loaded one is still the one of `m`, is the caller's to write.
     pub(crate) fn replace_container(
         &self,
         m: &Manifest,
@@ -310,14 +310,14 @@ impl Plain {
         };
         self.write_rewritten(m, n, &BTreeMap::from([(name.to_owned(), changed)]), now)?;
         self.pin(n, "rewrite")?;
-        inject::ask_based(
-            &self.root,
-            n,
-            name,
-            true,
-            Some(base).filter(|h| !h.is_empty()),
-            now,
-        )
+        Ok(inject::Request {
+            id: format!("r{now}-{name}"),
+            generation: n,
+            container: name.to_owned(),
+            replace: true,
+            remove: false,
+            base_sha256: Some(base).filter(|h| !h.is_empty()),
+        })
     }
 
     fn write_rewritten(

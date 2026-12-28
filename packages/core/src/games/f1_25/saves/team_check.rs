@@ -3,8 +3,10 @@
 //! replaces only a mode's two containers: a career can come back naming a car the save no longer holds, or one
 //! whose number another career's car has taken since.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
 use super::bag::{Bag, Value};
 use super::plain::{HIDDEN, Plain, SLOT_SUFFIX, bag_at, mode_of, small_of, text_of, unsigned_of};
@@ -128,6 +130,7 @@ fn verdict(lost: Vec<String>) -> Verdict {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct SaveParts {
     pub(super) careers: Option<Vec<Needs>>,
     pub(super) entrants: Option<Entrants>,
@@ -155,8 +158,35 @@ pub(super) fn version_parts(vault: &Vault, version: &Snapshot) -> Option<SavePar
     save_parts(&vault.blob(&file.sha256))
 }
 
+/// A read of a file, kept while the file's modified time and size stay.
+type Read = (SystemTime, u64, Option<SaveParts>);
+
+/// What reading the file at `path` with `read` gives, done again only when the file changed.
+pub(super) fn cached(path: &Path, read: impl FnOnce() -> Option<SaveParts>) -> Option<SaveParts> {
+    static READ: LazyLock<Mutex<HashMap<PathBuf, Read>>> = LazyLock::new(Default::default);
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp = (meta.modified().ok()?, meta.len());
+    let held = |map: &HashMap<PathBuf, Read>| {
+        map.get(path)
+            .filter(|(at, len, _)| (*at, *len) == stamp)
+            .map(|(_, _, parts)| parts.clone())
+    };
+    if let Some(parts) = READ.lock().ok().and_then(|map| held(&map)) {
+        return parts;
+    }
+    let parts = read();
+    if let Ok(mut map) = READ.lock() {
+        map.insert(path.to_path_buf(), (stamp.0, stamp.1, parts.clone()));
+    }
+    parts
+}
+
 /// The My Team careers and the entrants of a profile save file. `None` when the file cannot be read.
 pub(super) fn save_parts(path: &Path) -> Option<SaveParts> {
+    cached(path, || read_save_parts(path))
+}
+
+fn read_save_parts(path: &Path) -> Option<SaveParts> {
     let file = std::fs::read(path).ok()?;
     let data = super::codec::decode_data(&file).ok()?;
     let root = super::bag::decode(&data.stream).ok()?;

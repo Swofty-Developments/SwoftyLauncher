@@ -7,14 +7,15 @@ use std::path::Path;
 
 use super::bag::{self, Bag, List, Value};
 use super::plain::rewrite::STALE_AFTER;
-use super::plain::{Event, Manifest, Plain, mode_of, small_of, text_of};
+use super::plain::{Event, Manifest, Plain, inject, mode_of, small_of, text_of};
 use super::team_check::{
-    ENTRANTS, Entrants, MY_TEAM, Needs, SaveParts, careers_of, entrants_of, generation_bag, restored_careers,
-    save_parts, version_parts,
+    ENTRANTS, Entrants, MY_TEAM, Needs, SaveParts, cached, careers_of, entrants_of, generation_bag,
+    restored_careers, save_parts, version_parts,
 };
 use super::vault::restore::Running;
 use super::vault::{Location, Meta, Reason, Taken, Vault};
-use crate::{Error, Result};
+use crate::game_folder::baseline::sha256_file;
+use crate::{Error, Result, io_err};
 
 /// Set to `1` to add a career's car and team to the save. Off until it is proven in the game.
 pub const SWITCH: &str = "SWOFTY_CARRY_TEAM";
@@ -211,17 +212,18 @@ fn change(data: &Path, vault_source: &str, careers: &[Needs], source: &Bag) -> R
     }))
 }
 
-/// Adds what `careers` need from `source` to the save the next Play of `vault_source` loads. The caller holds
-/// the session lock. Nothing is written unless all of it checks out.
+/// Readies what `careers` need from `source` for the save the next Play of `vault_source` loads, and gives the
+/// request that brings it in, which the caller writes. `None` when the save lacks nothing. The caller holds the
+/// session lock. Nothing is written unless all of it checks out.
 pub(super) fn carry(
     data: &Path,
     vault_source: &str,
     careers: &[Needs],
     source: &Bag,
     now: i64,
-) -> Result<bool> {
+) -> Result<Option<inject::Request>> {
     let Some(change) = change(data, vault_source, careers, source)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let meta = Meta {
         pin: Some("before-restore".to_owned()),
@@ -233,13 +235,9 @@ pub(super) fn carry(
     ) {
         return Err(Error::Other("there is no save to keep a version of".to_owned()));
     }
-    Plain::of_source(data, vault_source).replace_container(
-        &change.newest,
-        &change.container,
-        change.bytes,
-        now,
-    )?;
-    Ok(true)
+    Plain::of_source(data, vault_source)
+        .replace_container(&change.newest, &change.container, change.bytes, now)
+        .map(Some)
 }
 
 fn locked(data: &Path) -> Result<crate::game_folder::recovery::SessionLock> {
@@ -305,11 +303,21 @@ pub fn restore_with_team(
     {
         return Err(refused(Refusal::Unreadable));
     }
-    carry(data, source, &careers, &copy, now)?;
+    let mut requests: Vec<inject::Request> = carry(data, source, &careers, &copy, now)?.into_iter().collect();
+    plain.pin(generation, "restore")?;
     for mode in modes {
-        plain.restore_mode(generation, mode, now)?;
+        for half in manifest.halves(&mode_of(mode)) {
+            requests.push(inject::Request {
+                id: format!("r{now}-{}", half.name),
+                generation,
+                container: half.name.clone(),
+                replace: true,
+                remove: false,
+                base_sha256: None,
+            });
+        }
     }
-    Ok(())
+    inject::add(&plain.root, requests)
 }
 
 /// Adds the car and team of the career `guid` to the save of `source`, as `from` holds them.
@@ -323,10 +331,9 @@ pub fn repair(data: &Path, source: &str, guid: u64, from: &State, now: i64) -> R
         .filter(|c| c.guid == Some(guid))
         .collect();
     let bag = state_source(data, source, from).ok_or_else(|| refused(Refusal::Unreadable))?;
-    if !carry(data, source, &careers, &bag, now)? {
-        return Err(Error::Other("the save already has the car and team".to_owned()));
-    }
-    Ok(())
+    let request = carry(data, source, &careers, &bag, now)?
+        .ok_or_else(|| Error::Other("the save already has the car and team".to_owned()))?;
+    inject::add(&Plain::of_source(data, source).root, vec![request])
 }
 
 /// The launcher profile a launcher save's source names, and whether it is the EA layout's.
@@ -342,7 +349,9 @@ pub fn recovered_name(data: &Path, from: &str) -> String {
     let taken = crate::store::Store::new(data.to_path_buf())
         .profile_names()
         .unwrap_or_default();
-    let free = |name: &String| !taken.iter().any(|t| t.eq_ignore_ascii_case(name));
+    let saves = crate::saves::launcher::root(data);
+    let free =
+        |name: &String| !taken.iter().any(|t| t.eq_ignore_ascii_case(name)) && !saves.join(name).exists();
     let first = format!("{from}-recovered");
     match free(&first) {
         true => first,
@@ -356,33 +365,81 @@ pub fn recovered_name(data: &Path, from: &str) -> String {
 /// Makes a profile with the add-ons of `source`'s and puts the whole version `id` into its save. The profile of
 /// `source` and its save are not touched. The new profile's name.
 pub fn recover_into_profile(data: &Path, source: &str, id: &str, now: i64) -> Result<String> {
-    let (from, ea) = profile_of(source)
-        .ok_or_else(|| Error::Other("only a launcher save can be recovered into a new profile".to_owned()))?;
     if Running::now().game {
         return Err(Error::Other(
             "F1 25 is running; close the game, wait a moment, then try again".to_owned(),
         ));
     }
-    let versions = Vault::open(data, source)?;
-    versions.find(id)?;
-    let store = crate::store::Store::new(data.to_path_buf());
+    recover_with(data, source, id, now, &|from, to| std::fs::copy(from, to))
+}
+
+/// [`recover_into_profile`] with the copying of a file as `copy`. The save is written beside the launcher
+/// saves and moved into place whole, and the profile is made last, so a stop at any point leaves no profile
+/// with part of a save.
+pub(super) fn recover_with(
+    data: &Path,
+    source: &str,
+    id: &str,
+    now: i64,
+    copy: &dyn Fn(&Path, &Path) -> std::io::Result<u64>,
+) -> Result<String> {
+    let (from, _) = profile_of(source)
+        .filter(|(_, ea)| !ea)
+        .ok_or_else(|| Error::Other("only a launcher save can be recovered into a new profile".to_owned()))?;
+    let vault = Vault::open(data, source)?;
+    let version = vault.find(id)?;
+    if version.files.is_empty() {
+        return Err(Error::Other("that version holds no save".to_owned()));
+    }
     let name = recovered_name(data, from);
-    store.create_profile(&name, Some(from))?;
-    let location = match ea {
-        true => crate::saves::launcher::location_ea(data, &name),
-        false => crate::saves::launcher::location(data, &name),
+    let saves = crate::saves::launcher::root(data);
+    let beside = saves.join(format!(".{name}.partial"));
+    std::fs::remove_dir_all(&beside).ok();
+    let at = Location {
+        dir: beside.join(crate::saves::launcher::REMOTE),
+        ..crate::saves::launcher::location(data, &name)
     };
-    let put = Vault::of(data, &location).and_then(|into| {
-        super::vault::restore::restore_across(&versions, id, &location, &into, Running::now(), now)
-    });
+    let home = saves.join(&name);
+    let put = (|| {
+        std::fs::create_dir_all(&at.dir).map_err(io_err(&at.dir))?;
+        for file in &version.files {
+            let to = at
+                .path_of(&file.name)
+                .ok_or_else(|| Error::Other(format!("that version names an odd file, {}", file.name)))?;
+            copy(&vault.blob(&file.sha256), &to).map_err(io_err(&to))?;
+            if sha256_file(&to)? != file.sha256 {
+                return Err(Error::Other(format!("{} did not copy cleanly", file.file)));
+            }
+            let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(now.max(0) as u64);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&to)
+                .and_then(|f| f.set_modified(modified).and_then(|()| f.sync_all()))
+                .map_err(io_err(&to))?;
+        }
+        std::fs::rename(&beside, &home).map_err(io_err(&home))?;
+        crate::store::Store::new(data.to_path_buf())
+            .create_profile(&name, Some(from))
+            .inspect_err(|_| {
+                std::fs::remove_dir_all(&home).ok();
+            })
+    })();
     if let Err(e) = put {
-        store.delete_new_profile(&name).ok();
+        std::fs::remove_dir_all(&beside).ok();
         return Err(e);
+    }
+    if let Some(index) = vault.index_of(&version) {
+        crate::stdlib::careers::replace_profile(data, &name, &index).ok();
     }
     Ok(name)
 }
 
 fn generation_parts(plain: &Plain, generation: u64) -> Option<SaveParts> {
+    let manifest = plain.generation_dir(generation).join("manifest.json");
+    cached(&manifest, || read_generation_parts(plain, generation))
+}
+
+fn read_generation_parts(plain: &Plain, generation: u64) -> Option<SaveParts> {
     let manifest = plain.manifest(generation)?;
     let mut careers = Vec::new();
     for c in manifest
@@ -434,23 +491,11 @@ pub fn broken(data: &Path, source: &str, carry: bool) -> Vec<Broken> {
         };
         let car_gone = career.car.is_some_and(|id| !entrants.cars.contains_key(&id));
         let team_gone = career.team.is_some_and(|id| !entrants.teams.contains_key(&id));
-        let shared = careers.iter().any(|other| {
-            other.guid != career.guid
-                && (career.car.is_some() && other.car == career.car
-                    || career.team.is_some() && other.team == career.team)
-        });
-        if !car_gone && !team_gone && !shared {
+        // Only an entry that is gone says so for sure: one that differs may only be renamed.
+        if !car_gone && !team_gone {
             continue;
         }
-        let holds = |parts: &SaveParts| {
-            parts.holds(career)
-                && (car_gone
-                    || team_gone
-                    || parts
-                        .entrants
-                        .as_ref()
-                        .is_some_and(|then| taken(career, then, &entrants)))
-        };
+        let holds = |parts: &SaveParts| parts.holds(career);
         let generations = generations.get_or_insert_with(|| {
             plain
                 .generations()

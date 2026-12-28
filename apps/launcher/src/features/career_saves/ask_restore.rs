@@ -1,6 +1,7 @@
 //! The question before a restore from the plain store. A restore replaces a whole mode, so it says that the mode's other
 //! careers go back too.
 
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -16,6 +17,10 @@ use crate::shell::Shell;
 use crate::shell::notices::{Notification, Notify};
 use crate::ui::Answers;
 use crate::ui::scale::px;
+
+pub(super) fn working_line() -> &'static str {
+    tr("Working on your save. This takes a moment.")
+}
 
 /// Counts the questions asked, so that only the newest one opens once its saves are read.
 static ASKED: AtomicU64 = AtomicU64::new(0);
@@ -274,16 +279,14 @@ impl Shell {
             question,
             tr("Restore"),
             move |window, cx| {
-                shell
-                    .update(cx, |s, cx| {
-                        let now = swofty_core::saves::vault::now();
-                        let done =
-                            team_carry::restore_with_team(&s.store.root, &source, generation, &modes, now);
-                        let ok =
-                            tr("The careers come back with their car and team the next time you press Play.");
-                        s.tell_brought_back(done.map(|()| ok.to_owned()), window, cx);
-                    })
-                    .ok();
+                let (source, modes) = (source.clone(), modes.clone());
+                let said = tr("The careers come back with their car and team the next time you press Play.");
+                let job = move |root: &Path| {
+                    let now = swofty_core::saves::vault::now();
+                    team_carry::restore_with_team(root, &source, generation, &modes, now)
+                        .map(|()| said.to_owned())
+                };
+                shell.update(cx, |s, cx| s.bring_back(job, window, cx)).ok();
             },
             window,
             cx,
@@ -310,36 +313,58 @@ impl Shell {
             question,
             tr("Bring it back"),
             move |window, cx| {
-                shell
-                    .update(cx, |s, cx| {
-                        let now = swofty_core::saves::vault::now();
-                        let done = match &fix {
-                            Fix::Repair { from, .. } => {
-                                team_carry::repair(&s.store.root, &source, guid, from, now).map(|()| {
-                                    trf!(
-                                        "{career} gets its car and team back the next time you press Play.",
-                                        career = career
-                                    )
-                                })
-                            }
-                            Fix::Profile { version, .. } => {
-                                team_carry::recover_into_profile(&s.store.root, &source, version, now).map(
-                                    |profile| {
-                                        trf!(
-                                            "The profile {profile} is ready. Switch to it and press Play.",
-                                            profile = profile
-                                        )
-                                    },
+                let (source, career, fix) = (source.clone(), career.clone(), fix.clone());
+                let job = move |root: &Path| {
+                    let now = swofty_core::saves::vault::now();
+                    match &fix {
+                        Fix::Repair { from, .. } => {
+                            team_carry::repair(root, &source, guid, from, now).map(|()| {
+                                trf!(
+                                    "{career} gets its car and team back the next time you press Play.",
+                                    career = career
                                 )
-                            }
-                        };
-                        s.tell_brought_back(done, window, cx);
-                    })
-                    .ok();
+                            })
+                        }
+                        Fix::Profile { version, .. } => {
+                            team_carry::recover_into_profile(root, &source, version, now).map(|profile| {
+                                trf!(
+                                    "The profile {profile} is ready. Switch to it and press Play.",
+                                    profile = profile
+                                )
+                            })
+                        }
+                    }
+                };
+                shell.update(cx, |s, cx| s.bring_back(job, window, cx)).ok();
             },
             window,
             cx,
         );
+    }
+
+    /// Runs `job`, which writes saves, off the UI thread, one at a time. The page shows that it runs. Each of
+    /// its writes replaces a file whole, so closing the launcher meanwhile leaves no half-written save.
+    fn bring_back(
+        &mut self,
+        job: impl FnOnce(&Path) -> swofty_core::Result<String> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if std::mem::replace(&mut self.saves.working, true) {
+            return;
+        }
+        window.notify(Notification::info(working_line()), cx);
+        cx.notify();
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { job(&root) }).await;
+            this.update_in(cx, |s, window, cx| {
+                s.saves.working = false;
+                s.tell_brought_back(done, window, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn tell_brought_back(

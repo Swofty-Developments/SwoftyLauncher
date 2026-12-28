@@ -17,6 +17,8 @@ pub(crate) struct SavesPage {
     pub banner: Option<Banner>,
     pub(super) dismissing: std::collections::HashSet<String>,
     pub game_running: bool,
+    /// A save is being put back, off the UI thread.
+    pub(super) working: bool,
     pub(super) notice_done: bool,
     pub(super) generation: u64,
     pub loading: bool,

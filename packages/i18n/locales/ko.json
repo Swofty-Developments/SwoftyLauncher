@@ -2776,6 +2776,7 @@
   "The careers come back with their car and team the next time you press Play.": "다음에 플레이를 누르면 커리어가 차량 및 팀과 함께 돌아옵니다.",
   "{career} gets its car and team back the next time you press Play.": "다음에 플레이를 누르면 {career}의 차량과 팀이 돌아옵니다.",
   "The profile {profile} is ready. Switch to it and press Play.": "{profile} 프로필이 준비되었습니다. 해당 프로필로 전환한 뒤 플레이를 누르세요.",
+  "Working on your save. This takes a moment.": "저장 데이터를 처리하는 중입니다. 잠시 걸립니다.",
   "It was not brought back: {error}": "되찾지 못했습니다: {error}",
   "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "버전에서 {when}의 전체 버전을 복원하는 것이 더 안전합니다. 모든 커리어가 그 시점으로 돌아갑니다.",
   "There is no whole version to restore instead.": "대신 복원할 전체 버전이 없습니다.",

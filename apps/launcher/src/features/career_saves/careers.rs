@@ -8,6 +8,7 @@ use swofty_core::saves::team_carry::Broken;
 use swofty_core::saves::vault::careers::{State as CareerState, mode_label};
 use swofty_i18n::{tr, trf};
 
+use super::ask_restore::working_line;
 use super::labels::{close_game_first, listed_later};
 use super::plain::{PlainCareer, PlainMode, PlainView};
 use super::state::{Entry, Imported, SavesView};
@@ -73,6 +74,7 @@ impl Shell {
                     .chain(v.waiting_line().map(str::to_owned))
                     .chain(v.removing_line().map(str::to_owned))
             })
+            .chain(self.saves.working.then(|| working_line().to_owned()))
             .map(|t| div().text_size(font_px(12.)).text_color(p.text_muted).child(t))
             .collect();
         v_flex()
@@ -90,6 +92,7 @@ impl Shell {
                 .outline()
                 .tap_sm()
                 .label(tr("Bring it back"))
+                .disabled(self.saves.working)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.ask_bring_back(&source, guid, &name, &fix, window, cx)
                 }))

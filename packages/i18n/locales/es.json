@@ -2733,6 +2733,7 @@
   "The careers come back with their car and team the next time you press Play.": "Las trayectorias vuelven con su coche y su equipo la próxima vez que pulses Jugar.",
   "{career} gets its car and team back the next time you press Play.": "{career} recupera su coche y su equipo la próxima vez que pulses Jugar.",
   "The profile {profile} is ready. Switch to it and press Play.": "El perfil {profile} está listo. Cámbiate a él y pulsa Jugar.",
+  "Working on your save. This takes a moment.": "Trabajando en tu partida. Tarda un momento.",
   "It was not brought back: {error}": "No se ha recuperado: {error}",
   "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "Es más seguro restaurar en Versiones la versión completa del {when}. Todas las trayectorias vuelven a ese momento.",
   "There is no whole version to restore instead.": "No hay ninguna versión completa que restaurar en su lugar.",
