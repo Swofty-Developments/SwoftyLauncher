@@ -27,8 +27,9 @@ impl Shell {
     ) {
         let text = |key: &str| note.data[key].as_str().unwrap_or_default().to_owned();
         let (invite, addon) = (text("invite_id"), text("addon_name"));
-        self.social.read_notification(&note.id, cx);
+        let id = note.id.clone();
         if self.social.mock {
+            self.social.read_notification(&id, cx);
             self.social.data.publisher_answer_came(&invite, accept, Ok(()));
             return;
         }
@@ -40,6 +41,9 @@ impl Shell {
             move |c| Ok(c.answer_publisher_invite(&sent, accept)),
             move |shell, result, cx| {
                 let outcome = result.unwrap_or_else(|_| Err(InviteRefusal::default()));
+                if outcome.as_ref().map_or_else(|refused| refused.gone, |()| true) {
+                    shell.social.read_notification(&id, cx);
+                }
                 match shell.social.data.publisher_answer_came(&invite, accept, outcome) {
                     None if accept => {
                         post(

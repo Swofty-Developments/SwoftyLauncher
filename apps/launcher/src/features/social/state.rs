@@ -150,7 +150,25 @@ pub(crate) fn after_cleared(id: &str, cleared: Option<&str>) -> bool {
     cleared.is_none_or(|c| id > c)
 }
 
+/// Whether the panel lists `n`: newer than what was cleared. An unread publishing note is listed either way, for
+/// a launcher without co-publishing is never sent it, so clearing there passes over it unseen.
+pub(crate) fn listed(n: &Notification, cleared: Option<&str>) -> bool {
+    n.kind != NotificationKind::Other && (after_cleared(&n.id, cleared) || (n.kind.copublish() && !n.read))
+}
+
 impl Data {
+    /// Marks everything read and moves `cleared` up to the newest note, so none is listed again; false when the
+    /// panel had nothing to clear.
+    pub(crate) fn clear_listed(&mut self, cleared: &mut Option<String>) -> bool {
+        if !self.notifications.iter().any(|n| listed(n, cleared.as_deref())) {
+            return false;
+        }
+        let newest = self.notifications.iter().map(|n| n.id.clone()).max();
+        *cleared = newest.max(cleared.take());
+        self.mark_all_read();
+        true
+    }
+
     pub(crate) fn took_me(&mut self, me: Me) {
         self.me = Some(me.profile);
         self.unread = me.unread;

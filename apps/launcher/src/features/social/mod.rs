@@ -31,9 +31,7 @@ use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::social::client::{Client, Muted};
 use swofty_core::social::events::Poll;
-use swofty_core::social::{
-    ActivityKind, ActivityReport, Notification, NotificationKind, RecentPlayer, Status, UserCard,
-};
+use swofty_core::social::{ActivityKind, ActivityReport, Notification, RecentPlayer, Status, UserCard};
 use swofty_i18n::tr;
 
 use crate::shell::Shell;
@@ -278,27 +276,25 @@ impl Social {
         self.data
             .notifications
             .iter()
-            .filter(|notice| notice.kind != NotificationKind::Other)
-            .filter(|notice| state::after_cleared(&notice.id, self.cleared_up_to.as_deref()))
+            .filter(|notice| state::listed(notice, self.cleared_up_to.as_deref()))
             .cloned()
             .collect()
     }
 
     /// Hides the current list for good and marks it read; `store` remembers it for this account.
     pub(crate) fn clear_notifications(&mut self, store: &swofty_core::store::Store, cx: &mut Context<Shell>) {
-        let Some(newest) = self.data.notifications.iter().map(|n| n.id.clone()).max() else {
-            return;
-        };
-        if !state::after_cleared(&newest, self.cleared_up_to.as_deref()) {
+        if !self.data.clear_listed(&mut self.cleared_up_to) {
             return;
         }
-        self.cleared_up_to = Some(newest.clone());
-        self.mark_all_read(cx);
+        self.read_all_on_server(cx);
+        cx.notify();
         let Some(me) = self.data.me.as_ref().filter(|_| !self.mock) else {
             return;
         };
         let mut config = store.config();
-        config.notices_cleared.insert(me.user.id.clone(), newest);
+        config
+            .notices_cleared
+            .extend(self.cleared_up_to.clone().map(|c| (me.user.id.clone(), c)));
         if let Err(e) = store.save_config(&config) {
             crate::app::app_log::action("save settings").failed(&e);
         }

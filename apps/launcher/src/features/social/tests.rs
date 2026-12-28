@@ -13,7 +13,7 @@ use super::friends::banned_line;
 use super::popups::{Act, popup_for};
 use super::presence::{self, AutoStatus, RoomNow};
 use super::recent;
-use super::state::{Arrived, Conversation, Data, Pending, after_cleared};
+use super::state::{Arrived, Conversation, Data, Pending, after_cleared, listed};
 use crate::shell::notices::ToastKind;
 use swofty_core::game::GameId;
 
@@ -288,6 +288,47 @@ fn cleared_notifications_stay_away_and_newer_ones_show() {
     assert!(!after_cleared("n_01a", Some("n_01b")));
     assert!(!after_cleared("n_01b", Some("n_01b")));
     assert!(after_cleared("n_01c", Some("n_01b")));
+}
+
+#[test]
+fn an_unread_invitation_shows_under_an_old_clear_mark_until_it_is_cleared_here() {
+    let mut d = mock_data();
+    d.notifications = mock::notifications(NOW).items;
+    let invite = |d: &Data| {
+        d.notifications
+            .iter()
+            .find(|n| n.id == "n_mock_11")
+            .cloned()
+            .unwrap()
+    };
+    let above_all = Some("z".to_owned());
+    let shown = |d: &Data, cleared: &Option<String>| -> Vec<String> {
+        d.notifications
+            .iter()
+            .filter(|n| listed(n, cleared.as_deref()))
+            .map(|n| n.id.clone())
+            .collect()
+    };
+    assert_eq!(shown(&d, &above_all), ["n_mock_11"], "other kinds stay cleared");
+    let mut read = invite(&d);
+    read.read = true;
+    assert!(!listed(&read, above_all.as_deref()));
+
+    let mut cleared = above_all.clone();
+    assert!(d.clear_listed(&mut cleared));
+    assert_eq!(cleared, above_all, "the mark never moves back");
+    assert!(shown(&d, &cleared).is_empty());
+    assert_eq!(d.notifications_unread, 0);
+    assert!(!d.clear_listed(&mut cleared));
+    let mut restarted = mock_data();
+    restarted.notifications = d.notifications.clone();
+    assert!(shown(&restarted, &cleared).is_empty());
+    restarted.notifications = mock::notifications(NOW).items;
+    assert_eq!(
+        shown(&restarted, &cleared),
+        ["n_mock_11"],
+        "the server never heard of the clear"
+    );
 }
 
 #[test]
