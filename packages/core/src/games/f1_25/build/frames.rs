@@ -24,6 +24,8 @@ const NAMED: usize = 5;
 /// How many archives are looked at or refitted at once. Kept low for hard disks, which read a few files side
 /// by side well and lose more to seeking the more there are.
 const AT_ONCE: usize = 3;
+/// [`AT_ONCE`] where every drive reads from many places at no cost.
+const AT_ONCE_SEEKLESS: usize = 6;
 /// The archive bytes in flight. A refit holds at most one [`REFIT_BATCH`] of its archive, so an archive counts its
 /// length up to that; two large ones never run together, on a small PC's memory or its disk.
 const IN_FLIGHT: u64 = 96 << 20;
@@ -194,6 +196,32 @@ pub(super) struct Budget {
     freed: Condvar,
 }
 
+/// How the archives of a build are worked on side by side.
+#[derive(Default)]
+pub(super) struct Side {
+    /// No drive loses time to reading from many places at once. An archive then only takes its room while it is
+    /// refitted: comparing one with what an earlier build kept holds next to nothing of it.
+    pub seekless: bool,
+    pub budget: Budget,
+}
+
+impl Side {
+    fn of(jobs: &[Job], cache: &Path) -> Self {
+        let folders = jobs.iter().filter_map(|j| j.src.parent()).chain([cache]);
+        Self {
+            seekless: crate::parallel::readers(folders) > 1,
+            budget: Budget::default(),
+        }
+    }
+
+    fn at_once(&self) -> usize {
+        match self.seekless {
+            true => AT_ONCE_SEEKLESS,
+            false => AT_ONCE,
+        }
+    }
+}
+
 pub(super) struct Room<'a> {
     budget: &'a Budget,
     weight: u64,
@@ -224,7 +252,7 @@ fn ask(tell: &Sender<Told>, at: usize, done: usize, of: usize) -> bool {
 }
 
 /// Looks at the archive of `job` and packs its frames again to `out`, or takes what an earlier build kept.
-fn one(job: &Job, cache: &Path, go_on: &mut dyn FnMut(usize, usize) -> bool) -> Done {
+fn one(job: &Job, cache: &Path, side: &Side, go_on: &mut dyn FnMut(usize, usize) -> bool) -> Done {
     let Job {
         src, out, name, len, ..
     } = job;
@@ -247,6 +275,7 @@ fn one(job: &Job, cache: &Path, go_on: &mut dyn FnMut(usize, usize) -> bool) -> 
         looked = true;
         let dir = out.parent().expect("has parent");
         std::fs::create_dir_all(dir).map_err(io_err(dir))?;
+        let _room = side.seekless.then(|| side.budget.take(*len));
         let did = ErpFile::open(src)?.refit(out, go_on)?;
         partly = !did.kept.is_empty();
         packed = did.fitted;
@@ -290,14 +319,14 @@ fn one(job: &Job, cache: &Path, go_on: &mut dyn FnMut(usize, usize) -> bool) -> 
     made
 }
 
-/// Runs [`one`] for every job, [`AT_ONCE`] at a time, and gives the results in the order of the jobs, with
+/// Runs [`one`] for every job, several at a time as `side` says, and gives the results in the order of the jobs, with
 /// what stopped it. A job the stop kept from running has none.
 fn run_all(
     jobs: &[Job],
     cache: &Path,
+    side: &Side,
     cancel: &dyn Fn() -> Result<()>,
 ) -> (Vec<Option<Done>>, Option<Error>) {
-    let budget = Budget::default();
     let next = AtomicUsize::new(0);
     let total: u64 = jobs.iter().map(|j| j.len).sum();
     let mut reached = vec![0; jobs.len()];
@@ -305,17 +334,17 @@ fn run_all(
     let mut stopped = None;
     std::thread::scope(|s| {
         let (tell, told) = channel();
-        for _ in 0..AT_ONCE.min(jobs.len()) {
-            let (tell, budget, next) = (tell.clone(), &budget, &next);
+        for _ in 0..side.at_once().min(jobs.len()) {
+            let (tell, next) = (tell.clone(), &next);
             s.spawn(move || {
                 loop {
                     let at = next.fetch_add(1, Relaxed);
                     let Some(job) = jobs.get(at) else { break };
-                    let _room = budget.take(job.len);
+                    let _room = (!side.seekless).then(|| side.budget.take(job.len));
                     if !ask(&tell, at, 0, 0) {
                         break;
                     }
-                    let done = one(job, cache, &mut |done, of| ask(&tell, at, done, of));
+                    let done = one(job, cache, side, &mut |done, of| ask(&tell, at, done, of));
                     if tell.send(Told::Done { at, done }).is_err() {
                         break;
                     }
@@ -368,6 +397,18 @@ pub(super) fn fit_frames(
     owner: &dyn Fn(&str, &Path) -> Option<Owner>,
     cancel: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
+    fit_frames_as(built, cache, on, None, owner, cancel)
+}
+
+/// [`fit_frames`] side by side as `side` says, or as the drives do.
+pub(super) fn fit_frames_as(
+    built: &mut Built,
+    cache: &Path,
+    on: bool,
+    side: Option<Side>,
+    owner: &dyn Fn(&str, &Path) -> Option<Owner>,
+    cancel: &dyn Fn() -> Result<()>,
+) -> Result<()> {
     let Built {
         plan, overlay, lines, ..
     } = built;
@@ -404,7 +445,8 @@ pub(super) fn fit_frames(
             }
         })
         .collect();
-    let (done, stopped) = run_all(&jobs, cache, cancel);
+    let side = side.unwrap_or_else(|| Side::of(&jobs, cache));
+    let (done, stopped) = run_all(&jobs, cache, &side, cancel);
     let seen = done.iter().flatten().count();
     let earlier = done.iter().flatten().filter(|d| d.earlier).count();
     crate::diagnostics::phases::note(format!(

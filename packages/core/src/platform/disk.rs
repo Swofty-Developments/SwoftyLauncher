@@ -68,6 +68,11 @@ fn all_real<'a>(folders: impl IntoIterator<Item = &'a Path>, mut says: impl FnMu
         .all(|folder| says(&crate::data::relocate::real_path(folder)))
 }
 
+/// How many names the file at `path` has: with more than one, deleting `path` frees nothing. None when it can't be told.
+pub(crate) fn links(path: &Path) -> Option<u64> {
+    sys::links(path)
+}
+
 /// `bytes` in the binary gigabytes Windows shows, to one decimal.
 pub fn gb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
@@ -117,6 +122,38 @@ mod sys {
             returned: *mut u32,
             overlapped: *mut std::ffi::c_void,
         ) -> i32;
+        fn GetFileInformationByHandleEx(
+            file: *mut std::ffi::c_void,
+            class: i32,
+            info: *mut std::ffi::c_void,
+            size: u32,
+        ) -> i32;
+    }
+
+    pub fn links(path: &Path) -> Option<u64> {
+        use std::os::windows::io::AsRawHandle;
+        const FILE_STANDARD_INFO: i32 = 1;
+        #[repr(C)]
+        #[derive(Default)]
+        struct StandardInfo {
+            allocated: i64,
+            len: i64,
+            links: u32,
+            deleting: u8,
+            folder: u8,
+        }
+        let file = std::fs::File::open(path).ok()?;
+        let mut info = StandardInfo::default();
+        // SAFETY: the handle is open for the call, and `info` is a FILE_STANDARD_INFO of the size passed.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FILE_STANDARD_INFO,
+                (&raw mut info).cast(),
+                std::mem::size_of::<StandardInfo>() as u32,
+            )
+        } != 0;
+        ok.then_some(info.links.into())
     }
 
     pub fn short(path: &Path) -> Option<std::path::PathBuf> {
@@ -249,6 +286,10 @@ mod sys {
         })
     }
 
+    pub fn links(path: &Path) -> Option<u64> {
+        std::fs::metadata(path).ok().map(|m| m.nlink())
+    }
+
     /// The device `path` is on.
     pub fn drive(path: &Path) -> Option<u64> {
         std::fs::metadata(path).ok().map(|m| m.dev())
@@ -287,6 +328,10 @@ mod sys {
     }
 
     pub fn space(_: &Path) -> Option<Space> {
+        None
+    }
+
+    pub fn links(_: &Path) -> Option<u64> {
         None
     }
 

@@ -72,6 +72,7 @@ const OTHER_PROFILE_AGE: std::time::Duration = std::time::Duration::from_secs(14
 const ARCHIVE_AGE: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 3600);
 /// How long a refit of an archive's frames stays unused, within [`ARCHIVE_BYTES`] like every archive.
 const FRAMES_AGE: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
+/// The rebuilt archives kept between builds, but for those an overlay links: they take no room of their own.
 const ARCHIVE_BYTES: u64 = 10 << 30;
 pub const ADDONS_DIR: &str = "addons";
 const LOCK_FILE: &str = "build.lock";

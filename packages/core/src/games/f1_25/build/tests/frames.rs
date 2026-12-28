@@ -1,7 +1,7 @@
 use swofty_formats::erp::{Erp, ErpFile, Fragment, HEADER_LEN, MAGIC, Resource, STORED, ZSTD};
 
 use super::*;
-use crate::build::frames::{Budget, Owner, fit_frames, frames_key, in_track};
+use crate::build::frames::{Budget, Owner, Side, fit_frames, fit_frames_as, frames_key, in_track};
 
 /// A zstd frame of one raw block with an 8 MiB window and no content size.
 fn wide_frame(data: &[u8]) -> Vec<u8> {
@@ -418,12 +418,33 @@ fn many(rig: &Rig, n: usize) -> Built {
 
 #[test]
 fn archives_refitted_side_by_side_come_out_as_one_at_a_time_in_the_plans_order() {
-    let together = Rig::new("together");
+    for seekless in [false, true] {
+        side_by_side_as_alone(seekless);
+    }
+}
+
+fn side(seekless: bool) -> Option<Side> {
+    Some(Side {
+        seekless,
+        ..Side::default()
+    })
+}
+
+fn side_by_side_as_alone(seekless: bool) {
+    let together = Rig::new(&format!("together-{seekless}"));
     let mut built = many(&together, 1);
     let plan = built.plan.added.clone();
-    fit_frames(&mut built, &together.cache(), true, &nothing, &|| Ok(())).unwrap();
+    fit_frames_as(
+        &mut built,
+        &together.cache(),
+        true,
+        side(seekless),
+        &nothing,
+        &|| Ok(()),
+    )
+    .unwrap();
 
-    let alone = Rig::new("alone");
+    let alone = Rig::new(&format!("alone-{seekless}"));
     let mut lines = Vec::new();
     for (rel, src) in &plan {
         let mut one = alone.built(1, &alone.track);
@@ -471,7 +492,13 @@ fn a_path_both_replaced_and_added_is_written_to_two_files() {
 
 #[test]
 fn a_cancel_among_many_archives_stops_the_build_and_leaves_no_half_written_one() {
-    let rig = Rig::new("cancel-many");
+    for seekless in [false, true] {
+        cancel_among_many(seekless);
+    }
+}
+
+fn cancel_among_many(seekless: bool) {
+    let rig = Rig::new(&format!("cancel-many-{seekless}"));
     let mut built = many(&rig, 1);
     let asked = std::cell::Cell::new(0);
     let stop = || {
@@ -482,7 +509,7 @@ fn a_cancel_among_many_archives_stops_the_build_and_leaves_no_half_written_one()
         }
     };
     let plan = built.plan.added.clone();
-    let done = fit_frames(&mut built, &rig.cache(), true, &nothing, &stop);
+    let done = fit_frames_as(&mut built, &rig.cache(), true, side(seekless), &nothing, &stop);
     assert!(matches!(done, Err(Error::Other(e)) if e == "stopped"));
     assert_eq!(asked.get(), 8, "asked no more once cancelled");
     assert_eq!(built.plan.added, plan);
@@ -514,6 +541,53 @@ fn a_second_large_archive_waits_for_the_first_and_a_small_one_does_not() {
         drop(large);
         enters.recv().unwrap();
     });
+}
+
+#[test]
+fn on_a_drive_that_does_not_seek_a_kept_refit_is_taken_without_waiting_for_room() {
+    let rig = Rig::new("no-room");
+    fit_frames(
+        &mut rig.built(1, &rig.track),
+        &rig.cache(),
+        true,
+        &nothing,
+        &|| Ok(()),
+    )
+    .unwrap();
+    let full = Side {
+        seekless: true,
+        ..Side::default()
+    };
+    // Nothing gives this room back, so an archive that asked for some would wait forever.
+    std::mem::forget((full.budget.take(u64::MAX), full.budget.take(32 << 20)));
+    let mut later = rig.built(2, &rig.track);
+    fit_frames_as(&mut later, &rig.cache(), true, Some(full), &nothing, &|| Ok(())).unwrap();
+    assert!(later.plan.added["tracks/ring.ERP"].starts_with(&later.overlay));
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn a_refit_the_last_build_places_is_kept_past_the_cap() {
+    let rig = Rig::new("past-the-cap");
+    let archives = rig.cache().join(crate::cache::ARCHIVES_DIR);
+    let week = std::time::Duration::from_secs(7 * 24 * 3600);
+    let build = |n: usize| {
+        let mut built = rig.built(n, &rig.track);
+        fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
+        built
+    };
+    let first = build(1);
+    crate::cache::prune_archives(&archives, week, week, 0);
+    assert_eq!(rig.kept().len(), 1);
+    let kept = std::fs::metadata(&rig.kept()[0]).unwrap().modified().unwrap();
+    std::fs::remove_dir_all(&first.overlay).unwrap();
+    let second = build(2);
+    let placed = std::fs::metadata(&second.plan.added["tracks/ring.ERP"]).unwrap();
+    assert_eq!(placed.modified().unwrap(), kept, "linked, not packed again");
+
+    std::fs::remove_dir_all(&second.overlay).unwrap();
+    crate::cache::prune_archives(&archives, week, week, 0);
+    assert!(rig.kept().is_empty(), "no build places it any more");
 }
 
 #[test]
