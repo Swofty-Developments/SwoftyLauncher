@@ -57,6 +57,12 @@ pub fn sha256_opt(path: &Path) -> Result<Option<String>> {
 
 pub const HASHES_FILE: &str = "state/hashes.json";
 
+/// The most threads [`Hashes::save`] looks at files with. More than this gained nothing on an SSD.
+const MOST_LOOKING: usize = 8;
+
+/// The fewest files worth a thread of their own.
+const FEWEST_EACH: usize = 64;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(super) struct Stamp {
     len: u64,
@@ -193,12 +199,48 @@ impl Hashes {
         self.dirty = true;
     }
 
+    /// Whether each file, in the order of `files`, still has the metadata it was hashed with. All of them are looked
+    /// at, not only the ones this run used: a digest kept for a file that changed would count again once the file has
+    /// its old size and times back. Windows opens a file to say its metadata, so many files are shared out to threads.
+    fn held(&self) -> Vec<bool> {
+        let files: Vec<_> = self
+            .files
+            .iter()
+            .map(|(path, (stamp, _))| (path, stamp))
+            .collect();
+        let look = |files: &[(&PathBuf, &Stamp)]| -> Vec<bool> {
+            files
+                .iter()
+                .map(|(path, was)| Stamp::of(path).is_some_and(|now| now.same(was)))
+                .collect()
+        };
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(MOST_LOOKING)
+            .min(files.len() / FEWEST_EACH);
+        if threads < 2 {
+            return look(&files);
+        }
+        std::thread::scope(|s| {
+            let looking: Vec<_> = files
+                .chunks(files.len().div_ceil(threads))
+                .map(|part| s.spawn(move || look(part)))
+                .collect();
+            looking
+                .into_iter()
+                .flat_map(|t| t.join().expect("looking at a file's metadata doesn't panic"))
+                .collect()
+        })
+    }
+
+    /// Writes the digests, without the ones of files that are gone or changed since they were hashed.
     pub fn save(&mut self) {
         if !self.dirty {
             return;
         }
+        let mut held = self.held().into_iter();
         self.files
-            .retain(|p, (stamp, _)| Stamp::of(p).is_some_and(|n| n.same(stamp)));
+            .retain(|_, _| held.next().expect("one answer for each file"));
         if crate::write_json(&self.path, &self.files).is_ok() {
             self.dirty = false;
         }
@@ -690,6 +732,84 @@ mod tests {
         hashes.save();
         assert!(Hashes::load(&data).files.is_empty());
         std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn saving_many_digests_drops_exactly_the_changed_and_missing_files() {
+        let data = std::env::temp_dir().join(format!("swofty-hashes-many-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(&data).unwrap();
+        let count = FEWEST_EACH * MOST_LOOKING + 7;
+        let files: Vec<PathBuf> = (0..count).map(|i| data.join(format!("{i:04}.bin"))).collect();
+        let mut hashes = Hashes::load(&data);
+        for file in &files {
+            std::fs::write(file, "one").unwrap();
+            age(file, 3600);
+            hashes.sha256(file).unwrap();
+        }
+        hashes.save();
+        assert_eq!(Hashes::load(&data).files.len(), count);
+
+        // None of these is looked up again before the save.
+        let mut hashes = Hashes::load(&data);
+        let hashed_at = std::fs::metadata(&files[1]).unwrap().modified().unwrap();
+        for (i, file) in files.iter().enumerate() {
+            match i % 5 {
+                0 => std::fs::remove_file(file).unwrap(),
+                1 => std::fs::write(file, "longer").unwrap(),
+                2 => age(file, 7200),
+                _ => {}
+            }
+        }
+        hashes.wrote(&files[3], "again");
+        hashes.save();
+
+        let mut hashes = Hashes::load(&data);
+        let kept: Vec<&PathBuf> = hashes.files.keys().collect();
+        let same: Vec<&PathBuf> = files
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i % 5 > 2)
+            .map(|(_, f)| f)
+            .collect();
+        assert_eq!(kept, same);
+        assert!(hashes.files.iter().all(|(path, (_, sha))| *sha
+            == if *path == files[3] {
+                "again".into()
+            } else {
+                sha256_bytes(b"one")
+            }));
+
+        // Other bytes with the old size and times: the save in between forgot the old digest.
+        std::fs::write(&files[1], "two").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&files[1])
+            .unwrap()
+            .set_modified(hashed_at)
+            .unwrap();
+        assert_eq!(hashes.sha256(&files[1]).unwrap(), sha256_bytes(b"two"));
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    #[ignore = "manual benchmark: SWOFTY_BENCH_HASHES names a copy of a state/hashes.json"]
+    fn benchmark_saving_the_digests_of_a_large_profile() {
+        let kept = PathBuf::from(std::env::var_os("SWOFTY_BENCH_HASHES").expect("SWOFTY_BENCH_HASHES"));
+        let mut hashes = Hashes::open(kept);
+        hashes.path = std::env::temp_dir().join(format!("swofty-hashes-bench-{}.json", std::process::id()));
+        let before = hashes.files.len();
+        for _ in 0..5 {
+            hashes.dirty = true;
+            let start = std::time::Instant::now();
+            hashes.save();
+            println!(
+                "{before} digests, {} kept: {:?}",
+                hashes.files.len(),
+                start.elapsed()
+            );
+        }
+        std::fs::remove_file(&hashes.path).ok();
     }
 
     #[test]
