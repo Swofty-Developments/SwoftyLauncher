@@ -1255,7 +1255,11 @@ mod tests {
             .collect();
         let made = AtomicUsize::new(0);
         let copy = |item: &Todo<'_>| {
-            assert_ne!(item.key, "0007.bin");
+            // Not `panic!`: its hook prints a backtrace before the other threads are told to stop, and on Windows that takes long
+            // enough for them to copy past the limit below.
+            if item.key == "0007.bin" {
+                resume_unwind(Box::new("0007.bin cannot be copied"));
+            }
             std::thread::sleep(std::time::Duration::from_millis(2));
             made.fetch_add(1, Ordering::Relaxed);
             Ok(Kept {
