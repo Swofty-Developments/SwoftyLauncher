@@ -62,6 +62,11 @@ int main()
            "speed and texture settings are named: " + quality);
     expect(hw::quality_line(p, "<a/>").find("ray tracing options missing") != std::string::npos, "no settings, all missing");
     expect(hw::quality_line(p, "").find("could not be read") != std::string::npos, "an unread file says so");
+    p.size = 0;
+    expect(hw::quality_line(p, "").find("the file is empty") != std::string::npos, "an empty file says so");
+    p.size = hw::XML_LIMIT + 1;
+    expect(hw::quality_line(p, "").find("over 1 MiB") != std::string::npos, "a file too big to read says so");
+    p.size = 5120;
     p.attrs = hw::ATTR_OFFLINE;
     expect(hw::quality_line(p, "").find("cloud-only") != std::string::npos, "a cloud-only file is not read");
     expect(hw::quality_line(none, "").find("no settings file") != std::string::npos, "a missing file says so");

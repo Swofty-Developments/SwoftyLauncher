@@ -14,7 +14,6 @@
 #include "core/diagnostics/crash/report_sections.hpp"
 #include "core/diagnostics/crash/report_writer.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
-#include "core/runtime/files.hpp"
 #include "core/runtime/loader/bindings.hpp"
 #include "core/runtime/stage.hpp"
 #include "safetyhook.hpp"
@@ -63,7 +62,6 @@ void log_hardware_settings()
             p.attrs = fa.dwFileAttributes;
             p.size = (uint64_t(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow;
             if (!hw_settings::cloud_only(p.attrs)) {
-                xml = runtime::read_file(path, 1 << 20);
                 p.read_tried = true;
                 HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | 0x00100000, nullptr);
@@ -72,6 +70,13 @@ void log_hardware_settings()
                 if (h != INVALID_HANDLE_VALUE && ReadFile(h, buf, sizeof buf, &n, nullptr)) {
                     p.read_ok = true;
                     p.read_bytes = n;
+                    if (p.size <= hw_settings::XML_LIMIT) {
+                        std::string all(buf, n);
+                        while (all.size() < p.size && ReadFile(h, buf, sizeof buf, &n, nullptr) && n)
+                            all.append(buf, n);
+                        if (all.size() >= p.size)
+                            xml = std::move(all);
+                    }
                 } else {
                     p.read_error = GetLastError();
                 }

@@ -107,6 +107,8 @@ inline std::string value(const std::string &xml, const std::string &tag, const s
     return "missing";
 }
 
+constexpr uint64_t XML_LIMIT = 1 << 20;
+
 inline std::string quality_line(const Probe &p, const std::string &xml)
 {
     const std::string head = "[hwsettings] quality: ";
@@ -114,6 +116,10 @@ inline std::string quality_line(const Probe &p, const std::string &xml)
         return head + "unknown, there is no settings file";
     if (cloud_only(p.attrs))
         return head + "unknown, the file is cloud-only and was not read";
+    if (p.size == 0)
+        return head + "unknown, the file is empty";
+    if (p.size > XML_LIMIT)
+        return head + "unknown, the file is over 1 MiB and was not read";
     if (xml.empty())
         return head + "unknown, the file could not be read";
     std::string out = head + "upscaler";
