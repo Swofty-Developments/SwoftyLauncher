@@ -280,6 +280,7 @@ UNITS = [
     Unit('camera_target_key', 'Camera target key guard unit test'),
     Unit('slow_load', 'Slow load guard unit test'),
     Unit('track_select', 'Track select guard confirm decision unit test'),
+    Unit('share_setup', 'Share Car Setup choice unit test'),
     Unit('track_tabs', 'Track select Base / Addon tabs unit test'),
     Unit('build_proof', 'Per-build proof gates unit test'),
     Unit('mixin_gate', 'Core mixin set gate and commit lines unit test'),
