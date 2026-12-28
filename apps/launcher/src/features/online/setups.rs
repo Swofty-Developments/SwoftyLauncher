@@ -207,12 +207,17 @@ impl Shell {
                 line: how.to_owned(),
             }),
         };
-        self.setup_stage(shown, stage_height(room + BELOW), p, cx)
-            .unwrap_or_else(|| {
-                EmptyState::new(IconName::SlidersHorizontal, tr("No setups yet"))
-                    .body(how)
-                    .into_any_element()
-            })
+        match self.setup_stage(shown, stage_height(room + BELOW), p, cx) {
+            Some(stage) => v_flex()
+                .flex_1()
+                .min_h_0()
+                .scroll_y("setups-none")
+                .child(stage)
+                .into_any_element(),
+            None => EmptyState::new(IconName::SlidersHorizontal, tr("No setups yet"))
+                .body(how)
+                .into_any_element(),
+        }
     }
 
     fn setups_list(&mut self, list: &SetupList, room: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {

@@ -35,6 +35,8 @@ const LEFT: Duration = Duration::from_millis(600);
 const WIDEST: f32 = 2400.;
 /// How many pictures in a row may go missing before the page shows the setup as text.
 const RETRIES: u8 = 3;
+/// The wait before a try, longer after each one that failed.
+const PAUSE: Duration = Duration::from_millis(1500);
 const BOX_W: f32 = 218.;
 const MARGIN: f32 = 28.;
 const TITLE_H: f32 = 25.;
@@ -92,6 +94,7 @@ pub(crate) struct SetupStage {
     failed: bool,
     /// How often in a row the drawing thread ended with a picture still due.
     lost: u8,
+    lost_at: Instant,
     stepped: Instant,
     seen: Instant,
 }
@@ -136,6 +139,7 @@ impl SetupStage {
             awake: false,
             failed: false,
             lost: 0,
+            lost_at: Instant::now(),
             stepped: Instant::now(),
             seen: Instant::now(),
         }
@@ -210,7 +214,7 @@ impl SetupStage {
         let mut moving = advance(&mut self.now, &self.goal, dt);
         self.stale |= moving;
         moving |= self.place(dt);
-        if self.stale && !self.busy {
+        if self.stale && !self.busy && self.lost_at.elapsed() >= PAUSE * u32::from(self.lost) {
             self.ask();
         }
         let on = (moving || self.busy || self.stale) && !self.failed && self.seen.elapsed() < LEFT;
@@ -238,6 +242,7 @@ impl SetupStage {
     /// A picture did not come. A new device gets a few tries: a driver restart or a sleep ends the old one.
     fn lose(&mut self, why: &str) {
         self.lost += 1;
+        self.lost_at = Instant::now();
         if self.lost > RETRIES {
             return self.fail(why);
         }
@@ -263,7 +268,7 @@ impl SetupStage {
         let (w, h) = self.size();
         let free = (w - 2. * (BOX_W + MARGIN) * scale::current()) / h.max(1.);
         View {
-            distance: view.distance * (ROOM / free.max(0.1)).clamp(1., 1.8),
+            distance: view.distance * (ROOM / free.max(0.1)).clamp(1., 2.4),
             ..view
         }
     }
