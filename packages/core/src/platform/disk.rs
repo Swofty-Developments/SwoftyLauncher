@@ -47,6 +47,15 @@ pub fn is_out_of_room(e: &std::io::Error) -> bool {
     is_full(e) && e.kind() != std::io::ErrorKind::QuotaExceeded
 }
 
+/// Whether every file and folder of `paths` is on a drive that says reading from many places at once costs it
+/// nothing, as an SSD does and a hard disk doesn't. A drive that doesn't say counts as one that seeks.
+pub(crate) fn all_seekless<'a>(paths: impl IntoIterator<Item = &'a Path>) -> bool {
+    let mut asked = std::collections::BTreeSet::new();
+    paths.into_iter().all(|path| {
+        sys::drive(path).is_some_and(|drive| !asked.insert(drive) || sys::seekless(drive) == Some(true))
+    })
+}
+
 /// `bytes` in the binary gigabytes Windows shows, to one decimal.
 pub fn gb(bytes: u64) -> String {
     format!("{:.1}", bytes as f64 / (1u64 << 30) as f64)
@@ -86,6 +95,16 @@ mod sys {
         fn GetDiskFreeSpaceExW(dir: *const u16, available: *mut u64, total: *mut u64, free: *mut u64) -> i32;
         fn GetVolumePathNameW(path: *const u16, out: *mut u16, len: u32) -> i32;
         fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+        fn DeviceIoControl(
+            device: *mut std::ffi::c_void,
+            code: u32,
+            input: *const std::ffi::c_void,
+            input_len: u32,
+            output: *mut std::ffi::c_void,
+            output_len: u32,
+            returned: *mut u32,
+            overlapped: *mut std::ffi::c_void,
+        ) -> i32;
     }
 
     pub fn short(path: &Path) -> Option<std::path::PathBuf> {
@@ -116,6 +135,67 @@ mod sys {
             )
         } != 0;
         ok.then_some(space)
+    }
+
+    /// The drive letter `path` starts with.
+    pub fn drive(path: &Path) -> Option<u8> {
+        use std::path::{Component, Prefix};
+        match path.components().next()? {
+            Component::Prefix(p) => match p.kind() {
+                Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(letter.to_ascii_uppercase()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether the drive `letter` says it has no seek penalty; None when it doesn't say.
+    pub fn seekless(letter: u8) -> Option<bool> {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x2D_1400;
+        const SEEK_PENALTY: u32 = 7;
+        const SHARE_READ_WRITE: u32 = 3;
+        #[repr(C)]
+        struct Query {
+            property: u32,
+            kind: u32,
+            more: [u8; 4],
+        }
+        #[repr(C)]
+        #[derive(Default)]
+        struct Descriptor {
+            version: u32,
+            size: u32,
+            seeks: u8,
+        }
+        // Asking for no access to the volume needs no admin rights.
+        let volume = std::fs::OpenOptions::new()
+            .access_mode(0)
+            .share_mode(SHARE_READ_WRITE)
+            .open(format!(r"\\.\{}:", letter as char))
+            .ok()?;
+        let query = Query {
+            property: SEEK_PENALTY,
+            kind: 0,
+            more: [0; 4],
+        };
+        let (mut out, mut len) = (Descriptor::default(), 0);
+        let size = std::mem::size_of::<Descriptor>() as u32;
+        // SAFETY: the handle is open for the call, and both buffers outlive it with the sizes passed.
+        let ok = unsafe {
+            DeviceIoControl(
+                volume.as_raw_handle(),
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                (&raw const query).cast(),
+                std::mem::size_of::<Query>() as u32,
+                (&raw mut out).cast(),
+                size,
+                &mut len,
+                std::ptr::null_mut(),
+            )
+        } != 0;
+        (ok && len >= size).then_some(out.seeks == 0)
     }
 
     pub fn volume(path: &Path) -> Option<Volume> {
@@ -157,6 +237,20 @@ mod sys {
         })
     }
 
+    /// The device `path` is on.
+    pub fn drive(path: &Path) -> Option<u64> {
+        std::fs::metadata(path).ok().map(|m| m.dev())
+    }
+
+    /// Whether the block device `dev` says it doesn't rotate; None when it doesn't say, as for a btrfs volume. A
+    /// partition's queue is its disk's.
+    pub fn seekless(dev: u64) -> Option<bool> {
+        let at = format!("/sys/dev/block/{}:{}", libc::major(dev), libc::minor(dev));
+        let read = |queue: &str| std::fs::read_to_string(format!("{at}/{queue}/rotational")).ok();
+        let says = read("queue").or_else(|| read("../queue"))?;
+        Some(says.trim() == "0")
+    }
+
     pub fn volume(path: &Path) -> Option<Volume> {
         let dev = std::fs::metadata(path).ok()?.dev();
         let mount = path
@@ -181,6 +275,14 @@ mod sys {
     }
 
     pub fn space(_: &Path) -> Option<Space> {
+        None
+    }
+
+    pub fn drive(_: &Path) -> Option<u8> {
+        None
+    }
+
+    pub fn seekless(_: u8) -> Option<bool> {
         None
     }
 
@@ -239,6 +341,18 @@ mod tests {
         let both = volumes([(dir.as_path(), 5), (dir.join("x").as_path(), 7)]);
         assert_eq!(both.len(), 1);
         assert_eq!((&both[0].1, both[0].2), (&v, 12));
+    }
+
+    #[test]
+    fn a_path_on_no_known_drive_counts_as_one_that_seeks() {
+        let temp = std::env::temp_dir();
+        assert!(all_seekless([]));
+        assert!(!all_seekless([Path::new("")]));
+        assert!(!all_seekless([temp.as_path(), Path::new("")]));
+        assert_eq!(
+            all_seekless([temp.as_path(), temp.as_path()]),
+            all_seekless([temp.as_path()])
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! originals it puts back, replaced files against their recorded originals, and files in the way.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use super::files::describe_file;
 use super::{Conflict, Installer, Plan};
@@ -31,16 +32,13 @@ pub(super) fn refuse_drop_ins(plan: &Plan) -> Result<()> {
 /// The hash of each file `plan` places, by game path.
 pub(super) fn hashed<'p>(plan: &'p Plan, hashes: &mut Hashes) -> Result<BTreeMap<&'p str, String>> {
     let files: Vec<_> = plan.data.iter().chain(&plan.added).chain(&plan.loader).collect();
-    let known = over_files(&files, LOOKING, |(_, src)| hashes.known(src));
-    let mut after = BTreeMap::new();
-    for ((rel, src), known) in files.into_iter().zip(known) {
-        let sha = match known {
-            Some(sha) => sha,
-            None => hashes.sha256(src)?,
-        };
-        after.insert(rel.as_str(), sha);
-    }
-    Ok(after)
+    let sources: Vec<&Path> = files.iter().map(|(_, src)| src.as_path()).collect();
+    let digests = hashes.sha256_all(&sources)?;
+    Ok(files
+        .into_iter()
+        .map(|(rel, _)| rel.as_str())
+        .zip(digests)
+        .collect())
 }
 
 impl<'a> Installer<'a> {

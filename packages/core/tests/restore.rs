@@ -557,6 +557,40 @@ fn a_rollback_cut_short_among_many_files_is_finished_by_the_next() {
     }
 }
 
+/// Windows refuses to delete a file another program has open without sharing its deletion.
+#[cfg(windows)]
+#[test]
+fn a_rollback_that_meets_a_locked_file_is_finished_by_the_next() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_READ: u32 = 1;
+    let f = Fixture::new("many-locked");
+    let original = f.snapshot();
+    let game = f.game("1");
+    let plan = many(&f, 400, 8);
+    let inst = Installer::new(&f.data, &game);
+    inst.apply(&plan).unwrap();
+    let locked = plan.added.keys().nth(200).unwrap();
+    let held = std::fs::File::options()
+        .read(true)
+        .share_mode(SHARE_READ)
+        .open(f.game.join(locked))
+        .unwrap();
+
+    let err = inst.recover().unwrap_err().to_string();
+    assert!(err.contains("still locked"), "{err}");
+    assert!(f.game.join(locked).is_file());
+    let left = plan.added.keys().filter(|rel| f.game.join(rel).is_file());
+    assert_eq!(left.count(), 1, "only the locked file is left");
+    assert!(!Journal::open(&f.data).unwrap().is_empty());
+
+    drop(held);
+    let restarted = Installer::new(&f.data, &game);
+    assert_eq!(restarted.recover().unwrap(), []);
+    assert_eq!(f.snapshot(), original);
+    assert_eq!(restarted.verify().unwrap(), []);
+    assert!(Journal::open(&f.data).unwrap().is_empty());
+}
+
 #[test]
 #[ignore = "manual benchmark of a large profile's install and rollback"]
 fn benchmark_large_profile_install_and_rollback() {

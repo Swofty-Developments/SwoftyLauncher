@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::parallel::{LOOKING, over_files, readers, try_in_parallel};
 use crate::{Error, Result, io_err};
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -122,6 +123,11 @@ impl Stamp {
             && self.ino == other.ino
             && (self.changed == other.changed || self.links > 1 || other.links > 1)
     }
+
+    /// Whether the file at `path` has this metadata now.
+    fn still(&self, path: &Path) -> bool {
+        Self::of(path).is_some_and(|now| now.same(self))
+    }
 }
 
 /// SHA-256 digests of files the launcher reads on every launch, kept with the
@@ -160,6 +166,36 @@ impl Hashes {
         Ok(sha)
     }
 
+    /// [`Hashes::sha256`] of each of `files`, in their order, on several threads.
+    pub fn sha256_all(&mut self, files: &[&Path]) -> Result<Vec<String>> {
+        let known = over_files(files, LOOKING, |path| self.known(path));
+        let new: BTreeSet<&Path> = files
+            .iter()
+            .zip(&known)
+            .filter(|(_, sha)| sha.is_none())
+            .map(|(path, _)| *path)
+            .collect();
+        let new: Vec<&Path> = new.into_iter().collect();
+        let read = try_in_parallel(&new, readers(new.iter().copied()), |path| {
+            let before = Stamp::of(path);
+            let sha = sha256_file(path)?;
+            Ok::<_, Error>((before.filter(|b| b.still(path)), sha))
+        })?;
+        let mut digests = BTreeMap::new();
+        for (path, (stamp, sha)) in new.into_iter().zip(read) {
+            if let Some(stamp) = stamp {
+                self.files.insert(path.to_path_buf(), (stamp, sha.clone()));
+                self.dirty = true;
+            }
+            digests.insert(path, sha);
+        }
+        Ok(files
+            .iter()
+            .zip(known)
+            .map(|(path, known)| known.unwrap_or_else(|| digests[path].clone()))
+            .collect())
+    }
+
     /// The digest of `path` when its metadata still matches.
     pub(crate) fn known(&self, path: &Path) -> Option<String> {
         let (was, sha) = self.files.get(path)?;
@@ -169,7 +205,7 @@ impl Hashes {
     /// Records the digest `sha` of `path`, whose metadata was `before` ahead of the read. One that changed
     /// meanwhile isn't kept.
     pub(super) fn took(&mut self, path: &Path, before: Option<Stamp>, sha: &str) {
-        if let Some(stamp) = before.filter(|b| Stamp::of(path).is_some_and(|n| n.same(b))) {
+        if let Some(stamp) = before.filter(|b| b.still(path)) {
             self.files.insert(path.to_path_buf(), (stamp, sha.to_owned()));
             self.dirty = true;
         }
@@ -731,6 +767,41 @@ mod tests {
         assert_eq!(hashes.sha256_opt(&file).unwrap(), None);
         hashes.save();
         assert!(Hashes::load(&data).files.is_empty());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn many_files_hashed_at_once_get_the_digests_hashing_each_gives() {
+        let data = std::env::temp_dir().join(format!("swofty-hashes-all-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(&data).unwrap();
+        let files: Vec<PathBuf> = (0..150).map(|i| data.join(format!("{i:04}.bin"))).collect();
+        for (i, file) in files.iter().enumerate() {
+            std::fs::write(file, i.to_string()).unwrap();
+            age(file, 3600);
+        }
+        let want = |i: usize| sha256_bytes(i.to_string().as_bytes());
+        let mut hashes = Hashes::load(&data);
+        hashes.sha256(&files[7]).unwrap();
+        // One file is asked for twice, and one holds something else than when it was hashed.
+        std::fs::write(&files[7], "changed").unwrap();
+        let mut asked: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+        asked.push(&files[3]);
+        let got = hashes.sha256_all(&asked).unwrap();
+        for (i, sha) in got.iter().enumerate().take(files.len()).filter(|(i, _)| *i != 7) {
+            assert_eq!(*sha, want(i), "{i}");
+        }
+        assert_eq!((&got[7], &got[150]), (&sha256_bytes(b"changed"), &want(3)));
+        assert_eq!(hashes.files.len(), files.len());
+        for (_, sha) in hashes.files.values_mut() {
+            *sha = "kept".into();
+        }
+        assert!(hashes.sha256_all(&asked).unwrap().iter().all(|sha| sha == "kept"));
+
+        std::fs::remove_file(&files[20]).unwrap();
+        std::fs::remove_file(&files[90]).unwrap();
+        let err = Hashes::default().sha256_all(&asked).unwrap_err().to_string();
+        assert!(err.contains("0020.bin"), "{err}");
         std::fs::remove_dir_all(&data).ok();
     }
 
