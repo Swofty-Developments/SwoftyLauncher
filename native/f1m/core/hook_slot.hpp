@@ -38,7 +38,7 @@ inline std::expected<safetyhook::InlineHook, safetyhook::InlineHook::Error> crea
     void *relay = relay_to(detour);
     if (!relay)
         return std::unexpected(safetyhook::InlineHook::Error::bad_allocation(safetyhook::Allocator::Error::NO_MEMORY_IN_RANGE));
-    return safetyhook::InlineHook::create(at, relay);
+    return safetyhook::InlineHook::create(at, detour);
 }
 
 } // namespace f1m
