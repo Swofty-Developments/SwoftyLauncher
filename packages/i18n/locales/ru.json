@@ -1322,7 +1322,7 @@
   "showing the news that came with this version": "показаны новости, поставляемые с этой версией",
   "the answer to GET {path} is not valid: {error}": "ответ на GET {path} некорректен: {error}",
   "the boards server answered HTTP {status}": "сервер таблиц лидеров ответил HTTP {status}",
-  "{drive} has only {free} GB free": "на {drive} свободно всего {free} ГБ",
+  "{free} GB free on {drive}": "{free} ГБ свободно на {drive}",
   "Swofty stopped before the game started, and there is little room left: {drives}. Free up space there, then press Play again. Settings > Storage shows what takes it": "Swofty остановился до запуска игры, а свободного места мало: {drives}. Освободите место и снова нажмите «Играть». Настройки > Хранилище показывают, что его занимает",
   "a drive ran out of space before the game started": "на диске закончилось место до запуска игры",
   "Free up space, then press Play again. Settings > Storage shows what takes it": "Освободите место и снова нажмите «Играть». Настройки > Хранилище показывают, что его занимает",

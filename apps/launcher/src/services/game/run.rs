@@ -221,7 +221,8 @@ fn measure(path: &Path) -> Option<(disk::Volume, u64)> {
 
 /// What the player is told when a launch ends before the game starts. The CLI's error stays, followed by the drives
 /// of `short` as a fact; low room is given as the cause only when the CLI says a drive ran out, or when it exited
-/// 101, a panic, with nothing written.
+/// 101, a panic, with nothing written. An error something is added to is put cause first here, and what is added
+/// names a drive after its size, so no `C: ` is left for [`cause_first`] to split at.
 pub(super) fn explain(log: &str, status: Option<ExitStatus>, short: &[(String, u64)]) -> String {
     let why = launch_failure(log, status);
     if why.contains(swofty_core::game_folder::busy::CANCELLED) {
@@ -236,17 +237,14 @@ pub(super) fn explain(log: &str, status: Option<ExitStatus>, short: &[(String, u
         || (panicked && (why.contains(launch::NO_REASON) || why.contains("without output; see")));
     let drives = short
         .iter()
-        .map(|(drive, free)| {
-            trf!(
-                "{drive} has only {free} GB free",
-                drive = drive,
-                free = disk::gb(*free)
-            )
-        })
+        .map(|(drive, free)| trf!("{free} GB free on {drive}", drive = drive, free = disk::gb(*free)))
         .collect::<Vec<_>>()
         .join(", ");
+    if !bare && !full && drives.is_empty() {
+        return why;
+    }
     let mut said = if !bare {
-        why.trim_end_matches('.').to_owned()
+        cause_first(&why).trim_end_matches('.').to_owned()
     } else if full {
         tr("a drive ran out of space before the game started").to_owned()
     } else if panicked && !drives.is_empty() {

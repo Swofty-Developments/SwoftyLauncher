@@ -1372,7 +1372,7 @@
   "showing the news that came with this version": "이 버전에 포함된 뉴스 표시 중",
   "the answer to GET {path} is not valid: {error}": "GET {path} 응답이 올바르지 않습니다: {error}",
   "the boards server answered HTTP {status}": "리더보드 서버 응답: HTTP {status}",
-  "{drive} has only {free} GB free": "{drive}의 여유 공간이 {free} GB뿐입니다",
+  "{free} GB free on {drive}": "{free} GB 남음, 드라이브 {drive}",
   "Swofty stopped before the game started, and there is little room left: {drives}. Free up space there, then press Play again. Settings > Storage shows what takes it": "게임이 시작되기 전에 Swofty가 중지되었고 남은 공간이 거의 없습니다: {drives}. 해당 드라이브의 공간을 확보한 뒤 플레이를 다시 누르세요. 설정 > 저장 공간에서 무엇이 차지하는지 볼 수 있습니다",
   "a drive ran out of space before the game started": "게임이 시작되기 전에 드라이브의 공간이 부족해졌습니다",
   "Free up space, then press Play again. Settings > Storage shows what takes it": "공간을 확보한 뒤 플레이를 다시 누르세요. 설정 > 저장 공간에서 무엇이 차지하는지 볼 수 있습니다",

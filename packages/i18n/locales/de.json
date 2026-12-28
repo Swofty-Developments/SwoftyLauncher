@@ -1372,7 +1372,7 @@
   "showing the news that came with this version": "zeige die News, die mit dieser Version kamen",
   "the answer to GET {path} is not valid: {error}": "die Antwort auf GET {path} ist ungültig: {error}",
   "the boards server answered HTTP {status}": "der Bestenlisten-Server antwortete mit HTTP {status}",
-  "{drive} has only {free} GB free": "{drive} hat nur noch {free} GB frei",
+  "{free} GB free on {drive}": "{free} GB frei auf {drive}",
   "Swofty stopped before the game started, and there is little room left: {drives}. Free up space there, then press Play again. Settings > Storage shows what takes it": "Swofty wurde vor dem Spielstart beendet, und es ist kaum noch Platz: {drives}. Gib dort Speicher frei und drücke dann erneut auf „Spielen“. Einstellungen > Speicher zeigt, was ihn belegt",
   "a drive ran out of space before the game started": "vor dem Spielstart ging auf einem Laufwerk der Speicherplatz aus",
   "Free up space, then press Play again. Settings > Storage shows what takes it": "Gib Speicher frei und drücke dann erneut auf „Spielen“. Einstellungen > Speicher zeigt, was ihn belegt",

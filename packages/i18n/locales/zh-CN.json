@@ -1322,7 +1322,7 @@
   "showing the news that came with this version": "显示此版本自带的新闻",
   "the answer to GET {path} is not valid: {error}": "GET {path} 的响应无效：{error}",
   "the boards server answered HTTP {status}": "排行榜服务器返回 HTTP {status}",
-  "{drive} has only {free} GB free": "{drive} 仅剩 {free} GB 可用空间",
+  "{free} GB free on {drive}": "可用空间 {free} GB，驱动器 {drive}",
   "Swofty stopped before the game started, and there is little room left: {drives}. Free up space there, then press Play again. Settings > Storage shows what takes it": "Swofty 在游戏启动前停止，且剩余空间很少：{drives}。请在该驱动器上腾出空间，然后再次点击 “开始游戏”。“设置 > 存储”会显示空间被什么占用",
   "a drive ran out of space before the game started": "游戏启动前某个驱动器空间已满",
   "Free up space, then press Play again. Settings > Storage shows what takes it": "请腾出空间，然后再次点击 “开始游戏”。“设置 > 存储”会显示空间被什么占用",

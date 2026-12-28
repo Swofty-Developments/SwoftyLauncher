@@ -360,7 +360,7 @@ fn an_empty_panic_names_the_drive_with_little_room_as_the_cause() {
     let short = [("C:".to_owned(), 0)];
     let said = explain(EMPTY_PANIC, Some(exited(1)), &short);
     assert!(
-        said.contains("there is little room left: C: has only 0.0 GB free"),
+        said.contains("there is little room left: 0.0 GB free on C:"),
         "{said}"
     );
     assert!(said.contains("Settings > Storage"), "{said}");
@@ -384,7 +384,7 @@ fn a_crash_keeps_its_message_and_low_room_is_only_added() {
     let short = [("C:".to_owned(), 0)];
     let said = explain("", Some(crashed), &short);
     assert!(said.starts_with("the swofty command crashed"), "{said}");
-    assert!(said.ends_with(". C: has only 0.0 GB free"), "{said}");
+    assert!(said.ends_with(". 0.0 GB free on C:"), "{said}");
     assert!(!said.contains("little room"), "{said}");
 }
 
@@ -418,4 +418,53 @@ fn a_drive_is_named_as_explorer_names_it() {
         ))
     });
     assert_eq!(short, [("C:".to_owned(), 0)]);
+}
+
+/// The finished text as the play bar leads with it.
+fn bar(log: &str, status: std::process::ExitStatus) -> String {
+    let short = [("C:".to_owned(), 1_288_490_189)];
+    cause_first(&explain(log, Some(status), &short))
+}
+
+#[test]
+fn the_play_bar_keeps_the_error_ahead_of_a_low_drive() {
+    let log =
+        "swofty: the wrapper exited (exit code: 1) before the game started: building the database: no room\n";
+    assert_eq!(
+        bar(log, exited(1)),
+        "no room (building the database). 1.2 GB free on C:"
+    );
+    let log = "swofty: the wrapper exited (exit code: 0xc0000005) before the game started without saying why; see x.log\n";
+    assert_eq!(
+        bar(log, exited(1)),
+        "the wrapper exited (exit code: 0xc0000005) before the game started without saying why; see x.log. 1.2 GB free on C:"
+    );
+    #[cfg(windows)]
+    assert_eq!(
+        bar("", exited(0xC000_0005_u32 as i32)),
+        "the swofty command crashed (exit code: 0xc0000005) before the game started. Reinstall Swofty Launcher with \
+         the installer from launcher.swofty.net; your addons and settings are kept. 1.2 GB free on C:"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        let said = bar("", std::process::ExitStatus::from_raw(11));
+        assert!(said.starts_with("the swofty command crashed ("), "{said}");
+        assert!(said.ends_with("settings are kept. 1.2 GB free on C:"), "{said}");
+    }
+}
+
+#[test]
+fn the_play_bar_says_a_full_drive_and_an_empty_panic_whole() {
+    let log = "swofty: the wrapper exited (exit code: 228) before the game started: a drive ran out of space: D:\\a.erp: no space\n";
+    assert_eq!(
+        bar(log, exited(228)),
+        "no space (a drive ran out of space: D:\\a.erp). 1.2 GB free on C:. Free up space, then press Play again. \
+         Settings > Storage shows what takes it"
+    );
+    assert_eq!(
+        bar(EMPTY_PANIC, exited(1)),
+        "Swofty stopped before the game started, and there is little room left: 1.2 GB free on C:. Free up space \
+         there, then press Play again. Settings > Storage shows what takes it"
+    );
 }
