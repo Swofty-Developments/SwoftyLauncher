@@ -13,16 +13,33 @@ use swofty_i18n::tr;
 use super::board::SETUP_BUTTON;
 use super::look::top_line;
 use super::model::*;
+use super::stage::{Heading, Shown};
 use super::{Load, Online, art_urls};
 use crate::shell::Shell;
 use crate::shell::host::Host;
 use crate::ui::EmptyState;
 use crate::ui::format::lap_time;
 use crate::ui::kit::{Btn, find, muted};
-use crate::ui::scale::{Hit, font_px, px};
+use crate::ui::scale::{self, Hit, font_px, px};
 use crate::ui::theme::{Palette, ScrollArea};
 
 const TYPING: Duration = Duration::from_millis(300);
+/// What the bars over the page and a few rows of the list take of the window's height.
+const BELOW: f32 = 170.;
+const BARS: f32 = 190.;
+
+/// The car gets the page's height without a few rows of the list, and never less than its boxes need.
+fn stage_height(window: f32) -> f32 {
+    (window - BARS - BELOW).clamp(500., 860.)
+}
+
+fn track_name(r: &SharedSetup) -> String {
+    if r.wet {
+        swofty_i18n::trf!("{track} (wet)", track = r.track)
+    } else {
+        r.track.clone()
+    }
+}
 
 pub(super) struct Setups {
     list: Load<SetupList>,
@@ -156,16 +173,14 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| Online::enter_setups(this, cx))),
                 )
                 .into_any_element(),
-            Load::Ready(list) if list.seasons.is_empty() => {
-                EmptyState::new(IconName::SlidersHorizontal, tr("No setups yet"))
-                    .body(tr(
-                        "Set Share Car Setup to Yes when you pick your team in Time Trial, and the setups of your laps show up here.",
-                    ))
-                    .into_any_element()
-            }
             Load::Ready(list) => {
                 let list = list.clone();
-                self.setups_list(&list, p, cx)
+                let room = window.viewport_size().height.as_f32() / scale::current();
+                if list.seasons.is_empty() {
+                    self.setups_none(room, p, cx)
+                } else {
+                    self.setups_list(&list, room, p, cx)
+                }
             }
         };
         v_flex()
@@ -175,7 +190,55 @@ impl Shell {
             .into_any_element()
     }
 
-    fn setups_list(&self, list: &SetupList, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// The bare car, to look around on, and how setups get here.
+    fn setups_none(&mut self, room: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let how = tr(
+            "Set Share Car Setup to Yes when you pick your team in Time Trial, and the setups of your laps show up here.",
+        );
+        let shown = Shown {
+            lap: "",
+            setup: &Setup::default(),
+            mine: None,
+            car: "",
+            heading: Some(Heading {
+                title: tr("No setups yet").to_owned(),
+                line: how.to_owned(),
+            }),
+        };
+        self.setup_stage(shown, stage_height(room + BELOW), p, cx)
+            .unwrap_or_else(|| {
+                EmptyState::new(IconName::SlidersHorizontal, tr("No setups yet"))
+                    .body(how)
+                    .into_any_element()
+            })
+    }
+
+    fn setups_list(&mut self, list: &SetupList, room: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.online.setup_open.clone();
+        let on_car = list
+            .rows
+            .iter()
+            .find(|r| open.as_deref() == Some(r.lap_id.as_str()))
+            .or(list.rows.first());
+        let bare = Setup::default();
+        let shown = Shown {
+            lap: on_car.map_or("", |r| r.lap_id.as_str()),
+            setup: on_car.map_or(&bare, |r| &r.setup),
+            mine: None,
+            car: on_car.map_or("", |r| r.car.as_str()),
+            heading: on_car.map(|r| Heading {
+                title: track_name(r),
+                line: format!(
+                    "{} \u{b7} {} \u{b7} {} \u{b7} {}",
+                    r.driver.name,
+                    r.car,
+                    r.season,
+                    lap_time(r.time_ms)
+                ),
+            }),
+        };
+        let stage = self.setup_stage(shown, stage_height(room), p, cx);
+        let on_car = on_car.filter(|_| stage.is_some()).map(|r| r.lap_id.as_str());
         let picked = self.online.setups.season.as_deref();
         let all: u32 = list.seasons.iter().map(|s| s.setups).sum();
         let seasons = h_flex()
@@ -190,8 +253,8 @@ impl Shell {
         let wide = self.layout.content_width >= 1000. && picked.is_none();
         let mut rows: Vec<AnyElement> = Vec::new();
         for r in &list.rows {
-            rows.push(self.setups_row(r, wide, p, cx));
-            if self.online.setup_open.as_deref() == Some(r.lap_id.as_str()) {
+            rows.push(self.setups_row(r, wide, on_car == Some(r.lap_id.as_str()), p, cx));
+            if stage.is_none() && self.online.setup_open.as_deref() == Some(r.lap_id.as_str()) {
                 rows.push(self.setup_panel(&r.setup, None, p, cx));
             }
         }
@@ -218,13 +281,20 @@ impl Shell {
         v_flex()
             .flex_1()
             .min_h_0()
-            .scroll_y("setups-list")
-            .px(px(28.))
-            .pb(px(28.))
-            .gap(px(16.))
-            .child(seasons)
-            .child(v_flex().children(rows).children(none))
-            .children(more)
+            .children(stage)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .scroll_y("setups-list")
+                    .px(px(28.))
+                    .pt(px(12.))
+                    .pb(px(28.))
+                    .gap(px(16.))
+                    .child(seasons)
+                    .child(v_flex().children(rows).children(none))
+                    .children(more),
+            )
             .into_any_element()
     }
 
@@ -265,7 +335,14 @@ impl Shell {
             .into_any_element()
     }
 
-    fn setups_row(&self, r: &SharedSetup, season: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn setups_row(
+        &self,
+        r: &SharedSetup,
+        season: bool,
+        on_car: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let driver = r.driver.clone();
         let quiet = |width: f32, text: String| {
             div()
@@ -275,11 +352,6 @@ impl Shell {
                 .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(text)
-        };
-        let track = if r.wet {
-            swofty_i18n::trf!("{track} (wet)", track = r.track)
-        } else {
-            r.track.clone()
         };
         h_flex()
             .id(SharedString::from(format!("shared-setup-{}", r.lap_id)))
@@ -294,7 +366,8 @@ impl Shell {
                     .flex_shrink_0()
                     .truncate()
                     .font_weight(FontWeight::MEDIUM)
-                    .child(track),
+                    .when(on_car, |d| d.text_color(p.accent_hi))
+                    .child(track_name(r)),
             )
             .child(
                 h_flex()
@@ -321,11 +394,23 @@ impl Shell {
                     .child(lap_time(r.time_ms)),
             )
             .child(
-                h_flex().w(px(SETUP_BUTTON)).flex_shrink_0().justify_end().child(
-                    self.setup_button(&format!("shared-{}", r.lap_id), &r.lap_id, cx)
-                        .ghost()
-                        .tap_sm(),
-                ),
+                h_flex()
+                    .w(px(SETUP_BUTTON))
+                    .flex_shrink_0()
+                    .justify_end()
+                    .child(if on_car {
+                        div()
+                            .px(px(8.))
+                            .text_size(font_px(13.))
+                            .text_color(p.accent_hi)
+                            .child(tr("On the car"))
+                            .into_any_element()
+                    } else {
+                        self.setup_button(&format!("shared-{}", r.lap_id), &r.lap_id, cx)
+                            .ghost()
+                            .tap_sm()
+                            .into_any_element()
+                    }),
             )
             .into_any_element()
     }

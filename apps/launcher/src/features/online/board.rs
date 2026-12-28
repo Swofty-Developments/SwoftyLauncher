@@ -1,4 +1,5 @@
 use super::model::*;
+use super::stage::Shown;
 use super::widgets::*;
 use super::{Load, Online, Target};
 use crate::shell::Shell;
@@ -15,6 +16,8 @@ use swofty_i18n::tr;
 /// The width of a row's Web and Add to game buttons, and what See setup adds to it.
 const LAP_BUTTONS: f32 = 160.;
 pub(super) const SETUP_BUTTON: f32 = 124.;
+/// The height of the car a row's setup is shown on.
+pub(super) const STAGE: f32 = 560.;
 
 impl Shell {
     pub(crate) fn online_board(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -50,7 +53,15 @@ impl Shell {
                     .as_ref()
                     .filter(|m| m.lap_id != r.lap_id)
                     .and_then(|m| m.setup.as_ref());
-                body.push(self.setup_panel(setup, mine, p, cx));
+                let shown = Shown {
+                    lap: &r.lap_id,
+                    setup,
+                    mine,
+                    car: r.car.as_deref().unwrap_or_default(),
+                    heading: None,
+                };
+                let car = self.setup_stage(shown, STAGE, p, cx);
+                body.push(car.unwrap_or_else(|| self.setup_panel(setup, mine, p, cx)));
             }
         }
         if page.rows.is_empty() {
