@@ -768,7 +768,9 @@ impl Render for SetupStage {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use gpui_kit::{Bounds, Hsla, Point, size};
+
+    use super::{AREAS, LOWEST, RETRIES, Setup, SetupStage, Shown, scale};
 
     fn standing(w: f32, h: f32) -> SetupStage {
         let mut s = SetupStage::new();
