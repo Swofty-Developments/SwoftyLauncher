@@ -18,6 +18,9 @@ namespace {
 
 constexpr size_t STACK_SHOWN = 8;
 constexpr ULONG THREAD_NAME_INFORMATION = 38;
+constexpr DWORD TEB_STACK_ALLOCATION = 0x1478;
+// A thread with less than this left is not noted: the note's own frame could be what ends the process.
+constexpr uint64_t STACK_SPENT = 4096;
 
 using QueryThread = LONG(NTAPI *)(HANDLE, ULONG, void *, ULONG, ULONG *);
 
@@ -145,16 +148,13 @@ void cpp_exception(const EXCEPTION_RECORD *r, f1m::exit_record::Raised *out)
     }
 }
 
-// Sees every exception first and only notes it: the search always goes on.
-LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
+// Its own call, so that its frame is only taken once on_raised has seen that there is stack for it.
+__attribute__((noinline)) void note_raised(const EXCEPTION_RECORD *r)
 {
-    if (!info || !info->ExceptionRecord)
-        return EXCEPTION_CONTINUE_SEARCH;
-    const EXCEPTION_RECORD *r = info->ExceptionRecord;
     const uint32_t code = r->ExceptionCode;
     const uint32_t thread = GetCurrentThreadId();
     if (f1m::exit_record::noise(code) || f1m::crash::guarded(thread))
-        return EXCEPTION_CONTINUE_SEARCH;
+        return;
     const DWORD last_error = GetLastError();
     const uint64_t now = GetTickCount64();
     if (code == 0x40010006 || code == 0x4001000A) {
@@ -179,6 +179,16 @@ LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
         g_raised.raised(thread, what);
     }
     SetLastError(last_error);
+}
+
+// Sees every exception before the game does and only notes it: the search always goes on.
+LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
+{
+    const volatile char here = 0;
+    const auto at = reinterpret_cast<uint64_t>(&here), bottom = __readgsqword(TEB_STACK_ALLOCATION);
+    const bool spent = at > bottom && at - bottom < STACK_SPENT;
+    if (!spent && info && info->ExceptionRecord)
+        note_raised(info->ExceptionRecord);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 

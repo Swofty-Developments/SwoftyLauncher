@@ -2,6 +2,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <intrin.h>
+
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -34,6 +36,16 @@ static void read_null_handled()
         load(nothing);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
+}
+
+// Added after the record, so it runs before it: the record then sees a stack with 2 KB left, by the TEB's word.
+static LONG CALLBACK spends(EXCEPTION_POINTERS *p)
+{
+    if (p->ExceptionRecord->ExceptionCode == 0xE0000005) {
+        const volatile char here = 0;
+        __writegsqword(0x1478, reinterpret_cast<uintptr_t>(&here) - 2048);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 // The layout MSVC's throw passes to RaiseException, with offsets from the struct's own address as the image base.
@@ -106,6 +118,14 @@ int wmain(int argc, wchar_t **argv)
     if (!wcscmp(how, L"raised")) {
         read_null_handled();
         raise_handled(0xE0000001);
+        TerminateProcess(GetCurrentProcess(), 1);
+    }
+    if (!wcscmp(how, L"spent")) {
+        raise_handled(0xE0000004);
+        AddVectoredExceptionHandler(1, spends);
+        const uint64_t bottom = __readgsqword(0x1478);
+        raise_handled(0xE0000005);
+        __writegsqword(0x1478, bottom);
         TerminateProcess(GetCurrentProcess(), 1);
     }
     if (!wcscmp(how, L"printed")) {

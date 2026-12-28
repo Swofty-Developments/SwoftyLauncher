@@ -71,6 +71,9 @@ the log and a fault's exit code (3221225477), `exit begins: ` and no `exit: ` li
 neither line most likely a crash while it ran (a quit before the engine's first tick or from another thread leaves none
 either). A log that only says `exit record: on` can't tell.
 
+An exception on a thread with less than 4 KB of its stack left is not noted, so the record's own frame is not what ends the
+process there.
+
 `SWOFTY_F1M_EXIT_RECORD=0` (or `off`) leaves the hooks out.
 
 ## Stack reserve
