@@ -447,7 +447,7 @@ fn stamp_file(hasher: &mut Sha256, path: &Path) {
 }
 
 /// The stand-in each world missing from a package's own archive gets, as `place` picks it.
-fn stand_ins(code: &str, shipped: &Path) -> Result<BTreeMap<String, String>, String> {
+fn stand_ins(code: &str, shipped: &Path) -> std::result::Result<BTreeMap<String, String>, String> {
     let file = ErpFile::open(shipped).map_err(|e| unread(shipped, &e))?;
     let prefix = format!("{EAID}{code}/wep/{code}_");
     let present: BTreeSet<&str> = file
@@ -484,7 +484,7 @@ const CACHE_LIMIT: usize = 512;
 struct Job {
     code: String,
     files: Vec<PathBuf>,
-    stand_ins: Result<BTreeMap<String, String>, String>,
+    stand_ins: std::result::Result<BTreeMap<String, String>, String>,
     key: String,
 }
 
