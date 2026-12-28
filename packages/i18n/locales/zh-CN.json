@@ -2715,7 +2715,9 @@
   "Declined your invitation to publish {addon}": "拒绝了你发布 {addon} 的邀请",
   "Removed you as a publisher of {addon}": "已将你从 {addon} 的发布者中移除",
   "Stopped publishing {addon}": "已退出发布 {addon}",
-  "No longer open": "已失效",
   "You're now a publisher of {addon}": "你现在是 {addon} 的发布者",
-  "The server couldn't take your answer. Try again later.": "服务器未能收到你的回复，请稍后重试。"
+  "The server couldn't take your answer. Try again later.": "服务器未能收到你的回复，请稍后重试。",
+  "Already answered or closed": "已回复或已关闭",
+  "Sending your answer…": "正在发送回复…",
+  "Your sign-in ran out. Sign in again to answer the invitation.": "登录已过期。请重新登录后回复邀请。"
 }

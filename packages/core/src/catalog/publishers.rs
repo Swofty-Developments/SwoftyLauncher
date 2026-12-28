@@ -104,6 +104,12 @@ impl Addon {
         out
     }
 
+    /// Whether more than one person publishes it, without collecting them.
+    pub fn shared(&self) -> bool {
+        self.owner()
+            .is_some_and(|o| self.publishers.iter().any(|p| p.id != o.id))
+    }
+
     pub fn published_by(&self, id: &str) -> bool {
         self.owner().is_some_and(|o| o.id == id) || self.publishers.iter().any(|p| p.id == id)
     }
@@ -111,14 +117,18 @@ impl Addon {
     /// The manifest's author when it names none of the publishers.
     pub fn credit(&self) -> Option<&str> {
         let author = self.author.trim();
-        let names: Vec<&str> = self
-            .everyone()
-            .iter()
-            .map(|p| p.name.trim())
-            .filter(|n| !n.is_empty())
-            .collect();
-        let theirs = names.iter().any(|n| author.eq_ignore_ascii_case(n));
-        (!author.is_empty() && !names.is_empty() && !theirs).then_some(author)
+        if author.is_empty() {
+            return None;
+        }
+        let mut named = false;
+        for p in self.owner().into_iter().chain(&self.publishers) {
+            let name = p.name.trim();
+            if author.eq_ignore_ascii_case(name) {
+                return None;
+            }
+            named |= !name.is_empty();
+        }
+        named.then_some(author)
     }
 }
 
@@ -340,6 +350,8 @@ mod tests {
         .unwrap();
         let ids = |a: &Addon| a.everyone().iter().map(|p| p.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&a), ["2", "3", "1"]);
+        assert!(a.shared());
+        assert!(!catalog()[0].shared() && !catalog()[6].shared());
         assert!(["1", "2", "3"].iter().all(|id| a.published_by(id)));
         assert_eq!(by_publisher(std::slice::from_ref(&a)).len(), 3);
         assert!(

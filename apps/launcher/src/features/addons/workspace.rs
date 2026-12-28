@@ -35,9 +35,8 @@ impl Shell {
         };
         let listed = self.browser.find(&man.id);
         let shared: Option<Vec<_>> = listed
-            .map(|a| a.everyone())
-            .filter(|e| e.len() > 1)
-            .map(|e| e.into_iter().cloned().collect());
+            .filter(|a| a.shared())
+            .map(|a| a.everyone().into_iter().cloned().collect());
         let owner = listed
             .and_then(|a| a.owner())
             .map(|o| (o.id.clone(), o.name.clone()));
@@ -76,7 +75,7 @@ impl Shell {
                         &people,
                         "detail-publishers",
                         14.,
-                        p.surface,
+                        crate::features::browser::Ring::flat(p.surface),
                         Some(&man.id),
                         p,
                         cx,

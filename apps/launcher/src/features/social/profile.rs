@@ -1735,9 +1735,9 @@ impl Shell {
     ) -> Option<AnyElement> {
         let addon = self.browser.find(id)?;
         let name = addon.name.clone();
-        let everyone: Vec<&str> = addon.everyone().iter().map(|p| p.name.as_str()).collect();
-        let author = if everyone.len() > 1 {
-            Some(publishers_line(&everyone))
+        let author = if addon.shared() {
+            let names: Vec<&str> = addon.everyone().iter().map(|p| p.name.as_str()).collect();
+            Some(publishers_line(&names))
         } else {
             Some(addon.author_name())
                 .filter(|a| !a.is_empty())

@@ -2,9 +2,11 @@
 //! what changed.
 
 use gpui_kit::*;
+use swofty_core::social::client::InviteRefusal;
 use swofty_core::social::{Notification, NotificationKind};
 use swofty_i18n::{tr, trf};
 
+use super::Data;
 use crate::features::browser::Browser;
 use crate::shell::Shell;
 use crate::shell::notices::{Notification as Notice, post};
@@ -12,7 +14,7 @@ use crate::shell::notices::{Notification as Notice, post};
 impl Shell {
     pub(crate) fn publishers_notice(&mut self, n: &Notification, cx: &mut Context<Self>) {
         if n.kind.copublish() && n.kind != NotificationKind::CopublishInvite {
-            Browser::fetch_catalog(self, cx);
+            Browser::refetch_catalog(self, cx);
         }
     }
 
@@ -25,10 +27,9 @@ impl Shell {
     ) {
         let text = |key: &str| note.data[key].as_str().unwrap_or_default().to_owned();
         let (invite, addon) = (text("invite_id"), text("addon_name"));
-        let answer = if accept { "accepted" } else { "declined" };
         self.social.read_notification(&note.id, cx);
         if self.social.mock {
-            self.social.data.answer_publisher_invite(&invite, Some(answer));
+            self.social.data.publisher_answer_came(&invite, accept, Ok(()));
             return;
         }
         self.social.data.answer_publisher_invite(&invite, Some("pending"));
@@ -38,28 +39,47 @@ impl Shell {
             cx,
             move |c| Ok(c.answer_publisher_invite(&sent, accept)),
             move |shell, result, cx| {
-                let data = &mut shell.social.data;
-                match result {
-                    Ok(Ok(())) => {
-                        data.answer_publisher_invite(&invite, Some(answer));
-                        if accept {
-                            post(
-                                Notice::success(trf!("You're now a publisher of {addon}", addon = addon)),
-                                cx,
-                            );
-                            Browser::fetch_catalog(shell, cx);
-                        }
+                let outcome = result.unwrap_or_else(|_| Err(InviteRefusal::default()));
+                match shell.social.data.publisher_answer_came(&invite, accept, outcome) {
+                    None if accept => {
+                        post(
+                            Notice::success(trf!("You're now a publisher of {addon}", addon = addon)),
+                            cx,
+                        );
+                        Browser::refetch_catalog(shell, cx);
                     }
-                    refused => {
-                        let refused = refused.ok().and_then(Result::err).unwrap_or_default();
-                        data.answer_publisher_invite(&invite, refused.gone.then_some("closed"));
-                        let message = refused.message.unwrap_or_else(|| {
-                            tr("The server couldn't take your answer. Try again later.").to_owned()
-                        });
-                        post(Notice::error(message), cx);
-                    }
+                    None => {}
+                    Some(refused) => post(Notice::error(refusal_text(refused)), cx),
                 }
             },
         );
+    }
+}
+
+/// What to tell someone whose answer wasn't taken.
+fn refusal_text(refused: InviteRefusal) -> String {
+    if refused.signed_out {
+        return tr("Your sign-in ran out. Sign in again to answer the invitation.").to_owned();
+    }
+    refused
+        .message
+        .unwrap_or_else(|| tr("The server couldn't take your answer. Try again later.").to_owned())
+}
+
+impl Data {
+    /// Takes the server's word on an answer: a refusal is handed back, and unless the invitation is gone its
+    /// buttons come back.
+    pub(crate) fn publisher_answer_came(
+        &mut self,
+        invite_id: &str,
+        accept: bool,
+        outcome: Result<(), InviteRefusal>,
+    ) -> Option<InviteRefusal> {
+        let (answer, refused) = match outcome {
+            Ok(()) => (Some(if accept { "accepted" } else { "declined" }), None),
+            Err(refused) => (refused.gone.then_some("closed"), Some(refused)),
+        };
+        self.answer_publisher_invite(invite_id, answer);
+        refused
     }
 }

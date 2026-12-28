@@ -9,7 +9,7 @@ use swofty_core::catalog::publishers::{self};
 use swofty_core::catalog::{Addon, Publisher};
 use swofty_i18n::{tr, trf, trn};
 
-use super::{MORE_INSTALLED, MORE_SHOWN, View, stats_line, text_link};
+use super::{MORE_INSTALLED, MORE_SHOWN, Ring, View, stats_line, text_link};
 use crate::features::browser::tiles::box_head;
 use crate::features::browser::*;
 use crate::shell::Shell;
@@ -31,9 +31,8 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let everyone = a.everyone();
-        if everyone.len() > 1 {
-            return Some(self.published_by_several(a, &everyone, p, cx));
+        if a.shared() {
+            return Some(self.published_by_several(a, &a.everyone(), p, cx));
         }
         let owner = a.owner()?;
         let creator = self.browser.creator(&owner.id);
@@ -107,10 +106,12 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        let ids: Vec<&str> = everyone.iter().map(|who| who.id.as_str()).collect();
+        let creators = self.browser.creators_of(&ids);
         let rows: Vec<AnyElement> = everyone
             .iter()
-            .map(|who| {
-                let creator = self.browser.creator(&who.id);
+            .zip(creators)
+            .map(|(who, creator)| {
                 h_flex()
                     .gap(px(14.))
                     .items_center()
@@ -234,7 +235,7 @@ impl Shell {
         if others.is_empty() {
             return None;
         }
-        let several = a.everyone().len() > 1;
+        let several = a.shared();
         let title = if several {
             tr("More from these publishers").to_owned()
         } else {
@@ -321,13 +322,12 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let everyone = a.everyone();
-        if everyone.len() > 1 {
+        if a.shared() {
             let line = self.publisher_line(
-                &everyone,
+                &a.everyone(),
                 "addon-registry-publishers",
                 13.,
-                p.surface,
+                Ring::flat(p.surface),
                 Some(from),
                 p,
                 cx,
@@ -411,7 +411,7 @@ impl Shell {
             })
             .collect();
         (!rows.is_empty()).then(|| {
-            let title = if a.everyone().len() > 1 {
+            let title = if a.shared() {
                 tr("MORE FROM THESE PUBLISHERS").to_owned()
             } else {
                 let name = a

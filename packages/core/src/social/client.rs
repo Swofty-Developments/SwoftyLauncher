@@ -125,15 +125,18 @@ pub struct InviteRefusal {
     pub message: Option<String>,
     /// The invitation was taken back, ran out or was answered already.
     pub gone: bool,
+    /// The sign-in is no longer good.
+    pub signed_out: bool,
 }
 
 impl InviteRefusal {
-    fn read(body: &str) -> Self {
+    fn read(status: u16, body: &str) -> Self {
         let doc: Value = serde_json::from_str(body).unwrap_or(Value::Null);
         let text = |key: &str| doc.get(key).and_then(Value::as_str).filter(|t| !t.is_empty());
         Self {
             message: text("message").or_else(|| text("error")).map(str::to_owned),
             gone: text("code") == Some("gone"),
+            signed_out: status == 401,
         }
     }
 }
@@ -391,10 +394,10 @@ impl Client {
         let path = format!("/v1/publisher-invites/{}/{verb}", percent(invite_id));
         match self.api.call_raw("POST", &path, Some(&json!({}))) {
             Ok((200..=299, _, _)) => Ok(()),
-            Ok((_, _, body)) => Err(InviteRefusal::read(&body)),
+            Ok((status, _, body)) => Err(InviteRefusal::read(status, &body)),
             Err(e) => Err(InviteRefusal {
                 message: Some(e.message),
-                gone: false,
+                ..InviteRefusal::default()
             }),
         }
     }

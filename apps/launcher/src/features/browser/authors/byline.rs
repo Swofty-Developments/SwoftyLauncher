@@ -8,7 +8,7 @@ use gpui_kit::*;
 use swofty_core::catalog::Addon;
 use swofty_i18n::{tr, trf};
 
-use super::{CRUMBS_SHOWN, View};
+use super::{CRUMBS_SHOWN, Ring, View};
 use crate::shell::Shell;
 use crate::ui::back_row;
 use crate::ui::scale::{font_px, px};
@@ -61,7 +61,7 @@ impl Shell {
         a: &Addon,
         key: String,
         size: f32,
-        ring: Hsla,
+        ring: Ring,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -92,10 +92,9 @@ impl Shell {
                 .child(format!("· {}", trf!("credited to {credit}", credit = credit)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         });
-        let everyone = a.everyone();
-        if everyone.len() > 1 {
+        if a.shared() {
             return row
-                .child(self.publisher_line(&everyone, &key, size, ring, None, p, cx))
+                .child(self.publisher_line(&a.everyone(), &key, size, ring, None, p, cx))
                 .children(credit);
         }
         row.child(div().flex_shrink_0().child(tr("by")))

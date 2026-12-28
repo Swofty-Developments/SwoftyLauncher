@@ -8,6 +8,7 @@ use swofty_core::catalog::search::Query;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
+use super::authors::{CARD_GROUP, Ring};
 use super::tiles::box_head;
 use super::*;
 use crate::shell::Shell;
@@ -363,8 +364,9 @@ impl Shell {
         let progress = self.browser.working.get(&a.id).map(Job::progress);
         let id = a.id.clone();
         let name = highlighted_name(a, query, p);
-        let shared = a.everyone().len() > 1;
-        let author = self.byline(a, format!("browser-card-by-{}", a.id), 13.5, p.surface, p, cx);
+        let shared = a.shared();
+        let ring = Ring::card(p.surface, p.hover);
+        let author = self.byline(a, format!("browser-card-by-{}", a.id), 13.5, ring, p, cx);
         let version = offered
             .map(|v| format!("v{}", v.version))
             .filter(|_| also.is_empty());
@@ -375,6 +377,7 @@ impl Shell {
         };
         v_flex()
             .id(SharedString::from(format!("browser-card-{}", a.id)))
+            .group(CARD_GROUP)
             .w(px(width))
             .flex_none()
             .p(px(16.))

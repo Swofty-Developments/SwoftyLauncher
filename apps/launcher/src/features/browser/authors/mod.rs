@@ -25,7 +25,8 @@ mod profile;
 mod related;
 mod trail;
 
-pub(crate) use names::publishers_line;
+pub(super) use names::CARD_GROUP;
+pub(crate) use names::{Ring, publishers_line};
 pub(super) use trail::Trail;
 
 const MORE_SHOWN: usize = 4;
@@ -167,11 +168,23 @@ impl Browser {
     }
 
     fn creator(&self, id: &str) -> Option<Creator> {
-        self.creators.iter().find(|c| c.id == id).cloned().or_else(|| {
-            publishers::from_catalog(&self.addons)
-                .into_iter()
-                .find(|c| c.id == id)
-        })
+        self.creators_of(&[id]).pop().flatten()
+    }
+
+    /// Each of `ids` as the registry lists them, else summed from the catalog, which is read once at most.
+    fn creators_of(&self, ids: &[&str]) -> Vec<Option<Creator>> {
+        let mut summed = None;
+        ids.iter()
+            .map(|id| {
+                self.creators.iter().find(|c| c.id == *id).cloned().or_else(|| {
+                    summed
+                        .get_or_insert_with(|| publishers::from_catalog(&self.addons))
+                        .iter()
+                        .find(|c| c.id == *id)
+                        .cloned()
+                })
+            })
+            .collect()
     }
 
     fn publisher_name(&self, id: &str) -> String {

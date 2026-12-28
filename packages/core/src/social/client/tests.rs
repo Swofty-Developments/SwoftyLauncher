@@ -362,6 +362,7 @@ fn answering_a_copublish_invitation_keeps_the_servers_sentence_and_knows_a_gone_
             r#"{"error":"That invitation was taken back.","code":"gone"}"#,
         ),
         ("404 Not Found", "404: Not Found"),
+        ("401 Unauthorized", r#"{"error":"sign in first"}"#),
     ]);
     assert_eq!(client.answer_publisher_invite("i 1", true), Ok(()));
     let refused = client.answer_publisher_invite("i2", true).unwrap_err();
@@ -372,6 +373,7 @@ fn answering_a_copublish_invitation_keeps_the_servers_sentence_and_knows_a_gone_
     assert!(client.answer_publisher_invite("i3", false).unwrap_err().gone);
     let old = client.answer_publisher_invite("i4", false).unwrap_err();
     assert_eq!(old, InviteRefusal::default(), "a server without the route");
+    assert!(client.answer_publisher_invite("i5", true).unwrap_err().signed_out);
     let seen = t.join().unwrap();
     assert!(seen[0].starts_with("POST /v1/publisher-invites/i%201/accept HTTP/1.1"));
     assert!(seen[2].starts_with("POST /v1/publisher-invites/i3/decline HTTP/1.1"));

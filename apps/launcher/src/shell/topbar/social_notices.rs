@@ -249,10 +249,10 @@ pub(super) fn answered(n: &Notification) -> Option<&'static str> {
         return None;
     }
     match n.data["answer"].as_str() {
-        Some("pending") => None,
+        Some("pending") => Some(tr("Sending your answer…")),
         Some("accepted") => Some(tr("Accepted")),
         Some("declined") => Some(tr("Declined")),
-        _ => (!answerable(n)).then(|| tr("No longer open")),
+        _ => (!answerable(n)).then(|| tr("Already answered or closed")),
     }
 }
 
@@ -460,6 +460,9 @@ mod tests {
         assert_eq!(open_acts(&invite), &[Act::Accept, Act::Decline]);
         assert!(answered(&invite).is_none());
         assert!(expired(&invite, 500));
+        invite.data["answer"] = "pending".into();
+        assert!(open_acts(&invite).is_empty());
+        assert_eq!(answered(&invite), Some("Sending your answer…"));
         invite.data["answer"] = "accepted".into();
         assert!(open_acts(&invite).is_empty());
         assert_eq!(answered(&invite), Some("Accepted"));
@@ -467,7 +470,7 @@ mod tests {
         for closed in [serde_json::json!({"open": false}), serde_json::json!({})] {
             let n = note(NotificationKind::CopublishInvite, closed);
             assert!(open_acts(&n).is_empty());
-            assert_eq!(answered(&n), Some("No longer open"));
+            assert_eq!(answered(&n), Some("Already answered or closed"));
         }
         for kind in [
             NotificationKind::CopublishAccepted,

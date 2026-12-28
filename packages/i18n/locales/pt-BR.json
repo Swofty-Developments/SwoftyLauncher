@@ -2758,7 +2758,9 @@
   "Declined your invitation to publish {addon}": "Recusou seu convite para publicar {addon}",
   "Removed you as a publisher of {addon}": "Removeu você como publicador de {addon}",
   "Stopped publishing {addon}": "Deixou de publicar {addon}",
-  "No longer open": "Não está mais aberto",
   "You're now a publisher of {addon}": "Agora você é publicador de {addon}",
-  "The server couldn't take your answer. Try again later.": "O servidor não recebeu sua resposta. Tente novamente mais tarde."
+  "The server couldn't take your answer. Try again later.": "O servidor não recebeu sua resposta. Tente novamente mais tarde.",
+  "Already answered or closed": "Já respondido ou encerrado",
+  "Sending your answer…": "Enviando sua resposta…",
+  "Your sign-in ran out. Sign in again to answer the invitation.": "Sua sessão expirou. Entre novamente para responder ao convite."
 }

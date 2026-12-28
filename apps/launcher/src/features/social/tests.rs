@@ -251,7 +251,8 @@ fn events_update_presence_unread_counts_and_notifications() {
 }
 
 #[test]
-fn answering_a_publishing_invitation_marks_its_notice_and_can_open_it_again() {
+fn a_publishing_answer_waits_then_settles_or_opens_again() {
+    use swofty_core::social::client::InviteRefusal;
     let mut d = mock_data();
     d.notifications = mock::notifications(NOW).items;
     let answer = |d: &Data| {
@@ -260,10 +261,25 @@ fn answering_a_publishing_invitation_marks_its_notice_and_can_open_it_again() {
             .find(|n| n.id == "n_mock_11")
             .and_then(|n| n.data["answer"].as_str().map(str::to_owned))
     };
-    d.answer_publisher_invite("p_mock_1", Some("accepted"));
+    d.answer_publisher_invite("p_mock_1", Some("pending"));
+    assert_eq!(answer(&d).as_deref(), Some("pending"));
+    let refused = InviteRefusal {
+        message: Some("You need the role.".into()),
+        ..InviteRefusal::default()
+    };
+    let told = d.publisher_answer_came("p_mock_1", true, Err(refused.clone()));
+    assert_eq!(told, Some(refused));
+    assert_eq!(answer(&d), None, "the buttons come back");
+    let gone = InviteRefusal {
+        gone: true,
+        ..InviteRefusal::default()
+    };
+    assert!(d.publisher_answer_came("p_mock_1", true, Err(gone)).is_some());
+    assert_eq!(answer(&d).as_deref(), Some("closed"));
+    assert!(d.publisher_answer_came("p_mock_1", true, Ok(())).is_none());
     assert_eq!(answer(&d).as_deref(), Some("accepted"));
-    d.answer_publisher_invite("p_mock_1", None);
-    assert_eq!(answer(&d), None);
+    d.publisher_answer_came("p_mock_1", false, Ok(()));
+    assert_eq!(answer(&d).as_deref(), Some("declined"));
 }
 
 #[test]

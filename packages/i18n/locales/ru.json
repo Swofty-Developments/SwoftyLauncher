@@ -2715,7 +2715,9 @@
   "Declined your invitation to publish {addon}": "Отклоняет приглашение публиковать {addon}",
   "Removed you as a publisher of {addon}": "Убирает вас из авторов {addon}",
   "Stopped publishing {addon}": "Больше не публикует {addon}",
-  "No longer open": "Уже не действует",
   "You're now a publisher of {addon}": "Теперь вы автор {addon}",
-  "The server couldn't take your answer. Try again later.": "Сервер не принял ваш ответ. Повторите попытку позже."
+  "The server couldn't take your answer. Try again later.": "Сервер не принял ваш ответ. Повторите попытку позже.",
+  "Already answered or closed": "Ответ уже дан или приглашение закрыто",
+  "Sending your answer…": "Отправляем ваш ответ…",
+  "Your sign-in ran out. Sign in again to answer the invitation.": "Срок входа истёк. Войдите снова, чтобы ответить на приглашение."
 }

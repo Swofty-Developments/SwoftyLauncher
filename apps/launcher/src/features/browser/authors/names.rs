@@ -15,6 +15,27 @@ use crate::ui::theme::Palette;
 /// A name longer than this may be cut short when the line runs out of room.
 const KEPT_WHOLE: usize = 6;
 
+/// The card a ring follows when it lights up under the pointer.
+pub(in crate::features::browser) const CARD_GROUP: &str = "addon-card";
+
+/// The colour behind the pictures, and the one it turns to with its card.
+#[derive(Clone, Copy)]
+pub(crate) struct Ring {
+    rest: Hsla,
+    lit: Option<Hsla>,
+}
+
+impl Ring {
+    pub(crate) fn flat(rest: Hsla) -> Self {
+        Self { rest, lit: None }
+    }
+
+    /// For a line on an addon's card.
+    pub(in crate::features::browser) fn card(rest: Hsla, lit: Hsla) -> Self {
+        Self { rest, lit: Some(lit) }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) enum Part {
     Text(String),
@@ -88,7 +109,7 @@ impl Shell {
         people: &[&Publisher],
         key: &str,
         size: f32,
-        ring: Hsla,
+        ring: Ring,
         from: Option<&str>,
         p: Palette,
         cx: &mut Context<Self>,
@@ -105,7 +126,8 @@ impl Shell {
                 .left(px(step * i as f32))
                 .p(px(1.5))
                 .rounded_full()
-                .bg(ring)
+                .bg(ring.rest)
+                .when_some(ring.lit, |d, lit| d.group_hover(CARD_GROUP, move |s| s.bg(lit)))
                 .cursor_pointer()
                 .child(self.publisher_avatar(&who.id, &who.name, who.avatar.as_deref(), size, p))
                 .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
@@ -129,7 +151,7 @@ impl Shell {
         people: &[&Publisher],
         key: &str,
         size: f32,
-        ring: Hsla,
+        ring: Ring,
         from: Option<&str>,
         p: Palette,
         cx: &mut Context<Self>,
