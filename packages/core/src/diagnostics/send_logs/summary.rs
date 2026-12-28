@@ -272,13 +272,21 @@ impl Bundle {
         line("F1 25", &self.game);
         if let Some(dir) = &report.game.dir {
             line("Game folder", &dir.display().to_string());
-            match self.entries.iter().find(|e| e.path == super::hud::ENTRY) {
-                None => line("HUD layout file", "not found in the game's Documents folder"),
-                Some(e) => {
-                    if let Some(split) = super::hud::split_dials(&String::from_utf8_lossy(&e.data)) {
-                        line("HUD layout file", &split);
-                    }
-                }
+            let sent = self.entries.iter().find(|e| e.path == super::hud::ENTRY);
+            let said = match sent {
+                Some(e) => super::hud::check(&String::from_utf8_lossy(&e.data)),
+                None => Some(
+                    self.skipped
+                        .iter()
+                        .find_map(|s| s.strip_prefix(super::hud::ENTRY))
+                        .map_or_else(
+                            || "not found in the game's Documents folder".to_owned(),
+                            |why| format!("there, but not sent: {}", why.trim_start_matches([':', ' '])),
+                        ),
+                ),
+            };
+            if let Some(said) = said {
+                line("HUD layout file", &said);
             }
         }
         let overcooked_2 = &from.overcooked_2;

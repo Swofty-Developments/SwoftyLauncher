@@ -180,6 +180,10 @@ impl Collector {
         ));
     }
 
+    pub(super) fn has(&self, path: &str) -> bool {
+        self.entries.iter().any(|e| e.path == path)
+    }
+
     pub(super) fn push(&mut self, path: String, data: Vec<u8>, note: Option<String>) {
         self.used += data.len() as u64;
         self.entries.push(Entry { path, data, note });
@@ -545,7 +549,7 @@ impl Bundle {
         }
         let crash_entries: Vec<Entry> = c.entries.drain(crash_from..).collect();
         if let Some(layout) = super::hud::find(store, report.game.dir.as_deref()) {
-            c.file_capped(super::hud::ENTRY.into(), &layout, None, super::hud::CAP);
+            super::hud::take(&mut c, &layout);
         }
         let conflicts = crate::profile::conflicts::path(store, &store.active_profile());
         if conflicts.is_file() {

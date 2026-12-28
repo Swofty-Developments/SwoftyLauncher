@@ -4515,8 +4515,8 @@ fn a_report_carries_the_hud_layout_file_from_the_games_prefix() {
     let prefix = root.join("prefix");
     put(&prefix.join("user.reg"), "");
     let xml = r#"<HudConfigSets version="1"><HudConfigSet><HudElements>
-        <HudElement key="1952319071" enabled="true" opacity="1.000000" />
-        <HudElement key="1952319072" enabled="false" opacity="1.000000" />
+        <HudElement key="647083312" enabled="true" opacity="1.000000" />
+        <HudElement key="647083313" enabled="false" opacity="1.000000" />
     </HudElements></HudConfigSet></HudConfigSets>"#;
     put(
         &prefix
@@ -4541,5 +4541,36 @@ fn a_report_carries_the_hud_layout_file_from_the_games_prefix() {
         ),
         "{summary}"
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_hud_layout_file_too_big_or_linked_is_not_called_missing() {
+    let root = tmp("hud-layout-left-out");
+    let (store, game) = fake_data(&root);
+    let prefix = root.join("prefix");
+    put(&prefix.join("user.reg"), "");
+    put(
+        &store.root.join("config.json"),
+        serde_json::json!({ "launch": { "ea_prefix": prefix } }).to_string(),
+    );
+    let file = prefix
+        .join("drive_c/users/steamuser/Documents/My Games/F1 25/hud_customisation/hud_customisation.xml");
+    let left_out = |why: &str| {
+        let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+        assert!(bundle.entries.iter().all(|e| e.path != super::hud::ENTRY));
+        let summary = summary_of(&bundle);
+        assert!(
+            summary.contains(&format!("HUD layout file  there, but not sent: {why}")),
+            "{summary}"
+        );
+    };
+    put(&file, " ".repeat((super::hud::CAP + 1) as usize));
+    left_out("too big to send");
+    std::fs::remove_file(&file).unwrap();
+    put(&root.join("elsewhere.xml"), "<HudConfigSets />");
+    std::os::unix::fs::symlink(root.join("elsewhere.xml"), &file).unwrap();
+    left_out("a link or not a file");
     std::fs::remove_dir_all(&root).ok();
 }
