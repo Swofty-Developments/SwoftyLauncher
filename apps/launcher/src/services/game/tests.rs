@@ -5,7 +5,9 @@ use swofty_core::platform::app_control::Block;
 use swofty_core::store::Store;
 
 use super::import_retry::{IMPORT_RETRY_SECS, RetryGate, should_retry_import};
-use super::run::{cause_first, crash, explain, failure_line, launch_failure, not_started, run_args};
+use super::run::{
+    cause_first, crash, explain, failure_line, launch_failure, not_started, run_args, short_drives,
+};
 use swofty_core::session::LaunchMode;
 
 fn idle_steam() -> RetryGate {
@@ -337,27 +339,83 @@ fn a_row_an_earlier_addon_removed_leads_with_that_addon() {
     assert_eq!(cause_first(&failure), format!("{what} ({doing})"));
 }
 
+fn exited(code: i32) -> std::process::ExitStatus {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(code << 8)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(code as u32)
+    }
+}
+
+const EMPTY_PANIC: &str =
+    "swofty: the wrapper exited (exit code: 101) before the game started without saying why; see x.log\n";
+
 #[test]
-fn a_launch_that_left_no_reason_names_the_drive_with_little_room() {
-    let bare = "swofty: the wrapper exited (exit code: 101) before the game started: swofty:\n";
+fn an_empty_panic_names_the_drive_with_little_room_as_the_cause() {
     let short = [("C:".to_owned(), 0)];
-    let said = explain(bare, None, &short);
-    assert!(said.contains("C: has only 0.0 GB free"), "{said}");
+    let said = explain(EMPTY_PANIC, Some(exited(1)), &short);
+    assert!(
+        said.contains("there is little room left: C: has only 0.0 GB free"),
+        "{said}"
+    );
     assert!(said.contains("Settings > Storage"), "{said}");
-    let said = explain(bare, None, &[]);
+}
+
+#[test]
+fn an_empty_panic_with_enough_room_asks_for_the_logs() {
+    let said = explain(EMPTY_PANIC, Some(exited(1)), &[]);
     assert!(said.contains("Press Send logs"), "{said}");
-    assert!(!said.ends_with("swofty"), "{said}");
 }
 
 #[test]
-fn a_full_drive_is_said_even_after_room_was_freed() {
-    let log =
-        "swofty: the wrapper exited (exit code: 228) before the game started: a drive ran out of space\n";
-    assert!(explain(log, None, &[]).starts_with("a drive ran out of space"));
-}
-
-#[test]
-fn a_launch_with_a_reason_keeps_it() {
+fn a_crash_keeps_its_message_and_low_room_is_only_added() {
+    #[cfg(unix)]
+    let crashed = {
+        use std::os::unix::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(11)
+    };
+    #[cfg(windows)]
+    let crashed = exited(0xC000_0005_u32 as i32);
     let short = [("C:".to_owned(), 0)];
-    assert_eq!(explain("swofty: no room\n", None, &short), "no room");
+    let said = explain("", Some(crashed), &short);
+    assert!(said.starts_with("the swofty command crashed"), "{said}");
+    assert!(said.ends_with(". C: has only 0.0 GB free"), "{said}");
+    assert!(!said.contains("little room"), "{said}");
+}
+
+#[test]
+fn an_error_without_the_swofty_prefix_stays() {
+    let log = "[loader] version.dll could not load swofty_core.dll\n";
+    let said = explain(log, Some(exited(1)), &[]);
+    assert_eq!(said, "[loader] version.dll could not load swofty_core.dll");
+}
+
+#[test]
+fn a_full_drive_keeps_the_written_error_and_gets_the_advice() {
+    let log = "swofty: the wrapper exited (exit code: 228) before the game started: a drive ran out of space: D:\\a.erp: no space\n";
+    let said = explain(log, Some(exited(228)), &[]);
+    assert!(said.contains("D:\\a.erp: no space. Free up space"), "{said}");
+    let said = explain("swofty: \n", Some(exited(228)), &[]);
+    assert!(said.starts_with("a drive ran out of space"), "{said}");
+}
+
+#[test]
+fn a_drive_is_named_as_explorer_names_it() {
+    let paths = [std::path::PathBuf::from(r"\\?\C:\Games\F1 25")];
+    let short = short_drives(paths.into_iter(), |path| {
+        let name = path.to_str()?.split('\\').next()?.to_owned();
+        Some((
+            swofty_core::platform::disk::Volume {
+                id: name.clone(),
+                name,
+            },
+            0,
+        ))
+    });
+    assert_eq!(short, [("C:".to_owned(), 0)]);
 }

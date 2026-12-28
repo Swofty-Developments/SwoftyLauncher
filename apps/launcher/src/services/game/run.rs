@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Instant;
 
-use swofty_core::data::space;
+use swofty_core::data::{relocate, space};
 use swofty_core::diagnostics::launch;
 use swofty_core::game_folder::recovery::SessionLock;
 use swofty_core::platform::app_control::{self, Block};
@@ -138,7 +138,7 @@ impl Launch {
         explain(
             &std::fs::read_to_string(&self.log).unwrap_or_default(),
             self.status,
-            &short_drives(drives.into_iter().flatten()),
+            &short_drives(drives.into_iter().flatten(), measure),
         )
     }
 }
@@ -195,13 +195,16 @@ pub(super) fn not_started(store: &Store, log: &Path, cli: &Path, e: &std::io::Er
     block.map_or_else(|| e.to_string(), |b| b.text())
 }
 
-/// The drives of `paths` with little room left, as name and free bytes, each once.
-fn short_drives(paths: impl Iterator<Item = PathBuf>) -> Vec<(String, u64)> {
+/// The drives of `paths` with little room left, as `measure` finds them: name and free bytes, each once. A path is
+/// measured as File Explorer writes it, so a drive is named `C:` and not `\\?\C:`.
+pub(super) fn short_drives(
+    paths: impl Iterator<Item = PathBuf>,
+    measure: impl Fn(&Path) -> Option<(disk::Volume, u64)>,
+) -> Vec<(String, u64)> {
     let mut seen = Vec::new();
     let mut short = Vec::new();
     for path in paths {
-        let real = std::fs::canonicalize(&path).unwrap_or(path);
-        let (Some(volume), Some(free)) = (disk::volume(&real), disk::free_space(&real)) else {
+        let Some((volume, free)) = measure(&relocate::real_path(&path)) else {
             continue;
         };
         if free < space::WARN_BELOW && !seen.contains(&volume.id) {
@@ -212,48 +215,57 @@ fn short_drives(paths: impl Iterator<Item = PathBuf>) -> Vec<(String, u64)> {
     short
 }
 
-/// What the player is told when a launch ends before the game starts: the CLI's error, unless it left none or a
-/// drive ran out of room, when `short` says which drives have little left.
+fn measure(path: &Path) -> Option<(disk::Volume, u64)> {
+    Some((disk::volume(path)?, disk::free_space(path)?))
+}
+
+/// What the player is told when a launch ends before the game starts. The CLI's error stays, followed by the drives
+/// of `short` as a fact; low room is given as the cause only when the CLI says a drive ran out, or when it exited
+/// 101, a panic, with nothing written.
 pub(super) fn explain(log: &str, status: Option<ExitStatus>, short: &[(String, u64)]) -> String {
     let why = launch_failure(log, status);
-    let full = status.and_then(|s| s.code()) == Some(i32::from(launch::DRIVE_FULL_EXIT))
-        || log.contains(launch::DRIVE_FULL);
-    let told = error_line(log).is_some_and(|line| {
-        line != "swofty"
-            && !line.ends_with(": swofty")
-            && !line.contains(launch::NO_REASON)
-            && !line.contains("without output; see")
-    });
-    if why.contains(swofty_core::game_folder::busy::CANCELLED) || (told && !full) {
+    if why.contains(swofty_core::game_folder::busy::CANCELLED) {
         return why;
     }
-    if !short.is_empty() {
-        let drives: Vec<String> = short
-            .iter()
-            .map(|(drive, free)| {
-                trf!(
-                    "{drive} has only {free} GB free",
-                    drive = drive,
-                    free = disk::gb(*free)
-                )
-            })
-            .collect();
+    let code = status.and_then(|s| s.code());
+    let full = code == Some(i32::from(launch::DRIVE_FULL_EXIT)) || log.contains(launch::DRIVE_FULL);
+    let panicked = code == Some(101) || why.contains(": 101)");
+    let bare = why.is_empty()
+        || why == "swofty"
+        || why.ends_with(": swofty")
+        || (panicked && (why.contains(launch::NO_REASON) || why.contains("without output; see")));
+    let drives = short
+        .iter()
+        .map(|(drive, free)| {
+            trf!(
+                "{drive} has only {free} GB free",
+                drive = drive,
+                free = disk::gb(*free)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut said = if !bare {
+        why.trim_end_matches('.').to_owned()
+    } else if full {
+        tr("a drive ran out of space before the game started").to_owned()
+    } else if panicked && !drives.is_empty() {
         return trf!(
             "Swofty stopped before the game started, and there is little room left: {drives}. Free up space there, then press Play again. Settings > Storage shows what takes it",
-            drives = drives.join(", ")
+            drives = drives
         );
+    } else {
+        tr("Swofty stopped unexpectedly before the game started. Press Send logs so it can be looked at")
+            .to_owned()
+    };
+    if !drives.is_empty() {
+        said = format!("{said}. {drives}");
     }
     if full {
-        return tr(
-            "a drive ran out of space before the game started. Free up space, then press Play again. Settings > Storage shows what takes it",
-        )
-        .to_owned();
+        let advice = tr("Free up space, then press Play again. Settings > Storage shows what takes it");
+        said = format!("{said}. {advice}");
     }
-    if status.filter(crashed).is_some() {
-        return why;
-    }
-    tr("Swofty stopped unexpectedly before the game started. Press Send logs so it can be looked at")
-        .to_owned()
+    said
 }
 
 /// Why the CLI exited before the game started, from its log, or else its exit

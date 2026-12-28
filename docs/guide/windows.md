@@ -38,6 +38,8 @@ You'll see **Launching…** on the button, then **Stop** while the game runs. Wh
 
 To follow the logs as you play, select the arrow next to **Play** and choose **Play with console**, or run `swofty run` from a terminal.
 
+If a launch stops because a drive is full, free up space on the drive it names and press **Play** again; **Settings > Storage** shows what takes the room.
+
 ## If the mods don't load
 
 An antivirus such as Windows Defender can delete, quarantine or block the launcher's `version.dll` and its other DLLs, and F1 25 would then run without mods.
