@@ -694,6 +694,8 @@ impl Pipeline<'_, '_> {
             season_ai,
             mend_tiles: crate::activation::tile_mend::wanted(&store.config().launch.env),
             packer,
+            #[cfg(test)]
+            starts: STARTS.with_borrow(Clone::clone),
         };
         let mut height_tiles = None;
         let to_place: Vec<(ToPlace, FromPlan)> = tracks
@@ -976,15 +978,22 @@ struct Placing<'a> {
     season_ai: &'a [SeasonAi],
     mend_tiles: bool,
     packer: &'a Packer,
+    #[cfg(test)]
+    starts: Option<OnStart>,
 }
 
 /// The most tracks placed at once. A fourth gained little on an SSD.
 const TRACKS_AT_ONCE: usize = 3;
 
 #[cfg(test)]
+pub(super) type OnStart = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
+
+#[cfg(test)]
 thread_local! {
     /// How many tracks this test thread's builds place at once, whatever the drives say.
     pub(super) static AT_ONCE: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+    /// Called with the code of each track this test thread's builds start to place, on the thread that places it.
+    pub(super) static STARTS: std::cell::RefCell<Option<OnStart>> = const { std::cell::RefCell::new(None) };
 }
 
 impl Placing<'_> {
@@ -999,6 +1008,10 @@ impl Placing<'_> {
         let tiles = HeightTiles::read(track.dir, track.pkg)?;
         self.cancel()?;
         let code = &track.pkg.track_code;
+        #[cfg(test)]
+        if let Some(starts) = &self.starts {
+            starts(code);
+        }
         let started = std::time::Instant::now();
         let placement = place(
             &PlaceInput {
@@ -1072,8 +1085,9 @@ impl Placing<'_> {
         if let Some(n) = AT_ONCE.get() {
             return n;
         }
+        let maps = self.data.join("cache/maps");
         let dirs = tracks.iter().map(|(track, _)| track.dir);
-        crate::parallel::readers(dirs.chain([self.data]))
+        crate::parallel::readers(dirs.chain([maps.as_path()]))
             .min(swofty_formats::erp::parallelism())
             .min(TRACKS_AT_ONCE)
     }

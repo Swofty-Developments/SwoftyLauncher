@@ -1,5 +1,6 @@
 //! Work shared out to threads.
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,10 +23,11 @@ pub(crate) fn over_files<T: Sync, R: Send>(files: &[T], most: usize, f: impl Fn(
     in_parallel(files, cores().min(most).min(files.len() / FEWEST_EACH), f)
 }
 
-/// How many threads read the files at `paths` whole: several only where every drive says reading from many places at
-/// once costs it nothing, since a hard disk is slower at it.
-pub(crate) fn readers<'a>(paths: impl IntoIterator<Item = &'a Path>) -> usize {
-    match crate::platform::disk::all_seekless(paths) {
+/// How many threads read or write whole files in `folders`: several only where every drive says reading from many places
+/// at once costs it nothing, since a hard disk is slower at it. Give a file's folder, not the file: finding out where
+/// each of thousands of files really is takes seconds.
+pub(crate) fn readers<'a>(folders: impl IntoIterator<Item = &'a Path>) -> usize {
+    match crate::platform::disk::all_seekless(folders) {
         true => cores().min(READING),
         false => 1,
     }
@@ -36,7 +38,8 @@ fn cores() -> usize {
 }
 
 /// `f` of each of `items` on up to `threads` threads, the results in the order of `items`. Each thread starts
-/// with an item of its own. One thread is the caller's.
+/// with an item of its own. One thread is the caller's. When `f` panics no other item is started, and once the ones
+/// being worked on are done the caller panics with what `f` said.
 pub(crate) fn in_parallel<T: Sync, R: Send>(
     items: &[T],
     threads: usize,
@@ -48,19 +51,32 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(
     }
     let next = AtomicUsize::new(threads);
     let done: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
+    let panicked = Mutex::new(None);
     std::thread::scope(|s| {
         for first in 0..threads {
-            let (next, done, f) = (&next, &done, &f);
+            let (next, done, panicked, f) = (&next, &done, &panicked, &f);
             s.spawn(move || {
                 let mut at = first;
                 while let Some(item) = items.get(at) {
-                    let out = f(item);
-                    *done[at].lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
+                    match catch_unwind(AssertUnwindSafe(|| f(item))) {
+                        Ok(out) => *done[at].lock().unwrap_or_else(|e| e.into_inner()) = Some(out),
+                        Err(why) => {
+                            next.store(items.len(), Ordering::Relaxed);
+                            panicked
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .get_or_insert(why);
+                            return;
+                        }
+                    }
                     at = next.fetch_add(1, Ordering::Relaxed);
                 }
             });
         }
     });
+    if let Some(why) = panicked.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        resume_unwind(why);
+    }
     done.into_iter()
         .map(|slot| {
             slot.into_inner()
@@ -105,6 +121,24 @@ mod tests {
             let doubled: Vec<usize> = files.iter().map(|n| n * 2).collect();
             assert_eq!(over_files(&files, LOOKING, |n| n * 2), doubled);
         }
+    }
+
+    #[test]
+    fn a_panic_in_a_thread_starts_no_more_items_and_is_the_callers() {
+        let items: Vec<usize> = (0..500).collect();
+        let ended = AtomicUsize::new(0);
+        let why = catch_unwind(AssertUnwindSafe(|| {
+            in_parallel(&items, 4, |n| {
+                if *n == 5 {
+                    panic!("item {n}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                ended.fetch_add(1, Ordering::Relaxed);
+            })
+        }))
+        .unwrap_err();
+        assert_eq!(why.downcast_ref::<String>().unwrap(), "item 5");
+        assert!((5..items.len() / 2).contains(&ended.into_inner()));
     }
 
     #[test]

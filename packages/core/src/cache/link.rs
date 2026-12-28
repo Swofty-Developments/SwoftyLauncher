@@ -4,6 +4,7 @@
 //! copy is kept between sessions and brought up to date before each install.
 
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -236,7 +237,8 @@ fn copiers(game: &Path, todo: &[Todo<'_>]) -> usize {
     if todo.len() < FEW && todo.iter().map(|t| t.now.len).sum::<u64>() < LITTLE {
         return 1;
     }
-    readers(std::iter::once(game).chain(todo.iter().map(|t| t.src)))
+    let sources = todo.iter().filter_map(|t| t.src.parent());
+    readers(std::iter::once(root(game).as_path()).chain(sources))
 }
 
 /// Whether two of `todo` differ only in case. Windows takes them for one file, so they must not be copied at the
@@ -268,20 +270,21 @@ fn copy_one(cache: &Path, todo: &Todo<'_>) -> Result<Kept, String> {
     })
 }
 
-/// Copies `todo` into the cache at `cache` on up to `threads` threads, which start the files in their order. `took` is
+/// Has `copy` copy each of `todo` into the cache on up to `threads` threads, which start the files in their order. `took` is
 /// handed each finished copy on the caller's thread and says whether to go on. Once it says no, or a copy fails, no
 /// other file is started, but the ones being copied are finished and handed over too. Fails with [`STOPPED`] or
-/// the error of the first file that failed, in the order of `todo`.
+/// the error of the first file that failed, in the order of `todo`. A panic in `copy` ends it the same way, and is then
+/// the caller's.
 fn copy_all(
-    cache: &Path,
     todo: &[Todo<'_>],
     threads: usize,
+    copy: &(dyn Fn(&Todo<'_>) -> Result<Kept, String> + Sync),
     took: &mut dyn FnMut(&Todo<'_>, Kept) -> bool,
 ) -> Result<(), String> {
     let threads = threads.min(todo.len());
     if threads < 2 || clash(todo) {
         for item in todo {
-            if !took(item, copy_one(cache, item)?) {
+            if !took(item, copy(item)?) {
                 return Err(STOPPED.to_owned());
             }
         }
@@ -301,7 +304,10 @@ fn copy_all(
                 loop {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some(item) = todo.get(n) else { return };
-                    let made = copy_one(cache, item);
+                    let made = catch_unwind(AssertUnwindSafe(|| copy(item))).unwrap_or_else(|why| {
+                        end();
+                        resume_unwind(why)
+                    });
                     if made.is_err() {
                         end();
                     }
@@ -417,7 +423,8 @@ fn sync_on(
         ));
     }
     let mut going = true;
-    let copied = copy_all(&cache, &todo, threads(&todo), &mut |item, kept| {
+    let copy = |item: &Todo<'_>| copy_one(&cache, item);
+    let copied = copy_all(&todo, threads(&todo), &copy, &mut |item, kept| {
         index.insert(item.key.to_owned(), kept);
         out.files.insert(item.key.to_owned(), cache.join(item.key));
         out.copied += 1;
@@ -1231,6 +1238,43 @@ mod tests {
         assert_eq!(copiers(&game, &todo(FEW, 1000)), allowed);
         assert_eq!(copiers(&game, &todo(3, LITTLE)), allowed);
         assert_eq!(copiers(Path::new(""), &todo(3, LITTLE)), 1);
+    }
+
+    #[test]
+    fn a_panic_while_copying_starts_no_more_files_and_hands_over_the_finished_ones() {
+        let now = Stamp { len: 1, modified: 0 };
+        let keys: Vec<String> = (0..400).map(|n| format!("{n:04}.bin")).collect();
+        let todo: Vec<Todo> = keys
+            .iter()
+            .map(|key| Todo {
+                key,
+                src: Path::new("a"),
+                sha: None,
+                now,
+            })
+            .collect();
+        let made = AtomicUsize::new(0);
+        let copy = |item: &Todo<'_>| {
+            assert_ne!(item.key, "0007.bin");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            made.fetch_add(1, Ordering::Relaxed);
+            Ok(Kept {
+                from: item.src.to_path_buf(),
+                source: now,
+                copy: now,
+                sha256: None,
+            })
+        };
+        let mut took = 0;
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            copy_all(&todo, 4, &copy, &mut |_, _| {
+                took += 1;
+                true
+            })
+        }));
+        assert!(ended.is_err());
+        assert_eq!(took, made.into_inner());
+        assert!((7..todo.len() / 2).contains(&took), "{took}");
     }
 
     /// Copies archives named with their digests, so each copy is read back and checked as in an install. The sources

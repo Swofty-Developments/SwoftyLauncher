@@ -176,11 +176,15 @@ impl Hashes {
             .map(|(path, _)| *path)
             .collect();
         let new: Vec<&Path> = new.into_iter().collect();
-        let read = try_in_parallel(&new, readers(new.iter().copied()), |path| {
-            let before = Stamp::of(path);
-            let sha = sha256_file(path)?;
-            Ok::<_, Error>((before.filter(|b| b.still(path)), sha))
-        })?;
+        let read = try_in_parallel(
+            &new,
+            readers(new.iter().filter_map(|path| path.parent())),
+            |path| {
+                let before = Stamp::of(path);
+                let sha = sha256_file(path)?;
+                Ok::<_, Error>((before.filter(|b| b.still(path)), sha))
+            },
+        )?;
         let mut digests = BTreeMap::new();
         for (path, (stamp, sha)) in new.into_iter().zip(read) {
             if let Some(stamp) = stamp {

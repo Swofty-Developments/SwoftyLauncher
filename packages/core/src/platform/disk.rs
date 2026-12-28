@@ -47,13 +47,25 @@ pub fn is_out_of_room(e: &std::io::Error) -> bool {
     is_full(e) && e.kind() != std::io::ErrorKind::QuotaExceeded
 }
 
-/// Whether every file and folder of `paths` is on a drive that says reading from many places at once costs it
-/// nothing, as an SSD does and a hard disk doesn't. A drive that doesn't say counts as one that seeks.
-pub(crate) fn all_seekless<'a>(paths: impl IntoIterator<Item = &'a Path>) -> bool {
+/// Whether every one of `folders` is on a drive that says reading from many places at once costs it nothing, as an SSD
+/// does and a hard disk doesn't. A drive that doesn't say counts as one that seeks. A folder not made yet counts as
+/// the one it will be in.
+pub(crate) fn all_seekless<'a>(folders: impl IntoIterator<Item = &'a Path>) -> bool {
     let mut asked = std::collections::BTreeSet::new();
-    paths.into_iter().all(|path| {
-        sys::drive(path).is_some_and(|drive| !asked.insert(drive) || sys::seekless(drive) == Some(true))
+    all_real(folders, |folder| {
+        existing(folder)
+            .and_then(sys::drive)
+            .is_some_and(|drive| !asked.insert(drive) || sys::seekless(drive) == Some(true))
     })
+}
+
+/// Whether `says` holds for where each of `folders` really is: a junction can lead to another drive than its path
+/// starts with.
+fn all_real<'a>(folders: impl IntoIterator<Item = &'a Path>, mut says: impl FnMut(&Path) -> bool) -> bool {
+    let folders: std::collections::BTreeSet<&Path> = folders.into_iter().collect();
+    folders
+        .into_iter()
+        .all(|folder| says(&crate::data::relocate::real_path(folder)))
 }
 
 /// `bytes` in the binary gigabytes Windows shows, to one decimal.
@@ -353,6 +365,32 @@ mod tests {
             all_seekless([temp.as_path(), temp.as_path()]),
             all_seekless([temp.as_path()])
         );
+        assert_eq!(
+            all_seekless([temp.join("not/made/yet").as_path()]),
+            all_seekless([temp.as_path()])
+        );
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn a_folder_behind_a_link_is_asked_about_where_it_really_is() {
+        use crate::data::relocate::{link, real_path};
+        let root = std::env::temp_dir().join(format!("swofty-real-drive-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (disk, data) = (root.join("disk"), root.join("data"));
+        std::fs::create_dir_all(disk.join("addons")).unwrap();
+        link::create(&disk, &data).unwrap();
+        let mut asked = Vec::new();
+        let folders = [data.join("addons"), data.join("cache/maps"), data.join("addons")];
+        assert!(all_real(folders.iter().map(PathBuf::as_path), |at| {
+            asked.push(at.to_path_buf());
+            true
+        }));
+        let disk = real_path(&disk);
+        assert_eq!(asked, [disk.join("addons"), disk.join("cache/maps")]);
+        assert!(!all_real([data.as_path(), root.as_path()], |at| at != disk));
+        link::remove(&data).unwrap();
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

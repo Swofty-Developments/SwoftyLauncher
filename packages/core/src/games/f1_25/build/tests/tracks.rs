@@ -3216,6 +3216,89 @@ fn of_several_tracks_that_cant_be_placed_the_first_gives_the_error() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// Builds with four tracks placed at once and `starts` called as each starts, keeping what is cached.
+fn placed_with(
+    store: &Store,
+    game: &Game,
+    starts: impl Fn(&str) + Send + Sync + 'static,
+) -> std::thread::Result<crate::Result<Built>> {
+    use crate::games::f1_25::build::tracks::{AT_ONCE, STARTS};
+    AT_ONCE.set(Some(4));
+    STARTS.set(Some(Arc::new(starts)));
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(store, "default", game)));
+    AT_ONCE.set(None);
+    STARTS.set(None);
+    built
+}
+
+const EIGHT: [&str; 8] = [
+    "aring", "bring", "cring", "dring", "ering", "fring", "gring", "hring",
+];
+
+#[test]
+fn a_cancel_while_tracks_are_placed_starts_no_more_and_the_next_build_is_whole() {
+    let (root, _pin, game, store) = tracks_in_groups("at-once-cancel");
+    for code in EIGHT {
+        add_track(&store, &root, code, &["mclaren"], 0);
+    }
+    let whole = placed_at_once(&store, &game, 1).unwrap();
+    let files = files_of(&whole);
+    std::fs::remove_dir_all(store.root.join("cache")).unwrap();
+
+    let started = Arc::new(std::sync::Mutex::new(BTreeSet::new()));
+    let (seen, data) = (Arc::clone(&started), store.root.clone());
+    // The player cancels once the first four are all on their way, and none goes on before that. A cancel any earlier
+    // could stop one of them before it starts, and the others would wait for it forever.
+    let together = std::sync::Barrier::new(4);
+    let cancelled = placed_with(&store, &game, move |code| {
+        seen.lock().unwrap().insert(code.to_owned());
+        if EIGHT[..4].contains(&code) {
+            together.wait();
+            if code == "bring" {
+                crate::game_folder::busy::request_cancel(&data).unwrap();
+            }
+            together.wait();
+        }
+    })
+    .unwrap();
+    assert!(
+        matches!(cancelled, Err(Error::Cancelled)),
+        "{:?}",
+        cancelled.err()
+    );
+    let first: BTreeSet<String> = EIGHT[..4].iter().map(|code| code.to_string()).collect();
+    assert_eq!(*started.lock().unwrap(), first);
+
+    crate::game_folder::busy::clear_cancel(&store.root);
+    let next = placed_with(&store, &game, |_| {}).unwrap().unwrap();
+    assert_eq!(next.lines, whole.lines);
+    assert_eq!(next.warnings, whole.warnings);
+    assert!(files_of(&next) == files);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_panic_while_tracks_are_placed_ends_the_build_and_the_next_one_is_whole() {
+    let (root, _pin, game, store) = tracks_in_groups("at-once-panic");
+    for code in EIGHT {
+        add_track(&store, &root, code, &["mclaren"], 0);
+    }
+    let whole = placed_at_once(&store, &game, 1).unwrap();
+    let files = files_of(&whole);
+    std::fs::remove_dir_all(store.root.join("cache")).unwrap();
+
+    let why = placed_with(&store, &game, |code| assert_ne!(code, "bring", "a broken track"))
+        .map(|_| ())
+        .unwrap_err();
+    let why = why.downcast_ref::<String>().unwrap();
+    assert!(why.contains("a broken track"), "{why}");
+
+    let next = placed_with(&store, &game, |_| {}).unwrap().unwrap();
+    assert_eq!(next.lines, whole.lines);
+    assert!(files_of(&next) == files);
+    std::fs::remove_dir_all(&root).ok();
+}
+
 #[test]
 fn a_track_is_placed_by_what_the_tracks_before_it_leave_in_the_plan() {
     use super::archives::install_ops;
