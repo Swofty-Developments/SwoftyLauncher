@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::parallel::{LOOKING, over_files};
+
 /// The folder in the game folder that holds the cache. Not inside the loader
 /// folder, which a restore deletes.
 pub const DIR: &str = "swofty-cache";
@@ -181,13 +183,18 @@ pub fn pending(
         .map(|p| std::fs::metadata(p).map_or(0, |m| m.len()))
         .sum();
     let index = load(game);
-    let copies = wanted
+    let files: Vec<_> = wanted.into_iter().collect();
+    let stamps = over_files(&files, LOOKING, |(k, src)| {
+        (stamp(src), index.get(*k).and_then(|_| stamp(&cache.join(k))))
+    });
+    let copies = files
         .iter()
-        .filter_map(|(k, src)| {
-            let now = stamp(src)?;
+        .zip(stamps)
+        .filter_map(|((k, src), (now, copy))| {
+            let now = now?;
             let kept = index
                 .get(*k)
-                .is_some_and(|i| keeps(i, stamp(&cache.join(k)), src, now, || sha(src)));
+                .is_some_and(|i| keeps(i, copy, src, now, || sha(src)));
             (!kept).then_some(now.len)
         })
         .sum();
@@ -223,10 +230,13 @@ pub fn sync(
     let mut index = load(game);
     index.retain(|k, _| wanted.contains_key(k.as_str()));
     let mut todo = Vec::new();
-    for (k, (src, sha)) in &wanted {
-        let now = stamp(src).ok_or_else(|| format!("cannot read {}", src.display()))?;
+    let files: Vec<_> = wanted.iter().collect();
+    let stamps = over_files(&files, LOOKING, |(k, (src, _))| {
+        (stamp(src), stamp(&cache.join(k)))
+    });
+    for ((k, (src, sha)), (now, copy)) in files.into_iter().zip(stamps) {
+        let now = now.ok_or_else(|| format!("cannot read {}", src.display()))?;
         let at = cache.join(k);
-        let copy = stamp(&at);
         match index
             .get_mut(*k)
             .filter(|i| keeps(i, copy, src, now, || sha.map(str::to_owned)))

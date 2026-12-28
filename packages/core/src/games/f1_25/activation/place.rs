@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -18,6 +19,7 @@ use super::limits;
 use super::season_ai::{self, LATER_AI, SeasonAi, Shape};
 use super::tile_mend;
 use crate::content::track_package::TrackPackage;
+use crate::parallel::in_parallel;
 use crate::tools::archive::safe_component;
 use crate::{Error, Result, io_err};
 
@@ -1007,38 +1009,6 @@ fn stand_in_threads() -> usize {
         return n;
     }
     swofty_formats::erp::parallelism()
-}
-
-/// `f` of each of `items` on up to `threads` threads, the results in the order of `items`. Each thread starts
-/// with an item of its own.
-pub(crate) fn in_parallel<T: Sync, R: Send>(
-    items: &[T],
-    threads: usize,
-    f: impl Fn(&T) -> R + Sync,
-) -> Vec<R> {
-    let threads = threads.min(items.len()).max(1);
-    let next = AtomicUsize::new(threads);
-    let done: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
-    std::thread::scope(|s| {
-        for first in 0..threads {
-            let (next, done, f) = (&next, &done, &f);
-            s.spawn(move || {
-                let mut at = first;
-                while let Some(item) = items.get(at) {
-                    let out = f(item);
-                    *done[at].lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
-                    at = next.fetch_add(1, Ordering::Relaxed);
-                }
-            });
-        }
-    });
-    done.into_iter()
-        .map(|slot| {
-            slot.into_inner()
-                .unwrap_or_else(|e| e.into_inner())
-                .expect("every item is run")
-        })
-        .collect()
 }
 
 pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placement> {

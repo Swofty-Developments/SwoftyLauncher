@@ -19,6 +19,7 @@ pub mod games;
 pub mod home;
 pub mod install;
 pub mod online;
+mod parallel;
 pub mod platform;
 pub mod profile;
 pub mod session;

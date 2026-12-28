@@ -161,7 +161,7 @@ impl Hashes {
     }
 
     /// The digest of `path` when its metadata still matches.
-    pub(super) fn known(&self, path: &Path) -> Option<String> {
+    pub(crate) fn known(&self, path: &Path) -> Option<String> {
         let (was, sha) = self.files.get(path)?;
         Stamp::of(path).filter(|now| now.same(was)).map(|_| sha.clone())
     }
