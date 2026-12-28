@@ -158,7 +158,7 @@ pub struct Planner<'a> {
     lists: Option<StockLists>,
     counts: Option<CountGuard>,
     kept_counts: BTreeMap<String, usize>,
-    kept_rows: BTreeMap<String, usize>,
+    kept_rows: BTreeMap<(String, String), usize>,
     added_keys: Rc<RefCell<HashMap<u64, String>>>,
     imported: BTreeSet<String>,
     kept_lists: BTreeMap<String, Vec<String>>,

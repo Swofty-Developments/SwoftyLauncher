@@ -90,7 +90,7 @@ impl<'a> Shared<'a> {
             rows: self
                 .counts
                 .filter(|g| g.addons.contains(addon))
-                .map(|g| (addon, &g.rows)),
+                .map(|g| (addon, &*g.rows)),
         }
     }
 }
@@ -593,8 +593,13 @@ impl<'a> Planner<'a> {
         if ours.kept_counts > 0 {
             *self.kept_counts.entry(origin.addon.clone()).or_default() += ours.kept_counts;
         }
-        if ours.kept_rows > 0 {
-            *self.kept_rows.entry(origin.addon.clone()).or_default() += ours.kept_rows;
+        for key in &ours.kept_rows {
+            if let Some(by) = self.added_keys.borrow().get(key) {
+                *self
+                    .kept_rows
+                    .entry((origin.addon.clone(), by.clone()))
+                    .or_default() += 1;
+            }
         }
         for key in ours.added_rows.iter().flat_map(|r| &r.keys) {
             self.added_keys.borrow_mut().insert(*key, origin.addon.clone());

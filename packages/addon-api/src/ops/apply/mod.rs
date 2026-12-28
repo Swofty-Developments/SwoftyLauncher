@@ -26,8 +26,8 @@ pub struct DbReport {
     pub track_removals: usize,
     /// `set` and `put-record` ops left out because they lower a row count that stays.
     pub kept_counts: usize,
-    /// `set` and `put-record` ops left out because they write into a row that stays as it was added.
-    pub kept_rows: usize,
+    /// The record of each `set` and `put-record` left out because it would change a row that stays as it was added.
+    pub kept_rows: Vec<u64>,
     /// Each `add-row` applied, in order.
     pub added_rows: Vec<AddedRow>,
     /// Each `add-row` whose `stat_id` a row added earlier held, or the game can't read, in order.
@@ -237,8 +237,8 @@ pub(crate) fn apply(db: &mut Db, op: &DbOp, names: &dyn FieldNames, cx: &mut Cx)
                 cx.report.kept_counts += 1;
                 return Ok(None);
             }
-            if names.keeps_row(key) {
-                cx.report.kept_rows += 1;
+            if names.keeps_row(key) && db.get(key).is_some_and(|r| r.value != value) {
+                cx.report.kept_rows.push(key);
                 return Ok(None);
             }
             let was = match db.get_mut(key) {
@@ -304,8 +304,8 @@ pub(crate) fn apply(db: &mut Db, op: &DbOp, names: &dyn FieldNames, cx: &mut Cx)
                 cx.report.kept_counts += 1;
                 return Ok(None);
             }
-            if names.keeps_row(k) {
-                cx.report.kept_rows += 1;
+            if names.keeps_row(k) && db.get(k).is_some_and(|r| r.tag != *tag || r.value != value) {
+                cx.report.kept_rows.push(k);
                 return Ok(None);
             }
             let was = match db.get_mut(k) {

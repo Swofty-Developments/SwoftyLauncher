@@ -189,10 +189,10 @@ A mod made for an older version of the game can carry that version's row counts 
 
 Raising a count applies as usual. A calendar's event count and an entrant list's entrant count can still go down, so a mod with a shorter season or a smaller grid keeps it. Addons that are not imported mods, DB Editor packages included, can lower any count.
 
-An imported mod's `set` or `put-record` into a row another addon added earlier in the load is left out too. A whole database that adds its own rows puts them where the addon's row is, and would overwrite it:
+An imported mod's `set` or `put-record` that would change a row another addon added is left out too. A whole database that adds its own rows puts them where the addon's row is, and would overwrite it:
 
 ```text
-<name>: <n> change(s) in its database left out: they would overwrite a row another addon added, so what <name> puts in that place is missing. Turn one of the two off
+<name>: <n> change(s) in its database left out: they would overwrite a row <other> added, so what <name> puts in that place is missing. Turn <name> or <other> off
 ```
 
 For the same reason, a build error that names an imported mod only says to turn it off, not to move it.

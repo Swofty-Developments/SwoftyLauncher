@@ -570,8 +570,10 @@ impl Pipeline<'_, '_> {
         for (id, n) in planner.take_kept_counts() {
             built.warnings.push(kept_counts_line(&run.name(&id), n));
         }
-        for (id, n) in planner.take_kept_rows() {
-            built.warnings.push(kept_rows_line(&run.name(&id), n));
+        for ((id, other), n) in planner.take_kept_rows() {
+            built
+                .warnings
+                .push(kept_rows_line(&run.name(&id), &run.name(&other), n));
         }
         let waits = planner
             .take_waits()

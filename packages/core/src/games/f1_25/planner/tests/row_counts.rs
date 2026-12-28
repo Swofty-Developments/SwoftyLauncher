@@ -110,6 +110,11 @@ fn an_imported_mod_that_comes_later_cannot_cut_or_overwrite_another_addons_added
         Some("bahrain")
     );
 
+    let mut same = theirs.clone();
+    same[1].1 = put("TrackDataSet_3._metadata_", "mine");
+    let (db, _) = built(&same, &["old"]);
+    assert_eq!(db.unwrap().get_text(&row("_metadata_")).as_deref(), Some("mine"));
+
     let (db, _) = built(&theirs, &[]);
     assert_eq!(
         db.unwrap().get_text(&row("_metadata_")).as_deref(),

@@ -72,8 +72,9 @@ impl<'a> Planner<'a> {
         std::mem::take(&mut self.kept_counts)
     }
 
-    /// Per addon id, the changes into another addon's added rows the last `apply_db` left out.
-    pub fn take_kept_rows(&mut self) -> BTreeMap<String, usize> {
+    /// Per imported addon id and the id of the addon whose added rows it would change, the changes the last
+    /// `apply_db` left out.
+    pub fn take_kept_rows(&mut self) -> BTreeMap<(String, String), usize> {
         std::mem::take(&mut self.kept_rows)
     }
 
