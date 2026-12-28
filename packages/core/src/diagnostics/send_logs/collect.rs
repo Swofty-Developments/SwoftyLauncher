@@ -544,6 +544,9 @@ impl Bundle {
             c.push("crash/dumps.txt".into(), listing.into_bytes(), None);
         }
         let crash_entries: Vec<Entry> = c.entries.drain(crash_from..).collect();
+        if let Some(layout) = super::hud::find(store, report.game.dir.as_deref()) {
+            c.file_capped(super::hud::ENTRY.into(), &layout, None, super::hud::CAP);
+        }
         let conflicts = crate::profile::conflicts::path(store, &store.active_profile());
         if conflicts.is_file() {
             c.file("conflicts.json".into(), &conflicts, None);
