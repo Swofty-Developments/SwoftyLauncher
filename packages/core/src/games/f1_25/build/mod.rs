@@ -24,6 +24,7 @@ mod setup;
 pub mod sound_bundles;
 mod start;
 mod tracks;
+mod vp_tables;
 
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
@@ -472,6 +473,9 @@ fn build_pass(
     crate::now_doing("placing files");
     pipeline.place_files(&inputs, archives, &ers_maps)?;
     pipeline.split_track_archives()?;
+    crate::diagnostics::phases::time_part("build.vp_tables", || {
+        pipeline.fit_velocity_tables(&inputs.tracks)
+    })?;
     crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames(&inputs.tracks))?;
     crate::now_doing("placing files");
     pipeline.loader_files(&inputs, &edits, &std16)?;

@@ -28,6 +28,7 @@
 #include "guard.hpp"
 #include "guard_veh.hpp"
 #include "guarded_call.hpp"
+#include "hook_slot.hpp"
 #include "live.hpp"
 #include "looks_guard.hpp"
 #include "log.hpp"
@@ -466,7 +467,7 @@ std::string hook_error(const safetyhook::InlineHook::Error &e)
 
 std::string inline_hook(safetyhook::InlineHook &slot, uintptr_t at, void *detour)
 {
-    auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), detour);
+    auto h = f1m::create_hook(reinterpret_cast<void *>(at), detour);
     if (!h)
         return hook_error(h.error());
     slot = std::move(*h);
@@ -481,7 +482,9 @@ std::string redirect(uintptr_t site, size_t disp, size_t len, void *detour)
     if (!relay)
         return "no memory near the call for the relay";
     uint8_t jmp[14] = {0xFF, 0x25};
-    auto to = reinterpret_cast<uintptr_t>(detour);
+    auto to = reinterpret_cast<uintptr_t>(f1m::relay_to(detour));
+    if (!to)
+        return "no memory for the relay";
     std::memcpy(jmp + 6, &to, 8);
     std::memcpy(relay->data(), jmp, sizeof jmp);
     auto rel = static_cast<int32_t>(static_cast<intptr_t>(relay->address() - (site + len)));
