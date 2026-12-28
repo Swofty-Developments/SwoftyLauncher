@@ -4537,7 +4537,7 @@ fn a_report_carries_the_hud_layout_file_from_the_games_prefix() {
     let summary = summary_of(&bundle);
     assert!(
         summary.contains(
-            "HUD layout file  linked speed dials differ: dial_f1 on at 1.00, but dial_f2 off at 1.00\n"
+            "HUD layout file  linked speed dials differ: race: dial_f1 on at 1.00, but dial_f2 off at 1.00\n"
         ),
         "{summary}"
     );
