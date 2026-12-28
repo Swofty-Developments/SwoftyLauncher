@@ -59,14 +59,22 @@ impl<'a> Planner<'a> {
         self.db.iter().map(|(o, _)| o.addon.as_str()).collect()
     }
 
-    /// Leaves out each change of `addons` that lowers a row count `keeps` names; see [`Planner::take_kept_counts`].
+    /// Leaves out each change of the imported `addons` that lowers a row count `keeps` names or writes into a row
+    /// another addon added; see [`Planner::take_kept_counts`] and [`Planner::take_kept_rows`].
     pub fn keep_counts(&mut self, addons: BTreeSet<String>, keeps: Box<dyn Fn(u64) -> bool>) {
-        self.counts = Some(CountGuard { addons, keeps });
+        self.imported = addons.clone();
+        let rows = self.added_keys.clone();
+        self.counts = Some(CountGuard { addons, keeps, rows });
     }
 
     /// Per addon id, the lowered row counts the last `apply_db` left out.
     pub fn take_kept_counts(&mut self) -> BTreeMap<String, usize> {
         std::mem::take(&mut self.kept_counts)
+    }
+
+    /// Per addon id, the changes into another addon's added rows the last `apply_db` left out.
+    pub fn take_kept_rows(&mut self) -> BTreeMap<String, usize> {
+        std::mem::take(&mut self.kept_rows)
     }
 
     /// Watches the game's entrant `lists` for an addon's ops that rename or remove one; see [`Planner::take_kept_lists`].

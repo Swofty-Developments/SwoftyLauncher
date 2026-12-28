@@ -24,7 +24,8 @@ use crate::game_db::owned::Added;
 use crate::game_db::record_entrants;
 use crate::online::multiplayer::fingerprint;
 use crate::planner::{
-    Planner, Route, kept_counts_line, kept_lists_line, stock_removals_line, track_removals_line,
+    Planner, Route, kept_counts_line, kept_lists_line, kept_rows_line, stock_removals_line,
+    track_removals_line,
 };
 use crate::profile::conflicts::MissingEntrants;
 use crate::stdlib::deps::Std;
@@ -568,6 +569,9 @@ impl Pipeline<'_, '_> {
         }
         for (id, n) in planner.take_kept_counts() {
             built.warnings.push(kept_counts_line(&run.name(&id), n));
+        }
+        for (id, n) in planner.take_kept_rows() {
+            built.warnings.push(kept_rows_line(&run.name(&id), n));
         }
         let waits = planner
             .take_waits()

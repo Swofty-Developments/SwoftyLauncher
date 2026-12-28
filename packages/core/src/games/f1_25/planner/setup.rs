@@ -41,6 +41,9 @@ impl<'a> Planner<'a> {
             row_ids: None,
             counts: None,
             kept_counts: BTreeMap::new(),
+            kept_rows: BTreeMap::new(),
+            added_keys: Default::default(),
+            imported: BTreeSet::new(),
             keep_list_rows: true,
             kept_pools: BTreeSet::new(),
         }

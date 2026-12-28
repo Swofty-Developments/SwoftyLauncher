@@ -87,3 +87,32 @@ fn the_error_for_a_row_in_the_way_names_the_addon_that_lowered_the_count() {
     assert!(error.contains("old lowers the number of rows"), "{error}");
     assert!(error.contains("Turn old off"), "{error}");
 }
+
+#[test]
+fn an_imported_mod_that_comes_later_cannot_cut_or_overwrite_another_addons_added_row() {
+    let row = |field: &str| format!("{SETS}.TrackDataSet_3.{field}");
+    let (db, kept) = built(&[("new", add_set("mine")), ("old", put(COUNT, "2"))], &["old"]);
+    let db = db.unwrap();
+    assert_eq!(count(&db).as_deref(), Some("4"));
+    assert_eq!(db.get_text(&row("_metadata_")).as_deref(), Some("mine"));
+    assert_eq!(kept, [("old".to_owned(), 1)]);
+
+    let theirs = [
+        ("new", add_set("mine")),
+        ("old", put("TrackDataSet_3._metadata_", "theirs")),
+        ("old", put("TrackDataSet_3.TrackData_0._metadata_", "theirs")),
+    ];
+    let (db, _) = built(&theirs, &["old"]);
+    let db = db.unwrap();
+    assert_eq!(db.get_text(&row("_metadata_")).as_deref(), Some("mine"));
+    assert_eq!(
+        db.get_text(&row("TrackData_0._metadata_")).as_deref(),
+        Some("bahrain")
+    );
+
+    let (db, _) = built(&theirs, &[]);
+    assert_eq!(
+        db.unwrap().get_text(&row("_metadata_")).as_deref(),
+        Some("theirs")
+    );
+}

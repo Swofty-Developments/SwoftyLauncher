@@ -22,6 +22,12 @@ pub trait FieldNames {
         false
     }
 
+    /// Whether `key` is in a row the file's ops may not write into.
+    fn keeps_row(&self, key: u64) -> bool {
+        let _ = key;
+        false
+    }
+
     /// Whether `key` is a record a track's activation added to the database.
     fn track(&self, key: u64) -> bool {
         let _ = key;
@@ -136,6 +142,10 @@ impl FieldNames for Schema<'_> {
 
     fn keeps_count(&self, key: u64) -> bool {
         self.names.keeps_count(key)
+    }
+
+    fn keeps_row(&self, key: u64) -> bool {
+        self.names.keeps_row(key)
     }
 
     fn reserved(&self, table: &str, row: &str, id: i64) -> bool {

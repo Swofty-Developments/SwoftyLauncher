@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use swofty_formats::gvdb::{Gvdb, instance_count_path};
 use swofty_formats::hash::fnv1a64;
@@ -23,6 +23,8 @@ struct Reserving<'a> {
     later: &'a HashSet<(String, i64)>,
     row_ids: Option<crate::row_ids::Scoped<'a>>,
     counts: Option<&'a dyn Fn(u64) -> bool>,
+    // Who added each record of an added row, for an addon that may not write into another's.
+    rows: Option<(&'a str, &'a RefCell<HashMap<u64, String>>)>,
 }
 
 impl FieldNames for Reserving<'_> {
@@ -44,6 +46,11 @@ impl FieldNames for Reserving<'_> {
 
     fn keeps_count(&self, key: u64) -> bool {
         self.counts.is_some_and(|keeps| keeps(key))
+    }
+
+    fn keeps_row(&self, key: u64) -> bool {
+        self.rows
+            .is_some_and(|(addon, rows)| rows.borrow().get(&key).is_some_and(|by| by != addon))
     }
 
     fn reserved(&self, table: &str, row: &str, id: i64) -> bool {
@@ -80,6 +87,10 @@ impl<'a> Shared<'a> {
                 .counts
                 .filter(|g| g.addons.contains(addon))
                 .map(|g| &*g.keeps as &dyn Fn(u64) -> bool),
+            rows: self
+                .counts
+                .filter(|g| g.addons.contains(addon))
+                .map(|g| (addon, &g.rows)),
         }
     }
 }
@@ -439,6 +450,7 @@ impl<'a> Planner<'a> {
             false => "removed or renamed",
         };
         let names: Vec<&str> = by.iter().map(|(id, _)| self.name(id)).collect();
+        let imported = by.iter().any(|(id, _)| self.imported.contains(id));
         let list = match names.split_last() {
             Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
             _ => names.join(""),
@@ -448,8 +460,12 @@ impl<'a> Planner<'a> {
             _ => "them",
         };
         let edits = self.name(&origin.addon);
+        let or_move = match imported {
+            true => String::new(),
+            false => format!(", or move {them} after {edits}"),
+        };
         format!(
-            ": {edits} edits that row, but {list} {verb} it earlier in the load. Turn {list} off, or move {them} after {edits}"
+            ": {edits} edits that row, but {list} {verb} it earlier in the load. Turn {list} off{or_move}"
         )
     }
 
@@ -576,6 +592,12 @@ impl<'a> Planner<'a> {
         }
         if ours.kept_counts > 0 {
             *self.kept_counts.entry(origin.addon.clone()).or_default() += ours.kept_counts;
+        }
+        if ours.kept_rows > 0 {
+            *self.kept_rows.entry(origin.addon.clone()).or_default() += ours.kept_rows;
+        }
+        for key in ours.added_rows.iter().flat_map(|r| &r.keys) {
+            self.added_keys.borrow_mut().insert(*key, origin.addon.clone());
         }
         if ours.track_removals > 0 {
             *self.track_removals.entry(origin.addon.clone()).or_default() += ours.track_removals;

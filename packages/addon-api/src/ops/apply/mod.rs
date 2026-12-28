@@ -26,6 +26,8 @@ pub struct DbReport {
     pub track_removals: usize,
     /// `set` and `put-record` ops left out because they lower a row count that stays.
     pub kept_counts: usize,
+    /// `set` and `put-record` ops left out because they write into a row that stays as it was added.
+    pub kept_rows: usize,
     /// Each `add-row` applied, in order.
     pub added_rows: Vec<AddedRow>,
     /// Each `add-row` whose `stat_id` a row added earlier held, or the game can't read, in order.
@@ -58,6 +60,8 @@ fn rewrote(cx: &mut Cx, key: u64, was: Option<&[u8]>, now: Option<&[u8]>) {
 pub struct AddedRow {
     pub from: String,
     pub row: String,
+    /// The hashes of the records the row was made of.
+    pub keys: Vec<u64>,
 }
 
 pub fn apply_db_ops(db: &mut Gvdb, ops: &DbOps, names: &dyn FieldNames) -> Result<Vec<u64>> {
@@ -233,6 +237,10 @@ pub(crate) fn apply(db: &mut Db, op: &DbOp, names: &dyn FieldNames, cx: &mut Cx)
                 cx.report.kept_counts += 1;
                 return Ok(None);
             }
+            if names.keeps_row(key) {
+                cx.report.kept_rows += 1;
+                return Ok(None);
+            }
             let was = match db.get_mut(key) {
                 Some(mut r) => Some(r.replace_value(value.clone())),
                 None if *create => {
@@ -294,6 +302,10 @@ pub(crate) fn apply(db: &mut Db, op: &DbOp, names: &dyn FieldNames, cx: &mut Cx)
             let k = resolve_key(db, key)?;
             if lowers_count(names, k, db.get(k).map(|r| r.value.as_slice()), &value) {
                 cx.report.kept_counts += 1;
+                return Ok(None);
+            }
+            if names.keeps_row(k) {
+                cx.report.kept_rows += 1;
                 return Ok(None);
             }
             let was = match db.get_mut(k) {
