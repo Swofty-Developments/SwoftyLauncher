@@ -152,8 +152,11 @@ impl Shell {
         a.published_by(&me).then(|| {
             let url = publishers_url(&a.id);
             h_flex().pt(px(14.)).child(
-                text_link("browser-manage-publishers".into(), tr("Manage publishers"), p)
-                    .child(Icon::new(IconName::ExternalLink).size(px(12.)))
+                Button::new("browser-manage-publishers")
+                    .link()
+                    .tap_sm()
+                    .icon(IconName::ExternalLink)
+                    .label(tr("Manage publishers"))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             )
         })
