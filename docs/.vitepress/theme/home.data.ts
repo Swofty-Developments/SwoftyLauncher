@@ -20,6 +20,7 @@ export interface HomeAddon {
   downloads: number;
   stars: number;
   icon: string;
+  people?: { id: string; name: string; avatar: string | null }[];
 }
 
 export interface HomeData {
@@ -134,6 +135,7 @@ type RawAddon = {
   icon?: string;
   latest?: { version?: string };
   publisher?: { name?: string };
+  publishers?: { id: string; name: string; avatar: string | null }[];
 };
 
 type RawStats = {
@@ -161,6 +163,7 @@ function shape(a: RawAddon): HomeAddon {
     downloads: a.downloads ?? 0,
     stars: a.stars ?? 0,
     icon: a.icon ?? `${API}/v1/addons/${a.id}/icon`,
+    ...((a.publishers?.length ?? 0) > 1 ? { people: a.publishers!.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar })) } : {}),
   };
 }
 
@@ -177,8 +180,22 @@ function popular(all: HomeAddon[], count: number) {
   return out;
 }
 
+async function saveFace(person: NonNullable<HomeAddon["people"]>[number]) {
+  if (!person.avatar) return;
+  try {
+    const res = await fetch(person.avatar, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`${res.status}`);
+    const file = `face-${person.id.replace(/[^a-z0-9_-]/gi, "")}.png`;
+    writeFileSync(join(iconFolder, file), Buffer.from(await res.arrayBuffer()));
+    person.avatar = `/home-icons/${file}`;
+  } catch {
+    person.avatar = null;
+  }
+}
+
 async function saveIcons(addons: HomeAddon[]) {
   mkdirSync(iconFolder, { recursive: true });
+  await Promise.all(addons.flatMap((a) => a.people ?? []).map(saveFace));
   await Promise.all(
     addons.map(async (a) => {
       try {
