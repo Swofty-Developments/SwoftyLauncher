@@ -114,7 +114,7 @@ fn write_save(at: &Location, containers: Vec<(&str, Bag)>) {
     let stream = encode(&root).unwrap();
     let sealed = crate::saves::codec::DecodedData {
         iv: [3u8; 16],
-        header: [4u8; 16],
+        header: crate::saves::codec::STREAM_HEADER,
         frame: Vec::new(),
         stream: Vec::new(),
     };
