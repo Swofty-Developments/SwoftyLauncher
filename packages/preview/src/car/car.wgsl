@@ -18,11 +18,11 @@ struct Scene {
 
 struct Point {
     @builtin(position) clip: vec4<f32>,
-    @location(0) world: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) shade: f32,
+    @location(0) @interpolate(perspective, centroid) world: vec3<f32>,
+    @location(1) @interpolate(perspective, centroid) normal: vec3<f32>,
+    @location(2) @interpolate(perspective, centroid) shade: f32,
     @location(3) @interpolate(flat) ids: vec2<u32>,
-    @location(4) local: vec3<f32>,
+    @location(4) @interpolate(perspective, centroid) local: vec3<f32>,
 }
 
 fn place(v: vec3<u32>, mirror: bool) -> Point {
@@ -121,13 +121,13 @@ fn surface(p: Point) -> vec4<f32> {
         default: { base = vec3<f32>(0.008); rough = 0.6; spec = 0.03; }
     }
     let nv = clamp(dot(n, v), 0.0, 1.0);
-    let f = spec + (max(1.0 - rough, spec) - spec) * pow(1.0 - nv, 5.0);
+    let f = spec + (max(1.0 - rough, spec) - spec) * pow(1.0 - max(nv, 0.22), 5.0);
     let sky = studio(n, 1.0) * 1.7 + 0.05;
     let key = max(dot(n, normalize(vec3<f32>(0.35, -0.55, 0.85))), 0.0) * 1.25;
     var c = base * (sky + key) * ao + studio(r, rough) * f * mix(ao, 1.0, 0.25);
     let g = scene.glow[p.ids.x].x;
     let focus = scene.show.y;
-    let rim = pow(1.0 - nv, 2.2);
+    let rim = pow(1.0 - max(nv, 0.08), 2.2);
     let ghost = c * 0.22 + vec3<f32>(0.16, 0.24, 0.34) * rim * 0.7 * ao;
     c = mix(c, ghost, focus * (1.0 - g));
     c += scene.accent.rgb * g * focus * (0.05 + 0.55 * rim) * mix(0.4, 1.0, ao);
@@ -180,7 +180,7 @@ fn xray_fragment(p: Point) -> @location(0) vec4<f32> {
 
 struct Floor {
     @builtin(position) clip: vec4<f32>,
-    @location(0) at: vec2<f32>,
+    @location(0) @interpolate(perspective, centroid) at: vec2<f32>,
 }
 
 @vertex

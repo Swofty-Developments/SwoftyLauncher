@@ -33,6 +33,8 @@ const FRAME: Duration = Duration::from_millis(16);
 const LEFT: Duration = Duration::from_millis(600);
 /// The widest picture asked for; a larger window stretches it.
 const WIDEST: f32 = 2400.;
+const SHARP: f32 = 2.;
+const SHARPEST: f32 = 3600.;
 /// How many pictures in a row may go missing before the page shows the setup as text.
 const RETRIES: u8 = 3;
 /// The wait before a try, longer after each one that failed.
@@ -87,6 +89,8 @@ pub(crate) struct SetupStage {
     ratio: f32,
     image: Option<Arc<RenderImage>>,
     drawn: (u32, u32),
+    /// The last picture asked for was a still one.
+    sharp: bool,
     worker: Option<Worker>,
     busy: bool,
     stale: bool,
@@ -133,6 +137,7 @@ impl SetupStage {
             ratio: 1.,
             image: None,
             drawn: (0, 0),
+            sharp: false,
             worker: None,
             busy: false,
             stale: true,
@@ -212,10 +217,11 @@ impl SetupStage {
         let dt = self.stepped.elapsed().as_secs_f32().min(0.05);
         self.stepped = Instant::now();
         let mut moving = advance(&mut self.now, &self.goal, dt);
-        self.stale |= moving;
+        let still = !moving && self.drag.is_none();
+        self.stale |= moving || (still && !self.sharp);
         moving |= self.place(dt);
         if self.stale && !self.busy && self.lost_at.elapsed() >= PAUSE * u32::from(self.lost) {
-            self.ask();
+            self.ask(still);
         }
         let on = (moving || self.busy || self.stale) && !self.failed && self.seen.elapsed() < LEFT;
         self.awake = on;
@@ -273,16 +279,26 @@ impl SetupStage {
         }
     }
 
-    fn ask(&mut self) {
+    /// Asks for a picture. A still one is drawn at twice the size, so its thin edges come out smooth.
+    fn ask(&mut self, sharp: bool) {
         let (w, h) = self.size();
         if w < 1. || h < 1. {
             return;
         }
         let by = self.ratio.min(WIDEST / w);
         let size = ((w * by).round() as u32, (h * by).round() as u32);
+        let fine = if sharp {
+            SHARP.min(SHARPEST / size.0 as f32).max(1.)
+        } else {
+            1.
+        };
+        let drawn = [size.0, size.1].map(|v| (v as f32 * fine).round() as u32);
         let mut scene = self.now.clone();
         scene.view = self.fitted(scene.view);
-        let mut job = Job { scene, size };
+        let mut job = Job {
+            scene,
+            size: (drawn[0], drawn[1]),
+        };
         for _ in 0..2 {
             let worker = self.worker.get_or_insert_with(Worker::start);
             match worker.jobs.send(job) {
@@ -290,6 +306,7 @@ impl SetupStage {
                     self.busy = true;
                     self.stale = false;
                     self.drawn = size;
+                    self.sharp = sharp;
                     return;
                 }
                 Err(back) => {
