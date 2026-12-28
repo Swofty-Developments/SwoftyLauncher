@@ -120,7 +120,25 @@ fn older_cars_get_the_longer_tracks_braking_zones_and_other_tracks_stay() {
         let src = archive(&dir.join(format!("season-{track}.erp")), old(speeds, 0.92));
         plan.added.insert(rel(track, SEASON, "ferrari"), src);
     }
-    let original = |rel: &str| Some(game.join(rel)).filter(|p| p.is_file());
+    // Another layout at the mended track, and the old length at a track whose own data fits: both stay.
+    let own_layout = lap(1000, &NEW);
+    for (track, speeds) in [("madrid", &own_layout), ("monza", &old_lap)] {
+        let src = archive(&dir.join(format!("other-{track}.erp")), old(speeds, 0.95));
+        plan.added
+            .insert(rel(track, "sw_2009_vehicle_package", "ferrari"), src);
+    }
+    // A file the build puts over a stock one stays, though it holds no velocity table.
+    for track in ["madrid", "monza"] {
+        archive(&game.join(rel(track, STOCK_AI, "williams")), old(&old_lap, 0.99));
+    }
+    let bare = dir.join("bare.erp");
+    write_archive(&bare, vec![resource("car.copd", "AICornering", vec![0; 16])]);
+    plan.data.insert(rel("madrid", STOCK_AI, "williams"), bare);
+    let asked = std::cell::RefCell::new(Vec::new());
+    let original = |rel: &str| {
+        asked.borrow_mut().push(rel.to_owned());
+        Some(game.join(rel)).filter(|p| p.is_file())
+    };
     let packer = Packer::default();
     let install = Install {
         tracks: &game.join(ASSET_ROOT).join("environment_package/tracks"),
@@ -158,6 +176,9 @@ fn older_cars_get_the_longer_tracks_braking_zones_and_other_tracks_stay() {
         done.lines,
         ["velocity tables: madrid: 2 AI table(s) rebuilt from the 2026 ones to 1067 steps"]
     );
+
+    // Beyond the first team, nothing of a track whose own data fits is looked at.
+    assert!(!asked.borrow().contains(&rel("monza", STOCK_AI, "williams")));
 
     let skipped = rebuild(&install, &plan, &BTreeSet::from(["madrid".to_owned()])).unwrap();
     assert!(skipped.files.is_empty());

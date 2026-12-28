@@ -1,6 +1,7 @@
-//! The AI velocity tables of a track whose older cars' data has another number of steps than its 2026 data, such
-//! as Madring's: those cars' racing line braking zones and simulated laps follow the older, shorter layout. Each
-//! such table the build puts in the game, and each of the game's own, gets its laps rebuilt from the 2026 table.
+//! The AI velocity tables of a track whose 2025 data has another number of steps than its 2026 data, such as
+//! Madring's: the older cars' racing line braking zones and simulated laps follow the older, shorter layout. Each
+//! table of that layout, the game's own and those the build puts in the game, gets its laps rebuilt from the
+//! 2026 table.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -172,9 +173,9 @@ fn write(job: &Job, out: &Path, packer: &Packer) -> Result<usize> {
     Ok(1)
 }
 
-/// The tables to rebuild: of the AI archives the plan puts at one of the game's tracks and of the game's own
-/// there, those of a car older than 2026 whose laps have another number of steps than the 2026 ones. The
-/// tracks in `skip` are the addons' own and stay as they are.
+/// The tables to rebuild, at the game's tracks whose own 2025 laps have another number of steps than the 2026
+/// ones: those of the AI archives the plan puts there and of the game's own that have the 2025 number. A table of
+/// any other length is someone's own layout. The tracks in `skip` are the addons' own and stay as they are.
 pub(super) fn rebuild(install: &Install, plan: &Plan, skip: &BTreeSet<String>) -> Result<Rebuilt> {
     let mut done = Rebuilt::default();
     let mut placed: BTreeMap<(String, String, String), (String, PathBuf)> = BTreeMap::new();
@@ -202,46 +203,43 @@ pub(super) fn rebuild(install: &Install, plan: &Plan, skip: &BTreeSet<String>) -
             continue;
         };
         let usual = STOCK_TEAMS.iter().find_map(|t| original(track, STOCK_AI, t));
-        let usual = usual.and_then(|p| steps.of(&p));
+        let Some((usual_size, old)) = usual.and_then(|p| steps.of(&p)) else {
+            continue;
+        };
+        // Only a track whose own 2025 data has another length than its 2026 data is out of date.
+        if old == want {
+            continue;
+        }
         let mut wrong: BTreeMap<(String, String), (String, PathBuf)> = BTreeMap::new();
         for package in folders(&install.tracks.join(track).join("ai")) {
             if package.starts_with(LATER_PREFIX) {
                 continue;
             }
-            let own: Vec<(String, PathBuf)> = folders(&install.tracks.join(track).join("ai").join(&package))
-                .into_iter()
-                .filter_map(|team| original(track, &package, &team).map(|p| (team, p)))
-                .collect();
-            let fits = own
-                .first()
-                .is_none_or(|(_, p)| steps.of(p).is_none_or(|(_, n)| n == want));
-            if fits {
-                continue;
-            }
-            for (team, path) in own {
-                let at = rel(track, &package, &team);
-                wrong.insert((package.clone(), team), (at, path));
+            for team in folders(&install.tracks.join(track).join("ai").join(&package)) {
+                let Some(path) = original(track, &package, &team) else {
+                    continue;
+                };
+                if steps.of(&path).is_some_and(|(_, n)| n == old) {
+                    let at = rel(track, &package, &team);
+                    wrong.insert((package.clone(), team), (at, path));
+                }
             }
         }
         for ((at, package, team), (rel, src)) in &placed {
             if !at.eq_ignore_ascii_case(track) || package.starts_with(LATER_PREFIX) {
                 continue;
             }
-            // A table as long as the game's own 2025 one has its layout, so the index is enough.
-            let count = match (table_size(src), usual) {
-                (Some(size), Some((usual_size, n))) if size == usual_size => Some(n),
-                (Some(_), _) => steps.of(src).map(|(_, n)| n),
-                (None, _) => None,
-            };
+            // What the build puts there stands for the game's file, whatever that one holds.
             let key = (package.clone(), team.clone());
-            match count {
-                Some(n) if n != want => {
-                    wrong.insert(key, (rel.clone(), src.clone()));
-                }
-                Some(_) => {
-                    wrong.remove(&key);
-                }
-                None => {}
+            wrong.remove(&key);
+            // A table as long as the game's own 2025 one has its layout, so the index is enough.
+            let count = match table_size(src) {
+                Some(size) if size == usual_size => Some(old),
+                Some(_) => steps.of(src).map(|(_, n)| n),
+                None => None,
+            };
+            if count == Some(old) {
+                wrong.insert(key, (rel.clone(), src.clone()));
             }
         }
         for ((package, team), (at, own)) in wrong {
