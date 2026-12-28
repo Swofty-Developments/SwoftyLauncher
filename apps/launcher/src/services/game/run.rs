@@ -139,6 +139,7 @@ impl Launch {
             &std::fs::read_to_string(&self.log).unwrap_or_default(),
             self.status,
             &short_drives(drives.into_iter().flatten(), measure),
+            &|drive| disk::free_space(Path::new(&format!(r"{drive}:\"))),
         )
     }
 }
@@ -219,11 +220,40 @@ fn measure(path: &Path) -> Option<(disk::Volume, u64)> {
     Some((disk::volume(path)?, disk::free_space(path)?))
 }
 
+/// The drive of the path `text` names: `Some(None)` for a path with no drive letter (Linux, a network share),
+/// `None` when it names no path.
+fn named_drive(text: &str) -> Option<Option<char>> {
+    let letter = text.as_bytes().windows(3).enumerate().find(|(at, w)| {
+        w[0].is_ascii_alphabetic()
+            && w[1] == b':'
+            && matches!(w[2], b'\\' | b'/')
+            && (*at == 0 || !text.as_bytes()[at - 1].is_ascii_alphanumeric())
+    });
+    if let Some((_, w)) = letter {
+        return Some(Some(char::from(w[0].to_ascii_uppercase())));
+    }
+    (text.starts_with('/') || text.contains(" /") || text.contains(r" \\")).then_some(None)
+}
+
+fn drive_free(drive: &str, free: u64) -> String {
+    trf!(
+        "Drive {drive} has {free} GB free",
+        drive = drive.trim_end_matches(':'),
+        free = disk::gb(free)
+    )
+}
+
 /// What the player is told when a launch ends before the game starts. The CLI's error stays, followed by the drives
 /// of `short` as a fact; low room is given as the cause only when the CLI says a drive ran out, or when it exited
-/// 101, a panic, with nothing written. An error something is added to is put cause first here, and what is added
-/// names a drive after its size, so no `C: ` is left for [`cause_first`] to split at.
-pub(super) fn explain(log: &str, status: Option<ExitStatus>, short: &[(String, u64)]) -> String {
+/// 101, a panic, with nothing written. An out-of-room error that names a path points at that path's drive alone,
+/// as `free_on` reads it. An error something is added to is put cause first here, and what is added has no `: ` for
+/// [`cause_first`] to split at.
+pub(super) fn explain(
+    log: &str,
+    status: Option<ExitStatus>,
+    short: &[(String, u64)],
+    free_on: &dyn Fn(char) -> Option<u64>,
+) -> String {
     let why = launch_failure(log, status);
     if why.contains(swofty_core::game_folder::busy::CANCELLED) {
         return why;
@@ -235,11 +265,17 @@ pub(super) fn explain(log: &str, status: Option<ExitStatus>, short: &[(String, u
         || why == "swofty"
         || why.ends_with(": swofty")
         || (panicked && (why.contains(launch::NO_REASON) || why.contains("without output; see")));
-    let drives = short
-        .iter()
-        .map(|(drive, free)| trf!("{free} GB free on {drive}", drive = drive, free = disk::gb(*free)))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let named = if full && !bare { named_drive(&why) } else { None };
+    let drives = match named {
+        Some(drive) => drive
+            .and_then(|d| Some(drive_free(&d.to_string(), free_on(d)?)))
+            .unwrap_or_default(),
+        None => short
+            .iter()
+            .map(|(drive, free)| drive_free(drive, *free))
+            .collect::<Vec<_>>()
+            .join(". "),
+    };
     if !bare && !full && drives.is_empty() {
         return why;
     }
@@ -249,7 +285,7 @@ pub(super) fn explain(log: &str, status: Option<ExitStatus>, short: &[(String, u
         tr("a drive ran out of space before the game started").to_owned()
     } else if panicked && !drives.is_empty() {
         return trf!(
-            "Swofty stopped before the game started, and there is little room left: {drives}. Free up space there, then press Play again. Settings > Storage shows what takes it",
+            "Swofty stopped before the game started, and there is little room left. {drives}. Free up space there, then press Play again. Settings > Storage shows what takes it",
             drives = drives
         );
     } else {
@@ -260,7 +296,15 @@ pub(super) fn explain(log: &str, status: Option<ExitStatus>, short: &[(String, u
         said = format!("{said}. {drives}");
     }
     if full {
-        let advice = tr("Free up space, then press Play again. Settings > Storage shows what takes it");
+        let advice = match named {
+            Some(Some(drive)) => trf!(
+                "Free up space on drive {drive}, then press Play again. Settings > Storage shows what takes it",
+                drive = drive
+            ),
+            _ => {
+                tr("Free up space, then press Play again. Settings > Storage shows what takes it").to_owned()
+            }
+        };
         said = format!("{said}. {advice}");
     }
     said
