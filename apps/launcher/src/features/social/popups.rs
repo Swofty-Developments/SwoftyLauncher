@@ -12,6 +12,7 @@ use super::invite::invited_game;
 use super::state::Arrived;
 use crate::shell::Shell;
 use crate::shell::notices::{Toast, ToastKind, post_toast};
+use crate::shell::topbar::answerable;
 
 /// What a popup's buttons do.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +143,7 @@ pub(crate) fn popup_for(
                     trf!("Asked you to play {game}", game = invited_game(n)?.info().name),
                     Act::Play(n.clone()),
                 ),
+                NotificationKind::CopublishInvite if !answerable(n) => return None,
                 NotificationKind::CopublishInvite => (
                     prefs.requests,
                     ToastKind::Copublish,

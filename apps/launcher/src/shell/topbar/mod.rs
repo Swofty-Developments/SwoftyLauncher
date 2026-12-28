@@ -18,7 +18,7 @@ use crate::shell::{Page, Shell};
 pub(crate) use overflow::Link;
 
 pub(crate) use popovers::panel_shadow;
-pub(crate) use social_notices::NoticeTab;
+pub(crate) use social_notices::{NoticeTab, answerable};
 
 /// The top bar's and the section bar's heights, in layout units.
 pub(crate) const BAR_HEIGHT: f32 = 72.;

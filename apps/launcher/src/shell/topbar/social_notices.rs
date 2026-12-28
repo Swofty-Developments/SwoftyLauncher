@@ -68,11 +68,12 @@ pub(super) use swofty_core::time::now_secs;
 
 /// Whether a room or game invite ran out at `now`.
 pub(super) fn expired(n: &Notification, now: i64) -> bool {
-    matches!(
-        n.kind,
-        NotificationKind::RoomInvite | NotificationKind::GameInvite | NotificationKind::CopublishInvite
-    ) && n.data["expires_at"].as_i64().is_some_and(|at| at <= now)
-        && n.data["answer"].as_str().is_none()
+    let runs_out = match n.kind {
+        NotificationKind::RoomInvite | NotificationKind::GameInvite => true,
+        NotificationKind::CopublishInvite => answerable(n),
+        _ => false,
+    };
+    runs_out && n.data["expires_at"].as_i64().is_some_and(|at| at <= now)
 }
 
 /// The words of a social notification, or none for a kind this launcher doesn't know.
@@ -228,22 +229,30 @@ pub(super) fn acts(kind: NotificationKind) -> &'static [Act] {
     }
 }
 
-/// The buttons `n` still offers: none once a publishing invitation was answered or taken back.
+/// Whether the publishing invitation `n` can still be answered: the server says it is open and no answer is on
+/// its way from here.
+pub(crate) fn answerable(n: &Notification) -> bool {
+    n.data["open"].as_bool() == Some(true) && n.data["answer"].is_null()
+}
+
+/// The buttons `n` still offers: none on a publishing invitation that can't be answered.
 pub(super) fn open_acts(n: &Notification) -> &'static [Act] {
-    match n.data["answer"].as_str() {
-        Some(_) if n.kind == NotificationKind::CopublishInvite => &[],
-        _ => acts(n.kind),
+    if n.kind == NotificationKind::CopublishInvite && !answerable(n) {
+        return &[];
     }
+    acts(n.kind)
 }
 
 /// What became of an answered publishing invitation.
 pub(super) fn answered(n: &Notification) -> Option<&'static str> {
-    match n.data["answer"].as_str()? {
-        _ if n.kind != NotificationKind::CopublishInvite => None,
-        "pending" => None,
-        "accepted" => Some(tr("Accepted")),
-        "declined" => Some(tr("Declined")),
-        _ => Some(tr("No longer open")),
+    if n.kind != NotificationKind::CopublishInvite {
+        return None;
+    }
+    match n.data["answer"].as_str() {
+        Some("pending") => None,
+        Some("accepted") => Some(tr("Accepted")),
+        Some("declined") => Some(tr("Declined")),
+        _ => (!answerable(n)).then(|| tr("No longer open")),
     }
 }
 
@@ -442,7 +451,7 @@ mod tests {
     fn a_publishing_invitation_asks_until_it_is_answered() {
         let mut invite = note(
             NotificationKind::CopublishInvite,
-            serde_json::json!({"invite_id": "i", "addon_name": "F1 1990", "expires_at": 500}),
+            serde_json::json!({"invite_id": "i", "addon_name": "F1 1990", "expires_at": 500, "open": true}),
         );
         assert_eq!(
             words(&invite).unwrap().sentence,
@@ -455,6 +464,11 @@ mod tests {
         assert!(open_acts(&invite).is_empty());
         assert_eq!(answered(&invite), Some("Accepted"));
         assert!(!expired(&invite, 500));
+        for closed in [serde_json::json!({"open": false}), serde_json::json!({})] {
+            let n = note(NotificationKind::CopublishInvite, closed);
+            assert!(open_acts(&n).is_empty());
+            assert_eq!(answered(&n), Some("No longer open"));
+        }
         for kind in [
             NotificationKind::CopublishAccepted,
             NotificationKind::CopublishDeclined,

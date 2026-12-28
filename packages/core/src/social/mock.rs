@@ -724,6 +724,7 @@ pub fn notifications(now: i64) -> Notifications {
                 "addon_name": "F1 1990",
                 "game": "f1_25",
                 "expires_at": now + 14 * DAY,
+                "open": true,
             }),
         ),
         n(

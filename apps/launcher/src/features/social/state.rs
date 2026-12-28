@@ -268,7 +268,8 @@ impl Data {
         }
     }
 
-    /// Notes where the publishing invitation `invite_id` stands on its notifications; `None` opens it again.
+    /// Notes this launcher's answer to the publishing invitation `invite_id` on its notifications; `None` takes
+    /// the note off again.
     pub(crate) fn answer_publisher_invite(&mut self, invite_id: &str, answer: Option<&str>) {
         for n in self.notifications.iter_mut().filter(|n| {
             n.kind == NotificationKind::CopublishInvite
