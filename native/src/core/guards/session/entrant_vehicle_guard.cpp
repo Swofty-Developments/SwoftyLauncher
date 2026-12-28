@@ -87,7 +87,7 @@ const runtime::Sig S_TRACK_RETURN{
     "site_Game_TrackData_SafetyCarRefReturn", ev::TRACK_CALL, 0x2e47bdd, runtime::Sig::addr, 0, ev::TRACK_CALL_END, 0};
 
 const runtime::Sig S_STAT_READ{
-    "site_Ent_Pack_VehicleRef_StatRead", ev::STAT_READ, 0xcca2c8d, runtime::Sig::addr, 0, ev::STAT_READ_AT, 0};
+    "site_Ent_Pack_VehicleRef_StatRead", ev::STAT_READ, 0xcca2c8d, runtime::Sig::addr, 0, ev::STAT_READ_AT, 0, ".data1"};
 
 safetyhook::InlineHook h_pack;
 safetyhook::MidHook h_read;
