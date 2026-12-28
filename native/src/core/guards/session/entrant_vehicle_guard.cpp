@@ -77,13 +77,8 @@ void vehicle_ref(SwoftyContext *c)
 
 const runtime::Sig S_TRACK_CAR{"Ent_Pack_VehicleRef", ev::TRACK_CALL,         0x25069b0,         runtime::Sig::rel32,
                                ev::TRACK_CALL_AT,     ev::TRACK_CALL_DISP_AT, ev::TRACK_CALL_LEN};
-const runtime::Sig S_TRACK_RETURN{"site_Game_TrackData_SafetyCarRefReturn",
-                                  ev::TRACK_CALL,
-                                  0x2e47bdd,
-                                  runtime::Sig::addr,
-                                  0,
-                                  ev::TRACK_CALL_AT + ev::TRACK_CALL_LEN,
-                                  0};
+const runtime::Sig S_TRACK_RETURN{
+    "site_Game_TrackData_SafetyCarRefReturn", ev::TRACK_CALL, 0x2e47bdd, runtime::Sig::addr, 0, ev::TRACK_CALL_END, 0};
 
 safetyhook::InlineHook h_pack;
 uintptr_t track_return = 0;

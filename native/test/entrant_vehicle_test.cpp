@@ -64,7 +64,7 @@ int main()
 
     // A pattern byte takes three characters.
     CHECK(std::strncmp(ev::TRACK_CALL + 3 * ev::TRACK_CALL_AT, "E8 ??", 5) == 0, "the call sits where the lookup reads it");
-    CHECK(ev::TRACK_CALL_DISP_AT == ev::TRACK_CALL_AT + 1 && ev::TRACK_CALL_LEN == 5,
+    CHECK(ev::TRACK_CALL_DISP_AT == ev::TRACK_CALL_AT + 1 && ev::TRACK_CALL_END == ev::TRACK_CALL_AT + ev::TRACK_CALL_LEN,
           "the displacement follows the E8 of a five byte call");
 
     std::string vehicle;

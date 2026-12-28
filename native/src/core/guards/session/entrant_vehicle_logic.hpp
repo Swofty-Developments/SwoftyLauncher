@@ -20,6 +20,7 @@ constexpr const char *TRACK_CALL = "48 8B 50 48 4C 89 E1 E8 ?? ?? ?? ?? 8B 84 24
 constexpr int TRACK_CALL_AT = 7;
 constexpr int TRACK_CALL_DISP_AT = 8;
 constexpr int TRACK_CALL_LEN = 5;
+constexpr int TRACK_CALL_END = 12;
 // The two safety cars of the game's own database, the values its tracks name.
 constexpr const char *STOCK_SAFETY_CARS[] = {"safety_car_mercedes", "safety_car_aml"};
 
