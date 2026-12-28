@@ -256,6 +256,9 @@ pub(super) fn edit(
     let built = (|| -> Result<Option<Edit>> {
         let ui = read_frag(&src, UI, FRAGMENT)?;
         if has_tabs(&ui)? {
+            if !share_setup::has_row(&ui)? {
+                warnings.push(share_setup::left_out(writer, rel, "it already has other tabs"));
+            }
             return Ok(None);
         }
         let tt_ui = read_frag(&tt_src, tt::UI, 0)?;
@@ -287,7 +290,8 @@ pub(super) fn edit(
             let Some(addon) = by else { return Err(e) };
             warnings.push(format!(
                 "ui: {addon} has its own copy of the Grand Prix track select in {rel}, which Swofty can't edit; it \
-                 keeps every track on one list there while it's on ({e})"
+                 keeps every track on one list there, and the Time Trial team select has no Share Car Setup row, \
+                 while it's on ({e})"
             ));
             Ok(None)
         }

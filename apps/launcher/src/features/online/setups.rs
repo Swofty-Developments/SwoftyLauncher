@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -12,7 +12,6 @@ use swofty_i18n::tr;
 
 use super::look::top_line;
 use super::model::*;
-use super::widgets::*;
 use super::{Load, Online, art_urls};
 use crate::shell::Shell;
 use crate::shell::host::Host;
@@ -29,7 +28,8 @@ pub(super) struct Setups {
     season: Option<String>,
     search: Option<Entity<InputState>>,
     query: String,
-    more: bool,
+    /// A request waits or is under way: Show more would replace it.
+    busy: bool,
     asked: u64,
 }
 
@@ -40,7 +40,7 @@ impl Default for Setups {
             season: None,
             search: None,
             query: String::new(),
-            more: false,
+            busy: false,
             asked: 0,
         }
     }
@@ -57,7 +57,7 @@ impl Online {
         o.api.set_token(needs.token.map(str::to_owned));
         let s = &mut o.setups;
         s.asked += 1;
-        s.more = offset > 0;
+        s.busy = true;
         if offset == 0 && !matches!(s.list, Load::Ready(_)) {
             s.list = Load::Loading;
         }
@@ -82,7 +82,7 @@ impl Online {
                     Self::prefetch(host, urls, cx);
                 }
                 let s = &mut host.split().0.setups;
-                s.more = false;
+                s.busy = false;
                 match (offset, page, &mut s.list) {
                     (0, page, list) => *list = Load::from(page),
                     (_, Ok(next), Load::Ready(list)) => list.add(next),
@@ -204,8 +204,8 @@ impl Shell {
             Button::new("setups-more")
                 .outline()
                 .tap_sm()
-                .disabled(self.online.setups.more)
-                .label(if self.online.setups.more {
+                .disabled(self.online.setups.busy)
+                .label(if self.online.setups.busy {
                     tr("Loading…")
                 } else {
                     tr("Show more setups")

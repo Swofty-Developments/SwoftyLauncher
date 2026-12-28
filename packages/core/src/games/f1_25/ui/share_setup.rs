@@ -180,15 +180,17 @@ pub(super) fn add(
             edit.ui = ui;
             edit.added.push(scene);
         }
-        Err(e) => {
-            let whose = [track_select_gp::UI, STOCK_SCENE]
-                .into_iter()
-                .find_map(|res| writer(&ui_file(rel), res))
-                .map_or_else(|| "the game".to_owned(), |addon| addon.to_string());
-            warnings.push(format!(
-                "ui: the Time Trial team select in {rel}, from {whose}, can't take the Share Car Setup row; it is \
-                 left out ({e})"
-            ));
-        }
+        Err(e) => warnings.push(left_out(writer, rel, &e.to_string())),
     }
+}
+
+pub(super) fn left_out(writer: &Writer, rel: &str, why: &str) -> String {
+    let whose = [track_select_gp::UI, STOCK_SCENE]
+        .into_iter()
+        .find_map(|res| writer(&ui_file(rel), res))
+        .map_or_else(|| "the game".to_owned(), |addon| addon.to_string());
+    format!(
+        "ui: the Time Trial team select in {rel}, from {whose}, can't take the Share Car Setup row; it is left out \
+         ({why})"
+    )
 }
