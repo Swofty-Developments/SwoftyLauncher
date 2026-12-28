@@ -59,7 +59,11 @@ impl Shell {
             }
         }
         if let Some(loc) = &view.loc {
-            rows.extend(view.broken.iter().map(|b| self.broken_row(&loc.source, b, p, cx)));
+            rows.extend(
+                view.broken
+                    .iter()
+                    .map(|b| self.lost_career_row(&loc.source, b, p, cx)),
+            );
         }
         let notes: Vec<Div> = plain
             .into_iter()
@@ -78,7 +82,7 @@ impl Shell {
             .children(notes)
     }
 
-    fn broken_row(&self, source: &str, b: &Broken, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn lost_career_row(&self, source: &str, b: &Broken, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let text = match b.fix {
             Some(_) => trf!("{career} has lost its car or team.", career = b.name),
             None => trf!(
