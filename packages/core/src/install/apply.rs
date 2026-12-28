@@ -240,8 +240,13 @@ impl<'a> Installer<'a> {
                 copying,
             ));
         }
-        let pending =
-            crate::cache::link::pending(&self.game.dir, &cached, &mut |src| hashes.sha256(src).ok());
+        let pending = crate::cache::link::pending(&self.game.dir, &cached, &mut |srcs| {
+            match hashes.sha256_all(srcs) {
+                Ok(all) => all.into_iter().map(Some).collect(),
+                // One can't be read, which the others don't have to go without theirs for.
+                Err(_) => srcs.iter().map(|src| hashes.sha256(src).ok()).collect(),
+            }
+        });
         phases::note(format!(
             "space link cache copies {} MB of {} file(s), frees {} MB; copying {} MB",
             pending.copies >> 20,
