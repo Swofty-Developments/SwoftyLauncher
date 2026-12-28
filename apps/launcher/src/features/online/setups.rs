@@ -27,6 +27,8 @@ const TYPING: Duration = Duration::from_millis(300);
 /// What the bars over the page and a few rows of the list take of the window's height.
 const BELOW: f32 = 170.;
 const BARS: f32 = 190.;
+/// In a window lower than this the car opens under its row and scrolls with the list.
+const SHORT: f32 = 500. + BARS + BELOW;
 
 /// The car gets the page's height without a few rows of the list, and never less than its boxes need.
 fn stage_height(window: f32) -> f32 {
@@ -215,11 +217,12 @@ impl Shell {
 
     fn setups_list(&mut self, list: &SetupList, room: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let open = self.online.setup_open.clone();
+        let short = room < SHORT;
         let on_car = list
             .rows
             .iter()
             .find(|r| open.as_deref() == Some(r.lap_id.as_str()))
-            .or(list.rows.first());
+            .or(list.rows.first().filter(|_| !short));
         let bare = Setup::default();
         let shown = Shown {
             lap: on_car.map_or("", |r| r.lap_id.as_str()),
@@ -237,8 +240,12 @@ impl Shell {
                 ),
             }),
         };
-        let stage = self.setup_stage(shown, stage_height(room), p, cx);
-        let on_car = on_car.filter(|_| stage.is_some()).map(|r| r.lap_id.as_str());
+        let mut stage = (!short || on_car.is_some())
+            .then(|| self.setup_stage(shown, stage_height(room), p, cx))
+            .flatten();
+        let on_car = on_car
+            .filter(|_| stage.is_some() && !short)
+            .map(|r| r.lap_id.as_str());
         let picked = self.online.setups.season.as_deref();
         let all: u32 = list.seasons.iter().map(|s| s.setups).sum();
         let seasons = h_flex()
@@ -254,8 +261,9 @@ impl Shell {
         let mut rows: Vec<AnyElement> = Vec::new();
         for r in &list.rows {
             rows.push(self.setups_row(r, wide, on_car == Some(r.lap_id.as_str()), p, cx));
-            if stage.is_none() && self.online.setup_open.as_deref() == Some(r.lap_id.as_str()) {
-                rows.push(self.setup_panel(&r.setup, None, p, cx));
+            if on_car.is_none() && open.as_deref() == Some(r.lap_id.as_str()) {
+                let car = stage.take();
+                rows.push(car.unwrap_or_else(|| self.setup_panel(&r.setup, None, p, cx)));
             }
         }
         let none = rows.is_empty().then(|| {

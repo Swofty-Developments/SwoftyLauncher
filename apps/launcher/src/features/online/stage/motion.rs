@@ -83,7 +83,7 @@ pub(super) fn advance(now: &mut CarScene, goal: &CarScene, dt: f32) -> bool {
     let mut moving = false;
     for (a, b) in values(now).into_iter().zip(values(&mut goal)) {
         let left = *b - *a;
-        if left.abs() < 0.001 {
+        if left.abs() < 0.001 + b.abs() * 1e-5 {
             *a = *b;
         } else {
             *a += left * k;

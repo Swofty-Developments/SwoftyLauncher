@@ -100,6 +100,9 @@ fn surface(p: Point) -> vec4<f32> {
     var base = vec3<f32>(0.02);
     var rough = 0.5;
     var spec = 0.04;
+    let w = scene.wheels[min(max(p.ids.x, 3u) - 3u, 3u)].xyz;
+    let d = length(p.local.yz - w.yz);
+    let edge = fwidth(d);
     switch p.ids.y {
         case 0u: { base = scene.paint.rgb; rough = 0.02; spec = 0.05; }
         case 1u: { base = vec3<f32>(0.012, 0.013, 0.015); rough = 0.16; spec = 0.05; }
@@ -107,9 +110,6 @@ fn surface(p: Point) -> vec4<f32> {
         case 3u: {
             base = vec3<f32>(0.011);
             rough = 0.5;
-            let w = scene.wheels[p.ids.x - 3u].xyz;
-            let d = length(p.local.yz - w.yz);
-            let edge = fwidth(d);
             let ring = smoothstep(0.236 - edge, 0.236 + edge, d) * (1.0 - smoothstep(0.252 - edge, 0.252 + edge, d));
             let a = atan2(p.local.z - w.z, p.local.y - w.y);
             let gap = smoothstep(0.30, 0.34, abs(abs(a) - 1.5708));

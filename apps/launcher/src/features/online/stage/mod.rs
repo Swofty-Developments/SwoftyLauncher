@@ -33,6 +33,8 @@ const FRAME: Duration = Duration::from_millis(16);
 const LEFT: Duration = Duration::from_millis(600);
 /// The widest picture asked for; a larger window stretches it.
 const WIDEST: f32 = 2400.;
+/// How many pictures in a row may go missing before the page shows the setup as text.
+const RETRIES: u8 = 3;
 const BOX_W: f32 = 218.;
 const MARGIN: f32 = 28.;
 const TITLE_H: f32 = 25.;
@@ -71,6 +73,8 @@ pub(crate) struct SetupStage {
     /// The left and top of each area's box, in window pixels from the stage's corner.
     boxes: [[f32; 2]; AREAS.len()],
     placed: bool,
+    /// The boxes go to their places at once, not by moving there.
+    snap: bool,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     ratio: f32,
     image: Option<Arc<RenderImage>>,
@@ -115,6 +119,7 @@ impl SetupStage {
             turned: false,
             boxes: [[0.; 2]; AREAS.len()],
             placed: false,
+            snap: true,
             bounds: Rc::default(),
             ratio: 1.,
             image: None,
@@ -156,7 +161,7 @@ impl SetupStage {
         self.goal.accent = accent;
         self.now.accent = accent;
         self.stale = true;
-        self.placed = false;
+        self.snap = self.picked.is_some();
     }
 
     fn pick(&mut self, area: Option<usize>, cx: &mut Context<Self>) {
@@ -218,16 +223,21 @@ impl SetupStage {
                     cx.drop_image(old, None);
                 }
             }
-            Ok(Err(e)) => self.fail(&e),
-            Err(TryRecvError::Disconnected) if self.busy && self.lost < 3 => {
-                self.lost += 1;
-                self.worker = None;
-                self.busy = false;
-                self.stale = true;
-            }
-            Err(TryRecvError::Disconnected) if self.busy => self.fail("its thread stopped"),
+            Ok(Err(e)) => self.lose(&e),
+            Err(TryRecvError::Disconnected) if self.busy => self.lose("its thread stopped"),
             Err(_) => {}
         }
+    }
+
+    /// A picture did not come. A new device gets a few tries: a driver restart or a sleep ends the old one.
+    fn lose(&mut self, why: &str) {
+        self.lost += 1;
+        if self.lost > RETRIES {
+            return self.fail(why);
+        }
+        self.worker = None;
+        self.busy = false;
+        self.stale = true;
     }
 
     fn fail(&mut self, why: &str) {
@@ -318,11 +328,12 @@ impl SetupStage {
 
     /// Moves the boxes to their places. They stay where they are while the car is turned or an area is picked.
     fn place(&mut self, dt: f32) -> bool {
-        if self.size().0 < 1. || self.drag.is_some() || (self.placed && self.picked.is_some()) {
+        if self.size().0 < 1. || self.drag.is_some() || (!self.snap && self.picked.is_some()) {
             return false;
         }
         let goal = self.places();
-        if !self.placed {
+        if self.snap {
+            self.snap = false;
             self.boxes = goal;
             self.placed = true;
             return true;
@@ -652,13 +663,14 @@ impl Render for SetupStage {
         let by = self.ratio.min(WIDEST / w.max(1.));
         if ((w * by).round() as u32, (h * by).round() as u32) != self.drawn {
             self.stale = true;
-            self.placed = false;
+            self.snap = true;
         }
         if self.stale || self.busy || self.now != self.goal {
             self.wake(cx);
         }
         let bounds = self.bounds.clone();
-        let mut stage = div()
+        let stage = cx.entity().downgrade();
+        let mut view = div()
             .id("setup-stage")
             .relative()
             .size_full()
@@ -694,9 +706,18 @@ impl Render for SetupStage {
                 cx.listener(|this, e: &MouseUpEvent, _, cx| this.drop_drag(e.position, cx)),
             )
             .child(
-                canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
+                canvas(
+                    move |b, _, cx| {
+                        if bounds.replace(b).size != b.size {
+                            cx.defer(move |cx| {
+                                stage.update(cx, |_, cx| cx.notify()).ok();
+                            });
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
             )
             .children(
                 self.image
@@ -704,23 +725,19 @@ impl Render for SetupStage {
                     .map(|i| img(i).absolute().left_0().top_0().size_full()),
             );
         if self.placed && self.image.is_some() {
-            stage = stage.child(self.arrows(p, accent));
+            view = view.child(self.arrows(p, accent));
             for i in 0..AREAS.len() {
-                stage = stage.child(self.area_box(i, p, accent, cx));
+                view = view.child(self.area_box(i, p, accent, cx));
             }
         }
-        stage
-            .child(self.head(p, cx))
-            .child(self.caption(p, accent))
-            .child(self.actions(cx))
-            .child(
-                div()
-                    .absolute()
-                    .right(px(MARGIN))
-                    .bottom(px(4.))
-                    .text_size(font_px(10.))
-                    .text_color(p.text_placeholder)
-                    .child(tr("Car model: Dave Love, CC BY 4.0")),
-            )
+        view.child(self.head(p, cx)).child(self.caption(p, accent)).child(
+            div()
+                .absolute()
+                .right(px(MARGIN))
+                .bottom(px(4.))
+                .text_size(font_px(10.))
+                .text_color(p.text_placeholder)
+                .child(tr("Car model: Dave Love, CC BY 4.0")),
+        )
     }
 }
