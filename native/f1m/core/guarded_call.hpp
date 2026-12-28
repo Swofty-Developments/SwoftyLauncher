@@ -35,18 +35,22 @@ template <class F> bool run(F body, Caught *caught = nullptr)
 }
 
 // As run, for a call of the game's function at `fn`: a swallowed fault is handed to `line` as text, after the guard has
-// returned, since the faulting thread may have been anywhere in the game.
+// returned, since the faulting thread may have been anywhere in the game. The module lookup walks the loader's list
+// without its lock, so the report has a guard of its own, and a fault in it drops the line for good.
 template <class F> bool call(uintptr_t fn, F body, void (*line)(const char *))
 {
     Caught caught;
     if (run(body, &caught))
         return true;
-    crash::Place at, callee;
-    crash::place_of(caught.at, &at);
-    crash::place_of(fn, &callee);
-    char text[256];
-    if (crash::format_swallowed(caught.code, at, callee, text, sizeof text))
-        line(text);
+    if (const size_t seq = crash::claim_swallowed(caught.at, fn))
+        run([&] {
+            crash::Place at, callee;
+            crash::place_of(caught.at, &at);
+            crash::place_of(fn, &callee);
+            char text[256];
+            if (crash::format_swallowed(caught.code, at, callee, seq, text, sizeof text))
+                line(text);
+        });
     return false;
 }
 

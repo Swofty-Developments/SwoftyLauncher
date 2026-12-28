@@ -1965,9 +1965,12 @@ void the_first_car_load_after_an_apply_is_traced()
     s.w.assets.erase(s.STOCK_MAT);
     uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
     l.repair_now(10000);
+    expect(log.count("first car load: car checks begin") == 0, "the car checks come with the relay's load");
     expect(log.count("first car load: follow pass begins") == 1 && log.count("first car load: follow pass done") == 1,
            "the follow pass before the first car load is traced");
     expect(l.car_da_path(car + 0x100) != 0, "the relay serves the car");
+    expect(log.count("first car load: car checks begin") == 1 && log.count("first car load: car checks done") == 1,
+           "the car checks have a line before and after");
     const std::string load = std::string("first car load: stock asset load of ") + s.STOCK_MAT;
     expect(log.count(load + " begins") == 1 && log.count(load + " returned nothing") == 1,
            "each stock asset load of the first car load has a line before and after");
@@ -1975,6 +1978,14 @@ void the_first_car_load_after_an_apply_is_traced()
     l.repair_now(20000);
     l.car_da_path(car + 0x100);
     expect(log.count("first car load") == lines, "no later car load is traced");
+    MapScene still;
+    Looks idle = still.s.make();
+    idle.set_setup_hooks(true, true, TRYLOAD);
+    Logged quiet;
+    expect(idle.apply(set_json(), &out).ok(), "a set that does not follow applies: " + out);
+    idle.on_log([&](const std::string &x) { quiet.lines.push_back(x); });
+    idle.repair_now(1000);
+    expect(quiet.count("first car load: follow pass not needed") == 1, "a follow pass that is not needed says so");
 }
 
 void env_dropstock_gives_the_maps_their_stock_paths_back()

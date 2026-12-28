@@ -290,14 +290,18 @@ static void swallowed()
     reset();
     Place at{0x7ff000001d3a6, 0x7ff0000000000, "ntdll.dll"}, fn{0x140000123, 0x140000000, "F1Manager24.exe"};
     char text[256];
-    size_t n = format_swallowed(0xC0000005, at, fn, text, sizeof text);
+    auto say = [&](const Place &where) -> size_t {
+        const size_t seq = claim_swallowed(where.address, fn.address);
+        return seq ? format_swallowed(0xC0000005, where, fn, seq, text, sizeof text) : 0;
+    };
+    size_t n = say(at);
     expect(std::string(text, n) == "guarded call: swallowed EXCEPTION_ACCESS_VIOLATION (0xc0000005) at ntdll.dll+0x1d3a6 in "
                                    "the core, calling F1Manager24.exe+0x123",
            "a swallowed fault's line names the code, the place, the step and the function called");
-    expect(format_swallowed(0xC0000005, at, fn, text, sizeof text) == 0, "the same step and address give no second line");
+    expect(say(at) == 0, "the same step and address give no second line");
     {
         Step step("stock asset load");
-        n = format_swallowed(0xC0000005, at, fn, text, sizeof text);
+        n = say(at);
         expect(check::has(std::string(text, n), " in stock asset load, "), "another step has a line of its own");
     }
     size_t lines = 2;
@@ -305,14 +309,14 @@ static void swallowed()
     for (uint64_t i = 1; i < 2 * MAX_SWALLOWED; i++) {
         Place other = at;
         other.address += i;
-        if ((n = format_swallowed(0xC0000005, other, fn, text, sizeof text))) {
+        if ((n = say(other))) {
             lines++;
             last.assign(text, n);
         }
     }
     expect(lines == MAX_SWALLOWED && check::has(last, "(no more of these are logged)"), "the cap holds and says so");
     reset();
-    expect(format_swallowed(0xC0000005, at, fn, text, sizeof text) != 0, "reset starts the count over");
+    expect(say(at) != 0, "reset starts the count over");
     reset();
 }
 

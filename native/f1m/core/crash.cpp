@@ -272,17 +272,22 @@ Step::Step(const char *name) : before_(t_step) { t_step = name; }
 
 Step::~Step() { t_step = before_; }
 
-size_t format_swallowed(uint32_t code, const Place &at, const Place &callee, char *out, size_t cap)
+size_t claim_swallowed(uint64_t at, uint64_t callee)
 {
     const char *step = t_step ? t_step : t_part;
     size_t seen = g_swallows.load(std::memory_order_relaxed);
     for (size_t i = 0; i < seen && i < MAX_SWALLOWED; i++)
-        if (g_swallowed[i].step == step && g_swallowed[i].at == at.address && g_swallowed[i].callee == callee.address)
+        if (g_swallowed[i].step == step && g_swallowed[i].at == at && g_swallowed[i].callee == callee)
             return 0;
     size_t mine = g_swallows.fetch_add(1, std::memory_order_relaxed);
     if (mine >= MAX_SWALLOWED)
         return 0;
-    g_swallowed[mine] = {step, at.address, callee.address};
+    g_swallowed[mine] = {step, at, callee};
+    return mine + 1;
+}
+
+size_t format_swallowed(uint32_t code, const Place &at, const Place &callee, size_t seq, char *out, size_t cap)
+{
     Text t(out, cap);
     t.str("guarded call: swallowed ");
     t.str(code_name(code));
@@ -291,10 +296,10 @@ size_t format_swallowed(uint32_t code, const Place &at, const Place &callee, cha
     t.str(") at ");
     place(t, at);
     t.str(" in ");
-    t.str(step);
+    t.str(t_step ? t_step : t_part);
     t.str(", calling ");
     place(t, callee);
-    if (mine + 1 == MAX_SWALLOWED)
+    if (seq == MAX_SWALLOWED)
         t.str(" (no more of these are logged)");
     return t.finish();
 }

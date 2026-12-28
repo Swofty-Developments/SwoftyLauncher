@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <set>
+#include <utility>
 
 #include <swofty/json.hpp>
 
@@ -1297,6 +1298,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     }
     applied_ = true;
     load_traces_ = looks::TRACED_LOADS;
+    setup_trace_ = true;
     state_ = "applied";
     reason_.clear();
     set_ = std::string(in["set"].as_string());
@@ -1465,10 +1467,12 @@ Looks::EntryState Looks::entry_state() const
 
 void Looks::repair_now(int64_t now_ms)
 {
-    if (!following() || in_follow_ || (repair_ms_ && now_ms - repair_ms_ < looks::REPAIR_MIN_MS))
+    if (!following() || in_follow_ || (repair_ms_ && now_ms - repair_ms_ < looks::REPAIR_MIN_MS) || (career_ && !career_())) {
+        tracing_ = load_traces_ > 0;
+        trace_load("follow pass not needed");
+        tracing_ = false;
         return;
-    if (career_ && !career_())
-        return;
+    }
     repair_ms_ = now_ms;
     const EntryState before = entry_state();
     const int64_t since_pass = last_follow_ms_ ? now_ms - last_follow_ms_ : -1;
@@ -1476,7 +1480,7 @@ void Looks::repair_now(int64_t now_ms)
     const int64_t keep_hitch = last_hitch_ms_;
     last_hitch_ms_ = 0;
     last_follow_ms_ = 0;
-    tracing_ = load_traces_ > 0 && load_traces_--;
+    tracing_ = load_traces_ > 0;
     trace_load("follow pass begins");
     follow_pass(now_ms, true);
     trace_load("follow pass done");
@@ -1880,8 +1884,12 @@ bool Looks::relay_serves(uintptr_t cls) const
 
 uintptr_t Looks::car_da_path(uintptr_t path)
 {
+    const bool traced = load_traces_ > 0 && load_traces_--;
     if (!applied_ || !relay_on_)
         return 0;
+    tracing_ = traced;
+    trace_load("car checks begin");
+    tracing_ = false;
     relay_calls_++;
     uintptr_t actor = path > relay_offset_ ? path - relay_offset_ : 0;
     int32_t i = actor ? r_.index_of(actor) : -1;
@@ -1892,10 +1900,11 @@ uintptr_t Looks::car_da_path(uintptr_t path)
     else if (!relay_serves(r_.class_of(actor)))
         why = r_.object_name(actor) + " is a " + r_.class_name(actor) + ", which no relayed write names";
     if (why.empty()) {
-        tracing_ = load_traces_ > 0;
         load_traces_ = 0;
+        tracing_ = traced;
         log_state("relay", actor);
         resync_known("relay");
+        trace_load("car checks done");
         tracing_ = false;
         return reinterpret_cast<uintptr_t>(relay_path_.data());
     }
@@ -1929,8 +1938,17 @@ uintptr_t Looks::setup_object(size_t w, std::string *why)
     if (alive(s.loaded, s.loaded_index, s.loaded_serial, s.loaded_name, s.loaded_class) && !dying(s.loaded, s.loaded_index))
         return s.loaded;
     uintptr_t got = 0;
-    crash::Step step("setup asset load");
-    if (!tryload_ || !p_.call(tryload_, reinterpret_cast<uintptr_t>(s.path.data()), 0, 0, &got) || !got) {
+    bool called = false;
+    if (tryload_) {
+        trace_load("setup asset load of " + writes_[w].asset + " begins");
+        crash::Step step("setup asset load");
+        called = p_.call(tryload_, reinterpret_cast<uintptr_t>(s.path.data()), 0, 0, &got);
+        trace_load("setup asset load of " + writes_[w].asset +
+                   (!called ? " faulted"
+                    : got   ? " returned it"
+                            : " returned nothing"));
+    }
+    if (!called || !got) {
         *why = writes_[w].asset + " is gone and TryLoad did not load it again";
         return 0;
     }
@@ -2004,6 +2022,7 @@ void Looks::car_setup(uintptr_t actor)
         }
         return;
     }
+    const bool traced = std::exchange(setup_trace_, false);
     size_t found = 0;
     for (const auto &prop : r_.object_properties(cls)) {
         if (!prop.inner)
@@ -2027,7 +2046,9 @@ void Looks::car_setup(uintptr_t actor)
                 continue;
             found++;
             std::string why;
+            tracing_ = traced;
             uintptr_t look = setup_object(w, &why);
+            tracing_ = false;
             if (look && stock == look)
                 continue;
             uintptr_t back = 0;

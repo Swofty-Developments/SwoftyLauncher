@@ -82,9 +82,12 @@ private:
     const char *before_;
 };
 
-// The line for a fault a guarded call into the game swallowed, named by the thread's Step, else its Writing part. 0 when
-// this step, callee and faulting address were reported before, or MAX_SWALLOWED lines were.
-size_t format_swallowed(uint32_t code, const Place &at, const Place &callee, char *out, size_t cap);
+// Claims the line for a fault a guarded call into the game swallowed, on raw addresses, so a repeat looks nothing up:
+// the line's number from 1, or 0 when this step, callee and faulting address were claimed before or MAX_SWALLOWED were.
+size_t claim_swallowed(uint64_t at, uint64_t callee);
+
+// The claimed line, its step the thread's Step, else its Writing part.
+size_t format_swallowed(uint32_t code, const Place &at, const Place &callee, size_t seq, char *out, size_t cap);
 
 struct Fault {
     uint32_t code = 0;
