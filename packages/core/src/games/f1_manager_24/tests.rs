@@ -4225,8 +4225,8 @@ fn aside(core: &Path) -> PathBuf {
 }
 
 // Refuses to rename anything onto `core` while the file there is still in place.
-fn held(core: &Path) -> impl Fn(&Path, &Path) -> std::io::Result<()> + '_ {
-    |from, to| match to == core && core.exists() {
+fn held<'a>(core: &'a Path) -> impl Fn(&Path, &Path) -> std::io::Result<()> + 'a {
+    move |from, to| match to == core && core.exists() {
         true => Err(refused()),
         false => std::fs::rename(from, to),
     }

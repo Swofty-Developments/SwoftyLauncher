@@ -188,7 +188,7 @@ fn drop_old(game_dir: &Path) -> Vec<String> {
     run_in_game()
         .iter()
         .map(|name| old_of(&target(game_dir, &mods_dir(game_dir), name)))
-        .filter(|old| std::fs::remove_file(old).is_ok())
+        .filter(|old| crate::remove_placed(old).is_ok())
         .map(|old| format!("took {} out", old.display()))
         .collect()
 }
