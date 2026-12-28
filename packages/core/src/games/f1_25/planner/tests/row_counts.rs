@@ -32,7 +32,7 @@ fn database() -> Gvdb {
 
 fn add_set(label: &str) -> String {
     format!(
-        r#"{{"op":"db.add-row","table":"{SETS}.TrackDataSet","from":"{SETS}.TrackDataSet[_metadata_=f2_2023]","set":{{"_metadata_":"{label}"}}}}"#
+        r#"{{"op":"db.add-row","table":"{SETS}","from":"{SETS}.TrackDataSet[_metadata_=f2_2023]","set":{{"_metadata_":"{label}"}}}}"#
     )
 }
 

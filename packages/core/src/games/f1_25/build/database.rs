@@ -392,11 +392,15 @@ impl Pipeline<'_, '_> {
             .map(str::to_owned)
             .collect();
         if !imported.is_empty() {
-            let catalog = crate::dbedit::Catalog::open(run.store, run.game)?;
-            planner.keep_counts(
-                imported,
-                Box::new(move |key| crate::game_db::row_counts::keeps(&catalog, key)),
-            );
+            match crate::dbedit::Catalog::open(run.store, run.game) {
+                Ok(catalog) => planner.keep_counts(
+                    imported,
+                    Box::new(move |key| crate::game_db::row_counts::keeps(&catalog, key)),
+                ),
+                Err(e) => built.warnings.push(format!(
+                    "the game's row counts could not be read, so imported mods may lower them: {e}"
+                )),
+            }
         }
         let before = dangling(&db.db);
         let added = planner.apply_db_report(&mut db.db, &db.stock, tracked, &mut db_report)?;
