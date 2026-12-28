@@ -422,33 +422,49 @@ inline Places base_of(const Places &defaults, const Library &lib, int profile, c
 // How many elements a base places away from the game default.
 inline size_t moved_from(const Places &base, const Places &defaults) { return diff(base, defaults).size(); }
 
-// What the log says when the editor closes, at most `most` elements: by session tab, the elements switched on or off,
-// moved or resized since it opened, and the addon elements that tab leaves at their default, which in a session take
-// another session's placement (slots::pick), with the one they take and whether it is on. Empty when neither.
-inline std::string close_summary(const std::array<Places, PROFILES> &opened, const std::array<Places, PROFILES> &live,
-                                 const std::array<Places, PROFILES> &defaults, size_t most = 12)
+// Closing without saving: the preset layers go back to what they were when the editor opened; what the eye hid stays.
+inline void discard(Library &lib, const Library &at_open)
 {
-    auto placed = [&](int p, const std::string &comp) {
-        auto l = live[size_t(p)].find(comp);
-        auto d = defaults[size_t(p)].find(comp);
-        if (l == live[size_t(p)].end() || d == defaults[size_t(p)].end())
-            return false;
-        const Place &at = l->second;
-        return slots::placed({true, at.x, at.y, at.opacity, at.scale, at.enabled}, {true, d->second.x, d->second.y});
-    };
+    Hidden hidden = std::move(lib.hidden);
+    lib = at_open;
+    lib.hidden = std::move(hidden);
+}
+
+// Names by session tab, at most `most` of them.
+struct TabNames {
+    size_t most, named = 0, more = 0;
     std::string out;
-    size_t named = 0, more = 0;
+    int tab = -1;
+
+    void add(int profile, const std::string &name)
+    {
+        if (named >= most) {
+            more++;
+            return;
+        }
+        named++;
+        if (profile != tab)
+            out += (out.empty() ? "" : "; ") + std::string(kProfiles[profile].label) + ": ";
+        else
+            out += ", ";
+        tab = profile;
+        out += name;
+    }
+
+    std::string text() const { return more ? out + "; " + std::to_string(more) + " more" : out; }
+};
+
+// What the log says when the editor closes: the elements each session tab switched on or off, moved or resized since it
+// opened (`shown`), then the addon elements a session takes from another tab's entry, with whether that one is on.
+// The second is slots::pick's rule over the game's entries (`entries`) with the default the addon reads its slot with
+// (`reads`); a slot nothing has read is left out, as its rule is not known. Each part has its own limit.
+inline std::string close_summary(const std::array<Places, PROFILES> &opened, const std::array<Places, PROFILES> &shown,
+                                 const std::array<Places, PROFILES> &entries, const std::map<std::string, slots::Default> &reads,
+                                 size_t most = 12, size_t most_taken = 6)
+{
+    TabNames changed{most}, taken{most_taken};
     for (int p = 0; p < PROFILES; p++) {
-        std::string tab;
-        auto add = [&](const std::string &comp, const std::string &what) {
-            if (named >= most) {
-                more++;
-                return;
-            }
-            named++;
-            tab += (tab.empty() ? "" : ", ") + comp + " (" + what + ")";
-        };
-        for (const auto &[comp, now] : live[size_t(p)]) {
+        for (const auto &[comp, now] : shown[size_t(p)]) {
             auto was = opened[size_t(p)].find(comp);
             if (was == opened[size_t(p)].end())
                 continue;
@@ -462,25 +478,36 @@ inline std::string close_summary(const std::array<Places, PROFILES> &opened, con
             if (d.fields & SCALE)
                 also("resized");
             if (!what.empty())
-                add(comp, what);
+                changed.add(p, comp + " (" + what + ")");
         }
-        for (const auto &[comp, now] : live[size_t(p)]) {
-            if (!addon_slot(comp) || !defaults[size_t(p)].count(comp) || placed(p, comp))
+    }
+    for (int p = 0; p < PROFILES; p++) {
+        for (const auto &[comp, now] : shown[size_t(p)]) {
+            auto read = reads.find(comp);
+            if (read == reads.end())
+                continue;
+            auto placed = [&](int tab) {
+                auto it = entries[size_t(tab)].find(comp);
+                if (it == entries[size_t(tab)].end())
+                    return false;
+                const Place &at = it->second;
+                return slots::placed({true, at.x, at.y, at.opacity, at.scale, at.enabled}, read->second);
+            };
+            if (placed(p))
                 continue;
             for (const char *layout : slots::kLayouts) {
                 const int from = profile_of(layout);
-                if (from == p || !placed(from, comp))
+                if (from == p || !placed(from))
                     continue;
-                add(comp, std::string("takes ") + kProfiles[from].label + "'s placement, " +
-                              (live[size_t(from)].at(comp).enabled ? "on" : "off"));
+                taken.add(p, comp + " (" + kProfiles[from].label + "'s, " +
+                                 (entries[size_t(from)].at(comp).enabled ? "on" : "off") + ")");
                 break;
             }
         }
-        if (!tab.empty())
-            out += (out.empty() ? "" : "; ") + std::string(kProfiles[p].label) + ": " + tab;
     }
-    if (more)
-        out += "; " + std::to_string(more) + " more";
+    std::string out = changed.text();
+    if (taken.named)
+        out += (out.empty() ? "" : ". ") + std::string("Placements taken from another tab: ") + taken.text();
     return out;
 }
 

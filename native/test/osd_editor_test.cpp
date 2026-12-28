@@ -1395,24 +1395,77 @@ static void editor_gate_test()
 static void close_log()
 {
     const int race = o::profile_of("race"), tt = o::profile_of("time_trial");
-    std::array<o::Places, o::PROFILES> defs{}, opened{}, live{};
-    for (int p : {race, tt}) {
-        defs[size_t(p)] = defaults();
-        defs[size_t(p)]["swofty_acme_card"] = {0, 1, 1, 1, true};
-        opened[size_t(p)] = live[size_t(p)] = defs[size_t(p)];
-    }
-    expect(o::close_summary(opened, live, defs).empty(), "nothing changed and nothing borrowed writes no line");
+    std::array<o::Places, o::PROFILES> opened{};
+    for (int p : {race, tt})
+        opened[size_t(p)] = defaults();
+    std::array<o::Places, o::PROFILES> live = opened;
+    const std::map<std::string, hud::slots::Default> none;
+    expect(o::close_summary(opened, live, live, none).empty(), "nothing changed and nothing taken writes no line");
     live[size_t(race)]["minimap"].enabled = false;
     live[size_t(race)]["dial_f1"] = {2, -4, 1, 1.5f, true};
     live[size_t(race)]["speed_trap"].opacity = 0.5f;
-    expect(o::close_summary(opened, live, defs) == "RACE: dial_f1 (moved, resized), minimap (off)",
+    expect(o::close_summary(opened, live, live, none) == "RACE: dial_f1 (moved, resized), minimap (off)",
            "the close line names each element and what changed");
-    live[size_t(race)]["swofty_acme_card"].enabled = false;
-    expect(o::close_summary(opened, live, defs) == "RACE: dial_f1 (moved, resized), minimap (off), swofty_acme_card (off); "
-                                                   "TIME TRIAL: swofty_acme_card (takes RACE's placement, off)",
-           "a tab that leaves an addon element at its default names the placement it takes");
-    expect(o::close_summary(opened, live, defs, 2) == "RACE: dial_f1 (moved, resized), minimap (off); 2 more",
+    live[size_t(tt)]["speed_trap"].enabled = true;
+    expect(o::close_summary(opened, live, live, none) ==
+               "RACE: dial_f1 (moved, resized), minimap (off); TIME TRIAL: speed_trap (on)",
+           "changes on two tabs are named under each");
+    expect(o::close_summary(opened, live, live, none, 2) == "RACE: dial_f1 (moved, resized), minimap (off); 1 more",
            "the close line stops naming after its limit");
+}
+
+static void close_log_taken()
+{
+    const int race = o::profile_of("race"), tt = o::profile_of("time_trial");
+    std::array<o::Places, o::PROFILES> opened{};
+    std::map<std::string, hud::slots::Default> reads;
+    for (int i = 0; i < 8; i++) {
+        const std::string comp = "swofty_acme_" + std::to_string(i);
+        for (int p : {race, tt})
+            opened[size_t(p)][comp] = {0, 1, 1, 1, true};
+        reads[comp] = {true, 0, 1};
+    }
+    for (int p : {race, tt})
+        opened[size_t(p)]["minimap"] = {-8, -4, 1, 1, true};
+    std::array<o::Places, o::PROFILES> live = opened;
+    for (auto &[comp, place] : live[size_t(race)])
+        if (comp != "minimap")
+            place.x = 3;
+    opened = live;
+    live[size_t(tt)]["minimap"].enabled = false;
+    const std::string taken = o::close_summary(opened, live, live, reads);
+    expect(taken.rfind("TIME TRIAL: minimap (off). Placements taken from another tab: TIME TRIAL: swofty_acme_0 (RACE's, on), ",
+                       0) == 0,
+           "a change is named before the placements other tabs are taken from, which cannot push it out");
+    expect(taken.find("swofty_acme_5") != std::string::npos && taken.find("swofty_acme_6") == std::string::npos &&
+               taken.find("; 2 more") != std::string::npos,
+           "the taken placements have a limit of their own");
+
+    std::map<std::string, hud::slots::Default> one{{"swofty_acme_0", {true, 0, 1}}};
+    live[size_t(race)]["swofty_acme_0"].enabled = false;
+    opened = live;
+    expect(o::close_summary(opened, live, live, one) ==
+               "Placements taken from another tab: TIME TRIAL: swofty_acme_0 (RACE's, off)",
+           "a taken placement says whether it is on");
+    one["swofty_acme_0"] = {};
+    expect(o::close_summary(opened, live, live, one).empty(),
+           "a slot read without a default keeps its own tab's entry, as in a session");
+    expect(o::close_summary(opened, live, live, {}).empty(), "a slot nothing has read is left out");
+}
+
+static void discarding()
+{
+    const int race = o::profile_of("race");
+    o::Library at_open;
+    at_open.profiles[size_t(race)].edits["minimap"] = patch(o::POS, 1, 1);
+    o::Library lib = at_open;
+    lib.profiles[size_t(race)].edits["minimap"] = patch(o::SHOWN, 0, 0, false);
+    lib.profiles[size_t(race)].edits["dial_f1"] = patch(o::POS, 2, 2);
+    o::set_hidden(lib, race, "speed_trap", true);
+    o::discard(lib, at_open);
+    expect(o::same(lib.profiles[size_t(race)].edits, at_open.profiles[size_t(race)].edits),
+           "closing without saving puts the edits back");
+    expect(o::is_hidden(lib, race, "speed_trap"), "and keeps what the eye hid");
 }
 
 int main(int argc, char **argv)
@@ -1430,6 +1483,8 @@ int main(int argc, char **argv)
     history();
     scripted_undo();
     close_log();
+    close_log_taken();
+    discarding();
     hidden_logic();
     linked_panels();
     scripted_hide();
