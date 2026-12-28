@@ -3340,15 +3340,8 @@ fn menus_built_over_their_own_files_come_out_the_same_on_one_thread_and_on_sever
     settings.tile_images = vec!["home".into()];
     let root = std::env::temp_dir().join(format!("swofty-menus-in-place-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
-    let rels: BTreeSet<&str> = [ERPS, READS, PAUSE_ERPS, mfd::TEMPLATE_ERPS]
-        .into_iter()
-        .flatten()
-        .chain(&hub::ARCHIVES)
-        .chain(&track_select::ARCHIVES)
-        .chain(&track_select_gp::ARCHIVES)
-        .chain(&tile_image::SHARED)
-        .copied()
-        .collect();
+    let rels: BTreeSet<&str> = inputs().collect();
+    let unlisted = std::sync::Mutex::new(BTreeSet::new());
     let made = |name: &str, threads: usize| {
         let out = root.join(name);
         for rel in &rels {
@@ -3361,7 +3354,10 @@ fn menus_built_over_their_own_files_come_out_the_same_on_one_thread_and_on_sever
             &settings,
             &|rel| match rels.iter().any(|own| ui_file(own) == rel) {
                 true => out.join(rel),
-                false => stock(rel),
+                false => {
+                    unlisted.lock().unwrap().insert(rel.to_owned());
+                    stock(rel)
+                }
             },
             &|_, _| None,
             &out,
@@ -3404,5 +3400,7 @@ fn menus_built_over_their_own_files_come_out_the_same_on_one_thread_and_on_sever
         assert_eq!((several.1, several.2), (one.1.clone(), one.2.clone()));
         assert_eq!((several.3, several.4), (one.3.clone(), one.4.clone()));
     }
+    let unlisted = unlisted.into_inner().unwrap();
+    assert!(unlisted.is_empty(), "`inputs` lacks {unlisted:?}");
     std::fs::remove_dir_all(&root).ok();
 }

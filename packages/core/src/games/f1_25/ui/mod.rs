@@ -23,7 +23,7 @@ pub mod tile_image;
 pub mod track_select;
 pub mod track_select_gp;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -184,6 +184,21 @@ fn screen_flow(input: Input, flows_ui: &[u8], erp: &str, screen: &str) -> Result
     check::flow_loading(flows_ui, erp)?.ok_or_else(|| err(format!("no flow in flows.ui loads {erp}")))
 }
 
+/// The archives a menu build reads.
+fn inputs() -> impl Iterator<Item = &'static str> {
+    [ERPS, READS, PAUSE_ERPS, mfd::TEMPLATE_ERPS]
+        .into_iter()
+        .flatten()
+        .chain(&hub::ARCHIVES)
+        .chain(&track_select::ARCHIVES)
+        .chain(&track_select_gp::ARCHIVES)
+        .chain(&tile_image::SHARED)
+        .chain(&era::ARCHIVES)
+        .chain(&car_category::ARCHIVES)
+        .copied()
+        .chain(["flow_career_season_setup.erp"])
+}
+
 pub fn build(
     settings: &SessionSettings,
     input: Input,
@@ -233,9 +248,10 @@ pub fn build(
     let hubs = OnceLock::new();
     // A game file an addon changed is read from where it is written again, so a part reads what the parts before
     // it left of a file they share. The parts of one step share no file that any of them writes: the front end and
-    // the hub tabs read the resource names of persistent.erp and flow_persistent.erp, the hub tabs copy from
-    // flow_options.erp with the pause menu's edit, and the front end's tile images copy from flow_f1_world.erp as it
-    // is before the season picker's rows.
+    // the hub tabs read the resource names of persistent.erp and flow_persistent.erp, the front end also those of the
+    // player card's common_front_end.erp, the hub tabs copy from flow_options.erp with the pause menu's edit, and the
+    // front end's tile images copy from flow_f1_world.erp as it is before the season picker's rows. The parts are in
+    // the order whose first error is the one to show.
     let steps: Vec<Vec<Part>> = vec![
         vec![
             Box::new(|| {
@@ -271,6 +287,7 @@ pub fn build(
             }),
             Box::new(|| write_databases(&erp("databases.erp"), state.clone(), archives)),
             Box::new(|| write_flow_persistent(&erp("flow_persistent.erp"), lang, archives)),
+            Box::new(|| write_playercard(&erp(home_rows::PLAYERCARD_ARCHIVE), archives)),
         ],
         vec![
             Box::new(|| {
@@ -286,7 +303,6 @@ pub fn build(
                 Ok(())
             }),
             Box::new(|| write_leaderboard(&erp(LEADERBOARD_ARCHIVE), archives)),
-            Box::new(|| write_playercard(&erp(home_rows::PLAYERCARD_ARCHIVE), archives)),
             // The pause menu and the race HUD templates both edit flow_options.erp, in this order.
             Box::new(|| {
                 let mut build = MenuBuild::default();
@@ -311,6 +327,21 @@ pub fn build(
         ],
         vec![
             Box::new(|| {
+                let split = season_picker_split(settings);
+                let wrote = Wrote::by(|lines, warnings| {
+                    picker_rows(split, input, writer, out, lines, warnings, archives)
+                })?;
+                eras.set(wrote).ok();
+                Ok(())
+            }),
+            Box::new(|| {
+                let wrote = Wrote::by(|lines, warnings| {
+                    hub_tabs(settings, input, writer, out, lines, warnings, archives)
+                })?;
+                hubs.set(wrote).ok();
+                Ok(())
+            }),
+            Box::new(|| {
                 let time_trial = front.get().expect(PART_RAN).track_select;
                 let wrote = Wrote::by(|lines, warnings| {
                     track_select::write_screen(input, writer, out, time_trial, lines, warnings, archives)
@@ -328,27 +359,16 @@ pub fn build(
                 rounds.set(wrote).ok();
                 Ok(())
             }),
-            Box::new(|| {
-                let split = season_picker_split(settings);
-                let wrote = Wrote::by(|lines, warnings| {
-                    picker_rows(split, input, writer, out, lines, warnings, archives)
-                })?;
-                eras.set(wrote).ok();
-                Ok(())
-            }),
-            Box::new(|| {
-                let wrote = Wrote::by(|lines, warnings| {
-                    hub_tabs(settings, input, writer, out, lines, warnings, archives)
-                })?;
-                hubs.set(wrote).ok();
-                Ok(())
-            }),
         ],
     ];
+    // An addon's archive is read from that addon's folder, which can be on another drive than the game's.
+    let folders: BTreeSet<PathBuf> = inputs()
+        .filter_map(|rel| Some(input(&ui_file(rel)).parent()?.to_path_buf()))
+        .collect();
     let threads = readers(
-        flow_options
-            .parent()
-            .into_iter()
+        folders
+            .iter()
+            .map(PathBuf::as_path)
             .chain([out])
             .chain(archives.dir()),
     );
