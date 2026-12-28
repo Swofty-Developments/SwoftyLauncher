@@ -96,7 +96,7 @@ impl Shell {
                             .child(bio),
                     )
                 })
-                .children(self.manage_publishers(a, p)),
+                .children(self.manage_publishers(a)),
         )
     }
 
@@ -143,11 +143,11 @@ impl Shell {
             .py(px(22.))
             .child(box_head(tr("Published by"), None))
             .child(v_flex().pt(px(16.)).gap(px(14.)).children(rows))
-            .children(self.manage_publishers(a, p))
+            .children(self.manage_publishers(a))
     }
 
     /// The way to the portal's publishers section, on an addon the player publishes.
-    fn manage_publishers(&self, a: &Addon, p: Palette) -> Option<Div> {
+    fn manage_publishers(&self, a: &Addon) -> Option<Div> {
         let me = self.comment_me()?;
         a.published_by(&me).then(|| {
             let url = publishers_url(&a.id);
