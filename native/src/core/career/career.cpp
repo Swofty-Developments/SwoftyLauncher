@@ -121,6 +121,7 @@ void loaded(const SwoftyCareerState &s, const std::vector<std::string> &aliases,
     if (s.mode == SWOFTY_CAREER_MY_TEAM)
         career::game::heal_my_team();
     career::my_team::career_loaded();
+    career::ops::live::teammate_check_career_loaded();
     if (o.created)
         runtime::snapshots_career_new();
     std::string id = runtime::snapshots_career_loaded(s.key, s.mode, o.room, o.shared);
@@ -140,7 +141,7 @@ void hub_entered(const SwoftyCareerState &s)
     runtime::hub_calendar_team_hq();
     career::my_team::hub_entered();
     career::ops::live::repair_power_units_on_hub();
-    career::ops::live::check_teammate_rivals("Team HQ");
+    career::ops::live::request_teammate_check("Team HQ");
     fire(SWOFTY_EVENT_CAREER_HUB, 1, s.mode, &s);
 }
 

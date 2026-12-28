@@ -25,6 +25,7 @@
 #include "core/career/ops/lineup.hpp"
 #include "core/career/ops/ops_api.hpp"
 #include "core/career/ops/report_queue.hpp"
+#include "core/career/ops/rival.hpp"
 #include "core/career/ops/tables.hpp"
 #include "core/runtime/loader/core_rank.hpp"
 
@@ -389,6 +390,7 @@ void log_next_standings();
 void flow_frame(double, void *)
 {
     run_queued_reports();
+    run_teammate_check();
     if (runtime::standings_recount_frame())
         log_next_standings();
     refresh_standings();

@@ -93,6 +93,19 @@ rival::State read_state(uintptr_t &comp)
 {
     rival::State s;
     s.in_session = frontend::view::in_session();
+    uintptr_t at = 0;
+    uint32_t index = 0;
+    g::Season season{};
+    if (current_season(at, index) == SWOFTY_ASSET_OK && mem::read(at, season)) {
+        auto wb = reinterpret_cast<uintptr_t>(season.weekends_begin), we = reinterpret_cast<uintptr_t>(season.weekends_end);
+        size_t weekends = wb && we > wb && !((we - wb) % sizeof(void *)) ? (we - wb) / sizeof(void *) : 0;
+        s.season_read = true;
+        s.season = index;
+        s.weekends = weekends <= kMaxWeekends ? static_cast<uint32_t>(weekends) : 0;
+        s.weekend = season.current_weekend;
+        uintptr_t extra = rdv<uintptr_t>(at + kSeasonExtra);
+        s.season_extra = extra && mem::readable(extra, sizeof extra);
+    }
     uintptr_t e = entity();
     comp = e ? component("k_Career_RivalManagerComponentDesc") : 0;
     std::vector<uintptr_t> list;
@@ -111,19 +124,6 @@ rival::State read_state(uintptr_t &comp)
     s.component_ready = true;
     for (uintptr_t offset : kComponentPointers)
         s.component_ready = s.component_ready && rdv<uintptr_t>(comp + offset) != 0;
-    uintptr_t at = 0;
-    uint32_t index = 0;
-    g::Season season{};
-    if (current_season(at, index) != SWOFTY_ASSET_OK || !mem::read(at, season))
-        return s;
-    auto wb = reinterpret_cast<uintptr_t>(season.weekends_begin), we = reinterpret_cast<uintptr_t>(season.weekends_end);
-    size_t weekends = wb && we > wb && !((we - wb) % sizeof(void *)) ? (we - wb) / sizeof(void *) : 0;
-    s.season_read = true;
-    s.season = index;
-    s.weekends = weekends <= kMaxWeekends ? static_cast<uint32_t>(weekends) : 0;
-    s.weekend = season.current_weekend;
-    uintptr_t extra = rdv<uintptr_t>(at + kSeasonExtra);
-    s.season_extra = extra && mem::readable(extra, sizeof extra);
     return s;
 }
 
@@ -152,37 +152,43 @@ rival::Ledger &ledger()
 
 void say(const std::string &text) { swofty::log("[career] %s", text.c_str()); }
 
-} // namespace
-
-void check_teammate_rivals(const char *moment)
+rival::Pending &pending()
 {
-    std::string career;
-    if (!career_key(career))
-        return;
-    if (!on_flow_thread()) {
-        std::string line = std::string("teammate rival (") + moment + "): not checked, off the flow thread";
-        if (ledger().say(line))
-            say(line);
-        return;
-    }
+    static rival::Pending p;
+    return p;
+}
+
+void check(const std::string &moment, const std::string &career)
+{
     uintptr_t comp = 0;
     rival::State s = read_state(comp);
+    std::string where = rival::place(moment, s);
     std::string key = rival::weekend_key(career, s.season, s.weekend);
     if (ledger().taken(key))
         return;
     auto refresh = reinterpret_cast<g::Game_Rivalry_RebuildTeamPastRivalries_t *>(bind("Game_Rivalry_RebuildTeamPastRivalries"));
     rival::Decision d = rival::decide(s, refresh_wanted(), runtime::verified_build(), refresh != nullptr);
-    if (d.act == rival::Act::Nothing) {
-        std::string line = std::string("teammate rival (") + moment + "): " + d.why;
-        if (!d.why.empty() && ledger().say(key + line))
+    if (d.act == rival::Act::Nothing && !d.why.empty()) {
+        std::string line = "teammate rival (" + where + "): " + d.why;
+        if (ledger().say(key + line))
             say(line);
         return;
     }
     labels();
     rival::Label drivers = [](uint32_t stat) { return driver_name(stat); }, teams = [](uint32_t stat) { return team_name(stat); };
+    for (auto &x : d.left) {
+        std::string line = rival::left_line(where, x, drivers, teams);
+        if (ledger().say(key + line))
+            say(line);
+    }
+    if (d.act == rival::Act::Nothing) {
+        if (d.left.empty() && ledger().say(key + "/match"))
+            say(rival::match_line(where, s, drivers, teams));
+        return;
+    }
     std::string outcome = d.act == rival::Act::Wait ? "not now: " + d.why : d.act == rival::Act::Report ? d.why : "refreshing";
     for (auto &x : d.stale) {
-        std::string line = rival::stale_line(moment, x, drivers, teams, outcome);
+        std::string line = rival::stale_line(where, x, drivers, teams, outcome);
         if (d.act != rival::Act::Wait || ledger().say(key + line))
             say(line);
     }
@@ -194,7 +200,7 @@ void check_teammate_rivals(const char *moment)
     auto before = all_entries(comp);
     refresh(reinterpret_cast<void *>(comp));
     for (auto &x : rival::ended_others(before, all_entries(comp)))
-        say("teammate rival (" + std::string(moment) + "): the refresh also ended a rivalry of type " + std::to_string(x.type) +
+        say("teammate rival (" + where + "): the refresh also ended a rivalry of type " + std::to_string(x.type) +
             (rival::no_key(x.rival) ? std::string() : " with " + driver_name(x.rival >> 16)));
     uintptr_t again = 0;
     rival::State after = read_state(again);
@@ -202,10 +208,31 @@ void check_teammate_rivals(const char *moment)
         for (auto &e : t.entries)
             if (e.type == rival::kTeammate) {
                 const rival::Seat *seat = rival::seat_of(after.seats, e.rival);
-                say("teammate rival (" + std::string(moment) + "): now " + driver_name(t.owner >> 16) + " has " +
+                say("teammate rival (" + where + "): now " + driver_name(t.owner >> 16) + " has " +
                     rival::named(drivers, e.rival) + " of " + rival::named(teams, seat ? seat->team : rival::kNone) + " listed" +
                     (e.finished ? " (over)" : ""));
             }
+}
+
+} // namespace
+
+void request_teammate_check(const char *moment)
+{
+    std::string career;
+    if (career_key(career))
+        pending().ask(moment, career);
+}
+
+void teammate_check_career_loaded() { pending().loaded(); }
+
+void run_teammate_check()
+{
+    std::string career;
+    auto now = [&] {
+        career_key(career);
+        return career;
+    };
+    rival::step(pending(), ledger(), on_flow_thread(), now, [&](const std::string &moment) { check(moment, career); });
 }
 
 } // namespace career::ops::live
