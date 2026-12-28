@@ -3,6 +3,7 @@
 #include "core/career/career_entity.hpp"
 #include "core/career/my_team/my_team.hpp"
 #include "core/career/ops/power_units.hpp"
+#include "core/career/ops/rival.hpp"
 
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
@@ -139,6 +140,7 @@ void hub_entered(const SwoftyCareerState &s)
     runtime::hub_calendar_team_hq();
     career::my_team::hub_entered();
     career::ops::live::repair_power_units_on_hub();
+    career::ops::live::check_teammate_rivals("Team HQ");
     fire(SWOFTY_EVENT_CAREER_HUB, 1, s.mode, &s);
 }
 
