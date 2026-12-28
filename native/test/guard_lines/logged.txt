@@ -536,6 +536,10 @@
 [overlay] pad focus hold armed: a DirectInput gamepad's buttons and hats are held for an addon that asks
 [overlay] focus of %s (%llu ms, controllers %s): key presses kept from the game:%s, let through:%s; releases kept:%s, let through:%s; text key messages kept %u, let through %u; pad bits kept:%s, let through:%s
 
+[log session/audio_zone_guard.cpp]
+[session] track audio guard: a track line has no zone entries (line 0 holds %llu, line 1 holds %llu); the track audio step that would divide by zero is skipped
+[session] track audio guard off: this build does not resolve the track audio update
+
 [log session/camera_target_key_guard.cpp]
 [camera] a camera event handler (%c) found a target table entry with no key, as happens right after a session ends; the entry is read as having no entity instead of faulting%s
 

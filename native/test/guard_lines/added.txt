@@ -328,3 +328,8 @@ armed [render] spare heap guard armed: a spare block of graphics memory that Win
 off [acclim] track acclimatisation mode guard off (SWOFTY_ACCLIM_GUARD=%s)
 failed [acclim] track acclimatisation mode guard: the hook failed: %s
 armed [acclim] track acclimatisation mode guard armed: a programme loaded before any game mode is read without one instead of faulting
+
+[hook audio_zones]
+off [session] track audio guard off (SWOFTY_AUDIO_ZONE_GUARD=%s)
+failed [session] track audio guard: the hook failed: %s
+armed [session] track audio guard armed: a track line without zone entries is skipped instead of dividing by zero

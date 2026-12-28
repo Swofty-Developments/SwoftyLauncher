@@ -61,6 +61,7 @@ enum class CoreRank : uint8_t {
     spare_heap,
     track_limit,
     acclim_mode,
+    audio_zones,
     player_name,
     items,
     ui,
