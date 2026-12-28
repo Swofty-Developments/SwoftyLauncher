@@ -14,6 +14,7 @@
 #include "core/diagnostics/crash/report_sections.hpp"
 #include "core/diagnostics/crash/report_writer.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
+#include "core/runtime/files.hpp"
 #include "core/runtime/loader/bindings.hpp"
 #include "core/runtime/stage.hpp"
 #include "safetyhook.hpp"
@@ -36,12 +37,14 @@ constinit ProcessInfo process{};
 
 namespace {
 
-/* One loader.log line about the player's hardware_settings_config.xml, written at attach before the game's
+/* Two loader.log lines about the player's hardware_settings_config.xml, written at attach before the game's
    InitSequence reads it: its Documents path, whether that is under OneDrive, its size and attributes, and a read
-   test that opens without recalling a cloud-only file and does not read one at all. */
+   test that opens without recalling a cloud-only file and does not read one at all; then its speed and texture
+   settings. */
 void log_hardware_settings()
 {
     hw_settings::Probe p;
+    std::string xml;
     wchar_t docs[MAX_PATH] = {};
     using GetFolder = HRESULT(WINAPI *)(HWND, int, HANDLE, DWORD, LPWSTR);
     HMODULE shell = GetModuleHandleW(L"shell32.dll");
@@ -60,6 +63,7 @@ void log_hardware_settings()
             p.attrs = fa.dwFileAttributes;
             p.size = (uint64_t(fa.nFileSizeHigh) << 32) | fa.nFileSizeLow;
             if (!hw_settings::cloud_only(p.attrs)) {
+                xml = runtime::read_file(path, 1 << 20);
                 p.read_tried = true;
                 HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | 0x00100000, nullptr);
@@ -77,6 +81,7 @@ void log_hardware_settings()
         }
     }
     logger.api->log("%s", hw_settings::line(p).c_str());
+    logger.api->log("%s", hw_settings::quality_line(p, xml).c_str());
 }
 
 }
