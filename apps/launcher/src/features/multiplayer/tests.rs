@@ -4404,6 +4404,42 @@ mod room_copies {
     }
 
     #[test]
+    fn the_addon_the_launcher_keeps_is_never_another_copy() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        let before = state.clone();
+        state.members = vec![other("Ana", true, &["Simplified for Swofty 0.14.6"])];
+        note_other_copies(&mut state);
+        assert_eq!(state.steps, before.steps);
+        state.members = vec![other(
+            "Ana",
+            true,
+            &["Simplified for Swofty 0.14.6", "Snowfall 1.0.0"],
+        )];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Snowfall 1.0.0"]
+        );
+    }
+
+    #[test]
+    fn another_version_of_the_addon_the_launcher_keeps_asks_for_an_update() {
+        let version = |v: &str| semver::Version::parse(v).unwrap();
+        let line = super::super::model::blocker_line(
+            &swofty_core::online::multiplayer::matching::Blocker::Managed {
+                name: "Simplified for Swofty".into(),
+                version: version("0.14.6"),
+                mine: Some(version("0.14.5")),
+            },
+        );
+        assert_eq!(
+            line,
+            "The host has Simplified for Swofty 0.14.6 and you have 0.14.5; whoever has the older one should update Swofty Launcher and restart it"
+        );
+    }
+
+    #[test]
     fn the_host_sees_which_guest_has_another_copy() {
         let mut state = stepped(Phase::InLobby, true, vec![step("addons", "done")]);
         state.members = vec![

@@ -532,11 +532,16 @@ fn other_copies_title(count: usize) -> String {
 /// reads here; a career goes on.
 pub(crate) fn note_other_copies(state: &mut SessionState) {
     let hosting = state.host;
-    let differing: Vec<(&str, &[String])> = state
+    let managed = format!("{} ", swofty_core::updates::managed::NAME);
+    let differing: Vec<(&str, Vec<String>)> = state
         .members
         .iter()
-        .filter(|m| !m.me && (hosting || m.host) && !m.other_copies.is_empty())
-        .map(|m| (m.name.as_str(), m.other_copies.as_slice()))
+        .filter(|m| !m.me && (hosting || m.host))
+        .map(|m| {
+            let theirs = m.other_copies.iter().filter(|a| !a.starts_with(&managed));
+            (m.name.as_str(), theirs.cloned().collect::<Vec<_>>())
+        })
+        .filter(|(_, addons)| !addons.is_empty())
         .collect();
     if differing.is_empty() {
         return;

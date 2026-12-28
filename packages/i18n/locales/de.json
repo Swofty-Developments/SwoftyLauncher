@@ -1877,6 +1877,8 @@
   "The host plays on Swofty Launcher {version}; update to the same version to join": "Der Host spielt mit Swofty Launcher {version}; aktualisiere auf dieselbe Version, um beizutreten",
   "Your F1 25 is another version than the host's": "Dein F1 25 hat eine andere Version als das des Hosts",
   "Your F1 25 content differs from the host's": "Die Inhalte deines F1 25 unterscheiden sich von denen des Hosts",
+  "The host has {name} {version} and you have {mine}; whoever has the older one should update Swofty Launcher and restart it": "Der Host hat {name} {version} und du hast {mine}; wer die ältere Version hat, sollte Swofty Launcher aktualisieren und neu starten",
+  "Install {name} to join: the host has {version}": "Installiere {name}, um beizutreten: Der Host hat {version}",
   "The host's launcher has {name} {version} built in; update to the same version to join": "Der Launcher des Hosts hat {name} {version} eingebaut; aktualisiere auf dieselbe Version, um beizutreten",
   "{name} {version} isn't on the Addon Browser": "{name} {version} ist nicht im Addon-Browser",
   "The Addon Browser's {name} {version} isn't the host's copy": "{name} {version} im Addon-Browser ist nicht die Kopie des Hosts",
