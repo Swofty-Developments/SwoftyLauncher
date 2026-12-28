@@ -27,7 +27,7 @@ static Tracker tracker(uint32_t owner, uint32_t rival, bool finished = false)
 
 // Player 1 and driver 2 at team 10, driver 3 at team 20; the rivalry names
 // `rival`.
-static State career(uint32_t rival, bool finished = false)
+static State listing(uint32_t rival, bool finished = false)
 {
     State s;
     s.lists_read = true;
@@ -48,33 +48,33 @@ static Act act(const State &s, bool enabled = true, bool proven = true, bool bou
 int main()
 {
     {
-        CHECK(act(career(2)) == Act::Nothing);
-        CHECK(act(career(2), false) == Act::Nothing);
+        CHECK(act(listing(2)) == Act::Nothing);
+        CHECK(act(listing(2), false) == Act::Nothing);
     }
     {
-        Decision d = decide(career(3), true, true, true);
+        Decision d = decide(listing(3), true, true, true);
         CHECK(d.act == Act::Refresh);
         CHECK(d.stale.size() == 1 && d.stale[0].why == Why::OtherTeam && d.stale[0].rival_team == key(20));
-        Decision off = decide(career(3), false, true, true);
+        Decision off = decide(listing(3), false, true, true);
         CHECK(off.act == Act::Report && off.stale.size() == 1 && !off.why.empty());
-        CHECK(act(career(3), true, false) == Act::Report);
-        CHECK(act(career(3), true, true, false) == Act::Report);
+        CHECK(act(listing(3), true, false) == Act::Report);
+        CHECK(act(listing(3), true, true, false) == Act::Report);
     }
     {
-        Decision d = decide(career(2, true), true, true, true);
+        Decision d = decide(listing(2, true), true, true, true);
         CHECK(d.act == Act::Refresh && d.stale[0].why == Why::Finished);
     }
     {
-        State s = career(3);
+        State s = listing(3);
         s.seats[2] = {key(3), kNone, false};
         Decision d = decide(s, true, true, true);
         CHECK(d.act == Act::Refresh && d.stale[0].why == Why::Released);
         // A rival who is no entrant at all is kept by the game, so there is nothing
         // to call it for.
-        CHECK(act(career(99)) == Act::Nothing);
+        CHECK(act(listing(99)) == Act::Nothing);
     }
     {
-        State s = career(3);
+        State s = listing(3);
         s.weekends = 0;
         CHECK(act(s) == Act::Wait);
         s.weekends = 10;
@@ -84,29 +84,29 @@ int main()
         CHECK(act(s) == Act::Refresh);
     }
     {
-        State s = career(3);
+        State s = listing(3);
         s.in_session = true;
         CHECK(act(s) == Act::Wait);
-        s = career(3);
+        s = listing(3);
         s.season_read = false;
         CHECK(act(s) == Act::Wait);
-        s = career(3);
+        s = listing(3);
         s.season_extra = false;
         CHECK(act(s) == Act::Wait);
-        s = career(3);
+        s = listing(3);
         s.component_ready = false;
         CHECK(act(s) == Act::Wait);
-        s = career(3);
+        s = listing(3);
         s.lists_read = false;
         CHECK(act(s) == Act::Nothing);
     }
     {
         // Two players: one rival is wrong, then the other player is without a seat.
-        State s = career(2);
+        State s = listing(2);
         s.trackers.push_back(tracker(3, 2));
         Decision d = decide(s, true, true, true);
         CHECK(d.act == Act::Refresh && d.stale.size() == 1 && d.stale[0].owner == key(3));
-        s = career(3);
+        s = listing(3);
         s.trackers.push_back(tracker(4, 1));
         CHECK(act(s) == Act::Wait);
     }
@@ -129,7 +129,7 @@ int main()
     }
     {
         Label name = [](uint32_t id) { return std::to_string(id); };
-        Decision d = decide(career(3), false, true, true);
+        Decision d = decide(listing(3), false, true, true);
         std::string line = stale_line("Team HQ", d.stale[0], name, name, d.why);
         CHECK(line == "teammate rival (Team HQ): 1 of 10 has 3 of 20 listed, and "
                       "he drives for another team; "
