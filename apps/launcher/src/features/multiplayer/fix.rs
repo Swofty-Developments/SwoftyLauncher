@@ -538,7 +538,11 @@ pub(crate) fn note_other_copies(state: &mut SessionState) {
         .iter()
         .filter(|m| !m.me && (hosting || m.host))
         .map(|m| {
-            let theirs = m.other_copies.iter().filter(|a| !a.starts_with(&managed));
+            let is_managed = |a: &str| {
+                a.strip_prefix(&managed)
+                    .is_some_and(|v| semver::Version::parse(v).is_ok())
+            };
+            let theirs = m.other_copies.iter().filter(|a| !is_managed(a));
             (m.name.as_str(), theirs.cloned().collect::<Vec<_>>())
         })
         .filter(|(_, addons)| !addons.is_empty())

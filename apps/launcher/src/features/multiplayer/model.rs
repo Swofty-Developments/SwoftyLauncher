@@ -148,20 +148,25 @@ pub(crate) fn blocker_line(b: &Blocker) -> String {
             name,
             version,
             mine: Some(mine),
-        } => trf!(
-            "The host has {name} {version} and you have {mine}; whoever has the older one should update Swofty Launcher and restart it",
+        } if mine < version => trf!(
+            "Your {name} is {mine} and the host has {version}; press Update in Swofty Launcher, restarting it first if Play doesn't say Update",
             name = name,
-            version = version,
-            mine = mine
+            mine = mine,
+            version = version
         ),
         Blocker::Managed {
             name,
             version,
-            mine: None,
+            mine: Some(mine),
         } => trf!(
-            "Install {name} to join: the host has {version}",
+            "The host's {name} is {version}, older than your {mine}; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update",
             name = name,
-            version = version
+            version = version,
+            mine = mine
+        ),
+        Blocker::Managed { name, mine: None, .. } => trf!(
+            "You don't have {name} yet. Swofty Launcher installs it by itself: restart it, wait for that to finish, then join",
+            name = name
         ),
         Blocker::Builtin { name, version } => trf!(
             "The host's launcher has {name} {version} built in; update to the same version to join",

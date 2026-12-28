@@ -4413,30 +4413,39 @@ mod room_copies {
         state.members = vec![other(
             "Ana",
             true,
-            &["Simplified for Swofty 0.14.6", "Snowfall 1.0.0"],
+            &[
+                "Simplified for Swofty 0.14.6",
+                "Simplified for Swofty Extras 1.0.0",
+                "Snowfall 1.0.0",
+            ],
         )];
         note_other_copies(&mut state);
         let problem = state.steps[0].problem.as_ref().unwrap();
         assert_eq!(
             super::super::model::fix_lines(&problem.fix_plan),
-            ["Snowfall 1.0.0"]
+            ["Simplified for Swofty Extras 1.0.0", "Snowfall 1.0.0"]
         );
     }
 
     #[test]
-    fn another_version_of_the_addon_the_launcher_keeps_asks_for_an_update() {
+    fn another_version_of_the_addon_the_launcher_keeps_says_who_is_behind() {
         let version = |v: &str| semver::Version::parse(v).unwrap();
-        let line = super::super::model::blocker_line(
-            &swofty_core::online::multiplayer::matching::Blocker::Managed {
+        let line = |mine: Option<&str>| {
+            super::super::model::blocker_line(&swofty_core::online::multiplayer::matching::Blocker::Managed {
                 name: "Simplified for Swofty".into(),
                 version: version("0.14.6"),
-                mine: Some(version("0.14.5")),
-            },
+                mine: mine.map(version),
+            })
+        };
+        assert_eq!(
+            line(Some("0.14.5")),
+            "Your Simplified for Swofty is 0.14.5 and the host has 0.14.6; press Update in Swofty Launcher, restarting it first if Play doesn't say Update"
         );
         assert_eq!(
-            line,
-            "The host has Simplified for Swofty 0.14.6 and you have 0.14.5; whoever has the older one should update Swofty Launcher and restart it"
+            line(Some("0.15.0")),
+            "The host's Simplified for Swofty is 0.14.6, older than your 0.15.0; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update"
         );
+        assert!(line(None).contains("installs it by itself"));
     }
 
     #[test]
