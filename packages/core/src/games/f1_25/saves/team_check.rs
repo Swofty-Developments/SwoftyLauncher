@@ -172,7 +172,7 @@ pub(super) fn cached(path: &Path, read: impl FnOnce() -> Option<SaveParts>) -> O
             .map(|(_, _, parts)| parts.clone())
     };
     if let Some(parts) = READ.lock().ok().and_then(|map| held(&map)) {
-        return parts;
+        return Some(parts);
     }
     let parts = read()?;
     if let Ok(mut map) = READ.lock() {
