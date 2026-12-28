@@ -11,6 +11,14 @@ pub fn stock_removals_line(name: &str, n: usize) -> String {
     )
 }
 
+/// The build warning for `n` lowered row counts of the imported mod `name`.
+pub fn kept_counts_line(name: &str, n: usize) -> String {
+    format!(
+        "{name}: made for an older version of the game: {n} lower row count(s) in its database left out; rows above a \
+         lower count are hidden, and the game doesn't start or crashes without them"
+    )
+}
+
 /// The build warning for `n` removals of records the tracks add that addon `name` asked for.
 pub fn track_removals_line(name: &str, n: usize) -> String {
     format!(

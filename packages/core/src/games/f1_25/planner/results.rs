@@ -5,7 +5,7 @@ use crate::asset::Op;
 use crate::dbedit::deps::Copy;
 use crate::game_db::entrant_lists::StockLists;
 
-use super::{Planned, Planner, Target};
+use super::{CountGuard, Planned, Planner, Target};
 
 impl<'a> Planner<'a> {
     /// Gives the rows `add-row` gives an id of its own the ids `ids` keeps; see [`Planner::take_row_ids`].
@@ -52,6 +52,21 @@ impl<'a> Planner<'a> {
     /// Per addon id, the removals of records the tracks added that the last `apply_db` left out.
     pub fn take_track_removals(&mut self) -> BTreeMap<String, usize> {
         std::mem::take(&mut self.track_removals)
+    }
+
+    /// The addons whose ops add database changes.
+    pub fn db_addons(&self) -> BTreeSet<&str> {
+        self.db.iter().map(|(o, _)| o.addon.as_str()).collect()
+    }
+
+    /// Leaves out each change of `addons` that lowers a row count `keeps` names; see [`Planner::take_kept_counts`].
+    pub fn keep_counts(&mut self, addons: BTreeSet<String>, keeps: Box<dyn Fn(u64) -> bool>) {
+        self.counts = Some(CountGuard { addons, keeps });
+    }
+
+    /// Per addon id, the lowered row counts the last `apply_db` left out.
+    pub fn take_kept_counts(&mut self) -> BTreeMap<String, usize> {
+        std::mem::take(&mut self.kept_counts)
     }
 
     /// Watches the game's entrant `lists` for an addon's ops that rename or remove one; see [`Planner::take_kept_lists`].

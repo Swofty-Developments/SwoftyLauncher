@@ -23,8 +23,8 @@ mod tests;
 
 use self::lines::{hidden_rows_line, stat_row};
 pub use self::lines::{
-    kept_lists_line, lost_entrants_line, moved_stat_id_line, stock_removals_line, track_removals_line,
-    waiting_lines,
+    kept_counts_line, kept_lists_line, lost_entrants_line, moved_stat_id_line, stock_removals_line,
+    track_removals_line, waiting_lines,
 };
 
 pub const FEATURES_FILE: &str = "swofty/addons/core/features.json";
@@ -126,6 +126,12 @@ pub struct Planned {
     pub record_names: BTreeMap<u64, String>,
 }
 
+// The addons that may not lower a row count, and which records are such counts.
+struct CountGuard {
+    addons: BTreeSet<String>,
+    keeps: Box<dyn Fn(u64) -> bool>,
+}
+
 pub struct Planner<'a> {
     features: &'a Features,
     opt_in: &'a BTreeSet<Kind>,
@@ -147,6 +153,8 @@ pub struct Planner<'a> {
     stock_removals: BTreeMap<String, usize>,
     track_removals: BTreeMap<String, usize>,
     lists: Option<StockLists>,
+    counts: Option<CountGuard>,
+    kept_counts: BTreeMap<String, usize>,
     kept_lists: BTreeMap<String, Vec<String>>,
     copies: Vec<Copy>,
     lenient: BTreeMap<String, String>,

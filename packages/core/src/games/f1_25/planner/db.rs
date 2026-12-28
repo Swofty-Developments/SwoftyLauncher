@@ -15,13 +15,14 @@ use crate::ops::{
 };
 use crate::{Error, Result};
 
-use super::{Planner, Target, moved_stat_id_line, stat_row};
+use super::{CountGuard, Planner, Target, moved_stat_id_line, stat_row};
 
 // Field names, the ids that the addons after this one set on the rows they add, and the install's kept row ids.
 struct Reserving<'a> {
     names: Names<'a>,
     later: &'a HashSet<(String, i64)>,
     row_ids: Option<crate::row_ids::Scoped<'a>>,
+    counts: Option<&'a dyn Fn(u64) -> bool>,
 }
 
 impl FieldNames for Reserving<'_> {
@@ -41,6 +42,10 @@ impl FieldNames for Reserving<'_> {
         self.names.track(key)
     }
 
+    fn keeps_count(&self, key: u64) -> bool {
+        self.counts.is_some_and(|keeps| keeps(key))
+    }
+
     fn reserved(&self, table: &str, row: &str, id: i64) -> bool {
         self.later.contains(&(format!("{table}.{row}"), id))
     }
@@ -56,6 +61,7 @@ struct Shared<'a> {
     stock: &'a HashSet<u64>,
     tracks: &'a HashSet<u64>,
     row_ids: Option<&'a RefCell<crate::row_ids::Store>>,
+    counts: Option<&'a CountGuard>,
 }
 
 impl<'a> Shared<'a> {
@@ -70,6 +76,10 @@ impl<'a> Shared<'a> {
             },
             later,
             row_ids: self.row_ids.map(|store| crate::row_ids::Scoped { addon, store }),
+            counts: self
+                .counts
+                .filter(|g| g.addons.contains(addon))
+                .map(|g| &*g.keeps as &dyn Fn(u64) -> bool),
         }
     }
 }
@@ -122,6 +132,7 @@ impl<'a> Planner<'a> {
         let mut added = Vec::new();
         let pending = std::mem::take(&mut self.db);
         let row_ids = self.row_ids.take();
+        let counts = self.counts.take();
         if let Some(ids) = &row_ids {
             let mut ids = ids.borrow_mut();
             ids.building(pending.iter().map(|(o, _)| o.addon.clone()));
@@ -143,6 +154,7 @@ impl<'a> Planner<'a> {
             stock,
             tracks,
             row_ids: row_ids.as_ref(),
+            counts: counts.as_ref(),
         };
         let mut waiting = Vec::new();
         let mut grew: Vec<String> = Vec::new();
@@ -399,7 +411,7 @@ impl<'a> Planner<'a> {
                     "{e}, even after every addon's changes{}",
                     self.removed_note(origin, e, db)
                 ),
-                _ => e.to_string(),
+                _ => format!("{e}{}", self.lowered_note(origin, &e.to_string())),
             })
             .collect();
         match self.lenient.get(&origin.addon) {
@@ -439,6 +451,43 @@ impl<'a> Planner<'a> {
         format!(
             ": {edits} edits that row, but {list} {verb} it earlier in the load. Turn {list} off, or move {them} after {edits}"
         )
+    }
+
+    // Which other addon to turn off when `error` is a row `origin` adds landing on a place already taken: the last one
+    // that lowered the count of a table on that row's path to the row or below. Empty when none did.
+    fn lowered_note(&self, origin: &Origin, error: &str) -> String {
+        let Some(path) = error
+            .strip_suffix(" already exists")
+            .and_then(|e| e.split_whitespace().last())
+        else {
+            return String::new();
+        };
+        let number = |v: &Option<String>| v.as_deref().and_then(|v| v.trim().parse::<usize>().ok());
+        let parts: Vec<&str> = path.split('.').collect();
+        for (at, part) in parts.iter().enumerate() {
+            let Some((word, row)) = part.rsplit_once('_') else {
+                continue;
+            };
+            let Ok(row) = row.parse::<usize>() else {
+                continue;
+            };
+            let key = fnv1a64(instance_count_path(&parts[..at].join("."), word));
+            let by = self.rewrites.iter().rev().find(|(rank, r)| {
+                r.key == key
+                    && self.ranks[*rank].addon != origin.addon
+                    && number(&r.now)
+                        .zip(number(&r.was))
+                        .is_some_and(|(now, was)| now < was && now <= row)
+            });
+            if let Some((rank, _)) = by {
+                let other = self.name(&self.ranks[*rank].addon);
+                return format!(
+                    ": {other} lowers the number of rows in that table, so a row already there is in the way. \
+                     Turn {other} off"
+                );
+            }
+        }
+        String::new()
     }
 
     // The addons before `origin` in load order whose ops removed or renamed a row that `e`'s path selects, in load
@@ -524,6 +573,9 @@ impl<'a> Planner<'a> {
         self.rewrites.extend(ours.rewrites.into_iter().map(|r| (rank, r)));
         if ours.stock_removals > 0 {
             *self.stock_removals.entry(origin.addon.clone()).or_default() += ours.stock_removals;
+        }
+        if ours.kept_counts > 0 {
+            *self.kept_counts.entry(origin.addon.clone()).or_default() += ours.kept_counts;
         }
         if ours.track_removals > 0 {
             *self.track_removals.entry(origin.addon.clone()).or_default() += ours.track_removals;

@@ -39,6 +39,8 @@ impl<'a> Planner<'a> {
             overlays: None,
             mipmaps: None,
             row_ids: None,
+            counts: None,
+            kept_counts: BTreeMap::new(),
             keep_list_rows: true,
             kept_pools: BTreeSet::new(),
         }

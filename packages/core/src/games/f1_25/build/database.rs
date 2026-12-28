@@ -23,7 +23,9 @@ use crate::game_db::missing_entrants;
 use crate::game_db::owned::Added;
 use crate::game_db::record_entrants;
 use crate::online::multiplayer::fingerprint;
-use crate::planner::{Planner, Route, kept_lists_line, stock_removals_line, track_removals_line};
+use crate::planner::{
+    Planner, Route, kept_counts_line, kept_lists_line, stock_removals_line, track_removals_line,
+};
 use crate::profile::conflicts::MissingEntrants;
 use crate::stdlib::deps::Std;
 use crate::{Error, Result, io_err};
@@ -383,6 +385,19 @@ impl Pipeline<'_, '_> {
         let mut db_report = crate::ops::DbReport::default();
         planner.keep_entrant_lists(crate::game_db::entrant_lists::StockLists::new(&db.shipped_db));
         planner.keep_row_ids(row_ids);
+        let imported: BTreeSet<String> = planner
+            .db_addons()
+            .into_iter()
+            .filter(|id| run.imported(id))
+            .map(str::to_owned)
+            .collect();
+        if !imported.is_empty() {
+            let catalog = crate::dbedit::Catalog::open(run.store, run.game)?;
+            planner.keep_counts(
+                imported,
+                Box::new(move |key| crate::game_db::row_counts::keeps(&catalog, key)),
+            );
+        }
         let before = dangling(&db.db);
         let added = planner.apply_db_report(&mut db.db, &db.stock, tracked, &mut db_report)?;
         let broken: BTreeSet<Dangling> = dangling(&db.db).difference(&before).cloned().collect();
@@ -546,6 +561,9 @@ impl Pipeline<'_, '_> {
         }
         for (id, n) in planner.take_track_removals() {
             built.warnings.push(track_removals_line(&run.name(&id), n));
+        }
+        for (id, n) in planner.take_kept_counts() {
+            built.warnings.push(kept_counts_line(&run.name(&id), n));
         }
         let waits = planner
             .take_waits()
