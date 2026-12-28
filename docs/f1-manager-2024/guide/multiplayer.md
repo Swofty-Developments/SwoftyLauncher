@@ -124,6 +124,8 @@ If your game says it needs a restart, close it and press **Play** on the room pa
 
 If your game or connection drops, your seat shows **Away** and the room holds your place for a while. Press **Play** on the room page to come back. If the room went on without you, your team stayed with AI until you return.
 
+If your game closes during a session, press **Play** on the room page. You can't get back into the session that is running: the AI keeps your cars, and your game joins by itself at the next session, or gets the career when the weekend ends. Leave the game open and stay in the room while you wait.
+
 If the host drops, the room waits for them. After five minutes **Continue** works in your own game again, but the days you play alone don't count for the room.
 
 ## Your own career
