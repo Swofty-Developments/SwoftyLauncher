@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Faces from "./Faces.vue";
 
-const props = withDefaults(defineProps<{ people: any[]; size?: number; href: (id: string) => string; more?: string; fit?: boolean }>(), { size: 18, more: undefined, fit: false });
+const props = withDefaults(defineProps<{ people: any[]; size?: number; href: (id: string) => string; more?: string; fit?: boolean; inactive?: boolean }>(), { size: 18, more: undefined, fit: false, inactive: false });
+const tab = computed(() => (props.inactive ? -1 : undefined));
 
 const open = ref(false);
 const short = ref(false);
@@ -46,6 +47,6 @@ watch(() => props.people.map((p) => p.name).join(), measure);
 <template>
   <span class="sw-byline" :class="{ 'sw-byline--fit': fit }">
     <Faces :people="people" :size="size" :href="href" />
-    <span ref="names" class="sw-byline-names"><span ref="lead" class="sw-byline-lead">by <template v-for="(p, i) in leading" :key="p.id">{{ i ? ", " : "" }}<a :href="href(p.id)">{{ p.name }}</a></template></span><span v-if="last || rest" class="sw-byline-tail"> and <a v-if="last" :href="href(last.id)">{{ last.name }}</a><a v-else-if="more" :href="more">{{ others }}</a><button v-else type="button" aria-label="Show all publishers" @click="showAll">{{ others }}</button></span></span>
+    <span ref="names" class="sw-byline-names"><span ref="lead" class="sw-byline-lead">by <template v-for="(p, i) in leading" :key="p.id">{{ i ? ", " : "" }}<a :href="href(p.id)" :tabindex="tab">{{ p.name }}</a></template></span><span v-if="last || rest" class="sw-byline-tail"> and <a v-if="last" :href="href(last.id)" :tabindex="tab">{{ last.name }}</a><a v-else-if="more" :href="more" :tabindex="tab">{{ others }}</a><button v-else type="button" :aria-label="`${others}, show all publishers`" @click="showAll">{{ others }}</button></span></span>
   </span>
 </template>

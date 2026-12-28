@@ -43,7 +43,8 @@
   }
 
   .sw-bar a,
-  .sw-foot a {
+  .sw-foot nav a,
+  .lp-footer p:not(.lp-credit) a {
     color: inherit;
   }
 

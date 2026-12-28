@@ -46,12 +46,12 @@ const categoryName = (id: string) => data.addons.categories.find((c) => c.id ===
     <div class="hp-marquee" aria-label="Popular addons">
       <div v-for="(row, ri) in rows" :key="ri" class="hp-marquee-row" :class="{ 'hp-marquee-row--back': ri % 2 === 1 }">
         <ul class="hp-marquee-track">
-          <li v-for="(a, i) in [...row, ...row]" :key="`${a.id}-${i}`" :aria-hidden="i >= row.length" :inert="i >= row.length && !!a.people"><component :is="a.people ? 'div' : 'a'" class="hp-addon" :href="a.people ? undefined : page(a.id)" :tabindex="!a.people && i >= row.length ? -1 : undefined">
+          <li v-for="(a, i) in [...row, ...row]" :key="`${a.id}-${i}`" :aria-hidden="i >= row.length"><component :is="a.people ? 'div' : 'a'" class="hp-addon" :href="a.people ? undefined : page(a.id)" :tabindex="!a.people && i >= row.length ? -1 : undefined">
             <img :src="asset(a.icon)" alt="" width="56" height="56" loading="lazy" />
             <span class="hp-addon-text">
-              <b v-if="a.people"><a class="hp-stretch" :href="page(a.id)">{{ a.name }}</a></b>
+              <b v-if="a.people"><a class="hp-stretch" :href="page(a.id)" :tabindex="i >= row.length ? -1 : undefined">{{ a.name }}</a></b>
               <b v-else>{{ a.name }}</b>
-              <small v-if="a.people"><Byline fit :people="a.people.map(face)" :size="16" :href="creator" :more="page(a.id)" /></small>
+              <small v-if="a.people"><Byline fit :inactive="i >= row.length" :people="a.people.map(face)" :size="16" :href="creator" :more="page(a.id)" /></small>
               <small v-else>by {{ a.author }} · {{ categoryName(a.category) }}</small>
             </span>
             <span class="hp-addon-stats">

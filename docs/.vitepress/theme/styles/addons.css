@@ -708,6 +708,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .ab-trend li {
+    display: grid;
+  }
+
   .ab-trend .ab-tile {
     height: auto;
     min-height: 160px;

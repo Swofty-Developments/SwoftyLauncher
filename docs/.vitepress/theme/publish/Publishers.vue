@@ -2,16 +2,19 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import Faces from "../site/Faces.vue";
 import { useLinks } from "../links";
-import { Icon, dayFormat, plural } from "./parts.js";
+import { Icon, dayFormat } from "./parts.js";
 import { ROLE, sentence } from "./people.js";
 
 const props = defineProps({
   addon: { type: Object, required: true },
   me: { type: Object, required: true },
   call: { type: Function, required: true },
+  changed: { type: Function, required: true },
+  left: { type: Function, required: true },
+  lost: { type: Function, required: true },
 });
-const emit = defineEmits(["changed", "left"]);
 const LOOKUP = "/v1/me/publisher-lookup";
+const YOURSELF = "That's you. You're already a publisher of this addon.";
 const NOBODY =
   "Nobody was found by that Discord username, Swofty handle or user id. They need to sign in once on the Publish page, then you can invite them.";
 const { to } = useLinks();
@@ -25,11 +28,16 @@ const query = ref("");
 const matches = ref([]);
 const friends = ref([]);
 const heading = ref(null);
+const problem = ref(null);
 const field = ref(null);
 
 const base = computed(() => `/v1/addons/${encodeURIComponent(props.addon.id)}/publishers`);
-const held = computed(() => (data.value ? data.value.publishers.length + data.value.invites.length : 0));
-const full = computed(() => Boolean(data.value) && held.value >= data.value.max);
+const closed = computed(() => {
+  if (props.addon.unlisted_by === "swofty") return "Swofty unlisted this addon, so nobody can be invited to it.";
+  if (data.value.publishers.length >= data.value.max) return `All ${data.value.max} places are taken.`;
+  if (data.value.invites.length) return "Open invitations hold the remaining places. Take one back to invite someone else.";
+  return "Nobody can be invited to this addon right now.";
+});
 const taken = computed(
   () => new Set([...(data.value?.publishers ?? []).map((p) => p.id), ...(data.value?.invites ?? []).map((i) => i.user.id)]),
 );
@@ -49,7 +57,10 @@ async function load() {
     data.value = await props.call(base.value);
   } catch (e) {
     loadError.value = sentence(e);
-    if (e.status === 403 || e.status === 404) data.value = null;
+    if (e.status === 403 || e.status === 404) {
+      data.value = null;
+      await props.lost(props.addon);
+    }
     return;
   }
   await loadFriends();
@@ -64,21 +75,22 @@ async function loadFriends() {
   }
 }
 
-async function act(run, said, focus) {
+async function act(run, said, focus, onRefusal = problem) {
   if (busy.value) return;
+  const addon = props.addon;
   busy.value = true;
   refusal.value = "";
   done.value = "";
   try {
     const out = await run();
     if (out === null) {
-      emit("left");
+      props.left(addon);
       return;
     }
     if (out) {
       data.value = out;
       done.value = said;
-      emit("changed");
+      props.changed(addon);
       await loadFriends();
     }
   } catch (e) {
@@ -88,7 +100,7 @@ async function act(run, said, focus) {
     busy.value = false;
   }
   await nextTick();
-  ((refusal.value ? field.value : focus?.value) ?? heading.value)?.focus();
+  ((refusal.value ? onRefusal.value : focus?.value) ?? heading.value)?.focus();
 }
 
 function send(user) {
@@ -105,6 +117,7 @@ function invite(user) {
     },
     `Invited ${user.name}. They have 14 days to accept.`,
     field,
+    field,
   );
 }
 
@@ -112,17 +125,14 @@ async function find() {
   const q = query.value.trim();
   if (!q || busy.value) return;
   matches.value = [];
-  if ([props.me.user.id, props.me.user.name.toLowerCase()].includes(q.replace(/^@/, "").toLowerCase())) {
-    done.value = "";
-    refusal.value = "That's you. You're already a publisher of this addon.";
-    return;
-  }
   let found = null;
   let invited = "";
   await act(
     async () => {
-      const users = (await props.call(`${LOOKUP}?q=${encodeURIComponent(q)}`)).users ?? [];
-      if (!users.length) throw new Error(NOBODY);
+      if (q.replace(/^@/, "") === props.me.user.id) throw new Error(YOURSELF);
+      const all = (await props.call(`${LOOKUP}?q=${encodeURIComponent(q)}`)).users ?? [];
+      const users = all.filter((u) => u.id !== props.me.user.id);
+      if (!users.length) throw new Error(all.length ? YOURSELF : NOBODY);
       if (users.length > 1) {
         found = users;
         return undefined;
@@ -133,6 +143,7 @@ async function find() {
       return out;
     },
     "",
+    field,
     field,
   );
   if (found) matches.value = found;
@@ -184,7 +195,7 @@ onMounted(load);
         stars count in full for each of them.
       </p>
       <p class="pub-people-done" role="status">{{ done }}</p>
-      <p v-if="refusal" class="pub-error" role="alert"><Icon name="alert" /><span>{{ refusal }}</span></p>
+      <p v-if="refusal" ref="problem" class="pub-error" role="alert" tabindex="-1"><Icon name="alert" /><span>{{ refusal }}</span></p>
 
       <ul class="pub-people-list">
         <li v-for="p in data.publishers" :key="p.id">
@@ -248,12 +259,7 @@ onMounted(load);
       </template>
 
       <h3 class="pub-people-sub">Invite a co-publisher</h3>
-      <p v-if="full" class="pub-hint">
-        All {{ data.max }} places are taken<template v-if="data.invites.length">, {{ plural(data.invites.length, "open invitation") }} included. Take one back to invite someone else</template>.
-      </p>
-      <p v-else-if="!data.can_invite" class="pub-hint">
-        {{ addon.unlisted_by === "swofty" ? "Swofty unlisted this addon, so nobody can be invited to it." : "Nobody can be invited to this addon right now." }}
-      </p>
+      <p v-if="!data.can_invite" class="pub-hint">{{ closed }}</p>
       <template v-else>
         <form class="pub-invite" @submit.prevent="find">
           <label class="pub-label" for="publisher-invite">Discord username, Swofty handle or user id</label>

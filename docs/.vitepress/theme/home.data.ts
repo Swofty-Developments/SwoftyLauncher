@@ -238,7 +238,11 @@ export default defineLoader({
       for (const a of listed) counts.set(a.category, (counts.get(a.category) ?? 0) + 1);
       out.addons = {
         total: listed.length,
-        creators: new Set(listed.map((a) => a.author.toLowerCase())).size,
+        creators: new Set(
+          registry.addons
+            .filter((a) => !a.unlisted)
+            .flatMap((a) => (a.publishers?.length ? a.publishers.map((p) => p.id) : [shape(a).author.toLowerCase()])),
+        ).size,
         downloads: listed.reduce((n, a) => n + a.downloads, 0),
         stars: listed.reduce((n, a) => n + a.stars, 0),
         categories: [...counts]

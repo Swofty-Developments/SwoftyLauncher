@@ -8,8 +8,8 @@ import { ROLE, sentence } from "./people.js";
 const props = defineProps({
   call: { type: Function, required: true },
   target: { type: Boolean, default: false },
+  accepted: { type: Function, required: true },
 });
-const emit = defineEmits(["accepted"]);
 
 const invites = ref([]);
 const loaded = ref(false);
@@ -48,7 +48,7 @@ async function answer(invite, accept) {
     await props.call(`/v1/publisher-invites/${encodeURIComponent(invite.id)}/${accept ? "accept" : "decline"}`, { method: "POST" });
     invites.value = invites.value.filter((i) => i.id !== invite.id);
     done.value = { accept, addon: invite.addon };
-    if (accept) emit("accepted", invite);
+    if (accept) props.accepted(invite);
   } catch (e) {
     refusal.value = sentence(e);
     await load();
@@ -59,7 +59,16 @@ async function answer(invite, accept) {
   heading.value?.focus();
 }
 
-watch(() => props.target, show);
+watch(
+  () => props.target,
+  async (target) => {
+    if (!target) return;
+    done.value = null;
+    refusal.value = "";
+    await load();
+    show();
+  },
+);
 onMounted(async () => {
   await load();
   show();

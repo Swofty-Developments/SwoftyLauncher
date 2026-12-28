@@ -530,15 +530,28 @@ function reread(id) {
   refresh(id).catch(() => {});
 }
 
-async function leftAddon(gone) {
+const copublish = computed(() => me.value?.publisher_invites !== undefined);
+
+async function dropAddon(gone, said) {
   addons.value = addons.value.filter((a) => a.id !== gone.id);
   if (me.value) me.value.addons = me.value.addons.filter((id) => id !== gone.id);
-  left.value = `You left ${gone.name}.`;
+  loadProfileTotals();
+  const here = route.view === "addon" && route.id === gone.id;
+  if (here || route.view === "addons") left.value = said;
+  if (!here) return;
   window.location.hash = "addons";
   Object.assign(route, readRoute());
-  loadProfileTotals();
   await nextTick();
   addonsTitle.value?.focus();
+}
+
+function leftAddon(gone) {
+  dropAddon(gone, `You left ${gone.name}.`);
+}
+
+async function lostAddon(gone) {
+  await joined();
+  if (me.value && !me.value.addons.includes(gone.id)) await dropAddon(gone, `You're no longer a publisher of ${gone.name}.`);
 }
 
 function creatorHref(id) {
@@ -971,7 +984,9 @@ const addonTabs = computed(() =>
         { id: "versions", label: "Versions", icon: "layers", count: addon.value.versions.length },
         { id: "description", label: "Description", icon: "pencil" },
         { id: "gallery", label: "Gallery", icon: "image", count: liveMedia(addon.value).length || null },
-        { id: "publishers", label: "Publishers", icon: "user", count: addon.value.publishers?.length || null },
+        ...(copublish.value
+          ? [{ id: "publishers", label: "Publishers", icon: "user", count: addon.value.publishers?.length || null }]
+          : []),
       ]
     : [],
 );
@@ -1032,6 +1047,13 @@ watch(game, (g) => {
 watch(game, () => {
   loadProfileTotals();
 });
+
+watch(
+  () => [state.value, copublish.value, route.tab],
+  () => {
+    if (state.value === "ready" && !copublish.value && route.tab === "publishers") route.tab = "overview";
+  },
+);
 
 function holdPage(event) {
   if (!profileDirty.value && phase.value !== "publishing") return;
@@ -1130,7 +1152,7 @@ const versionsShown = VERSIONS_SHOWN;
 
       <template v-else-if="me">
 
-        <Invitations v-if="!me.publisher" :call="call" :target="route.tab === 'invitations'" @accepted="joined" />
+        <Invitations v-if="!me.publisher && copublish" :call="call" :target="route.tab === 'invitations'" :accepted="joined" />
 
         <div v-if="!me.publisher" class="custom-block warning pub-block pub-norole">
           <p v-if="emailAccount">
@@ -1182,7 +1204,7 @@ const versionsShown = VERSIONS_SHOWN;
 
           <div class="dash-main">
             <template v-if="route.view === 'overview'">
-              <Invitations :call="call" :target="route.tab === 'invitations'" @accepted="joined" />
+              <Invitations v-if="copublish" :call="call" :target="route.tab === 'invitations'" :accepted="joined" />
 
               <header class="dash-head">
                 <div>
@@ -1593,8 +1615,9 @@ const versionsShown = VERSIONS_SHOWN;
                   :addon="addon"
                   :me="me"
                   :call="call"
-                  @changed="reread(addon.id)"
-                  @left="leftAddon(addon)"
+                  :changed="(a) => reread(a.id)"
+                  :left="leftAddon"
+                  :lost="lostAddon"
                 />
 
                 <section v-else-if="route.tab === 'versions'" class="pub-card dash-table-card">
