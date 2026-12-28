@@ -1,6 +1,7 @@
 #include "core/guards/session/entrant_vehicle_logic.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <map>
 
 static int failures;
@@ -60,6 +61,11 @@ int main()
     CHECK(miss.key() == "entrants.entrant_lists.entrant_list_88.entrant_3=gone_26", "one log key per entrant and vehicle");
     CHECK(ev::missing(mem, 0x7000, 0x3000, miss) && miss.list == "(unreadable)" && miss.entrant == "(unreadable)",
           "an unreadable row cursor still skips");
+
+    // A pattern byte takes three characters.
+    CHECK(std::strncmp(ev::TRACK_CALL + 3 * ev::TRACK_CALL_AT, "E8 ??", 5) == 0, "the call sits where the lookup reads it");
+    CHECK(ev::TRACK_CALL_DISP_AT == ev::TRACK_CALL_AT + 1 && ev::TRACK_CALL_LEN == 5,
+          "the displacement follows the E8 of a five byte call");
 
     std::string vehicle;
     const char *stock = nullptr;

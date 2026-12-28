@@ -75,9 +75,15 @@ void vehicle_ref(SwoftyContext *c)
                     miss.entrant.c_str(), miss.list.c_str(), miss.vehicle.c_str(), line.tail);
 }
 
-constexpr const char *TRACK_CALL = "48 8B 50 48 4C 89 E1 E8 ?? ?? ?? ?? 8B 84 24 10 04 00 00 89 87 68 02 00 00";
-const runtime::Sig S_TRACK_CAR{"Ent_Pack_VehicleRef", TRACK_CALL, 0x25069b0, runtime::Sig::rel32, 7, 5, 8};
-const runtime::Sig S_TRACK_RETURN{"site_Game_TrackData_SafetyCarRefReturn", TRACK_CALL, 0x2e47bdd, runtime::Sig::addr, 0, 0xc, 0};
+const runtime::Sig S_TRACK_CAR{"Ent_Pack_VehicleRef", ev::TRACK_CALL,         0x25069b0,         runtime::Sig::rel32,
+                               ev::TRACK_CALL_AT,     ev::TRACK_CALL_DISP_AT, ev::TRACK_CALL_LEN};
+const runtime::Sig S_TRACK_RETURN{"site_Game_TrackData_SafetyCarRefReturn",
+                                  ev::TRACK_CALL,
+                                  0x2e47bdd,
+                                  runtime::Sig::addr,
+                                  0,
+                                  ev::TRACK_CALL_AT + ev::TRACK_CALL_LEN,
+                                  0};
 
 safetyhook::InlineHook h_pack;
 uintptr_t track_return = 0;
@@ -114,7 +120,11 @@ void wrap_lookup()
 {
     const uintptr_t pack = runtime::find(S_TRACK_CAR, "entrant vehicle guard", "session");
     track_return = runtime::find(S_TRACK_RETURN, "entrant vehicle guard", "session");
-    if (!pack || !track_return) {
+    // A target outside the game's image would be a misread call, and hooking it would fault.
+    MEMORY_BASIC_INFORMATION page{};
+    const bool in_game = pack && VirtualQuery(reinterpret_cast<const void *>(pack), &page, sizeof page) &&
+                         reinterpret_cast<uintptr_t>(page.AllocationBase) == swofty::api->module_base();
+    if (!in_game || !track_return) {
         swofty::log("[session] entrant vehicle guard: the vehicle lookup is not found on this build, so only entrant rows "
                     "are guarded");
         return;

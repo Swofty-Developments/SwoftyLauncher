@@ -14,6 +14,12 @@ constexpr size_t LOG_LIMIT = 64;
 enum class Row { present, missing, unknown };
 
 constexpr uint32_t EMPTY_REF = 0x3fff0000;
+// The track data reader's call of the vehicle lookup, with where its E8 is, where the call's displacement is, and how
+// long the call is.
+constexpr const char *TRACK_CALL = "48 8B 50 48 4C 89 E1 E8 ?? ?? ?? ?? 8B 84 24 10 04 00 00 89 87 68 02 00 00";
+constexpr int TRACK_CALL_AT = 7;
+constexpr int TRACK_CALL_DISP_AT = 8;
+constexpr int TRACK_CALL_LEN = 5;
 // The two safety cars of the game's own database, the values its tracks name.
 constexpr const char *STOCK_SAFETY_CARS[] = {"safety_car_mercedes", "safety_car_aml"};
 
