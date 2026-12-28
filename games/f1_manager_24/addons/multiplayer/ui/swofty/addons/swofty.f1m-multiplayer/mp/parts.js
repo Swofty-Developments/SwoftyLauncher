@@ -4,12 +4,11 @@ define(["./native", "./kit"], function (Native, Kit) {
     "use strict";
 
     var WORDS = "common/core/Localisation";
-    var SETUP = "PreSession";
     var PAGES = /^(PreSession$|Warehouse)/;
     var TYPES = ["Engine", "ERS", "Gearbox", "Body", "FrontWing", "RearWing", "SidePods", "Floor", "Suspension"];
     var CARS = [1, 2];
     var KEY = "[F1M_PART_STAYS]";
-    var STAYS = "Parts you change now stay in your game only, not in the race. Change parts before the race weekend starts.";
+    var STAYS = "Parts you change now stay in your game only, not in the race.";
     var LOOK_MS = 1000;
     var LOADS = ["loading", "coming"];
 
@@ -36,7 +35,7 @@ define(["./native", "./kit"], function (Native, Kit) {
         return out.every(function (c) { return typeof c.missing === "boolean"; }) ? out : null;
     }
 
-    // Holds the parts this player put on: compared with how the set-up page of a session first showed the cars, and kept from
+    // Holds the parts this player put on: compared with how the set-up page or the warehouse of a session first showed the cars, and kept from
     // then on until the car has the old part again.
     function createWatch() {
         var stage = null;
@@ -61,7 +60,7 @@ define(["./native", "./kit"], function (Native, Kit) {
                 pause();
                 mine = {};
             },
-            // `at`: { stage, setup }, setup while its page is open. The parts this player put on: [{ car, type }].
+            // `at`: { stage, page }, page while one of the two is open. The parts this player put on: [{ car, type }].
             look: function (at, now) {
                 if (at.stage !== stage) {
                     stage = at.stage;
@@ -79,7 +78,7 @@ define(["./native", "./kit"], function (Native, Kit) {
                 });
                 if (!before) {
                     // The game fills the page in its first moments: two looks have to say the same.
-                    var seen = at.setup ? JSON.stringify(now) : null;
+                    var seen = at.page ? JSON.stringify(now) : null;
                     if (seen !== null && seen === first)
                         before = now;
                     first = seen;
@@ -186,7 +185,7 @@ define(["./native", "./kit"], function (Native, Kit) {
             else if (inSession() || !guestOf(state))
                 watch.pause();
             else {
-                parts = watch.look({ stage: data.get(["Weekend"], "currentStage", null), setup: screen === SETUP }, fitted(data));
+                parts = watch.look({ stage: data.get(["Weekend"], "currentStage", null), page: PAGES.test(screen) }, fitted(data));
                 var all = parts.map(function (p) { return "car " + p.car + " " + TYPES[p.type]; }).join(", ");
                 if (all && all !== logged)
                     std.log.info("parts: the host's game does not get these part changes: " + all);

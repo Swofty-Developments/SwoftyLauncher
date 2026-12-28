@@ -11,7 +11,7 @@ const GEARBOX = 2, FRONT_WING = 4;
 const NAMES = { "[Part_Type_Gearbox]": "Gearbox", "[Part_Type_FrontWing]": "Front wing", "[MOSS]": "Moss" };
 
 // A guest with both cars on the set-up page of the race. Every part of car 1 is item 10 and up, of car 2 item 30 and up.
-async function world({ host = false, words = true, missing = null, view = "RaceWeekend", room = true } = {}) {
+async function world({ host = false, words = true, missing = null, view = "RaceWeekend", room = true, first = "PreSession" } = {}) {
     let module = null;
     let clock = 0;
     let jobs = [];
@@ -28,7 +28,7 @@ async function world({ host = false, words = true, missing = null, view = "RaceW
     }
     const h = (type, props, ...children) => ({ type, props: { ...props, children: children.flat() } });
     const Kit = { h, Text: "Text", use: () => { held++; return () => { held--; }; } };
-    const Native = { create: () => ({ watchScreen: (fn) => { screen = fn; fn({ name: "PreSession" }); }, remove() { screen = null; } }) };
+    const Native = { create: () => ({ watchScreen: (fn) => { screen = fn; fn({ name: first }); }, remove() { screen = null; } }) };
     vm.runInNewContext(source, {
         define: (_d, f) => { module = f(Native, Kit); },
         setTimeout: (f, ms) => { const job = { f, at: clock + ms }; jobs.push(job); return job; },
@@ -64,7 +64,7 @@ async function world({ host = false, words = true, missing = null, view = "RaceW
     return w;
 }
 
-const STAYS = "Parts you change now stay in your game only, not in the race. Change parts before the race weekend starts.";
+const STAYS = "Parts you change now stay in your game only, not in the race.";
 
 test("the warning stays for as long as a part a guest put on is on the car", async () => {
     const w = await world();
@@ -96,6 +96,16 @@ test("it shows on the set-up page and in the warehouse, and on no other page", a
         w.goes(name);
         assert.equal(w.up(), null, name);
     }
+});
+
+test("a part changed in the warehouse before the set-up page was ever open is warned about", async () => {
+    const w = await world({ first: "Warehouse" });
+    w.put(1, GEARBOX, 77);
+    w.run(2);
+    assert.deepEqual(w.up(), ["Moss: Gearbox", STAYS]);
+    w.goes("PreSession");
+    w.run(2);
+    assert.deepEqual(w.up(), ["Moss: Gearbox", STAYS]);
 });
 
 test("it stays into the next session of the weekend, as after a sprint", async () => {
