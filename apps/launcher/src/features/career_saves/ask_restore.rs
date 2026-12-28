@@ -4,7 +4,6 @@
 use std::rc::Rc;
 
 use gpui_kit::component::WindowExt;
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::{App, Context, Window};
 use swofty_core::saves::plain::Plain;
 use swofty_core::saves::team_check::{self, Verdict};
