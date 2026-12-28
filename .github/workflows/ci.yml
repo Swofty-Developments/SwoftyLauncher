@@ -447,6 +447,15 @@ jobs:
         shell: bash
         run: bash games/overcooked_2/build.sh
 
+  # The release upload script against stubbed curl, aws and sleep.
+  release-tools:
+    name: Release script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s tools/tests -p 'test_cdn_publish.py'
+
   # The binding generator, capture and verifier tests use only the standard library. A job of their own reports
   # them apart from the native build and tests.
   re-tools:
