@@ -291,3 +291,23 @@ fn a_broken_career_is_repaired_only_when_allowed_and_else_goes_to_a_new_profile(
     ));
     assert_eq!(fix(false), Some(Fix::Profile { version, at: 100 }));
 }
+
+#[test]
+fn a_change_that_never_reached_the_game_can_be_asked_for_again() {
+    let (data, _) = scene("again", newer());
+    let plain = Plain::of_source(&data, "launcher-default");
+    assert!(carry(&data, "launcher-default", &needs(), &own_entrants(), 10).unwrap());
+    std::fs::remove_file(plain.root.join("inject.json")).unwrap();
+    assert!(carry(&data, "launcher-default", &needs(), &own_entrants(), 20).unwrap());
+}
+
+#[test]
+fn a_career_no_copy_ever_held_whole_is_not_called_broken() {
+    let data = scratch("never");
+    let save = Location::of_source(&data, "launcher-default").unwrap();
+    write_save(
+        &save,
+        vec![(SLOTS, slots(&[("Old", CAR, TEAM)])), (CARS, newer())],
+    );
+    assert!(broken(&data, "launcher-default", true).is_empty());
+}

@@ -82,7 +82,7 @@ pub(super) fn bring_back_question(career: &str, fix: &Fix, profile: &str) -> Str
             when = copy_time(*at)
         ),
         Fix::Profile { at, .. } => trf!(
-            "{career} has lost its car or team, and it cannot be put back into this save. The launcher makes a new profile, {profile}, with the same add-ons and your save as it was on {when}. In it, the career is as it was then. This profile and its careers stay as they are.",
+            "{career} has lost its car or team. The launcher makes a new profile, {profile}, with the same add-ons and your save as it was on {when}. In it, the career is as it was then. This profile and its careers stay as they are.",
             career = career,
             profile = profile,
             when = copy_time(*at)

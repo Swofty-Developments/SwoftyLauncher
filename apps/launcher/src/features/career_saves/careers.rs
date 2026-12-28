@@ -83,13 +83,7 @@ impl Shell {
     }
 
     fn lost_career_row(&self, source: &str, b: &Broken, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let text = match b.fix {
-            Some(_) => trf!("{career} has lost its car or team.", career = b.name),
-            None => trf!(
-                "{career} has lost its car or team, and no saved copy still holds them.",
-                career = b.name
-            ),
-        };
+        let text = trf!("{career} has lost its car or team.", career = b.name);
         let button = b.fix.clone().map(|fix| {
             let (source, guid, name) = (source.to_owned(), b.guid, b.name.clone());
             Button::new(SharedString::from(format!("bring-back-{guid:x}")))

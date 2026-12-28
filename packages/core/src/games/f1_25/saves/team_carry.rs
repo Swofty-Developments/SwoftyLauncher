@@ -2,11 +2,12 @@
 //! never changed, and nothing is written when a number holds another car or team. The whole save is kept as a
 //! version first.
 
+use std::cell::OnceCell;
 use std::path::Path;
 
 use super::bag::{self, Bag, List, Value};
 use super::plain::rewrite::STALE_AFTER;
-use super::plain::{Manifest, Plain, mode_of, small_of, text_of};
+use super::plain::{Event, Manifest, Plain, mode_of, small_of, text_of};
 use super::team_check::{
     ENTRANTS, Entrants, MY_TEAM, Needs, SaveParts, careers_of, entrants_of, generation_bag, restored_careers,
     save_parts, version_parts,
@@ -53,7 +54,7 @@ pub enum Fix {
 pub struct Broken {
     pub guid: u64,
     pub name: String,
-    /// `None` when no copy the launcher has holds the career with its car and team.
+    /// `None` when the launcher has no way of its own to bring it back from the copy that holds it.
     pub fix: Option<Fix>,
 }
 
@@ -172,7 +173,12 @@ fn change(data: &Path, vault_source: &str, careers: &[Needs], source: &Bag) -> R
                 .to_owned(),
         ));
     }
-    let newest = plain.newest().ok_or_else(|| refused(Refusal::Unreadable))?;
+    // The launcher's own rewrites are not what the game holds until the game saves again.
+    let newest = plain
+        .generations()
+        .into_iter()
+        .find(|m| m.event != Event::Other)
+        .ok_or_else(|| refused(Refusal::Unreadable))?;
     let container = newest
         .containers
         .iter()
@@ -366,8 +372,13 @@ pub fn recover_into_profile(data: &Path, source: &str, id: &str, now: i64) -> Re
         true => crate::saves::launcher::location_ea(data, &name),
         false => crate::saves::launcher::location(data, &name),
     };
-    let into = Vault::of(data, &location)?;
-    super::vault::restore::restore_across(&versions, id, &location, &into, Running::now(), now)?;
+    let put = Vault::of(data, &location).and_then(|into| {
+        super::vault::restore::restore_across(&versions, id, &location, &into, Running::now(), now)
+    });
+    if let Err(e) = put {
+        store.delete_new_profile(&name).ok();
+        return Err(e);
+    }
     Ok(name)
 }
 
@@ -444,29 +455,30 @@ pub fn broken(data: &Path, source: &str, carry: bool) -> Vec<Broken> {
             plain
                 .generations()
                 .into_iter()
-                .filter_map(|m| {
-                    Some((
-                        m.generation,
-                        m.written_at,
-                        generation_parts(&plain, m.generation)?,
-                    ))
-                })
+                .map(|m| (m.generation, m.written_at, OnceCell::new()))
                 .collect::<Vec<_>>()
         });
         let versions = versions.get_or_insert_with(|| {
-            vault
-                .iter()
-                .flat_map(|v| v.list().unwrap_or_default().into_iter().map(move |s| (v, s)))
-                .filter_map(|(v, s)| Some((s.id.clone(), s.at, version_parts(v, &s)?)))
-                .collect::<Vec<_>>()
+            let list = vault.as_ref().and_then(|v| v.list().ok()).unwrap_or_default();
+            list.into_iter().map(|s| (s, OnceCell::new())).collect::<Vec<_>>()
         });
-        let generation = generations.iter().find(|(_, _, p)| holds(p));
-        let version = versions.iter().find(|(_, _, p)| holds(p));
+        let generation = generations.iter().find_map(|(n, at, read)| {
+            let parts = read.get_or_init(|| generation_parts(&plain, *n)).as_ref()?;
+            holds(parts).then_some((*n, *at, parts))
+        });
+        let version = versions.iter().find_map(|(s, read)| {
+            let parts = read.get_or_init(|| version_parts(vault.as_ref()?, s)).as_ref()?;
+            holds(parts).then_some((s.id.clone(), s.at, parts))
+        });
         let found = generation
-            .map(|(n, at, p)| (State::Generation(*n), *at, p))
-            .or_else(|| version.map(|(id, at, p)| (State::Version(id.clone()), *at, p)));
-        // A team no copy ever listed says nothing about the career.
-        if found.is_none() && !car_gone {
+            .map(|(n, at, p)| (State::Generation(n), at, p))
+            .or_else(|| {
+                version
+                    .as_ref()
+                    .map(|(id, at, p)| (State::Version(id.clone()), *at, *p))
+            });
+        // A car or team no copy ever held says nothing about the career.
+        if found.is_none() {
             continue;
         }
         let repair = found.filter(|(_, _, p)| {
@@ -477,12 +489,10 @@ pub fn broken(data: &Path, source: &str, carry: bool) -> Vec<Broken> {
         });
         let fix = match repair {
             Some((from, at, _)) => Some(Fix::Repair { from, at }),
+            // Not for the EA layout: a restore there notes its careers under Vanilla.
             None => version
-                .filter(|_| profile_of(source).is_some())
-                .map(|(id, at, _)| Fix::Profile {
-                    version: id.clone(),
-                    at: *at,
-                }),
+                .filter(|_| profile_of(source).is_some_and(|(_, ea)| !ea))
+                .map(|(version, at, _)| Fix::Profile { version, at }),
         };
         out.push(Broken {
             guid,
