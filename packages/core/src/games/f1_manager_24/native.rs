@@ -757,6 +757,16 @@ pub fn looks_paused(session: &Path) -> Option<String> {
     ))
 }
 
+/// Whether the session's `native.log` ends with `career.looks` refused because UE4SS had the engine tick.
+pub fn ue4ss_kept_looks_off(session: &Path) -> bool {
+    std::fs::read(session.join(NATIVE_LOG)).is_ok_and(|log| {
+        String::from_utf8_lossy(&log)
+            .lines()
+            .rfind(|l| l.contains("capability career.looks: "))
+            .is_some_and(|l| l.contains("conflicting mod UE4SS"))
+    })
+}
+
 /// The starts, this one counted, for which the core will keep the car looks off after a crash close to an apply; none
 /// when it puts them on. Reads the core's marker and fault flag in `saved` (the game's `Saved` folder) and decides as
 /// `looks_guard::at_start` does, so it has to be asked before the game starts.

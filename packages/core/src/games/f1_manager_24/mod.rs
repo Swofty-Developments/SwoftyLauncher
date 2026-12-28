@@ -383,7 +383,7 @@ impl Launch for Play {
     }
 
     fn mod_warning(&self, root: &Path, game_dir: &Path) -> Option<String> {
-        conflicts::wheels_line(root, game_dir)
+        conflicts::ue4ss_line(root, game_dir)
     }
 
     fn move_mod_aside(&self, root: &Path, game_dir: &Path) -> Result<String> {
