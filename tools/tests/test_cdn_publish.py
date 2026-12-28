@@ -10,6 +10,7 @@ NAME = "swofty-launcher-windows.zip"
 
 CURL = r"""#!/usr/bin/env bash
 url=${@: -1}
+printf '%s\n' "$*" >>"$STUB/args"
 case $url in
 *latest.json) exit 22 ;;
 esac
@@ -47,6 +48,7 @@ class CdnPublish(unittest.TestCase):
             sleeps = stub / "sleeps"
             waits = [int(x) for x in sleeps.read_text().split()] if sleeps.exists() else []
             tries = (stub / "tries").read_text().split()
+            self.args = (stub / "args").read_text().splitlines()
             return run, waits, len(tries)
 
     def test_waits_past_eight_minutes_in_growing_steps(self):
@@ -60,6 +62,13 @@ class CdnPublish(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertEqual(sum(waits), 600)
         self.assertIn("still could not be downloaded after 10 minutes", run.stderr)
+
+    def test_a_stalled_download_cannot_hang_the_publish(self):
+        self.publish(misses=0)
+        downloads = [a for a in self.args if "latest.json" not in a]
+        self.assertTrue(downloads)
+        for args in downloads:
+            self.assertIn("--connect-timeout 30 --speed-limit 10240 --speed-time 60", args)
 
     def test_a_wrong_sum_fails_at_once(self):
         run, waits, tries = self.publish(misses=0, served=b"other")

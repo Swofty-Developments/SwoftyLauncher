@@ -29,7 +29,8 @@ put() {
 fetch_sha() {
   local url=$1 sha waited=0 step=5
   while true; do
-    if sha=$(curl -fsSL "$url" | sha256sum | cut -d' ' -f1) && [ -n "$sha" ]; then
+    # A stalled download fails too: no connection in 30 s, or under 10 kB/s for 60 s.
+    if sha=$(curl -fsSL --connect-timeout 30 --speed-limit 10240 --speed-time 60 "$url" | sha256sum | cut -d' ' -f1) && [ -n "$sha" ]; then
       echo "$sha"
       return 0
     fi
