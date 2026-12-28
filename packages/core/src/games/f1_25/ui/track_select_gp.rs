@@ -12,7 +12,7 @@ use super::archives::{Added, ArchiveWriter, read_frag, write_archive_copying};
 use super::era::{first_root, set_dbentry, set_layout, template_mut};
 use super::node::*;
 use super::track_select::{self as tt, TAB_BAR};
-use super::{Patch, Writer, check, hub, idf, ui_file};
+use super::{Patch, Writer, check, hub, idf, share_setup, ui_file};
 use crate::Result;
 
 pub const ARCHIVES: [&str; 2] = ["flow_frontend.erp", "screens/solo_container.erp"];
@@ -265,7 +265,10 @@ pub(super) fn edit(
         }))
     })();
     match built {
-        Ok(Some(e)) => Ok(Some(e)),
+        Ok(Some(mut e)) => {
+            share_setup::add(input, writer, rel, &mut e, warnings);
+            Ok(Some(e))
+        }
         Ok(None) => {
             lines.push(format!(
                 "ui: the Grand Prix track select in {rel} already has Base and Addon tabs; left as it is"
