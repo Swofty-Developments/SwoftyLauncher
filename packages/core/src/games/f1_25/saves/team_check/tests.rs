@@ -32,7 +32,7 @@ fn slots(careers: &[(&str, u32, u32)]) -> Bag {
         .iter()
         .map(|(name, car, team)| {
             bag(vec![
-                ("slot_guid", Value::U64(fnv(name))),
+                ("slot_guid", Value::U64(name.bytes().map(u64::from).sum())),
                 ("name", text(name)),
                 ("info_date", Value::U64(100)),
                 ("info_vehicle", Value::U32(*car)),
