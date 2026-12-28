@@ -181,11 +181,11 @@ pub trait Boards {
     fn upload(&self, lap: &[u8], meta: &Meta) -> Result<Uploaded, ApiError>;
 }
 
-#[derive(Clone)]
 /// The later notification kinds this launcher can show; the server leaves them out for one that doesn't say.
 const NOTES_HEADER: &str = "X-Swofty-Notes";
 const NOTES: &str = "copublish";
 
+#[derive(Clone)]
 pub struct Api {
     server: String,
     token: String,
