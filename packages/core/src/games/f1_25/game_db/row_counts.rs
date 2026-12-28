@@ -32,7 +32,7 @@ mod tests {
         assert!(kept("entrants", "team"));
         assert!(!kept("entrants.entrant_lists.entrant_list_3", "entrant"));
         assert!(!kept(
-            "track_data.track_event_lists.track_event_list_0",
+            "schedule.track_lists.track_event_list_0",
             "fixed_event_reference"
         ));
     }

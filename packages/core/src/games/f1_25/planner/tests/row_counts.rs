@@ -82,7 +82,7 @@ fn an_imported_mod_still_raises_a_count_and_any_other_addon_lowers_one() {
 #[test]
 fn the_error_for_a_row_in_the_way_names_the_addon_that_lowered_the_count() {
     let (db, _) = built(&[("old", put(COUNT, "2")), ("new", add_set("mine"))], &[]);
-    let error = db.err().expect("the row is in the way").to_string();
+    let error = db.expect_err("the row is in the way").to_string();
     assert!(error.contains("already exists"), "{error}");
     assert!(error.contains("old lowers the number of rows"), "{error}");
     assert!(error.contains("Turn old off"), "{error}");
