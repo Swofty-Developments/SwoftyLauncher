@@ -319,12 +319,6 @@ unresolved [saves] temp pool guard off: needs Ne_MemoryHeap_GetLargestFreeBlock,
 armed [saves] temp pool guard armed: when Windows is short of memory a save takes a smaller temp pool that fits
 not_installed [saves] temp pool guard did not install (see the [core] lines)
 
-[share_setup]
-off [laps] share car setup off (SWOFTY_SHARE_SETUP=%s)
-unresolved [laps] share car setup off: needs Game_SoloTeamSelectVm_HandleCommand, which this build does not resolve
-armed [laps] share car setup armed: the Time Trial team select has a Share Car Setup choice under Equal Performance
-not_installed [laps] share car setup did not install (see the [core] lines)
-
 [hook spare_heap]
 off [render] spare heap guard off (SWOFTY_GRAPHICS_HEAP_SPARE=%s)
 failed [render] spare heap guard: the hook failed: %s
