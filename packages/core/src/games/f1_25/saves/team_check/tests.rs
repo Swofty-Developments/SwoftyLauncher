@@ -501,3 +501,28 @@ fn a_career_no_copy_ever_held_whole_is_not_called_broken() {
     );
     assert!(broken(&data, "launcher-default", true).is_empty());
 }
+
+#[test]
+fn a_recovery_whose_add_on_storage_step_fails_leaves_no_profile_and_no_save() {
+    let (data, _, id, _) = versioned("recover-storage");
+    let record = data
+        .join(crate::addons::storage::PROFILES_DIR)
+        .join(".created.json");
+    std::fs::create_dir_all(record).unwrap();
+    assert!(recover_into_profile(&data, "launcher-default", &id, 200).is_err());
+    no_trace(&data);
+    assert!(profiles(&data).contains(&"default".to_owned()));
+}
+
+#[test]
+fn a_read_that_failed_is_tried_again() {
+    let data = scratch("failed-read");
+    let path = data.join("file");
+    std::fs::write(&path, b"x").unwrap();
+    assert!(cached(&path, || None).is_none());
+    let parts = SaveParts {
+        careers: None,
+        entrants: None,
+    };
+    assert!(cached(&path, || Some(parts)).is_some());
+}

@@ -159,7 +159,7 @@ pub(super) fn version_parts(vault: &Vault, version: &Snapshot) -> Option<SavePar
 }
 
 /// A read of a file, kept while the file's modified time and size stay.
-type Read = (SystemTime, u64, Option<SaveParts>);
+type Read = (SystemTime, u64, SaveParts);
 
 /// What reading the file at `path` with `read` gives, done again only when the file changed.
 pub(super) fn cached(path: &Path, read: impl FnOnce() -> Option<SaveParts>) -> Option<SaveParts> {
@@ -174,11 +174,11 @@ pub(super) fn cached(path: &Path, read: impl FnOnce() -> Option<SaveParts>) -> O
     if let Some(parts) = READ.lock().ok().and_then(|map| held(&map)) {
         return parts;
     }
-    let parts = read();
+    let parts = read()?;
     if let Ok(mut map) = READ.lock() {
         map.insert(path.to_path_buf(), (stamp.0, stamp.1, parts.clone()));
     }
-    parts
+    Some(parts)
 }
 
 /// The My Team careers and the entrants of a profile save file. `None` when the file cannot be read.

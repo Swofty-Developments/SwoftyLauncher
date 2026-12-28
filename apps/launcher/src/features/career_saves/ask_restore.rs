@@ -351,6 +351,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if std::mem::replace(&mut self.saves.working, true) {
+            let busy = tr("The launcher is still working on your save. Try again in a moment.");
+            window.notify(Notification::warning(busy), cx);
             return;
         }
         window.notify(Notification::info(working_line()), cx);

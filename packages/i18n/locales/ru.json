@@ -2734,6 +2734,7 @@
   "{career} gets its car and team back the next time you press Play.": "При следующем нажатии «Играть» карьера {career} получит обратно машину и команду.",
   "The profile {profile} is ready. Switch to it and press Play.": "Профиль {profile} готов. Переключитесь на него и нажмите «Играть».",
   "Working on your save. This takes a moment.": "Идёт работа с сохранением. Это займёт немного времени.",
+  "The launcher is still working on your save. Try again in a moment.": "Лаунчер ещё работает с вашим сохранением. Попробуйте ещё раз чуть позже.",
   "It was not brought back: {error}": "Не удалось вернуть: {error}",
   "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "Безопаснее восстановить в разделе «Версии» всю версию от {when}. Все карьеры вернутся к этому моменту.",
   "There is no whole version to restore instead.": "Целой версии, которую можно восстановить вместо этого, нет.",

@@ -2779,6 +2779,7 @@
   "{career} gets its car and team back the next time you press Play.": "{career} bekommt Auto und Team beim nächsten Klick auf Spielen zurück.",
   "The profile {profile} is ready. Switch to it and press Play.": "Das Profil {profile} ist bereit. Wechsle dorthin und klick auf Spielen.",
   "Working on your save. This takes a moment.": "Dein Spielstand wird bearbeitet. Das dauert einen Moment.",
+  "The launcher is still working on your save. Try again in a moment.": "Der Launcher arbeitet noch an deinem Spielstand. Versuch es gleich noch einmal.",
   "It was not brought back: {error}": "Nicht zurückgeholt: {error}",
   "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "Sicherer ist es, unter Versionen die ganze Version vom {when} wiederherzustellen. Damit gehen alle Karrieren auf diesen Zeitpunkt zurück.",
   "There is no whole version to restore instead.": "Es gibt keine ganze Version, die du stattdessen wiederherstellen kannst.",

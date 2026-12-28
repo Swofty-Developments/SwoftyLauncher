@@ -418,11 +418,16 @@ pub(super) fn recover_with(
                 .map_err(io_err(&to))?;
         }
         std::fs::rename(&beside, &home).map_err(io_err(&home))?;
-        crate::store::Store::new(data.to_path_buf())
-            .create_profile(&name, Some(from))
-            .inspect_err(|_| {
-                std::fs::remove_dir_all(&home).ok();
-            })
+        let store = crate::store::Store::new(data.to_path_buf());
+        // A profile that was never written is only listed while no other is: written first, it stays.
+        if !store.profiles_dir().join(format!("{from}.json")).is_file() {
+            store.save_profile(&store.profile(from)?)?;
+        }
+        // A profile is saved before its add-ons' storage is copied, so a failure there leaves one to delete.
+        store.create_profile(&name, Some(from)).inspect_err(|_| {
+            std::fs::remove_dir_all(&home).ok();
+            store.delete_new_profile(&name).ok();
+        })
     })();
     if let Err(e) = put {
         std::fs::remove_dir_all(&beside).ok();
