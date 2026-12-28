@@ -1,6 +1,8 @@
 //! Discover's Setups: the car setups drivers share from Time Trial. One is on the car at the top; below it they are
 //! picked by season, then track, then driver.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -29,8 +31,8 @@ const TYPING: Duration = Duration::from_millis(300);
 /// What the bars over the page take of the window's height, and how much of the seasons shows below the car.
 const BARS: f32 = 190.;
 const BELOW: f32 = 205.;
-/// How many tracks a search lists before the setups it found.
-const TRACKS_FOUND: usize = 12;
+/// How many tracks a search lists before the setups it found: enough for one track in every season.
+const TRACKS_FOUND: usize = 60;
 
 /// The car gets the page's height without the first seasons below it, and never less than its boxes need.
 fn stage_height(window: f32) -> f32 {
@@ -52,8 +54,8 @@ pub(super) struct Setups {
     on_car: Option<SharedSetup>,
     scroll: ScrollHandle,
     smooth: SmoothScroll,
-    /// How far down the seasons begin, 0 when the car isn't drawn.
-    browse_at: f32,
+    /// How far down the page the boxes begin, as last drawn.
+    browse_at: Rc<Cell<Pixels>>,
     search: Option<Entity<InputState>>,
     query: String,
     /// A request waits or is under way: Show more would replace it.
@@ -69,11 +71,21 @@ impl Default for Setups {
             on_car: None,
             scroll: ScrollHandle::new(),
             smooth: SmoothScroll::default(),
-            browse_at: 0.,
+            browse_at: Rc::default(),
             search: None,
             query: String::new(),
             busy: false,
             asked: 0,
+        }
+    }
+}
+
+impl Setups {
+    /// Drops the listed setups, which are for another place or search, and keeps the seasons and their tracks.
+    fn forget_rows(&mut self) {
+        if let Load::Ready(list) = &mut self.list {
+            list.rows.clear();
+            (list.total, list.read) = (0, 0);
         }
     }
 }
@@ -147,6 +159,7 @@ impl Shell {
             let typed = input.read(cx).value().trim().to_owned();
             if matches!(event, InputEvent::Change) && typed != shell.online.setups.query {
                 shell.online.setups.query = typed;
+                shell.online.setups.forget_rows();
                 Online::load_setups(shell, 0, TYPING, cx);
             }
         })
@@ -251,9 +264,7 @@ impl Shell {
             car: on_car.as_ref().map_or("", |r| r.car.as_str()),
             heading,
         };
-        let height = stage_height(room);
-        let stage = self.setup_stage(shown, height, p, cx);
-        self.online.setups.browse_at = if stage.is_some() { height } else { 0. };
+        let stage = self.setup_stage(shown, stage_height(room), p, cx);
         let top = stage.or_else(|| {
             on_car.as_ref().map(|r| {
                 v_flex()
@@ -284,7 +295,23 @@ impl Shell {
         };
         let seen = self.online.setups.scroll.bounds().size.height;
         let page_high = if seen > px(0.) { seen } else { px(room - BARS) };
+        let begins = {
+            let (at, scroll) = (
+                self.online.setups.browse_at.clone(),
+                self.online.setups.scroll.clone(),
+            );
+            canvas(
+                move |bounds, _, _| at.set(bounds.top() - scroll.bounds().top() - scroll.offset().y),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
         let browse = v_flex()
+            .relative()
+            .child(begins)
             .px(px(28.))
             .pt(px(18.))
             .pb(px(28.))
@@ -304,15 +331,9 @@ impl Shell {
         let s = &mut self.online.setups;
         s.query.clear();
         s.place = place;
-        if let Load::Ready(list) = &mut s.list {
-            list.rows.clear();
-            (list.total, list.read) = (0, 0);
-        }
+        s.forget_rows();
         s.smooth.cancel();
-        let at = -px(s.browse_at);
-        if s.scroll.offset().y > at {
-            s.scroll.set_offset(point(px(0.), at));
-        }
+        s.scroll.set_offset(point(px(0.), -s.browse_at.get()));
         if let Some(search) = s.search.clone() {
             search.update(cx, |input, cx| input.set_value("", window, cx));
         }
