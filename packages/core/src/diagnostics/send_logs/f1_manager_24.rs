@@ -640,7 +640,6 @@ pub(super) fn over_std_files(rivals: &[game::build::hook::Rival]) -> String {
     )
 }
 
-/// The summary's UE4SS line: where it is, which dll loads it, and the mods it turns on and off.
 fn steam_file_line(file: &game::steam_file::SteamFile) -> String {
     use game::steam_file::State;
 
@@ -658,6 +657,7 @@ fn steam_file_line(file: &game::steam_file::SteamFile) -> String {
     format!("{state} ({}{size}){beside}", file.path)
 }
 
+/// The summary's UE4SS line: where it is, which dll loads it, and the mods it turns on and off.
 fn ue4ss_line(found: &game::conflicts::Ue4ss) -> String {
     let loader = found
         .loader
