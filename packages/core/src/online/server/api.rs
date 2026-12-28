@@ -694,8 +694,8 @@ pub(in crate::online) mod tests {
             "302 Found\r\nLocation: http://{}/v1/social/me",
             other.local_addr().unwrap()
         );
-        let calls: [fn(&Api, &str) -> Result<Value, ApiError>; 2] =
-            [Api::get_json, |api, path| api.call_json("POST", path, None)];
+        type Call = fn(&Api, &str) -> Result<Value, ApiError>;
+        let calls: [Call; 2] = [Api::get_json, |api, path| api.call_json("POST", path, None)];
         for call in calls {
             let (url, t) = serve(&moved, "");
             assert!(call(&Api::with_server(&url, "tok"), "/v1/social/me").is_err());
