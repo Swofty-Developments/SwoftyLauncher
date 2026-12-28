@@ -157,7 +157,8 @@ int main()
         Ledger ledger;
         std::vector<std::string> ran;
         auto check = [&](const std::string &moment) { ran.push_back(moment); };
-        auto a = [] { return std::string("a"); }, b = [] { return std::string("b"); };
+        auto a = [] { return std::string("a"); };
+        auto b = [] { return std::string("b"); };
         pending.ask("Team HQ", "a");
         step(pending, ledger, false, a, check);
         CHECK(ran.empty());
