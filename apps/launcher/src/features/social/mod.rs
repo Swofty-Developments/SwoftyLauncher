@@ -4,6 +4,7 @@
 pub(crate) mod add_friend;
 pub(crate) mod avatar;
 mod chat;
+mod copublish;
 pub(crate) mod dock;
 pub(crate) mod format;
 mod friends;
@@ -30,7 +31,9 @@ use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::social::client::{Client, Muted};
 use swofty_core::social::events::Poll;
-use swofty_core::social::{ActivityKind, ActivityReport, Notification, RecentPlayer, Status, UserCard};
+use swofty_core::social::{
+    ActivityKind, ActivityReport, Notification, NotificationKind, RecentPlayer, Status, UserCard,
+};
 use swofty_i18n::tr;
 
 use crate::shell::Shell;
@@ -45,11 +48,11 @@ pub(crate) struct Blocked {
     pub(crate) message: String,
 }
 
-/// The comment a notification points at, and the notification.
+/// The addon a notification points at, the comment there if it is about one, and the notification.
 struct Pointed {
     notification: String,
     addon: String,
-    comment: String,
+    comment: Option<String>,
 }
 
 /// The input boxes, scroll positions and open dialogs of the Friends page.
@@ -275,6 +278,7 @@ impl Social {
         self.data
             .notifications
             .iter()
+            .filter(|notice| notice.kind != NotificationKind::Other)
             .filter(|notice| state::after_cleared(&notice.id, self.cleared_up_to.as_deref()))
             .cloned()
             .collect()
@@ -348,9 +352,10 @@ impl Social {
         });
     }
 
-    /// Opens the addon comment a notification is about, in the addon's own game: a comment on an F1 Manager 2024
-    /// addon opened while F1 25 is on screen shows F1 Manager 2024 first. When neither the notification nor a
-    /// catalog the launcher holds says the game, the registry is asked.
+    /// Opens the addon comment a notification is about, or for a publishing notification the addon's page, in the
+    /// addon's own game: a comment on an F1 Manager 2024 addon opened while F1 25 is on screen shows F1 Manager
+    /// 2024 first. When neither the notification nor a catalog the launcher holds says the game, the registry is
+    /// asked.
     pub(crate) fn open_comment(
         shell: &mut Shell,
         notification: &Notification,
@@ -364,7 +369,8 @@ impl Social {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
         };
-        let (Some(addon), Some(comment)) = (field("addon"), field("comment_id")) else {
+        let comment = field("comment_id");
+        let (Some(addon), true) = (field("addon"), comment.is_some() || notification.kind.copublish()) else {
             shell.social.read_notification(&notification.id, cx);
             shell.open_page(crate::shell::Page::Browser, cx);
             return;
@@ -392,7 +398,10 @@ impl Social {
     ) {
         shell.show_game_then(game, window, cx, move |shell, _, cx| {
             shell.social.read_notification(&to.notification, cx);
-            crate::features::comments::open_comment(shell, &to.addon, &to.comment, cx);
+            match &to.comment {
+                Some(comment) => crate::features::comments::open_comment(shell, &to.addon, comment, cx),
+                None => shell.discover_addon(&to.addon, cx),
+            }
         });
     }
 

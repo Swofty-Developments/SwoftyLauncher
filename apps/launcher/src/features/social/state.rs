@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use swofty_core::game::GameId;
 use swofty_core::online::server::sign_in::Ban;
 use swofty_core::social::{
-    DmPage, Event, Friend, FriendRequest, Friends, Me, Message, Notification, Profile, RoomMessage, Status,
-    Unread, UserCard,
+    DmPage, Event, Friend, FriendRequest, Friends, Me, Message, Notification, NotificationKind, Profile,
+    RoomMessage, Status, Unread, UserCard,
 };
 
 /// Where the social data stands.
@@ -264,6 +264,21 @@ impl Data {
             if !n.read {
                 n.read = true;
                 self.notifications_unread = self.notifications_unread.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Notes where the publishing invitation `invite_id` stands on its notifications; `None` opens it again.
+    pub(crate) fn answer_publisher_invite(&mut self, invite_id: &str, answer: Option<&str>) {
+        for n in self.notifications.iter_mut().filter(|n| {
+            n.kind == NotificationKind::CopublishInvite
+                && n.data.get("invite_id").and_then(serde_json::Value::as_str) == Some(invite_id)
+        }) {
+            if let Some(data) = n.data.as_object_mut() {
+                match answer {
+                    Some(answer) => data.insert("answer".into(), answer.into()),
+                    None => data.remove("answer"),
+                };
             }
         }
     }

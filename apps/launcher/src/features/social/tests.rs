@@ -251,6 +251,22 @@ fn events_update_presence_unread_counts_and_notifications() {
 }
 
 #[test]
+fn answering_a_publishing_invitation_marks_its_notice_and_can_open_it_again() {
+    let mut d = mock_data();
+    d.notifications = mock::notifications(NOW).items;
+    let answer = |d: &Data| {
+        d.notifications
+            .iter()
+            .find(|n| n.id == "n_mock_11")
+            .and_then(|n| n.data["answer"].as_str().map(str::to_owned))
+    };
+    d.answer_publisher_invite("p_mock_1", Some("accepted"));
+    assert_eq!(answer(&d).as_deref(), Some("accepted"));
+    d.answer_publisher_invite("p_mock_1", None);
+    assert_eq!(answer(&d), None);
+}
+
+#[test]
 fn cleared_notifications_stay_away_and_newer_ones_show() {
     assert!(after_cleared("n_01b", None));
     assert!(!after_cleared("n_01a", Some("n_01b")));

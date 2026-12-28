@@ -70,8 +70,9 @@ pub(super) use swofty_core::time::now_secs;
 pub(super) fn expired(n: &Notification, now: i64) -> bool {
     matches!(
         n.kind,
-        NotificationKind::RoomInvite | NotificationKind::GameInvite
+        NotificationKind::RoomInvite | NotificationKind::GameInvite | NotificationKind::CopublishInvite
     ) && n.data["expires_at"].as_i64().is_some_and(|at| at <= now)
+        && n.data["answer"].as_str().is_none()
 }
 
 /// The words of a social notification, or none for a kind this launcher doesn't know.
@@ -158,6 +159,42 @@ pub(super) fn words(n: &Notification) -> Option<Words> {
                 None,
             )
         }
+        NotificationKind::CopublishInvite => (
+            trf!(
+                "{name} invited you to publish {addon} with them",
+                name = actor,
+                addon = addon
+            ),
+            None,
+        ),
+        NotificationKind::CopublishAccepted => (
+            trf!(
+                "{name} accepted your invitation to publish {addon}",
+                name = actor,
+                addon = addon
+            ),
+            None,
+        ),
+        NotificationKind::CopublishDeclined => (
+            trf!(
+                "{name} declined your invitation to publish {addon}",
+                name = actor,
+                addon = addon
+            ),
+            None,
+        ),
+        NotificationKind::CopublishRemoved => (
+            trf!(
+                "{name} removed you as a publisher of {addon}",
+                name = actor,
+                addon = addon
+            ),
+            None,
+        ),
+        NotificationKind::CopublishLeft => (
+            trf!("{name} stopped publishing {addon}", name = actor, addon = addon),
+            None,
+        ),
         NotificationKind::Other => return None,
     };
     Some(Words {
@@ -176,14 +213,37 @@ pub(super) fn other_game(n: &Notification, shown: GameId, catalogs: &[(GameId, &
 /// The buttons a social notification offers.
 pub(super) fn acts(kind: NotificationKind) -> &'static [Act] {
     match kind {
-        NotificationKind::FriendRequest => &[Act::Accept, Act::Decline],
+        NotificationKind::FriendRequest | NotificationKind::CopublishInvite => &[Act::Accept, Act::Decline],
         NotificationKind::RoomInvite => &[Act::Join, Act::DeclineInvite],
         NotificationKind::GameInvite => &[Act::Play, Act::DeclineInvite],
         NotificationKind::FriendAccepted => &[Act::Message],
         NotificationKind::CommentOnAddon
         | NotificationKind::CommentReply
-        | NotificationKind::CommentPinned => &[Act::View],
+        | NotificationKind::CommentPinned
+        | NotificationKind::CopublishAccepted
+        | NotificationKind::CopublishDeclined
+        | NotificationKind::CopublishRemoved
+        | NotificationKind::CopublishLeft => &[Act::View],
         NotificationKind::System | NotificationKind::Other => &[],
+    }
+}
+
+/// The buttons `n` still offers: none once a publishing invitation was answered or taken back.
+pub(super) fn open_acts(n: &Notification) -> &'static [Act] {
+    match n.data["answer"].as_str() {
+        Some(_) if n.kind == NotificationKind::CopublishInvite => &[],
+        _ => acts(n.kind),
+    }
+}
+
+/// What became of an answered publishing invitation.
+pub(super) fn answered(n: &Notification) -> Option<&'static str> {
+    match n.data["answer"].as_str()? {
+        _ if n.kind != NotificationKind::CopublishInvite => None,
+        "pending" => None,
+        "accepted" => Some(tr("Accepted")),
+        "declined" => Some(tr("Declined")),
+        _ => Some(tr("No longer open")),
     }
 }
 
@@ -215,7 +275,7 @@ impl Shell {
                 )
             });
         let sentence = StyledText::new(words.sentence.clone()).with_highlights(bold);
-        let buttons: Vec<AnyElement> = acts(n.kind)
+        let buttons: Vec<AnyElement> = open_acts(n)
             .iter()
             .map(|act| {
                 let act = *act;
@@ -228,7 +288,12 @@ impl Shell {
                     button.outline().border_color(p.border)
                 };
                 button
-                    .disabled(gone && matches!(act, Act::Join | Act::Play | Act::DeclineInvite))
+                    .disabled(
+                        gone && matches!(
+                            act,
+                            Act::Join | Act::Play | Act::DeclineInvite | Act::Accept | Act::Decline
+                        ),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.notice_act(act, &note, window, cx);
                     }))
@@ -274,6 +339,7 @@ impl Shell {
                                 .text_color(p.text_placeholder)
                                 .child(crate::ui::format::ago_since(n.at as f64))
                                 .when_some(elsewhere, |d, game| d.child("\u{b7}").child(game.info().name))
+                                .when_some(answered(n), |d, answer| d.child("\u{b7}").child(answer))
                                 .when(gone, |d| {
                                     d.child("\u{b7}")
                                         .child(div().text_color(p.warning).child(tr("Expired")))
@@ -297,7 +363,11 @@ impl Shell {
 
     fn notice_act(&mut self, act: Act, n: &Notification, window: &mut Window, cx: &mut Context<Self>) {
         let request = n.data["request_id"].as_str().unwrap_or_default().to_owned();
+        let publishing = n.kind == NotificationKind::CopublishInvite;
         match act {
+            Act::Accept | Act::Decline if publishing => {
+                self.answer_publisher_invite(n, act == Act::Accept, cx)
+            }
             Act::Accept => self.social.accept_request(&request, cx),
             Act::Decline => self.social.decline_request(&request, cx),
             Act::DeclineInvite => self.social.decline_invite(n, cx),
@@ -324,7 +394,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, acts, expired, other_game, words};
+    use super::{Act, acts, answered, expired, open_acts, other_game, words};
     use swofty_core::game::GameId;
     use swofty_core::social::{Notification, NotificationKind, UserCard};
 
@@ -366,6 +436,35 @@ mod tests {
         assert_eq!(invite.sentence, "Jordi invited you to their Co-op career");
         assert_eq!(invite.detail.as_deref(), Some("1/2 seats taken"));
         assert!(words(&note(NotificationKind::Other, serde_json::json!({}))).is_none());
+    }
+
+    #[test]
+    fn a_publishing_invitation_asks_until_it_is_answered() {
+        let mut invite = note(
+            NotificationKind::CopublishInvite,
+            serde_json::json!({"invite_id": "i", "addon_name": "F1 1990", "expires_at": 500}),
+        );
+        assert_eq!(
+            words(&invite).unwrap().sentence,
+            "Jordi invited you to publish F1 1990 with them"
+        );
+        assert_eq!(open_acts(&invite), &[Act::Accept, Act::Decline]);
+        assert!(answered(&invite).is_none());
+        assert!(expired(&invite, 500));
+        invite.data["answer"] = "accepted".into();
+        assert!(open_acts(&invite).is_empty());
+        assert_eq!(answered(&invite), Some("Accepted"));
+        assert!(!expired(&invite, 500));
+        for kind in [
+            NotificationKind::CopublishAccepted,
+            NotificationKind::CopublishDeclined,
+            NotificationKind::CopublishRemoved,
+            NotificationKind::CopublishLeft,
+        ] {
+            let n = note(kind, serde_json::json!({"addon_name": "F1 1990"}));
+            assert!(words(&n).unwrap().sentence.contains("F1 1990"));
+            assert_eq!(open_acts(&n), &[Act::View]);
+        }
     }
 
     #[test]

@@ -713,6 +713,20 @@ pub fn notifications(now: i64) -> Notifications {
             game_invite(now),
         ),
         n(
+            "n_mock_11",
+            NotificationKind::CopublishInvite,
+            8 * MIN,
+            false,
+            Some(JORDI),
+            json!({
+                "invite_id": "p_mock_1",
+                "addon": "swofty.f1-1990",
+                "addon_name": "F1 1990",
+                "game": "f1_25",
+                "expires_at": now + 14 * DAY,
+            }),
+        ),
+        n(
             "n_mock_2",
             NotificationKind::FriendRequest,
             12 * MIN,
