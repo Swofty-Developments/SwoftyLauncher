@@ -71,7 +71,7 @@ const front = computed(() => !words.value.length && !category.value);
         <div v-if="a.publishers?.length > 1" class="ab-tile">
           <img :src="cover(a)" alt="" loading="lazy" />
           <b>{{ i + 1 }}</b>
-          <span><strong><a class="ab-stretch" :href="place.link({ addon: a.id })">{{ a.name }}</a></strong><small>{{ short(a.downloads_30d) }} downloads <Byline :people="a.publishers" :size="16" :href="(id) => place.link({ creator: id })" :more="place.link({ addon: a.id })" /></small></span>
+          <span><strong><a class="ab-stretch" :href="place.link({ addon: a.id })">{{ a.name }}</a></strong><small>{{ short(a.downloads_30d) }} downloads <Byline fit :people="a.publishers" :size="16" :href="(id) => place.link({ creator: id })" :more="place.link({ addon: a.id })" /></small></span>
         </div>
         <a v-else class="ab-tile" :href="place.link({ addon: a.id })">
           <img :src="cover(a)" alt="" loading="lazy" />

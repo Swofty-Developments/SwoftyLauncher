@@ -51,7 +51,7 @@ const categoryName = (id: string) => data.addons.categories.find((c) => c.id ===
             <span class="hp-addon-text">
               <b v-if="a.people"><a class="hp-stretch" :href="page(a.id)">{{ a.name }}</a></b>
               <b v-else>{{ a.name }}</b>
-              <small v-if="a.people"><Byline :people="a.people.map(face)" :size="16" :href="creator" :more="page(a.id)" /></small>
+              <small v-if="a.people"><Byline fit :people="a.people.map(face)" :size="16" :href="creator" :more="page(a.id)" /></small>
               <small v-else>by {{ a.author }} · {{ categoryName(a.category) }}</small>
             </span>
             <span class="hp-addon-stats">

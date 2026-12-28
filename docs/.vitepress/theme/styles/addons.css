@@ -313,13 +313,7 @@
 
 .ab-row small .sw-byline {
   flex: 1;
-}
-
-:is(.ab-row, .ab-trend) small .sw-byline-names {
-  overflow: clip;
-  overflow-clip-margin: 3px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-wrap: nowrap;
 }
 
 .ab-trend .ab-tile > span {
@@ -329,6 +323,7 @@
 }
 
 .ab-trend small .sw-byline {
+  display: flex;
   --sw-ring: var(--sw-bg);
 }
 
@@ -731,10 +726,6 @@
 
   .ab-row small .sw-byline {
     flex-basis: 100%;
-  }
-
-  :is(.ab-row, .ab-trend) small .sw-byline-names {
-    white-space: normal;
   }
 
   .ab-row > img {

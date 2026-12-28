@@ -892,6 +892,10 @@ a.hp-other:hover {
   border-radius: 12px;
 }
 
+.hp-addon-text small .sw-byline {
+  display: flex;
+}
+
 .hp-addon:has(.sw-byline) {
   width: auto;
   min-width: 21rem;
@@ -900,12 +904,6 @@ a.hp-other:hover {
 
 .hp-addon-text small:has(.sw-byline) {
   overflow: visible;
-}
-
-.hp-addon-text small .sw-byline-names {
-  overflow: clip;
-  overflow-clip-margin: 3px;
-  text-overflow: ellipsis;
 }
 
 .hp-addon-stats {

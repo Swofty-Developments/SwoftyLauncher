@@ -380,6 +380,30 @@
 
 .sw-byline-names {
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sw-byline--fit {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.sw-byline--fit .sw-byline-names {
+  display: flex;
+  flex: 1 1 9rem;
+  white-space: nowrap;
+}
+
+.sw-byline--fit .sw-byline-lead {
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 3px;
+  text-overflow: ellipsis;
+}
+
+.sw-byline--fit .sw-byline-tail {
+  flex: none;
+  white-space: pre;
 }
 
 .sw-byline-names :is(a, button) {

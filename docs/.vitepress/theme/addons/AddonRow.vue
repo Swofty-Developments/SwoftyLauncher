@@ -14,7 +14,7 @@ const place = usePlace();
     <span class="ab-row-text">
       <strong v-if="addon.publishers?.length > 1"><a class="ab-stretch" :href="place.link({ addon: addon.id })">{{ addon.name }}</a></strong>
       <strong v-else>{{ addon.name }}</strong>
-      <small><span :style="{ color: tintOf(addon) }">{{ CATEGORIES.find((c) => c.id === categoryOf(addon))!.name }}</span> <Byline v-if="addon.publishers?.length > 1" :people="addon.publishers" :size="16" :href="(id) => place.link({ creator: id })" :more="place.link({ addon: addon.id })" /><template v-else>by {{ addon.publisher?.name ?? addon.author }}</template></small>
+      <small><span :style="{ color: tintOf(addon) }">{{ CATEGORIES.find((c) => c.id === categoryOf(addon))!.name }}</span> <Byline fit v-if="addon.publishers?.length > 1" :people="addon.publishers" :size="16" :href="(id) => place.link({ creator: id })" :more="place.link({ addon: addon.id })" /><template v-else>by {{ addon.publisher?.name ?? addon.author }}</template></small>
       <span>{{ addon.summary }}</span>
     </span>
     <span class="ab-row-stats">
