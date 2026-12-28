@@ -1,3 +1,7 @@
+<script>
+const friendsOf = new Map();
+</script>
+
 <script setup>
 import { computed, nextTick, onMounted, ref } from "vue";
 import Faces from "../site/Faces.vue";
@@ -67,12 +71,20 @@ async function load() {
 }
 
 async function loadFriends() {
-  if (!data.value.can_invite || friends.value.length) return;
+  if (!data.value.can_invite) return;
+  const mine = props.me.user.id;
+  if (!friendsOf.has(mine)) friendsOf.set(mine, props.call(LOOKUP).then((out) => out.users ?? []));
   try {
-    friends.value = (await props.call(LOOKUP)).users ?? [];
+    friends.value = await friendsOf.get(mine);
   } catch {
+    friendsOf.delete(mine);
     friends.value = [];
   }
+}
+
+function isMe(text) {
+  const own = [props.me.user.id, props.me.user.name, props.me.profile?.name, props.me.namespaces?.username];
+  return own.some((name) => name?.toLowerCase() === text.replace(/^@/, "").toLowerCase());
 }
 
 async function act(run, said, focus, onRefusal = problem) {
@@ -129,10 +141,9 @@ async function find() {
   let invited = "";
   await act(
     async () => {
-      if (q.replace(/^@/, "") === props.me.user.id) throw new Error(YOURSELF);
       const all = (await props.call(`${LOOKUP}?q=${encodeURIComponent(q)}`)).users ?? [];
       const users = all.filter((u) => u.id !== props.me.user.id);
-      if (!users.length) throw new Error(all.length ? YOURSELF : NOBODY);
+      if (!users.length) throw new Error(all.length || isMe(q) ? YOURSELF : NOBODY);
       if (users.length > 1) {
         found = users;
         return undefined;
