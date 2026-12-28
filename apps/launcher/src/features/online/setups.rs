@@ -13,7 +13,7 @@ use swofty_i18n::tr;
 use super::board::SETUP_BUTTON;
 use super::look::top_line;
 use super::model::*;
-use super::stage::{Heading, Shown};
+use super::stage::{Heading, LOWEST, Shown};
 use super::{Load, Online, art_urls};
 use crate::shell::Shell;
 use crate::shell::host::Host;
@@ -25,14 +25,14 @@ use crate::ui::theme::{Palette, ScrollArea};
 
 const TYPING: Duration = Duration::from_millis(300);
 /// What the bars over the page and a few rows of the list take of the window's height.
-const BELOW: f32 = 235.;
+const BELOW: f32 = 205.;
 const BARS: f32 = 190.;
 /// In a window lower than this the car opens under its row and scrolls with the list.
-const SHORT: f32 = 500. + BARS + BELOW;
+const SHORT: f32 = LOWEST + BARS + BELOW;
 
 /// The car gets the page's height without a few rows of the list, and never less than its boxes need.
 fn stage_height(window: f32) -> f32 {
-    (window - BARS - BELOW).clamp(500., 860.)
+    (window - BARS - BELOW).clamp(LOWEST, 860.)
 }
 
 fn track_name(r: &SharedSetup) -> String {

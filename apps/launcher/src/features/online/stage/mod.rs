@@ -48,6 +48,8 @@ const ROOM: f32 = 1.32;
 
 /// The narrowest stage its boxes leave the car room on, in the design's pixels.
 const NARROWEST: f32 = 860.;
+/// The lowest stage all its boxes fit on.
+pub(super) const LOWEST: f32 = 540.;
 
 /// What the stage is about, over the car.
 #[derive(Clone, PartialEq)]
@@ -165,7 +167,7 @@ impl SetupStage {
         self.goal.accent = accent;
         self.now.accent = accent;
         self.stale = true;
-        self.snap = self.picked.is_some();
+        self.snap |= self.picked.is_some();
     }
 
     fn pick(&mut self, area: Option<usize>, cx: &mut Context<Self>) {
@@ -761,5 +763,66 @@ impl Render for SetupStage {
                 .text_color(p.text_placeholder)
                 .child(tr("Car model: Dave Love, CC BY 4.0")),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn standing(w: f32, h: f32) -> SetupStage {
+        let mut s = SetupStage::new();
+        s.bounds.set(Bounds {
+            origin: Point::default(),
+            size: size(scale::fixed(w), scale::fixed(h)),
+        });
+        let setup = Setup {
+            values: AREAS
+                .iter()
+                .flat_map(|a| a.rows)
+                .map(|(key, ..)| (*key, 5.))
+                .collect(),
+            compound: Some("soft".into()),
+            changed: false,
+        };
+        let shown = Shown {
+            lap: "1",
+            setup: &setup,
+            mine: None,
+            car: "ferrari",
+            heading: None,
+        };
+        s.show(shown, Hsla::default());
+        s.place(0.016);
+        s
+    }
+
+    #[test]
+    fn a_setup_just_shown_has_its_boxes_and_none_overlap() {
+        let (w, h) = (1100., LOWEST);
+        let s = standing(w, h);
+        assert!(s.placed);
+        for i in 0..AREAS.len() {
+            let [x, y] = s.boxes[i];
+            assert!(x >= 0. && x < w && y >= 0. && y + s.box_height(i) <= h, "{i} {y}");
+            for j in (0..i).filter(|j| s.boxes[*j][0] == x) {
+                let other = s.boxes[j][1];
+                assert!(
+                    y >= other + s.box_height(j) || other >= y + s.box_height(i),
+                    "{i} {j}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_that_does_not_come_is_tried_again_before_the_car_is_given_up() {
+        let mut s = standing(1100., 600.);
+        for _ in 0..RETRIES {
+            s.lose("lost");
+            assert!(!s.failed() && s.stale);
+        }
+        s.lose("lost");
+        assert!(s.failed());
     }
 }
