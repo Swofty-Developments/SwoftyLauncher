@@ -2719,5 +2719,14 @@
   "The server couldn't take your answer. Try again later.": "Сервер не принял ваш ответ. Повторите попытку позже.",
   "Already answered or closed": "Ответ уже дан или приглашение закрыто",
   "Sending your answer…": "Отправляем ваш ответ…",
-  "Your sign-in ran out. Sign in again to answer the invitation.": "Срок входа истёк. Войдите снова, чтобы ответить на приглашение."
+  "Your sign-in ran out. Sign in again to answer the invitation.": "Срок входа истёк. Войдите снова, чтобы ответить на приглашение.",
+  "This copy may come back without a team": "Эта копия может вернуться без команды",
+  "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.": "В вашем сохранении больше нет команды для {careers}. Если восстановить эту копию, карьера вернётся без своей команды, и игра может вылететь при её загрузке.",
+  "The launcher could not check whether the My Team careers in this copy still have their team.": "Лаунчер не смог проверить, остались ли команды у карьер «Моя команда» из этой копии.",
+  "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "Безопаснее восстановить в разделе «Версии» всю версию от {when}. Все карьеры вернутся к этому моменту.",
+  "There is no whole version to restore instead.": "Целой версии, которую можно восстановить вместо этого, нет.",
+  "Show versions": "Показать версии",
+  "Restore anyway": "Всё равно восстановить",
+  "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "В нём нет команды для {careers}. Если позже восстановить только эту карьеру, она вернётся без своей команды. Чтобы вернуть её, восстановите в разделе «Версии» всю версию, которую лаунчер сохраняет сейчас.",
+  "The launcher could not check whether your My Team careers keep their team.": "Лаунчер не смог проверить, сохранятся ли команды у ваших карьер «Моя команда»."
 }

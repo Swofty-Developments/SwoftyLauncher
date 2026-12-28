@@ -2762,5 +2762,14 @@
   "The server couldn't take your answer. Try again later.": "서버가 응답을 받지 못했습니다. 나중에 다시 시도하세요.",
   "Already answered or closed": "이미 응답했거나 마감됨",
   "Sending your answer…": "응답을 보내는 중…",
-  "Your sign-in ran out. Sign in again to answer the invitation.": "로그인이 만료되었습니다. 초대에 응답하려면 다시 로그인하세요."
+  "Your sign-in ran out. Sign in again to answer the invitation.": "로그인이 만료되었습니다. 초대에 응답하려면 다시 로그인하세요.",
+  "This copy may come back without a team": "이 사본은 팀 없이 복원될 수 있습니다",
+  "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.": "세이브에 {careers}의 팀이 더 이상 없습니다. 이 사본을 복원하면 커리어가 팀 없이 돌아오며, 게임이 커리어를 불러올 때 튕길 수 있습니다.",
+  "The launcher could not check whether the My Team careers in this copy still have their team.": "런처가 이 사본의 마이 팀 커리어에 팀이 아직 있는지 확인하지 못했습니다.",
+  "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "버전에서 {when}의 전체 버전을 복원하는 것이 더 안전합니다. 모든 커리어가 그 시점으로 돌아갑니다.",
+  "There is no whole version to restore instead.": "대신 복원할 전체 버전이 없습니다.",
+  "Show versions": "버전 보기",
+  "Restore anyway": "그래도 복원",
+  "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "여기에는 {careers}의 팀이 없습니다. 나중에 그 커리어만 복원하면 팀 없이 돌아옵니다. 되찾으려면 런처가 지금 보관하는 전체 버전을 버전에서 복원하세요.",
+  "The launcher could not check whether your My Team careers keep their team.": "런처가 마이 팀 커리어의 팀이 유지되는지 확인하지 못했습니다."
 }

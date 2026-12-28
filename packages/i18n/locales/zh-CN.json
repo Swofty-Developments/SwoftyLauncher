@@ -2719,5 +2719,14 @@
   "The server couldn't take your answer. Try again later.": "服务器未能收到你的回复，请稍后重试。",
   "Already answered or closed": "已回复或已关闭",
   "Sending your answer…": "正在发送回复…",
-  "Your sign-in ran out. Sign in again to answer the invitation.": "登录已过期。请重新登录后回复邀请。"
+  "Your sign-in ran out. Sign in again to answer the invitation.": "登录已过期。请重新登录后回复邀请。",
+  "This copy may come back without a team": "此副本恢复后可能没有车队",
+  "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.": "你的存档中已经没有 {careers} 的车队。如果恢复此副本，生涯将在没有车队的情况下返回，游戏载入时可能会崩溃。",
+  "The launcher could not check whether the My Team careers in this copy still have their team.": "启动器无法确认此副本中的我的车队生涯是否仍保有车队。",
+  "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "更稳妥的做法是在“版本”中恢复 {when} 的完整版本。所有生涯都会回到那个时间点。",
+  "There is no whole version to restore instead.": "没有可以改为恢复的完整版本。",
+  "Show versions": "查看版本",
+  "Restore anyway": "仍然恢复",
+  "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "其中没有 {careers} 的车队。以后如果只恢复该生涯，它会在没有车队的情况下返回。要找回它，请在“版本”中恢复启动器现在保存的完整版本。",
+  "The launcher could not check whether your My Team careers keep their team.": "启动器无法确认你的我的车队生涯是否会保留车队。"
 }

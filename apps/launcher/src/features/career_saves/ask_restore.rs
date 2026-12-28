@@ -4,8 +4,11 @@
 use std::rc::Rc;
 
 use gpui_kit::component::WindowExt;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::{App, Context, Window};
 use swofty_core::saves::plain::Plain;
+use swofty_core::saves::team_check::{self, Verdict};
+use swofty_core::saves::vault::Vault;
 use swofty_core::saves::vault::careers::mode_label;
 use swofty_i18n::{tr, trf};
 
@@ -30,6 +33,68 @@ pub(super) fn restore_question(modes: &[String], at: i64) -> String {
         modes = labels.join(", "),
         when = copy_time(at)
     )
+}
+
+/// The warning before a restore that would not bring a career's team back, and the whole version to offer
+/// instead, taken at `version`.
+pub(super) fn team_question(verdict: &Verdict, version: Option<i64>) -> String {
+    let warning = match verdict {
+        Verdict::Lost(careers) => trf!(
+            "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.",
+            careers = careers.join(", ")
+        ),
+        _ => {
+            tr("The launcher could not check whether the My Team careers in this copy still have their team.")
+                .to_owned()
+        }
+    };
+    let instead = match version {
+        Some(at) => trf!(
+            "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.",
+            when = copy_time(at)
+        ),
+        None => tr("There is no whole version to restore instead.").to_owned(),
+    };
+    format!("{warning} {instead}")
+}
+
+/// The id and time of the whole version of `source` taken closest to `at`.
+fn version_near(root: &std::path::Path, source: &str, at: i64) -> Option<(String, i64)> {
+    Vault::open(root, source)
+        .and_then(|v| v.list())
+        .ok()?
+        .into_iter()
+        .min_by_key(|s| s.at.abs_diff(at))
+        .map(|s| (s.id, s.at))
+}
+
+fn ask_team(
+    question: String,
+    show: impl Fn(&mut Window, &mut App) + 'static,
+    anyway: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (show, anyway) = (Rc::new(show), Rc::new(anyway));
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let (show, anyway) = (show.clone(), anyway.clone());
+        alert
+            .width(px(480.))
+            .title(tr("This copy may come back without a team"))
+            .description(question.clone())
+            .footer(Answers::new(tr("Show versions")).or("restore-anyway", |b| {
+                b.outline()
+                    .label(tr("Restore anyway"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        anyway(window, cx);
+                    })
+            }))
+            .on_ok(move |_, window, cx| {
+                show(window, cx);
+                true
+            })
+    });
 }
 
 pub(super) fn ask(
@@ -75,13 +140,14 @@ impl Shell {
             }
             return;
         };
+        let verdict = team_check::restore_check(&self.store.root, source, generation, modes);
+        let near = version_near(&self.store.root, source, copy.written_at);
         let shell = cx.entity().downgrade();
+        let modes_shown = modes.to_vec();
         let (source, modes) = (source.to_owned(), modes.to_vec());
-        ask(
-            tr("Restore from the saved copy?"),
-            restore_question(&modes, copy.written_at),
-            tr("Restore"),
-            move |window, cx| {
+        let restore = {
+            let shell = shell.clone();
+            move |window: &mut Window, cx: &mut App| {
                 shell
                     .update(cx, |s, cx| {
                         if s.restore_has_to_wait(window, cx) {
@@ -92,7 +158,30 @@ impl Shell {
                         }
                     })
                     .ok();
+            }
+        };
+        if verdict == Verdict::Kept {
+            ask(
+                tr("Restore from the saved copy?"),
+                restore_question(&modes_shown, copy.written_at),
+                tr("Restore"),
+                restore,
+                window,
+                cx,
+            );
+            return;
+        }
+        crate::app::app_log::note(&format!(
+            "saves: restore of generation {generation} asked with a team warning: {verdict:?}"
+        ));
+        let question = team_question(&verdict, near.as_ref().map(|n| n.1));
+        let version = near.map(|n| n.0);
+        ask_team(
+            question,
+            move |_, cx| {
+                shell.update(cx, |s, cx| s.open_saves(version.clone(), cx)).ok();
             },
+            restore,
             window,
             cx,
         );
@@ -116,7 +205,7 @@ mod tests {
     use gpui_kit::{App, TestAppContext, Window};
     use swofty_i18n::tr;
 
-    use super::{ask, copy_time, restore_question};
+    use super::{Verdict, ask, copy_time, restore_question, team_question};
     use crate::app::dialog_keys::testing::{Deleted, Question};
 
     fn restore(restored: Deleted, window: &mut Window, cx: &mut App) {
@@ -155,6 +244,16 @@ mod tests {
             "{question}"
         );
         assert!(question.contains(&copy_time(1_793_404_800)), "{question}");
+    }
+
+    #[test]
+    fn a_stripped_career_is_named_with_the_version_to_restore_instead() {
+        let lost = Verdict::Lost(vec!["Old".to_owned(), "Older".to_owned()]);
+        let question = team_question(&lost, Some(1_793_404_800));
+        assert!(question.contains("Old, Older"), "{question}");
+        assert!(question.contains(&copy_time(1_793_404_800)), "{question}");
+        let unchecked = team_question(&Verdict::Unchecked, None);
+        assert!(unchecked.contains("could not check"), "{unchecked}");
     }
 
     /// A restore replaces a whole mode, so every button that starts one asks first.

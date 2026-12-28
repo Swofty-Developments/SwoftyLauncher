@@ -2719,5 +2719,14 @@
   "The server couldn't take your answer. Try again later.": "El servidor no pudo registrar tu respuesta. Inténtalo más tarde.",
   "Already answered or closed": "Ya respondida o cerrada",
   "Sending your answer…": "Enviando tu respuesta…",
-  "Your sign-in ran out. Sign in again to answer the invitation.": "Tu sesión caducó. Vuelve a iniciar sesión para responder a la invitación."
+  "Your sign-in ran out. Sign in again to answer the invitation.": "Tu sesión caducó. Vuelve a iniciar sesión para responder a la invitación.",
+  "This copy may come back without a team": "Es posible que esta copia vuelva sin equipo",
+  "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.": "Tu partida guardada ya no contiene el equipo de {careers}. Si restauras esta copia, la trayectoria vuelve sin su equipo y el juego puede cerrarse al cargarla.",
+  "The launcher could not check whether the My Team careers in this copy still have their team.": "El launcher no pudo comprobar si las trayectorias Mi Equipo de esta copia todavía tienen su equipo.",
+  "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "Es más seguro restaurar en Versiones la versión completa del {when}. Todas las trayectorias vuelven a ese momento.",
+  "There is no whole version to restore instead.": "No hay ninguna versión completa que restaurar en su lugar.",
+  "Show versions": "Ver versiones",
+  "Restore anyway": "Restaurar de todos modos",
+  "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "No contiene el equipo de {careers}. Si más adelante restauras solo esa trayectoria, volverá sin su equipo. Para recuperarla, restaura en Versiones la versión completa que el launcher guarda ahora.",
+  "The launcher could not check whether your My Team careers keep their team.": "El launcher no pudo comprobar si tus trayectorias Mi Equipo conservan su equipo."
 }
