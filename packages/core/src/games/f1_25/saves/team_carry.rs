@@ -1,0 +1,494 @@
+//! Getting a My Team career its car and team back. Only entries the save lacks are added, one that is there is
+//! never changed, and nothing is written when a number holds another car or team. The whole save is kept as a
+//! version first.
+
+use std::path::Path;
+
+use super::bag::{self, Bag, List, Value};
+use super::plain::rewrite::STALE_AFTER;
+use super::plain::{Manifest, Plain, mode_of, small_of, text_of};
+use super::team_check::{
+    ENTRANTS, Entrants, MY_TEAM, Needs, SaveParts, careers_of, entrants_of, generation_bag, restored_careers,
+    save_parts, version_parts,
+};
+use super::vault::restore::Running;
+use super::vault::{Location, Meta, Reason, Taken, Vault};
+use crate::{Error, Result};
+
+/// Set to `1` to add a career's car and team to the save. Off until it is proven in the game.
+pub const SWITCH: &str = "SWOFTY_CARRY_TEAM";
+
+/// The tables of the entrants a career names entries of, with the fields that tell one entry from another.
+const CARS: (&str, &[&str]) = ("vehicles", &["file_name", "display_name"]);
+const TEAMS: (&str, &[&str]) = ("teams", &["display_name"]);
+
+pub fn enabled() -> bool {
+    std::env::var(SWITCH).is_ok_and(|v| v == "1")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// A number the career needs holds another car or team.
+    Taken,
+    /// Neither side has an entry the career needs.
+    Missing,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    Generation(u64),
+    Version(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fix {
+    /// The missing car and team are added to the save from `from`, taken at `at`.
+    Repair { from: State, at: i64 },
+    /// The whole version `version`, taken at `at`, goes into a new profile.
+    Profile { version: String, at: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Broken {
+    pub guid: u64,
+    pub name: String,
+    /// `None` when no copy the launcher has holds the career with its car and team.
+    pub fix: Option<Fix>,
+}
+
+fn child<'a>(bag: &'a mut Bag, key: &str) -> Option<&'a mut Value> {
+    bag.entries
+        .iter_mut()
+        .find(|e| e.key.0 == key.as_bytes())
+        .map(|e| &mut e.value)
+}
+
+fn table<'a>(root: &'a mut Bag, name: &str) -> Option<&'a mut List> {
+    let Value::Bag(data) = child(root, "data")? else {
+        return None;
+    };
+    let Value::Bag(table) = child(data, name)? else {
+        return None;
+    };
+    match child(table, "list")? {
+        Value::List(list) => Some(list),
+        _ => None,
+    }
+}
+
+fn entry(list: &List, id: u32) -> Option<&Bag> {
+    list.items.iter().find_map(|v| match v {
+        Value::Bag(b) if small_of(b, "stat_id") == Some(id) => Some(b),
+        _ => None,
+    })
+}
+
+fn same(a: &Bag, b: &Bag, fields: &[&str]) -> bool {
+    fields.iter().all(|f| text_of(a, f) == text_of(b, f))
+}
+
+/// `current` with the entries `careers` need that it lacks, taken from `source`. `None` when it lacks none.
+pub(super) fn merge(
+    current: &Bag,
+    source: &Bag,
+    careers: &[Needs],
+) -> std::result::Result<Option<Bag>, Refusal> {
+    let (mut out, mut source) = (current.clone(), source.clone());
+    let mut added = false;
+    for ((name, fields), ids) in [
+        (CARS, careers.iter().filter_map(|c| c.car).collect::<Vec<_>>()),
+        (TEAMS, careers.iter().filter_map(|c| c.team).collect()),
+    ] {
+        if ids.is_empty() {
+            continue;
+        }
+        let from = table(&mut source, name).ok_or(Refusal::Unreadable)?;
+        let to = table(&mut out, name).ok_or(Refusal::Unreadable)?;
+        for id in ids {
+            match (entry(to, id).cloned(), entry(from, id)) {
+                (Some(there), Some(theirs)) if !same(&there, theirs, fields) => return Err(Refusal::Taken),
+                (Some(_), _) => {}
+                (None, Some(theirs)) => {
+                    let theirs = theirs.clone();
+                    to.items.push(Value::Bag(theirs));
+                    added = true;
+                }
+                (None, None) => return Err(Refusal::Missing),
+            }
+        }
+    }
+    Ok(added.then_some(out))
+}
+
+/// The bytes of `merged`, only when they read back as `current` with entries added at the ends of the two tables
+/// and nothing else changed.
+pub(super) fn read_back(current: &Bag, merged: &Bag) -> Option<Vec<u8>> {
+    let bytes = bag::encode(merged).ok()?;
+    let mut back = bag::decode(&bytes).ok()?;
+    if back != *merged {
+        return None;
+    }
+    let mut before = current.clone();
+    for (name, _) in [CARS, TEAMS] {
+        let had = table(&mut before, name).map(|l| l.items.len());
+        if let (Some(had), Some(now)) = (had, table(&mut back, name)) {
+            now.items.truncate(had);
+        }
+    }
+    (back == *current).then_some(bytes)
+}
+
+fn refused(why: Refusal) -> Error {
+    Error::Other(
+        match why {
+            Refusal::Taken => "another career has taken the number of the car or team",
+            Refusal::Missing => "no copy holds the car and team",
+            Refusal::Unreadable => "the save could not be read",
+        }
+        .to_owned(),
+    )
+}
+
+/// The change [`carry`] would write: the newest generation, its entrants container and the bytes to put in
+/// place of it. `None` when the save lacks nothing.
+struct Change {
+    newest: Manifest,
+    container: String,
+    bytes: Vec<u8>,
+    location: Location,
+}
+
+fn change(data: &Path, vault_source: &str, careers: &[Needs], source: &Bag) -> Result<Option<Change>> {
+    let plain = Plain::of_source(data, vault_source);
+    if plain
+        .pending()
+        .iter()
+        .chain(&plain.applying())
+        .any(|r| r.container.starts_with(ENTRANTS))
+    {
+        return Err(Error::Other(
+            "a change to the cars and teams already waits for Play; press Play once, then try again"
+                .to_owned(),
+        ));
+    }
+    let newest = plain.newest().ok_or_else(|| refused(Refusal::Unreadable))?;
+    let container = newest
+        .containers
+        .iter()
+        .find(|c| c.name.starts_with(ENTRANTS))
+        .ok_or_else(|| refused(Refusal::Unreadable))?;
+    let current = generation_bag(&plain, newest.generation, |n| n == container.name)
+        .ok_or_else(|| refused(Refusal::Unreadable))?;
+    let location = Location::of_source(data, vault_source).ok_or_else(|| refused(Refusal::Unreadable))?;
+    let written = std::fs::metadata(location.data_file())
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
+    if written.is_none_or(|w| w > newest.written_at + STALE_AFTER) {
+        return Err(Error::Other(
+            "the save changed after the launcher last copied it; press Play once, then try again".to_owned(),
+        ));
+    }
+    let Some(merged) = merge(&current, source, careers).map_err(refused)? else {
+        return Ok(None);
+    };
+    let bytes = read_back(&current, &merged)
+        .ok_or_else(|| Error::Other("the changed cars and teams did not read back as expected".to_owned()))?;
+    let container = container.name.clone();
+    Ok(Some(Change {
+        newest,
+        container,
+        bytes,
+        location,
+    }))
+}
+
+/// Adds what `careers` need from `source` to the save the next Play of `vault_source` loads. The caller holds
+/// the session lock. Nothing is written unless all of it checks out.
+pub(super) fn carry(
+    data: &Path,
+    vault_source: &str,
+    careers: &[Needs],
+    source: &Bag,
+    now: i64,
+) -> Result<bool> {
+    let Some(change) = change(data, vault_source, careers, source)? else {
+        return Ok(false);
+    };
+    let meta = Meta {
+        pin: Some("before-restore".to_owned()),
+        ..Meta::new(Reason::BeforeRestore)
+    };
+    if matches!(
+        Vault::open(data, vault_source)?.snapshot(&change.location, meta, now)?,
+        Taken::NoSave
+    ) {
+        return Err(Error::Other("there is no save to keep a version of".to_owned()));
+    }
+    Plain::of_source(data, vault_source).replace_container(
+        &change.newest,
+        &change.container,
+        change.bytes,
+        now,
+    )?;
+    Ok(true)
+}
+
+fn locked(data: &Path) -> Result<crate::game_folder::recovery::SessionLock> {
+    crate::game_folder::recovery::SessionLock::try_acquire(data)?
+        .filter(|_| !Running::now().game)
+        .ok_or_else(|| {
+            Error::Other("F1 25 is running; close the game, wait a moment, then try again".to_owned())
+        })
+}
+
+fn generation_source(plain: &Plain, generation: u64) -> Option<Bag> {
+    generation_bag(plain, generation, |n| n.starts_with(ENTRANTS))
+}
+
+fn state_source(data: &Path, source: &str, state: &State) -> Option<Bag> {
+    match state {
+        State::Generation(n) => generation_source(&Plain::of_source(data, source), *n),
+        State::Version(id) => {
+            let vault = Vault::open(data, source).ok()?;
+            let version = vault.list().ok()?.into_iter().find(|v| v.id == *id)?;
+            let file = version
+                .files
+                .iter()
+                .find(|f| f.name == super::vault::locate::DATA_KEY)?;
+            let file = std::fs::read(vault.blob(&file.sha256)).ok()?;
+            let data = super::codec::decode_data(&file).ok()?;
+            let root = bag::decode(&data.stream).ok()?;
+            super::remap::save_containers(&root)
+                .find(|(name, _)| name.starts_with(ENTRANTS))
+                .map(|(_, bag)| bag.clone())
+        }
+    }
+}
+
+/// Whether restoring `modes` of `source` from `generation` can bring the car and team along.
+pub fn can_carry(data: &Path, source: &str, generation: u64, modes: &[String]) -> bool {
+    let plain = Plain::of_source(data, source);
+    let Some(careers) = restored_careers(&plain, generation, modes) else {
+        return false;
+    };
+    generation_source(&plain, generation)
+        .is_some_and(|copy| matches!(change(data, source, &careers, &copy), Ok(Some(_))))
+}
+
+/// Restores `modes` of `source` from `generation` at the next Play, with the cars and teams their careers need.
+pub fn restore_with_team(
+    data: &Path,
+    source: &str,
+    generation: u64,
+    modes: &[String],
+    now: i64,
+) -> Result<()> {
+    let _lock = locked(data)?;
+    let plain = Plain::of_source(data, source);
+    let careers = restored_careers(&plain, generation, modes).ok_or_else(|| refused(Refusal::Unreadable))?;
+    let copy = generation_source(&plain, generation).ok_or_else(|| refused(Refusal::Unreadable))?;
+    let manifest = plain
+        .manifest(generation)
+        .ok_or_else(|| refused(Refusal::Unreadable))?;
+    if modes
+        .iter()
+        .any(|m| manifest.halves(&mode_of(m)).next().is_none())
+    {
+        return Err(refused(Refusal::Unreadable));
+    }
+    carry(data, source, &careers, &copy, now)?;
+    for mode in modes {
+        plain.restore_mode(generation, mode, now)?;
+    }
+    Ok(())
+}
+
+/// Adds the car and team of the career `guid` to the save of `source`, as `from` holds them.
+pub fn repair(data: &Path, source: &str, guid: u64, from: &State, now: i64) -> Result<()> {
+    let _lock = locked(data)?;
+    let careers: Vec<Needs> = Location::of_source(data, source)
+        .and_then(|l| save_parts(&l.data_file()))
+        .and_then(|p| p.careers)
+        .ok_or_else(|| refused(Refusal::Unreadable))?
+        .into_iter()
+        .filter(|c| c.guid == Some(guid))
+        .collect();
+    let bag = state_source(data, source, from).ok_or_else(|| refused(Refusal::Unreadable))?;
+    if !carry(data, source, &careers, &bag, now)? {
+        return Err(Error::Other("the save already has the car and team".to_owned()));
+    }
+    Ok(())
+}
+
+/// The launcher profile a launcher save's source names, and whether it is the EA layout's.
+pub fn profile_of(source: &str) -> Option<(&str, bool)> {
+    match source.strip_prefix("launcher-ea.") {
+        Some(profile) => Some((profile, true)),
+        None => source.strip_prefix("launcher-").map(|profile| (profile, false)),
+    }
+}
+
+/// The name of the profile [`recover_into_profile`] would make from the profile `from`.
+pub fn recovered_name(data: &Path, from: &str) -> String {
+    let taken = crate::store::Store::new(data.to_path_buf())
+        .profile_names()
+        .unwrap_or_default();
+    let free = |name: &String| !taken.iter().any(|t| t.eq_ignore_ascii_case(name));
+    let first = format!("{from}-recovered");
+    match free(&first) {
+        true => first,
+        false => (2..)
+            .map(|n| format!("{from}-recovered-{n}"))
+            .find(free)
+            .unwrap_or(first),
+    }
+}
+
+/// Makes a profile with the add-ons of `source`'s and puts the whole version `id` into its save. The profile of
+/// `source` and its save are not touched. The new profile's name.
+pub fn recover_into_profile(data: &Path, source: &str, id: &str, now: i64) -> Result<String> {
+    let (from, ea) = profile_of(source)
+        .ok_or_else(|| Error::Other("only a launcher save can be recovered into a new profile".to_owned()))?;
+    if Running::now().game {
+        return Err(Error::Other(
+            "F1 25 is running; close the game, wait a moment, then try again".to_owned(),
+        ));
+    }
+    let versions = Vault::open(data, source)?;
+    versions.find(id)?;
+    let store = crate::store::Store::new(data.to_path_buf());
+    let name = recovered_name(data, from);
+    store.create_profile(&name, Some(from))?;
+    let location = match ea {
+        true => crate::saves::launcher::location_ea(data, &name),
+        false => crate::saves::launcher::location(data, &name),
+    };
+    let into = Vault::of(data, &location)?;
+    super::vault::restore::restore_across(&versions, id, &location, &into, Running::now(), now)?;
+    Ok(name)
+}
+
+fn generation_parts(plain: &Plain, generation: u64) -> Option<SaveParts> {
+    let manifest = plain.manifest(generation)?;
+    let mut careers = Vec::new();
+    for c in manifest
+        .containers
+        .iter()
+        .filter(|c| c.name.ends_with(super::plain::SLOT_SUFFIX) && c.mode().starts_with(MY_TEAM))
+    {
+        careers.extend(generation_bag(plain, generation, |n| n == c.name).and_then(|b| careers_of(&b))?);
+    }
+    Some(SaveParts {
+        careers: Some(careers),
+        entrants: generation_source(plain, generation).map(|b| entrants_of(&b)),
+    })
+}
+
+/// Whether `now` has another car or team than `then` under a number of `career`.
+fn taken(career: &Needs, then: &Entrants, now: &Entrants) -> bool {
+    let car = career.car.is_some_and(|id| {
+        now.cars
+            .get(&id)
+            .is_some_and(|car| then.cars.get(&id).is_some_and(|was| was != car))
+    });
+    let team = career.team.is_some_and(|id| {
+        now.teams
+            .get(&id)
+            .is_some_and(|team| then.teams.get(&id).is_some_and(|was| was != team))
+    });
+    car || team
+}
+
+/// The My Team careers of `source`'s save that lost their car or team, and how each can come back. `carry` is
+/// whether the save itself may be repaired.
+pub fn broken(data: &Path, source: &str, carry: bool) -> Vec<Broken> {
+    let Some(SaveParts {
+        careers: Some(careers),
+        entrants: Some(entrants),
+    }) = Location::of_source(data, source).and_then(|l| save_parts(&l.data_file()))
+    else {
+        return Vec::new();
+    };
+    let plain = Plain::of_source(data, source);
+    let vault = Vault::open(data, source).ok();
+    let mut generations = None;
+    let mut versions = None;
+    let mut out = Vec::new();
+    for career in &careers {
+        let Some(guid) = career.guid else {
+            continue;
+        };
+        let car_gone = career.car.is_some_and(|id| !entrants.cars.contains_key(&id));
+        let team_gone = career.team.is_some_and(|id| !entrants.teams.contains_key(&id));
+        let shared = careers.iter().any(|other| {
+            other.guid != career.guid
+                && (career.car.is_some() && other.car == career.car
+                    || career.team.is_some() && other.team == career.team)
+        });
+        if !car_gone && !team_gone && !shared {
+            continue;
+        }
+        let holds = |parts: &SaveParts| {
+            parts.holds(career)
+                && (car_gone
+                    || team_gone
+                    || parts
+                        .entrants
+                        .as_ref()
+                        .is_some_and(|then| taken(career, then, &entrants)))
+        };
+        let generations = generations.get_or_insert_with(|| {
+            plain
+                .generations()
+                .into_iter()
+                .filter_map(|m| {
+                    Some((
+                        m.generation,
+                        m.written_at,
+                        generation_parts(&plain, m.generation)?,
+                    ))
+                })
+                .collect::<Vec<_>>()
+        });
+        let versions = versions.get_or_insert_with(|| {
+            vault
+                .iter()
+                .flat_map(|v| v.list().unwrap_or_default().into_iter().map(move |s| (v, s)))
+                .filter_map(|(v, s)| Some((s.id.clone(), s.at, version_parts(v, &s)?)))
+                .collect::<Vec<_>>()
+        });
+        let generation = generations.iter().find(|(_, _, p)| holds(p));
+        let version = versions.iter().find(|(_, _, p)| holds(p));
+        let found = generation
+            .map(|(n, at, p)| (State::Generation(*n), *at, p))
+            .or_else(|| version.map(|(id, at, p)| (State::Version(id.clone()), *at, p)));
+        // A team no copy ever listed says nothing about the career.
+        if found.is_none() && !car_gone {
+            continue;
+        }
+        let repair = found.filter(|(_, _, p)| {
+            carry
+                && p.entrants
+                    .as_ref()
+                    .is_some_and(|then| !taken(career, then, &entrants))
+        });
+        let fix = match repair {
+            Some((from, at, _)) => Some(Fix::Repair { from, at }),
+            None => version
+                .filter(|_| profile_of(source).is_some())
+                .map(|(id, at, _)| Fix::Profile {
+                    version: id.clone(),
+                    at: *at,
+                }),
+        };
+        out.push(Broken {
+            guid,
+            name: career.name.clone(),
+            fix,
+        });
+    }
+    out
+}

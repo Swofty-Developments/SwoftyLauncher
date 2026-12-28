@@ -4,6 +4,7 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::saves::team_carry::Broken;
 use swofty_core::saves::vault::careers::{State as CareerState, mode_label};
 use swofty_i18n::{tr, trf};
 
@@ -57,6 +58,9 @@ impl Shell {
                 rows.extend(careers);
             }
         }
+        if let Some(loc) = &view.loc {
+            rows.extend(view.broken.iter().map(|b| self.broken_row(&loc.source, b, p, cx)));
+        }
         let notes: Vec<Div> = plain
             .into_iter()
             .flat_map(|v| {
@@ -72,6 +76,42 @@ impl Shell {
             .child(heading(tr("Careers"), 26.))
             .child(list_box(rows, "saves-careers", p))
             .children(notes)
+    }
+
+    fn broken_row(&self, source: &str, b: &Broken, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let text = match b.fix {
+            Some(_) => trf!("{career} has lost its car or team.", career = b.name),
+            None => trf!(
+                "{career} has lost its car or team, and no saved copy still holds them.",
+                career = b.name
+            ),
+        };
+        let button = b.fix.clone().map(|fix| {
+            let (source, guid, name) = (source.to_owned(), b.guid, b.name.clone());
+            Button::new(SharedString::from(format!("bring-back-{guid:x}")))
+                .outline()
+                .tap_sm()
+                .label(tr("Bring it back"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.ask_bring_back(&source, guid, &name, &fix, window, cx)
+                }))
+        });
+        h_flex()
+            .min_h(px(44.))
+            .px(px(12.))
+            .py(px(8.))
+            .gap(px(10.))
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(font_px(13.))
+                    .text_color(p.text_muted)
+                    .child(text),
+            )
+            .children(button)
+            .into_any_element()
     }
 
     fn mode_header(&self, v: &PlainView, m: &PlainMode, p: Palette, cx: &mut Context<Self>) -> AnyElement {

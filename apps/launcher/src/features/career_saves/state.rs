@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use swofty_core::profile::VANILLA;
 use swofty_core::saves::launcher as launcher_saves;
+use swofty_core::saves::team_carry::Broken;
 use swofty_core::saves::vault::careers::{Diff, Listed};
 use swofty_core::saves::vault::{self, Location, Snapshot};
 
@@ -59,6 +60,8 @@ pub(crate) struct SavesView {
     pub(super) loc: Option<Location>,
     pub(super) entries: Vec<Entry>,
     pub(super) plain: Option<PlainView>,
+    /// My Team careers that lost their car or team.
+    pub(super) broken: Vec<Broken>,
     pub(super) imported: Option<Imported>,
     pub(super) has_save: bool,
     pub(super) others: Vec<String>,
