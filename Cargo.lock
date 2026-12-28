@@ -8919,6 +8919,7 @@ dependencies = [
  "ureq",
  "wgpu",
  "zip",
+ "zstd",
 ]
 
 [[package]]
