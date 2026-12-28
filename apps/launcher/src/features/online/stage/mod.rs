@@ -447,7 +447,7 @@ impl SetupStage {
                         .truncate()
                         .text_size(font_px(12.))
                         .text_color(p.text_muted)
-                        .child(tr(label)),
+                        .child(label),
                 )
                 .children(diff.map(|(d, text)| {
                     div()
@@ -475,14 +475,14 @@ impl SetupStage {
                         format!("{}{}", if d > 0. { "+" } else { "" }, setup_value_text(d, *unit)),
                     )
                 });
-            Some(line(label, setup_value_text(v, *unit), diff))
+            Some(line(label(), setup_value_text(v, *unit), diff))
         });
         let compound = self
             .setup
             .compound
             .as_ref()
             .filter(|_| area.compound)
-            .map(|c| line("Compound", title_case(c), None));
+            .map(|c| line(tr("Compound"), title_case(c), None));
         let [left, top] = self.boxes[i];
         v_flex()
             .id(("setup-area", i))
@@ -509,7 +509,7 @@ impl SetupStage {
                     .text_size(font_px(14.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(if on { accent } else { p.text })
-                    .child(tr(area.title)),
+                    .child((area.title)()),
             )
             .children(compound)
             .children(rows)
@@ -604,9 +604,9 @@ impl SetupStage {
                         .text_size(font_px(22.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(accent)
-                        .child(tr(AREAS[i].title)),
+                        .child((AREAS[i].title)()),
                 )
-                .child(div().text_size(font_px(14.)).child(tr(AREAS[i].about))),
+                .child(div().text_size(font_px(14.)).child((AREAS[i].about)())),
             None => text
                 .text_size(font_px(12.))
                 .text_color(p.text_muted)
