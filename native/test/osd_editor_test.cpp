@@ -1392,6 +1392,29 @@ static void editor_gate_test()
     expect(!o::editor_gate(true, o::Toggle::off).on, "both off still disables the HUD editor");
 }
 
+static void close_log()
+{
+    const int race = o::profile_of("race"), tt = o::profile_of("time_trial");
+    std::array<o::Places, o::PROFILES> defs{}, opened{}, live{};
+    for (int p : {race, tt}) {
+        defs[size_t(p)] = defaults();
+        defs[size_t(p)]["swofty_acme_card"] = {0, 1, 1, 1, true};
+        opened[size_t(p)] = live[size_t(p)] = defs[size_t(p)];
+    }
+    expect(o::close_summary(opened, live, defs).empty(), "nothing changed and nothing borrowed writes no line");
+    live[size_t(race)]["minimap"].enabled = false;
+    live[size_t(race)]["dial_f1"] = {2, -4, 1, 1.5f, true};
+    live[size_t(race)]["speed_trap"].opacity = 0.5f;
+    expect(o::close_summary(opened, live, defs) == "RACE: dial_f1 (moved, resized), minimap (off)",
+           "the close line names each element and what changed");
+    live[size_t(race)]["swofty_acme_card"].enabled = false;
+    expect(o::close_summary(opened, live, defs) == "RACE: dial_f1 (moved, resized), minimap (off), swofty_acme_card (off); "
+                                                   "TIME TRIAL: swofty_acme_card (takes RACE's placement, off)",
+           "a tab that leaves an addon element at its default names the placement it takes");
+    expect(o::close_summary(opened, live, defs, 2) == "RACE: dial_f1 (moved, resized), minimap (off); 2 more",
+           "the close line stops naming after its limit");
+}
+
 int main(int argc, char **argv)
 {
     editor_gate_test();
@@ -1406,6 +1429,7 @@ int main(int argc, char **argv)
     session_layouts();
     history();
     scripted_undo();
+    close_log();
     hidden_logic();
     linked_panels();
     scripted_hide();

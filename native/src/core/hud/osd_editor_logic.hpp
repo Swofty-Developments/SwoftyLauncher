@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/hud/slots_logic.hpp"
 #include "core/runtime/json.hpp"
 
 // The OSD editor's model without the game: session profiles, element keys, preset layers and their composition,
@@ -420,6 +421,68 @@ inline Places base_of(const Places &defaults, const Library &lib, int profile, c
 
 // How many elements a base places away from the game default.
 inline size_t moved_from(const Places &base, const Places &defaults) { return diff(base, defaults).size(); }
+
+// What the log says when the editor closes, at most `most` elements: by session tab, the elements switched on or off,
+// moved or resized since it opened, and the addon elements that tab leaves at their default, which in a session take
+// another session's placement (slots::pick), with the one they take and whether it is on. Empty when neither.
+inline std::string close_summary(const std::array<Places, PROFILES> &opened, const std::array<Places, PROFILES> &live,
+                                 const std::array<Places, PROFILES> &defaults, size_t most = 12)
+{
+    auto placed = [&](int p, const std::string &comp) {
+        auto l = live[size_t(p)].find(comp);
+        auto d = defaults[size_t(p)].find(comp);
+        if (l == live[size_t(p)].end() || d == defaults[size_t(p)].end())
+            return false;
+        const Place &at = l->second;
+        return slots::placed({true, at.x, at.y, at.opacity, at.scale, at.enabled}, {true, d->second.x, d->second.y});
+    };
+    std::string out;
+    size_t named = 0, more = 0;
+    for (int p = 0; p < PROFILES; p++) {
+        std::string tab;
+        auto add = [&](const std::string &comp, const std::string &what) {
+            if (named >= most) {
+                more++;
+                return;
+            }
+            named++;
+            tab += (tab.empty() ? "" : ", ") + comp + " (" + what + ")";
+        };
+        for (const auto &[comp, now] : live[size_t(p)]) {
+            auto was = opened[size_t(p)].find(comp);
+            if (was == opened[size_t(p)].end())
+                continue;
+            const Patch d = between(was->second, now);
+            std::string what;
+            auto also = [&](const char *word) { what += (what.empty() ? "" : ", ") + std::string(word); };
+            if (d.fields & SHOWN)
+                also(now.enabled ? "on" : "off");
+            if (d.fields & POS)
+                also("moved");
+            if (d.fields & SCALE)
+                also("resized");
+            if (!what.empty())
+                add(comp, what);
+        }
+        for (const auto &[comp, now] : live[size_t(p)]) {
+            if (!addon_slot(comp) || !defaults[size_t(p)].count(comp) || placed(p, comp))
+                continue;
+            for (const char *layout : slots::kLayouts) {
+                const int from = profile_of(layout);
+                if (from == p || !placed(from, comp))
+                    continue;
+                add(comp, std::string("takes ") + kProfiles[from].label + "'s placement, " +
+                              (live[size_t(from)].at(comp).enabled ? "on" : "off"));
+                break;
+            }
+        }
+        if (!tab.empty())
+            out += (out.empty() ? "" : "; ") + std::string(kProfiles[p].label) + ": " + tab;
+    }
+    if (more)
+        out += "; " + std::to_string(more) + " more";
+    return out;
+}
 
 inline std::string new_id(Library &lib)
 {

@@ -148,7 +148,7 @@ struct Flow {
     SessionComponents sessions;
     std::atomic<int> sessions_state{0};
     History history;
-    std::array<Places, PROFILES> base;
+    std::array<Places, PROFILES> base, opened;
     std::array<size_t, PROFILES> saved{};
 
     safetyhook::InlineHook dynamic;
@@ -997,6 +997,9 @@ void frame(double, void *)
                 for (int p = 0; p < PROFILES; p++)
                     reconcile(fl.lib, p, v.base_places[size_t(p)], v.live_places[size_t(p)]);
                 swofty::log("[osd-editor] the HUD editor closed%s", how == CMD_SAVE ? " saving its changes" : "");
+                const std::string what = close_summary(fl.opened, v.live_places, v.def_places);
+                if (!what.empty())
+                    swofty::log("[osd-editor] as it closed: %s", what.c_str());
             }
             fl.base = {};
             fl.saved = {};
@@ -1060,6 +1063,7 @@ void frame(double, void *)
             saved += fl.saved[i];
         }
         fl.at_open = fl.lib;
+        fl.opened = {};
         fl.lib_serial++;
         fl.placed = fl.changed = fl.told_placed = fl.placed_why_logged = false;
         uint8_t custom = 0;
@@ -1072,6 +1076,8 @@ void frame(double, void *)
                     layout, profile >= 0 ? kProfiles[profile].layout : "?", live, defaults, saved, edits,
                     fl.vm.load() ? "known" : "not seen yet");
     }
+    for (int p = 0; p < PROFILES; p++)
+        fl.opened[size_t(p)].insert(v.live_places[size_t(p)].begin(), v.live_places[size_t(p)].end());
     std::vector<Cmd> cmds;
     {
         std::lock_guard<std::mutex> g(fl.lock);
