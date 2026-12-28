@@ -237,12 +237,6 @@ static void keep_line(const char *line)
     swallowed_count++;
 }
 
-static void fault_in_the_report(const char *)
-{
-    swallowed_count++;
-    read_unmapped();
-}
-
 static int fails = 0;
 static int caught_count = 0;
 static uintptr_t caught_at = 0;
@@ -497,12 +491,15 @@ int main()
         check(!call(read_unmapped) && swallowed_count == 1, "the same fault again gives no line");
         f1m::crash::reset();
         swallowed_count = 0;
-        auto badly = [&] {
-            return f1m::seh::call(
-                reinterpret_cast<uintptr_t>(&read_unmapped), [&] { ret = read_unmapped(); }, fault_in_the_report);
-        };
-        check(!badly() && ret == 7 && swallowed_count == 1, "a fault inside the report is swallowed, the result the same");
-        check(!badly() && swallowed_count == 1, "and that fault is not reported again");
+        {
+            f1m::crash::Step unreadable(reinterpret_cast<const char *>(unmapped_address));
+            auto &faulted = f1m::crash::context().guarded_faults;
+            const uint64_t before = faulted.load();
+            check(!call(read_unmapped) && ret == 7 && swallowed_count == 0 && faulted.load() == before + 2,
+                  "a fault in the report's lookup or format gives no line, the result the same");
+            check(!call(read_unmapped) && swallowed_count == 0 && faulted.load() == before + 3,
+                  "and the report is not tried again");
+        }
         check(!f1m::crash::guarded(GetCurrentThreadId()), "the thread is not left guarded");
     }
     std::printf("f1m track guard (wine): %s\n", fails ? "FAILED" : "all passed");
