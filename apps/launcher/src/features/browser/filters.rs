@@ -213,7 +213,7 @@ impl Shell {
             Facet::State(Want::Starred) => self.browser.stars.has(&a.id),
             Facet::State(Want::Works) => a.offered(&current_version()).is_some(),
             Facet::Platform(w) => Where::tags(a.platforms()).contains(w),
-            Facet::Author { id, .. } => a.owner().is_some_and(|o| o.id == *id),
+            Facet::Author { id, .. } => a.published_by(id),
             Facet::Coop => self.browser.coop_fit(a),
         }
     }

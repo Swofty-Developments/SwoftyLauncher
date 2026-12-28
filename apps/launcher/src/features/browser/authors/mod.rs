@@ -20,10 +20,12 @@ use crate::ui::theme::Palette;
 
 mod byline;
 mod creators;
+mod names;
 mod profile;
 mod related;
 mod trail;
 
+pub(crate) use names::publishers_line;
 pub(super) use trail::Trail;
 
 const MORE_SHOWN: usize = 4;

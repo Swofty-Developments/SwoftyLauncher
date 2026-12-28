@@ -93,7 +93,7 @@ impl Shell {
                     .gap(px(4.))
                     .min_w_0()
                     .pt(px(6.))
-                    .child(self.byline(a, "browser-detail-by".into(), 15., p, cx))
+                    .child(self.byline(a, "browser-detail-by".into(), 15., p.background, p, cx))
                     .child(
                         div()
                             .flex_shrink_0()

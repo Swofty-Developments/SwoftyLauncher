@@ -54,12 +54,14 @@ impl Shell {
     }
 
     /// "by <publisher>", the publisher a link to their page, with the
-    /// manifest's author after it when that's someone else.
+    /// manifest's author after it when that's someone else. Several publishers also
+    /// get their pictures, ringed in `ring`, the colour behind the line.
     pub(in crate::features::browser) fn byline(
         &self,
         a: &Addon,
         key: String,
         size: f32,
+        ring: Hsla,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -90,6 +92,12 @@ impl Shell {
                 .child(format!("· {}", trf!("credited to {credit}", credit = credit)))
                 .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         });
+        let everyone = a.everyone();
+        if everyone.len() > 1 {
+            return row
+                .child(self.publisher_line(&everyone, &key, size, ring, None, p, cx))
+                .children(credit);
+        }
         row.child(div().flex_shrink_0().child(tr("by")))
             .child(
                 self.author_link(key, &owner.id, &owner.name, size, p, cx)

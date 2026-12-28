@@ -363,10 +363,16 @@ impl Shell {
         let progress = self.browser.working.get(&a.id).map(Job::progress);
         let id = a.id.clone();
         let name = highlighted_name(a, query, p);
-        let author = self.byline(a, format!("browser-card-by-{}", a.id), 13.5, p, cx);
+        let shared = a.everyone().len() > 1;
+        let author = self.byline(a, format!("browser-card-by-{}", a.id), 13.5, p.surface, p, cx);
         let version = offered
             .map(|v| format!("v{}", v.version))
             .filter(|_| also.is_empty());
+        let (author, own_row) = if shared {
+            (None, Some(author))
+        } else {
+            (Some(author), None)
+        };
         v_flex()
             .id(SharedString::from(format!("browser-card-{}", a.id)))
             .w(px(width))
@@ -408,25 +414,26 @@ impl Shell {
                                 h_flex()
                                     .gap(px(5.))
                                     .min_w_0()
-                                    .child(author)
+                                    .children(author)
                                     .children(version.map(|v| {
                                         div()
                                             .flex_shrink_0()
                                             .text_size(font_px(13.5))
                                             .text_color(p.text_placeholder)
-                                            .child(format!(", {v}"))
+                                            .child(if shared { v } else { format!(", {v}") })
                                     })),
                             ),
                     )
                     .child(self.star_button(a, format!("browser-star-{}", a.id), false, p, cx)),
             )
+            .children(own_row)
             .child(
                 div()
-                    .h(px(63.))
+                    .h(px(if shared { 42. } else { 63. }))
                     .text_size(font_px(14.))
                     .line_height(line_px(21.))
                     .text_color(p.text_muted)
-                    .line_clamp(3)
+                    .line_clamp(if shared { 2 } else { 3 })
                     .text_ellipsis()
                     .child(a.summary.clone()),
             )
