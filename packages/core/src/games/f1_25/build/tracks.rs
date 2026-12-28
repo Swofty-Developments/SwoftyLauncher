@@ -890,7 +890,7 @@ impl Pipeline<'_, '_> {
 }
 
 /// Whether `rel` is one of the game's own files.
-fn is_stock(run: Run, rel: &str) -> bool {
+pub(super) fn is_stock(run: Run, rel: &str) -> bool {
     run.game.dir.join(rel).is_file() && !left_over(run.store, run.game, rel)
 }
 
