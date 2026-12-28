@@ -10,7 +10,7 @@ mod tests;
 
 use dto::{
     BoardDto, MeDto, OverviewDto, ProfileDto, RankingDto, SeasonDto, absolute, overview_of, profile_of, row,
-    season_card, track_card, track_title,
+    season_card, setup_list, track_card, track_title,
 };
 
 pub trait BoardsApi: Send + Sync {
@@ -19,6 +19,7 @@ pub trait BoardsApi: Send + Sync {
     fn board(&self, key: &BoardKey, cat: &Category, offset: u32) -> Result<BoardPage, OnlineError>;
     fn profile(&self, id: &str, cat: &Category) -> Result<Profile, OnlineError>;
     fn rankings(&self, scope: &str, cat: &Category, offset: u32) -> Result<RankingPage, OnlineError>;
+    fn setups(&self, season: Option<&str>, query: &str, offset: u32) -> Result<SetupList, OnlineError>;
     fn me(&self) -> Result<Option<Me>, OnlineError>;
     fn set_token(&self, token: Option<String>);
 }
@@ -161,6 +162,17 @@ impl BoardsApi for HttpBoards {
         })
     }
 
+    fn setups(&self, season: Option<&str>, query: &str, offset: u32) -> Result<SetupList, OnlineError> {
+        let mut path = format!("/v1/tt/setups?limit={PAGE_SIZE}&offset={offset}");
+        if let Some(season) = season {
+            path.push_str(&["&content=", &encode(season)].concat());
+        }
+        if !query.is_empty() {
+            path.push_str(&["&q=", &encode(query)].concat());
+        }
+        Ok(setup_list(self.get(&path)?))
+    }
+
     fn me(&self) -> Result<Option<Me>, OnlineError> {
         if self.token.lock().ok().is_none_or(|t| t.is_none()) {
             return Ok(None);
@@ -211,14 +223,11 @@ impl BoardsApi for HttpBoards {
 
     fn board(&self, key: &BoardKey, cat: &Category, offset: u32) -> Result<BoardPage, OnlineError> {
         let mut path = format!(
-            "/v1/tt/boards/{}/{}?weather={}&limit={PAGE_SIZE}&offset={offset}",
+            "/v1/tt/boards/{}/{}?weather={}&limit={PAGE_SIZE}&offset={offset}&setup=1",
             encode(&key.content),
             encode(&key.track),
             encode(&key.weather)
         );
-        if SHOW_SETUPS {
-            path.push_str("&setup=1");
-        }
         path.push_str(&cat.query());
         let dto: BoardDto = self.get(&path)?;
         let track = TrackCard {

@@ -477,6 +477,57 @@ impl BoardsApi for MockBoards {
         })
     }
 
+    fn setups(&self, season: Option<&str>, query: &str, _offset: u32) -> Result<SetupList, OnlineError> {
+        gate(self.mode)?;
+        let query = query.to_lowercase();
+        let of = |s: usize| {
+            (0..TRACKS.len()).flat_map(move |t| {
+                order(s, t)
+                    .into_iter()
+                    .take(3)
+                    .enumerate()
+                    .map(move |(place, d)| SharedSetup {
+                        lap_id: format!("lap{s}{t}{d:02}"),
+                        driver: driver(d),
+                        season: label(YEARS[s]),
+                        track: TRACKS[t].1.to_owned(),
+                        wet: (s + t) % 5 == 4,
+                        car: ["Ferrari", "Mercedes", "Red Bull"][d % 3].to_owned(),
+                        time_ms: time_of(s, t, place),
+                        setup: mock_setup(d, s),
+                    })
+            })
+        };
+        let seasons: Vec<SetupSeason> = match self.mode {
+            Mode::Empty => Vec::new(),
+            _ => (0..YEARS.len())
+                .rev()
+                .map(|s| SetupSeason {
+                    id: season_id(YEARS[s]),
+                    name: label(YEARS[s]),
+                    setups: of(s).count() as u32,
+                })
+                .collect(),
+        };
+        let rows: Vec<SharedSetup> = (0..YEARS.len())
+            .rev()
+            .filter(|_| !seasons.is_empty())
+            .filter(|s| season.is_none_or(|id| id == season_id(YEARS[*s])))
+            .flat_map(of)
+            .filter(|r| {
+                [&r.driver.name, &r.car, &r.track]
+                    .iter()
+                    .any(|t| t.to_lowercase().contains(&query))
+            })
+            .collect();
+        Ok(SetupList {
+            seasons,
+            total: rows.len() as u32,
+            read: rows.len() as u32,
+            rows,
+        })
+    }
+
     fn profile(&self, id: &str, _: &Category) -> Result<Profile, OnlineError> {
         gate(self.mode)?;
         let d = index_of(id);

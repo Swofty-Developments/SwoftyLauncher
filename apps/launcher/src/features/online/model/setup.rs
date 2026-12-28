@@ -1,4 +1,6 @@
-//! A lap's car setup, grouped as the setup screen groups it.
+//! A lap's car setup, grouped as the setup screen groups it, and the setups drivers share.
+
+use super::overview::Driver;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Setup {
@@ -14,6 +16,52 @@ pub enum Unit {
     Degrees,
     Psi,
     Kg,
+}
+
+/// A setup a driver shares: the one of their fastest lap on a track in a car.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SharedSetup {
+    pub lap_id: String,
+    pub driver: Driver,
+    pub season: String,
+    pub track: String,
+    pub wet: bool,
+    pub car: String,
+    pub time_ms: u64,
+    pub setup: Setup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupSeason {
+    pub id: String,
+    pub name: String,
+    pub setups: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SetupList {
+    pub seasons: Vec<SetupSeason>,
+    pub rows: Vec<SharedSetup>,
+    pub total: u32,
+    /// How many rows the server has sent so far, the offset of the next page: `rows` can hold fewer.
+    pub read: u32,
+}
+
+impl SetupList {
+    pub fn add(&mut self, next: SetupList) {
+        self.total = next.total;
+        self.read = if next.read == 0 {
+            self.total
+        } else {
+            self.read + next.read
+        };
+        self.seasons = next.seasons;
+        self.rows.extend(next.rows);
+    }
+
+    pub fn more(&self) -> bool {
+        self.read < self.total
+    }
 }
 
 pub type SetupRow = (&'static str, &'static str, Unit);

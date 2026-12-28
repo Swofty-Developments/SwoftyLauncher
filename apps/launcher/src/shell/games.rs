@@ -771,7 +771,7 @@ impl Shell {
             Page::Profile => self
                 .profile_origin_tab()
                 .or_else(|| self.signed_in().then_some(Tab::Friends)),
-            page => page.tab_with_tools(false),
+            page => page.tab(),
         }
     }
 
@@ -780,7 +780,7 @@ impl Shell {
         if self.navigation.profile_outside {
             return None;
         }
-        self.navigation.profile_from.tab_with_tools(false)
+        self.navigation.profile_from.tab()
     }
 
     /// The catalogs the launcher holds, each with its game: the Addon Browser's on screen, then the one kept for the
@@ -2387,6 +2387,7 @@ mod tests {
             Page::Shaders,
             Page::Importer,
             Page::Tools,
+            Page::Setups,
             Page::Careers,
             Page::Database,
             Page::Multiplayer,
@@ -2433,6 +2434,7 @@ mod tests {
             Page::Shaders,
             Page::Importer,
             Page::Tools,
+            Page::Setups,
             Page::Careers,
             Page::Database,
             Page::Multiplayer,

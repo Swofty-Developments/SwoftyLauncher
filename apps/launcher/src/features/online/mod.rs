@@ -8,6 +8,7 @@ mod model;
 mod profile;
 mod ranking;
 mod season;
+mod setups;
 mod tracks;
 mod widgets;
 
@@ -90,6 +91,7 @@ pub(crate) struct Online {
     feeds: HashMap<String, Feed>,
     handles: HashMap<String, UniformListScrollHandle>,
     me: Option<Me>,
+    setups: setups::Setups,
     setup_open: Option<String>,
     setup_compare: bool,
     cursor: Option<usize>,
@@ -130,6 +132,7 @@ impl Online {
             feeds: HashMap::new(),
             handles: HashMap::new(),
             me: None,
+            setups: setups::Setups::default(),
             setup_open: None,
             setup_compare: false,
             cursor: None,
