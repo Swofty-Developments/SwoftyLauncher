@@ -17,7 +17,8 @@
 // screen loads it before any mode exists: ACCESS_VIOLATION reading 0x260 at F1_25.exe+0x29ca2a7.
 //
 // With no mode the hook skips the read of the mode's season and hands the folder lookup an empty one. The lookup then
-// returns the folder of a mode outside its seasons list, so the loader builds the whole resource with those settings.
+// returns the practice programmes' default folder, the one for a mode with no season, so the loader builds the whole
+// resource with those settings.
 //
 // SWOFTY_ACCLIM_GUARD=0 turns it off, with the other acclimatisation guards.
 

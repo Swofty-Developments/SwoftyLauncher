@@ -323,3 +323,8 @@ not_installed [saves] temp pool guard did not install (see the [core] lines)
 off [render] spare heap guard off (SWOFTY_GRAPHICS_HEAP_SPARE=%s)
 failed [render] spare heap guard: the hook failed: %s
 armed [render] spare heap guard armed: a spare block of graphics memory that Windows refuses is left out instead of freezing or ending the game
+
+[hook acclim_mode]
+off [acclim] track acclimatisation mode guard off (SWOFTY_ACCLIM_GUARD=%s)
+failed [acclim] track acclimatisation mode guard: the hook failed: %s
+armed [acclim] track acclimatisation mode guard armed: a programme loaded before any game mode is read without one instead of faulting
