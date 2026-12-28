@@ -2723,6 +2723,7 @@
   "This copy may come back without a team": "Эта копия может вернуться без команды",
   "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.": "В вашем сохранении больше нет команды для {careers}. Если восстановить эту копию, карьера вернётся без своей команды, и игра может вылететь при её загрузке.",
   "The launcher could not check whether the My Team careers in this copy still have their team.": "Лаунчер не смог проверить, остались ли команды у карьер «Моя команда» из этой копии.",
+  "The whole version from {when}, under Versions, is the closest in time, but it is not certain that it still holds the team.": "Полная версия от {when} в разделе «Версии» ближе всего по времени, но нет уверенности, что команда в ней ещё есть.",
   "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "Безопаснее восстановить в разделе «Версии» всю версию от {when}. Все карьеры вернутся к этому моменту.",
   "There is no whole version to restore instead.": "Целой версии, которую можно восстановить вместо этого, нет.",
   "Show versions": "Показать версии",

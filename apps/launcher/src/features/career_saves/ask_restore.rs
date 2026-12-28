@@ -2,6 +2,7 @@
 //! careers go back too.
 
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::{App, Context, Window};
@@ -15,6 +16,17 @@ use crate::shell::Shell;
 use crate::shell::notices::{Notification, Notify};
 use crate::ui::Answers;
 use crate::ui::scale::px;
+
+/// Counts the questions asked, so that only the newest one opens once its saves are read.
+static ASKED: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn next_question() -> u64 {
+    ASKED.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+pub(super) fn still_asked(question: u64) -> bool {
+    ASKED.load(Ordering::Relaxed) == question
+}
 
 /// When a copy was written, on this PC's clock.
 pub(crate) fn copy_time(at: i64) -> String {
@@ -35,8 +47,8 @@ pub(super) fn restore_question(modes: &[String], at: i64) -> String {
 }
 
 /// The warning before a restore that would not bring a career's team back, and the whole version to offer
-/// instead, taken at `version`.
-pub(super) fn team_question(verdict: &Verdict, version: Option<i64>) -> String {
+/// instead: when it was taken, and whether it was found to still hold the team.
+pub(super) fn team_question(verdict: &Verdict, version: Option<(i64, bool)>) -> String {
     let warning = match verdict {
         Verdict::Lost(careers) => trf!(
             "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.",
@@ -48,8 +60,12 @@ pub(super) fn team_question(verdict: &Verdict, version: Option<i64>) -> String {
         }
     };
     let instead = match version {
-        Some(at) => trf!(
+        Some((at, true)) => trf!(
             "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.",
+            when = copy_time(at)
+        ),
+        Some((at, false)) => trf!(
+            "The whole version from {when}, under Versions, is the closest in time, but it is not certain that it still holds the team.",
             when = copy_time(at)
         ),
         None => tr("There is no whole version to restore instead.").to_owned(),
@@ -139,11 +155,51 @@ impl Shell {
             }
             return;
         };
-        let verdict = team_check::restore_check(&self.store.root, source, generation, modes);
-        let near = version_near(&self.store.root, source, copy.written_at);
-        let shell = cx.entity().downgrade();
-        let modes_shown = modes.to_vec();
+        let question = next_question();
+        let root = self.store.root.clone();
         let (source, modes) = (source.to_owned(), modes.to_vec());
+        cx.spawn_in(window, async move |this, cx| {
+            let (source_read, modes_read, written_at) = (source.clone(), modes.clone(), copy.written_at);
+            let (verdict, near) = cx
+                .background_executor()
+                .spawn(async move {
+                    let verdict = team_check::restore_check(&root, &source_read, generation, &modes_read);
+                    let near = (verdict != Verdict::Kept)
+                        .then(|| version_near(&root, &source_read, written_at))
+                        .flatten()
+                        .map(|(id, at)| {
+                            let holds =
+                                team_check::version_holds(&root, &source_read, &id, generation, &modes_read);
+                            (id, at, holds)
+                        });
+                    (verdict, near)
+                })
+                .await;
+            if !still_asked(question) {
+                return;
+            }
+            this.update_in(cx, |s, window, cx| {
+                s.ask_checked_restore(source, modes, generation, written_at, verdict, near, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ask_checked_restore(
+        &mut self,
+        source: String,
+        modes: Vec<String>,
+        generation: u64,
+        written_at: i64,
+        verdict: Verdict,
+        near: Option<(String, i64, bool)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shell = cx.entity().downgrade();
+        let modes_shown = modes.clone();
         let restore = {
             let shell = shell.clone();
             move |window: &mut Window, cx: &mut App| {
@@ -162,7 +218,7 @@ impl Shell {
         if verdict == Verdict::Kept {
             ask(
                 tr("Restore from the saved copy?"),
-                restore_question(&modes_shown, copy.written_at),
+                restore_question(&modes_shown, written_at),
                 tr("Restore"),
                 restore,
                 window,
@@ -173,7 +229,7 @@ impl Shell {
         crate::app::app_log::note(&format!(
             "saves: restore of generation {generation} asked with a team warning: {verdict:?}"
         ));
-        let question = team_question(&verdict, near.as_ref().map(|n| n.1));
+        let question = team_question(&verdict, near.as_ref().map(|n| (n.1, n.2)));
         let version = near.map(|n| n.0);
         ask_team(
             question,
@@ -248,9 +304,15 @@ mod tests {
     #[test]
     fn a_stripped_career_is_named_with_the_version_to_restore_instead() {
         let lost = Verdict::Lost(vec!["Old".to_owned(), "Older".to_owned()]);
-        let question = team_question(&lost, Some(1_793_404_800));
+        let question = team_question(&lost, Some((1_793_404_800, true)));
         assert!(question.contains("Old, Older"), "{question}");
         assert!(question.contains(&copy_time(1_793_404_800)), "{question}");
+        assert!(question.contains("safer"), "{question}");
+        let unsure = team_question(&lost, Some((1_793_404_800, false)));
+        assert!(
+            unsure.contains("not certain") && !unsure.contains("safer"),
+            "{unsure}"
+        );
         let unchecked = team_question(&Verdict::Unchecked, None);
         assert!(unchecked.contains("could not check"), "{unchecked}");
     }

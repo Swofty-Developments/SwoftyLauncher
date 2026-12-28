@@ -8,7 +8,8 @@ use std::path::Path;
 
 use super::bag::{Bag, Value};
 use super::plain::{HIDDEN, Plain, SLOT_SUFFIX, bag_at, mode_of, small_of, text_of};
-use super::vault::Location;
+use super::vault::locate::DATA_KEY;
+use super::vault::{Location, Vault};
 
 const ENTRANTS: &str = "entrants_system";
 const MY_TEAM: &str = "my_team_career";
@@ -176,18 +177,24 @@ fn current_entrants(data: &Path, source: &str) -> Option<Entrants> {
         })
 }
 
-/// What restoring `modes` of `source` from `generation` would leave of the My Team careers that come back.
-pub fn restore_check(data: &Path, source: &str, generation: u64, modes: &[String]) -> Verdict {
-    let plain = Plain::of_source(data, source);
+/// The My Team careers that restoring `modes` from `generation` brings back. `None` when one of those modes
+/// cannot be read from the copy.
+fn restored_careers(plain: &Plain, generation: u64, modes: &[String]) -> Option<Vec<Needs>> {
     let mut careers = Vec::new();
     for mode in modes.iter().filter(|m| m.starts_with(MY_TEAM)) {
         let slots = format!("{mode}{SLOT_SUFFIX}");
-        let Some(found) = generation_bag(&plain, generation, |n| n == slots).and_then(|b| careers_of(&b))
-        else {
-            return Verdict::Unchecked;
-        };
+        let found = generation_bag(plain, generation, |n| n == slots).and_then(|b| careers_of(&b))?;
         careers.extend(found);
     }
+    Some(careers)
+}
+
+/// What restoring `modes` of `source` from `generation` would leave of the My Team careers that come back.
+pub fn restore_check(data: &Path, source: &str, generation: u64, modes: &[String]) -> Verdict {
+    let plain = Plain::of_source(data, source);
+    let Some(careers) = restored_careers(&plain, generation, modes) else {
+        return Verdict::Unchecked;
+    };
     if careers.iter().all(|c| c.car.is_none() && c.team.is_none()) {
         return Verdict::Kept;
     }
@@ -198,6 +205,22 @@ pub fn restore_check(data: &Path, source: &str, generation: u64, modes: &[String
         (Some(then), Some(now)) => verdict(lost(&careers, &then, &now)),
         _ => Verdict::Unchecked,
     }
+}
+
+/// Whether the whole version `id` of `source` still holds the car and team of each career that restoring
+/// `modes` from `generation` brings back. False when that cannot be read.
+pub fn version_holds(data: &Path, source: &str, id: &str, generation: u64, modes: &[String]) -> bool {
+    let plain = Plain::of_source(data, source);
+    let held = || {
+        let careers = restored_careers(&plain, generation, modes)?;
+        let then = generation_entrants(&plain, generation)?;
+        let vault = Vault::open(data, source).ok()?;
+        let version = vault.list().ok()?.into_iter().find(|s| s.id == id)?;
+        let file = version.files.iter().find(|f| f.name == DATA_KEY)?;
+        let now = save_parts(&vault.blob(&file.sha256))?.entrants?;
+        Some(lost(&careers, &then, &now).is_empty())
+    };
+    held().unwrap_or(false)
 }
 
 /// What the My Team careers of the save at `to` lose when the save at `from` replaces it.

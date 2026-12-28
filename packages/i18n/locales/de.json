@@ -2768,6 +2768,7 @@
   "This copy may come back without a team": "Diese Kopie kommt vielleicht ohne Team zurück",
   "Your save no longer holds the team of {careers}. If you restore this copy, the career comes back without its team, and the game can crash when it loads it.": "Dein Spielstand enthält das Team von {careers} nicht mehr. Wenn du diese Kopie wiederherstellst, kommt die Karriere ohne ihr Team zurück, und das Spiel kann beim Laden abstürzen.",
   "The launcher could not check whether the My Team careers in this copy still have their team.": "Der Launcher konnte nicht prüfen, ob die My-Team-Karrieren in dieser Kopie ihr Team noch haben.",
+  "The whole version from {when}, under Versions, is the closest in time, but it is not certain that it still holds the team.": "Die ganze Version vom {when} unter Versionen liegt zeitlich am nächsten, aber es ist nicht sicher, dass sie das Team noch enthält.",
   "Restoring the whole version from {when}, under Versions, is the safer way. It takes every career back to that time.": "Sicherer ist es, unter Versionen die ganze Version vom {when} wiederherzustellen. Damit gehen alle Karrieren auf diesen Zeitpunkt zurück.",
   "There is no whole version to restore instead.": "Es gibt keine ganze Version, die du stattdessen wiederherstellen kannst.",
   "Show versions": "Versionen anzeigen",

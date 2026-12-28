@@ -9,6 +9,7 @@ use swofty_core::saves::vault::restore::Running;
 use swofty_core::saves::vault::{self, Location, Vault};
 use swofty_i18n::{tr, trf};
 
+use super::ask_restore::{next_question, still_asked};
 use super::labels::{missing_warning, notice_body, notice_title};
 use super::steam::steam_save_in;
 use crate::shell::{Prompt, Shell};
@@ -53,6 +54,37 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let question = next_question();
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (from_read, to_read) = (from.clone(), to.clone());
+            let verdict = cx
+                .background_executor()
+                .spawn(async move {
+                    launcher_saves::store_for(&root, &to_read, &from_read)
+                        .map(|store| team_check::copy_check(&from_read, &store))
+                })
+                .await;
+            if !still_asked(question) {
+                return;
+            }
+            this.update_in(cx, |s, window, cx| {
+                s.ask_checked_copy(from, from_name, to, verdict, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn ask_checked_copy(
+        &mut self,
+        from: Location,
+        from_name: String,
+        to: String,
+        verdict: Option<Verdict>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let shell = cx.entity().downgrade();
         let mut text = trf!(
             "{from} replaces the save of {to}. Its current save is kept as a version.",
@@ -62,9 +94,7 @@ impl Shell {
             },
             to = to
         );
-        if let Some(store) = launcher_saves::store_for(&self.store.root, &to, &from)
-            && let Some(warning) = copy_warning(&team_check::copy_check(&from, &store))
-        {
+        if let Some(warning) = verdict.as_ref().and_then(copy_warning) {
             crate::app::app_log::note(&format!("saves: copy into {to} asked with a team warning"));
             text = format!("{text} {warning}");
         }

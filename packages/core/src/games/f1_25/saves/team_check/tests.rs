@@ -1,6 +1,7 @@
 use super::*;
 use crate::saves::bag::{List, Text, encode};
 use crate::saves::plain::fixture::fnv;
+use crate::saves::vault::{Meta, Reason};
 
 const CAR: u32 = 0x4005;
 const TEAM: u32 = 0x4005;
@@ -181,4 +182,28 @@ fn a_copy_over_a_save_names_the_careers_it_would_strip() {
     assert_eq!(copy_check(&from, &to), Verdict::Kept);
     std::fs::write(from.data_file(), b"not a save").unwrap();
     assert_eq!(copy_check(&from, &to), Verdict::Unchecked);
+}
+
+#[test]
+fn a_whole_version_is_safer_only_when_it_still_holds_the_team() {
+    let data = scratch("version");
+    let modes = ["my_team_career_26".to_owned()];
+    generation(
+        &data,
+        1,
+        &[(SLOTS, slots(&[("Old", CAR, TEAM)])), (CARS, own_entrants())],
+    );
+    let save = Location::of_source(&data, "launcher-default").unwrap();
+    let vault = Vault::open(&data, "launcher-default").unwrap();
+    let version = |entrants: Bag, now: i64| {
+        write_save(&save, vec![(CARS, entrants)]);
+        let taken = vault.snapshot(&save, Meta::new(Reason::Manual), now).unwrap();
+        taken.snapshot().unwrap().id.clone()
+    };
+    let kept = version(own_entrants(), 100);
+    let stripped = version(entrants(&[], &[]), 200);
+    let holds = |id: &str| version_holds(&data, "launcher-default", id, 1, &modes);
+    assert!(holds(&kept));
+    assert!(!holds(&stripped));
+    assert!(!holds("no-such-version"));
 }
