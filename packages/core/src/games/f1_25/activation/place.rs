@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use md5::{Digest as _, Md5};
 use swofty_formats::bxml::Document;
@@ -944,6 +944,7 @@ impl<'a> Donors<'a> {
             .collect();
         let folders = Vec::from_iter(folders);
         let coarse = in_parallel(&folders, stand_in_threads(), |(package, from)| {
+            let _turn = Turn::take();
             self.shape(package, from).is_some_and(|s| s.is_coarse())
         });
         coarse.contains(&true)
@@ -1009,6 +1010,32 @@ fn stand_in_threads() -> usize {
         return n;
     }
     swofty_formats::erp::parallelism()
+}
+
+static STANDING_IN: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// A turn at making a team's stand-in. Tracks placed side by side share the turns one track has, so their number
+/// doesn't add to the cores a build takes for them.
+struct Turn;
+
+impl Turn {
+    fn take() -> Self {
+        let (taken, freed) = &STANDING_IN;
+        let mut taken = taken.lock().unwrap_or_else(|e| e.into_inner());
+        while *taken >= swofty_formats::erp::parallelism() {
+            taken = freed.wait(taken).unwrap_or_else(|e| e.into_inner());
+        }
+        *taken += 1;
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let (taken, freed) = &STANDING_IN;
+        *taken.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        freed.notify_one();
+    }
 }
 
 pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placement> {
@@ -1127,6 +1154,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         false => main_lap_metres(&file, code),
     };
     let stand_ins = in_parallel(input.ai_teams, stand_in_threads(), |team| {
+        let _turn = Turn::take();
         (input.cancel)()?;
         team_ai(&donors, team, input.season_ai, season_lap, packer)
     });
