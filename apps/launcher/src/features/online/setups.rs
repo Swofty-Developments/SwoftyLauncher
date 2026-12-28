@@ -1,36 +1,38 @@
-//! Discover's Setups: the car setups drivers share from Time Trial, by season.
+//! Discover's Setups: the car setups drivers share from Time Trial. One is on the car at the top; below it they are
+//! picked by season, then track, then driver.
 
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_i18n::tr;
+use swofty_i18n::{tr, trn};
 
-use super::board::SETUP_BUTTON;
 use super::look::top_line;
 use super::model::*;
 use super::stage::{Heading, LOWEST, Shown};
+use super::widgets::section_title;
 use super::{Load, Online, art_urls};
 use crate::shell::Shell;
 use crate::shell::host::Host;
 use crate::ui::EmptyState;
 use crate::ui::format::lap_time;
-use crate::ui::kit::{Btn, find, muted};
+use crate::ui::kit::{Btn, DisplayText, find, muted};
 use crate::ui::scale::{self, Hit, font_px, px};
+use crate::ui::scroll::SmoothScroll;
 use crate::ui::theme::{Palette, ScrollArea};
 
 const TYPING: Duration = Duration::from_millis(300);
-/// What the bars over the page and a few rows of the list take of the window's height.
-const BELOW: f32 = 205.;
+/// What the bars over the page take of the window's height, and how much of the seasons shows below the car.
 const BARS: f32 = 190.;
-/// In a window lower than this the car opens under its row and scrolls with the list.
-const SHORT: f32 = LOWEST + BARS + BELOW;
+const BELOW: f32 = 205.;
+/// How many tracks a search lists before the setups it found.
+const TRACKS_FOUND: usize = 12;
 
-/// The car gets the page's height without a few rows of the list, and never less than its boxes need.
+/// The car gets the page's height without the first seasons below it, and never less than its boxes need.
 fn stage_height(window: f32) -> f32 {
     (window - BARS - BELOW).clamp(LOWEST, 860.)
 }
@@ -45,7 +47,13 @@ fn track_name(r: &SharedSetup) -> String {
 
 pub(super) struct Setups {
     list: Load<SetupList>,
-    season: Option<String>,
+    place: SetupPlace,
+    /// The setup on the car, whatever the page lists below it.
+    on_car: Option<SharedSetup>,
+    scroll: ScrollHandle,
+    smooth: SmoothScroll,
+    /// How far down the seasons begin, 0 when the car isn't drawn.
+    browse_at: f32,
     search: Option<Entity<InputState>>,
     query: String,
     /// A request waits or is under way: Show more would replace it.
@@ -57,7 +65,11 @@ impl Default for Setups {
     fn default() -> Self {
         Self {
             list: Load::Idle,
-            season: None,
+            place: SetupPlace::default(),
+            on_car: None,
+            scroll: ScrollHandle::new(),
+            smooth: SmoothScroll::default(),
+            browse_at: 0.,
             search: None,
             query: String::new(),
             busy: false,
@@ -82,7 +94,7 @@ impl Online {
             s.list = Load::Loading;
         }
         let (api, asked) = (o.api.clone(), s.asked);
-        let (season, query) = (s.season.clone(), s.query.clone());
+        let (place, query) = (s.place.clone(), s.query.clone());
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
             let current = this.update(cx, |host, _| host.split().0.setups.asked == asked);
@@ -91,7 +103,7 @@ impl Online {
             }
             let page = cx
                 .background_executor()
-                .spawn(async move { api.setups(season.as_deref(), &query, offset) })
+                .spawn(async move { api.setups(&place, &query, offset) })
                 .await;
             this.update(cx, |host, cx| {
                 if host.split().0.setups.asked != asked {
@@ -104,7 +116,14 @@ impl Online {
                 let s = &mut host.split().0.setups;
                 s.busy = false;
                 match (offset, page, &mut s.list) {
-                    (0, page, list) => *list = Load::from(page),
+                    (0, page, list) => {
+                        if let Ok(p) = &page
+                            && s.on_car.is_none()
+                        {
+                            s.on_car = p.rows.first().cloned();
+                        }
+                        *list = Load::from(page);
+                    }
                     (_, Ok(next), Load::Ready(list)) => list.add(next),
                     _ => {}
                 }
@@ -123,7 +142,7 @@ impl Shell {
         if self.online.setups.search.is_some() {
             return;
         }
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find a driver, car or track")));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find a track, driver or car")));
         cx.subscribe(&search, |shell, input, event, cx| {
             let typed = input.read(cx).value().trim().to_owned();
             if matches!(event, InputEvent::Change) && typed != shell.online.setups.query {
@@ -142,26 +161,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.setups_prepare(window, cx);
-        let head = top_line(tr("Setups"))
-            .child(div().flex_1())
-            .child(
-                div().w(px(280.)).child(find(
-                    div().children(
-                        self.online
-                            .setups
-                            .search
-                            .as_ref()
-                            .map(|s| Input::new(s).appearance(false)),
-                    ),
-                    false,
-                    p,
-                )),
-            )
-            .child(
-                Btn::icon_only("setups-refresh", IconName::RefreshCw, p)
-                    .tooltip(tr("Refresh"))
-                    .on_click(cx.listener(|this, _, _, cx| Online::enter_setups(this, cx))),
-            );
+        let head = top_line(tr("Setups")).child(div().flex_1()).child(
+            Btn::icon_only("setups-refresh", IconName::RefreshCw, p)
+                .tooltip(tr("Refresh"))
+                .on_click(cx.listener(|this, _, _, cx| Online::enter_setups(this, cx))),
+        );
         let body = match &self.online.setups.list {
             Load::Idle | Load::Loading => self.skeleton(p, 6, 40.),
             Load::Failed(e) => EmptyState::new(IconName::CloudOff, tr("Can't load the setups"))
@@ -181,7 +185,7 @@ impl Shell {
                 if list.seasons.is_empty() {
                     self.setups_none(room, p, cx)
                 } else {
-                    self.setups_list(&list, room, p, cx)
+                    self.setups_browse(&list, room, p, cx)
                 }
             }
         };
@@ -220,69 +224,334 @@ impl Shell {
         }
     }
 
-    fn setups_list(&mut self, list: &SetupList, room: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let open = self.online.setup_open.clone();
-        let short = room < SHORT;
-        let on_car = list
-            .rows
-            .iter()
-            .find(|r| open.as_deref() == Some(r.lap_id.as_str()))
-            .or(list.rows.first().filter(|_| !short));
+    fn setups_browse(
+        &mut self,
+        list: &SetupList,
+        room: f32,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let on_car = self.online.setups.on_car.clone();
         let bare = Setup::default();
+        let setup = on_car.as_ref().map_or(&bare, |r| &r.setup);
+        let heading = on_car.as_ref().map(|r| Heading {
+            title: track_name(r),
+            line: format!(
+                "{} \u{b7} {} \u{b7} {} \u{b7} {}",
+                r.driver.name,
+                r.car,
+                r.season,
+                lap_time(r.time_ms)
+            ),
+        });
         let shown = Shown {
-            lap: on_car.map_or("", |r| r.lap_id.as_str()),
-            setup: on_car.map_or(&bare, |r| &r.setup),
+            lap: on_car.as_ref().map_or("", |r| r.lap_id.as_str()),
+            setup,
             mine: None,
-            car: on_car.map_or("", |r| r.car.as_str()),
-            heading: on_car.map(|r| Heading {
-                title: track_name(r),
-                line: format!(
-                    "{} \u{b7} {} \u{b7} {} \u{b7} {}",
-                    r.driver.name,
-                    r.car,
-                    r.season,
-                    lap_time(r.time_ms)
-                ),
-            }),
+            car: on_car.as_ref().map_or("", |r| r.car.as_str()),
+            heading,
         };
-        let mut stage = (!short || on_car.is_some())
-            .then(|| self.setup_stage(shown, stage_height(room), p, cx))
-            .flatten();
-        let on_car = on_car
-            .filter(|_| stage.is_some() && !short)
-            .map(|r| r.lap_id.as_str());
-        let picked = self.online.setups.season.as_deref();
-        let all: u32 = list.seasons.iter().map(|s| s.setups).sum();
-        let seasons = h_flex()
-            .flex_wrap()
-            .gap_x(px(22.))
-            .gap_y(px(6.))
-            .child(self.setups_season(None, tr("All seasons").to_owned(), all, picked.is_none(), p, cx))
-            .children(list.seasons.iter().map(|s| {
-                let on = picked == Some(s.id.as_str());
-                self.setups_season(Some(s.id.clone()), s.name.clone(), s.setups, on, p, cx)
-            }));
-        let wide = self.layout.content_width >= 1000. && picked.is_none();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for r in &list.rows {
-            rows.push(self.setups_row(r, wide, on_car == Some(r.lap_id.as_str()), p, cx));
-            if on_car.is_none() && open.as_deref() == Some(r.lap_id.as_str()) {
-                let car = stage.take();
-                rows.push(car.unwrap_or_else(|| self.setup_panel(&r.setup, None, p, cx)));
+        let height = stage_height(room);
+        let stage = self.setup_stage(shown, height, p, cx);
+        self.online.setups.browse_at = if stage.is_some() { height } else { 0. };
+        let top = stage.or_else(|| {
+            on_car.as_ref().map(|r| {
+                v_flex()
+                    .px(px(28.))
+                    .gap(px(8.))
+                    .child(section_title(
+                        format!("{} \u{b7} {}", track_name(r), r.driver.name),
+                        p,
+                    ))
+                    .child(self.setup_panel(&r.setup, None, p, cx))
+                    .into_any_element()
+            })
+        });
+        let searching = !self.online.setups.query.is_empty();
+        let place = self.online.setups.place.clone();
+        let season = place
+            .season
+            .as_ref()
+            .and_then(|id| list.seasons.iter().find(|s| s.id == *id));
+        let below = match season {
+            _ if searching => self.setups_found(list, &place, p, cx),
+            None => self.setups_seasons(list, p, cx),
+            Some(s) if place.track.is_none() && !s.tracks.is_empty() => {
+                let tracks: Vec<_> = s.tracks.iter().map(|t| (s, t)).collect();
+                self.setups_tracks(&tracks, false, p, cx)
+            }
+            Some(_) => self.setups_rows(list, place.track.is_none(), p, cx),
+        };
+        let seen = self.online.setups.scroll.bounds().size.height;
+        let page_high = if seen > px(0.) { seen } else { px(room - BARS) };
+        let browse = v_flex()
+            .px(px(28.))
+            .pt(px(18.))
+            .pb(px(28.))
+            .gap(px(18.))
+            // Always exactly a page high, so the search stays in view and in place however little it finds.
+            .min_h(page_high)
+            .child(self.setups_head(season, &place, p, cx))
+            .child(below);
+        let page = v_flex().id("setups-page").w_full().children(top).child(browse);
+        let s = &self.online.setups;
+        let (smooth, scroll) = (s.smooth.clone(), s.scroll.clone());
+        smooth.area("setups-scroll", page, &scroll, cx).into_any_element()
+    }
+
+    /// Opens a season, a track or every season again, and brings the boxes into view.
+    fn setups_go(&mut self, place: SetupPlace, window: &mut Window, cx: &mut Context<Self>) {
+        let s = &mut self.online.setups;
+        s.query.clear();
+        s.place = place;
+        if let Load::Ready(list) = &mut s.list {
+            list.rows.clear();
+            (list.total, list.read) = (0, 0);
+        }
+        s.smooth.cancel();
+        let at = -px(s.browse_at);
+        if s.scroll.offset().y > at {
+            s.scroll.set_offset(point(px(0.), at));
+        }
+        if let Some(search) = s.search.clone() {
+            search.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        Online::load_setups(self, 0, Duration::ZERO, cx);
+    }
+
+    /// Where the page is, each step a way back, and the search.
+    fn setups_head(
+        &self,
+        season: Option<&SetupSeason>,
+        place: &SetupPlace,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let step = |id: &'static str, text: String, to: Option<SetupPlace>, cx: &mut Context<Self>| {
+            let on = to.is_none();
+            div()
+                .id(id)
+                .display(26.)
+                .truncate()
+                .text_color(if on { p.text } else { p.text_muted })
+                .child(text)
+                .when_some(to, |d, to| {
+                    d.cursor_pointer().hover(move |s| s.text_color(p.text)).on_click(
+                        cx.listener(move |this, _, window, cx| this.setups_go(to.clone(), window, cx)),
+                    )
+                })
+        };
+        let arrow = || {
+            Icon::new(IconName::ChevronRight)
+                .size(px(18.))
+                .flex_shrink_0()
+                .text_color(p.text_placeholder)
+        };
+        let mut trail = h_flex().flex_1().min_w_0().gap(px(8.)).items_center();
+        match season {
+            None => trail = trail.child(step("setups-seasons", tr("Pick a season").to_owned(), None, cx)),
+            Some(s) => {
+                let track = place.track.as_ref().map(|id| {
+                    let name = s.tracks.iter().find(|t| t.id == *id).map(|t| t.name.clone());
+                    name.unwrap_or_else(|| id.clone())
+                });
+                let back = track.as_ref().map(|_| SetupPlace {
+                    season: Some(s.id.clone()),
+                    track: None,
+                });
+                trail = trail
+                    .child(step(
+                        "setups-seasons",
+                        tr("Seasons").to_owned(),
+                        Some(SetupPlace::default()),
+                        cx,
+                    ))
+                    .child(arrow())
+                    .child(step("setups-season", s.name.clone(), back, cx));
+                if let Some(name) = track {
+                    trail = trail.child(arrow()).child(step("setups-track", name, None, cx));
+                }
             }
         }
-        let none = rows.is_empty().then(|| {
-            div()
-                .py(px(24.))
-                .child(muted(tr("No setups match your search."), p))
-        });
+        h_flex()
+            .w_full()
+            .gap(px(20.))
+            .items_center()
+            .child(trail)
+            .child(
+                div().w(px(300.)).flex_shrink_0().child(find(
+                    div().children(
+                        self.online
+                            .setups
+                            .search
+                            .as_ref()
+                            .map(|s| Input::new(s).appearance(false)),
+                    ),
+                    false,
+                    p,
+                )),
+            )
+            .into_any_element()
+    }
+
+    /// As many columns of at least `least` as fit across the page.
+    fn setups_grid(&self, least: f32) -> Div {
+        let columns = ((self.layout.content_width - 56.) / least).floor().clamp(1., 6.);
+        div().w_full().grid().grid_cols(columns as u16).gap(px(12.))
+    }
+
+    fn setups_seasons(&self, list: &SetupList, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let all: &[SeasonCard] = match &self.online.overview {
+            Load::Ready(o) => &o.seasons,
+            _ => &[],
+        };
+        let boxes = season_boxes(&list.seasons, all)
+            .into_iter()
+            .map(|s| self.setups_season_box(s, p, cx))
+            .collect::<Vec<_>>();
+        self.setups_grid(290.).children(boxes).into_any_element()
+    }
+
+    fn setups_season_box(&self, s: SeasonBox, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let place = SetupPlace {
+            season: Some(s.id.clone()),
+            track: None,
+        };
+        let some = s.setups > 0;
+        setups_box(format!("setups-season-{}", s.id), some, p)
+            .p(px(10.))
+            .gap(px(14.))
+            .child(self.season_icon(&s.id, &s.name, s.cover.as_ref(), 74., p))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .children(s.year.map(|year| div().display(30.).child(year)))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(font_px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(s.name),
+                    )
+                    .child(count_line(s.setups, p)),
+            )
+            .when(some, |d| {
+                d.on_click(cx.listener(move |this, _, window, cx| {
+                    this.setups_go(place.clone(), window, cx);
+                }))
+            })
+            .into_any_element()
+    }
+
+    fn setups_tracks(
+        &self,
+        tracks: &[(&SetupSeason, &SetupTrack)],
+        with_season: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let boxes: Vec<AnyElement> = tracks
+            .iter()
+            .map(|(s, t)| {
+                let place = SetupPlace {
+                    season: Some(s.id.clone()),
+                    track: Some(t.id.clone()),
+                };
+                setups_box(format!("setups-track-{}-{}", s.id, t.id), true, p)
+                    .p(px(10.))
+                    .gap(px(14.))
+                    .child(self.layout_art(t.layout.as_ref(), 74., p.accent_hover, p))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(3.))
+                            .child(
+                                div()
+                                    .line_clamp(2)
+                                    .text_size(font_px(15.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(t.name.clone()),
+                            )
+                            .when(with_season, |d| {
+                                d.child(
+                                    div()
+                                        .truncate()
+                                        .text_size(font_px(12.))
+                                        .text_color(p.text_muted)
+                                        .child(s.name.clone()),
+                                )
+                            })
+                            .child(
+                                h_flex()
+                                    .gap(px(8.))
+                                    .items_center()
+                                    .children(self.flag_chip(&t.flag, p))
+                                    .child(count_line(t.setups, p)),
+                            ),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.setups_go(place.clone(), window, cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        self.setups_grid(270.).children(boxes).into_any_element()
+    }
+
+    /// What a search finds: the tracks it names, unless a track is open, then the setups.
+    fn setups_found(
+        &self,
+        list: &SetupList,
+        place: &SetupPlace,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut tracks = Vec::new();
+        if place.track.is_none() {
+            tracks = tracks_named(&list.seasons, place.season.as_deref(), &self.online.setups.query);
+            tracks.truncate(TRACKS_FOUND);
+        }
+        let found = (!tracks.is_empty()).then(|| self.setups_tracks(&tracks, place.season.is_none(), p, cx));
+        let rows = self.setups_rows(list, place.track.is_none(), p, cx);
+        v_flex()
+            .gap(px(12.))
+            .when_some(found, |d, found| {
+                d.child(section_title(tr("Tracks"), p))
+                    .child(found)
+                    .child(section_title(tr("Setups"), p).pt(px(10.)))
+            })
+            .child(rows)
+            .into_any_element()
+    }
+
+    /// The setups the server listed for this place, fastest first within a track.
+    fn setups_rows(&self, list: &SetupList, mixed: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let busy = self.online.setups.busy;
+        if list.rows.is_empty() {
+            return if busy {
+                self.skeleton(p, 3, 84.)
+            } else {
+                div()
+                    .py(px(24.))
+                    .child(muted(tr("No setups match your search."), p))
+                    .into_any_element()
+            };
+        }
+        let on_car = self.online.setups.on_car.as_ref().map(|r| r.lap_id.as_str());
+        let boxes: Vec<AnyElement> = list
+            .rows
+            .iter()
+            .map(|r| self.setups_setup_box(r, mixed, on_car == Some(r.lap_id.as_str()), p, cx))
+            .collect();
         let more = list.more().then(|| {
             let at = list.read;
             Button::new("setups-more")
                 .outline()
                 .tap_sm()
-                .disabled(self.online.setups.busy)
-                .label(if self.online.setups.busy {
+                .disabled(busy)
+                .label(if busy {
                     tr("Loading…")
                 } else {
                     tr("Show more setups")
@@ -292,139 +561,108 @@ impl Shell {
                 }))
         });
         v_flex()
-            .flex_1()
-            .min_h_0()
-            .children(stage)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .scroll_y("setups-list")
-                    .px(px(28.))
-                    .pt(px(12.))
-                    .pb(px(28.))
-                    .gap(px(16.))
-                    .child(seasons)
-                    .child(v_flex().children(rows).children(none))
-                    .children(more),
-            )
+            .gap(px(16.))
+            .child(self.setups_grid(330.).children(boxes))
+            .children(more)
             .into_any_element()
     }
 
-    fn setups_season(
-        &self,
-        id: Option<String>,
-        name: String,
-        count: u32,
-        on: bool,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        h_flex()
-            .id(SharedString::from(format!(
-                "setups-season-{}",
-                id.as_deref().unwrap_or("all")
-            )))
-            .gap(px(6.))
-            .items_baseline()
-            .cursor_pointer()
-            .text_size(font_px(14.))
-            .text_color(if on { p.text } else { p.text_muted })
-            .when(on, |d| d.font_weight(FontWeight::BOLD))
-            .hover(move |s| s.text_color(p.text))
-            .child(name)
-            .child(
-                div()
-                    .text_size(font_px(12.))
-                    .text_color(p.text_placeholder)
-                    .child(count.to_string()),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if this.online.setups.season != id {
-                    this.online.setups.season = id.clone();
-                    Online::load_setups(this, 0, Duration::ZERO, cx);
-                }
-            }))
-            .into_any_element()
-    }
-
-    fn setups_row(
+    /// A driver's setup, which goes on the car when picked. `mixed` when the boxes beside it are for other tracks.
+    fn setups_setup_box(
         &self,
         r: &SharedSetup,
-        season: bool,
+        mixed: bool,
         on_car: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let driver = r.driver.clone();
-        let quiet = |width: f32, text: String| {
+        let picked = r.clone();
+        let quiet = |text: String| {
             div()
-                .w(px(width))
-                .flex_shrink_0()
                 .truncate()
                 .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(text)
         };
-        h_flex()
-            .id(SharedString::from(format!("shared-setup-{}", r.lap_id)))
-            .min_h(px(44.))
-            .gap(px(14.))
-            .items_center()
-            .border_t_1()
-            .border_color(p.border_variant)
+        let car = if r.wet && !mixed {
+            format!("{} \u{b7} {}", r.car, tr("Wet"))
+        } else {
+            r.car.clone()
+        };
+        setups_box(format!("shared-setup-{}", r.lap_id), true, p)
+            .px(px(14.))
+            .py(px(12.))
+            .gap(px(12.))
+            .when(on_car, |d| d.border_color(p.accent_hi))
+            .child(self.tt_face(&r.driver, 40., p))
             .child(
-                div()
-                    .w(px(240.))
-                    .flex_shrink_0()
-                    .truncate()
-                    .font_weight(FontWeight::MEDIUM)
-                    .when(on_car, |d| d.text_color(p.accent_hi))
-                    .child(track_name(r)),
-            )
-            .child(
-                h_flex()
-                    .id(SharedString::from(format!("setup-driver-{}", r.lap_id)))
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(10.))
-                    .items_center()
-                    .cursor_pointer()
-                    .hover(move |s| s.text_color(p.accent_hover))
-                    .child(self.tt_face(&r.driver, 26., p))
-                    .child(div().truncate().child(r.driver.name.clone()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        Online::go(this, super::Target::Profile(driver.clone()), cx);
-                    })),
-            )
-            .child(quiet(130., r.car.clone()))
-            .when(season, |d| d.child(quiet(170., r.season.clone())))
-            .child(
-                div()
-                    .w(px(88.))
-                    .flex_shrink_0()
-                    .font_weight(FontWeight::BOLD)
-                    .child(lap_time(r.time_ms)),
-            )
-            .child(
-                h_flex()
-                    .w(px(SETUP_BUTTON))
-                    .flex_shrink_0()
-                    .justify_end()
-                    .child(if on_car {
+                    .gap(px(2.))
+                    .child(
                         div()
-                            .px(px(8.))
-                            .text_size(font_px(13.))
-                            .text_color(p.accent_hi)
-                            .child(tr("On the car"))
-                            .into_any_element()
-                    } else {
-                        self.setup_button(&format!("shared-{}", r.lap_id), &r.lap_id, cx)
-                            .ghost()
-                            .tap_sm()
-                            .into_any_element()
+                            .truncate()
+                            .text_size(font_px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(r.driver.name.clone()),
+                    )
+                    .child(quiet(car))
+                    .when(mixed, |d| {
+                        d.child(quiet(format!("{} \u{b7} {}", track_name(r), r.season)))
                     }),
             )
+            .child(
+                v_flex()
+                    .flex_shrink_0()
+                    .items_end()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(font_px(16.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(lap_time(r.time_ms)),
+                    )
+                    .child(
+                        div()
+                            .text_size(font_px(12.))
+                            .text_color(if on_car { p.accent_hi } else { p.text_muted })
+                            .child(if on_car { tr("On the car") } else { tr("See setup") }),
+                    ),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let s = &mut this.online.setups;
+                s.on_car = Some(picked.clone());
+                s.smooth.cancel();
+                s.scroll.set_offset(point(px(0.), px(0.)));
+                cx.notify();
+            }))
             .into_any_element()
     }
+}
+
+/// The box every step of the page is made of; one with nothing behind it is faint and can't be picked.
+fn setups_box(id: String, open: bool, p: Palette) -> Stateful<Div> {
+    h_flex()
+        .id(SharedString::from(id))
+        .min_w_0()
+        .overflow_hidden()
+        .items_center()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(p.border_variant)
+        .bg(p.surface)
+        .when(open, |d| d.cursor_pointer().hover(move |s| s.bg(p.hover)))
+        .when(!open, |d| d.opacity(0.45))
+}
+
+fn count_line(setups: u32, p: Palette) -> Div {
+    div()
+        .text_size(font_px(13.))
+        .text_color(p.text_muted)
+        .child(if setups == 0 {
+            tr("No setups yet").to_owned()
+        } else {
+            trn(setups as usize, "{count} setup", "{count} setups")
+        })
 }

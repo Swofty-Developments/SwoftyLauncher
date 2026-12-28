@@ -414,6 +414,21 @@ pub(super) struct SetupSeasonDto {
     pub(super) name: String,
     #[serde(default)]
     pub(super) setups: u32,
+    #[serde(default)]
+    pub(super) tracks: Vec<SetupTrackDto>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct SetupTrackDto {
+    pub(super) track: String,
+    #[serde(default)]
+    pub(super) name: Option<String>,
+    #[serde(default)]
+    pub(super) country: Option<String>,
+    #[serde(default)]
+    pub(super) layout: Option<String>,
+    #[serde(default)]
+    pub(super) setups: u32,
 }
 
 #[derive(Deserialize)]
@@ -426,7 +441,7 @@ pub(super) struct SetupListDto {
     pub(super) rows: Vec<SharedSetupDto>,
 }
 
-pub(super) fn setup_list(list: SetupListDto) -> SetupList {
+pub(super) fn setup_list(server: &str, list: SetupListDto) -> SetupList {
     SetupList {
         read: list.rows.len() as u32,
         total: list.total,
@@ -438,6 +453,17 @@ pub(super) fn setup_list(list: SetupListDto) -> SetupList {
                 id: c.content,
                 name: c.name,
                 setups: c.setups,
+                tracks: c
+                    .tracks
+                    .into_iter()
+                    .map(|t| SetupTrack {
+                        name: t.name.unwrap_or_else(|| track_title(&t.track)),
+                        id: t.track,
+                        flag: t.country,
+                        layout: absolute(server, t.layout),
+                        setups: t.setups,
+                    })
+                    .collect(),
             })
             .collect(),
         rows: list

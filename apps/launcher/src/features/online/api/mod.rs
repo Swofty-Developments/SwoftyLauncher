@@ -19,7 +19,7 @@ pub trait BoardsApi: Send + Sync {
     fn board(&self, key: &BoardKey, cat: &Category, offset: u32) -> Result<BoardPage, OnlineError>;
     fn profile(&self, id: &str, cat: &Category) -> Result<Profile, OnlineError>;
     fn rankings(&self, scope: &str, cat: &Category, offset: u32) -> Result<RankingPage, OnlineError>;
-    fn setups(&self, season: Option<&str>, query: &str, offset: u32) -> Result<SetupList, OnlineError>;
+    fn setups(&self, place: &SetupPlace, query: &str, offset: u32) -> Result<SetupList, OnlineError>;
     fn me(&self) -> Result<Option<Me>, OnlineError>;
     fn set_token(&self, token: Option<String>);
 }
@@ -162,15 +162,18 @@ impl BoardsApi for HttpBoards {
         })
     }
 
-    fn setups(&self, season: Option<&str>, query: &str, offset: u32) -> Result<SetupList, OnlineError> {
+    fn setups(&self, place: &SetupPlace, query: &str, offset: u32) -> Result<SetupList, OnlineError> {
         let mut path = format!("/v1/tt/setups?limit={PAGE_SIZE}&offset={offset}");
-        if let Some(season) = season {
+        if let Some(season) = &place.season {
             path.push_str(&["&content=", &encode(season)].concat());
+        }
+        if let Some(track) = &place.track {
+            path.push_str(&["&track=", &encode(track)].concat());
         }
         if !query.is_empty() {
             path.push_str(&["&q=", &encode(query)].concat());
         }
-        Ok(setup_list(self.get(&path)?))
+        Ok(setup_list(&self.server, self.get(&path)?))
     }
 
     fn me(&self) -> Result<Option<Me>, OnlineError> {
