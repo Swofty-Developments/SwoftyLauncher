@@ -1,0 +1,17 @@
+name: Test launcher build
+
+on:
+  push:
+    branches: [test/restore-team-3319]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test launcher
+    uses: ./.github/workflows/release-binaries.yml
+    with:
+      ref: cb55aa529d0527382441e1473b36da0c67cb0679
+      retention-days: 1
+      installer: false
