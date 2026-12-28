@@ -14712,6 +14712,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_SoloTeamSelectVm_HandleCommand: Binding = Binding {
+        id: "Game_SoloTeamSelectVm_HandleCommand",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_Sort_SponsorEntries_AdjustHeap: Binding = Binding {
         id: "Game_Sort_SponsorEntries_AdjustHeap",
         kind: "func",
