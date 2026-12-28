@@ -134,6 +134,7 @@ int main()
     got = la::obtain(inner, "../" + file, {}, true, compose(good, 3));
     check(got.use == la::Use::stock && !composed && fs::exists(dir / file), "nor is it composed over");
 
+    fs::remove(dir / file);
     line.clear();
     check(!la::reusable(dir, file, records, line) && line.empty(), "a missing file is built without a line");
 
