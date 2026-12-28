@@ -173,23 +173,30 @@ fn extent(width: u32, height: u32) -> wgpu::Extent3d {
     }
 }
 
+/// A device of one of these kinds of driver.
+fn open(kinds: wgpu::Backends) -> Result<(wgpu::Device, wgpu::Queue), String> {
+    let mut wanted = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    wanted.backends &= kinds;
+    let instance = wgpu::Instance::new(wanted);
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::LowPower,
+        ..Default::default()
+    }))
+    .map_err(|e| format!("no graphics adapter for the setup car: {e}"))?;
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("swofty setup car"),
+        required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+        ..Default::default()
+    }))
+    .map_err(|e| format!("setup car device: {e}"))
+}
+
 impl CarStage {
     /// Opens a device and loads the car. Blocks; call it off the UI thread.
     pub fn new() -> Result<Self, String> {
         let bytes = zstd::decode_all(MODEL).map_err(|e| format!("the setup car: {e}"))?;
         let model = Model::read(&bytes).ok_or("the setup car's file is damaged")?;
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            ..Default::default()
-        }))
-        .map_err(|e| format!("no graphics adapter for the setup car: {e}"))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("swofty setup car"),
-            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("setup car device: {e}"))?;
+        let (device, queue) = open(wgpu::Backends::PRIMARY).or_else(|_| open(wgpu::Backends::all()))?;
         let errors = Arc::new(Mutex::new(Vec::new()));
         let kept = errors.clone();
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
