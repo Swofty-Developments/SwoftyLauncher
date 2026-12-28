@@ -14,6 +14,9 @@ pub(crate) const DELETING: usize = 4;
 /// The most threads that read, hash or copy whole files. More than this gained little on an SSD.
 pub(crate) const READING: usize = 4;
 
+/// The most threads that check UI files already read.
+pub(crate) const CHECKING: usize = 6;
+
 /// The fewest files worth a thread of their own.
 const FEWEST_EACH: usize = 64;
 
@@ -31,6 +34,11 @@ pub(crate) fn readers<'a>(folders: impl IntoIterator<Item = &'a Path>) -> usize 
         true => cores().min(READING),
         false => 1,
     }
+}
+
+/// How many threads do work that needs no drive, `most` at the most.
+pub(crate) fn workers(most: usize) -> usize {
+    cores().min(most)
 }
 
 fn cores() -> usize {
