@@ -2746,5 +2746,8 @@
   "Move and start": "移动并开始",
   "They are in {folder}.": "文件位于 {folder}。",
   "Old files moved": "旧文件已移动",
-  "Nothing was moved": "未移动任何文件"
+  "Nothing was moved": "未移动任何文件",
+  "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "上一次游戏所需的显存超过了显卡能提供的量（{used} GB / {given} GB）。",
+  "Turn off cars and liveries you don't use, or lower the texture quality.": "请关闭不用的赛车和涂装，或降低纹理质量。",
+  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["已启用 {count} 个导入的赛车和涂装插件。请关闭不用的，或降低纹理质量。"]
 }

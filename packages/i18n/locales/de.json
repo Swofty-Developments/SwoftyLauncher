@@ -2791,5 +2791,8 @@
   "Move and start": "Verschieben und starten",
   "They are in {folder}.": "Sie liegen in {folder}.",
   "Old files moved": "Alte Dateien verschoben",
-  "Nothing was moved": "Nichts wurde verschoben"
+  "Nothing was moved": "Nichts wurde verschoben",
+  "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "Deine letzte Sitzung hat mehr Grafikspeicher gebraucht, als deine Grafikkarte hergeben konnte ({used} GB von {given} GB).",
+  "Turn off cars and liveries you don't use, or lower the texture quality.": "Schalte Autos und Lackierungen aus, die du nicht nutzt, oder verringere die Texturqualität.",
+  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["{count} importiertes Auto- oder Lackierungs-Add-on ist aktiv. Schalte aus, was du nicht nutzt, oder verringere die Texturqualität.", "{count} importierte Auto- und Lackierungs-Add-ons sind aktiv. Schalte aus, was du nicht nutzt, oder verringere die Texturqualität."]
 }
