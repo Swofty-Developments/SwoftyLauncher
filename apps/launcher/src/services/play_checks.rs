@@ -327,12 +327,12 @@ pub(crate) fn room_stop(left_off: &[LeftOff]) -> String {
     if left_off.iter().any(|l| l.why == Barred::Unreachable) {
         let names: Vec<&str> = left_off.iter().map(|l| l.name.as_str()).collect();
         return trf!(
-            "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.",
+            "Discover can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.",
             names = names.join(", ")
         );
     }
     trf!(
-        "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}",
+        "Rooms take cosmetic addons only as Discover installs them. Turn these off or fix them, then retry: {addons}",
         addons = barred_lines(left_off).join("; ")
     )
 }
@@ -993,14 +993,14 @@ fn withdrawn_note(labels: &[String]) -> Note {
         [one] => Note::warning(
             &trf!("{addon} was withdrawn", addon = one),
             trf!(
-                "{addon} was withdrawn from the Addon Browser. Turn it off on the Addons page.",
+                "{addon} was withdrawn from Discover. Turn it off on the Addons page.",
                 addon = one
             ),
         ),
         _ => Note::warning(
             tr("Withdrawn addons are on"),
             trf!(
-                "{addons} were withdrawn from the Addon Browser. Turn them off on the Addons page.",
+                "{addons} were withdrawn from Discover. Turn them off on the Addons page.",
                 addons = list
             ),
         ),
@@ -1093,14 +1093,14 @@ fn lonely_note(base: &str, family: &[String]) -> Note {
     let more = family.len().saturating_sub(4);
     let body = if more > 0 {
         trf!(
-            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in the Addon Browser, such as {shown} and {more} more, and turn it on.",
+            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in Discover, such as {shown} and {more} more, and turn it on.",
             base = base,
             shown = shown,
             more = more
         )
     } else {
         trf!(
-            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in the Addon Browser, such as {shown}, and turn it on.",
+            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in Discover, such as {shown}, and turn it on.",
             base = base,
             shown = shown
         )
@@ -1380,7 +1380,7 @@ mod tests {
         assert_eq!(one.title, "BMW 2026 Testing 1.0.7 was withdrawn");
         assert_eq!(
             one.body,
-            "BMW 2026 Testing 1.0.7 was withdrawn from the Addon Browser. Turn it off on the Addons page."
+            "BMW 2026 Testing 1.0.7 was withdrawn from Discover. Turn it off on the Addons page."
         );
         assert_eq!(one.level, NoteLevel::Warning);
         assert!(one.sticky);
@@ -1388,7 +1388,7 @@ mod tests {
         assert_eq!(two.title, "Withdrawn addons are on");
         assert_eq!(
             two.body,
-            "A 1.0.0, B 2.0.0 were withdrawn from the Addon Browser. Turn them off on the Addons page."
+            "A 1.0.0, B 2.0.0 were withdrawn from Discover. Turn them off on the Addons page."
         );
     }
 
@@ -2188,12 +2188,12 @@ mod tests {
         };
         assert_eq!(
             room_stop(&[left("Seats", Barred::NotListed), left("Helmet", Barred::Changed)]),
-            "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, \
-             then retry: Seats: not in the Addon Browser; Helmet: files changed since it was installed"
+            "Rooms take cosmetic addons only as Discover installs them. Turn these off or fix them, \
+             then retry: Seats: not in Discover; Helmet: files changed since it was installed"
         );
         assert_eq!(
             room_stop(&[left("Seats", Barred::Unreachable)]),
-            "The Addon Browser can't be reached, so these addons can't be checked: Seats. Try again later, \
+            "Discover can't be reached, so these addons can't be checked: Seats. Try again later, \
              or turn them off."
         );
     }
