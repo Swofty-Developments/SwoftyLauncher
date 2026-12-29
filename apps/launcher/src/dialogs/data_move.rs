@@ -446,6 +446,10 @@ impl Shell {
                     data_move::Error::Unfinished { from, to, .. } => {
                         self.say_unfinished(e.to_string(), from.clone(), to.clone(), window, cx);
                     }
+                    // Which of the two has them isn't known.
+                    data_move::Error::BothThere { .. } => {
+                        window.notify(Notification::error(e.to_string()), cx);
+                    }
                     _ => window.notify(
                         Notification::error(trf!(
                             "Your addons and saves were not moved. They are where they were. {error}",
