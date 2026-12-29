@@ -784,7 +784,7 @@ fn an_archive_that_is_not_the_games_is_never_composed() {
         carriers[screens::CAP],
         [real[0].clone(), real[1].clone(), added.clone()]
     );
-    assert_eq!(stock.extra_archives(), [extra.clone()]);
+    assert_eq!(stock.extra_archives(), std::slice::from_ref(&extra));
     let mut archives = vec![Built {
         file: "hud_screen_scene.erp".into(),
         erps: vec![real[0].clone()],
@@ -796,11 +796,8 @@ fn an_archive_that_is_not_the_games_is_never_composed() {
     assert!(archives.iter().any(|a| a.erps.contains(&added)));
     assert!(check::uncovered(&stock, &archives).unwrap().is_empty());
     assert_eq!(std::fs::read(dir.join(&extra)).unwrap(), bytes);
-    assert_eq!(
-        extra_archives(&dir, &list(), &[added.clone()].into()),
-        [extra.clone()]
-    );
-
+    let found = extra_archives(&dir, &list(), &[added.clone()].into());
+    assert_eq!(found, std::slice::from_ref(&extra));
     let mut unlisted = GameStock::new(&dir);
     unlisted.known = Some(Default::default());
     let carriers = unlisted.carriers(&[screens::CAP]).unwrap();

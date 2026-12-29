@@ -269,12 +269,25 @@ impl Depots {
 /// add-ons placed: something else put them there.
 pub fn extra_archives(dir: &Path, depots: &Depots, added: &BTreeSet<String>) -> Vec<String> {
     let mut files = Vec::new();
-    crate::erp::erp_files(&dir.join("2025_asset_groups"), "2025_asset_groups", &mut files);
+    archives_in(&dir.join("2025_asset_groups"), "2025_asset_groups", &mut files);
     files.retain(|rel| {
         !added.contains(&rel.to_ascii_lowercase()) && !depots.lists(rel, &dir.join(rel)).unwrap_or(true)
     });
     files.sort();
     files
+}
+
+/// Every `.erp` file under `dir`, as `rel/<path>`; a macOS `._` file is not one.
+fn archives_in(dir: &Path, rel: &str, out: &mut Vec<String>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let child = format!("{rel}/{name}");
+        if e.path().is_dir() {
+            archives_in(&e.path(), &child, out);
+        } else if !name.starts_with("._") && name.to_ascii_lowercase().ends_with(".erp") {
+            out.push(child);
+        }
+    }
 }
 
 impl DepotHashes for Depots {
