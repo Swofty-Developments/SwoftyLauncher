@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <set>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -106,9 +107,13 @@ struct Second {
     std::optional<std::array<uint8_t, WEATHER_STRIDE>> weather;
 };
 
-// The last EDamageFaultState a guest is shown of the host's cars, ERSFailure. PowertrainFailure and Destroyed say that a
-// car is out, and what the game's sound does with that on a car its own sim still runs cannot be read.
-inline constexpr int64_t MAX_SHOWN_DAMAGE = 5;
+// EDamageFaultState. A guest is shown the host's up to ERSFailure. PowertrainFailure and Destroyed, the last one, say
+// that a car is out, and what the game's sound does with that on a car its own sim still runs cannot be read: such a car
+// keeps the last state shown of the host's.
+inline constexpr uint8_t MAX_SHOWN_DAMAGE = 5, DAMAGE_DESTROYED = 7;
+// What it shows when there is none: MajorMechanicalFault, the worst that names no part. ERSFailure has the higher number,
+// but says that the ERS is what failed.
+inline constexpr uint8_t DAMAGE_FOR_OUT = 4;
 // The most changes of it that are logged in one session.
 inline constexpr unsigned MAX_DAMAGE_LINES = 64;
 
@@ -118,7 +123,7 @@ struct Times {
     std::array<float, 3> sector{};
     std::array<uint8_t, 3> sector_state{};
     bool disqualified = false;
-    // Empty when the host's frame has none or one that is not shown: the car keeps this game's.
+    // Empty when the host's frame has none or one the game does not know: the car keeps this game's.
     std::optional<uint8_t> damage;
 };
 
@@ -302,7 +307,8 @@ public:
     void set_grow_laps(uintptr_t fn) { grow_laps_ = fn; }
     // Why a second did not go in, once for each reason.
     std::string problem();
-    // After the game refreshed `actor`'s FCarData. Returns the line to log when the fault state shown for it changed.
+    // After the game refreshed `actor`'s FCarData. Returns the line to log when the fault state shown for it changed, or
+    // the host first reported one that is not shown.
     std::string car_updated(Platform &p, uintptr_t actor);
 
     struct Feed {
@@ -390,6 +396,9 @@ private:
     float times_clock_ = 0;
     // The fault state each car shows in place of this game's.
     std::map<uint8_t, uint8_t> damage_shown_;
+    // The last one of the host's that could be shown, and the cars it was logged for that the host's could not.
+    std::map<uint8_t, uint8_t> damage_host_;
+    std::set<uint8_t> damage_out_;
     unsigned damage_lines_ = 0;
 };
 

@@ -7386,6 +7386,50 @@ static void race_standing_before_start(const Layout &layout)
     }
 }
 
+// A guest and its host, for the fault state shown on car 3.
+struct DamageRig {
+    PuppetRig r;
+    Fake hp;
+    SimImage host{hp, 20}, guest{r.p, 20};
+    unsigned second = 50;
+    static constexpr uintptr_t AT = f1m::cardata::CAR_DATA + f1m::cardata::DAMAGE;
+
+    void join()
+    {
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        r.l.puppet(true);
+    }
+    // The game writes its own value into the car's data, and the core looks after it.
+    unsigned updated(uint8_t own)
+    {
+        guest.actors[3].data()[AT] = own;
+        r.l.on_car_updated(SimImage::address(guest.actors[3]));
+        return guest.actors[3].data()[AT];
+    }
+    std::ptrdiff_t logged(const std::string &what) const
+    {
+        return std::count_if(r.lines.begin(), r.lines.end(), [&](const std::string &s) { return has(s, what); });
+    }
+    // The host's next second, with `value` for the damage of its car 3, or without the field.
+    bool show(const std::string &value)
+    {
+        // The guest's clock has come to the second before, so the new one goes in at once.
+        guest.put(f1m::recording::CLOCK, float(second - 1));
+        host.commit(second++, 0, 1);
+        host.actors[3].data()[AT] = 4;
+        std::string frame = recorded_frame(host);
+        const std::string sent = "\"damage\":4";
+        const size_t found = frame.find(sent);
+        if (found == std::string::npos)
+            return false;
+        frame.replace(found, sent.size(), value.empty() ? "\"unsent\":4" : "\"damage\":" + value);
+        const bool taken = r.apply(frame).ok();
+        r.l.on_sim_step(guest.at());
+        return taken;
+    }
+};
+
 static void puppet_guards()
 {
     using namespace f1m;
@@ -7547,50 +7591,44 @@ static void puppet_guards()
                "a session that replaces the one shown is checked anew");
     }
     {
-        PuppetRig r;
-        Fake hp;
-        SimImage host(hp, 20), guest(r.p, 20);
-        constexpr uintptr_t DAMAGE_AT = cardata::CAR_DATA + cardata::DAMAGE;
-        // The game writes its own value into the car's data, and the core looks after it.
-        auto updated = [&](uint8_t own) {
-            guest.actors[3].data()[DAMAGE_AT] = own;
-            r.l.on_car_updated(SimImage::address(guest.actors[3]));
-            return unsigned(guest.actors[3].data()[DAMAGE_AT]);
-        };
-        auto logged = [&](const std::string &what) {
-            return std::count_if(r.lines.begin(), r.lines.end(),
-                                 [&](const std::string &s) { return has(s, "fault state " + what); });
-        };
-        unsigned second = 50;
-        // The host's next second, with `value` for the damage of its car 3, or without the field.
-        auto show = [&](const std::string &value) {
-            // The guest's clock has come to the second before, so the new one goes in at once.
-            guest.put(CLOCK, float(second - 1));
-            host.commit(second++, 0, 1);
-            host.actors[3].data()[DAMAGE_AT] = 4;
-            std::string frame = recorded_frame(host);
-            const std::string sent = "\"damage\":4";
-            const size_t found = frame.find(sent);
-            expect(found != std::string::npos, "the host's frame carries each car's fault state");
-            if (found != std::string::npos)
-                frame.replace(found, sent.size(), value.empty() ? "\"unsent\":4" : "\"damage\":" + value);
-            const bool taken = r.apply(frame).ok();
-            r.l.on_sim_step(guest.at());
-            return taken;
-        };
-        guest.commit(1, 0, 1);
-        r.tick(guest.at());
-        expect(updated(2) == 2, "a game that shows no host keeps its own fault state");
-        r.l.puppet(true);
-        expect(show("4") && updated(0) == 4 && updated(0) == 4, "a guest's car has the host's fault state");
-        expect(logged("0 -> 4") == 1, "and the change is logged once");
-        expect(show("0") && updated(2) == 0 && logged("4 -> 0") == 1, "none on the host clears one only the guest has");
-        expect(show("5") && updated(0) == 5, "as far as a failed ERS");
-        for (const char *bad : {"", "6", "7", "8", "260", "-1", "2.5", "\"4\"", "null"})
-            expect(show(bad) && updated(2) == 2, std::string("the car keeps the game's own value with a frame that has: ") + bad);
-        expect(show("1") && updated(0) == 1 && logged("0 -> 1") == 1, "the next good one is shown again");
-        r.l.puppet(false);
-        expect(updated(2) == 2, "and once the room lets go the game's own value stands");
+        DamageRig g;
+        expect(g.updated(2) == 2, "a game that shows no host keeps its own fault state");
+        g.join();
+        expect(g.show("4") && g.updated(0) == 4 && g.updated(0) == 4, "a guest's car has the host's fault state");
+        expect(g.logged("fault state 0 -> 4") == 1, "and the change is logged once");
+        expect(g.show("0") && g.updated(2) == 0 && g.logged("fault state 4 -> 0") == 1,
+               "none on the host clears one only the guest has");
+        expect(g.show("5") && g.updated(0) == 5, "as far as a failed ERS");
+        for (const char *bad : {"", "8", "260", "-1", "2.5", "\"4\"", "null"})
+            expect(g.show(bad) && g.updated(2) == 2,
+                   std::string("the car keeps the game's own value with a frame that has: ") + bad);
+        expect(g.show("1") && g.updated(0) == 1 && g.logged("fault state 0 -> 1") == 1, "the next good one is shown again");
+        g.r.l.puppet(false);
+        expect(g.updated(2) == 2, "and once the room lets go the game's own value stands");
+    }
+    {
+        DamageRig g;
+        g.join();
+        expect(g.show("4") && g.updated(0) == 4, "a major fault");
+        expect(g.show("6") && g.updated(0) == 4 && g.updated(2) == 4,
+               "a car the host then has out with its powertrain keeps showing it");
+        expect(g.show("7") && g.updated(0) == 4, "and destroyed as well");
+        expect(g.logged("host reports state") == 1 && g.logged("car 3: host reports state 6, shown as 4") == 1,
+               "which is logged once for the car");
+        expect(g.show("0") && g.updated(2) == 0, "a state that can be shown replaces it");
+        expect(g.show("6") && g.updated(2) == 0, "and is then the one that stays");
+    }
+    for (const std::string first : {"6", "7"}) {
+        DamageRig g;
+        g.join();
+        expect(g.show(first) && g.updated(0) == 4 && g.updated(2) == 4,
+               "a car out before any other state of the host's shows a major mechanical fault");
+        expect(g.logged("car 3: host reports state " + first + ", shown as 4") == 1 && g.logged("fault state") == 0,
+               "and one line says so");
+        expect(g.show("2") && g.updated(0) == 2 && g.show(first) && g.updated(0) == 2,
+               "until the host's state can be shown, which then stays");
+        g.r.l.puppet(false);
+        expect(g.updated(1) == 1, "and the game's own stands once the room lets go");
     }
     {
         PuppetRig r;

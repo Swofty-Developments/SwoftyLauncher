@@ -637,7 +637,7 @@ std::optional<std::vector<Times>> frame_times(const swofty::json::Value &frame, 
             return std::nullopt;
         t.disqualified = dq->as_bool();
         if (const auto *damage = c.find("damage");
-            damage && damage->is_int() && damage->as_int() >= 0 && damage->as_int() <= MAX_SHOWN_DAMAGE)
+            damage && damage->is_int() && damage->as_int() >= 0 && damage->as_int() <= DAMAGE_DESTROYED)
             t.damage = static_cast<uint8_t>(damage->as_int());
         for (size_t s = 0; s < 3; s++) {
             const auto &sector = (*sectors->if_array())[s];
@@ -1059,6 +1059,8 @@ void Puppet::drop(const char *why)
     last_poses_.clear();
     times_.clear();
     damage_shown_.clear();
+    damage_host_.clear();
+    damage_out_.clear();
     damage_lines_ = 0;
     dropped_ = why;
     state_failed_ = false;
@@ -1497,14 +1499,24 @@ std::string Puppet::car_updated(Platform &p, uintptr_t actor)
     }
     if (const auto shown = damage_shown_.find(car); shown != damage_shown_.end())
         before = shown->second;
-    if (!p.put(data + DAMAGE, *t.damage))
+    uint8_t state = *t.damage;
+    const bool out = state > MAX_SHOWN_DAMAGE;
+    if (out) {
+        const auto last = damage_host_.find(car);
+        state = last != damage_host_.end() ? last->second : DAMAGE_FOR_OUT;
+    }
+    if (!p.put(data + DAMAGE, state))
         return {};
-    damage_shown_[car] = *t.damage;
-    if (before == *t.damage || damage_lines_ >= MAX_DAMAGE_LINES)
+    damage_shown_[car] = state;
+    const std::string line = "race.puppet: car " + std::to_string(car);
+    if (!out)
+        damage_host_[car] = state;
+    else if (damage_out_.insert(car).second)
+        return line + ": host reports state " + std::to_string(*t.damage) + ", shown as " + std::to_string(state);
+    if (before == state || damage_lines_ >= MAX_DAMAGE_LINES)
         return {};
     damage_lines_++;
-    return "race.puppet: car " + std::to_string(car) + " fault state " + std::to_string(before) + " -> " +
-           std::to_string(*t.damage) + ", the host's" +
+    return line + " fault state " + std::to_string(before) + " -> " + std::to_string(state) + ", the host's" +
            (damage_lines_ == MAX_DAMAGE_LINES ? "; no more of these in this session" : "");
 }
 
