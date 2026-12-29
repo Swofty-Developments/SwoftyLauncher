@@ -16,7 +16,7 @@ An addon that owns a career mode changes only its own careers. The addon owns a 
 ```cpp
 SWOFTY_REGISTER
 {
-    career::contents.add("progressive", {.mode = career::modes["swofty.progressive/driver_career_progressive"],
+    career::contents.add("progressive", {.mode = career::modes["swofty.progressive/progressive"],
                                          .data_group = "f1_career_progressive"});
 
     // A mid-season change, in Progressive careers only. Every other career reads 2019 unchanged.
