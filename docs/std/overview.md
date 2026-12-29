@@ -12,7 +12,7 @@ An addon made for 1.6 works with the game and with other addons through six part
 - **[Hooks](/std/hooks)**: a game function many addons need. The core owns the function and runs every subscribed addon in one ordered chain, so two addons that change the same function work side by side. An addon can also define hook points of its own for others.
 - **[Services](/std/services)**: calling another addon. One addon publishes a versioned table of functions under a name, and others look it up.
 - **[Operations](/std/operations)**: changing the running game. The core's verified verbs, such as seating a driver or setting ratings, take the same values the registries hold.
-- **[Dependencies and guards](/std/dependencies)**: what your addon needs. The launcher, the Addon Browser and the game check them.
+- **[Dependencies and guards](/std/dependencies)**: what your addon needs. The launcher, Discover and the game check them.
 
 They are separate because they change at different times and belong to different owners. Records are data that anyone can read and override, so they sit in a registry instead of an addon's private files. Events and hooks are moments in the game, which the core owns. Services belong to the addon that publishes them, operations belong to the core, and dependencies are checked before the game starts.
 

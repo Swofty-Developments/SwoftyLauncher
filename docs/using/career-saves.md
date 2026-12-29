@@ -5,7 +5,7 @@ description: The Saves view of the Library shows the active profile's save, its 
 
 # Saves
 
-**Saves** is a view of **Library**, in the section bar beside **Addons**, **Shaders** and **Tools**. It shows the save of the active profile; switch profiles with the profile picker at the left of the **Library** bar to see another profile's save. Vanilla plays on your Steam save.
+**Saves** is a view of **Library**, in the section bar beside **Addons**, **Shaders** and **My tools**. It shows the save of the active profile; switch profiles with the profile picker at the left of the **Library** bar to see another profile's save. Vanilla plays on your Steam save.
 
 ```text
 progressive saves                         [Copy careers to…] [Import from Steam] [Export to Steam]

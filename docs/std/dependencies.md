@@ -9,7 +9,7 @@ Content depends on other content. A 2016 season races at Sochi, which a track ad
 
 Every dependency is checked three times:
 
-1. **At install,** the Addon Browser offers what's needed and recommended.
+1. **At install,** Discover offers what's needed and recommended.
 2. **Before Play,** the launcher names what's missing and what's skipped.
 3. **In game,** **Resume Career** asks before it loads a career whose addons don't match.
 
@@ -48,10 +48,10 @@ SWOFTY_REGISTER
 }
 ```
 
-`swofty dev pack` records both references in the addon's `registry.lock.json`, so the launcher and the Addon Browser see them before the game runs (see [The lock file](/std/manifest#the-lock-file)).
+`swofty dev pack` records both references in the addon's `registry.lock.json`, so the launcher and Discover see them before the game runs (see [The lock file](/std/manifest#the-lock-file)).
 
 - **`requires`:** Play stops while one is missing, with a message naming the fix, the same way it stops for a missing addon.
-- **`recommends`:** optional. It never stops Play. The Addon Browser offers it at install, and the launcher names it before Play when something is skipped because of it.
+- **`recommends`:** optional. It never stops Play. Discover offers it at install, and the launcher names it before Play when something is skipped because of it.
 - **`for`:** shown to players. Keep it short and concrete.
 - **A `record` entry** means "some enabled addon provides this record". Its `version` is a range on the providing addon's version. Ranges treat a pre-release as its base version, `*` accepts every version, and `=` pins are exact (see [`requires`](/reference/addons/manifest)).
 
@@ -77,7 +77,7 @@ SWOFTY_REGISTER
 ```text
 Progressive Career 1.3.0 doesn't work with Career Editor 0.4.2
   Its contract overwrite switches off Progressive's contract hook.
-  Update Career Editor in the Addon Browser, or turn one of them off.
+  Update Career Editor in Discover, or turn one of them off.
 ```
 
 - **`conflicts`** warns before Play and lets the player go on.
@@ -94,7 +94,7 @@ An addon can keep its old id as an alias after a rename:
 ```
 
 - **What follows the alias:** `requires`, `load_after` and every career's dependency record. A career made with `mod.bahrain24` loads with `mod.sepang` on.
-- **Who can claim one:** the Addon Browser accepts an alias only when the old id and the new one have the same Browser author.
+- **Who can claim one:** Discover accepts an alias only when the old id and the new one have the same author there.
 - **Record ids** keep their own owner prefix. A record that moves to a new id is a new record, and careers that used the old one still need it.
 
 ## Tracks have stable identities
@@ -325,7 +325,7 @@ Missing content
 - **An addon that was only on is not a need.** Older launchers added every enabled addon with vehicle, engine, team, driver or head rows, and every addon whose track a session loaded, to each career saved in that session (`why` `database rows in the save` and `a track its sessions loaded`). Those entries say what was on, so they raise nothing at Play or when the addon is turned off. Ids above the stock rows that no addon of the install owns add a line to the build's warnings that lists the database addons that are off.
 - **What warns:** a `conflicts` entry, and a reference inside a record. An unresolved record hides its era box or tile.
 - **Where the launcher gets records:** each enabled addon's `registry.lock.json`, data files and `registry.json`, plus the core's `registry/catalog.json` from the last session for what actually loaded.
-- **Install buttons** appear when the Addon Browser knows a published addon that provides the record.
+- **Install buttons** appear when Discover knows a published addon that provides the record.
 - **The vanilla profile** has no core in the game, so nothing is checked there. Before a vanilla session the launcher lists the careers that need addons ("2 careers use addons; loading them in vanilla can lose their progress") and backs up the saves.
 
 ## Turning an addon off
@@ -345,7 +345,7 @@ Turning an addon off, removing it from a profile or uninstalling it in the launc
 
 Resume Career is checked before the load, from the career index. Nothing in the core stops a career that has loaded without one of its addons. The safety net is the launcher's backup of the save before the session.
 
-## The Addon Browser
+## Discover {#the-addon-browser}
 
 The server reads what each addon version **provides** (registry records, tracks with their venues) and **needs** from its `registry.lock.json`, its data files and its `registry.json`. It serves both:
 
@@ -355,6 +355,6 @@ GET /v1/addons/<id>/versions/<v>/tree           -> the full dependency tree with
 ```
 
 - **At install:** a needed record resolves to an addon. If one addon provides it, it installs like an addon requirement. If several do, the player picks.
-- **When nothing provides it:** "No addon on the Addon Browser provides Hockenheim yet. F1 2016 races without the German Grand Prix."
-- **At publish:** the server suggests dependencies the author forgot, and checks every alias against the Browser author.
+- **When nothing provides it:** "No addon in Discover provides Hockenheim yet. F1 2016 races without the German Grand Prix."
+- **At publish:** the server suggests dependencies the author forgot, and checks every alias against the addon's author.
 - **Launchers of 1.5 and earlier** get the same `requires` from the API as before.

@@ -133,7 +133,7 @@ SWOFTY_ADDON()
 - **What it records:** every id the code registers, with its label, what each record provides (a track's venue), and every reference the code uses, required or optional.
 - **Fallbacks:** a reference written `a|b` (`Ref::or_else`), such as `venue/sepang|venue/bahrain`, is one `needs` entry: `record` is the first choice and `or` lists the others. It's met when any of them is provided.
 - **Files:** `files` lists the files in the addon's folder that the code names with `file(...)`. The build places them in the game next to the addon's data files, as it does for the files a data file's `Path` fields name.
-- **Who reads it:** the launcher, for the check before Play and the importer's **Applies to** picker, and the Addon Browser, to answer "which addon provides `venue/sochi`" and install it.
+- **Who reads it:** the launcher, for the check before Play and the importer's **Applies to** picker, and Discover, to answer "which addon provides `venue/sochi`" and install it.
 - **What it isn't:** nothing is applied from it. The game runs `SWOFTY_REGISTER` and applies everything live.
 - **Options:** an edit that reads an option is recorded with the option's default.
 
@@ -350,7 +350,7 @@ registry: F1 2017 GP/TT Addon: db/records.json is applied by the core from the a
 - **`recommends`:** the same entries, optional, each with a `for` shown to players. They never stop Play.
 - **`breaks`:** `[{ "id", "version", "why" }]`, addon versions this addon doesn't work with. Play stops while one is installed and on.
 - **`conflicts`:** the same shape. The launcher warns before Play.
-- **`aliases`:** `[{ "id" }]`, ids this addon was published under before a rename. The Addon Browser accepts an alias only from the same Browser author. See [Renamed addons](/std/dependencies#renamed-addons).
+- **`aliases`:** `[{ "id" }]`, ids this addon was published under before a rename. Discover accepts an alias only from the same author. See [Renamed addons](/std/dependencies#renamed-addons).
 - **`saves`:** `{ "careers": "loaded" }` records the addon in every career loaded while it's on.
 - **`replaced_operations`:** operation files of `swofty.json` (`["db/records.json"]`) that the addon's data files replace. Launcher 1.6 leaves them out of the build when its core applies the records. See [Build operations that records replace](#build-operations-that-records-replace).
 

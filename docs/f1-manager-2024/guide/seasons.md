@@ -5,7 +5,7 @@ description: A season addon adds a way to start an F1 Manager 2024 career, such 
 
 # Seasons
 
-A season addon adds a **career type**: a way to start a career, such as a past season with its own teams, line-ups, cars and calendar. The stock career, its database and its saves stay as the game ships them. Season addons are in the Addon Browser; see [Playing with the launcher](/f1-manager-2024/guide/playing) for turning addons on.
+A season addon adds a **career type**: a way to start a career, such as a past season with its own teams, line-ups, cars and calendar. The stock career, its database and its saves stay as the game ships them. Season addons are in Discover; see [Playing with the launcher](/f1-manager-2024/guide/playing) for turning addons on.
 
 ## Start a season
 
@@ -41,7 +41,7 @@ A career remembers its type. **Load Career** and **Continue** open it with its s
 
 To make a season, see the [`career` registry](/f1-manager-2024/registries/career), [`colour`](/f1-manager-2024/registries/colour) and [`car.look`](/f1-manager-2024/registries/car-look).
 
-<!-- TODO(docs): from games/f1_manager_24/core/lib/picker.js and the Library/DB Editor career type strings (8276a419d). The published SWOFTY 2020 to 2023 season addons are not named: they are not in the Addon Browser yet. Add them with their listings once they are. -->
+<!-- TODO(docs): from games/f1_manager_24/core/lib/picker.js and the Library/DB Editor career type strings (8276a419d). The published SWOFTY 2020 to 2023 season addons are not named: they are not in Discover yet. Add them with their listings once they are. -->
 
 ## Create a Team
 

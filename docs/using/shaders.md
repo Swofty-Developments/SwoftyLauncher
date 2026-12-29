@@ -41,7 +41,7 @@ Shaders        Realistic · from Realistic Shader        Toggle shaders in game:
 - The header names the active config and where it comes from ("Realistic · from Realistic Shader", "My look · yours"), or **Off**. A forced config reads "Realistic · forced by Realistic Shader".
 - The list is on the right: **Off**, then **Your configs**, then **From addons**.
 - The left side is the **Editor** or the **Preview**, switched at the top.
-- **Browse shaders** opens the [Addon Browser](./addon-browser) on the Shaders category.
+- **Browse shaders** opens [Discover](./addon-browser) on the Shaders category.
 
 ## Use a config
 

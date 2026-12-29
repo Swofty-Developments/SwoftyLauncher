@@ -5,7 +5,7 @@ description: Settings holds the launcher's own options and your account in six c
 
 # Settings
 
-**Settings**, a button in the top bar beside **Send logs**, has a category list on the left and the chosen category on the right. Press Tab to move through the list and Enter to open a category.
+**Settings**, the gear icon in the top bar beside the **Send logs** icon, has a category list on the left and the chosen category on the right. Press Tab to move through the list and Enter to open a category.
 
 | Category | What it holds |
 |---|---|
@@ -24,7 +24,7 @@ description: Settings holds the launcher's own options and your account in six c
 
 **Use profiles** is on by default. Turned off, the launcher hides the profile picker in the **Library** bar, profile names in the status lines, the **Addons** heading and the **Saves** view, and the **Copy careers to** action, and you can no longer switch profiles. It keeps working on the profile that is active when you turn it off, or on `default` (else your first modded profile) if that was `vanilla`. Turning it on again brings the full interface back, and your profiles are never deleted.
 
-**Update turned-off addons** is off by default: **Update addons** in the top bar updates only the addons that are on in your active profile, and updates for the others never take the place of **Play**. Turned on, **Update addons** also updates every installed addon that is off, in every profile including Vanilla, and their updates turn **Play** into **Update addons** too (see [Addon updates](/using/updating#addon-updates)). It covers addons the Addon Browser lists. Simplified for Swofty, the launcher's own updates and the addons that ship with the launcher update as before, and an install or update still installs or updates the requirements it needs, on or off. `config.json` keeps it as:
+**Update turned-off addons** is off by default: **Update addons** in the top bar updates only the addons that are on in your active profile, and updates for the others never take the place of **Play**. Turned on, **Update addons** also updates every installed addon that is off, in every profile including Vanilla, and their updates turn **Play** into **Update addons** too (see [Addon updates](/using/updating#addon-updates)). It covers addons Discover lists. Simplified for Swofty, the launcher's own updates and the addons that ship with the launcher update as before, and an install or update still installs or updates the requirements it needs, on or off. `config.json` keeps it as:
 
 ```json
 {

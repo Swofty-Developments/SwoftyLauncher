@@ -1,11 +1,11 @@
 ---
 title: Coverage
-description: Every addon on the Addon Browser and the common imported mods, what each one does, how it's built on the 1.6 registry, and the conflicts that ends.
+description: Every published addon and the common imported mods, what each one does, how it's built on the 1.6 registry, and the conflicts that ends.
 ---
 
 # Coverage
 
-This page checks the 1.6 standard library against every addon on the Addon Browser, plus Custom Grid Size and about 110 imported mods from 37 player bundles. Each card says what the addon does, how it's built on the registry, and which conflicts that ends.
+This page checks the 1.6 standard library against every published addon, plus Custom Grid Size and about 110 imported mods from 37 player bundles. Each card says what the addon does, how it's built on the registry, and which conflicts that ends.
 
 For example, AI Racing Tweaks sets its AI values on 599 stock cars, one by one. On the registry it's one selector layer on `ai::vehicle_configs`, which reaches every F1 car: stock, Classic Seasons, F1 1990 and imported cars.
 

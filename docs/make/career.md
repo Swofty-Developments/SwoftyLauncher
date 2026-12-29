@@ -269,4 +269,4 @@ Start a Decades career, finish or skip the 2008 season, and check the 2009 grid.
 
 ## Publish
 
-See [Packaging and publishing](/reference/addons/publishing). List the packs as requirements on the Addon Browser too, so the Browser installs them with Decades.
+See [Packaging and publishing](/reference/addons/publishing). List the packs as requirements in Discover too, so it installs them with Decades.

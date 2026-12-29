@@ -108,7 +108,7 @@ The 1.5 core accepts the last eight (`session.end`, `lap`, `flag`, `state`, `scr
 - **Loading:** an older DLL has no `SwoftyAddonRegister`, and it loads at the stage its manifest says.
 - **Mixins:** chains, priorities, load order and the conflict rules don't change.
 - **Manifests:** every `swofty.json` field keeps its meaning, and `schema_version` stays 1.
-- **Addon commands:** a command an addon adds to the `swofty` CLI never becomes unreachable. Every addon command also runs as `swofty <addon id>:<command>`. When a built-in command has its name (1.6 adds `dev`, `test`, `registry` and `careers`), or another addon took it first, that form runs it, and `swofty --help` lists it there. No addon on the Addon Browser has a command with one of those names.
+- **Addon commands:** a command an addon adds to the `swofty` CLI never becomes unreachable. Every addon command also runs as `swofty <addon id>:<command>`. When a built-in command has its name (1.6 adds `dev`, `test`, `registry` and `careers`), or another addon took it first, that form runs it, and `swofty --help` lists it there. No published addon has a command with one of those names.
 - **Builds:** 1.6 records never change what the launcher builds: the core applies them in the game. A profile of older addons builds to the same game files. Only the core's own files and its version stamp differ, as with every launcher update, so the first Play after updating rebuilds once.
 - **Database room:** the core applies the database edits of build operations first and counts them on their own. 1.6 records are admitted against the room that's left. A 1.6 addon over that room is refused, and never removes an edit an older addon made.
 
@@ -126,11 +126,11 @@ Progressive keeps `ProgressiveRealTeam`, `ProgressiveFollowTeam`, `ProgressiveFo
 
 1.6.0 can't be tagged until these checks pass. Each later release runs them again.
 
-**1. Every addon on the Addon Browser, on both cores.** For every published version whose launcher range includes 1.5:
+**1. Every published addon, on both cores.** For every published version whose launcher range includes 1.5:
 
 ```text
 tools/compat/run.sh
-  for each addon version on the Addon Browser:
+  for each published addon version:
     download it
     build a profile with only it (plus its requirements) on the 1.5 core  -> files-1.5/, build.json
     build the same profile on the 1.6 core                                 -> files-1.6/, build.json
