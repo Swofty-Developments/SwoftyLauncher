@@ -2822,6 +2822,7 @@ fn career_of(rounds: &[(&str, i64)]) -> crate::stdlib::careers::ListSave {
                     number: i + 1,
                     weekend: (*weekend).into(),
                     track: *track,
+                    current: i == 0,
                 })
                 .collect(),
         }],

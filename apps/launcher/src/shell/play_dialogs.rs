@@ -93,7 +93,7 @@ impl Shell {
     /// Keeps the tracks of `missing` as answered, so Play asks about a career again only when another one is missing.
     fn accept_career_tracks(&mut self, missing: &[MissingRound]) {
         let mut config = self.store.config();
-        for r in missing {
+        for r in missing.iter().filter(|r| r.lasting()) {
             config
                 .career_tracks_accepted
                 .entry(r.key.clone())

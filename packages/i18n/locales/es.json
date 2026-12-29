@@ -2620,7 +2620,7 @@
   "the game has no room for it": "el juego no tiene sitio para él",
   "its addon can't add it": "su addon no puede añadirlo",
   "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "su número en este PC ha cambiado; con la carrera cargada, elígelo de nuevo con «Replace track» en el Editor de trayectorias antes de esa ronda",
-  "no addon on this PC has it": "ningún addon de este PC lo tiene",
+  "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone, and it can hang while loading. With the career loaded, you can choose a track with Replace track in Career Editor before that round": "ningún addon de este PC lo tiene: la carrera probablemente se empezó en otro PC, o su addon de circuito ya no está, y puede quedarse colgada al cargar. Con la carrera cargada, puedes elegir un circuito con Replace track en Career Editor antes de esa ronda",
   "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.": "F1 25 todavía se está cargando. Windows puede mostrar que no responde durante un momento. No lo cierres.",
   "F1 25 was closed while it wasn't responding": "F1 25 se cerró mientras no respondía",
   "We couldn't tell why it wasn't responding": "No pudimos determinar por qué no respondía",

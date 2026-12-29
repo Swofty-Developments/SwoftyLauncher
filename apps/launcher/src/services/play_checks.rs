@@ -699,7 +699,12 @@ pub(crate) fn career_track_line(r: &MissingRound) -> String {
             "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round",
         )
         .to_owned(),
-        Why::Unknown => tr("no addon on this PC has it").to_owned(),
+        Why::Unknown => tr(
+            "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone, and it \
+             can hang while loading. With the career loaded, you can choose a track with Replace track in Career Editor before \
+             that round",
+        )
+        .to_owned(),
     };
     trf!(
         "{career}, round {round}: {track}, {why}",
@@ -1756,6 +1761,7 @@ mod tests {
             track: track.map(str::to_owned),
             id,
             why,
+            current: false,
         }
     }
 
@@ -1786,6 +1792,18 @@ mod tests {
         found.missing[0].key = "a".into();
         found.missing.push(missing_round("a", 12, 90, None, Why::Unknown));
         assert_eq!(super::unanswered(&found.missing, &accepted), found.missing);
+    }
+
+    #[test]
+    fn play_keeps_no_answer_for_an_unknown_track_at_the_current_round() {
+        let mut round = missing_round("a", 3, 55, None, Why::Unknown);
+        let kept = std::collections::BTreeMap::from([("a".to_owned(), BTreeSet::from([round.answer()]))]);
+        assert!(super::unanswered(std::slice::from_ref(&round), &kept).is_empty());
+        round.current = true;
+        assert!(!round.lasting());
+        assert_eq!(super::unanswered(std::slice::from_ref(&round), &kept).len(), 1);
+        round.why = Why::Off;
+        assert!(round.lasting());
     }
 
     #[test]
@@ -1842,7 +1860,8 @@ mod tests {
         assert_eq!(
             line(None, Why::Unknown),
             "Driver Career 26 (Career Save 1), round 3: a track Swofty doesn't know (number 48), no addon on this PC \
-             has it"
+             has it: the career was probably started on another PC, or its track addon is gone, and it can hang while \
+             loading. With the career loaded, you can choose a track with Replace track in Career Editor before that round"
         );
     }
 
