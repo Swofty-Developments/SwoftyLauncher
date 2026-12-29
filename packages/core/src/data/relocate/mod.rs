@@ -178,6 +178,8 @@ pub struct Ops {
     pub same_volume: fn(&Path, &Path) -> bool,
     pub link: fn(&Path, &Path) -> std::io::Result<()>,
     pub remove: fn(&Path) -> std::io::Result<()>,
+    /// Called as a resumed move writes.
+    pub wrote: fn(),
 }
 
 impl Ops {
@@ -188,6 +190,7 @@ impl Ops {
             same_volume: |a, b| matches!((disk::volume(a), disk::volume(b)), (Some(a), Some(b)) if a == b),
             link: link::create,
             remove: copy::remove,
+            wrote: || {},
         }
     }
 }
@@ -1045,6 +1048,24 @@ fn recover_trying(default: &Path, ops: &Ops, tries: u32) -> Option<Result<Recove
             Err(e)
         }
     })
+}
+
+/// Drops the record of a move that can't finish. Both folders stay as they are; the old one stays one the finder
+/// can offer.
+pub fn give_up(default: &Path) -> Result<(), Error> {
+    let text = std::fs::read_to_string(Journal::path(default))
+        .map_err(|e| Error::io("Could not read the record of the move", e))?;
+    let journal: Journal =
+        serde_json::from_str(&text).map_err(|e| Error::io("Could not read the record of the move", e))?;
+    history::record(default, &journal.to, "kept when a move was given up");
+    if !journal.commit() {
+        return Err(Error::Io("Could not remove the record of the move.".into()));
+    }
+    trail::note(
+        default,
+        &format!("data move: given up, {} stays", journal.to.display()),
+    );
+    Ok(())
 }
 
 /// What the startup recovery reported, for the shell to show once.

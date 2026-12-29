@@ -79,6 +79,7 @@ const fn ops(rename: fn(&Path, &Path) -> std::io::Result<()>, same_volume: bool)
         same_volume: if same_volume { |_, _| true } else { |_, _| false },
         link: link::create,
         remove: copy::remove,
+        wrote: || {},
     }
 }
 

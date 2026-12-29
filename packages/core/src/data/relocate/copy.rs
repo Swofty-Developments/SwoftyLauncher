@@ -135,11 +135,17 @@ enum Mode {
 /// [`sync`] for a `dst` that may be in use, and a `src` that a delete may have started on: nothing is removed, and a
 /// file of `dst` is replaced only when it is what a cut copy of the one in `src` leaves. True when `dst` kept a file
 /// of its own that differs.
-pub fn fill(src: &Path, dst: &Path, cut: bool, cancel: &AtomicBool) -> Result<bool, Stop> {
+pub fn fill(
+    src: &Path,
+    dst: &Path,
+    cut: bool,
+    cancel: &AtomicBool,
+    seen: &mut dyn FnMut(&Path, u64),
+) -> Result<bool, Stop> {
     let from = listing(src)?;
     std::fs::create_dir_all(dst)?;
     let have = listing(dst)?;
-    add(src, dst, &from, &have, cancel, Mode::Fill { cut }, &mut |_, _| {})
+    add(src, dst, &from, &have, cancel, Mode::Fill { cut }, seen)
 }
 
 /// What `new` shows of `old`: whether it is a copy of it, holding a file copied from there or all of its files and

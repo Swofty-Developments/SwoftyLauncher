@@ -442,17 +442,74 @@ impl Shell {
             }
             Err(e) => {
                 crate::app::app_log::note(&format!("data move: not finished: {e}"));
-                let text = match e {
-                    data_move::Error::Unfinished { .. } => e.to_string(),
-                    _ => trf!(
-                        "Your addons and saves were not moved. They are where they were. {error}",
-                        error = e
-                    )
-                    .to_string(),
-                };
-                window.notify(Notification::error(text), cx);
+                match e {
+                    data_move::Error::Unfinished { from, to, .. } => {
+                        self.say_unfinished(e.to_string(), from.clone(), to.clone(), window, cx);
+                    }
+                    _ => window.notify(
+                        Notification::error(trf!(
+                            "Your addons and saves were not moved. They are where they were. {error}",
+                            error = e
+                        )),
+                        cx,
+                    ),
+                }
             }
         }
+    }
+
+    fn say_unfinished(
+        &mut self,
+        why: String,
+        from: PathBuf,
+        to: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, from, to) = (shell.clone(), from.clone(), to.clone());
+            let footer = Answers::cancel()
+                .keep(tr("Try again next start"))
+                .or("data-move-give-up", |b| {
+                    b.outline()
+                        .label(tr("Stop trying"))
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            let (from, to) = (from.clone(), to.clone());
+                            shell
+                                .update(cx, |s, cx| s.confirm_give_up(from, to, window, cx))
+                                .ok();
+                        })
+                });
+            alert
+                .width(px(560.))
+                .title(tr("Your addons and saves are not all copied yet"))
+                .description(why.clone())
+                .footer(footer)
+        });
+    }
+
+    fn confirm_give_up(&mut self, from: PathBuf, to: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let text = trf!(
+            "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.",
+            from = from.display(),
+            to = to.display()
+        );
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            alert
+                .width(px(560.))
+                .title(tr("Stop trying to copy them?"))
+                .description(text.clone())
+                .footer(Answers::danger(tr("Stop trying")))
+                .on_ok(move |_, window, cx| {
+                    match data_move::give_up(&swofty_core::data::paths::platform_data_dir()) {
+                        Ok(()) => crate::app::app_log::note("data move: given up"),
+                        Err(e) => window.notify(Notification::error(e.to_string()), cx),
+                    }
+                    true
+                })
+        });
     }
 }
 

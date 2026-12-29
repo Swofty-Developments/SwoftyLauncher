@@ -573,3 +573,86 @@ fn what_a_cut_leaves_of_a_found_folder_is_never_offered_and_changes_after_it_sta
     assert_eq!(read(&default.join("profiles/default.json")), "{\"since\":true}");
     assert_eq!(read(&default.join("saves/career/one.bin")), "a career");
 }
+
+fn dies_writing() {
+    panic!("power cut");
+}
+
+/// A move out that the launcher died in, at the first bytes of the copy.
+fn killed_mid_copy(name: &str) -> (PathBuf, PathBuf, PathBuf, Location) {
+    let (dir, default, found, l) = moving_out(name, true);
+    adopt(&l, &found, &[], BUNDLED).unwrap();
+    let ops = Ops {
+        wrote: dies_writing,
+        ..OTHER_DRIVE
+    };
+    std::panic::catch_unwind(|| recover(&default, &ops)).unwrap_err();
+    (dir, default, found, l)
+}
+
+fn unfinished_at_the_next_start(default: &Path) {
+    let err = recover(default, &OTHER_DRIVE).unwrap().unwrap_err();
+    assert!(matches!(err, Error::Unfinished { .. }), "{err}");
+    assert!(journal_left(default));
+}
+
+#[test]
+fn a_launcher_that_dies_mid_copy_never_reports_them_back_over_the_partial_folder() {
+    let (_dir, default, found, _) = killed_mid_copy("relocate-killed");
+    let journal: serde_json::Value = serde_json::from_str(&read(&Journal::path(&default))).unwrap();
+    assert_eq!(journal["unfinished"], true);
+    let unplugged = found.with_file_name("unplugged");
+    std::fs::rename(&found, &unplugged).unwrap();
+    unfinished_at_the_next_start(&default);
+    std::fs::rename(&unplugged, &found).unwrap();
+    recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    all_moved(&default);
+}
+
+#[test]
+fn a_missing_old_folder_keeps_the_record_of_any_move_with_nothing_set_aside() {
+    for synced in [false, true] {
+        let (_dir, default, found, _) = moving_out("relocate-unreachable", false);
+        write(&default.join("config.json"), "{}");
+        let aside = default.with_file_name("Swofty.fresh-old");
+        journal_of_an_older_launcher(&default, &found, &aside, false);
+        let path = Journal::path(&default);
+        let mut journal: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
+        journal["synced"] = synced.into();
+        write(&path, &journal.to_string());
+        std::fs::remove_dir_all(&found).unwrap();
+        unfinished_at_the_next_start(&default);
+    }
+}
+
+#[test]
+fn no_copy_starts_when_it_cannot_be_marked_and_a_marked_one_needs_no_second_save() {
+    let (_dir, default, found, l) = moving_out("relocate-mark-fails", true);
+    adopt(&l, &found, &[], BUNDLED).unwrap();
+    let blocked = Journal::path(&default).with_extension("json.tmp");
+    std::fs::create_dir_all(&blocked).unwrap();
+    unfinished_at_the_next_start(&default);
+    assert_eq!(read(&default.join("config.json")), "{\"fresh\":true}");
+    assert!(!default.join("saves").exists());
+    all_moved(&found);
+
+    let (_dir, default, _, _) = killed_mid_copy("relocate-mark-fails-later");
+    std::fs::create_dir_all(Journal::path(&default).with_extension("json.tmp")).unwrap();
+    recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    all_moved(&default);
+}
+
+#[test]
+fn giving_up_deletes_nothing_and_lets_another_move_start() {
+    let (dir, default, found, _) = killed_mid_copy("relocate-give-up");
+    let unplugged = found.with_file_name("unplugged");
+    std::fs::rename(&found, &unplugged).unwrap();
+    unfinished_at_the_next_start(&default);
+    write(&default.join("config.json"), "{\"kept\":true}");
+    give_up(&default).unwrap();
+    assert!(!journal_left(&default));
+    assert_eq!(read(&default.join("config.json")), "{\"kept\":true}");
+    all_moved(&unplugged);
+    assert!(recover(&default, &OTHER_DRIVE).is_none());
+    plan(&loc(&default), &dir.join("E/Elsewhere"), &OTHER_DRIVE).unwrap();
+}
