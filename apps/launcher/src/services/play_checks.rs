@@ -699,6 +699,12 @@ pub(crate) fn career_track_line(r: &MissingRound) -> String {
             "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round",
         )
         .to_owned(),
+        Why::Unknown if r.current => tr(
+            "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone. The career is \
+             at this weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, and saving \
+             keeps that",
+        )
+        .to_owned(),
         Why::Unknown => tr(
             "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone. Unless you \
              load the career and choose a track with Replace track in Career Editor before that round, it is raced at Melbourne, \
@@ -1863,6 +1869,15 @@ mod tests {
              has it: the career was probably started on another PC, or its track addon is gone. Unless you load the career \
              and choose a track with Replace track in Career Editor before that round, it is raced at Melbourne, and the \
              save keeps that"
+        );
+        let mut round = missing_round("a", 3, 48, None, Why::Unknown);
+        round.current = true;
+        assert_eq!(
+            super::career_track_line(&round),
+            "Driver Career 26 (Career Save 1), round 3: a track Swofty doesn't know (number 48), no addon on this PC \
+             has it: the career was probably started on another PC, or its track addon is gone. The career is at this \
+             weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, and saving \
+             keeps that"
         );
     }
 

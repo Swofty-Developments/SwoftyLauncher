@@ -82,8 +82,8 @@ impl Shell {
                 .title(tr("Your careers race tracks the game won't have"))
                 .description(tr(
                     "If you play one of these rounds without its track, the game puts another track there, and the career \
-                     keeps it for good. Go back to put the track right first, or play anyway and stop before the career \
-                     reaches that round.",
+                     keeps it for good. Go back to put the track right first, or play anyway. A later round is safe if you stop \
+                     before the career reaches it, but not the weekend the career is at now.",
                 ))
                 .child(season_list(&lines))
                 .footer(footer)
