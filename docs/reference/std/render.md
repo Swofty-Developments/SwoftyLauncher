@@ -109,7 +109,7 @@ static void poll_intro()
 
 Never while the player drives. The launcher renders only while all of these hold, checked every 50 ms:
 
-- the game shows a menu, a cutscene or a replay, or is paused in a session, and has for 5 s;
+- the game shows a menu, a cutscene or a replay, and has for 5 s. A session's pause menu does not render: online the car keeps going under it;
 - the session is not online or a room, when the core knows it;
 - the GPU has 2.5 GB free to start and 1 GB to go on;
 - the PC has 6 GB of free memory to start and 3 GB to go on.
