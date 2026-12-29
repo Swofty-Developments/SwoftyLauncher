@@ -92,7 +92,8 @@ struct Scan {
     /// Whether the lines now read list the calendar items of the stuck weekend's Team HQ.
     items: bool,
     /// Whether the career is a co-op one. Its first round is under way with no session run from the start, so the
-    /// line there is not a stuck weekend.
+    /// line there is not a stuck weekend. The line carries no season, so the first round of a later season doesn't
+    /// count either.
     coop: bool,
 }
 
