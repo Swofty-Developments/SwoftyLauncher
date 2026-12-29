@@ -102,10 +102,9 @@ All launcher profiles share one game save and one addon storage folder, so a wha
 Chosen defaults:
 
 - An unmet `requires`, or a `breaks` on an installed addon, stops Play with a message naming the fix. `conflicts` only warns.
+- When the box a career's season names isn't installed, the season takes the first installed `or_else` alternative, and with none the game's rules. The career doesn't stop, and there is no popup.
 - The vanilla profile warns before Play when a career needs addons, and backs up saves.
 - Players learn that something didn't apply from a status line on the addon's tile in ADDON SETTINGS and in the launcher.
-
-The career fallback in the second point shows on the status line only, with no popup.
 
 ## 10. Database room
 

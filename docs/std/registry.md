@@ -379,7 +379,7 @@ A row already in the database the game loads keeps its id. That is a stock row, 
 
 - **The record moves.** When such a row holds your record's `stat_id`, or the id `ids.json` kept for it, under another label, your record takes the next free id of its pool. The core logs it once per game start.
 - **The new id is kept.** The record keeps it at every start while the row is there, and gets its own `stat_id` back when the row is gone.
-- **A career saved before the move** still holds the old id in its map. At `career.load`, the guard names the row that holds it (see [Dependencies and guards](/std/dependencies)).
+- **A career saved before the move** still holds the old id in its map. At `career.load`, the core names the row that holds it on a `[guards] career.load` line in `loader.log`, and doesn't stop the career (see [Dependencies and guards](/std/dependencies#tracks-have-stable-identities)).
 - **Stock rows and the older addon's rows are never changed.**
 
 ```text

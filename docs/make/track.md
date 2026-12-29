@@ -576,7 +576,7 @@ This is an excerpt of career-owned data, not a file to ship. Removing or disabli
 
 A career that skipped Hockenheim records it under `dropped`; enabling the track later does not make that career depend on it.
 
-For a career identified only after loading from the save-slot list, the popup tells the player to quit without saving and restore the addon. The launcher's session backup protects recovery.
+Nothing in the core stops a career that has loaded without the track. The launcher's backup of the save before the session protects recovery.
 
 ## Co-op careers
 

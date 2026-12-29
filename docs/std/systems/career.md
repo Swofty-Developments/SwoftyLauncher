@@ -529,7 +529,7 @@ The call provides a `career.content` record with these fields under `community.f
 A season's box supplies its cars, liveries, sounds and session rules. The box each season uses is chosen when the career is created.
 
 - **Two packs for one year.** When more than one installed pack offers a box for a season's year, the career setup page shows a choice for that year. It defaults to the box the season names, and the choice is frozen at creation.
-- **A missing pack.** The career's record names the pack. The launcher warns before Play, and [Resume Career](/std/dependencies#resume-career) asks **Load Anyway** or **Back** before it loads the career.
+- **A missing pack.** The career's record names the pack. The launcher warns before Play, and [Resume Career](/std/dependencies#resume-career) asks **Load Anyway** or **Back** before it loads the career. In a career that loads without it, the season takes the first installed `.or_else()` box, and with none the game's rules.
 
 ### The season's rules
 
