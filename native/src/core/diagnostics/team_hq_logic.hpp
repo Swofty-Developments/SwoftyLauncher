@@ -15,11 +15,13 @@
 // sub-task phase +0xc18 is 3 and the scene manager's change [state+0xc80]+0x20 is 0. The phase goes from 2 to 3 (KB
 // 0x144423ce0) once no sub-task is pending in the vector behind +0xd8, a sub-task being held there by the (task, blocker)
 // pairs behind +0xe0, and every activated one behind +0xc8 answers ready. The HQ sub-task's answer (KB 0x143711fc0) is
-// the only one worked out here. Its screen component part (KB 0x14d4105b0, at manager+0x6b60) also asks the component for
-// a lookup, which is a game call and is not made.
+// the only one worked out here. Its screen component part is the function in slot +0x28 of the vtable at manager+0x6b60
+// (KB 0x14d4105b0; Steam 1.0.145 0x14d0e33d0 through vtable 0x1457b8860), which tests (+0xb0 & ~2) == 0 and
+// (+0xb4 & ~2) == 0 and also asks the component for a lookup: that is a game call and is not made. On the EA App builds
+// that function is not confirmed. In phase 3 the sub-task's answer is no longer polled, so none of it counts as unmet.
 //
 // The patterns are the instructions that use these offsets. Each matched once on Steam 1.0.141 (KB), EA App 1.0.141,
-// Steam 1.0.145 and EA App 1.0.145; kComponent is the .xtls function of the same shape as the screen component's answer.
+// Steam 1.0.145 and EA App 1.0.145; "a component's state test" is an .xtls function that makes the same two tests.
 
 namespace runtime::team_hq {
 
@@ -343,7 +345,8 @@ inline size_t text(const Snapshot &s, uint64_t entering_ms, const char *why, cha
     list_text(o, s, s.pending, "pending");
     list_text(o, s, s.active, "active");
     if (s.added) {
-        hq_text(o, s, unmet);
+        stall_order::Out unpolled(nullptr, 0);
+        hq_text(o, s, s.phase == 3 ? unpolled : unmet);
         if (s.change_read && s.change)
             unmet.put(" the scene manager's change is %u;", s.change);
         if (!unmet.size() && s.phase != 3)

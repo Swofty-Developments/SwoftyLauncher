@@ -166,6 +166,41 @@ int main()
         CHECK(has(report(m), "unmet: none of the conditions read here"));
     }
     {
+        Mem m = game();
+        m.put<uint32_t>(kNode + th::kPhase, 3);
+        m.put<uint32_t>(kManager + ms::kChange, 1);
+        m.put<uint8_t>(kSystem + ms::kScene, 3);
+        std::string r = report(m);
+        CHECK(has(r, "scene +0x1048 3 (4) UNMET"));
+        CHECK(has(r, "unmet: the scene manager's change is 1;\n"));
+    }
+    {
+        Mem m = game();
+        m.regions.erase(kNode);
+        CHECK(has(report(m), "the state is not readable"));
+    }
+    {
+        Mem m = game();
+        m.regions.erase(kSystem);
+        std::string r = report(m);
+        CHECK(has(r, "its scene system: not readable"));
+        CHECK(has(r, "scene worlds: not read"));
+        CHECK(has(r, "unmet: the sub-task phase is 2"));
+        m.put<uint8_t>(kNode + th::kAdded, 0);
+        CHECK(has(report(m), "old scene: not readable"));
+    }
+    {
+        Mem m = game();
+        m.regions[kHq].resize(th::kTaskName + 8);
+        std::string r = report(m);
+        CHECK(has(r, "its flags +0x170 and +0x171: not readable"));
+        CHECK(has(r, "its scene system: not readable"));
+        m.regions.erase(kHq);
+        r = report(m);
+        CHECK(has(r, "(no name)"));
+        CHECK(has(r, "TeamHQSceneSystemSubTask: in neither list"));
+    }
+    {
         static th::Snapshot s;
         char out[512];
         size_t n = th::text(s, 31000, "x matched 0 time(s) on this build", out, sizeof out);
