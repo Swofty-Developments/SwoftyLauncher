@@ -120,7 +120,10 @@ pub(super) fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
 
 fn clear_default(j: &Journal) -> Result<(), Error> {
     match spot(&j.default) {
-        Spot::Folder if !exists(&j.aside) => super::set_aside(j).map(|_| ()),
+        Spot::Folder if !exists(&j.aside) => super::set_aside(j, &j.aside).map(|_| ()),
+        // A power cut while the link was made leaves an empty folder where it goes.
+        Spot::Folder => std::fs::remove_dir(&j.default)
+            .map_err(|e| Error::io(format!("Could not replace {}", j.default.display()), e)),
         Spot::Link(_) => link::remove(&j.default)
             .map_err(|e| Error::io(format!("Could not replace {}", j.default.display()), e)),
         _ => Ok(()),

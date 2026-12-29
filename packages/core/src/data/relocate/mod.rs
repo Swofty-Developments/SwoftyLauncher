@@ -553,6 +553,35 @@ fn exists(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
+/// Whether there is something in the folder `path`.
+fn holds(path: &Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
+}
+
+/// Removes the empty folder a power cut leaves at the default place: a junction is a plain folder until its target is
+/// set. An empty data folder stays when nothing of it is anywhere else.
+fn remove_stray(j: &Journal) {
+    let elsewhere = j.linked || exists(&j.aside) || holds(&j.to);
+    if elsewhere && matches!(spot(&j.default), Spot::Folder) && std::fs::remove_dir(&j.default).is_ok() {
+        trail::note(
+            &j.default,
+            "data move: removed an empty folder where the link goes, left by a start that was cut short",
+        );
+    }
+}
+
+/// The old folder, wherever the move has got to. A folder at the default place isn't it when the default was a link, or
+/// once the old one is aside.
+fn old_folder(j: &Journal) -> Option<PathBuf> {
+    if j.linked {
+        exists(&j.from).then(|| j.from.clone())
+    } else if exists(&j.aside) {
+        Some(j.aside.clone())
+    } else {
+        matches!(spot(&j.default), Spot::Folder).then(|| j.default.clone())
+    }
+}
+
 /// The steps from "data is in the old place" to "the default path links to the
 /// new one", read from what is on disk so they can start anywhere.
 fn finish(j: &Journal, ops: &Ops, tries: u32) -> Result<Recovered, Error> {
@@ -574,31 +603,36 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
     if j.kind != Kind::Move {
         return adopt::switch(j, ops);
     }
-    let state = spot(&j.default);
-    if matches!(&state, Spot::Link(t) if same_path(t, &j.to)) {
+    if matches!(spot(&j.default), Spot::Link(t) if same_path(&t, &j.to)) {
         return Ok(cleanup(j));
     }
-    let source = if j.linked {
-        exists(&j.from).then(|| j.from.clone())
-    } else if matches!(state, Spot::Folder) {
-        Some(j.default.clone())
-    } else {
-        exists(&j.aside).then(|| j.aside.clone())
-    };
+    remove_stray(j);
+    let source = old_folder(j);
     match &source {
         Some(source) => bring_up_to_date(j, source)?,
         None if exists(&j.to) => {}
         None => return Err(Error::Io("The folder to move is missing.".into())),
     }
-    match state {
-        Spot::Folder => {
-            let waited = trail::timed(&j.default, "setting the old folder aside", || set_aside(j))?;
+    match spot(&j.default) {
+        Spot::Folder if source.as_ref() == Some(&j.default) => {
+            let waited = trail::timed(&j.default, "setting the old folder aside", || {
+                set_aside(j, &j.aside)
+            })?;
             // A program may have written to the folder since the check. None has it open any more, so this is the last
             // of it.
             let late = bring_changes(j, &j.aside)?;
             if waited || late {
                 check_copy(j, &j.aside)?;
             }
+        }
+        // Not the old folder, so nothing in it goes to the new one. It is kept beside the default place.
+        Spot::Folder => {
+            let kept = aside(&j.default);
+            set_aside(j, &kept)?;
+            trail::note(
+                &j.default,
+                &format!("data move: kept another folder found there as {}", kept.display()),
+            );
         }
         Spot::Link(_) => trail::timed(&j.default, "removing the old link", || {
             link::remove(&j.default)
@@ -629,8 +663,16 @@ fn bring_up_to_date(j: &Journal, source: &Path) -> Result<(), Error> {
     check_copy(j, source)
 }
 
-/// Copies what `source` has that the copy hasn't. True when there was something.
+/// Copies what `source` has that the copy hasn't, and removes what `source` no longer has. True when it copied
+/// something.
 fn bring_changes(j: &Journal, source: &Path) -> Result<bool, Error> {
+    if !holds(source) && holds(&j.to) {
+        return Err(Error::Io(format!(
+            "{} is empty, but its copy {} isn't. Nothing was deleted.",
+            source.display(),
+            j.to.display()
+        )));
+    }
     let never = AtomicBool::new(false);
     let mut copied = false;
     trail::timed(&j.default, "bringing the copy up to date", || {
@@ -655,13 +697,13 @@ fn check_copy(j: &Journal, source: &Path) -> Result<(), Error> {
     })
 }
 
-/// Renames the old folder, once the programs that use it are done: Windows refuses to while one has a file in it open
-/// or works in a folder of it. True when it had to wait.
-fn set_aside(j: &Journal) -> Result<bool, Error> {
+/// Renames the default folder to `aside`, once the programs that use it are done: Windows refuses to while one has a
+/// file in it open or works in a folder of it. True when it had to wait.
+fn set_aside(j: &Journal, aside: &Path) -> Result<bool, Error> {
     let began = std::time::Instant::now();
     let mut waited = false;
     loop {
-        let e = match std::fs::rename(&j.default, &j.aside) {
+        let e = match std::fs::rename(&j.default, aside) {
             Ok(()) => return Ok(waited),
             Err(e) => e,
         };
@@ -812,6 +854,10 @@ fn abort(j: &Journal, ops: &Ops) {
         j.clear();
         return;
     }
+    remove_stray(j);
+    if !j.linked && exists(&j.aside) && exists(&j.default) {
+        std::fs::rename(&j.default, aside(&j.default)).ok();
+    }
     if !j.linked && !exists(&j.default) {
         if exists(&j.aside) {
             std::fs::rename(&j.aside, &j.default).ok();
@@ -824,17 +870,14 @@ fn abort(j: &Journal, ops: &Ops) {
             std::fs::create_dir(&j.to).ok();
         }
         if exists(&j.from) && !matches!(spot(&j.default), Spot::Link(t) if same_path(&t, &j.from)) {
-            if exists(&j.default) {
-                link::remove(&j.default).ok();
+            if exists(&j.default) && link::remove(&j.default).is_err() {
+                std::fs::rename(&j.default, aside(&j.default)).ok();
             }
             (ops.link)(&j.from, &j.default).ok();
         }
     }
-    let old_intact = if j.linked {
-        exists(&j.from)
-    } else {
-        matches!(spot(&j.default), Spot::Folder)
-    };
+    let back = if j.linked { &j.from } else { &j.default };
+    let old_intact = old_folder(j).is_some_and(|old| old == *back && (holds(&old) || !holds(&j.to)));
     if old_intact && exists(&j.to) {
         if j.to_existed {
             copy::empty(&j.to).ok();
