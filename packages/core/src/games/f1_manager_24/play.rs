@@ -865,6 +865,18 @@ pub fn start_with(
         note(ClientNote::Log(line));
     }
     drop(held);
+    if let Some(saves) = host.saves() {
+        use super::saves::look::{Basis, current};
+        // A room plays its own career, and a season start under way is about to make one.
+        if !matches!(current(root, &saves).basis, Basis::Room | Basis::Pending) {
+            for s in super::saves::career_type::seasons_to_hint(root, &saves) {
+                note(ClientNote::SeasonWithoutCareer {
+                    season: s.season,
+                    restart: s.restart,
+                });
+            }
+        }
+    }
     if !Store::new(root).vanilla_active() {
         let built = build::saved(&build::build_dir(root)).unwrap_or_default();
         for line in built.left_out {

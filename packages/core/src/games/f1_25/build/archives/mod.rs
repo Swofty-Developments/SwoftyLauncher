@@ -543,7 +543,7 @@ impl Pipeline<'_, '_> {
         for r in &resized {
             let (uri, why) = &r.resources[0];
             built.lines.push(format!(
-                "erp: {} built into the game files; {} resource(s) change their stock layout, which the in-game loader cannot load, such as {uri}: {why}",
+                "erp: {} built into the game files; {} resource(s) in it cannot be loaded in game, such as {uri}: {why}",
                 r.erp,
                 r.resources.len()
             ));
@@ -643,6 +643,9 @@ pub(super) fn overlay_loads_whole(
         None if let Some(uri) = contested_in(contested, path, targets)? => Err(format!(
             "another addon replaces {uri} whole too, and the two are merged node by node"
         )),
+        None if file.erp.resources.iter().any(crate::erp::is_programme) => {
+            Err("it carries a practice programme, which the game reads from the game file".to_owned())
+        }
         None => overlay_fits(path, targets, base)?,
     })
 }

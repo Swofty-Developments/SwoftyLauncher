@@ -487,6 +487,58 @@ pub(crate) fn season_on(root: &Path) -> bool {
     !store.vanilla_active() && store.on().iter().any(|a| !records(&a.dir).is_empty())
 }
 
+/// The season addons already said to have no career, in the game's data folder.
+const HINTED: &str = "season-hints.json";
+
+/// A season addon that is on with no career of the player's in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoCareer {
+    pub season: String,
+    /// Some of its pak sets are mounted only for its careers, so its cars load in a start made after one is saved.
+    pub restart: bool,
+}
+
+/// The season addons that are on with no career in `saves` and weren't said to before: each once, until it gets a
+/// career or is turned off. None while the saves can't be read.
+pub(crate) fn seasons_to_hint(root: &Path, saves: &Path) -> Vec<NoCareer> {
+    let careers = careers_in(root, Some(saves));
+    if careers.unread {
+        return Vec::new();
+    }
+    let store = crate::games::f1_manager_24::addons::Store::new(root);
+    let on = match store.vanilla_active() {
+        true => Vec::new(),
+        false => store.on(),
+    };
+    let without: Vec<_> = on
+        .iter()
+        .filter(|a| {
+            careers
+                .of_addon
+                .get(&a.manifest.id)
+                .is_some_and(|types| types.iter().all(|t| t.saves.is_empty()))
+        })
+        .collect();
+    let path = store.dir.join(HINTED);
+    let said: Vec<String> = crate::read_json(&path).unwrap_or_default();
+    let ids: Vec<String> = without.iter().map(|a| a.manifest.id.clone()).collect();
+    if ids != said
+        && let Ok(json) = serde_json::to_vec(&ids)
+    {
+        std::fs::create_dir_all(&store.dir)
+            .and_then(|()| std::fs::write(&path, json))
+            .ok();
+    }
+    without
+        .into_iter()
+        .filter(|a| !said.contains(&a.manifest.id))
+        .map(|a| NoCareer {
+            season: a.manifest.name.clone(),
+            restart: a.manifest.paks.iter().any(|p| p.when.contains_key("career")),
+        })
+        .collect()
+}
+
 /// The `career` records of the addon in `dir`: key, name and year.
 fn records(dir: &Path) -> Vec<(String, String, Option<i64>)> {
     let mut out = Vec::new();

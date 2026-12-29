@@ -8,6 +8,12 @@ pub(super) fn is_handling(r: &Resource) -> bool {
     r.name.to_ascii_lowercase().ends_with(".vtf")
 }
 
+/// A practice programme record. The game reads it with the current game mode's settings, and the in-game
+/// loader's shared archives load before there is a game mode.
+pub(crate) fn is_programme(r: &Resource) -> bool {
+    r.name.to_ascii_lowercase().ends_with(".taprogram")
+}
+
 pub fn texture_findings_in(file: &ErpFile) -> Result<Vec<crate::content::texture_check::Finding>> {
     use crate::content::texture_check::{check_surface, view_name};
     let mut out = Vec::new();

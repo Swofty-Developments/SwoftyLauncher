@@ -1400,12 +1400,19 @@ impl Shell {
         let asked = opening.clone();
         let pressed = SystemTime::now();
         // Said as soon as it is known, so before the game is up.
-        let (tell, mut told) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let (tell, mut told) = tokio::sync::mpsc::unbounded_channel::<Said>();
         cx.spawn_in(window, async move |_, cx| {
-            while let Some(line) = told.recv().await {
+            while let Some(said) = told.recv().await {
                 cx.update(|window, cx| {
-                    let title = tr("Other mods in the game's folder");
-                    window.notify(Notification::warning(line).title(title).autohide(false), cx);
+                    let note = match said {
+                        Said::GameFiles(line) => {
+                            Notification::warning(line).title(tr("Other mods in the game's folder"))
+                        }
+                        Said::NoCareer(line) => {
+                            Notification::info(line).title(tr("No career in this season yet"))
+                        }
+                    };
+                    window.notify(note.autohide(false), cx);
                 })
                 .ok();
             }
@@ -1429,8 +1436,12 @@ impl Shell {
                         ClientNote::GameFiles(line) => {
                             crate::app::app_log::note(&format!("play: {name}: warning: {line}"));
                             if is_news(&GAME_FILES_SAID, &line) {
-                                tell.send(line).ok();
+                                tell.send(Said::GameFiles(line)).ok();
                             }
+                        }
+                        ClientNote::SeasonWithoutCareer { season, restart } => {
+                            crate::app::app_log::note(&format!("play: {name}: no career yet in {season}"));
+                            tell.send(Said::NoCareer(no_career_line(&season, restart))).ok();
                         }
                         ClientNote::Stage(text) => {
                             if let Ok(mut s) = stage.lock() {
@@ -2323,6 +2334,26 @@ fn looks_held_line(starts: u32) -> String {
         _ => trf!(
             "The game crashed just after the season's cars were last put on, so {count} starts in a row, this one included, have stock cars, and the start after those tries them again.",
             count = starts
+        ),
+    }
+}
+
+/// What a start tells the player as soon as it is known.
+enum Said {
+    GameFiles(String),
+    NoCareer(String),
+}
+
+/// The hint for a season that is on with no career in it.
+fn no_career_line(season: &str, restart: bool) -> String {
+    match restart {
+        true => trf!(
+            "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.",
+            season = season
+        ),
+        false => trf!(
+            "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.",
+            season = season
         ),
     }
 }

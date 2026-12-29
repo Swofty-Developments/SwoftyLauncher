@@ -568,3 +568,46 @@ fn an_archive_write_that_finds_the_drive_full_names_its_file() {
     assert!(told.starts_with("not enough free space on "), "{told}");
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn a_same_size_practice_programme_goes_into_the_game_file_and_its_neighbours_alone_do_not() {
+    let root = std::env::temp_dir().join(format!("swofty-erpprogramme-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let (game, addon) = (root.join("game"), root.join("addon"));
+    std::fs::create_dir_all(game.join("wep")).unwrap();
+    std::fs::create_dir_all(addon.join("wep")).unwrap();
+    let programme = "eaid://game_package/practice_programs/track_acclimatisation/madeup.taprogram";
+    let other = "eaid://environment_package/tracks/madeup/wep/madeup_common.wep?event_graph";
+    std::fs::write(
+        game.join("wep/madeup_common.erp"),
+        typed_erp(
+            "PracticeTA",
+            &[(programme, b"Gates 12".to_vec()), (other, b"stays".to_vec())],
+        ),
+    )
+    .unwrap();
+    std::fs::write(addon.join("wep/programme.bin"), b"Gates 14").unwrap();
+    std::fs::write(addon.join("wep/other.bin"), b"stayz").unwrap();
+    let replace = |res: &str, src: &str| {
+        erp_ops(&format!(
+            r#"{{"schema_version":1,"ops":[{{"op":"replace-resource","erp":"wep/madeup_common.erp","resource":"{res}","source":"wep/{src}"}}]}}"#
+        ))
+    };
+    let original = |rel: &str| game.join(rel);
+
+    let mut b = ErpBuild::new(&original);
+    apply(&mut b, &replace(other, "other.bin"), &addon).unwrap();
+    assert!(b.resized().is_empty());
+    assert_eq!(b.resources().count(), 1);
+
+    let mut b = ErpBuild::new(&original);
+    apply(&mut b, &replace(programme, "programme.bin"), &addon).unwrap();
+    assert_eq!(
+        b.resized(),
+        vec![Resized {
+            erp: "wep/madeup_common.erp".into(),
+            resources: vec![(programme.into(), PROGRAMME_WHY.into())],
+        }]
+    );
+    std::fs::remove_dir_all(&root).ok();
+}

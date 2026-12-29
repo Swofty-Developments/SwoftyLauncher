@@ -19,6 +19,12 @@ If the build fails, the screen says **Could not build your 2021 season** with th
 
 With no season addon on, **New Career** is the game's own.
 
+### Some seasons need a second start
+
+Some seasons, such as SWOFTY 2026, have cars that load only for their own careers. The game loads cars only when it starts, and **Play** picks them from your newest career save. So the first time you make a career in one of these seasons, it has the stock cars until you save, close the game and press **Play** again. The game says so as the career is made, and the **Library** repeats it while the game runs.
+
+When a season addon is on and none of your careers is in it, **Play** says so once.
+
 ## Your own mods
 
 Mods you put in the game's `Content/Paks` or `Saved/Paks` folders by hand can replace the files a season builds on, which can make the game crash, and in a room the other players don't see them. With a season addon on, **Play** and a room's start show a warning that names their folders, once each time you open the launcher and again if the folders change. The launcher leaves the files as they are and starts the game; move them out of the Paks folders before you play a season. `LogicMods` folders and files that aren't `.pak`, `.utoc` or `.ucas` get no warning.
