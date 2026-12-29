@@ -143,6 +143,7 @@ UNITS = [
     Unit('log_csv', 'CSV recorder unit test'),
     Unit('main_menu', 'Main menu logic unit test'),
     Unit('mem_scan', 'Memory scan helpers unit test'),
+    Unit('native_ref', 'Streamline native interface reference unit test'),
     Unit('net_trace_buffer', 'Socket trace line buffer unit test'),
     Unit('my_team_adopt', 'My Team adoption line-up plan unit test'),
     Unit('my_team_season_move', 'My Team season-end driver move guard unit test'),
