@@ -101,7 +101,7 @@ pub enum Error {
     DriveRoot(PathBuf),
     #[error("{} does not hold any addons of yours.", .0.display())]
     NoAddons(PathBuf),
-    #[error("Could not set {} aside: {error} {}", .folder.display(), what_to_close(.programs))]
+    #[error("Could not rename {}: {error} {}", .folder.display(), what_to_close(.programs))]
     InUse {
         folder: PathBuf,
         programs: Vec<String>,
@@ -233,6 +233,10 @@ struct Journal {
     to_existed: bool,
     #[serde(default)]
     kind: Kind,
+    /// Nothing is copied: the folder is renamed to `to`, once nothing in it is open. Recorded before the rename, so what
+    /// is at the old place after it is never taken for the data folder.
+    #[serde(default)]
+    rename: bool,
 }
 
 impl Journal {
@@ -413,15 +417,8 @@ pub fn plan(loc: &Location, to: &Path, ops: &Ops) -> Result<Plan, Error> {
     let (bytes, files) = totals(&list);
     let same_volume = (ops.same_volume)(&from, to);
     let free = (ops.free)(to);
-    if !same_volume && let Some(free) = free {
-        let need = bytes + MIN_MARGIN.max(bytes / 20);
-        if free < need {
-            return Err(Error::NotEnoughSpace {
-                path: to.to_path_buf(),
-                need,
-                free,
-            });
-        }
+    if !same_volume {
+        room_for(bytes, free, to)?;
     }
     Ok(Plan {
         from,
@@ -459,7 +456,7 @@ pub fn move_data(
     progress: &dyn Progress,
     cancel: &AtomicBool,
 ) -> Result<Moved, Error> {
-    let journal = Journal {
+    let mut journal = Journal {
         from: plan.from.clone(),
         to: plan.to.clone(),
         default: plan.default.clone(),
@@ -467,22 +464,43 @@ pub fn move_data(
         aside: aside(&plan.default),
         to_existed: plan.to_existed,
         kind: Kind::Move,
+        rename: plan.same_volume,
     };
     journal.save()?;
     history::record(&plan.default, &plan.from, "moved the data folder");
-    if plan.same_volume && renamed(&journal, ops) {
-        progress.report(1.0, "");
-        return match finish(&journal, ops, 1) {
-            Ok(done) => Ok(Moved {
-                method: Method::Renamed,
-                switched: true,
-                leftover: done.leftover,
-            }),
-            Err(e) => {
-                abort(&journal, ops);
-                Err(e)
+    if plan.same_volume {
+        match rename_to_target(&journal, ops) {
+            Ok(()) => {
+                progress.report(1.0, "");
+                return match finish(&journal, ops, 1) {
+                    Ok(done) => Ok(Moved {
+                        method: Method::Renamed,
+                        switched: true,
+                        leftover: done.leftover,
+                    }),
+                    Err(e) => {
+                        abort(&journal, ops);
+                        Err(e)
+                    }
+                };
             }
-        };
+            // Most often this launcher itself, so the next one renames it. A copy would need the room for all of it.
+            Err(e) if copy::in_use(&e) => {
+                progress.report(1.0, "");
+                return Ok(Moved {
+                    method: Method::Renamed,
+                    switched: false,
+                    leftover: None,
+                });
+            }
+            Err(_) => {}
+        }
+        if let Err(e) = room_for(plan.bytes, plan.free, &plan.to) {
+            journal.clear();
+            return Err(e);
+        }
+        journal.rename = false;
+        journal.save().inspect_err(|_| journal.clear())?;
     }
     progress.report(0.0, "");
     let total = plan.bytes.max(1) as f32;
@@ -519,20 +537,31 @@ pub fn move_data(
     }
 }
 
-fn renamed(j: &Journal, ops: &Ops) -> bool {
-    if j.to_existed && std::fs::remove_dir(&j.to).is_err() {
-        return false;
+fn rename_to_target(j: &Journal, ops: &Ops) -> std::io::Result<()> {
+    if j.to_existed && exists(&j.to) {
+        std::fs::remove_dir(&j.to)?;
     }
     if let Some(parent) = j.to.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    if (ops.rename)(&j.from, &j.to).is_ok() {
-        return true;
+    (ops.rename)(&j.from, &j.to).inspect_err(|_| {
+        if j.to_existed {
+            std::fs::create_dir(&j.to).ok();
+        }
+    })
+}
+
+/// Whether a copy of `bytes` fits where `free` are left, with a margin.
+fn room_for(bytes: u64, free: Option<u64>, to: &Path) -> Result<(), Error> {
+    let need = bytes + MIN_MARGIN.max(bytes / 20);
+    match free {
+        Some(free) if free < need => Err(Error::NotEnoughSpace {
+            path: to.to_path_buf(),
+            need,
+            free,
+        }),
+        _ => Ok(()),
     }
-    if j.to_existed {
-        std::fs::create_dir(&j.to).ok();
-    }
-    false
 }
 
 enum Spot {
@@ -607,7 +636,17 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
         return Ok(cleanup(j));
     }
     remove_stray(j);
-    let source = old_folder(j);
+    if j.rename && exists(&j.from) {
+        // It was empty when the move was planned, so it isn't the launcher's, or the folder is there already.
+        if holds(&j.to) {
+            return Err(Error::NotEmpty(j.to.clone()));
+        }
+        trail::timed(&j.default, "renaming the folder", || {
+            once_free(&j.from, || rename_to_target(j, ops))
+        })?;
+    }
+    // A rename has nothing to copy, whatever is at the old place by now.
+    let source = if j.rename { None } else { old_folder(j) };
     match &source {
         Some(source) => bring_up_to_date(j, source)?,
         None if exists(&j.to) => {}
@@ -697,26 +736,28 @@ fn check_copy(j: &Journal, source: &Path) -> Result<(), Error> {
     })
 }
 
-/// Renames the default folder to `aside`, once the programs that use it are done: Windows refuses to while one has a
-/// file in it open or works in a folder of it. True when it had to wait.
+/// Renames the default folder to `aside` [`once_free`].
 fn set_aside(j: &Journal, aside: &Path) -> Result<bool, Error> {
+    once_free(&j.default, || std::fs::rename(&j.default, aside))
+}
+
+/// Renames `folder` with `rename`, once the programs that use it are done: Windows refuses to while one has a file in
+/// it open or works in a folder of it. True when it had to wait.
+fn once_free(folder: &Path, rename: impl Fn() -> std::io::Result<()>) -> Result<bool, Error> {
     let began = std::time::Instant::now();
     let mut waited = false;
     loop {
-        let e = match std::fs::rename(&j.default, aside) {
+        let e = match rename() {
             Ok(()) => return Ok(waited),
             Err(e) => e,
         };
         if !copy::in_use(&e) {
-            return Err(Error::io(
-                format!("Could not set {} aside", j.default.display()),
-                e,
-            ));
+            return Err(Error::io(format!("Could not rename {}", folder.display()), e));
         }
         if began.elapsed() >= IN_USE_FOR {
             return Err(Error::InUse {
-                folder: j.default.clone(),
-                programs: crate::platform::process::using(&j.default, LOOK_FOR_USERS),
+                folder: folder.to_path_buf(),
+                programs: crate::platform::process::using(folder, LOOK_FOR_USERS),
                 error: e.to_string(),
             });
         }
@@ -740,7 +781,8 @@ fn undo_switch(j: &Journal, ops: &Ops, kept_old: bool) {
 
 fn cleanup(j: &Journal) -> Recovered {
     let old = if j.linked { &j.from } else { &j.aside };
-    let leftover = if exists(old) && !same_path(old, &j.to) {
+    // A rename leaves no old folder.
+    let leftover = if !j.rename && exists(old) && !same_path(old, &j.to) {
         let pending = Pending {
             old: old.clone(),
             to: j.to.clone(),
@@ -878,7 +920,8 @@ fn abort(j: &Journal, ops: &Ops) {
     }
     let back = if j.linked { &j.from } else { &j.default };
     let old_intact = old_folder(j).is_some_and(|old| old == *back && (holds(&old) || !holds(&j.to)));
-    if old_intact && exists(&j.to) {
+    // A rename copied nothing: what is in `to` is the folder itself, or isn't the launcher's.
+    if !j.rename && old_intact && exists(&j.to) {
         if j.to_existed {
             copy::empty(&j.to).ok();
         } else {

@@ -74,6 +74,7 @@ pub fn adopt(
         aside: fresh.clone().unwrap_or_else(|| fresh_name(&loc.default)),
         to_existed: false,
         kind: if moves_out { Kind::Relocate } else { Kind::Adopt },
+        rename: false,
     }
     .save()?;
     history::record(&loc.default, &current, "before using a found folder");

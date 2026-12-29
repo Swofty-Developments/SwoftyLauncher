@@ -113,6 +113,7 @@ fn adopt_finishes_after_a_crash_at_every_journal_step() {
             aside: fresh.clone(),
             to_existed: false,
             kind: Kind::Adopt,
+            rename: false,
         };
         link::remove(&default).ok();
         if step == 0 {

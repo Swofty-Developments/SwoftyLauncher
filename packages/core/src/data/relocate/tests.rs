@@ -345,6 +345,48 @@ fn a_blocked_rename_falls_back_to_a_copy_and_leaves_the_old_folder_alone() {
     assert!(journal_left(&default));
 }
 
+#[test]
+fn a_copy_on_the_same_drive_needs_the_room_for_it() {
+    let dir = temp("same-drive-room");
+    let (default, to) = (dir.join("Swofty"), dir.join("D/Data"));
+    seed(&default);
+    let blocked = Ops {
+        rename: |_, _| Err(std::io::Error::from(ErrorKind::Unsupported)),
+        free: |_| Some(1 << 20),
+        ..SAME_VOLUME
+    };
+    let p = plan(&loc(&default), &to, &blocked).unwrap();
+    let e = move_data(&p, &blocked, &Quiet, &no_cancel()).unwrap_err();
+    assert!(matches!(e, Error::NotEnoughSpace { .. }), "{e}");
+    whole(&default);
+    assert!(!to.exists() && !journal_left(&default));
+}
+
+#[test]
+fn a_rename_left_for_the_next_start_goes_on_after_a_crash_before_the_link() {
+    let dir = temp("same-drive-crash");
+    let (default, to) = (dir.join("Swofty"), dir.join("D/Data"));
+    seed(&default);
+    let p = plan(&loc(&default), &to, &SAME_VOLUME).unwrap();
+    let j = Journal {
+        from: p.from.clone(),
+        to: to.clone(),
+        default: default.clone(),
+        linked: false,
+        aside: aside(&default),
+        to_existed: false,
+        kind: Kind::Move,
+        rename: true,
+    };
+    j.save().unwrap();
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::rename(&default, &to).unwrap();
+    recover(&default, &SAME_VOLUME).unwrap().unwrap();
+    assert_eq!(link::target(&default), Some(to.clone()));
+    whole(&to);
+    assert!(!journal_left(&default));
+}
+
 fn spot_is_folder(path: &Path) -> bool {
     link::target(path).is_none() && path.is_dir()
 }
@@ -516,6 +558,7 @@ fn recover_finishes_a_rename_that_crashed_before_the_link() {
         aside: dir.join("Swofty.old"),
         to_existed: false,
         kind: Kind::Move,
+        rename: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -539,6 +582,7 @@ fn recover_rolls_back_a_copy_that_no_longer_matches() {
         aside: dir.join("Swofty.old"),
         to_existed: false,
         kind: Kind::Move,
+        rename: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(&to).unwrap();
@@ -838,12 +882,17 @@ mod windows {
         let held = std::fs::File::open(default.join("state/session.json")).unwrap();
         let p = plan(&loc(&default), &to, &SAME_VOLUME).unwrap();
         let moved = move_data(&p, &SAME_VOLUME, &Quiet, &no_cancel()).unwrap();
+        // Nothing is copied: the next start renames it.
+        assert_eq!((moved.method, moved.switched), (Method::Renamed, false));
+        whole(&default);
+        assert!(!to.exists() && journal_left(&default));
         drop(held);
-        if !moved.switched {
-            assert_eq!(moved.method, Method::Copied);
-            whole(&default);
-            recover(&default, &SAME_VOLUME).unwrap().unwrap();
-        }
+        let id = crate::platform::disk::file_id(&default.join("saves/career/one.bin"));
+        recover(&default, &SAME_VOLUME).unwrap().unwrap();
+        assert_eq!(
+            crate::platform::disk::file_id(&to.join("saves/career/one.bin")),
+            id
+        );
         assert!(same_path(&link::target(&default).unwrap(), &to));
         whole(&default);
         whole(&to);
@@ -917,6 +966,64 @@ mod windows {
         assert!(e.to_string().contains("Close them"), "{e}");
         whole(&default);
         assert!(!old.exists() && !to.exists() && !journal_left(&default));
+    }
+
+    #[test]
+    fn a_folder_in_use_on_the_same_drive_is_never_copied_nor_a_target_emptied() {
+        let dir = temp("same-drive-in-use");
+        let (default, to) = (dir.join("Local/Swofty"), dir.join("D/Data"));
+        seed(&default);
+        std::fs::create_dir_all(&to).unwrap();
+        let held = std::fs::File::open(default.join("state/session.json")).unwrap();
+        let p = plan(&loc(&default), &to, &SAME_VOLUME).unwrap();
+        assert!(p.to_existed);
+        assert!(
+            !move_data(&p, &SAME_VOLUME, &Quiet, &no_cancel())
+                .unwrap()
+                .switched
+        );
+        assert!(std::fs::read_dir(&to).unwrap().next().is_none());
+        // The player puts something there before the next start, and what holds the folder stays.
+        write(&to.join("mine.txt"), "mine");
+        assert!(recover_trying(&default, &SAME_VOLUME, 1).unwrap().is_err());
+        drop(held);
+        assert_eq!(read(&to.join("mine.txt")), "mine");
+        whole(&default);
+        assert!(spot_is_folder(&default) && !journal_left(&default));
+    }
+
+    #[test]
+    fn a_linked_folder_in_use_is_renamed_by_the_next_start() {
+        let dir = temp("same-drive-linked");
+        let (default, first, second) = (dir.join("Swofty"), dir.join("D/Data"), dir.join("E/Data"));
+        seed(&first);
+        link::create(&first, &default).unwrap();
+        let held = std::fs::File::open(first.join("state/session.json")).unwrap();
+        let p = plan(&loc(&default), &second, &SAME_VOLUME).unwrap();
+        assert!(
+            !move_data(&p, &SAME_VOLUME, &Quiet, &no_cancel())
+                .unwrap()
+                .switched
+        );
+        assert!(!second.exists());
+        whole(&default);
+        // While it stays in use, the link stays as it was.
+        assert!(matches!(
+            recover(&default, &SAME_VOLUME).unwrap(),
+            Err(Error::InUse { .. })
+        ));
+        assert!(same_path(&link::target(&default).unwrap(), &first));
+        whole(&default);
+        assert!(
+            !move_data(&p, &SAME_VOLUME, &Quiet, &no_cancel())
+                .unwrap()
+                .switched
+        );
+        drop(held);
+        recover(&default, &SAME_VOLUME).unwrap().unwrap();
+        assert!(same_path(&link::target(&default).unwrap(), &second));
+        whole(&second);
+        assert!(!first.exists() && !delete_pending(&default));
     }
 
     #[test]

@@ -204,3 +204,58 @@ fn a_found_folder_is_still_used_after_a_cut() {
         whole(&default);
     }
 }
+
+/// What the journal says of a rename, at the moment it runs.
+fn rename_recorded(from: &Path, to: &Path) -> std::io::Result<()> {
+    let default = from.with_file_name("Swofty");
+    let journal: Journal = serde_json::from_str(&read(&Journal::path(&default))).unwrap();
+    assert!(journal.rename);
+    std::fs::rename(from, to)
+}
+
+#[test]
+fn a_rename_is_recorded_before_it_runs_and_a_copy_as_one() {
+    let dir = temp("rename-recorded");
+    let (default, to) = (dir.join("Swofty"), dir.join("D/New"));
+    seed(&default);
+    let ops = Ops {
+        rename: rename_recorded,
+        link: cut_short,
+        ..SAME_VOLUME
+    };
+    let p = plan(&loc(&default), &to, &ops).unwrap();
+    std::panic::catch_unwind(|| move_data(&p, &ops, &Quiet, &no_cancel())).unwrap_err();
+    whole(&to);
+
+    let dir = temp("copy-recorded");
+    let (default, to) = (dir.join("Swofty"), dir.join("D/New"));
+    seed(&default);
+    let no_rename = Ops {
+        rename: |_, _| Err(std::io::Error::from(ErrorKind::Unsupported)),
+        ..SAME_VOLUME
+    };
+    let p = plan(&loc(&default), &to, &no_rename).unwrap();
+    let moved = move_data(&p, &no_rename, &Quiet, &no_cancel()).unwrap();
+    assert_eq!(moved.method, Method::Copied);
+    let journal: Journal = serde_json::from_str(&read(&Journal::path(&default))).unwrap();
+    assert!(!journal.rename);
+}
+
+#[test]
+fn after_a_rename_nothing_a_program_wrote_at_the_old_place_reaches_or_removes_the_new_folder() {
+    for case in CASES.into_iter().filter(|c| c.renames) {
+        let cut = case.cut();
+        write(&cut.default.join("config.json"), "{\"fresh\":true}");
+        let done = recover(&cut.default, &cut.ops).unwrap();
+        // With a link, that folder can't be the old one. Without one, nothing tells which of the two is, so both stay.
+        assert_eq!(done.is_ok(), case.linked, "{case:?}: {done:?}");
+        finish_delete(&cut.default);
+        whole(&cut.to);
+        assert!(!cut.to.join("config.json").exists(), "{case:?}");
+        let at = if case.linked { "Swofty.old" } else { "Swofty" };
+        assert!(
+            cut.default.with_file_name(at).join("config.json").exists(),
+            "{case:?}"
+        );
+    }
+}

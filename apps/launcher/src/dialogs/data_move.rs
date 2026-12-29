@@ -282,7 +282,10 @@ impl Shell {
     ) {
         match result {
             Ok(moved) => {
-                crate::app::app_log::note(&format!("data move: copied, restarting ({:?})", moved.method));
+                crate::app::app_log::note(&format!(
+                    "data move: restarting to finish it ({:?})",
+                    moved.method
+                ));
                 if let Some(m) = &mut self.overlays.moving {
                     m.stage = Stage::Restarting;
                 }
