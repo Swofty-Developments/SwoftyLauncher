@@ -854,12 +854,26 @@ mod windows {
 
     /// A program that works in the addons folder of `data` until it is stopped, as an addon's helper does.
     fn working_in(data: &Path) -> std::process::Child {
-        std::process::Command::new("ping")
+        let mut program = std::process::Command::new("ping")
             .args(["-n", "60", "127.0.0.1"])
             .current_dir(data.join("addons"))
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .spawn()
-            .unwrap()
+            .unwrap();
+        // It works there once it says something, which takes a while on a busy computer.
+        let said = program.stdout.as_mut().unwrap();
+        std::io::Read::read_exact(said, &mut [0]).unwrap();
+        program
+    }
+
+    /// Waits until the move of `default` begins its step `what`.
+    fn until_step(default: &Path, what: &str) {
+        let log = default.with_file_name(trail::FILE);
+        let began = std::time::Instant::now();
+        while !std::fs::read_to_string(&log).is_ok_and(|said| said.contains(what)) {
+            assert!(began.elapsed() < Duration::from_secs(60), "never began {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
@@ -867,8 +881,9 @@ mod windows {
         let (default, to, _) = copied_move("in-use-for-a-moment");
         let mut program = working_in(&default);
         let late = default.join("state/session.json");
+        let moving = default.clone();
         let stop = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(700));
+            until_step(&moving, "setting the old folder aside");
             write(&late, "written while the start waited");
             program.kill().unwrap();
             program.wait().unwrap();
