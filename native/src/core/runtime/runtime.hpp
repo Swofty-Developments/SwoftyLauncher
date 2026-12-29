@@ -372,6 +372,11 @@ void session_load_without_weekend(const std::string &mode);
 void hub_calendar_added(void *calendar, const void *activity, uint32_t day);
 void load_stall_flow(uint32_t hash, uint32_t to, const char *name);
 void session_job_probe_flow(uint32_t to, const char *name);
+// The tyre effect list guard (tyre_vfx_guard.cpp), run from the entry probe's hook. tyre_vfx_entry gives the address to
+// continue at when the call is to be skipped, else 0.
+bool tyre_vfx_wanted();
+void tyre_vfx_placed(const char *failure);
+uintptr_t tyre_vfx_entry(uint32_t vehicle, uint32_t wheel, uint64_t visual, uint64_t stack);
 void load_stall_screen(const char *name);
 // A UI screen opened (ui.cpp), named in the blank UI element log (blank_element_guard.cpp).
 void blank_element_screen(const char *name);

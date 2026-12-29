@@ -600,6 +600,13 @@
 [session] pit stop route: the finish line lies inside it, so %.0f m to the pit entry and %.0f m from the pit exit became %.0f m and %.0f m%s
 [session] pit stop route guard off: needs %s, which this build does not resolve
 
+[log session/tyre_vfx_guard.cpp]
+[session] tyre effect guard off (SWOFTY_TYRE_VFX_GUARD=%s)
+[session] tyre effect guard off: %s
+[session] tyre effect guard armed: a wheel whose tyre effect list is broken is skipped instead of freezing the game
+[session] tyre effect guard: vehicle %u, wheel %u could not be read, so the game's code runs as before (further failed reads are not logged)
+[session] tyre effect guard: vehicle %u, wheel %u skipped: its list %s (begin 0x%llx, end 0x%llx, %llu items; the lists logged in play held 3, the limit is %llu). Object 0x%llx: %s
+
 [log session/pit_stint_guard.cpp]
 [session] pit strategy guard: stint row %d of %d on the strategy screen has compound %d (%s), so its stint is left unchanged (further skips are not logged)
 
