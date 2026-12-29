@@ -119,18 +119,27 @@ pub fn sync(
             remove(&dst.join(rel))?;
         }
     }
-    add(src, dst, &from, &have, cancel, false, seen)?;
+    add(src, dst, &from, &have, cancel, Mode::Mirror, seen)?;
     Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Mirror,
+    /// Keeps what differs; `cut` says a file of `dst` may be half of one, from a launcher that wrote in place.
+    Fill {
+        cut: bool,
+    },
 }
 
 /// [`sync`] for a `dst` that may be in use, and a `src` that a delete may have started on: nothing is removed, and a
 /// file of `dst` is replaced only when it is what a cut copy of the one in `src` leaves. True when `dst` kept a file
 /// of its own that differs.
-pub fn fill(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<bool, Stop> {
+pub fn fill(src: &Path, dst: &Path, cut: bool, cancel: &AtomicBool) -> Result<bool, Stop> {
     let from = listing(src)?;
     std::fs::create_dir_all(dst)?;
     let have = listing(dst)?;
-    add(src, dst, &from, &have, cancel, true, &mut |_, _| {})
+    add(src, dst, &from, &have, cancel, Mode::Fill { cut }, &mut |_, _| {})
 }
 
 /// What `new` shows of `old`: whether it is a copy of it, holding a file copied from there or all of its files and
@@ -204,13 +213,12 @@ fn add(
     from: &Listing,
     have: &Listing,
     cancel: &AtomicBool,
-    keep_differing: bool,
+    mode: Mode,
     seen: &mut dyn FnMut(&Path, u64),
 ) -> Result<bool, Stop> {
     let mut kept = false;
-    let dirs = have.iter().filter(|(_, e)| matches!(e, Entry::Dir));
-    for (rel, _) in dirs.filter(|(rel, _)| keep_differing || from.contains_key(*rel)) {
-        settle_unfinished(&src.join(rel), &dst.join(rel), keep_differing)?;
+    for (rel, _) in have.iter().filter(|(_, e)| matches!(e, Entry::Dir)) {
+        clear_unfinished(&dst.join(rel))?;
     }
     for (rel, entry) in from {
         if cancel.load(Ordering::Relaxed) {
@@ -229,7 +237,9 @@ fn add(
                     have.get(rel),
                     Some(Entry::File { len: l, modified: m }) if l == len && same_stamp(*m, *modified)
                 );
-                if keep_differing && have.contains_key(rel) {
+                if let Mode::Fill { cut } = mode
+                    && have.contains_key(rel)
+                {
                     // A log goes on being written, and the one in use stays.
                     if live(rel) {
                         continue;
@@ -242,8 +252,9 @@ fn add(
                     };
                     match found {
                         Compared::Same if current => continue,
-                        Compared::Same | Compared::Cut => {}
-                        Compared::Differs => {
+                        Compared::Same => {}
+                        Compared::Cut if cut => {}
+                        Compared::Cut | Compared::Differs => {
                             kept = true;
                             continue;
                         }
@@ -258,9 +269,9 @@ fn add(
     Ok(kept)
 }
 
-/// Deals with the unfinished files a cut copy left in `dst`. One whose final name is missing there and in `src` may
-/// be all there is of it, so with `finish` it takes that name; one `src` still has is written over by the copy.
-fn settle_unfinished(src: &Path, dst: &Path, finish: bool) -> io::Result<()> {
+/// Removes the unfinished files a cut copy left in `dst`. One whose final name is missing may be half a file or all
+/// there is of one, so it stays as it is until a copy of that name writes over it.
+fn clear_unfinished(dst: &Path) -> io::Result<()> {
     // A sync may just have removed the folder.
     let Ok(children) = std::fs::read_dir(dst) else {
         return Ok(());
@@ -271,10 +282,8 @@ fn settle_unfinished(src: &Path, dst: &Path, finish: bool) -> io::Result<()> {
         let Some(of) = name.to_str().and_then(|n| n.strip_suffix(UNFINISHED)) else {
             continue;
         };
-        if of.is_empty() || !finish || dst.join(of).symlink_metadata().is_ok() {
+        if of.is_empty() || dst.join(of).symlink_metadata().is_ok() {
             std::fs::remove_file(child.path()).ok();
-        } else if src.join(of).symlink_metadata().is_err() {
-            std::fs::rename(child.path(), dst.join(of))?;
         }
     }
     Ok(())

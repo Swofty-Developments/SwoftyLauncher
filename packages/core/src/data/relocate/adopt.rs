@@ -35,11 +35,7 @@ pub fn adopt(
     if !found.is_absolute() {
         return Err(Error::NotAbsolute);
     }
-    if super::journal_pending(&loc.default) {
-        return Err(Error::Io(
-            "A move of your addons and saves is not finished. Restart Swofty Launcher to finish it.".into(),
-        ));
-    }
+    super::refuse_while_pending(&loc.default)?;
     if super::find::looks_like_data(found, bundled).is_none() {
         return Err(Error::NoAddons(found.to_path_buf()));
     }
@@ -76,6 +72,7 @@ pub fn adopt(
         kind: if moves_out { Kind::Relocate } else { Kind::Adopt },
         rename: false,
         synced: true,
+        unfinished: false,
     }
     .save()?;
     history::record(&loc.default, &current, "before using a found folder");
@@ -166,6 +163,9 @@ fn point(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
 
 fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
     if !exists(&j.to) {
+        if j.unfinished {
+            return Err(unfinished(j, format!("{} is missing", j.to.display())));
+        }
         return match spot(&j.default) {
             Spot::Folder => Ok(done(j)),
             _ => Err(Error::Io(format!("{} is missing.", j.to.display()))),
@@ -201,7 +201,7 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
         // launcher before this one deleted `to` with the move still recorded, so `to` can be what is left of a folder
         // whose only whole copy is the default one, and that may have been used since.
         let never = AtomicBool::new(false);
-        let copied = copy::fill(&j.to, &j.default, &never)
+        let copied = copy::fill(&j.to, &j.default, !j.synced, &never)
             .map_err(|e| match e {
                 copy::Stop::Cancelled => Error::Io("The move was cancelled.".into()),
                 copy::Stop::Io(e) => Error::Io(format!(
@@ -239,11 +239,12 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
             }
             // The default folder is partly filled and in use by now, so the move stays recorded for the next start.
             Err(e) => {
-                return Err(Error::Unfinished {
-                    from: j.to.clone(),
-                    to: j.default.clone(),
-                    reason: e.to_string(),
-                });
+                Journal {
+                    unfinished: true,
+                    ..j.clone()
+                }
+                .save()?;
+                return Err(unfinished(j, e.to_string()));
             }
         }
     }
@@ -255,6 +256,14 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
     finished.leftover = left;
     finished.differs = differs;
     Ok(finished)
+}
+
+fn unfinished(j: &Journal, reason: String) -> Error {
+    Error::Unfinished {
+        from: j.to.clone(),
+        to: j.default.clone(),
+        reason,
+    }
 }
 
 fn done(j: &Journal) -> Recovered {

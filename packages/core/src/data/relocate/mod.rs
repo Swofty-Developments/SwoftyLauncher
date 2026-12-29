@@ -255,6 +255,9 @@ struct Journal {
     /// Written by a launcher that has every copied file on disk before stamping it.
     #[serde(default)]
     synced: bool,
+    /// The default folder was left partly filled, so it is not all there is to have without `to`.
+    #[serde(default)]
+    unfinished: bool,
 }
 
 impl Journal {
@@ -287,6 +290,16 @@ impl Journal {
 /// Whether a move that was started has not finished at `default`.
 pub fn journal_pending(default: &Path) -> bool {
     Journal::path(default).exists()
+}
+
+/// A new move would overwrite the record of one that is not finished.
+fn refuse_while_pending(default: &Path) -> Result<(), Error> {
+    if journal_pending(default) {
+        return Err(Error::Io(
+            "A move of your addons and saves is not finished. Restart Swofty Launcher to finish it.".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn resolved(path: &Path) -> PathBuf {
@@ -374,6 +387,7 @@ pub fn plan(loc: &Location, to: &Path, ops: &Ops) -> Result<Plan, Error> {
     if let Some(env) = &loc.env {
         return Err(Error::EnvSet(env.clone()));
     }
+    refuse_while_pending(&loc.default)?;
     if !to.is_absolute() {
         return Err(Error::NotAbsolute);
     }
@@ -486,6 +500,7 @@ pub fn move_data(
     progress: &dyn Progress,
     cancel: &AtomicBool,
 ) -> Result<Moved, Error> {
+    refuse_while_pending(&plan.default)?;
     let mut journal = Journal {
         from: plan.from.clone(),
         to: plan.to.clone(),
@@ -496,6 +511,7 @@ pub fn move_data(
         kind: Kind::Move,
         rename: plan.same_volume,
         synced: true,
+        unfinished: false,
     };
     journal.save()?;
     history::record(&plan.default, &plan.from, "moved the data folder");

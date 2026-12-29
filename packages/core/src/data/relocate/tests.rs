@@ -379,6 +379,7 @@ fn a_rename_left_for_the_next_start_goes_on_after_a_crash_before_the_link() {
         kind: Kind::Move,
         rename: true,
         synced: false,
+        unfinished: false,
     };
     j.save().unwrap();
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -413,6 +414,7 @@ fn an_old_folder_made_again_after_a_rename_names_where_the_data_is() {
             kind: Kind::Move,
             rename: true,
             synced: false,
+            unfinished: false,
         };
         j.save().unwrap();
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -609,6 +611,7 @@ fn recover_finishes_a_rename_that_crashed_before_the_link() {
         kind: Kind::Move,
         rename: false,
         synced: false,
+        unfinished: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -634,6 +637,7 @@ fn recover_rolls_back_a_copy_that_no_longer_matches() {
         kind: Kind::Move,
         rename: false,
         synced: false,
+        unfinished: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(&to).unwrap();

@@ -115,6 +115,7 @@ fn adopt_finishes_after_a_crash_at_every_journal_step() {
             kind: Kind::Adopt,
             rename: false,
             synced: false,
+            unfinished: false,
         };
         link::remove(&default).ok();
         if step == 0 {
@@ -329,6 +330,7 @@ fn journal_of_an_older_launcher(default: &Path, found: &Path, aside: &Path, link
         kind: Kind::Relocate,
         rename: false,
         synced: false,
+        unfinished: false,
     }
     .save()
     .unwrap();
@@ -385,6 +387,14 @@ fn a_move_out_that_fails_part_way_keeps_both_folders() {
     assert!(journal_left(&default));
     assert!(default.join("only-here.json").is_file());
     all_moved(&found);
+    let plan = plan(&loc(&default), &dir.join("E/Elsewhere"), &OTHER_DRIVE);
+    assert!(matches!(plan, Err(Error::Io(_))), "{plan:?}");
+    let unplugged = found.with_file_name("unplugged");
+    std::fs::rename(&found, &unplugged).unwrap();
+    let err = recover(&default, &OTHER_DRIVE).unwrap().unwrap_err();
+    assert!(matches!(err, Error::Unfinished { .. }), "{err}");
+    assert!(journal_left(&default));
+    std::fs::rename(&unplugged, &found).unwrap();
     std::fs::remove_file(default.join("saves")).unwrap();
     recover(&default, &OTHER_DRIVE).unwrap().unwrap();
     all_moved(&default);
@@ -507,17 +517,35 @@ fn a_used_default_folder_is_neither_set_aside_nor_filled_again() {
 }
 
 #[test]
-fn an_unfinished_file_that_is_all_there_is_takes_its_name() {
+fn an_unfinished_file_with_no_file_of_its_name_stays_as_it_is() {
     let (_dir, default, found, _) = moving_out("relocate-unfinished-only", false);
     fill_with_moved(&default);
-    let only = default.join("saves/career/two.bin.swofty-copying");
-    write(&only, "made before the cut");
+    let left = default.join("saves/career/two.bin.swofty-copying");
+    write(&left, "half of on");
     let aside = default.with_file_name("Swofty.fresh-old");
     write(&aside.join("config.json"), "{}");
     journal_of_an_older_launcher(&default, &found, &aside, false);
     recover(&default, &OTHER_DRIVE).unwrap().unwrap();
-    assert_eq!(read(&default.join("saves/career/two.bin")), "made before the cut");
-    assert!(!only.exists());
+    assert_eq!(read(&left), "half of on");
+    assert!(!default.join("saves/career/two.bin").exists());
+}
+
+#[test]
+fn a_file_emptied_since_a_synced_copy_is_not_filled_again() {
+    let (_dir, default, found, _) = moving_out("relocate-synced-emptied", false);
+    fill_with_moved(&default);
+    write(&default.join("saves/career/one.bin"), "");
+    let aside = default.with_file_name("Swofty.fresh-old");
+    write(&aside.join("config.json"), "{}");
+    journal_of_an_older_launcher(&default, &found, &aside, false);
+    let path = Journal::path(&default);
+    let mut journal: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
+    journal["synced"] = true.into();
+    write(&path, &journal.to_string());
+    let done = recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    assert_eq!((done.leftover, done.differs), (Some(found.clone()), true));
+    assert_eq!(read(&default.join("saves/career/one.bin")), "");
+    assert_eq!(read(&found.join("saves/career/one.bin")), "a career");
 }
 
 fn dies_after_the_saves(at: &Path) -> std::io::Result<()> {
