@@ -396,3 +396,26 @@ fn the_old_folder_is_not_deleted_while_the_move_is_still_recorded() {
     assert!(!old.exists());
     whole(&to);
 }
+
+#[test]
+fn a_file_changed_since_the_cut_is_never_replaced_by_the_older_one() {
+    for (fresh, linked) in [(false, false), (true, false), (false, true)] {
+        let (dir, default, found, _) = moving_out("relocate-old-used", false);
+        let aside = dir.join("Local/Swofty.fresh-old");
+        if fresh {
+            write(&aside.join("config.json"), "{\"fresh\":true}");
+        }
+        fill_with_moved(&default);
+        write(&default.join("profiles/default.json"), "{\"edited\":true}");
+        write(&default.join("saves/career/one.bin"), "a newer career");
+        half_delete(&found).unwrap();
+        journal_of_an_older_launcher(&default, &found, &aside, linked);
+        let done = recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+        assert_eq!(done.leftover, Some(found.clone()), "{fresh} {linked}");
+        assert_eq!(read(&default.join("profiles/default.json")), "{\"edited\":true}");
+        assert_eq!(read(&default.join("saves/career/one.bin")), "a newer career");
+        assert!(default.join("addons/mine.progressive/swofty.json").is_file());
+        assert_eq!(read(&found.join("saves/career/one.bin")), "a career");
+        assert!(!journal_left(&default), "{fresh} {linked}");
+    }
+}

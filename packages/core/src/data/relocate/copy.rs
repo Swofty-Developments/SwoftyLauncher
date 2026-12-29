@@ -112,15 +112,41 @@ pub fn sync(
             remove(&dst.join(rel))?;
         }
     }
-    add(src, dst, &from, &have, cancel, seen)
+    add(src, dst, &from, &have, cancel, false, seen)?;
+    Ok(())
 }
 
-/// [`sync`] that removes nothing: for a `src` that a delete may have started on.
-pub fn fill(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<(), Stop> {
+/// [`sync`] for a `dst` that may be in use, and a `src` that a delete may have started on: nothing is removed, and a
+/// file of `dst` is replaced only when it is the start of the one in `src`, as a copy that was cut short leaves it.
+/// True when `dst` kept a file of its own that differs.
+pub fn fill(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<bool, Stop> {
     let from = listing(src)?;
     std::fs::create_dir_all(dst)?;
     let have = listing(dst)?;
-    add(src, dst, &from, &have, cancel, &mut |_, _| {})
+    add(src, dst, &from, &have, cancel, true, &mut |_, _| {})
+}
+
+/// Whether everything in `src` has a namesake in `dst`, whatever is in it.
+pub fn names_held(src: &Path, dst: &Path) -> bool {
+    matches!((listing(src), listing(dst)), (Ok(a), Ok(b)) if a.keys().all(|k| b.contains_key(k)))
+}
+
+fn starts(whole: &Path, part: &Path) -> io::Result<bool> {
+    let (mut whole, mut part) = (File::open(whole)?, File::open(part)?);
+    let (mut a, mut b) = (vec![0u8; CHUNK], vec![0u8; CHUNK]);
+    loop {
+        let n = part.read(&mut b)?;
+        if n == 0 {
+            return Ok(true);
+        }
+        match whole.read_exact(&mut a[..n]) {
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
+            read => read?,
+        }
+        if a[..n] != b[..n] {
+            return Ok(false);
+        }
+    }
 }
 
 fn add(
@@ -129,8 +155,10 @@ fn add(
     from: &Listing,
     have: &Listing,
     cancel: &AtomicBool,
+    keep_differing: bool,
     seen: &mut dyn FnMut(&Path, u64),
-) -> Result<(), Stop> {
+) -> Result<bool, Stop> {
+    let mut kept = false;
     for (rel, entry) in from {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
@@ -148,13 +176,18 @@ fn add(
                     have.get(rel),
                     Some(Entry::File { len: l, modified: m }) if l == len && same_stamp(*m, *modified)
                 );
-                if !current {
-                    copy_file(&from, &to, cancel, &mut |n| seen(rel, n))?;
+                if current {
+                    continue;
                 }
+                if keep_differing && have.contains_key(rel) && !starts(&from, &to)? {
+                    kept = true;
+                    continue;
+                }
+                copy_file(&from, &to, cancel, &mut |n| seen(rel, n))?;
             }
         }
     }
-    Ok(())
+    Ok(kept)
 }
 
 pub fn webview_profile(rel: &Path) -> bool {
