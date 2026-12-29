@@ -115,7 +115,7 @@ template <class Read> Lookup find_car(Read &read, uint64_t scene, uint16_t handl
     return Lookup::not_in_map;
 }
 
-template <class Read> void read_car(Read &read, uint64_t part, bool decals, const Image &image, Car &c)
+template <class Read> void read_car(Read &read, uint64_t part, bool decals, Car &c)
 {
     read_part(read, part, true, c.part);
     c.has_car = ms::byte_at(read, part + kPartHasCar);
@@ -166,13 +166,13 @@ template <class Read> void read_cars(Read &&read, uint64_t manager, bool decals,
         for (size_t i = 0; i < cars.total && i < kShownCars; i++) {
             Car &c = cars.car[cars.got++];
             c.index = i;
-            read_car(read, begin + i * kCarStride, decals, image, c);
+            read_car(read, begin + i * kCarStride, decals, c);
         }
     }
     if (ms::byte_at(read, manager + kCarPart + kPartHasCar) == 1) {
         Car &c = cars.car[cars.got++];
         c.single = true;
-        read_car(read, manager + kCarPart, decals, image, c);
+        read_car(read, manager + kCarPart, decals, c);
     }
 }
 

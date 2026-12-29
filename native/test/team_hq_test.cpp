@@ -195,10 +195,11 @@ static Mem with_cars()
     for (int i = 0; i < 2; i++) {
         uint64_t at = kCarVec + i * th::kCarStride;
         part(m, at, 1, 0);
+        m.put<uint64_t>(at, kBase + 0x57b87f0);
         m.put<uint8_t>(at + th::kPartHasCar, 1);
         m.put<uint16_t>(at + th::kPartHandle, uint16_t(40 + i));
         m.put<uint64_t>(at + th::kPartScene, kScene);
-        const uint64_t parameters[] = {0, 5, kRequest, 0x700000003, 0x0069726172726546, 0x626f42, 0x10008};
+        const uint64_t parameters[] = {0, 5, kRequest, 0x700000003, 0x0069726172726546, 0x626f42, 0xdead0008};
         for (size_t k = 0; k < sizeof parameters / sizeof *parameters; k++)
             m.put<uint64_t>(at + th::kPartParameters + k * 8, parameters[k]);
     }
@@ -242,8 +243,8 @@ static void front_end_cars()
         CHECK(!has(r, "car part +0x1d0"));
         CHECK(has(r, "state 1 spawning, wanted 0 unloaded, class F1_25.exe+"));
         CHECK(has(r, ", handle 40\n      parameters +0xd0: 0 5 pointer 0x1010000 3,7 - - - 0\n"));
-        CHECK(has(r, "load +0x94 1 loading, wanted +0x95 0 idle, vehicle id +0x96 26, spawning system +0x80 0x90000"));
-        CHECK(has(r, "vehicle request 0xa0000: state 4 Generating, +0x6868 1, decal service 0x0\n"));
+        CHECK(has(r, "load +0x94 1 loading, wanted +0x95 0 idle, vehicle id +0x96 26, spawning system +0x80 0x1003000"));
+        CHECK(has(r, "vehicle request 0x1010000: state 4 Generating, +0x6868 1, decal service 0x0\n"));
         CHECK(has(r, "its handle is not in the scene's map"));
         CHECK(has(r, "no car (+0x6981 0)"));
         CHECK(has(cars_report(m, false), "state 4 Generating (its decal fields are not known for this build)"));
