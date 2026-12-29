@@ -58,16 +58,18 @@ A frame must depend only on `i` and the input. The launcher may stop the page an
 
 | Call | Does |
 |---|---|
-| `available()` | `true` when the core has the table, sequences are on and the game has the launcher's data folder |
+| `available()` | `true` when the core has the table, the overlay feature is on, sequences are on and the game has the launcher's data folder |
 | `request(page, input_json)` | asks for a video of `page` (relative to your addon's folder) with `input_json`. Returns the job id, or `""` when refused |
 | `state(job, out)` | fills a `Job`: `state`, `frame` of `frames` written, `pack` when done, `error` when failed or unavailable. `false` for an unknown job |
-| `cancel(job)` | deletes the job file, which stops the job |
+| `cancel(job)` | deletes the job file and the launcher's state for it, which stops the job |
 
-`request` and `state` read and write files. Call them where `load_image` would go, not in a paint callback.
+`request` writes the job file on its first call each launch and again every 10 minutes; other calls answer from memory. `state` answers from what the core last read: it reads a waiting job's state twice a second on a thread of its own. A job `state` has not seen this launch is read once on your thread. Call them where `load_image` would go, not in a paint callback, and about once a second.
 
-`page` uses letters, digits, `.`, `_` and `-`, with `/` between folders. No `..`, no leading `/`, no backslash. `input_json` must be strict JSON in UTF-8, nested at most 64 deep, and the job file at most 64 KiB.
+`page` uses letters, digits, `.`, `_` and `-`, with `/` between folders. No `..`, no leading `/`, no backslash. `input_json` must be strict JSON in UTF-8, nested at most 64 deep, with numbers that fit a double and `\u` surrogates in pairs, and the job file at most 64 KiB.
 
 The same page and input give the same job id. A finished video is kept, so asking again costs nothing. Call `request` each launch: a job renders only while a game that asked for it runs.
+
+A `failed` or `unavailable` job stays that way for the launch. To try again, `cancel` it and `request` it again. The first `request` of the next launch also tries again.
 
 | `State` | Means |
 |---|---|
@@ -89,16 +91,19 @@ namespace rd = swofty::render;
 
 static std::string job;
 static bool opened = false;
+static ULONGLONG next_poll = 0;
 
-// From a tick, never from paint.
+// From a tick, never from paint. Once a second is plenty.
 static void poll_intro()
 {
-    if (!rd::available())
+    ULONGLONG now = GetTickCount64();
+    if (opened || now < next_poll || !rd::available())
         return;
+    next_poll = now + 1000;
     if (job.empty())
         job = rd::request("web/intro/index.html", R"({"title": "Round 1"})");
     rd::Job j;
-    if (opened || !rd::state(job, j) || j.state != rd::State::done)
+    if (job.empty() || !rd::state(job, j) || j.state != rd::State::done)
         return;
     if (ov::open_sequence("intro", j.pack) == ov::Result::ok && ov::play_sequence("intro") == ov::Result::ok)
         opened = true;
@@ -116,7 +121,15 @@ Never while the player drives. The launcher renders only while all of these hold
 
 When one stops holding, the launcher stops the page at once and goes on later from the next frame. One job renders at a time, oldest first. No game running, no rendering. A job that can not run for 10 minutes fails with `waited too long`.
 
-The core tells the launcher what the game shows through `<data>/render/gate`, four times a second, only while a job this game asked for is queued or rendering. A game with no render jobs writes nothing.
+The core tells the launcher what the game shows through `<data>/render/gate`, four times a second, only while a job this game asked for is queued or rendering. A game with no render jobs writes nothing. The GPU numbers come from the adapter of the game's own swap chain, which the overlay's present hook reads, so the core opens no GPU objects of its own. Until the overlay has drawn a frame, and after the GPU is lost, they are 0 and nothing renders.
+
+## Not yet seen in game
+
+These parts are built and unit tested but have not run in a game yet:
+
+- the gate's flags against real views: menus, cutscenes, replays, photo mode, a session's pause menu, online and room sessions;
+- the GPU numbers under Proton;
+- a whole render from `request` to a pack that `open_sequence` plays.
 
 ## Files
 
