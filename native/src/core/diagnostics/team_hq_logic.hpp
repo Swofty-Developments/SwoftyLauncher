@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/diagnostics/menu_scene_logic.hpp"
+#include "core/diagnostics/team_hq_parts_logic.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,7 @@
 // (KB 0x14d4105b0; Steam 1.0.145 0x14d0e33d0 through vtable 0x1457b8860), which tests (+0xb0 & ~2) == 0 and
 // (+0xb4 & ~2) == 0 and also asks the component for a lookup: that is a game call and is not made. On the EA App builds
 // that function is not confirmed. In phase 3 the sub-task's answer is no longer polled, so none of it counts as unmet.
+// The scene manager's own parts, which hold its change above 0, are team_hq_parts_logic.hpp.
 //
 // The patterns are the instructions that use these offsets. Each matched once on Steam 1.0.141 (KB), EA App 1.0.141,
 // Steam 1.0.145 and EA App 1.0.145; "a component's state test" is an .xtls function that makes the same two tests.
@@ -117,6 +119,8 @@ struct Snapshot {
     size_t pairs_total = 0, pairs_got = 0;
     Pair pair[kMaxPairs];
     Hq hq;
+    Image image;
+    Parts parts;
 };
 
 template <class Read> void read_task_name(Read &read, uint64_t task, char (&out)[kNameMax + 1])
@@ -183,9 +187,10 @@ template <class Read> void read_hq(Read &read, uint64_t task, Hq &h)
 
 // Reads nothing but the node's hash and status unless the node is StateCareerHQWorld in Entering. The worlds are read
 // only where the caller's build has their layout proven.
-template <class Read> void capture(Read &&read, uint64_t node, bool worlds, Snapshot &s)
+template <class Read> void capture(Read &&read, uint64_t node, bool worlds, Snapshot &s, const Image &image = {})
 {
     s = Snapshot{};
+    s.image = image;
     uint32_t hash = 0, status = 0;
     uint64_t manager = 0;
     if (!ms::fetch(read, node + kNodeHash, hash) || hash != kState || !ms::fetch(read, node + kStatus, status) ||
@@ -205,6 +210,7 @@ template <class Read> void capture(Read &&read, uint64_t node, bool worlds, Snap
                 ms::read_worlds(read, s.system, s.scene);
         }
     }
+    read_parts(read, manager, image, s.parts);
     read_list(read, node, kPending, s.pending);
     read_list(read, node, kActive, s.active);
     uint64_t begin = 0;
@@ -356,6 +362,7 @@ inline size_t text(const Snapshot &s, uint64_t entering_ms, const char *why, cha
     }
     worlds_text(o, s.scene);
     o.put("  unmet:%s\n", unmet.size() ? list : " none of the conditions read here");
+    parts_text(o, s.parts, s.change_read, s.change, s.image);
     return o.size();
 }
 

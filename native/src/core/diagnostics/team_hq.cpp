@@ -26,12 +26,17 @@ constexpr bp::Proof LAYOUT{"the front end scene system's worlds (+0xf0, +0xf8, +
                            bp::bit(bp::Build::kb) | bp::bit(bp::Build::ea) | bp::bit(bp::Build::steam_1_0_145) |
                                bp::bit(bp::Build::ea_1_0_145)};
 constexpr bp::Gate GATE{"the Team HQ scene's worlds in the load-stall report", &LAYOUT};
+constexpr bp::Proof PARTS{"the front end scene manager's parts (+0x80, +0x1d0, +0x6b60, +0x6fb8, +0x6fd8, +0x6ff8)",
+                          bp::bit(bp::Build::kb) | bp::bit(bp::Build::ea) | bp::bit(bp::Build::steam_1_0_145) |
+                              bp::bit(bp::Build::ea_1_0_145)};
+constexpr bp::Gate PARTS_GATE{"the front end scene manager's parts in the load-stall report", &PARTS};
 
 constinit std::atomic<bool> resolved{false};
 constinit std::atomic<bool> worlds{false};
 constinit std::atomic<uint64_t> node{0};
 constinit std::atomic<uint64_t> since{0};
 char why[192] = "not set up";
+constinit th::Image image{};
 
 constinit std::mutex lock;
 constinit th::Waits waits{};
@@ -43,6 +48,14 @@ bool read_game(uint64_t at, void *out, size_t n)
         return false;
     std::memcpy(out, reinterpret_cast<const void *>(at), n);
     return true;
+}
+
+th::Image game_image()
+{
+    auto *base = reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+    auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+    auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
+    return {true, uint64_t(uintptr_t(base)), nt->OptionalHeader.SizeOfImage};
 }
 
 }
@@ -65,6 +78,8 @@ void team_hq_setup()
         }
     }
     worlds.store(runtime::proven(GATE));
+    if (runtime::proven(PARTS_GATE))
+        image = game_image();
     resolved.store(true);
     swofty::log("[stall] team hq: a load-stall report in StateCareerHQWorld Entering names what its enter step waits on");
 }
@@ -112,7 +127,7 @@ size_t team_hq_report(char *out, size_t cap)
     bool on = resolved.load();
     snapshot = th::Snapshot{};
     if (on)
-        th::capture(read_game, state, worlds.load(), snapshot);
+        th::capture(read_game, state, worlds.load(), snapshot, image);
     return th::text(snapshot, GetTickCount64() - at, on ? nullptr : why, out, cap);
 }
 

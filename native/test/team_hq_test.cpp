@@ -1,7 +1,8 @@
 // Host-native unit test for the load-stall report's Team HQ scene section
 // (native/src/core/diagnostics/team_hq_logic.hpp): a state that is not StateCareerHQWorld in Entering, the wait for the
 // old scene, the HQ sub-task's unmet conditions, pending sub-tasks with what they wait for, all conditions met, unread
-// memory, unresolved patterns and the long Entering lines. Built and run by native/test/run_tests.sh team_hq.
+// memory, unresolved patterns, the scene manager's parts (busy, idle, broken vectors, null pointers, an unproven build)
+// and the long Entering lines. Built and run by native/test/run_tests.sh team_hq.
 
 #include "core/diagnostics/team_hq_logic.hpp"
 
@@ -107,6 +108,55 @@ static Mem game()
     return m;
 }
 
+constexpr uint64_t kBase = 0x140000000, kSize = 0x10000000;
+constexpr uint64_t kOwner = 0x70000, kFadeObject = 0x71000, kDriverVec = 0x80000, kCarVec = 0x90000, kObjectVec = 0xc0000;
+constexpr th::Image kImage{true, kBase, kSize};
+
+static void vector_bounds(Mem &m, uint64_t field, uint64_t begin, uint64_t end)
+{
+    m.put<uint64_t>(kManager + field, begin);
+    m.put<uint64_t>(kManager + field + 8, end);
+}
+
+static void part(Mem &m, uint64_t at, uint32_t state, uint32_t wanted)
+{
+    m.put<uint32_t>(at + th::kPartState, state);
+    m.put<uint32_t>(at + th::kPartWanted, wanted);
+}
+
+static Mem pending()
+{
+    Mem m = game();
+    m.put<uint32_t>(kNode + th::kPhase, 3);
+    m.put<uint32_t>(kManager + ms::kChange, th::kPendingSwitch);
+    m.put<uint64_t>(kManager + th::kFadeOwner, kOwner);
+    m.map(kOwner, 0x800);
+    m.put<uint64_t>(kOwner + th::kFade, kFadeObject);
+    m.map(kFadeObject, 0x100);
+    m.map(kDriverVec, 3 * th::kDriverStride);
+    vector_bounds(m, th::kDrivers, kDriverVec, kDriverVec + 3 * th::kDriverStride);
+    for (int i = 0; i < 3; i++) {
+        part(m, kDriverVec + i * th::kDriverStride, 2, 0);
+        m.put<uint64_t>(kDriverVec + i * th::kDriverStride, kBase + 0x57b6720);
+        m.put<uint16_t>(kDriverVec + i * th::kDriverStride + th::kPartId, uint16_t(10 + i));
+    }
+    return m;
+}
+
+static std::string parts(Mem &m, th::Image image = kImage)
+{
+    static th::Snapshot s;
+    th::capture(m, kNode, true, s, image);
+    char out[8192];
+    size_t n = th::text(s, 47000, nullptr, out, sizeof out);
+    return std::string(out, n);
+}
+
+static bool ends(const std::string &s, const char *tail)
+{
+    return s.size() >= std::strlen(tail) && !s.compare(s.size() - std::strlen(tail), std::string::npos, tail);
+}
+
 static std::string report(Mem &m, bool worlds = true)
 {
     static th::Snapshot s;
@@ -206,6 +256,85 @@ int main()
         size_t n = th::text(s, 31000, "x matched 0 time(s) on this build", out, sizeof out);
         CHECK(has(std::string(out, n), "not read: x matched 0 time(s) on this build"));
         CHECK(th::text(s, 31000, nullptr, out, 16) == 15);
+    }
+    {
+        Mem m = pending();
+        std::string r = parts(m);
+        CHECK(has(r, "transition state +0x20: 3 ePendingSwitch\n"));
+        CHECK(has(r, "fade required +0x78: 0\n"));
+        CHECK(has(r, "pending cutscene +0x71a0: 0\n"));
+        CHECK(has(r, "fade state: 0\n"));
+        CHECK(has(r, "drivers [+0x6fb8]: 3, 0 busy\n"));
+        CHECK(has(r, "cars [+0x6fd8]: 0, 0 busy\n"));
+        CHECK(!has(r, " BUSY"));
+        CHECK(ends(r, "waiting on: the manager's update: no part is busy, so one update would leave ePendingSwitch.\n"));
+        part(m, kDriverVec + th::kDriverStride, 1, 0);
+        r = parts(m);
+        CHECK(has(r, "3, 1 busy\n      #1: id 11, state 1 spawning, wanted 0 unloaded, class F1_25.exe+0x57b6720 BUSY\n"));
+        CHECK(ends(r, "waiting on: part #1 of the drivers (id 11, state 1 spawning, wanted 0 unloaded, class "
+                      "F1_25.exe+0x57b6720).\n"));
+        part(m, kManager + th::kMainPart, 2, 3);
+        r = parts(m);
+        CHECK(has(r, "main scene +0x130/+0x134: state 2 spawned, wanted 3 despawning, class not in the game image BUSY\n"));
+        CHECK(has(r, "waiting on: the main scene part (state 2 spawned"));
+    }
+    {
+        Mem m = pending();
+        vector_bounds(m, th::kDrivers, kDriverVec, kDriverVec + 5);
+        std::string r = parts(m);
+        CHECK(has(r, "drivers [+0x6fb8]: bounds are broken or over the limit"));
+        CHECK(ends(r, "waiting on: not known: no part read here is busy, and the drivers could not be read.\n"));
+        vector_bounds(m, th::kDrivers, kDriverVec, kDriverVec - th::kDriverStride);
+        CHECK(has(parts(m), "drivers [+0x6fb8]: bounds are broken"));
+        vector_bounds(m, th::kDrivers, kDriverVec, kDriverVec + (th::kMaxParts + 1) * th::kDriverStride);
+        CHECK(has(parts(m), "drivers [+0x6fb8]: bounds are broken"));
+        vector_bounds(m, th::kDrivers, 0, th::kDriverStride);
+        CHECK(has(parts(m), "drivers [+0x6fb8]: bounds are broken"));
+        vector_bounds(m, th::kDrivers, 0xdead0000, 0xdead0000 + 2 * th::kDriverStride);
+        CHECK(has(parts(m), "drivers [+0x6fb8]: 2, 0 busy, 2 not readable"));
+    }
+    {
+        Mem m = pending();
+        m.map(kCarVec, 6 * th::kCarStride);
+        vector_bounds(m, th::kCars, kCarVec, kCarVec + 6 * th::kCarStride);
+        for (int i = 0; i < 6; i++)
+            part(m, kCarVec + i * th::kCarStride, 0, 1);
+        m.map(kObjectVec, th::kObjectStride);
+        vector_bounds(m, th::kObjects, kObjectVec, kObjectVec + th::kObjectStride);
+        part(m, kObjectVec, 3, 0);
+        std::string r = parts(m);
+        CHECK(has(r, "cars [+0x6fd8]: 6, 6 busy"));
+        CHECK(has(r, "(2 more busy)"));
+        CHECK(has(r, "waiting on: part #0 of the objects (id 0, state 3 despawning"));
+    }
+    {
+        Mem m = pending();
+        m.put<uint64_t>(kManager + th::kFadeOwner, 0);
+        CHECK(has(parts(m), "fade state: not readable"));
+        m.put<uint32_t>(kManager + ms::kChange, th::kFadeOut);
+        CHECK(ends(parts(m), "waiting on: not known, the fade state is not readable.\n"));
+        m.put<uint64_t>(kManager + th::kFadeOwner, kOwner);
+        m.put<uint32_t>(kFadeObject + th::kFadeState, th::kFadingOut);
+        CHECK(ends(parts(m), "waiting on: the fade out to finish (fade state 1).\n"));
+        m.put<uint32_t>(kManager + ms::kChange, th::kFadeIn);
+        CHECK(ends(parts(m), "waiting on: the manager's update: no fade in is running, so one update would end eFadeIn.\n"));
+        m.put<uint64_t>(kOwner + th::kFade, 0);
+        CHECK(has(parts(m), "fade state: no fade object"));
+        m.put<uint32_t>(kManager + ms::kChange, 9);
+        CHECK(ends(parts(m), "waiting on: not known, 9 is not a transition state.\n"));
+        m.put<uint32_t>(kManager + ms::kChange, th::kIdle);
+        CHECK(ends(parts(m), "waiting on: nothing in the scene manager, its transition state is eIdle.\n"));
+    }
+    {
+        Mem m = pending();
+        std::string r = parts(m, {});
+        CHECK(has(r, "its parts: not known for this build"));
+        CHECK(!has(r, "drivers [+0x6fb8]"));
+        CHECK(ends(r, "waiting on: not known, the manager's parts are not known for this build.\n"));
+        m.put<uint64_t>(kNode + th::kManager, 0);
+        r = parts(m);
+        CHECK(has(r, "transition state +0x20: not readable"));
+        CHECK(ends(r, "waiting on: not known, the scene manager is not readable.\n"));
     }
     {
         th::Waits w;
