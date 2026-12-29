@@ -29,7 +29,8 @@ struct Look {
     uint64_t now = 0;
     uint32_t owner = 0;   // the thread holding the lock, 0 when it is free
     uint32_t modules = 0; // loaded modules, 0 when not counted
-    uint64_t cpu_ms = 0;  // the owner's CPU time, 0 when not readable
+    uint64_t cpu_ms = 0;  // the owner's CPU time, 0 is a time as well for a new thread
+    bool cpu_read = false;
     bool started = false; // the main menu or a session has been reached
     bool quiet = false;   // a debugger, or a close the game was asked for
 };
@@ -53,34 +54,34 @@ public:
         const bool gap = polled_ && (l.now < polled_at_ || l.now - polled_at_ > kPollGapMs);
         polled_ = true;
         polled_at_ = l.now;
+        if (reported_ && l.owner != reported_) {
+            d.released = true;
+            d.owner = reported_;
+            d.held_ms = l.now > reported_since_ ? l.now - reported_since_ : 0;
+            reported_ = 0;
+        }
         const bool moved = l.modules && modules_ && l.modules != modules_;
         if (l.owner != owner_ || gap || moved || l.quiet) {
-            if (reported_ && l.owner != owner_) {
-                d.released = true;
-                d.owner = owner_;
-                d.held_ms = l.now > held_since_ ? l.now - held_since_ : 0;
-                reported_ = false;
-            }
-            if (l.owner != owner_)
-                held_since_ = l.now;
             owner_ = l.quiet ? 0 : l.owner;
             since_ = l.now;
             cpu_at_ = l.cpu_ms;
+            cpu_at_read_ = l.cpu_read;
             modules_ = l.modules;
             return d;
         }
         if (l.modules)
             modules_ = l.modules;
-        if (!owner_ || reported_ || total_ >= kMaxReports)
+        if (!owner_ || owner_ == reported_ || total_ >= kMaxReports)
             return d;
         const uint64_t held = l.now - since_;
-        const uint64_t used = cpu_at_ && l.cpu_ms > cpu_at_ ? l.cpu_ms - cpu_at_ : 0;
+        const uint64_t used = cpu_at_read_ && l.cpu_read && l.cpu_ms > cpu_at_ ? l.cpu_ms - cpu_at_ : 0;
         uint64_t limit = l.started ? kHeldMs : kStartHeldMs;
         if (used > held / kBusyShare && limit < kBusyHeldMs)
             limit = kBusyHeldMs;
         if (held < limit)
             return d;
-        reported_ = true;
+        reported_ = owner_;
+        reported_since_ = since_;
         d.report = true;
         d.index = ++total_;
         d.owner = owner_;
@@ -91,13 +92,14 @@ public:
 
 private:
     bool polled_ = false;
-    bool reported_ = false;
+    bool cpu_at_read_ = false;
+    uint32_t reported_ = 0; // the thread of the last report while it still holds the lock
     int total_ = 0;
     uint32_t owner_ = 0;
     uint32_t modules_ = 0;
     uint64_t polled_at_ = 0;
     uint64_t since_ = 0;
-    uint64_t held_since_ = 0;
+    uint64_t reported_since_ = 0;
     uint64_t cpu_at_ = 0;
 };
 

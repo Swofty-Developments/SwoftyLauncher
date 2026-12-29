@@ -282,6 +282,7 @@ DWORD WINAPI loop(void *)
             std::lock_guard<std::mutex> g(lock);
             watch.describe(state, sizeof state, GetTickCount64());
         }
+        runtime::team_hq_poll();
         runtime::stall_report(1, 1, "test: SWOFTY_TEST_LOAD_STALL_REPORT asked for this report", state);
         SetEvent(test_report_done);
     }

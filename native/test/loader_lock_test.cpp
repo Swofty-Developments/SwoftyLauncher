@@ -29,6 +29,7 @@ struct Game {
         l.now = 1000;
         l.started = true;
         l.cpu_ms = 100;
+        l.cpu_read = true;
         run(1000);
     }
 
@@ -128,6 +129,46 @@ static void stopped_or_closing()
     CHECK(closing.reports == 0);
 }
 
+static void a_close_or_debugger_after_the_report()
+{
+    Game g;
+    g.l.owner = 9;
+    g.run(10000);
+    CHECK(g.reports == 1);
+    g.l.quiet = true;
+    g.run(10000);
+    g.l.quiet = false;
+    g.run(60000);
+    CHECK(g.reports == 1 && g.released == 0);
+    g.l.owner = 0;
+    g.run(ll::kPollMs);
+    CHECK(g.released == 1);
+
+    g.l.owner = 9;
+    g.run(10000);
+    CHECK(g.reports == 2);
+    g.l.quiet = true;
+    g.l.owner = 0;
+    g.run(ll::kPollMs);
+    CHECK(g.released == 2);
+}
+
+static void a_new_thread_at_work()
+{
+    Game g;
+    g.l.owner = 7;
+    g.l.cpu_ms = 0;
+    g.run(ll::kPollMs);
+    g.run(ll::kBusyHeldMs - ll::kPollMs, 500);
+    CHECK(g.reports == 0);
+
+    Game unread;
+    unread.l.cpu_read = false;
+    unread.l.owner = 7;
+    unread.run(ll::kHeldMs + ll::kPollMs, 500);
+    CHECK(unread.reports == 1 && unread.last.cpu_ms == 0);
+}
+
 static void at_most_three()
 {
     Game g;
@@ -144,6 +185,8 @@ int main()
     not_without_a_break();
     slow_boot();
     stopped_or_closing();
+    a_close_or_debugger_after_the_report();
+    a_new_thread_at_work();
     at_most_three();
     if (g_fail)
         std::printf("%d check(s) failed\n", g_fail);
