@@ -601,7 +601,7 @@
 [session] pit stop route guard off: needs %s, which this build does not resolve
 
 [log session/pit_stint_guard.cpp]
-[session] pit strategy guard: stint row %d of %d on the strategy screen has compound %d, so its stint is left unchanged (further skips are not logged)
+[session] pit strategy guard: stint row %d of %d on the strategy screen has compound %d (%s), so its stint is left unchanged (further skips are not logged)
 
 [log session/penalty_car_guard.cpp]
 [session] penalty car: a penalty for car %u, which this session has not made, is left out of the multiple warnings penalty

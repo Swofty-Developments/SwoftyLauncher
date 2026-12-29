@@ -337,5 +337,5 @@ armed [session] track audio guard armed: a track line without zone entries is sk
 [pit_stint]
 off [session] pit strategy guard off (SWOFTY_PIT_STRATEGY_GUARD=%s)
 unresolved [session] pit strategy guard off: needs site_Hud_PitEditorVm_StintTyreIndex and site_Hud_PitEditorVm_StintUnchanged, which this build does not resolve
-armed [session] pit strategy guard armed: a strategy stint row without a tyre compound is left unchanged instead of faulting
+armed [session] pit strategy guard armed: a strategy stint row without a tyre compound or tyre list is left unchanged instead of faulting
 not_installed [session] pit strategy guard did not install (see the [core] lines)

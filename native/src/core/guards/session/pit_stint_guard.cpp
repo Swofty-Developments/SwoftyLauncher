@@ -10,8 +10,9 @@
 // current_tyre compound index into r13d, preset to -1, and when it differs from the stint's compound takes that
 // compound's tyre list from the strategy object and reads it without a check. A row without current_tyre leaves -1,
 // which reads the pointer before the lists, 0 in the report (ACCESS_VIOLATION reading 0x8, pit box under a red flag).
-// The handler of the pit lap rows next to it skips -1; this one does not. At -1 core continues where the handler goes
-// when the compound is unchanged: the stint is left alone and the screen recalculates and returns.
+// The handler of the pit lap rows next to it skips -1; this one does not. At -1, or for a compound whose list pointer
+// is null, core continues where the handler goes when the compound is unchanged: the stint is left alone and the screen
+// recalculates and returns.
 //
 // SWOFTY_PIT_STRATEGY_GUARD=0 turns it off.
 
@@ -28,30 +29,35 @@ guards::LogFirst<1> skipped;
 
 void stint_tyre(SwoftyContext *c)
 {
-    if (!runtime::pit_stint::no_compound(c->r13))
+    namespace ps = runtime::pit_stint;
+    const ps::Skip why = ps::skip(c->r13, [c](int32_t compound) {
+        return *reinterpret_cast<const uint64_t *>(c->rdi + ps::LISTS_AT + 8 * uintptr_t(compound));
+    });
+    if (why == ps::Skip::none)
         return;
     c->rip = unchanged;
     if (!skipped.note())
         return;
-    namespace ps = runtime::pit_stint;
     const auto *vm = reinterpret_cast<const uint8_t *>(c->rsi);
-    swofty::log("[session] pit strategy guard: stint row %d of %d on the strategy screen has compound %d, so its stint is "
-                "left unchanged (further skips are not logged)",
+    swofty::log("[session] pit strategy guard: stint row %d of %d on the strategy screen has compound %d (%s), so its "
+                "stint is left unchanged (further skips are not logged)",
                 int(static_cast<int32_t>(c->r14)),
                 ps::stint_count(*reinterpret_cast<const uint64_t *>(vm + ps::STINTS_AT),
                                 *reinterpret_cast<const uint64_t *>(vm + ps::STINTS_END_AT)),
-                int(static_cast<int32_t>(c->r13)));
+                int(static_cast<int32_t>(c->r13)),
+                why == ps::Skip::no_compound ? "no tyre compound" : "a compound without a tyre list");
 }
 
-guards::SiteGuard guard{guards::CoreSetId::pit_stint,
-                        {
-                            .set = MIXIN,
-                            .name = "[session] pit strategy guard",
-                            .env = "SWOFTY_PIT_STRATEGY_GUARD",
-                            .keeps = {{UNCHANGED, &unchanged}},
-                            .needs = {SITE, UNCHANGED},
-                            .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&stint_tyre, nullptr}},
-                            .armed = "a strategy stint row without a tyre compound is left unchanged instead of faulting",
-                        }};
+guards::SiteGuard guard{
+    guards::CoreSetId::pit_stint,
+    {
+        .set = MIXIN,
+        .name = "[session] pit strategy guard",
+        .env = "SWOFTY_PIT_STRATEGY_GUARD",
+        .keeps = {{UNCHANGED, &unchanged}},
+        .needs = {SITE, UNCHANGED},
+        .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&stint_tyre, nullptr}},
+        .armed = "a strategy stint row without a tyre compound or tyre list is left unchanged instead of faulting",
+    }};
 
 }
