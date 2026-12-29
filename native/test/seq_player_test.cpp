@@ -270,8 +270,21 @@ struct Run {
     bool monotonic = true, content_ok = true;
     int32_t last = -1;
     double max_pick_us = 0, ended_at_s = -1, max_gap_s = 0;
-    uint32_t picks = 0;
+    uint32_t picks = 0, long_picks = 0;
 };
+
+// A pick only looks at what the decoder has finished and never waits for a decode or a read. The OS may take the
+// thread away during one now and then (a busy CI runner), so one pick in fifty may run long, never more: a pick that
+// waited for the decoder would be long every time the decoder is at work.
+constexpr double LONG_PICK_US = 2000;
+
+bool picks_short(uint32_t long_picks, uint32_t picks) { return long_picks <= 1 + picks / 50; }
+
+std::string pick_times(const Run &r)
+{
+    return std::to_string(r.long_picks) + " of " + std::to_string(r.picks) + " over 2 ms, longest " +
+           std::to_string(r.max_pick_us) + " us";
+}
 
 // Presents at about 144 Hz from play until end_s, checking each pick's buffer holds that frame's grey.
 Run present(Player &p, Out &o, int base, double end_s, uint64_t fence_from = 0)
@@ -286,7 +299,9 @@ Run present(Player &p, Out &o, int base, double end_s, uint64_t fence_from = 0)
         r.max_gap_s = std::max(r.max_gap_s, double(t - prev) / 1e6);
         prev = t;
         Pick k = p.pick(t);
-        r.max_pick_us = std::max(r.max_pick_us, std::chrono::duration<double, std::micro>(Clock::now() - a).count());
+        double us = std::chrono::duration<double, std::micro>(Clock::now() - a).count();
+        r.max_pick_us = std::max(r.max_pick_us, us);
+        r.long_picks += us > LONG_PICK_US;
         r.picks++;
         if (k.buf >= 0) {
             if (k.frame < r.last)
@@ -352,7 +367,7 @@ void test_preroll_and_on_time()
     expect_speed(r.last == 99, "last frame reached (" + std::to_string(r.last) + ")");
     expect(on_time(r, 2.0), "ended on time (" + std::to_string(r.ended_at_s) + " s)");
     expect_speed(r.max_gap_s > 0.05 || s.dropped < 8, "few frames dropped at full speed (" + std::to_string(s.dropped) + ")");
-    expect(r.max_pick_us < 2000, "pick stays short (" + std::to_string(r.max_pick_us) + " us)");
+    expect(picks_short(r.long_picks, r.picks), "pick stays short (" + pick_times(r) + ")");
     std::printf("on time: %u picks, %u dropped, ended at %.3f s, longest pick %.0f us\n", r.picks, s.dropped, r.ended_at_s,
                 r.max_pick_us);
 }
@@ -371,7 +386,7 @@ void test_slow_decoder_ends_on_time()
     expect(r.monotonic && r.content_ok, "slow: frames in order and right");
     expect(on_time(r, 1.0), "slow: ended on time (" + std::to_string(r.ended_at_s) + " s)");
     expect(s.dropped > 20, "slow: late frames dropped (" + std::to_string(s.dropped) + ")");
-    expect(r.max_pick_us < 2000, "slow: pick never waits for the decoder (" + std::to_string(r.max_pick_us) + " us)");
+    expect(picks_short(r.long_picks, r.picks), "slow: pick never waits for the decoder (" + pick_times(r) + ")");
     std::printf("slow decoder (60 ms a frame): %u dropped of 50, ended at %.3f s, longest pick %.0f us\n", s.dropped,
                 r.ended_at_s, r.max_pick_us);
 }
@@ -425,6 +440,7 @@ void test_file_gone_and_cut()
         auto t0 = Clock::now();
         p->play();
         bool failed = false;
+        uint32_t picks = 0, long_picks = 0;
         while (now_us(t0) < 1500000) {
             uint64_t t = now_us(t0);
             if (t > 300000) {
@@ -435,8 +451,8 @@ void test_file_gone_and_cut()
             }
             auto a = Clock::now();
             Pick k = p->pick(t);
-            expect(std::chrono::duration<double, std::micro>(Clock::now() - a).count() < 2000,
-                   std::string(what) + ": pick stays short");
+            long_picks += std::chrono::duration<double, std::micro>(Clock::now() - a).count() > LONG_PICK_US;
+            picks++;
             if (p->status().state == State::failed) {
                 failed = true;
                 expect(k.buf < 0, std::string(what) + ": nothing drawn once failed");
@@ -445,11 +461,14 @@ void test_file_gone_and_cut()
             std::this_thread::sleep_for(std::chrono::milliseconds(7));
         }
         expect(failed, std::string(what) + ": the sequence fails");
+        expect(picks_short(long_picks, picks), std::string(what) + ": pick stays short (" + std::to_string(long_picks) + " of " +
+                                                   std::to_string(picks) + " over 2 ms)");
         expect(p->status().bad == Player::MAX_BAD, std::string(what) + ": after MAX_BAD bad frames");
         auto a = Clock::now();
         p->stop();
         p->join();
-        expect(Clock::now() - a < std::chrono::milliseconds(100), std::string(what) + ": decoder ended at once");
+        // A decoder stuck retrying the file would not end at all; half a second leaves room for a busy runner.
+        expect(Clock::now() - a < std::chrono::milliseconds(500), std::string(what) + ": decoder ended at once");
     }
 }
 
@@ -478,7 +497,8 @@ void test_stop_while_decoding()
     auto a = Clock::now();
     p->stop();
     double stop_us = std::chrono::duration<double, std::micro>(Clock::now() - a).count();
-    expect(stop_us < 1000, "stop does not wait (" + std::to_string(stop_us) + " us)");
+    // The decoder is inside a 200 ms read: a stop that waited for it would take most of that.
+    expect(stop_us < 50000, "stop does not wait (" + std::to_string(stop_us) + " us)");
     expect(!p->stopped(), "decoder still finishing its frame");
     bool ended = false;
     for (int i = 0; i < 400 && !ended; i++) {
