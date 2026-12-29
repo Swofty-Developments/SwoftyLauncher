@@ -291,7 +291,7 @@ A controller's buttons are numbered as DirectInput numbers them, which can diffe
 
 ## Videos (v8)
 
-A core whose `SwoftyCoreOverlayVersion` returns 8 or more plays videos rendered ahead into a `.swseq` pack: 1920x1080 baseline JPEG frames at 50 fps, up to 1500 frames and 600 MiB. `v8()` returns `true` there. Sequences are off unless the player turns them on with `"overlay_sequences": true` in `swofty/assets.json` (or `SWOFTY_OVERLAY_SEQUENCES=1`); until then every call returns `unavailable`.
+A core whose `SwoftyCoreOverlayVersion` returns 8 or more plays videos rendered ahead into a `.swseq` pack: 1920x1080 baseline JPEG frames at 50 fps, up to 1500 frames and 600 MiB. `v8()` returns `true` there. Sequences are off unless the game starts with `SWOFTY_OVERLAY_SEQUENCES=1`; until then every call returns `unavailable`. The launcher has no switch for it yet: put `"launch": {"env": {"SWOFTY_OVERLAY_SEQUENCES": "1"}}` in the launcher's `config.json`.
 
 ```cpp
 // outside paint, like load_image
@@ -323,7 +323,7 @@ void paint_intro(ov::Paint *p, void *)
 [overlay] api: author.my-addon open_sequence intro (videos/intro.swseq) -> ok
 ```
 
-`SWOFTY_OVERLAY_KILL=sequences` (or `"overlay_kill": ["sequences"]`) turns them off even when the switch is on.
+`SWOFTY_OVERLAY_KILL=sequences` turns them off even when the switch is on.
 
 ## Toolkit
 
