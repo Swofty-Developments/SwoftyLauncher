@@ -2663,7 +2663,7 @@
   "the game has no room for it": "게임에 넣을 자리가 없음",
   "its addon can't add it": "애드온이 트랙을 추가할 수 없음",
   "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round": "이 PC에서 트랙 번호가 바뀌었습니다. 해당 라운드 전에 커리어를 불러온 상태에서 커리어 편집기의 ‘Replace track’으로 다시 선택하세요",
-  "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone, and it can hang while loading. With the career loaded, you can choose a track with Replace track in Career Editor before that round": "이 PC의 어떤 애드온에도 없음: 다른 PC에서 시작한 커리어이거나 트랙 애드온이 없어진 것 같으며, 로딩 중에 멈출 수 있습니다. 커리어를 불러온 상태에서 해당 라운드 전에 Career Editor의 Replace track으로 트랙을 고를 수 있습니다",
+  "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone. Unless you load the career and choose a track with Replace track in Career Editor before that round, it is raced at Melbourne, and the save keeps that": "이 PC의 어떤 애드온에도 없음: 다른 PC에서 시작한 커리어이거나 트랙 애드온이 없어진 것 같습니다. 해당 라운드 전에 커리어를 불러와 Career Editor의 Replace track으로 트랙을 고르지 않으면 멜버른에서 열리며, 저장 파일에 그대로 남습니다",
   "F1 25 is still loading. Windows may show it as not responding for a moment. Don't close it.": "F1 25를 아직 불러오는 중입니다. Windows에 잠시 응답 없음으로 표시될 수 있습니다. 게임을 닫지 마세요.",
   "F1 25 was closed while it wasn't responding": "F1 25가 응답하지 않는 동안 종료되었습니다",
   "We couldn't tell why it wasn't responding": "응답하지 않은 이유를 알 수 없습니다",
