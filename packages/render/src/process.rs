@@ -100,6 +100,8 @@ pub struct ProcessHost {
     child: Child,
     stdin: Option<ChildStdin>,
     events: Receiver<Recv>,
+    /// The reader said the stream closed; it drops its sender only after that, so the channel can still look open.
+    gone: bool,
     #[cfg(windows)]
     job: windows_job::Job,
     killed: bool,
@@ -143,6 +145,7 @@ impl ProcessHost {
             stdin: child.stdin.take(),
             child,
             events,
+            gone: false,
             #[cfg(windows)]
             job,
             killed: false,
@@ -207,18 +210,24 @@ impl ProcessHost {
 
 impl Host for ProcessHost {
     fn recv(&mut self, wait: Duration) -> Recv {
-        if wait.is_zero() {
-            return match self.events.try_recv() {
+        if self.gone {
+            return Recv::Gone;
+        }
+        let recv = if wait.is_zero() {
+            match self.events.try_recv() {
                 Ok(recv) => recv,
                 Err(TryRecvError::Empty) => Recv::Idle,
                 Err(TryRecvError::Disconnected) => Recv::Gone,
-            };
-        }
-        match self.events.recv_timeout(wait) {
-            Ok(recv) => recv,
-            Err(RecvTimeoutError::Timeout) => Recv::Idle,
-            Err(RecvTimeoutError::Disconnected) => Recv::Gone,
-        }
+            }
+        } else {
+            match self.events.recv_timeout(wait) {
+                Ok(recv) => recv,
+                Err(RecvTimeoutError::Timeout) => Recv::Idle,
+                Err(RecvTimeoutError::Disconnected) => Recv::Gone,
+            }
+        };
+        self.gone = matches!(recv, Recv::Gone);
+        recv
     }
 
     fn beat(&mut self) -> bool {
