@@ -9,9 +9,10 @@ use std::time::Instant;
 use sha2::{Digest, Sha256};
 use swofty_formats::erp::{ErpFile, REFIT_BATCH, refit_stamp};
 
+use super::ahead::Ahead;
 use super::buildhash::{digest_max, hook_written, small_file_digest};
 use super::digests;
-use super::files::{cached_edit, identity};
+use super::files::{cached_edit_linked, identity};
 use super::tracks::Tracks;
 use super::{Built, Pipeline};
 use crate::cache::archive_entry::ArchiveEntry;
@@ -44,8 +45,9 @@ pub(super) struct Owner {
 impl Pipeline<'_, '_> {
     /// Packs the zstd frames again that make the game's decoder set aside more than its own archives do, in every
     /// archive the plan places. The game reads many at once from one fixed heap, and a track full of 8 MiB
-    /// frames runs it out while the session loads. The addon's own file stays as it is.
-    pub(super) fn fit_frames(&mut self, tracks: &Tracks) -> Result<()> {
+    /// frames runs it out while the session loads. The addon's own file stays as it is. `ahead` has the checksums of
+    /// the last build's refits, and the next build gets the list of this one's.
+    pub(super) fn fit_frames(&mut self, tracks: &Tracks, ahead: &Ahead) -> Result<()> {
         let run = self.run;
         let cache = run.store.root.join("cache");
         let dirs: Vec<(PathBuf, &str)> = run
@@ -69,7 +71,12 @@ impl Pipeline<'_, '_> {
             };
             Some(Owner { addon, shown })
         };
-        fit_frames(&mut self.built, &cache, !off(), &owner, &|| run.cancel())
+        ahead.enough();
+        let refits = fit_frames_ahead(&mut self.built, &cache, !off(), None, ahead, &owner, &|| {
+            run.cancel()
+        })?;
+        crate::write_json_shared(&super::inputs::refits_path(run.store, run.profile), &refits).ok();
+        Ok(())
     }
 }
 
@@ -196,8 +203,11 @@ struct Job {
 #[derive(Default)]
 struct Done {
     lines: Vec<String>,
-    refitted: Option<PathBuf>,
+    /// The refit to place, and the key it is kept under.
+    refitted: Option<(PathBuf, String)>,
     earlier: bool,
+    /// Its kept refit was read ahead of this step.
+    ahead: bool,
     read: u64,
     packed: usize,
 }
@@ -280,7 +290,13 @@ fn ask(tell: &Sender<Told>, at: usize, done: usize, of: usize) -> bool {
 }
 
 /// Looks at the archive of `job` and packs its frames again to `out`, or takes what an earlier build kept.
-fn one(job: &Job, cache: &Path, side: &Side, go_on: &mut dyn FnMut(usize, usize) -> bool) -> Done {
+fn one(
+    job: &Job,
+    cache: &Path,
+    side: &Side,
+    ahead: &Ahead,
+    go_on: &mut dyn FnMut(usize, usize) -> bool,
+) -> Done {
     let Job {
         src, out, name, len, ..
     } = job;
@@ -324,13 +340,25 @@ fn one(job: &Job, cache: &Path, side: &Side, go_on: &mut dyn FnMut(usize, usize)
         }
         Ok(did.fitted)
     };
-    let done = cached_edit(&archives, Some(&key), out, &mut made.lines, edit);
+    let mut known = false;
+    let link = |entry: &ArchiveEntry, out: &Path| {
+        let sum = ahead.sum(entry.path());
+        known = sum.is_some();
+        let dir = out.parent().expect("has parent");
+        std::fs::create_dir_all(dir).is_ok()
+            && match sum {
+                Some(sum) => entry.link_summed(out, |_| Some(sum)),
+                None => entry.link_to(out),
+            }
+    };
+    let done = cached_edit_linked(&archives, Some(&key), out, &mut made.lines, edit, link);
     // A frame kept for want of memory gets another try, so such a result is not reused.
     if partly {
         std::fs::remove_file(record(&archives, &key)).ok();
     }
     mark(&archives, &key);
     made.earlier = !looked;
+    made.ahead = known && !looked;
     made.packed = packed;
     if packed > 0 {
         made.read += len;
@@ -339,8 +367,10 @@ fn one(job: &Job, cache: &Path, side: &Side, go_on: &mut dyn FnMut(usize, usize)
         Ok(0) => {}
         Ok(_) => {
             // Keeping an archive and linking a kept one out both read it through for its checksum.
-            made.read += std::fs::metadata(out).map_or(0, |m| m.len());
-            made.refitted = Some(out.to_path_buf());
+            if !made.ahead {
+                made.read += std::fs::metadata(out).map_or(0, |m| m.len());
+            }
+            made.refitted = Some((out.to_path_buf(), key));
         }
         Err(e) => made.lines.push(format!("frames: {name}: left as it is: {e}")),
     }
@@ -353,6 +383,7 @@ fn run_all(
     jobs: &[Job],
     cache: &Path,
     side: &Side,
+    ahead: &Ahead,
     cancel: &dyn Fn() -> Result<()>,
 ) -> (Vec<Option<Done>>, Option<Error>) {
     let next = AtomicUsize::new(0);
@@ -372,7 +403,7 @@ fn run_all(
                     if !ask(&tell, at, 0, 0) {
                         break;
                     }
-                    let done = one(job, cache, side, &mut |done, of| ask(&tell, at, done, of));
+                    let done = one(job, cache, side, ahead, &mut |done, of| ask(&tell, at, done, of));
                     if tell.send(Told::Done { at, done }).is_err() {
                         break;
                     }
@@ -418,6 +449,7 @@ fn run_all(
 
 /// Packs the frames of the archives in the plan of `built` again, unless it is not `on`. `cache` is the store's
 /// cache folder and `owner` tells where a game file and its source come from.
+#[cfg(test)]
 pub(super) fn fit_frames(
     built: &mut Built,
     cache: &Path,
@@ -429,6 +461,7 @@ pub(super) fn fit_frames(
 }
 
 /// [`fit_frames`] side by side as `side` says, or as the drives do.
+#[cfg(test)]
 pub(super) fn fit_frames_as(
     built: &mut Built,
     cache: &Path,
@@ -437,12 +470,25 @@ pub(super) fn fit_frames_as(
     owner: &dyn Fn(&str, &Path) -> Option<Owner>,
     cancel: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
+    fit_frames_ahead(built, cache, on, side, &Ahead::default(), owner, cancel).map(drop)
+}
+
+/// [`fit_frames_as`] with the checksums taken `ahead`; the keys of the refits it placed.
+pub(super) fn fit_frames_ahead(
+    built: &mut Built,
+    cache: &Path,
+    on: bool,
+    side: Option<Side>,
+    ahead: &Ahead,
+    owner: &dyn Fn(&str, &Path) -> Option<Owner>,
+    cancel: &dyn Fn() -> Result<()>,
+) -> Result<Vec<String>> {
     let Built {
         plan, overlay, lines, ..
     } = built;
     if !on {
         lines.push(format!("frames: left as they are, {OFF_ENV}=0"));
-        return Ok(());
+        return Ok(Vec::new());
     }
     let started = Instant::now();
     let erp = |rel: &str| rel.to_ascii_lowercase().ends_with(".erp");
@@ -474,11 +520,12 @@ pub(super) fn fit_frames_as(
         })
         .collect();
     let side = side.unwrap_or_else(|| Side::of(&jobs, cache));
-    let (done, stopped) = run_all(&jobs, cache, &side, cancel);
+    let (done, stopped) = run_all(&jobs, cache, &side, ahead, cancel);
     let seen = done.iter().flatten().count();
     let earlier = done.iter().flatten().filter(|d| d.earlier).count();
+    let before = done.iter().flatten().filter(|d| d.ahead).count();
     crate::diagnostics::phases::note(format!(
-        "frames: {seen} of {} archive(s) of {} MiB in {} ms: {earlier} from earlier builds, {} looked at, {} MiB read in full, {} zstd frame(s) packed again",
+        "frames: {seen} of {} archive(s) of {} MiB in {} ms: {earlier} from earlier builds, {before} of them read ahead, {} looked at, {} MiB read in full, {} zstd frame(s) packed again",
         jobs.len(),
         jobs.iter().map(|j| j.len).sum::<u64>() >> 20,
         started.elapsed().as_millis(),
@@ -494,11 +541,13 @@ pub(super) fn fit_frames_as(
         .iter_mut()
         .chain(plan.added.iter_mut())
         .filter(|(rel, _)| erp(rel));
+    let mut refits = Vec::new();
     for ((_, src), made) in places.zip(done.into_iter().flatten()) {
         lines.extend(made.lines);
-        if let Some(out) = made.refitted {
+        if let Some((out, key)) = made.refitted {
             *src = out;
+            refits.push(key);
         }
     }
-    Ok(())
+    Ok(refits)
 }

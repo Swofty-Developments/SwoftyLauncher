@@ -1,4 +1,5 @@
 mod addons;
+mod ahead;
 mod archives;
 mod broadcast;
 mod buildhash;
@@ -31,6 +32,7 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use self::ahead::Ahead;
 use self::hooks::Hooks;
 use self::inputs::Inputs;
 use self::originals::check_originals;
@@ -454,6 +456,14 @@ fn build_pass(
         }
         None => {}
     }
+    // Not sooner: a Play that reuses its last build would only be slower for it, and so would the database.
+    let ahead = match frames::off() {
+        true => Ahead::default(),
+        false => Ahead::start(
+            &store.root.join("cache").join(crate::cache::ARCHIVES_DIR),
+            &inputs::refits_path(store, profile),
+        ),
+    };
     if let Some(places) = &places {
         crate::diagnostics::phases::time_part("build.database.place", || {
             pipeline.place_tracks(&inputs.tracks, places)
@@ -478,7 +488,8 @@ fn build_pass(
     crate::diagnostics::phases::time_part("build.vp_tables", || {
         pipeline.fit_velocity_tables(&inputs.tracks)
     })?;
-    crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames(&inputs.tracks))?;
+    crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames(&inputs.tracks, &ahead))?;
+    drop(ahead);
     crate::now_doing("placing files");
     pipeline.loader_files(&inputs, &edits, &std16)?;
     pipeline

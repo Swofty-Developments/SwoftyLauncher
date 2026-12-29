@@ -1,7 +1,10 @@
 use swofty_formats::erp::{Erp, ErpFile, Fragment, HEADER_LEN, MAGIC, Resource, STORED, ZSTD};
 
 use super::*;
-use crate::build::frames::{Budget, Owner, Side, fit_frames, fit_frames_as, frames_key, in_track};
+use crate::build::ahead::Ahead;
+use crate::build::frames::{
+    Budget, Owner, Side, fit_frames, fit_frames_ahead, fit_frames_as, frames_key, in_track,
+};
 
 /// A zstd frame of one raw block with an 8 MiB window and no content size.
 fn wide_frame(data: &[u8]) -> Vec<u8> {
@@ -694,4 +697,97 @@ fn a_game_file_belongs_to_the_track_its_name_or_folder_carries() {
     ));
     assert!(in_track("a/ring.common.erp", "ring"));
     assert!(!in_track("a/ringer/wep/ringer.erp", "ring"));
+}
+
+/// The refits of `keys`, every one read ahead, a file written a moment ago too.
+fn all_read(rig: &Rig, keys: &[String]) -> Ahead {
+    let archives = rig.cache().join(crate::cache::ARCHIVES_DIR);
+    let mut ahead = Ahead::on(&archives, keys, 2, std::time::Duration::ZERO);
+    ahead.finish();
+    ahead
+}
+
+#[test]
+fn a_refit_read_ahead_is_linked_unless_it_changed_since() {
+    let rig = Rig::new("ahead");
+    let build = |n: usize, ahead: &Ahead| {
+        let mut built = rig.built(n, &rig.track);
+        let keys = fit_frames_ahead(&mut built, &rig.cache(), true, None, ahead, &nothing, &|| Ok(()));
+        let placed = built.plan.added["tracks/ring.ERP"].clone();
+        assert_ne!(placed, rig.track);
+        (keys.unwrap(), placed)
+    };
+    let (keys, first) = build(1, &Ahead::default());
+    assert_eq!(keys.len(), 1);
+    let good = std::fs::read(&first).unwrap();
+    let kept = rig.kept().remove(0);
+
+    let ahead = all_read(&rig, &keys);
+    assert!(ahead.sum(&kept).is_some());
+    let (again, second) = build(2, &ahead);
+    assert_eq!(again, keys);
+    assert_eq!(
+        crate::platform::disk::file_id(&second),
+        crate::platform::disk::file_id(&kept)
+    );
+    assert!(crate::platform::disk::file_id(&kept).is_some());
+
+    // The change shows in no size and no write time, as one through a link in the game folder may not.
+    let ahead = all_read(&rig, &keys);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    crate::cache::archive_entry::change_a_byte_in_place(&kept);
+    assert!(ahead.sum(&kept).is_none());
+    let (_, third) = build(3, &ahead);
+    assert_eq!(std::fs::read(&third).unwrap(), good, "made again");
+
+    // One already changed when it is read has another checksum than it was kept with.
+    let kept = rig.kept().remove(0);
+    crate::cache::archive_entry::change_a_byte_in_place(&kept);
+    let ahead = all_read(&rig, &keys);
+    assert!(ahead.sum(&kept).is_some());
+    let (_, fourth) = build(4, &ahead);
+    assert_eq!(std::fs::read(&fourth).unwrap(), good, "made again");
+}
+
+#[test]
+fn only_a_settled_refit_on_the_list_is_read_ahead() {
+    let rig = Rig::new("ahead-unsettled");
+    let mut built = rig.built(1, &rig.track);
+    let keys = fit_frames_ahead(
+        &mut built,
+        &rig.cache(),
+        true,
+        None,
+        &Ahead::default(),
+        &nothing,
+        &|| Ok(()),
+    )
+    .unwrap();
+    let kept = rig.kept().remove(0);
+    let archives = rig.cache().join(crate::cache::ARCHIVES_DIR);
+    let an_hour = std::time::Duration::from_secs(3600);
+    let mut ahead = Ahead::on(&archives, &keys, 1, an_hour);
+    ahead.finish();
+    assert!(ahead.sum(&kept).is_none(), "written within the hour");
+
+    let odd = ["".to_owned(), "é".repeat(32), "..".repeat(32), "ab".repeat(32)];
+    assert!(all_read(&rig, &odd).sum(&kept).is_none());
+    assert!(Ahead::default().sum(&kept).is_none());
+}
+
+#[test]
+fn a_build_that_ends_early_stops_reading_ahead() {
+    let rig = Rig::new("ahead-stop");
+    let archives = rig.cache().join(crate::cache::ARCHIVES_DIR);
+    let keys: Vec<String> = (0..400).map(|n| format!("{n:064x}")).collect();
+    for key in &keys {
+        let at = crate::cache::archive_entry::ArchiveEntry::at(&archives, key);
+        std::fs::create_dir_all(at.path().parent().unwrap()).unwrap();
+        std::fs::write(at.path(), vec![7; 1 << 20]).unwrap();
+    }
+    let ahead = Ahead::on(&archives, &keys, 1, std::time::Duration::ZERO);
+    ahead.enough();
+    drop(ahead);
+    // Nothing holds the files once it is dropped.
+    std::fs::remove_dir_all(&archives).unwrap();
 }

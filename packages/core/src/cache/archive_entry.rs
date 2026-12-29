@@ -12,7 +12,7 @@ pub struct ArchiveEntry {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct Sum {
+pub(crate) struct Sum {
     len: u64,
     crc: u32,
 }
@@ -35,6 +35,12 @@ impl ArchiveEntry {
     /// Links `out` to the kept archive and marks it used, when it still has the size and checksum it was
     /// kept with; false when there is none, its bytes changed or it cannot link.
     pub fn link_to(&self, out: &Path) -> bool {
+        self.link_summed(out, sum)
+    }
+
+    /// [`ArchiveEntry::link_to`] with the size and checksum the archive has now from `sum`, which a caller that
+    /// took them already gives.
+    pub(crate) fn link_summed(&self, out: &Path, sum: impl FnOnce(&Path) -> Option<Sum>) -> bool {
         let kept: Option<Sum> = std::fs::read(self.record())
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
@@ -68,12 +74,20 @@ impl ArchiveEntry {
 }
 
 fn sum(path: &Path) -> Option<Sum> {
+    sum_while(path, || true)
+}
+
+/// The size and checksum of the file at `path`; None when it can't be read, or once `go_on` says no.
+pub(crate) fn sum_while(path: &Path, go_on: impl Fn() -> bool) -> Option<Sum> {
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut crc = flate2::Crc::new();
     let mut buf = vec![0; 1 << 20];
     let mut read = 0u64;
     loop {
+        if !go_on() {
+            return None;
+        }
         let n = file.read(&mut buf).ok()?;
         if n == 0 {
             break;

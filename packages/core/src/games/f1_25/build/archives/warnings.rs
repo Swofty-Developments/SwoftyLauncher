@@ -147,15 +147,14 @@ impl<'a> Query<'a> {
 
     /// The archives under each root, sorted.
     fn files(&self, game_dir: &Path) -> BTreeMap<&str, Vec<String>> {
-        self.by_root
-            .keys()
-            .map(|root| {
-                let mut files = Vec::new();
-                crate::erp::erp_files(&game_dir.join(root), root, &mut files);
-                files.sort();
-                (root.as_str(), files)
-            })
-            .collect()
+        let roots: Vec<&str> = self.by_root.keys().map(String::as_str).collect();
+        let files = crate::parallel::in_parallel(&roots, crate::parallel::LOOKING, |root| {
+            let mut files = Vec::new();
+            crate::erp::erp_files(&game_dir.join(root), root, &mut files);
+            files.sort();
+            files
+        });
+        roots.into_iter().zip(files).collect()
     }
 
     /// A key that changes with the names, the archives they are kept in, and each stock archive's size and
@@ -173,15 +172,18 @@ impl<'a> Query<'a> {
         for (erp, uri) in &self.written {
             h.update(format!("written {erp} {uri}\n"));
         }
-        for rel in files.values().flatten() {
-            let stamp = std::fs::metadata(game_dir.join(rel)).ok().map(|m| {
+        let files: Vec<&String> = files.values().flatten().collect();
+        let stamps = crate::parallel::over_files(&files, crate::parallel::LOOKING, |rel| {
+            std::fs::metadata(game_dir.join(rel)).ok().map(|m| {
                 let at = m
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_nanos());
                 (m.len(), at)
-            });
+            })
+        });
+        for (rel, stamp) in files.into_iter().zip(stamps) {
             h.update(format!("file {rel} {stamp:?}\n"));
         }
         crate::game_folder::baseline::hex(&h.finalize())

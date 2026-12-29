@@ -424,6 +424,16 @@ pub(super) fn hook_reply_path(store: &crate::store::Store, profile: &str, addon:
         .join(format!("{addon}.json"))
 }
 
+/// Where the archive cache keys of the refits a profile's build placed are listed for its next build.
+pub(super) fn refits_path(store: &crate::store::Store, profile: &str) -> PathBuf {
+    store
+        .root
+        .join("state")
+        .join("profiles")
+        .join(profile)
+        .join("refits.json")
+}
+
 pub(super) fn source_digests_path(store: &crate::store::Store, profile: &str) -> PathBuf {
     store
         .root
