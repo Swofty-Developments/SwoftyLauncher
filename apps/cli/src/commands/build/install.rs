@@ -224,8 +224,7 @@ fn install_checked(
     };
     let addons = store.profile(profile)?.enabled().count();
     let start = swofty_core::data::space::build_start_line(&store.root, &g.dir, addons);
-    swofty_core::diagnostics::phases::keep(&start);
-    out(&start);
+    swofty_core::diagnostics::phases::note(start);
     inst.check_room_before_build()?;
     let built = timed_build(store, profile, g, integrity, &plugins)?;
     if session {

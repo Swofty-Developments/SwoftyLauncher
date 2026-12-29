@@ -39,8 +39,7 @@ pub fn keep_in(path: Option<PathBuf>) {
     *FILE.lock().unwrap_or_else(|e| e.into_inner()) = path;
 }
 
-/// Writes `line` to the kept file only, for a line the caller prints itself.
-pub fn keep(line: &str) {
+fn keep(line: &str) {
     let file = FILE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = file.as_ref() else {
         return;
