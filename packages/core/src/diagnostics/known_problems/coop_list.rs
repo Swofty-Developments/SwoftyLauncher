@@ -20,8 +20,8 @@ pub fn no_entrant_list(e: &Evidence) -> Option<Diagnosis> {
                because it would have crashed."
             .to_owned(),
         steps: vec![
-            "In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and \
-             start it again from the room."
+            "In a multiplayer room, ask the host to close F1 25 and start it again from the room, then start \
+             yours again from the room."
                 .to_owned(),
             "If that doesn't help, press Send Logs and say what you were loading.".to_owned(),
         ],

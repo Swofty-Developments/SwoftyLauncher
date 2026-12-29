@@ -2796,6 +2796,6 @@
   "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Seus complementos e saves estão em um disco rígido (HD), então as compilações demoram muito mais do que em um SSD.",
   "This session can't load on this PC": "Esta sessão não pode ser carregada neste PC",
   "F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.": "O F1 25 não encontra a lista de carros desta sessão neste PC. Ele foi fechado antes do início da sessão, porque teria travado.",
-  "In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and start it again from the room.": "Em uma sala multiplayer, confiram se os dois jogadores estão com os mesmos complementos ativados, depois fechem o F1 25 e iniciem de novo pela sala.",
+  "In a multiplayer room, ask the host to close F1 25 and start it again from the room, then start yours again from the room.": "Em uma sala multiplayer, peça ao anfitrião para fechar o F1 25 e iniciá-lo de novo pela sala; depois inicie o seu de novo pela sala.",
   "If that doesn't help, press {button} and say what you were loading.": "Se isso não ajudar, pressione {button} e diga o que você estava carregando."
 }

@@ -23,8 +23,8 @@ private:
 constexpr const char *COOP_STOP = "Co-op career load stopped: this PC does not have the career's list of cars. "
                                   "F1 25 closes now instead of crashing on it";
 constexpr const char *LIST_STOP = "Entrant list load stopped: this PC does not have the session's list of cars. In a "
-                                  "multiplayer room both players need the same add-ons. F1 25 closes now instead of "
-                                  "crashing on it";
+                                  "multiplayer room the host should close F1 25 and start it again from the room. F1 25 "
+                                  "closes now instead of crashing on it";
 
 inline const char *CoopLoad::stops(uint64_t list) const
 {

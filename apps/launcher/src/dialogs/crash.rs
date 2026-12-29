@@ -90,7 +90,7 @@ fn no_entrant_list_text() -> (String, String, Vec<String>) {
         tr("This session can't load on this PC").to_owned(),
         tr("F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.").to_owned(),
         vec![
-            tr("In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and start it again from the room.").to_owned(),
+            tr("In a multiplayer room, ask the host to close F1 25 and start it again from the room, then start yours again from the room.").to_owned(),
             trf!(
                 "If that doesn't help, press {button} and say what you were loading.",
                 button = send_logs::label()

@@ -2753,6 +2753,6 @@
   "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Ваши аддоны и сохранения находятся на жёстком диске (HDD), поэтому сборка занимает намного больше времени, чем на SSD.",
   "This session can't load on this PC": "Этот заезд не загружается на этом компьютере",
   "F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.": "F1 25 не находит список машин этого заезда на этом компьютере. Игра закрыта до начала заезда, иначе она бы вылетела.",
-  "In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and start it again from the room.": "В сетевой комнате убедитесь, что у обоих игроков включены одни и те же дополнения, затем оба закройте F1 25 и запустите её заново из комнаты.",
+  "In a multiplayer room, ask the host to close F1 25 and start it again from the room, then start yours again from the room.": "В сетевой комнате попросите хоста закрыть F1 25 и запустить её заново из комнаты, затем так же перезапустите свою.",
   "If that doesn't help, press {button} and say what you were loading.": "Если это не поможет, нажмите {button} и напишите, что загружалось."
 }
