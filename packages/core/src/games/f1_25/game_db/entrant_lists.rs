@@ -1,9 +1,9 @@
 use std::collections::{BTreeSet, HashSet};
 
-use swofty_formats::gvdb::{Gvdb, instance_count_path};
+use swofty_formats::gvdb::{Gvdb, Record, instance_count_path};
 use swofty_formats::hash::fnv1a64;
 
-use crate::ops::{DbOp, DbOps, record_key};
+use crate::ops::{DbOp, DbOps, FieldNames, record_key, row_keys};
 
 const TABLE: &str = "entrants.entrant_lists";
 const ROW: &str = "entrant_list";
@@ -24,6 +24,54 @@ pub struct Before {
     count: usize,
     names: HashSet<String>,
     refs: Vec<Option<Vec<String>>>,
+}
+
+/// The rows of the game's entrant lists as they were before one addon's database ops.
+pub struct StockRows {
+    count: usize,
+    count_record: Option<Record>,
+    rows: Vec<StockRow>,
+}
+
+struct StockRow {
+    index: usize,
+    path: String,
+    name: String,
+    records: Vec<(String, Record)>,
+}
+
+/// What [`StockLists::leave_out`] undid of one addon's database ops.
+#[derive(Default)]
+pub struct LeftOut {
+    /// The entrant lists whose changes were left out.
+    pub lists: BTreeSet<String>,
+    /// The records that are as they were before the addon.
+    pub keys: HashSet<u64>,
+    /// The paths of the list rows that are as they were before the addon.
+    pub rows: Vec<String>,
+}
+
+impl LeftOut {
+    fn put_back(&mut self, db: &mut Gvdb, record: &Record) {
+        match db.records.value_mut(record.key) {
+            Some((tag, value)) => (*tag, *value) = (record.tag, record.value.clone()),
+            None => db.records.push(record.clone()),
+        }
+        self.keys.insert(record.key);
+    }
+}
+
+// Every record `db` holds under each of `paths`, by its path below the row.
+fn under(db: &mut Gvdb, names: &dyn FieldNames, paths: &[String]) -> Vec<BTreeSet<String>> {
+    let mut keys = row_keys(db, names, paths);
+    for (path, keys) in paths.iter().zip(&mut keys) {
+        for field in ["_metadata_", "stat_id"] {
+            if db.get(&format!("{path}.{field}")).is_some() {
+                keys.insert(field.to_owned());
+            }
+        }
+    }
+    keys
 }
 
 fn text(db: &Gvdb, path: &str) -> Option<String> {
@@ -143,6 +191,102 @@ impl StockLists {
             names: (0..count).filter_map(|i| name(db, i)).collect(),
             refs: self.refs.iter().map(|p| text(db, p).map(|v| items(&v))).collect(),
         }
+    }
+
+    /// The rows of `db` that are named as one of the game's lists, to [`StockLists::leave_out`] an addon's changes.
+    pub fn rows(&self, db: &mut Gvdb, names: &dyn FieldNames) -> StockRows {
+        let found: Vec<(usize, String)> = (0..count(db, TABLE, ROW).min(MAX_ROWS))
+            .filter_map(|i| Some((i, name(db, i).filter(|n| self.names.contains(n))?)))
+            .collect();
+        let paths: Vec<String> = found.iter().map(|(i, _)| format!("{TABLE}.{ROW}_{i}")).collect();
+        let keys = under(db, names, &paths);
+        let rows = found
+            .into_iter()
+            .zip(paths)
+            .zip(keys)
+            .map(|(((index, name), path), keys)| StockRow {
+                records: keys
+                    .into_iter()
+                    .filter_map(|k| {
+                        let record = db.get(&format!("{path}.{k}"))?.clone();
+                        Some((k, record))
+                    })
+                    .collect(),
+                index,
+                path,
+                name,
+            })
+            .collect();
+        StockRows {
+            count: count(db, TABLE, ROW),
+            count_record: db.get(&instance_count_path(TABLE, ROW)).cloned(),
+            rows,
+        }
+    }
+
+    /// Puts back each stock row an addon's ops renamed or removed, with everything under it, and the list names
+    /// those ops took out of content sets and entrant setup modes, where they also lose the names no list has.
+    /// The lists and references the addon added stay.
+    pub fn leave_out(
+        &self,
+        db: &mut Gvdb,
+        names: &dyn FieldNames,
+        before: &Before,
+        stock: StockRows,
+    ) -> LeftOut {
+        let mut out = LeftOut::default();
+        let had = count(db, TABLE, ROW);
+        let changed: Vec<&StockRow> = stock
+            .rows
+            .iter()
+            .filter(|r| r.index >= had || name(db, r.index).as_ref() != Some(&r.name))
+            .collect();
+        let paths: Vec<String> = changed.iter().map(|r| r.path.clone()).collect();
+        let now = under(db, names, &paths);
+        for (row, now) in changed.iter().zip(now) {
+            let was: HashSet<&str> = row.records.iter().map(|(k, _)| k.as_str()).collect();
+            for added in now.iter().filter(|k| !was.contains(k.as_str())) {
+                let path = format!("{}.{added}", row.path);
+                if db.remove(&path).is_some() {
+                    out.keys.insert(fnv1a64(&path));
+                }
+            }
+            for (_, record) in &row.records {
+                out.put_back(db, record);
+            }
+            out.lists.insert(row.name.clone());
+            out.rows.push(row.path.clone());
+        }
+        if changed.iter().any(|r| r.index >= had)
+            && had < stock.count
+            && let Some(record) = &stock.count_record
+        {
+            out.put_back(db, record);
+        }
+        let listed: HashSet<String> = (0..count(db, TABLE, ROW)).filter_map(|i| name(db, i)).collect();
+        for (path, was) in self.refs.iter().zip(&before.refs) {
+            let (Some(was), Some(now)) = (was, text(db, path).map(|v| items(&v))) else {
+                continue;
+            };
+            let lost: Vec<&String> = was
+                .iter()
+                .filter(|l| !now.contains(l) && self.names.contains(*l) && listed.contains(*l))
+                .collect();
+            let dead = now.iter().any(|l| !was.contains(l) && !listed.contains(l));
+            if lost.is_empty() && !(dead && !out.rows.is_empty()) {
+                continue;
+            }
+            out.lists.extend(lost.into_iter().cloned());
+            let mut merged = was.clone();
+            merged.extend(now.into_iter().filter(|l| !was.contains(l) && listed.contains(l)));
+            if let Some((_, value)) = db.records.value_mut(fnv1a64(path)) {
+                *value = merged.join(",").into_bytes();
+                if merged == *was {
+                    out.keys.insert(fnv1a64(path));
+                }
+            }
+        }
+        out
     }
 
     /// The game's entrant lists one addon's ops renamed or removed, the rows a count it lowered hides

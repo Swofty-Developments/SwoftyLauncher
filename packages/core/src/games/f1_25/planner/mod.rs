@@ -24,8 +24,8 @@ mod tests;
 
 use self::lines::{hidden_rows_line, stat_row};
 pub use self::lines::{
-    kept_counts_line, kept_lists_line, kept_rows_line, lost_entrants_line, moved_stat_id_line,
-    stock_removals_line, track_removals_line, waiting_lines,
+    kept_counts_line, kept_lists_line, kept_rows_line, left_lists_line, lost_entrants_line,
+    moved_stat_id_line, stock_removals_line, track_removals_line, waiting_lines,
 };
 
 pub const FEATURES_FILE: &str = "swofty/addons/core/features.json";
@@ -156,6 +156,8 @@ pub struct Planner<'a> {
     stock_removals: BTreeMap<String, usize>,
     track_removals: BTreeMap<String, usize>,
     lists: Option<StockLists>,
+    lists_guarded: BTreeSet<String>,
+    left_lists: BTreeMap<String, BTreeSet<String>>,
     counts: Option<CountGuard>,
     kept_counts: BTreeMap<String, usize>,
     kept_rows: BTreeMap<(String, String), usize>,

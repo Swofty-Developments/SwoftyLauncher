@@ -577,7 +577,27 @@ impl<'a> Planner<'a> {
         let mut ours = DbReport::default();
         let lists = self.lists.as_ref().filter(|l| l.touched(ops));
         let was = lists.map(|l| l.before(db));
-        let (replaced, failed) = apply_db_ops_lenient(db, ops, names, &mut ours);
+        let stock = lists
+            .filter(|_| self.lists_guarded.contains(&origin.addon))
+            .map(|l| (l, l.rows(db, names)));
+        let (mut replaced, failed) = apply_db_ops_lenient(db, ops, names, &mut ours);
+        if let (Some((lists, rows)), Some(was)) = (stock, &was) {
+            let left = lists.leave_out(db, names, was, rows);
+            let in_row = |p: &str| {
+                left.rows
+                    .iter()
+                    .any(|r| p.strip_prefix(r).is_some_and(|x| x.starts_with('.')))
+            };
+            replaced.retain(|k| !left.keys.contains(k));
+            ours.rewrites.retain(|r| !left.keys.contains(&r.key));
+            ours.added_rows.retain(|r| !in_row(&r.row));
+            if !left.lists.is_empty() {
+                self.left_lists
+                    .entry(origin.addon.clone())
+                    .or_default()
+                    .extend(left.lists);
+            }
+        }
         report
             .lines
             .extend(ours.lines.into_iter().map(|l| format!("{}: {l}", origin.addon)));

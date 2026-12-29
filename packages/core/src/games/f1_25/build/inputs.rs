@@ -298,6 +298,9 @@ impl Inputs {
         }
         let db_src = run.original(GVDB);
         hash.update(sha256_file(&db_src)?);
+        if run.order.iter().any(|id| run.imported(id)) {
+            hash.update("imported entrant lists left out v1;");
+        }
         let order = run.manifests();
         hash.unread(store, game, &order, planner.erp_ops(), &resolve)?;
         super::archives::stamp_shaders(&mut hash, run, &planner);

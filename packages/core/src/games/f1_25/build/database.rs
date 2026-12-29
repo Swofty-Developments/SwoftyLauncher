@@ -24,7 +24,7 @@ use crate::game_db::owned::Added;
 use crate::game_db::record_entrants;
 use crate::online::multiplayer::fingerprint;
 use crate::planner::{
-    Planner, Route, kept_counts_line, kept_lists_line, kept_rows_line, stock_removals_line,
+    Planner, Route, kept_counts_line, kept_lists_line, kept_rows_line, left_lists_line, stock_removals_line,
     track_removals_line,
 };
 use crate::profile::conflicts::MissingEntrants;
@@ -38,6 +38,8 @@ pub(super) struct DbEdits {
     pub stock_removals: BTreeMap<String, usize>,
     /// The entrant lists each addon renames or removes, which the build keeps.
     pub kept_lists: BTreeMap<String, Vec<String>>,
+    /// The entrant lists whose changes by each imported mod the build left out.
+    pub left_out_lists: BTreeMap<String, Vec<String>>,
     /// The imported mod that left line-ups without the entrants named, for a build without its database ops. When
     /// there is one, nothing was written.
     pub entrant_breaker: Option<(String, Vec<String>)>,
@@ -384,7 +386,6 @@ impl Pipeline<'_, '_> {
         let run = self.run;
         let Self { planner, built, .. } = self;
         let mut db_report = crate::ops::DbReport::default();
-        planner.keep_entrant_lists(crate::game_db::entrant_lists::StockLists::new(&db.shipped_db));
         planner.keep_row_ids(row_ids);
         let imported: BTreeSet<String> = planner
             .db_addons()
@@ -392,6 +393,10 @@ impl Pipeline<'_, '_> {
             .filter(|id| run.imported(id))
             .map(str::to_owned)
             .collect();
+        planner.keep_entrant_lists(
+            crate::game_db::entrant_lists::StockLists::new(&db.shipped_db),
+            imported.clone(),
+        );
         if !imported.is_empty() {
             match crate::dbedit::Catalog::open(run.store, run.game) {
                 Ok(catalog) => planner.keep_counts(
@@ -584,9 +589,18 @@ impl Pipeline<'_, '_> {
         for (id, lists) in &kept_lists {
             built.warnings.push(kept_lists_line(&run.name(id), lists));
         }
+        let left_out_lists: BTreeMap<String, Vec<String>> = planner
+            .take_left_lists()
+            .into_iter()
+            .map(|(id, lists)| (id, lists.into_iter().collect()))
+            .collect();
+        for (id, lists) in &left_out_lists {
+            built.warnings.push(left_lists_line(&run.name(id), lists));
+        }
         DbEdits {
             stock_removals,
             kept_lists,
+            left_out_lists,
             waits,
             ..DbEdits::default()
         }

@@ -79,8 +79,15 @@ impl<'a> Planner<'a> {
     }
 
     /// Watches the game's entrant `lists` for an addon's ops that rename or remove one; see [`Planner::take_kept_lists`].
-    pub fn keep_entrant_lists(&mut self, lists: StockLists) {
+    /// Those of the imported `addons` are left out instead; see [`Planner::take_left_lists`].
+    pub fn keep_entrant_lists(&mut self, lists: StockLists, addons: BTreeSet<String>) {
         self.lists = Some(lists);
+        self.lists_guarded = addons;
+    }
+
+    /// Per imported addon id, the entrant lists whose changes the last `apply_db` left out.
+    pub fn take_left_lists(&mut self) -> BTreeMap<String, BTreeSet<String>> {
+        std::mem::take(&mut self.left_lists)
     }
 
     /// Per addon id, the entrant lists the last `apply_db` found the addon renaming or removing.

@@ -28,6 +28,8 @@ impl<'a> Planner<'a> {
             stock_removals: BTreeMap::new(),
             track_removals: BTreeMap::new(),
             lists: None,
+            lists_guarded: BTreeSet::new(),
+            left_lists: BTreeMap::new(),
             kept_lists: BTreeMap::new(),
             copies: Vec::new(),
             lenient: BTreeMap::new(),

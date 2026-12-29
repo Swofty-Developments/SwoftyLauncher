@@ -34,6 +34,7 @@ impl Pipeline<'_, '_> {
         let DbEdits {
             stock_removals,
             kept_lists,
+            left_out_lists,
             waits,
             missing_entrants,
             row_ids_unsaved,
@@ -108,6 +109,7 @@ impl Pipeline<'_, '_> {
             order: built.report.order.clone(),
             stock_removals,
             kept_lists,
+            left_out_lists,
             left_out_db: std::mem::take(&mut built.report.left_out_db),
             waits,
             missing_entrants,
