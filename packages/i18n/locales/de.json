@@ -1093,7 +1093,7 @@
   "Swofty Launcher looked at what the game left behind and didn't recognise this crash. Send your logs to the developers, then join the Swofty Developments Discord so they can get back to you.": "Swofty Launcher hat untersucht, was das Spiel hinterlassen hat, und diesen Absturz nicht erkannt. Sende deine Logs an die Entwickler und tritt dann dem Swofty Developments Discord bei, damit sie sich bei dir melden können.",
   "Swofty Launcher {version} is available. {reason}. You have {current}.": "Swofty Launcher {version} ist verfügbar. {reason}. Du hast {current}.",
   "Swofty couldn't put the game folder back: {e}": "Swofty konnte den Spielordner nicht zurücksetzen: {e}",
-  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are, and the next Play builds again.": "Swofty stoppt nach der aktuellen Datei und setzt die Spieldateien zurück. Dein Profil und deine Addons bleiben unverändert, und beim nächsten „Spielen“ wird neu aufgebaut.",
+  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are. A build can take several minutes, mostly a first one or one after an update, and the next Play reuses what it can of this one.": "Swofty stoppt nach der aktuellen Datei und setzt die Spieldateien zurück. Dein Profil und deine Addons bleiben unverändert. Ein Aufbau kann mehrere Minuten dauern, vor allem der erste oder einer nach einem Update, und das nächste „Spielen“ verwendet von diesem wieder, was möglich ist.",
   "Synced stars": "Synchronisierte Sterne",
   "TV mode": "TV-Modus",
   "TV or handheld": "TV oder Handheld",

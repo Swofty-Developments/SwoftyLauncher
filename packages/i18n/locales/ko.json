@@ -1093,7 +1093,7 @@
   "Swofty Launcher looked at what the game left behind and didn't recognise this crash. Send your logs to the developers, then join the Swofty Developments Discord so they can get back to you.": "Swofty Launcher가 게임이 남긴 내용을 살펴봤지만 이 크래시를 알아내지 못했습니다. 개발자에게 로그를 보낸 뒤 Swofty Developments Discord에 참여하면 답변을 받을 수 있습니다.",
   "Swofty Launcher {version} is available. {reason}. You have {current}.": "Swofty Launcher {version}을(를) 사용할 수 있습니다. {reason}. 현재 버전은 {current}입니다.",
   "Swofty couldn't put the game folder back: {e}": "Swofty가 게임 폴더를 되돌리지 못했습니다: {e}",
-  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are, and the next Play builds again.": "Swofty는 처리 중인 파일을 마친 뒤 멈추고 게임 파일을 되돌립니다. 프로필과 애드온은 그대로 유지되며, 다음 플레이 때 다시 빌드합니다.",
+  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are. A build can take several minutes, mostly a first one or one after an update, and the next Play reuses what it can of this one.": "Swofty는 처리 중인 파일을 마친 뒤 멈추고 게임 파일을 되돌립니다. 프로필과 애드온은 그대로 유지됩니다. 빌드는 몇 분이 걸릴 수 있으며, 특히 첫 빌드나 업데이트 직후의 빌드가 그렇습니다. 다음 플레이 때는 이번에 만든 것 중 가능한 것을 다시 사용합니다.",
   "Synced stars": "별표 동기화됨",
   "TV mode": "TV 모드",
   "TV or handheld": "TV 또는 휴대용 기기",

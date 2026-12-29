@@ -193,7 +193,8 @@ impl Shell {
                     ),
                     false => tr(
                         "Swofty stops after the file it is on and puts the game files back. \
-                         Your profile and addons stay as they are, and the next Play builds again.",
+                         Your profile and addons stay as they are. A build can take several minutes, mostly \
+                         a first one or one after an update, and the next Play reuses what it can of this one.",
                     ),
                 })
                 .footer(Answers::new(tr("Cancel build")).keep(tr("Keep building")))

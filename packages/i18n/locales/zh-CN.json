@@ -1109,7 +1109,7 @@
   "Manage subscription": "管理订阅",
   "Manage": "管理",
   "Switch": "切换",
-  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are, and the next Play builds again.": "Swofty 会在处理完当前文件后停止，并还原游戏文件。你的配置和插件保持不变，下次“开始游戏”时会重新构建。",
+  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are. A build can take several minutes, mostly a first one or one after an update, and the next Play reuses what it can of this one.": "Swofty 会在处理完当前文件后停止，并还原游戏文件。你的配置和插件保持不变。构建可能需要几分钟，首次构建或更新后的构建尤其如此；下次“开始游戏”时会尽量沿用本次已完成的部分。",
   "Synced stars": "已同步星标",
   "TYPE": "类型",
   "Table · {rows}": "表 · {rows}",

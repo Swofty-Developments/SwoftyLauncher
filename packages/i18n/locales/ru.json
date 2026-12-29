@@ -1109,7 +1109,7 @@
   "Manage subscription": "Управление подпиской",
   "Manage": "Управлять",
   "Switch": "Сменить",
-  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are, and the next Play builds again.": "Swofty остановится после текущего файла и вернёт файлы игры. Ваш профиль и аддоны останутся как есть, а при следующем нажатии «Играть» сборка начнётся заново.",
+  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are. A build can take several minutes, mostly a first one or one after an update, and the next Play reuses what it can of this one.": "Swofty остановится после текущего файла и вернёт файлы игры. Ваш профиль и аддоны останутся как есть. Сборка может занять несколько минут, особенно первая или первая после обновления, а при следующем нажатии «Играть» всё, что можно, из этой сборки будет использовано снова.",
   "Synced stars": "Звёзды синхронизированы",
   "TYPE": "ТИП",
   "Table · {rows}": "Таблица · {rows}",
