@@ -164,8 +164,8 @@ pub fn respond(router: &Router, request: Request<Vec<u8>>) -> Response<Cow<'stat
         .header("X-Content-Type-Options", "nosniff")
         .header("Cache-Control", "no-store")
         .header("Referrer-Policy", "no-referrer")
-        .body(Cow::Owned(body))
-        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[])))
+        .body(Cow::<'static, [u8]>::Owned(body))
+        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
 }
 
 /// Passes what the page said to the launcher. This blocks while the launcher is behind, and with it the page's
