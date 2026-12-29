@@ -7,7 +7,7 @@ first, where Programs of different scripts share every object they compile alike
 folder. Objects for the target `host` build with the host C++ compiler; a Program `when='sanitizers'` builds only
 when that compiler links -fsanitize=address,undefined. Wine tests start a fake F1_25.exe under Wine and run only in
 CI. The Wine test's cases (the CASES line of run_wine_test.sh) are scripts of their own that share one setup and run
-side by side; the group `wine` runs them all.
+side by side; the group `wine` runs them all. The F1 Manager 2024 sanitizer tests, group `f1m_san`, are split alike.
 """
 
 import glob
@@ -477,8 +477,10 @@ F1M = [
 F1M_SANITIZE = ['-fsanitize=address,undefined', '-fsanitize-recover=address,undefined']
 F1M_SAN_FLAGS = [f for f in F1M_FLAGS if f not in ('-O2', '-Werror', '-Wno-nullability-completeness')] + ['-O1', '-g1'] + F1M_SANITIZE
 F1M_SAN_CORE = Objects(F1M_PORTABLE, F1M_SAN_FLAGS, HOST)
-F1M_SAN = [Program(f'f1m_{t}_test_san', [Objects([f'test/f1m/{t}_test.cpp'], F1M_SAN_FLAGS, HOST), F1M_SAN_CORE],
-                   ldflags=F1M_SANITIZE + ['-pthread'], when='sanitizers') for t in ('core', 'live')]
+F1M_SAN = {t: Program(f'f1m_{t}_test_san', [Objects([f'test/f1m/{t}_test.cpp'], F1M_SAN_FLAGS, HOST), F1M_SAN_CORE],
+                      ldflags=F1M_SANITIZE + ['-pthread'], when='sanitizers') for t in ('core', 'live')}
+# The live test takes minutes with the sanitizers, so it runs in this many parts side by side.
+F1M_SAN_LIVE_PARTS = 6
 
 JSON = [
     Program('json_test.obj', [Objects(['test/json/json_test.cpp'], JSON_FLAGS, WINDOWS)], 'obj'),
@@ -570,8 +572,11 @@ SCRIPTS = [
     Script('json', 'swofty::json unit test', ['bash', 'native/test/run_json_test.sh', '{out}'], programs=JSON),
     Script('f1m', 'F1 Manager 2024 native (loader gate, core, capability table, bridge, sites.h)',
            ['bash', 'native/test/run_f1m_test.sh', '{out}'], programs=F1M),
-    Script('f1m_san', 'F1 Manager 2024 core and live tests with address and undefined behaviour sanitizers',
-           ['bash', 'native/test/run_f1m_san_test.sh', '{out}'], programs=F1M_SAN),
+    Script('f1m_san_core', 'F1 Manager 2024 core test with address and undefined behaviour sanitizers',
+           ['bash', 'native/test/run_f1m_san_test.sh', '{out}', 'core'], programs=[F1M_SAN['core']], group='f1m_san'),
+    *[Script(f'f1m_san_live_{part}', f'F1 Manager 2024 live test with address and undefined behaviour sanitizers, part {part} of '
+             f'{F1M_SAN_LIVE_PARTS}', ['bash', 'native/test/run_f1m_san_test.sh', '{out}', 'live', f'{part}/{F1M_SAN_LIVE_PARTS}'],
+             programs=[F1M_SAN['live']], group='f1m_san') for part in range(1, F1M_SAN_LIVE_PARTS + 1)],
     Script('build_gate', 'Loader build gate unit test', ['bash', 'native/test/run_build_gate_test.sh']),
     Script('apply', 'Live apply paths (scheduler, put-back, context, budgets, sizing, stat ids, reports)',
            ['bash', 'native/test/run_apply_test.sh', '{out}'], programs=APPLY),

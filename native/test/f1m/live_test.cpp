@@ -11659,95 +11659,80 @@ static void row_retry()
     }
 }
 
-int main()
+// The test's sections in their order. None builds on another, so a run may leave some out.
+static std::vector<std::function<void()>> sections()
 {
-    f1m::set_clock(check::test_time);
-    row_retry();
-    database();
-    resolver();
-    hooks();
-    ers_limit();
-    release_card_call();
-    controllers();
-    stage_gate();
-    setup_args();
-    time_scale();
-    time_scale_clears();
-    race();
-    practice_drivers();
-    starting_grid();
-    line_up();
-    race_fields();
-    recording_wire();
+    std::vector<std::function<void()>> all;
+    const auto add = [&](std::function<void()> section) { all.push_back(std::move(section)); };
+    for (void (*section)() :
+         {row_retry, database, resolver, hooks, ers_limit, release_card_call, controllers, stage_gate, setup_args, time_scale,
+          time_scale_clears, race, practice_drivers, starting_grid, line_up, race_fields, recording_wire})
+        add(section);
     for (const Layout &layout : {STEAM, EPIC}) {
-        game = layout;
-        std::printf("the live race on a sim laid out as %s has it\n", layout.build);
-        puppet_apply();
-        puppet_pace();
-        puppet_stand();
-        puppet_screen_open_before();
-        puppet_pit_state();
-        puppet_near();
-        puppet_near_call();
-        race_standing();
-        race_standing_before_start(game);
-        race_replays();
-        race_messages_after_jump();
-        real_practice();
-        puppet_guards();
-        puppet_finish();
-        own_session_orders();
-        room_gone();
-        race_messages(layout);
-        race_state(layout);
-        race_start_hold(layout);
-        race_joined_late(layout);
-        race_restart(layout);
-        race_start_hold_renewed(layout);
-        race_start_hold_swap(layout);
-        race_stand_before_shown(layout);
-        race_weather(layout);
-        tyre_history(layout);
-        session_start(layout);
-        puppet_stand_ends();
+        const auto on_layout = [&](std::function<void()> section) {
+            add([layout, section = std::move(section)] {
+                game = layout;
+                section();
+                game = STEAM;
+            });
+        };
+        on_layout([layout] { std::printf("the live race on a sim laid out as %s has it\n", layout.build); });
+        on_layout(puppet_apply);
+        on_layout(puppet_pace);
+        on_layout(puppet_stand);
+        on_layout(puppet_screen_open_before);
+        on_layout(puppet_pit_state);
+        on_layout(puppet_near);
+        on_layout(puppet_near_call);
+        on_layout(race_standing);
+        on_layout([layout] { race_standing_before_start(layout); });
+        on_layout(race_replays);
+        on_layout(race_messages_after_jump);
+        on_layout(real_practice);
+        on_layout(puppet_guards);
+        on_layout(puppet_finish);
+        on_layout(own_session_orders);
+        on_layout(room_gone);
+        on_layout([layout] { race_messages(layout); });
+        on_layout([layout] { race_state(layout); });
+        on_layout([layout] { race_start_hold(layout); });
+        on_layout([layout] { race_joined_late(layout); });
+        on_layout([layout] { race_restart(layout); });
+        on_layout([layout] { race_start_hold_renewed(layout); });
+        on_layout([layout] { race_start_hold_swap(layout); });
+        on_layout([layout] { race_stand_before_shown(layout); });
+        on_layout([layout] { race_weather(layout); });
+        on_layout([layout] { tyre_history(layout); });
+        on_layout([layout] { session_start(layout); });
+        on_layout(puppet_stand_ends);
     }
-    game = STEAM;
-    race_events_off();
+    add(race_events_off);
     for (const Layout &host : {STEAM, EPIC})
-        for (const Layout &guest : {STEAM, EPIC}) {
-            whole_session(host, guest);
-            practice_knowledge(host, guest);
-            driver_feedback(host, guest);
-            race_events(host, guest);
-            race_laps(host, guest);
-            stint_history(host, guest);
-        }
-    battery_log();
-    career();
-    career_file();
-    autosave_copy();
-    autosave_hold();
-    reflection();
-    game_state();
-    radio();
-    guest_orders();
-    car_setups();
-    drivers();
-    race_incidents();
-    flow();
-    blockers();
-    ai_base();
-    track_guard();
-    heap_guard();
-    sql_guard();
-    track_entry();
-    string_guard();
-    advance_lock();
-    track_fallback();
-    humans();
-    humans_list();
-    humans_day();
-    humans_handback();
-    base64_round_trip();
+        for (const Layout &guest : {STEAM, EPIC})
+            for (void (*section)(const Layout &, const Layout &) :
+                 {whole_session, practice_knowledge, driver_feedback, race_events, race_laps, stint_history})
+                add([=] { section(host, guest); });
+    for (void (*section)() :
+         {battery_log,  career,          career_file,      autosave_copy,  autosave_hold, reflection,     game_state, radio,
+          guest_orders, car_setups,      drivers,          race_incidents, flow,          blockers,       ai_base,    track_guard,
+          heap_guard,   sql_guard,       track_entry,      string_guard,   advance_lock,  track_fallback, humans,     humans_list,
+          humans_day,   humans_handback, base64_round_trip})
+        add(section);
+    return all;
+}
+
+// With no argument every section runs. "2/4" runs the second of four parts, which together run each section once.
+int main(int argc, char **argv)
+{
+    unsigned part = 1, parts = 1;
+    char more;
+    if (argc > 2 || (argc == 2 && (std::sscanf(argv[1], "%u/%u%c", &part, &parts, &more) != 2 || part < 1 || part > parts))) {
+        std::fprintf(stderr, "usage: %s [part/parts]\n", argv[0]);
+        return 2;
+    }
+    f1m::set_clock(check::test_time);
+    const auto all = sections();
+    for (size_t i = part - 1; i < all.size(); i += parts)
+        all[i]();
     return check::done("f1m live");
 }
