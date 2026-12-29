@@ -1,6 +1,7 @@
 use super::SPLIT_AT;
 use super::drag::{Dragged, drop_mark};
-use super::model::{AddonListItem, Sort, anchor, row_of, sort_key};
+use super::folders::FOLDER_H;
+use super::model::{AddonListItem, Sort, anchor, folder_above, row_of, sort_key};
 use super::select::Ticks;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::{Page, Shell};
@@ -416,6 +417,7 @@ impl Shell {
                 .min_h_0()
                 .pb(px(if self.addons.selection.is_empty() { 6. } else { 76. })),
             )
+            .children(self.folder_heading(p, cx))
             .children(self.inline_back(p, cx))
             .child(self.addons.smooth.overlay(&self.addons.scroll, cx))
             .into_any_element()
@@ -423,6 +425,45 @@ impl Shell {
 
     /// Back and the addon's name over the top of the list, while the panel open inline
     /// has its row scrolled away above.
+    /// The heading of the folder being scrolled through, kept at the top of the list until the next item after its
+    /// rows pushes it away.
+    fn folder_heading(&self, p: Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if cx.has_active_drag() {
+            return None;
+        }
+        let scroll = &self.addons.scroll;
+        let top = scroll.logical_scroll_top();
+        let items = &self.addons.list_items;
+        let at = folder_above(items, top.item_ix, top.offset_in_item > px(0.))?;
+        let AddonListItem::Folder {
+            key,
+            count,
+            on,
+            open,
+            members,
+            ..
+        } = &items[at]
+        else {
+            return None;
+        };
+        let next = items[at + 1..]
+            .iter()
+            .position(|item| !matches!(item, AddonListItem::Addon { nested: Some(_), .. }))
+            .and_then(|n| scroll.bounds_for_item(at + 1 + n))
+            .map(|b| b.top() - scroll.viewport_bounds().top() - px(FOLDER_H));
+        let row = self.folder_row(key, *count, *on, *open, members, p, cx);
+        Some(
+            div()
+                .id("addon-list-folder-heading")
+                .absolute()
+                .top(next.map_or(px(0.), |y| y.min(px(0.)).max(-px(FOLDER_H))))
+                .left_0()
+                .right_0()
+                .block_mouse_except_scroll()
+                .child(row),
+        )
+    }
+
     fn inline_back(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.layout.content_width >= SPLIT_AT {
             return None;

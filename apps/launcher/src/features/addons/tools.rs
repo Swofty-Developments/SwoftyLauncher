@@ -399,7 +399,7 @@ impl Shell {
             .child(
                 v_flex()
                     .gap(px(6.))
-                    .child(heading(tr("Tools"), 44.))
+                    .child(heading(tr("My tools"), 44.))
                     .child(
                         div()
                             .text_size(font_px(15.5))
@@ -614,7 +614,7 @@ mod tests {
         view_width("Addons", Some(84))
             + view_width("Shaders", None)
             + view_width("Saves", None)
-            + view_width("Tools", Some(7))
+            + view_width("My tools", Some(7))
             + 12.
     }
 

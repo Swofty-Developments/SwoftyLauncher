@@ -25,7 +25,7 @@ Type in the search field above the list to search names, ids, authors and descri
 | **Type** | What it changes: Database, Archives, Text & UI, Simplified, Files, Code. Simplified is a mod merged into the game's shader packages, as the Simplified Suite loads `.serps` mods. |
 | **Source** | Built in, DB Editor, Imported, Installed. Imported addons come from the [Simplified Importer](/using/mods). |
 | **Sort** | Load order, Name, Author, On first |
-| **On**, **Off**, **Has updates**, **Problems**, **Has conflicts** | Toggles that show only addons in that state. The first four are one choice at a time. **Problems** and **Has conflicts** show only while an addon has them. |
+| **On**, **Off**, **Has updates**, **Has conflicts** | Toggles that show only addons in that state. The first three are one choice at a time. **Has conflicts** shows only while an addon has one. |
 
 Under its name, each row shows the addon's category, its types and a tag with its source. An addon that turns on an experimental feature of the game's core, such as the [overlay](/reference/std/overlay) or a [shader pack](/reference/addons/shader-packs)'s look, also has a **Uses experimental features** tag, and its panel lists the features. Tags also say what the addon does in game: **Draws over the game** (the overlay) and **Changes the picture** (a shader pack's look). Its panel lists them under **In game**. Each value shows how many addons match. **Clear** removes the search and every filter. An open panel closes when its addon no longer matches.
 
