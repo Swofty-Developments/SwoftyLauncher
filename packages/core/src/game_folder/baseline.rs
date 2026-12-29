@@ -206,7 +206,11 @@ impl Hashes {
         for (path, stamp) in new.into_iter().zip(stamps) {
             let kept = stamp.and_then(|now| {
                 let (was, sha) = linked.get(&now.id?)?;
-                now.same(was).then(|| (Some(now), sha.clone()))
+                // FAT32 and exFAT on Linux make their file numbers up and can give one to another file later, with a
+                // change time that follows the write time. They have no hard links, so a file without one is read.
+                // `links` isn't looked up on Windows.
+                let numbered = cfg!(windows) || now.links > 1;
+                (numbered && now.same(was)).then(|| (Some(now), sha.clone()))
             });
             match kept {
                 Some(kept) => found.push((path, kept)),
@@ -894,6 +898,26 @@ mod tests {
         std::fs::write(&kept, "three").unwrap();
         let third = linked_by_build(&data, &kept, 3);
         assert_eq!(hashes.sha256_all(&[&third]).unwrap(), [sha256_bytes(b"three")]);
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_file_with_one_link_is_known_by_its_number_only_on_windows() {
+        let data = std::env::temp_dir().join(format!("swofty-hashes-single-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(&data).unwrap();
+        let (file, moved) = (data.join("f.bin"), data.join("moved.bin"));
+        std::fs::write(&file, "one").unwrap();
+        age(&file, 3600);
+        let mut hashes = Hashes::load(&data);
+        hashes.sha256_all(&[&file]).unwrap();
+        hashes.wrote(&file, "known");
+        std::fs::rename(&file, &moved).unwrap();
+        let want = match cfg!(windows) {
+            true => "known".to_owned(),
+            false => sha256_bytes(b"one"),
+        };
+        assert_eq!(hashes.sha256_all(&[&moved]).unwrap(), [want]);
         std::fs::remove_dir_all(&data).ok();
     }
 
