@@ -1147,7 +1147,7 @@ impl Shell {
                         this.update_discord_presence();
                     }
                     drop(step);
-                    this.manager_tick(cx);
+                    this.manager_each_second(cx);
                     this.follow_games(cx);
                     if this.games.side().is_some_and(|s| s.def.caps().levels) {
                         this.take_level_events(cx);
