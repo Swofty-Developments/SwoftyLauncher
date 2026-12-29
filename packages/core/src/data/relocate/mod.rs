@@ -233,6 +233,9 @@ struct Journal {
     to_existed: bool,
     #[serde(default)]
     kind: Kind,
+    /// Set while the folder goes to `to` by rename: nothing is copied, so there is no second copy of it.
+    #[serde(default)]
+    rename: bool,
 }
 
 impl Journal {
@@ -247,6 +250,11 @@ impl Journal {
 
     fn clear(&self) {
         std::fs::remove_file(Self::path(&self.default)).ok();
+    }
+
+    /// Whether the rename was done. `to` is then the only copy: nothing is mirrored into it, and nothing is deleted.
+    fn renamed_away(&self) -> bool {
+        self.rename && !blank(&self.to)
     }
 }
 
@@ -449,6 +457,24 @@ fn aside(default: &Path) -> PathBuf {
         .unwrap_or_else(|| default.with_file_name(format!("{name}.old")))
 }
 
+/// A name beside the default place for a folder that isn't the old one. Never the old folder's own, which would have
+/// it taken for that.
+fn kept_name(j: &Journal) -> PathBuf {
+    let first = aside(&j.default);
+    if first != j.aside {
+        return first;
+    }
+    let name = first
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    (2..)
+        .map(|i| j.default.with_file_name(format!("{name}-{i}")))
+        .find(|p| !exists(p))
+        .unwrap_or(first)
+}
+
 /// Moves the data folder as `plan` says. A rename finishes the move; a copy
 /// leaves it for [`recover`], and until then nothing has changed for the
 /// launcher. On any failure or cancel the old folder is as it was and the
@@ -459,7 +485,7 @@ pub fn move_data(
     progress: &dyn Progress,
     cancel: &AtomicBool,
 ) -> Result<Moved, Error> {
-    let journal = Journal {
+    let mut journal = Journal {
         from: plan.from.clone(),
         to: plan.to.clone(),
         default: plan.default.clone(),
@@ -467,22 +493,27 @@ pub fn move_data(
         aside: aside(&plan.default),
         to_existed: plan.to_existed,
         kind: Kind::Move,
+        rename: plan.same_volume,
     };
     journal.save()?;
     history::record(&plan.default, &plan.from, "moved the data folder");
-    if plan.same_volume && renamed(&journal, ops) {
-        progress.report(1.0, "");
-        return match finish(&journal, ops, 1) {
-            Ok(done) => Ok(Moved {
-                method: Method::Renamed,
-                switched: true,
-                leftover: done.leftover,
-            }),
-            Err(e) => {
-                abort(&journal, ops);
-                Err(e)
-            }
-        };
+    if journal.rename {
+        if renamed(&journal, ops) {
+            progress.report(1.0, "");
+            return match finish(&journal, ops, 1) {
+                Ok(done) => Ok(Moved {
+                    method: Method::Renamed,
+                    switched: true,
+                    leftover: done.leftover,
+                }),
+                Err(e) => {
+                    abort(&journal, ops);
+                    Err(e)
+                }
+            };
+        }
+        journal.rename = false;
+        journal.save().inspect_err(|_| journal.clear())?;
     }
     progress.report(0.0, "");
     let total = plan.bytes.max(1) as f32;
@@ -558,6 +589,14 @@ fn holds(path: &Path) -> bool {
     std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
 }
 
+/// Whether nothing is at `path`, or an empty folder. A folder that can't be read is not blank.
+fn blank(path: &Path) -> bool {
+    match std::fs::read_dir(path) {
+        Ok(mut d) => d.next().is_none(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Removes the empty folder a power cut leaves at the default place: a junction is a plain folder until its target is
 /// set. An empty data folder stays when nothing of it is anywhere else.
 fn remove_stray(j: &Journal) {
@@ -571,9 +610,11 @@ fn remove_stray(j: &Journal) {
 }
 
 /// The old folder, wherever the move has got to. A folder at the default place isn't it when the default was a link, or
-/// once the old one is aside.
+/// once the old one is aside. A folder that was renamed to the new place left none behind.
 fn old_folder(j: &Journal) -> Option<PathBuf> {
-    if j.linked {
+    if j.renamed_away() {
+        None
+    } else if j.linked {
         exists(&j.from).then(|| j.from.clone())
     } else if exists(&j.aside) {
         Some(j.aside.clone())
@@ -627,7 +668,7 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
         }
         // Not the old folder, so nothing in it goes to the new one. It is kept beside the default place.
         Spot::Folder => {
-            let kept = aside(&j.default);
+            let kept = kept_name(j);
             set_aside(j, &kept)?;
             trail::note(
                 &j.default,
@@ -726,7 +767,7 @@ fn set_aside(j: &Journal, aside: &Path) -> Result<bool, Error> {
 }
 
 fn undo_switch(j: &Journal, ops: &Ops, kept_old: bool) {
-    if exists(&j.default) {
+    if exists(&j.default) || j.renamed_away() {
         return;
     }
     if j.linked {
@@ -740,7 +781,8 @@ fn undo_switch(j: &Journal, ops: &Ops, kept_old: bool) {
 
 fn cleanup(j: &Journal) -> Recovered {
     let old = if j.linked { &j.from } else { &j.aside };
-    let leftover = if exists(old) && !same_path(old, &j.to) {
+    // A rename copies nothing, so whatever is at the old place now is not a second copy of anything.
+    let leftover = if !j.rename && exists(old) && !same_path(old, &j.to) {
         let pending = Pending {
             old: old.clone(),
             to: j.to.clone(),
@@ -855,6 +897,10 @@ fn abort(j: &Journal, ops: &Ops) {
         return;
     }
     remove_stray(j);
+    if j.renamed_away() {
+        rename_back(j, ops);
+        return;
+    }
     if !j.linked && exists(&j.aside) && exists(&j.default) {
         std::fs::rename(&j.default, aside(&j.default)).ok();
     }
@@ -869,21 +915,64 @@ fn abort(j: &Journal, ops: &Ops) {
         if !exists(&j.from) && exists(&j.to) && std::fs::rename(&j.to, &j.from).is_ok() && j.to_existed {
             std::fs::create_dir(&j.to).ok();
         }
-        if exists(&j.from) && !matches!(spot(&j.default), Spot::Link(t) if same_path(&t, &j.from)) {
-            if exists(&j.default) && link::remove(&j.default).is_err() {
-                std::fs::rename(&j.default, aside(&j.default)).ok();
-            }
-            (ops.link)(&j.from, &j.default).ok();
-        }
+        relink(j, ops);
     }
     let back = if j.linked { &j.from } else { &j.default };
     let old_intact = old_folder(j).is_some_and(|old| old == *back && (holds(&old) || !holds(&j.to)));
-    if old_intact && exists(&j.to) {
+    if !j.rename && old_intact && exists(&j.to) {
         if j.to_existed {
             copy::empty(&j.to).ok();
         } else {
             copy::remove(&j.to).ok();
         }
+    }
+    j.clear();
+}
+
+/// Points the default path back at the folder a linked move started from.
+fn relink(j: &Journal, ops: &Ops) {
+    if exists(&j.from) && !matches!(spot(&j.default), Spot::Link(t) if same_path(&t, &j.from)) {
+        if exists(&j.default) && link::remove(&j.default).is_err() {
+            std::fs::rename(&j.default, kept_name(j)).ok();
+        }
+        (ops.link)(&j.from, &j.default).ok();
+    }
+}
+
+/// Undoes a rename: `to` goes back to where it came from, and whatever turned up there since is kept beside it. When it
+/// can't go back, the journal stays for the next start to finish the move.
+fn rename_back(j: &Journal, ops: &Ops) {
+    let home = if j.linked { &j.from } else { &j.default };
+    match spot(home) {
+        Spot::Link(_) => {
+            link::remove(home).ok();
+        }
+        Spot::Folder if std::fs::remove_dir(home).is_err() => {
+            let kept = if j.linked { aside(home) } else { kept_name(j) };
+            if std::fs::rename(home, &kept).is_ok() {
+                trail::note(
+                    &j.default,
+                    &format!("data move: kept another folder found there as {}", kept.display()),
+                );
+            }
+        }
+        Spot::Folder | Spot::Missing => {}
+    }
+    if exists(home) || (ops.rename)(&j.to, home).is_err() {
+        trail::note(
+            &j.default,
+            &format!(
+                "data move: could not put {} back, the next start finishes the move",
+                j.to.display()
+            ),
+        );
+        return;
+    }
+    if j.to_existed {
+        std::fs::create_dir(&j.to).ok();
+    }
+    if j.linked {
+        relink(j, ops);
     }
     j.clear();
 }
@@ -899,7 +988,7 @@ pub fn recover(default: &Path, ops: &Ops) -> Option<Result<Recovered, Error>> {
 fn recover_trying(default: &Path, ops: &Ops, tries: u32) -> Option<Result<Recovered, Error>> {
     let path = Journal::path(default);
     let text = std::fs::read_to_string(&path).ok()?;
-    let journal: Journal = match serde_json::from_str(&text) {
+    let mut journal: Journal = match serde_json::from_str(&text) {
         Ok(j) => j,
         Err(e) => {
             std::fs::remove_file(&path).ok();
@@ -915,6 +1004,14 @@ fn recover_trying(default: &Path, ops: &Ops, tries: u32) -> Option<Result<Recove
             journal.to.display()
         ),
     );
+    // The rename never happened, so the move goes on as a copy. That is recorded before anything is copied.
+    if journal.rename && !journal.renamed_away() {
+        journal.rename = false;
+        if let Err(e) = journal.save() {
+            trail::note(default, &format!("data move: {e}; nothing was changed"));
+            return Some(Err(e));
+        }
+    }
     let began = std::time::Instant::now();
     Some(match finish(&journal, ops, tries) {
         Ok(done) => {

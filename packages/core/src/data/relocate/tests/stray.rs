@@ -1,6 +1,8 @@
 //! A power cut while the link is made: on Windows it leaves an empty folder at the default place, which is not the
 //! data folder and must never be taken for it.
 
+use std::io::ErrorKind;
+
 use super::*;
 
 /// Makes the folder a junction starts as and gets no further.
@@ -125,7 +127,7 @@ fn an_empty_folder_left_at_the_default_place_is_no_reason_to_delete_the_new_fold
 
 #[test]
 fn what_a_program_wrote_at_the_default_place_after_the_cut_is_kept_beside_it() {
-    for case in CASES.into_iter().filter(|c| !c.renames) {
+    for case in CASES {
         let cut = case.cut();
         write(&cut.default.join("config.json"), "{\"fresh\":true}");
         let done = recover(&cut.default, &cut.ops).unwrap();
@@ -141,7 +143,7 @@ fn what_a_program_wrote_at_the_default_place_after_the_cut_is_kept_beside_it() {
 
 #[test]
 fn what_a_program_wrote_after_the_cut_doesnt_stop_the_old_folder_from_coming_back() {
-    for case in CASES.into_iter().filter(|c| !c.renames) {
+    for case in CASES {
         let cut = case.cut();
         write(&cut.default.join("config.json"), "{\"fresh\":true}");
         let failing = Ops {
@@ -203,4 +205,219 @@ fn a_found_folder_is_still_used_after_a_cut() {
         assert_eq!(link::target(&default), Some(found), "linked: {linked}");
         whole(&default);
     }
+}
+
+/// Makes the link and gets no further, which leaves the journal behind.
+fn linked_then_cut(to: &Path, at: &Path) -> std::io::Result<()> {
+    link::create(to, at)?;
+    panic!("power cut");
+}
+
+fn blocked_rename() -> Ops {
+    Ops {
+        rename: |_, _| Err(std::io::Error::from(ErrorKind::PermissionDenied)),
+        ..SAME_VOLUME
+    }
+}
+
+fn saved(default: &Path) -> Journal {
+    serde_json::from_str(&read(&Journal::path(default))).unwrap()
+}
+
+/// Whether `config.json`, written after a cut, is still beside the default place.
+fn kept_beside(default: &Path) -> bool {
+    ["Swofty.old", "Swofty.old-2"]
+        .iter()
+        .any(|n| default.with_file_name(n).join("config.json").exists())
+}
+
+fn renames(linked: bool) -> Case {
+    Case {
+        linked,
+        renames: true,
+    }
+}
+
+/// The new folder holds the move's data and nothing a program wrote after the cut.
+fn moved_and_kept(cut: &Cut) {
+    assert_eq!(link::target(&cut.default), Some(cut.to.clone()));
+    finish_delete(&cut.default);
+    whole(&cut.to);
+    assert!(!cut.to.join("config.json").exists());
+    assert!(kept_beside(&cut.default));
+    assert!(!journal_left(&cut.default));
+}
+
+#[test]
+fn a_default_place_that_is_gone_or_made_again_after_a_rename_is_not_the_old_folder() {
+    for linked in [false, true] {
+        let cut = renames(linked).cut();
+        std::fs::remove_dir(&cut.default).unwrap();
+        recover(&cut.default, &cut.ops).unwrap().unwrap();
+        assert_eq!(link::target(&cut.default), Some(cut.to.clone()), "{linked}");
+        whole(&cut.to);
+
+        let cut = renames(linked).cut();
+        std::fs::remove_dir(&cut.default).unwrap();
+        write(&cut.default.join("config.json"), "{}");
+        if linked {
+            write(&cut.first.join("config.json"), "{}");
+        }
+        recover(&cut.default, &cut.ops).unwrap().unwrap();
+        moved_and_kept(&cut);
+        assert_eq!(cut.first.join("config.json").exists(), linked, "{linked}");
+    }
+}
+
+#[test]
+fn a_folder_made_at_the_first_place_is_kept_when_a_rename_is_undone() {
+    let cut = renames(true).cut();
+    write(&cut.first.join("config.json"), "{}");
+    let failing = Ops {
+        link: no_link_to_the_new_place,
+        ..SAME_VOLUME
+    };
+    recover_trying(&cut.default, &failing, 2).unwrap().unwrap_err();
+    assert_eq!(link::target(&cut.default), Some(cut.first.clone()));
+    whole(&cut.first);
+    assert!(!cut.first.join("config.json").exists());
+    assert!(cut.first.with_file_name("First.old").join("config.json").exists());
+}
+
+#[test]
+fn a_cut_during_the_recovery_of_a_rename_keeps_both_folders() {
+    for linked in [false, true] {
+        for link in [
+            cut_short as fn(&Path, &Path) -> std::io::Result<()>,
+            linked_then_cut,
+        ] {
+            let cut = renames(linked).cut();
+            write(&cut.default.join("config.json"), "{}");
+            let ops = Ops { link, ..SAME_VOLUME };
+            std::panic::catch_unwind(|| recover(&cut.default, &ops)).unwrap_err();
+            recover(&cut.default, &cut.ops).unwrap().unwrap();
+            moved_and_kept(&cut);
+        }
+    }
+}
+
+#[test]
+fn a_cut_while_a_rename_is_undone_loses_nothing() {
+    let before: fn(&Path, &Path) -> std::io::Result<()> = |_, _| panic!("power cut");
+    let after: fn(&Path, &Path) -> std::io::Result<()> = |from, to| {
+        std::fs::rename(from, to)?;
+        panic!("power cut");
+    };
+    for linked in [false, true] {
+        for rename in [before, after] {
+            let cut = renames(linked).cut();
+            write(&cut.default.join("config.json"), "{}");
+            let ops = Ops {
+                rename,
+                link: no_link_to_the_new_place,
+                ..SAME_VOLUME
+            };
+            std::panic::catch_unwind(|| recover_trying(&cut.default, &ops, 1)).unwrap_err();
+            recover(&cut.default, &cut.ops).unwrap().unwrap();
+            moved_and_kept(&cut);
+        }
+    }
+}
+
+#[test]
+fn a_rename_that_cannot_be_undone_is_finished_at_the_next_start() {
+    for linked in [false, true] {
+        let cut = renames(linked).cut();
+        write(&cut.default.join("config.json"), "{}");
+        let ops = Ops {
+            link: no_link_to_the_new_place,
+            ..blocked_rename()
+        };
+        recover_trying(&cut.default, &ops, 1).unwrap().unwrap_err();
+        assert!(journal_left(&cut.default), "{linked}");
+        whole(&cut.to);
+        recover(&cut.default, &cut.ops).unwrap().unwrap();
+        moved_and_kept(&cut);
+    }
+}
+
+#[test]
+fn a_cut_before_the_rename_leaves_a_move_that_copies() {
+    for link_works in [true, false] {
+        for to_existed in [false, true] {
+            let dir = temp("cut-journal");
+            let (default, to) = (dir.join("Swofty"), dir.join("D/New"));
+            seed(&default);
+            if to_existed {
+                std::fs::create_dir_all(&to).unwrap();
+            }
+            let ops = Ops {
+                rename: |_, _| panic!("power cut"),
+                ..SAME_VOLUME
+            };
+            let p = plan(&loc(&default), &to, &ops).unwrap();
+            std::panic::catch_unwind(|| move_data(&p, &ops, &Quiet, &no_cancel())).unwrap_err();
+            assert!(saved(&default).rename);
+            if link_works {
+                recover(&default, &SAME_VOLUME).unwrap().unwrap();
+                assert_eq!(link::target(&default), Some(to.clone()));
+                finish_delete(&default);
+                whole(&to);
+                assert!(!dir.join("Swofty.old").exists());
+            } else {
+                let failing = Ops {
+                    link: no_link_to_the_new_place,
+                    ..SAME_VOLUME
+                };
+                recover_trying(&default, &failing, 2).unwrap().unwrap_err();
+                assert!(spot_is_folder(&default));
+                whole(&default);
+                assert!(!journal_left(&default));
+            }
+        }
+    }
+}
+
+struct CutCopy;
+
+impl Progress for CutCopy {
+    fn report(&self, done: f32, _: &str) {
+        assert!(done <= 0.0, "power cut");
+    }
+}
+
+#[test]
+fn a_cut_during_the_copy_after_a_blocked_rename_is_finished_as_a_copy() {
+    let dir = temp("cut-copy");
+    let (default, to) = (dir.join("Swofty"), dir.join("D/New"));
+    seed(&default);
+    let ops = blocked_rename();
+    let p = plan(&loc(&default), &to, &ops).unwrap();
+    std::panic::catch_unwind(|| move_data(&p, &ops, &CutCopy, &no_cancel())).unwrap_err();
+    assert!(!saved(&default).rename);
+    recover(&default, &ops).unwrap().unwrap();
+    assert_eq!(link::target(&default), Some(to.clone()));
+    finish_delete(&default);
+    whole(&to);
+    assert!(!dir.join("Swofty.old").exists());
+}
+
+#[test]
+fn a_journal_from_before_renames_were_recorded_is_still_read() {
+    let dir = temp("old-journal");
+    let (default, to) = (dir.join("Swofty"), dir.join("D/New"));
+    seed(&default);
+    let journal = serde_json::json!({
+        "from": default,
+        "to": to,
+        "default": default,
+        "linked": false,
+        "aside": dir.join("Swofty.old"),
+        "to_existed": false,
+    });
+    write(&Journal::path(&default), &journal.to_string());
+    assert!(!saved(&default).rename);
+    recover(&default, &SAME_VOLUME).unwrap().unwrap();
+    assert_eq!(link::target(&default), Some(to.clone()));
+    whole(&to);
 }

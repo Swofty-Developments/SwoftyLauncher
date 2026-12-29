@@ -516,6 +516,7 @@ fn recover_finishes_a_rename_that_crashed_before_the_link() {
         aside: dir.join("Swofty.old"),
         to_existed: false,
         kind: Kind::Move,
+        rename: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -539,6 +540,7 @@ fn recover_rolls_back_a_copy_that_no_longer_matches() {
         aside: dir.join("Swofty.old"),
         to_existed: false,
         kind: Kind::Move,
+        rename: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(&to).unwrap();
