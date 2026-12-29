@@ -266,52 +266,36 @@ SWOFTY_ADDON()
 - **`career::block(mode, title, body)`** is a guard too, with the same log lines and popup.
 - **Guards are the only popups.** Anything else that didn't apply shows as a status line on the addon's tile in ADDON SETTINGS and in the launcher.
 
-The core also runs a **dependency guard** at every point: a career's dependencies on `career.load`, and record requirements on `career.content.open` and `era.box.open`. The popups it writes:
+Career dependencies are checked as a career is picked on **Resume Career**. When it needs an addon this profile doesn't have on, or has on at another version, it doesn't load on that press. The core asks **Load Anyway** or **Back** in a popup titled "Add-ons do not match":
 
 ```text
-Missing addons for this career
-  This career was made with Sochi Autodrom (mod.sochi). Turn it on in the launcher, then load it again.
-  The career hasn't been loaded, so none of its progress is lost.
+Add-ons do not match
+  This career was made with add-ons this profile does not have on: Sochi Autodrom. Loading it anyway can
+  break it.
 
-Missing addons for this career
-  This career was made with 2 addons that are off: Sochi Autodrom (mod.sochi) and R&D: Tyres & Thermal
-  Management (swofty.rnd-tyres-thermal). Turn them on in the launcher, then load it again.
+Add-ons do not match
+  This career was saved with other versions of add-ons this profile has on: Sochi Autodrom (needs ^1.1.0,
+  installed 1.0.0). Loading it anyway can break it.
 
-Missing addons for this career
-  This career was made with Sochi Autodrom 1.1.0 (mod.sochi), and 1.0.0 is installed. Update it in the
-  launcher's Addon Browser, then load the career again.
-
-F1 2017 (V10) can't start
-  F1 2017 (V10) builds on F1 2017 GP/TT Addon (swofty.classic-seasons-2017), which is off. Turn it on in the
-  launcher, then pick the box again.
+Add-ons do not match
+  This career was made with add-ons this profile does not have on: R&D: Tyres & Thermal Management. It was
+  saved with other versions of: Sochi Autodrom (needs ^1.1.0, installed 1.0.0). Loading it anyway can break
+  it.
 ```
 
-```text
-[guards] career.load: driver_career (continue, route 'solo_career_continue_driver', career
-         f1_career_progressive/pg-1849223-max_verstappen); blocked by deps: mod.sochi off
-[guards] route 'solo_career_continue_driver' cancelled; the player stays on the menu and the popup is queued
-[guards] era.box.open: mod.esp/f1_2017_v10 blocked by deps: content.package swofty.classic-seasons-2017/f1_2017
-         unresolved (swofty.classic-seasons-2017 off)
-```
+A version is shown as what the career needs, or as the one it was saved with when its record names no requirement. Each of the two lists names four addons at most, then says how many more there are.
 
-### When a box can't apply
-
-A box's rules apply live, through game functions the core binds for each game build. After a game update, or on the EA build, a binding can be missing. Then:
-
-- **A Grand Prix or Time Trial box** shows a guard with **Play anyway**. The box runs with the values the core couldn't change.
-- **A career** stops, with no Play anyway.
+Where the game can't raise the question on its Continue screen, the popup ends "Loading it can break it. Press the career again to load it anyway, or press Back." instead. `SWOFTY_RESUME_GATE=0` turns this check off.
 
 ```text
-F1 2016 can't apply all of its rules on this game version
-  Track fuel and laps will be the 2026 values. Swofty Launcher will fix this in an update.
-  [Play anyway]  [Back]
+[career] resume gate: slot 3 key 00000000000f4240: Missing: Sochi Autodrom; held for the prompt
 ```
 
 ### At the season break
 
 Each season of a career uses a box, chosen when the career was created. When the pack that provides the next season's box is missing at the season break:
 
-- **A pack that brings rules or systems** stops the career. The guard shows the missing-addons popup, and the career doesn't load into that season until the pack is back.
+- **A pack that brings rules or systems** stops the career. It doesn't load into that season until the pack is back.
 - **A pack that only brings cars and looks** falls back to the stock year. The season plays with the stock cars, and the pack's tile shows a status line. There's no popup.
 
 ## Careers remember what they were made with
