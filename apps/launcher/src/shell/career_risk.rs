@@ -62,6 +62,7 @@ impl Shell {
                                 let both = Accepted {
                                     careers: true,
                                     seasons: true,
+                                    old_copies: true,
                                 };
                                 s.start_side_with(opening, false, both, window, cx)
                             })

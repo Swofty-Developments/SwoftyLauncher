@@ -2729,5 +2729,11 @@
   "Show versions": "Показать версии",
   "Restore anyway": "Всё равно восстановить",
   "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "В нём нет команды для {careers}. Если позже восстановить только эту карьеру, она вернётся без своей команды. Чтобы вернуть её, восстановите в разделе «Версии» всю версию, которую лаунчер сохраняет сейчас.",
-  "The launcher could not check whether your My Team careers keep their team.": "Лаунчер не смог проверить, сохранятся ли команды у ваших карьер «Моя команда»."
+  "The launcher could not check whether your My Team careers keep their team.": "Лаунчер не смог проверить, сохранятся ли команды у ваших карьер «Моя команда».",
+  "Old launcher files in the game folder": "Старые файлы лаунчера в папке игры",
+  "The game folder has an old copy of a file Swofty Launcher adds ({count} file in F1Manager24/Content/Paks). The game loads it over the current one, so add-ons turned on since, such as a new season, may not show. Moving it puts it in the launcher's data folder, and nothing is deleted.": ["В папке игры лежит старая копия файлов, которые добавляет Swofty Launcher ({count} файл в F1Manager24/Content/Paks). Игра загружает её вместо текущих, поэтому дополнения, включённые позже, например новый сезон, могут не появиться. При перемещении она попадёт в папку данных лаунчера, ничего не удаляется.", "В папке игры лежит старая копия файлов, которые добавляет Swofty Launcher ({count} файла в F1Manager24/Content/Paks). Игра загружает её вместо текущих, поэтому дополнения, включённые позже, например новый сезон, могут не появиться. При перемещении она попадёт в папку данных лаунчера, ничего не удаляется.", "В папке игры лежит старая копия файлов, которые добавляет Swofty Launcher ({count} файлов в F1Manager24/Content/Paks). Игра загружает её вместо текущих, поэтому дополнения, включённые позже, например новый сезон, могут не появиться. При перемещении она попадёт в папку данных лаунчера, ничего не удаляется."],
+  "Move and start": "Переместить и запустить",
+  "They are in {folder}.": "Они в папке {folder}.",
+  "Old files moved": "Старые файлы перемещены",
+  "Nothing was moved": "Ничего не перемещено"
 }

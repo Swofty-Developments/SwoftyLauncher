@@ -2729,5 +2729,11 @@
   "Show versions": "查看版本",
   "Restore anyway": "仍然恢复",
   "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "其中没有 {careers} 的车队。以后如果只恢复该生涯，它会在没有车队的情况下返回。要找回它，请在“版本”中恢复启动器现在保存的完整版本。",
-  "The launcher could not check whether your My Team careers keep their team.": "启动器无法确认你的我的车队生涯是否会保留车队。"
+  "The launcher could not check whether your My Team careers keep their team.": "启动器无法确认你的我的车队生涯是否会保留车队。",
+  "Old launcher files in the game folder": "游戏文件夹中有旧的启动器文件",
+  "The game folder has an old copy of a file Swofty Launcher adds ({count} file in F1Manager24/Content/Paks). The game loads it over the current one, so add-ons turned on since, such as a new season, may not show. Moving it puts it in the launcher's data folder, and nothing is deleted.": ["游戏文件夹中有一份 Swofty Launcher 添加的文件的旧副本（F1Manager24/Content/Paks 中有 {count} 个文件）。游戏会优先加载它们而不是当前文件，因此之后启用的插件（例如新赛季）可能不会出现。移动后它们会放到启动器的数据文件夹中，不会删除任何内容。"],
+  "Move and start": "移动并开始",
+  "They are in {folder}.": "文件位于 {folder}。",
+  "Old files moved": "旧文件已移动",
+  "Nothing was moved": "未移动任何文件"
 }
