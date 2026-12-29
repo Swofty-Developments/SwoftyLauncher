@@ -322,8 +322,6 @@ Before you pick a box, it prints `no box track lists yet: the core writes them i
 | `swofty laps list` | List the Time Trial laps waiting to upload and the ones sent, with their status |
 | `swofty laps upload [<file.swlap>]` | Upload the waiting laps now, or one lap file |
 | `swofty laps open` | Print the address of the Time Trial boards |
-| `swofty laps bridge-test <file>` | Send one in-game bridge request file, in the format the game writes to `swofty/tt/outbox`, to the server and print the answer |
-| `swofty laps toast-test [--record]` | Show a made-up lap position toast in the running Time Trial session; `--record` shows the **NEW RECORD** form |
 
 See [Laps](/std/systems/laps).
 
@@ -344,7 +342,7 @@ Standalone Tools are programs that work with the launcher.
 
 ## `swofty dev`
 
-These commands need [Developer mode](/std/launcher#developer-mode). `<folder>` is the current folder when left out.
+Apart from `on` and `off`, these commands need [Developer mode](/std/launcher#developer-mode). `<folder>` is the current folder when left out.
 
 | Command | Purpose |
 |---|---|
@@ -368,7 +366,7 @@ These commands need [Developer mode](/std/launcher#developer-mode). `<folder>` i
 | `swofty test session <time_trial\|grand_prix> [<box>] [<track>] [<key>=<value>]…` | Start F1 25 straight into a session, with no title or menu, then take commands as the shell does |
 | `swofty test fixture capture\|list\|check` | Capture, list and check fixtures: saved games in a known state |
 
-`<path>` is an addon folder, its tests folder or a `.test.json` file. `plan` and `run` take `-t <tag>` and `--id <id>` to pick tests, and `--json`. `run`, `shell` and `session` take `--wait <time>` (30 minutes by default) and `--take-over` for when the game is already running. `shell` and `session` take `--addon <id>` to turn on an installed addon, and `--fixture <fixture>` to start in the save sandbox. See [Testing your addon](/std/testing).
+`<path>` is an addon folder, its tests folder or a `.test.json` file. `plan` and `run` take `-t <tag>` and `--id <id>` to pick tests, and `--json`. `run`, `shell` and `session` take `--wait <time>` (30 minutes by default) and `--take-over` for when the game is already running. `shell` and `session` take `--addon <id>` to turn on an installed addon, and `--fixture <fixture>` to start in the save sandbox. Without `--fixture`, a new Grand Prix in `test session` overwrites the profile save's Grand Prix. See [Testing your addon](/std/testing).
 
 ## `swofty hud`
 
