@@ -17,7 +17,7 @@ use swofty_core::games::{
 use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
 use swofty_core::session::Config;
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trf, trn};
 
 use crate::features::browser::Browser;
 use crate::features::career_notice::{SeenSeasons, seasons_to_ask};
@@ -26,6 +26,7 @@ use crate::shell::notices::{Notification, Notify};
 use crate::shell::tabs::Tab;
 use crate::shell::{Page, Shell};
 use crate::ui::Answers;
+use crate::ui::scale::px;
 
 /// How often a running game is checked for having closed.
 const TICK: Duration = Duration::from_secs(1);
@@ -122,6 +123,8 @@ pub(crate) struct Accepted {
     /// Careers that need add-on tracks, and the question of which track old rounds were.
     pub(crate) careers: bool,
     pub(crate) seasons: bool,
+    /// Starting with the old copy of the launcher's files left in the game folder.
+    pub(crate) old_copies: bool,
 }
 
 /// Where Play stands for a [`Side`].
@@ -1387,6 +1390,7 @@ impl Shell {
         let shelf = side.shelf;
         let room = game == GameId::F1Manager24 && self.manager_starting();
         let check_seasons = asks_seasons(&opening, room, accepted);
+        asks.ask_old_copies = !room && !accepted.old_copies;
         let intent = self.manager_intent().filter(|_| room);
         let token = self.manager_token();
         crate::app::app_log::note(&format!(
@@ -1565,11 +1569,12 @@ impl Shell {
                         this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
+                    Ok(Begun::OldCopies(count)) => this.ask_old_copies(asked, accepted, count, window, cx),
                     Ok(Begun::Stranded(found, seasons)) => {
                         this.reload_side(cx);
                         this.ask_stranded(asked, asks.key, found, seasons, window, cx);
                     }
-                    Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
+                    Ok(Begun::Migrate(found)) => this.ask_migration(asked, accepted, found, window, cx),
                     Ok(Begun::Seasons(found)) => {
                         this.reload_side(cx);
                         this.ask_seasons(asked, asks.key, accepted, found, window, cx);
@@ -1632,6 +1637,7 @@ impl Shell {
                             let accepted = Accepted {
                                 careers: true,
                                 seasons: true,
+                                old_copies: true,
                             };
                             s.start_side_with(opening, true, accepted, window, cx)
                         })
@@ -1639,6 +1645,106 @@ impl Shell {
                     false
                 })
         });
+    }
+
+    /// Says that an old copy of the launcher's files in the game folder overrides the current ones, and offers to
+    /// move it away before the start.
+    fn ask_old_copies(
+        &mut self,
+        opening: Opening,
+        accepted: Accepted,
+        count: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        crate::app::app_log::note(&format!(
+            "play: {count} old copies of the launcher's files in the game folder; asking"
+        ));
+        let text = trn(
+            count,
+            "The game folder has an old copy of a file Swofty Launcher adds ({count} file in F1Manager24/Content/Paks). The game loads it over the current one, so add-ons turned on since, such as a new season, may not show. Moving it puts it in the launcher's data folder, and nothing is deleted.",
+            "The game folder has an old copy of the files Swofty Launcher adds ({count} files in F1Manager24/Content/Paks). The game loads them over the current ones, so add-ons turned on since, such as a new season, may not show. Moving them puts them in the launcher's data folder, and nothing is deleted.",
+        );
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (move_shell, move_opening) = (shell.clone(), opening.clone());
+            let (shell, opening) = (shell.clone(), opening.clone());
+            let footer = Answers::new(tr("Move and start")).or("old-copies-anyway", |b| {
+                b.outline()
+                    .label(tr("Start anyway"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        let opening = opening.clone();
+                        let accepted = Accepted {
+                            old_copies: true,
+                            ..accepted
+                        };
+                        shell
+                            .update(cx, |s, cx| {
+                                s.start_side_with(opening, false, accepted, window, cx)
+                            })
+                            .ok();
+                    })
+            });
+            alert
+                .width(px(560.))
+                .title(tr("Old launcher files in the game folder"))
+                .description(text.clone())
+                .footer(footer)
+                .on_ok(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    let opening = move_opening.clone();
+                    move_shell
+                        .update(cx, |s, cx| s.move_old_copies(opening, accepted, window, cx))
+                        .ok();
+                    false
+                })
+        });
+    }
+
+    /// Moves the old copies out of the game folder, off the UI thread, then starts the game; says why when they
+    /// couldn't all be moved, which leaves them where they were.
+    fn move_old_copies(
+        &mut self,
+        opening: Opening,
+        accepted: Accepted,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        let (Some(launch), Some(copy)) = (side.def.launch, side.copy().map(|c| c.dir.clone())) else {
+            return;
+        };
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let moved = cx
+                .background_executor()
+                .spawn(async move { launch.move_old_copies(&root, &copy) })
+                .await;
+            this.update_in(cx, |s, window, cx| match moved {
+                Ok(to) => {
+                    if let Some(to) = to {
+                        let line = trf!("They are in {folder}.", folder = to.display());
+                        crate::app::app_log::note(&format!("play: {line}"));
+                        window.notify(Notification::info(line).title(tr("Old files moved")), cx);
+                    }
+                    s.start_side_with(opening, false, accepted, window, cx);
+                }
+                Err(e) => {
+                    crate::app::app_log::action("move the old files out of the game folder").failed(&e);
+                    window.notify(
+                        Notification::error(e.to_string())
+                            .title(tr("Nothing was moved"))
+                            .autohide(false),
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Takes back the change Play made for the side game `game`, such as its Steam launch option, after the
@@ -2068,6 +2174,8 @@ impl Shell {
 enum Begun {
     Started(Box<Started>),
     Ask(Setup),
+    /// How many old copies of the launcher's files the game folder has.
+    OldCopies(usize),
     Migrate(Vec<CareerMigration>),
     Stranded(Vec<String>, Vec<CareerWarning>),
     Seasons(Vec<CareerWarning>),
@@ -2085,6 +2193,8 @@ struct Asks {
     stranded: Option<Vec<String>>,
     stranded_seen: BTreeSet<String>,
     unread: bool,
+    /// Whether this start asks about old copies of the launcher's files. A room start doesn't, as with seasons.
+    ask_old_copies: bool,
 }
 
 impl Asks {
@@ -2131,6 +2241,12 @@ fn start_game(
     note: &mut dyn FnMut(ClientNote),
 ) -> swofty_core::Result<Begun> {
     if !set_up {
+        if asks.ask_old_copies {
+            let copies = launch.old_copies(root, copy).len();
+            if copies > 0 {
+                return Ok(Begun::OldCopies(copies));
+            }
+        }
         if !accepted.careers {
             let stranded = launch.stranded_careers(root, copy);
             asks.stranded = Some(stranded.clone());

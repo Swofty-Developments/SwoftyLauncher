@@ -158,7 +158,9 @@ Saved/Paks/                                   the launcher's files
 
 The game folder is never changed. A mod you put in the game's `F1Manager24/Content/Paks/` folder or in `Saved/Paks` yourself, such as `SepangReplaceBahrain_P.pak`, stays: the launcher leaves it alone and names it in the log.
 
-The one exception is an addon that uses a [native capability](/f1-manager-2024/std/native): while it is on, three files of Swofty Std native sit next to the game's exe.
+There are two exceptions. One is an old copy of the launcher's own `zzzz_swofty` files in `F1Manager24/Content/Paks/`. The game loads it over the current ones, so **Play** says so and offers to move it into the launcher's data folder, in a folder named `old-game-folder-files-` and the date. Nothing is deleted, and either all of the files move or none does.
+
+The other is an addon that uses a [native capability](/f1-manager-2024/std/native): while it is on, three files of Swofty Std native sit next to the game's exe.
 
 The launcher applies the addons again after you turn one on or off, install or uninstall one, or change an option, within 20 seconds while the game isn't running. The `addons` commands apply right away. A change made while the game runs waits for it to close, and the **Library** says so:
 

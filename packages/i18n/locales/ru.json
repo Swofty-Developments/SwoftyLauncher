@@ -2740,5 +2740,11 @@
   "Open in Library": "Открыть в библиотеке",
   "Turn off": "Выключить",
   "Less": "Меньше",
-  "changed addons": "изменённые аддоны"
+  "changed addons": "изменённые аддоны",
+  "Old launcher files in the game folder": "Старые файлы лаунчера в папке игры",
+  "The game folder has an old copy of a file Swofty Launcher adds ({count} file in F1Manager24/Content/Paks). The game loads it over the current one, so add-ons turned on since, such as a new season, may not show. Moving it puts it in the launcher's data folder, and nothing is deleted.": ["В папке игры лежит старая копия файлов, которые добавляет Swofty Launcher ({count} файл в F1Manager24/Content/Paks). Игра загружает её вместо текущих, поэтому дополнения, включённые позже, например новый сезон, могут не появиться. При перемещении она попадёт в папку данных лаунчера, ничего не удаляется.", "В папке игры лежит старая копия файлов, которые добавляет Swofty Launcher ({count} файла в F1Manager24/Content/Paks). Игра загружает её вместо текущих, поэтому дополнения, включённые позже, например новый сезон, могут не появиться. При перемещении она попадёт в папку данных лаунчера, ничего не удаляется.", "В папке игры лежит старая копия файлов, которые добавляет Swofty Launcher ({count} файлов в F1Manager24/Content/Paks). Игра загружает её вместо текущих, поэтому дополнения, включённые позже, например новый сезон, могут не появиться. При перемещении она попадёт в папку данных лаунчера, ничего не удаляется."],
+  "Move and start": "Переместить и запустить",
+  "They are in {folder}.": "Они в папке {folder}.",
+  "Old files moved": "Старые файлы перемещены",
+  "Nothing was moved": "Ничего не перемещено"
 }

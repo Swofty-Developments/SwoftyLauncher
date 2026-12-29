@@ -883,6 +883,13 @@ pub fn start_with(
             note(ClientNote::Warn(line));
         }
     }
+    let copies = super::old_copies::find(&Store::new(root), game_dir);
+    if !copies.is_empty() {
+        note(ClientNote::GameFiles(format!(
+            "The game folder has an old copy of the launcher's files ({} in F1Manager24/Content/Paks), which the game loads over the current ones, so addons turned on since may not show.",
+            copies.len()
+        )));
+    }
     let ours = applied::Applied::read(&Store::new(root));
     let players = applied::players_paks(game_dir, ours.as_ref());
     if !players.is_empty() {

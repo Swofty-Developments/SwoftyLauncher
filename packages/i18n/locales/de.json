@@ -2785,5 +2785,11 @@
   "Open in Library": "In der Bibliothek öffnen",
   "Turn off": "Ausschalten",
   "Less": "Weniger",
-  "changed addons": "geänderte Addons"
+  "changed addons": "geänderte Addons",
+  "Old launcher files in the game folder": "Alte Launcher-Dateien im Spielordner",
+  "The game folder has an old copy of a file Swofty Launcher adds ({count} file in F1Manager24/Content/Paks). The game loads it over the current one, so add-ons turned on since, such as a new season, may not show. Moving it puts it in the launcher's data folder, and nothing is deleted.": ["Im Spielordner liegt eine alte Kopie einer Datei, die Swofty Launcher hinzufügt ({count} Datei in F1Manager24/Content/Paks). Das Spiel lädt sie anstelle der aktuellen, deshalb erscheinen seither aktivierte Addons, etwa eine neue Saison, womöglich nicht. Beim Verschieben kommt sie in den Datenordner des Launchers, und nichts wird gelöscht.", "Im Spielordner liegt eine alte Kopie der Dateien, die Swofty Launcher hinzufügt ({count} Dateien in F1Manager24/Content/Paks). Das Spiel lädt sie anstelle der aktuellen, deshalb erscheinen seither aktivierte Addons, etwa eine neue Saison, womöglich nicht. Beim Verschieben kommen sie in den Datenordner des Launchers, und nichts wird gelöscht."],
+  "Move and start": "Verschieben und starten",
+  "They are in {folder}.": "Sie liegen in {folder}.",
+  "Old files moved": "Alte Dateien verschoben",
+  "Nothing was moved": "Nichts wurde verschoben"
 }

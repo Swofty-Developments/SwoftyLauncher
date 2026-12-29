@@ -2783,5 +2783,11 @@
   "Open in Library": "라이브러리에서 열기",
   "Turn off": "끄기",
   "Less": "간단히",
-  "changed addons": "변경된 애드온"
+  "changed addons": "변경된 애드온",
+  "Old launcher files in the game folder": "게임 폴더에 오래된 런처 파일이 있습니다",
+  "The game folder has an old copy of a file Swofty Launcher adds ({count} file in F1Manager24/Content/Paks). The game loads it over the current one, so add-ons turned on since, such as a new season, may not show. Moving it puts it in the launcher's data folder, and nothing is deleted.": ["게임 폴더에 Swofty Launcher가 추가하는 파일의 오래된 사본이 있습니다(F1Manager24/Content/Paks에 파일 {count}개). 게임이 현재 파일 대신 이 사본을 불러오므로 새 시즌처럼 그 뒤에 켠 애드온이 보이지 않을 수 있습니다. 옮기면 런처의 데이터 폴더로 이동하며 아무것도 삭제되지 않습니다."],
+  "Move and start": "옮기고 시작",
+  "They are in {folder}.": "{folder}에 있습니다.",
+  "Old files moved": "오래된 파일을 옮겼습니다",
+  "Nothing was moved": "아무것도 옮기지 않았습니다"
 }
