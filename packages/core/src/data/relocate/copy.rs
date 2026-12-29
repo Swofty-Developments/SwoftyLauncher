@@ -293,6 +293,17 @@ fn digest_up_to(path: &Path, len: u64) -> Option<Vec<u8>> {
     (bytes.len() as u64 == len).then(|| Sha256::digest(&bytes).to_vec())
 }
 
+/// Whether `e` says a program has the file, or something in the folder, open. Windows denies access to rename such a
+/// folder.
+pub(super) fn in_use(e: &io::Error) -> bool {
+    const ACCESS_DENIED: i32 = 5;
+    cfg!(windows)
+        && matches!(
+            e.raw_os_error(),
+            Some(ACCESS_DENIED | SHARING_VIOLATION | LOCK_VIOLATION)
+        )
+}
+
 /// Deletes a file, link or folder; a link is unlinked, never followed.
 pub fn remove(path: &Path) -> io::Result<()> {
     let meta = path.symlink_metadata()?;

@@ -50,6 +50,10 @@ pub fn sibling_files(default: &Path) -> [PathBuf; 4] {
 const MIN_MARGIN: u64 = 1 << 30;
 const STARTUP_TRIES: u32 = 40;
 const RETRY_AFTER: Duration = Duration::from_millis(250);
+/// How long a start waits for the programs that still use the old folder. The ads' WebView2 ends after the launcher.
+const IN_USE_FOR: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
+/// How long it then looks for which ones they are.
+const LOOK_FOR_USERS: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
@@ -97,8 +101,26 @@ pub enum Error {
     DriveRoot(PathBuf),
     #[error("{} does not hold any addons of yours.", .0.display())]
     NoAddons(PathBuf),
+    #[error("Could not set {} aside: {error} {}", .folder.display(), what_to_close(.programs))]
+    InUse {
+        folder: PathBuf,
+        programs: Vec<String>,
+        error: String,
+    },
     #[error("{0}")]
     Io(String),
+}
+
+fn what_to_close(programs: &[String]) -> String {
+    match programs {
+        [] => "Another program uses a file or folder in it. Close programs, File Explorer windows and terminals that \
+               are open there, then try again."
+            .to_owned(),
+        all => format!(
+            "These programs use files or folders in it: {}. Close them, then try again.",
+            all.join(", ")
+        ),
+    }
 }
 
 impl Error {
@@ -564,33 +586,18 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
         exists(&j.aside).then(|| j.aside.clone())
     };
     match &source {
-        Some(source) => {
-            let never = AtomicBool::new(false);
-            trail::timed(&j.default, "bringing the copy up to date", || {
-                copy::sync(source, &j.to, &never, &mut |_, _| {}).map_err(|e| match e {
-                    copy::Stop::Cancelled => Error::Io("The move was cancelled.".into()),
-                    copy::Stop::Io(e) => Error::Io(format!(
-                        "Could not copy {} to {}: {e}",
-                        source.display(),
-                        j.to.display()
-                    )),
-                })
-            })?;
-            trail::timed(&j.default, "checking the copy", || {
-                copy::verify(source, &j.to).map_err(|reason| Error::Mismatch {
-                    from: source.clone(),
-                    reason,
-                })
-            })?;
-        }
+        Some(source) => bring_up_to_date(j, source)?,
         None if exists(&j.to) => {}
         None => return Err(Error::Io("The folder to move is missing.".into())),
     }
     match state {
-        Spot::Folder => trail::timed(&j.default, "setting the old folder aside", || {
-            std::fs::rename(&j.default, &j.aside)
-                .map_err(|e| Error::io(format!("Could not set {} aside", j.default.display()), e))
-        })?,
+        Spot::Folder => {
+            let waited = trail::timed(&j.default, "setting the old folder aside", || set_aside(j))?;
+            if waited {
+                // What used the folder may have written to it since the check.
+                bring_up_to_date(j, &j.aside)?;
+            }
+        }
         Spot::Link(_) => trail::timed(&j.default, "removing the old link", || {
             link::remove(&j.default)
                 .map_err(|e| Error::io(format!("Could not replace {}", j.default.display()), e))
@@ -613,6 +620,54 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
         return Err(e);
     }
     Ok(cleanup(j))
+}
+
+fn bring_up_to_date(j: &Journal, source: &Path) -> Result<(), Error> {
+    let never = AtomicBool::new(false);
+    trail::timed(&j.default, "bringing the copy up to date", || {
+        copy::sync(source, &j.to, &never, &mut |_, _| {}).map_err(|e| match e {
+            copy::Stop::Cancelled => Error::Io("The move was cancelled.".into()),
+            copy::Stop::Io(e) => Error::Io(format!(
+                "Could not copy {} to {}: {e}",
+                source.display(),
+                j.to.display()
+            )),
+        })
+    })?;
+    trail::timed(&j.default, "checking the copy", || {
+        copy::verify(source, &j.to).map_err(|reason| Error::Mismatch {
+            from: source.to_path_buf(),
+            reason,
+        })
+    })
+}
+
+/// Renames the old folder, once the programs that use it are done: Windows refuses to while one has a file in it open
+/// or works in a folder of it. True when it had to wait.
+fn set_aside(j: &Journal) -> Result<bool, Error> {
+    let began = std::time::Instant::now();
+    let mut waited = false;
+    loop {
+        let e = match std::fs::rename(&j.default, &j.aside) {
+            Ok(()) => return Ok(waited),
+            Err(e) => e,
+        };
+        if !copy::in_use(&e) {
+            return Err(Error::io(
+                format!("Could not set {} aside", j.default.display()),
+                e,
+            ));
+        }
+        if began.elapsed() >= IN_USE_FOR {
+            return Err(Error::InUse {
+                folder: j.default.clone(),
+                programs: crate::platform::process::using(&j.default, LOOK_FOR_USERS),
+                error: e.to_string(),
+            });
+        }
+        waited = true;
+        std::thread::sleep(RETRY_AFTER);
+    }
 }
 
 fn undo_switch(j: &Journal, ops: &Ops, kept_old: bool) {
@@ -836,7 +891,23 @@ pub fn startup() -> &'static std::sync::OnceLock<Option<Result<Recovered, Error>
 
 /// Runs [`recover`] once for the platform's default data folder and keeps the result.
 pub fn recover_at_start() {
-    startup().get_or_init(|| recover(&paths::platform_data_dir(), &Ops::system()));
+    startup().get_or_init(|| {
+        let default = paths::platform_data_dir();
+        if journal_pending(&default) {
+            step_out_of(&default);
+        }
+        recover(&default, &Ops::system())
+    });
+}
+
+/// Makes this process work beside `default` when it was started in it, since it would keep the folder from being
+/// renamed itself.
+fn step_out_of(default: &Path) {
+    if let Some(parent) = default.parent()
+        && std::env::current_dir().is_ok_and(|now| within(&now, default))
+    {
+        std::env::set_current_dir(parent).ok();
+    }
 }
 
 #[cfg(test)]

@@ -120,8 +120,7 @@ pub(super) fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
 
 fn clear_default(j: &Journal) -> Result<(), Error> {
     match spot(&j.default) {
-        Spot::Folder if !exists(&j.aside) => std::fs::rename(&j.default, &j.aside)
-            .map_err(|e| Error::io(format!("Could not set {} aside", j.default.display()), e)),
+        Spot::Folder if !exists(&j.aside) => super::set_aside(j).map(|_| ()),
         Spot::Link(_) => link::remove(&j.default)
             .map_err(|e| Error::io(format!("Could not replace {}", j.default.display()), e)),
         _ => Ok(()),

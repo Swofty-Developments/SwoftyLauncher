@@ -236,9 +236,17 @@ impl Shell {
             cancel: cancel.clone(),
             stage: Stage::Copying,
         });
-        let work = cx
-            .background_executor()
-            .spawn(async move { data_move::move_data(&plan, &Ops::system(), &Sink(feed), &cancel) });
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            // Addon helpers work in the folder, and would write to it while it is copied.
+            let stopped = store.helpers().pause();
+            let moved = data_move::move_data(&plan, &Ops::system(), &Sink(feed), &cancel);
+            if moved.is_ok() {
+                // They stay stopped until the launcher ends, which is next.
+                std::mem::forget(stopped);
+            }
+            moved
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             this.update_in(cx, |s, window, cx| s.data_move_done(result, window, cx))
@@ -290,7 +298,8 @@ impl Shell {
     }
 
     pub(crate) fn relaunch_for_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::app::one_launcher::release();
+        // The next launcher renames the folder this one still uses, so it waits until this one has ended.
+        crate::app::one_launcher::closing();
         let room = self.rooms.kept_across_restart();
         let started = std::env::current_exe().and_then(|exe| {
             std::process::Command::new(exe)
