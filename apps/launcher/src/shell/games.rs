@@ -928,7 +928,7 @@ impl Shell {
             Switch::Wait => {
                 window.notify(
                     Notification::info(trf!(
-                        "{game} opens once the Addon Browser has finished.",
+                        "{game} opens once Discover has finished.",
                         game = game.info().name
                     )),
                     cx,

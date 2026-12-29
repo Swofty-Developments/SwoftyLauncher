@@ -21,6 +21,7 @@ mod button;
 mod game_info;
 mod launch;
 pub(crate) mod picker;
+mod play_menu;
 mod side;
 mod status;
 
