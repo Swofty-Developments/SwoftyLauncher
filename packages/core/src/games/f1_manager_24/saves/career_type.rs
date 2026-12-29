@@ -17,6 +17,8 @@ use crate::{Error, Result, io_err};
 pub const DIR: &str = "games/f1_manager_24/careers";
 const INDEX: &str = "index.json";
 const CACHE: &str = "marker-cache.json";
+/// How many saves are read at once. Each is unpacked in memory, and its databases are far larger than its file.
+const READING: usize = 4;
 /// The id of the stock career type.
 pub const STOCK: &str = "stock";
 /// What the launcher calls the stock career type.
@@ -281,14 +283,30 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
     let mut changed = false;
     let mut seen = Vec::new();
     let mut out = Vec::new();
-    for mut l in listed {
+    let stats: Vec<_> = listed.iter().map(|l| modified(&l.path)).collect();
+    let known = |l: &Listed, (size, at): (u64, i64)| {
+        cache
+            .get(&l.path.display().to_string())
+            .filter(|c| c.size == size && c.modified == at && c.room.is_some())
+    };
+    let unread: Vec<Option<&Path>> = listed
+        .iter()
+        .zip(&stats)
+        .map(|(l, stat)| stat.filter(|s| known(l, *s).is_none()).map(|_| l.path.as_path()))
+        .collect();
+    let threads = match unread.iter().flatten().count() {
+        0 | 1 => 1,
+        _ => crate::parallel::readers(unread.iter().flatten().find_map(|p| p.parent())).min(READING),
+    };
+    let read = crate::parallel::in_parallel(&unread, threads, |path| path.map(read_marker));
+    for ((mut l, stat), read) in listed.into_iter().zip(stats).zip(read) {
         let key = l.path.display().to_string();
         seen.push(key.clone());
-        let (marker, room) = match (cache.get(&key), modified(&l.path)) {
+        let (marker, room) = match (cache.get(&key), stat) {
             (Some(c), Some((size, at))) if c.size == size && c.modified == at && c.room.is_some() => {
                 (c.marker.clone(), c.room)
             }
-            (_, Some((size, at))) => match read_marker(&l.path) {
+            (_, Some((size, at))) => match read.unwrap_or_else(|| read_marker(&l.path)) {
                 Read::Unreadable(why) => {
                     cache.remove(&key);
                     changed = true;
@@ -335,7 +353,8 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
         out.push(l);
     }
     let before = cache.len();
-    cache.retain(|k, _| seen.contains(k));
+    // `listed` may be one save of many: only those that are gone are forgotten.
+    cache.retain(|k, _| seen.contains(k) || Path::new(k).is_file());
     if (changed || cache.len() != before)
         && let Some(parent) = cache_path.parent()
         && std::fs::create_dir_all(parent).is_ok()

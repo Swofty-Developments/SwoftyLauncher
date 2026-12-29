@@ -477,7 +477,16 @@ fn a_saves_career_type_comes_from_its_marker_then_the_index_then_stock_and_is_ca
         )
     );
     assert_eq!(season.addon.as_deref(), Some("s.season"));
-    assert!(root.join(career_type::DIR).join("marker-cache.json").is_file());
+    let cache = root.join(career_type::DIR).join("marker-cache.json");
+    let kept = || -> usize {
+        let kept: BTreeMap<String, serde_json::Value> = crate::read_json(&cache).unwrap();
+        kept.len()
+    };
+    assert_eq!(kept(), 3);
+    // A look at one save says nothing about the others, which would all be read again.
+    career_type::of(&root, &dir.join("stock.sav")).unwrap();
+    career_type::newest_career(&root, &dir).unwrap();
+    assert_eq!(kept(), 3);
 
     std::fs::remove_file(dir.join("season.sav")).unwrap();
     std::fs::write(
