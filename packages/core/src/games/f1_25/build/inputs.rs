@@ -66,6 +66,8 @@ pub(super) struct Inputs {
     pub hud_slots: Vec<crate::hud::slots::SlotInput>,
     pub shader_files: BuildFiles,
     pub std_index: Option<crate::stdlib::index::Placed>,
+    /// The 1.6 files of the addons with a build hook, as read once the hooks had replied.
+    pub hook_files: BTreeMap<String, Std>,
     /// The record room a standard library addon asks the database for.
     pub room_asked: Option<usize>,
     /// A room launch's lent row ids, when they concern the addons on.
@@ -166,6 +168,9 @@ impl Inputs {
             hash: &mut hash,
         }
         .gather()?;
+        // Every hook has replied: what the build places and reads from here on is what they left.
+        let hook_files = registry::hook_files(run, registry);
+        std16.extend(hook_files.clone());
         registry::early_stage(run, std16, gathered.left_to_core, &mut built, &mut runtime);
         let head_puts = std::mem::take(&mut gathered.head_puts);
         let gathered_rest = gathered;
@@ -385,6 +390,7 @@ impl Inputs {
             hud_slots,
             shader_files,
             std_index,
+            hook_files,
             room_asked,
             lent_ids,
             move_tracks,

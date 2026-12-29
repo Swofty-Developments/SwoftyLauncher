@@ -434,9 +434,10 @@ fn build_pass(
         ),
         Some((made, addons)) => {
             let tracks = Arc::new(BuildTracks::of(made));
-            let changed = crate::diagnostics::phases::time_part("build.hooks_again", || {
-                hooks.ask_again(run, &registry, &setup.features, &addons, &tracks)
-            })?;
+            let changed =
+                crate::diagnostics::phases::time_part("build.hooks_again", || {
+                    hooks.ask_again(run, &registry, &setup.features, &addons, &tracks)
+                })? | registry::changed_since(&inputs.hook_files, &registry::hook_files(run, &registry));
             if changed {
                 std::fs::remove_dir_all(&pipeline.built.overlay).ok();
                 crate::diagnostics::phases::note(
