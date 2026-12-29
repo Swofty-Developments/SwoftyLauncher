@@ -19,9 +19,9 @@ If the build fails, the screen says **Could not build your 2021 season** with th
 
 With no season addon on, **New Career** is the game's own.
 
-### The season's cars need a second start
+### Some seasons need a second start
 
-The game loads cars only when it starts, and **Play** picks a season's cars from your newest career save. So the first time you make a career in a season, it has the stock cars until you save, close the game and press **Play** again. The game says so as the career is made, and the **Library** repeats it while the game runs.
+Some seasons, such as SWOFTY 2026, have cars that load only for their own careers. The game loads cars only when it starts, and **Play** picks them from your newest career save. So the first time you make a career in one of these seasons, it has the stock cars until you save, close the game and press **Play** again. The game says so as the career is made, and the **Library** repeats it while the game runs.
 
 When a season addon is on and none of your careers is in it, **Play** says so once.
 
