@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use swofty_formats::erp::{Packer, Resource};
 
-use super::checks::is_handling;
+use super::checks::{is_handling, is_programme};
 use super::{Archive, ErpBuild, fail, pack, served_at_runtime};
 use crate::cache::archive_entry::ArchiveEntry;
 use crate::content::runtime_assets::{foreign_argument, layout_change};
@@ -10,6 +10,19 @@ use crate::{Error, Result};
 
 pub(super) const HANDLING_WHY: &str =
     "a car handling file is read from the game file, as a hand copy puts it";
+pub(super) const PROGRAMME_WHY: &str =
+    "a practice programme is read from the game file, so that it loads with its track";
+
+/// Why `r` is read from the game file and never through the in-game loader.
+fn game_file_why(r: &Resource) -> Option<&'static str> {
+    if is_handling(r) {
+        Some(HANDLING_WHY)
+    } else if is_programme(r) {
+        Some(PROGRAMME_WHY)
+    } else {
+        None
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resized {
@@ -22,7 +35,8 @@ pub struct Resized {
 pub struct BuiltIn {
     /// The archives outside the asset groups, which the in-game loader never patches.
     pub outside: Vec<String>,
-    /// The archives whose changes alter a stock entry's layout.
+    /// The archives whose changes alter a stock entry's layout, or hold a resource the game reads from the
+    /// game file.
     pub resized: Vec<Resized>,
     /// How many of them came from the cache.
     pub reused: usize,
@@ -145,7 +159,7 @@ impl ErpBuild<'_> {
                 .filter(|r| !foreign_argument(r, stock))
                 .filter_map(|r| {
                     layout_change(r, stock)
-                        .or_else(|| is_handling(r).then(|| HANDLING_WHY.to_owned()))
+                        .or_else(|| game_file_why(r).map(str::to_owned))
                         .map(|why| (r.name.clone(), why))
                 })
                 .collect();
