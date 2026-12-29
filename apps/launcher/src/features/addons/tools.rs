@@ -656,7 +656,7 @@ mod tests {
     #[test]
     fn interface_scale_takes_labels_away() {
         assert!(lay(&SHORT[..3], width(1920., UiMode::Pc, 100, false)).labels);
-        let scaled = width(1280., UiMode::Pc, 125, false);
+        let scaled = width(1360., UiMode::Pc, 125, false);
         let layout = lay(&SHORT, scaled);
         assert_fits(layout, 5, scaled);
         assert!(!lay(&SHORT[..3], scaled).labels);
