@@ -8833,6 +8833,7 @@ dependencies = [
  "sha2 0.11.3",
  "swofty-addon",
  "swofty-formats",
+ "swofty-line-thinning",
  "swofty-shaders",
  "tar",
  "thiserror 2.0.27",
@@ -8904,6 +8905,10 @@ dependencies = [
  "windows 0.101.0",
  "winresource",
 ]
+
+[[package]]
+name = "swofty-line-thinning"
+version = "1.13.66"
 
 [[package]]
 name = "swofty-preview"

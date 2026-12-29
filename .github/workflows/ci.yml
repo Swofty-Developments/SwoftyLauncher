@@ -84,7 +84,7 @@ jobs:
               - addons/swoftymod/**
               - re/db/function_names.tsv
               - tools/gamedb/catalog/**
-            # The installer crate, its path dependencies (swofty-core, -addon, -formats, -sdk) and what they embed.
+            # The installer crate, its path dependencies (swofty-core, -addon, -formats, -line-thinning, -sdk) and what they embed.
             installer:
               - *always
               - Cargo.toml
@@ -94,6 +94,7 @@ jobs:
               - packages/core/**
               - packages/addon-api/**
               - packages/formats/**
+              - packages/line-thinning/**
               - packages/sdk/**
               - tools/gamedb/catalog/**
               - templates/addon/native/include/**

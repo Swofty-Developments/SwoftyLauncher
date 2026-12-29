@@ -11,6 +11,7 @@ Run your build commands from the repository root. For current progress and what'
 | `packages/core` | Addon management, profiles, launch setup and restore |
 | `packages/addon-api` | Addon manifests, asset operations and launcher plugin types (`swofty-addon`) |
 | `packages/formats` | Game file readers and writers |
+| `packages/line-thinning` | Which points of an AI line an F1 Manager 2024 race line keeps |
 | `packages/sdk` | Plugin SDK (MIT) |
 | `native/` | In-game loader |
 | `addons/builtins` | The built-in addons compiled into the launcher |
