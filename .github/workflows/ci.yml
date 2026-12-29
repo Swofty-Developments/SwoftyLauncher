@@ -468,7 +468,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m pip install capstone==5.0.5
-      - run: python3 -m unittest discover -s re/tools/tests
+      # The tests of re/tools/tests with a process per CPU.
+      - run: python3 re/tools/run_tests.py
 
   # Two jobs split the native tests on 4-core hosted runners, one
   # for the host tests and one for the Wine tests, each with its own CPUs. Both build the loader themselves:
