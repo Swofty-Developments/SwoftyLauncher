@@ -166,4 +166,6 @@ void setup()
     arm_line_end(join);
 }
 
+}
+
 SWOFTY_HOOK_GUARD(ai_speed_walk, "ai speed walk guard", setup)
