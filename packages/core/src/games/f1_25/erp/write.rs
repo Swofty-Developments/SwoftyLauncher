@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use swofty_formats::erp::{Packer, Resource};
 
@@ -6,6 +8,7 @@ use super::checks::{is_handling, is_programme};
 use super::{Archive, ErpBuild, fail, pack, served_at_runtime};
 use crate::cache::archive_entry::ArchiveEntry;
 use crate::content::runtime_assets::{foreign_argument, layout_change};
+use crate::parallel::{readers, try_in_parallel};
 use crate::{Error, Result};
 
 pub(super) const HANDLING_WHY: &str =
@@ -98,20 +101,26 @@ impl ArchiveWrite {
 /// Runs `writes`: links from the cache each archive an earlier build wrote the same, compresses the
 /// pending fragments of the others and of `more` together, one batch per level across all of them,
 /// and writes those archives. For each write in order, its archive and whether it came from the cache.
-/// `cancel` runs before each archive.
+/// `cancel` runs before each archive. Where every drive is an SSD several archives are linked, and then
+/// several written, at once.
 fn run_all<'r>(
     writes: Vec<ArchiveWrite>,
     packer: &Packer,
     more: impl IntoIterator<Item = &'r mut Resource>,
-    cancel: &dyn Fn() -> Result<()>,
+    cancel: Cancel,
 ) -> Result<Vec<(String, bool)>> {
-    let mut runs = Vec::with_capacity(writes.len());
-    for write in writes {
+    let threads = at_once(&writes);
+    let kept = try_in_parallel(&writes, threads, |write| {
         cancel()?;
         let entry = write.entry();
         let linked = write.link(entry.as_ref())?;
-        runs.push((write, entry, linked));
-    }
+        Ok::<_, Error>((entry, linked))
+    })?;
+    let mut runs: Vec<_> = writes
+        .into_iter()
+        .zip(kept)
+        .map(|(write, (entry, linked))| (write, entry, linked))
+        .collect();
     let mut owned: Vec<&mut Resource> = runs
         .iter_mut()
         .filter(|(_, _, linked)| !linked)
@@ -122,17 +131,42 @@ fn run_all<'r>(
     }
     crate::now_doing("compressing the changed fragments");
     pack::settle(packer, owned)?;
-    let mut done = Vec::with_capacity(runs.len());
-    for (write, entry, linked) in runs {
-        let rel = write.rel.clone();
-        if !linked {
-            cancel()?;
-            crate::now_doing(format!("writing {rel}"));
-            write.write(entry)?;
-        }
-        done.push((rel, linked));
-    }
+    let done = runs
+        .iter()
+        .map(|(write, _, linked)| (write.rel.clone(), *linked))
+        .collect();
+    // A write takes its archive with it, so the memory of each is free again once it is written.
+    let left: Vec<_> = runs
+        .into_iter()
+        .filter(|(_, _, linked)| !linked)
+        .map(|(write, entry, _)| Mutex::new(Some((write, entry))))
+        .collect();
+    try_in_parallel(&left, threads, |slot| {
+        cancel()?;
+        let taken = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let (write, entry) = taken.expect("each archive is written once");
+        crate::now_doing(format!("writing {}", write.rel));
+        write.write(entry)
+    })?;
     Ok(done)
+}
+
+/// What stops a build the player cancelled, asked from each thread that writes archives.
+pub type Cancel<'a> = &'a (dyn Fn() -> Result<()> + Sync);
+
+/// How many of `writes` run at once: one where a drive they read or write may be a hard disk, and where two
+/// go to one file, as two names that differ in case alone do on Windows.
+fn at_once(writes: &[ArchiveWrite]) -> usize {
+    let mut taken = HashSet::new();
+    if !writes.iter().all(|w| taken.insert(w.rel.to_ascii_lowercase())) {
+        return 1;
+    }
+    let folders: HashSet<&Path> = writes
+        .iter()
+        .flat_map(|w| [w.archive.file.path.parent(), w.path.parent(), w.cache.as_deref()])
+        .flatten()
+        .collect();
+    readers(folders)
 }
 
 fn reused(done: &[(String, bool)]) -> usize {
@@ -211,12 +245,7 @@ impl ErpBuild<'_> {
     /// Takes out and writes whole the archives [`Self::take_outside`] and then [`Self::take_resized`]
     /// take, linking from `cache` the ones an earlier build wrote the same, and compresses the pending
     /// fragments of the archives left, which the runtime overlay copies out, in the same batches.
-    pub fn take_built_in(
-        &mut self,
-        out: &Path,
-        cache: Option<&Path>,
-        cancel: &dyn Fn() -> Result<()>,
-    ) -> Result<BuiltIn> {
+    pub fn take_built_in(&mut self, out: &Path, cache: Option<&Path>, cancel: Cancel) -> Result<BuiltIn> {
         let outside = self.outside();
         let mut writes: Vec<ArchiveWrite> =
             outside.iter().map(|rel| self.write_of(out, rel, cache)).collect();
@@ -243,7 +272,7 @@ impl ErpBuild<'_> {
         self,
         out: &Path,
         cache: Option<&Path>,
-        cancel: &dyn Fn() -> Result<()>,
+        cancel: Cancel,
     ) -> Result<(Vec<String>, usize)> {
         let writes: Vec<ArchiveWrite> = self
             .erps

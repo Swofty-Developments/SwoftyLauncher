@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use swofty_formats::erp::{ErpFile, REFIT_BATCH, refit_stamp};
 
 use super::buildhash::{digest_max, hook_written, small_file_digest};
+use super::digests;
 use super::files::{cached_edit, identity};
 use super::tracks::Tracks;
 use super::{Built, Pipeline};
@@ -110,7 +111,9 @@ enum Contents {
 /// The [`Contents`] of `src`. A file of an addon is known as the build hash knows it: a small one by its data,
 /// a larger one by its path, size and write time. A file in the cache is known by its data, since builds write
 /// theirs anew each time, and one with nothing to pack also by its size and write time, which a link keeps, so
-/// a later build does not open it. A file a build hook wrote is known by its data up to the build hash's limit
+/// a later build does not open it. The digest of one that stays where it is, as a track's placed archive does, is
+/// kept by its path, size, write time and change time, which moves with every write, so a later build does not read
+/// it again. A file a build hook wrote is known by its data up to the build hash's limit
 /// for one, and above it as the other files of the folder it is in. `read` counts the bytes of the files read
 /// in full.
 fn contents(src: &Path, cache: &Path, archives: &Path, name: &str, read: &mut u64) -> Result<Contents> {
@@ -134,6 +137,20 @@ fn contents(src: &Path, cache: &Path, archives: &Path, name: &str, read: &mut u6
         mark(archives, &key);
         return Ok(Contents::Nothing { earlier: true });
     }
+    let times = digests::times(src, &meta);
+    let seen = times.zip(src.to_str()).map(|(t, path)| {
+        let path = digests::key(path, cfg!(windows));
+        let id = format!("read|{path}|{}|{}|{}", meta.len(), t.modified, t.changed);
+        frames_key(&id, name)
+    });
+    if let Some(key) = &seen
+        && let Ok(digest) = std::fs::read_to_string(record(archives, key))
+        && digest.len() == 64
+    {
+        crate::cache::mark_used(ArchiveEntry::at(archives, key).path());
+        mark(archives, key);
+        return Ok(Contents::Known(digest));
+    }
     if !ErpFile::open(src)?.needs_refit()? {
         let dir = nothing.parent().expect("has parent");
         if std::fs::create_dir_all(dir).is_ok() {
@@ -152,7 +169,18 @@ fn contents(src: &Path, cache: &Path, archives: &Path, name: &str, read: &mut u6
         }
     }
     *read += meta.len();
-    Ok(Contents::Known(hex(&digest.finalize())))
+    let digest = hex(&digest.finalize());
+    if let (Some(key), Some(t)) = (seen, times)
+        && digests::settled(&t, digests::SETTLED)
+        && digests::times_of(src) == Some(t)
+    {
+        let seen = record(archives, &key);
+        if std::fs::create_dir_all(seen.parent().expect("has parent")).is_ok() {
+            std::fs::write(&seen, &digest).ok();
+            mark(archives, &key);
+        }
+    }
+    Ok(Contents::Known(digest))
 }
 
 /// An archive of the plan to look at.

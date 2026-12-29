@@ -681,17 +681,20 @@ pub fn read_all(
 ) -> BTreeMap<String, Std> {
     installed
         .iter()
-        .map(|(id, m)| {
-            let mut s = match store.is_builtin(id) {
-                true => Std::bare(m),
-                false => Std::read(&store.addon_dir(id), m),
-            };
-            if !s.has_records(crate::tracks::TRACK_REGISTRY) {
-                s.older_tracks = crate::tracks::older_ids(store, id, m);
-            }
-            (id.clone(), s)
-        })
+        .map(|(id, m)| (id.clone(), read_one(store, id, m)))
         .collect()
+}
+
+/// The 1.6 files of the installed addon `id` as they are now; an addon built in has none.
+pub fn read_one(store: &crate::store::Store, id: &str, m: &AddonManifest) -> Std {
+    let mut s = match store.is_builtin(id) {
+        true => Std::bare(m),
+        false => Std::read(&store.addon_dir(id), m),
+    };
+    if !s.has_records(crate::tracks::TRACK_REGISTRY) {
+        s.older_tracks = crate::tracks::older_ids(store, id, m);
+    }
+    s
 }
 
 /// The profile's check: the addons in `order` are on.

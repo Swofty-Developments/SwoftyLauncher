@@ -349,6 +349,54 @@ fn a_large_cache_file_written_again_with_the_same_bytes_takes_the_kept_refit() {
     }
 }
 
+/// The digests of files read before that the archive cache of `rig` holds.
+fn digests_kept(rig: &Rig) -> Vec<PathBuf> {
+    let dir = rig.cache().join(crate::cache::ARCHIVES_DIR);
+    let subs = std::fs::read_dir(dir).unwrap().flatten();
+    subs.flat_map(|sub| std::fs::read_dir(sub.path()).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .filter(|p| std::fs::metadata(p).unwrap().len() == 64)
+        .collect()
+}
+
+#[test]
+fn a_cache_file_that_stays_is_read_once_until_it_is_written_again() {
+    let rig = Rig::new("read-once");
+    let src = rig.cache().join("maps/ring/stamp/ring.erp");
+    let len = 1 << 20;
+    replace_keeping_size_and_time(&src, &b"kerb ".repeat(900), len);
+    let build = |n: usize| {
+        let mut built = rig.built(n, &src);
+        fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();
+        std::fs::read(&built.plan.added["tracks/ring.ERP"]).unwrap()
+    };
+    let first = build(1);
+    assert!(digests_kept(&rig).is_empty(), "written a moment ago");
+    std::thread::sleep(crate::build::digests::SETTLED + std::time::Duration::from_millis(200));
+    assert_eq!(build(2), first);
+    let kept = digests_kept(&rig);
+    assert_eq!((kept.len(), rig.kept().len()), (1, 1));
+
+    // Another digest in the record shows that a build goes by it: it takes the file for one it has no refit of.
+    let digest = std::fs::read(&kept[0]).unwrap();
+    std::fs::write(&kept[0], "0".repeat(64)).unwrap();
+    assert_eq!(build(3), first);
+    assert_eq!(rig.kept().len(), 2, "the file is not read");
+    for torn in [&digest[..10], &[]] {
+        std::fs::write(&kept[0], torn).unwrap();
+        assert_eq!(build(4), first);
+        assert_eq!(
+            std::fs::read(&kept[0]).unwrap(),
+            digest,
+            "a torn record is made again"
+        );
+    }
+
+    replace_keeping_size_and_time(&src, &b"apex ".repeat(900), len);
+    assert_ne!(build(5), first, "written in place, its size and write time kept");
+}
+
 #[test]
 fn a_later_build_takes_nothing_to_pack_from_the_cache() {
     let rig = Rig::new("nothing");

@@ -81,7 +81,7 @@ pub fn prune(cache: &Path, profile: &str, used: &[PathBuf], other_age: std::time
     }
     let mut removed = 0;
     for stamp in stamps {
-        if !used.iter().any(|u| u.starts_with(&stamp)) && std::fs::remove_dir_all(&stamp).is_ok() {
+        if !used.iter().any(|u| lies_in(u, &stamp)) && std::fs::remove_dir_all(&stamp).is_ok() {
             removed += 1;
         }
     }
@@ -89,6 +89,14 @@ pub fn prune(cache: &Path, profile: &str, used: &[PathBuf], other_age: std::time
         std::fs::remove_dir(code).ok();
     }
     removed
+}
+
+/// Whether `path` is `dir` or lies in it, without regard to letter case. Windows takes folders whose names differ
+/// only in case as one, so a build's `maps/Cring` is the `maps/cring` listed here; elsewhere the answer keeps a folder
+/// more than it has to.
+fn lies_in(path: &Path, dir: &Path) -> bool {
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    lower(path).starts_with(lower(dir))
 }
 
 pub const PACKED_DIR: &str = "zstd";
@@ -461,6 +469,21 @@ mod tests {
         assert_eq!(prune_packed(&dir, month, 25), 2);
         assert!(new.exists() && mid.exists() && !old.exists() && !stale.exists());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn keeps_a_used_folder_spelled_in_another_case_than_the_one_on_disk() {
+        let cache = std::env::temp_dir().join(format!("swofty-cache-prune-case-{}", std::process::id()));
+        std::fs::remove_dir_all(&cache).ok();
+        let kept = stamp(&cache.join("maps/cring/h1"));
+        let gone = stamp(&cache.join("maps/cring/h2"));
+        let used = [cache.join("maps/Cring/h1/2025_asset_groups/t.erp")];
+        assert_eq!(
+            prune(&cache, "default", &used, std::time::Duration::from_secs(3600)),
+            1
+        );
+        assert!(kept.exists() && !gone.exists());
+        std::fs::remove_dir_all(&cache).ok();
     }
 
     #[test]

@@ -363,22 +363,22 @@ pub(crate) fn left_out_limit_line(room: usize) -> String {
     swofty_i18n::trf!("Left out: the game holds {room} tracks", room = room)
 }
 
-fn addons_changed(store: &Store, profile: &Profile, readable: impl Fn(&str) -> bool) -> bool {
+fn addons_changed(store: &Store, profile: &Profile, left_out: impl Fn(&str) -> bool) -> bool {
     if profile.is_vanilla() {
         return false;
     }
     let Some(last) = swofty_core::profile::conflicts::last(store, &profile.name) else {
         return true;
     };
-    let now: Vec<&str> = profile.enabled().filter(|id| readable(id)).collect();
-    let newer = |id: &&str| {
+    let newer = |id: &str| {
         std::fs::metadata(store.addon_dir(id))
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .is_some_and(|t| t.as_secs_f64() > last.built_at)
     };
-    !now.iter().copied().eq(last.order.iter().map(String::as_str)) || now.iter().any(newer)
+    let built: Vec<&str> = profile.enabled().filter(|id| !left_out(id)).collect();
+    built != last.order || built.iter().copied().any(newer)
 }
 
 impl Library {
@@ -458,17 +458,20 @@ impl Library {
             })
             .collect();
         let tracks_page = tracks_page(&sections);
+        let broken = store.unreadable_addons();
         Self {
             tracks_page,
             rebuild: profile.rebuild_pending(&manifests),
-            addons_changed: addons_changed(store, &profile, |id| manifests.contains_key(id)),
+            addons_changed: addons_changed(store, &profile, |id| {
+                !manifests.contains_key(id) && broken.iter().any(|u| u.id == id)
+            }),
             profile,
             addons,
             profiles,
             sections,
             registry,
             error,
-            broken: store.unreadable_addons(),
+            broken,
             folders,
             entries,
             loaded: Instant::now(),
@@ -763,6 +766,43 @@ mod tests {
             .database,
             2
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+    #[test]
+    fn an_enabled_addon_that_is_not_installed_does_not_keep_asking_for_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("swofty-library-rebuild-{}", std::process::id()));
+        let store = Store::new(&root);
+        let mut profile = Profile::new("t");
+        profile.set_enabled("t.gone", true).unwrap();
+        assert!(super::addons_changed(&store, &profile, |_| false));
+        let path = swofty_core::profile::conflicts::path(&store, "t");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let order: Vec<&str> = profile.enabled().collect();
+        let report = serde_json::json!({"profile": "t", "built_at": 1e12, "pairs": [], "order": order});
+        std::fs::write(&path, report.to_string()).unwrap();
+        assert!(!super::addons_changed(&store, &profile, |_| false));
+        profile.set_enabled("t.gone", false).unwrap();
+        assert!(super::addons_changed(&store, &profile, |_| false));
+        std::fs::remove_dir_all(&root).ok();
+    }
+    #[test]
+    fn an_addon_the_build_could_not_read_does_not_keep_asking_for_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("swofty-library-unreadable-{}", std::process::id()));
+        let store = Store::new(&root);
+        let dir = store.addon_dir("t.bad");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("swofty.json"), "{").unwrap();
+        assert!(store.unreadable_addons().iter().any(|u| u.id == "t.bad"));
+        let mut profile = store.profile(&store.active_profile()).unwrap();
+        let order: Vec<String> = profile.enabled().map(str::to_owned).collect();
+        profile.set_enabled("t.bad", true).unwrap();
+        store.save_profile(&profile).unwrap();
+        let path = swofty_core::profile::conflicts::path(&store, &profile.name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let report =
+            serde_json::json!({"profile": profile.name, "built_at": 1e12, "pairs": [], "order": order});
+        std::fs::write(&path, report.to_string()).unwrap();
+        assert!(!super::Library::read(&store).addons_changed);
         std::fs::remove_dir_all(&root).ok();
     }
 }
