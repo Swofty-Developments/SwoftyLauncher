@@ -7,7 +7,8 @@ use crate::ops::{DbOp, DbOps, FieldNames, record_key, row_keys};
 
 const TABLE: &str = "entrants.entrant_lists";
 const ROW: &str = "entrant_list";
-const SCOPES: [&str; 3] = [TABLE, "entrants.entrant_setup_modes", "content_sets"];
+const SETUP_MODES: &str = "entrants.entrant_setup_modes";
+const SCOPES: [&str; 3] = [TABLE, SETUP_MODES, "content_sets"];
 const MAX_ROWS: usize = 256;
 /// More entrants than any database has: a mod can write any count.
 pub const MAX_ENTRANTS: usize = 65536;
@@ -224,9 +225,10 @@ impl StockLists {
         }
     }
 
-    /// Puts back each stock row an addon's ops renamed or removed, with everything under it, and the list names
-    /// those ops took out of content sets and entrant setup modes, where they also lose the names no list has.
-    /// The lists and references the addon added stay.
+    /// When an addon's ops leave a stock list without a row of its name, puts back each stock row they renamed or
+    /// removed, with everything under it; rows that only moved stay as the addon has them. Content sets get back the
+    /// stock names taken out of them, entrant setup modes those of the rows put back, and both lose the names no list
+    /// has. The lists and references the addon added stay.
     pub fn leave_out(
         &self,
         db: &mut Gvdb,
@@ -236,10 +238,12 @@ impl StockLists {
     ) -> LeftOut {
         let mut out = LeftOut::default();
         let had = count(db, TABLE, ROW);
+        let listed: HashSet<String> = (0..had).filter_map(|i| name(db, i)).collect();
+        let gone = stock.rows.iter().any(|r| !listed.contains(&r.name));
         let changed: Vec<&StockRow> = stock
             .rows
             .iter()
-            .filter(|r| r.index >= had || name(db, r.index).as_ref() != Some(&r.name))
+            .filter(|r| gone && (r.index >= had || name(db, r.index).as_ref() != Some(&r.name)))
             .collect();
         let paths: Vec<String> = changed.iter().map(|r| r.path.clone()).collect();
         let now = under(db, names, &paths);
@@ -264,21 +268,25 @@ impl StockLists {
             out.put_back(db, record);
         }
         let listed: HashSet<String> = (0..count(db, TABLE, ROW)).filter_map(|i| name(db, i)).collect();
+        let put_back = out.lists.clone();
         for (path, was) in self.refs.iter().zip(&before.refs) {
             let (Some(was), Some(now)) = (was, text(db, path).map(|v| items(&v))) else {
                 continue;
             };
+            let setup_mode = path.starts_with(SETUP_MODES);
             let lost: Vec<&String> = was
                 .iter()
                 .filter(|l| !now.contains(l) && self.names.contains(*l) && listed.contains(*l))
+                .filter(|l| !setup_mode || put_back.contains(*l))
                 .collect();
             let dead = now.iter().any(|l| !was.contains(l) && !listed.contains(l));
             if lost.is_empty() && !(dead && !out.rows.is_empty()) {
                 continue;
             }
-            out.lists.extend(lost.into_iter().cloned());
             let mut merged = was.clone();
+            merged.retain(|l| now.contains(l) || lost.contains(&l) || !setup_mode && listed.contains(l));
             merged.extend(now.into_iter().filter(|l| !was.contains(l) && listed.contains(l)));
+            out.lists.extend(lost.into_iter().cloned());
             if let Some((_, value)) = db.records.value_mut(fnv1a64(path)) {
                 *value = merged.join(",").into_bytes();
                 if merged == *was {

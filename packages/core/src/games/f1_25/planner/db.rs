@@ -581,6 +581,7 @@ impl<'a> Planner<'a> {
             .filter(|_| self.lists_guarded.contains(&origin.addon))
             .map(|l| (l, l.rows(db, names)));
         let (mut replaced, failed) = apply_db_ops_lenient(db, ops, names, &mut ours);
+        let guarded_lists = stock.is_some();
         if let (Some((lists, rows)), Some(was)) = (stock, &was) {
             let left = lists.leave_out(db, names, was, rows);
             let in_row = |p: &str| {
@@ -627,7 +628,8 @@ impl<'a> Planner<'a> {
         if ours.track_removals > 0 {
             *self.track_removals.entry(origin.addon.clone()).or_default() += ours.track_removals;
         }
-        if let (Some(lists), Some(was)) = (lists, was) {
+        // What an imported addon keeps of its changes to the lists takes none of the game's away.
+        if let (Some(lists), Some(was), false) = (lists, was, guarded_lists) {
             let kept = lists.missing(db, &was);
             if !kept.is_empty() {
                 self.kept_lists

@@ -833,6 +833,8 @@ fn skips_removals_of_stock_records_so_runtime_edits_still_apply() {
 
 const WHITELIST: &str = "content_sets.content_set_0.available_entrant_lists_0.entrant_lists";
 
+const SETUP_LISTS: &str = "entrants.entrant_setup_modes.entrant_setup_mode_0.entrant_lists";
+
 /// The build of one addon's `ops` over three stock entrant lists, and the database it made. An importer made the
 /// addon when `imported`.
 fn build_lists(test: &str, imported: bool, ops: &[String]) -> (super::super::Built, Gvdb) {
@@ -852,6 +854,12 @@ fn build_lists(test: &str, imported: bool, ops: &[String]) -> (super::super::Bui
             "1",
         ),
         Record::new(WHITELIST, 13, "f1_2026,f2_2026,f2_2025"),
+        Record::new(
+            "entrants.entrant_setup_modes._entrant_setup_mode_instancecount_",
+            0,
+            "1",
+        ),
+        Record::new(SETUP_LISTS, 13, "f2_2026"),
     ];
     for (i, (name, id)) in [("f1_2026", "67"), ("f2_2026", "104"), ("f2_2025", "95")]
         .into_iter()
@@ -964,6 +972,7 @@ fn an_imported_mod_loses_its_changes_to_a_list_it_renames_and_keeps_the_rest() {
         put_text(&format!("{lists}.entrant_list_3.stat_id"), "200"),
         put_text(&format!("{lists}._entrant_list_instancecount_"), "4"),
         put_text(WHITELIST, "f1_2026,f2_old,f2_2025,mod_list"),
+        put_text(SETUP_LISTS, "f2_old"),
     ];
     let (built, out) = build_lists("renamed", true, &ops);
     let line = "Old Team Pack: made for an older version of the game: its changes to the entrant list(s) f2_2026 in \
@@ -986,6 +995,60 @@ fn an_imported_mod_loses_its_changes_to_a_list_it_renames_and_keeps_the_rest() {
     assert_eq!(
         out.get_text(WHITELIST).as_deref(),
         Some("f1_2026,f2_2026,f2_2025,mod_list")
+    );
+    assert_eq!(out.get_text(SETUP_LISTS).as_deref(), Some("f2_2026"));
+}
+
+/// An importer's build of `ops` leaves every change of theirs and says nothing of the lists.
+fn keeps_as_it_is(test: &str, rows: &[&str], whitelist: &str, setup: &str) {
+    let lists = "entrants.entrant_lists";
+    let mut ops: Vec<String> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, name)| put_text(&format!("{lists}.entrant_list_{i}._metadata_"), name))
+        .collect();
+    ops.push(put_text(
+        &format!("{lists}._entrant_list_instancecount_"),
+        &rows.len().to_string(),
+    ));
+    ops.push(put_text(WHITELIST, whitelist));
+    ops.push(put_text(SETUP_LISTS, setup));
+    let (built, out) = build_lists(test, true, &ops);
+    assert!(built.report.left_out_lists.is_empty() && built.report.kept_lists.is_empty());
+    assert!(
+        !built.warnings.iter().any(|w| w.contains("entrant list")),
+        "{:?}",
+        built.warnings
+    );
+    for (i, name) in rows.iter().enumerate() {
+        assert_eq!(list_field(&out, i, "_metadata_").as_deref(), Some(*name));
+    }
+    assert_eq!(out.get_text(WHITELIST).as_deref(), Some(whitelist));
+    assert_eq!(out.get_text(SETUP_LISTS).as_deref(), Some(setup));
+}
+
+#[test]
+fn an_imported_mod_that_inserts_or_reorders_lists_or_swaps_one_into_a_setup_mode_stays_as_it_is() {
+    if loader_dir().is_some() {
+        return;
+    }
+    keeps_as_it_is(
+        "inserted",
+        &["f1_2026", "mod_list", "f2_2026", "f2_2025"],
+        "f1_2026,mod_list,f2_2026,f2_2025",
+        "f2_2026",
+    );
+    keeps_as_it_is(
+        "reordered",
+        &["f1_2026", "f2_2025", "f2_2026"],
+        "f1_2026,f2_2025,f2_2026",
+        "f2_2026",
+    );
+    keeps_as_it_is(
+        "swapped",
+        &["f1_2026", "f2_2026", "f2_2025", "mod_list"],
+        "f1_2026,f2_2026,f2_2025,mod_list",
+        "mod_list",
     );
 }
 
