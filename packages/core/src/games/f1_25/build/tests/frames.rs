@@ -656,7 +656,9 @@ fn switched_off_every_archive_stays() {
 fn a_write_that_fails_leaves_the_addon_file_placed_and_nothing_kept() {
     let rig = Rig::new("full");
     let mut built = rig.built(1, &rig.track);
-    let tmp = built.overlay.join("frames/tracks/ring.erp.tmp");
+    let tmp = built
+        .overlay
+        .join(format!("frames/tracks/ring.erp.{}.tmp", std::process::id()));
     std::fs::create_dir_all(tmp.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink("/dev/full", &tmp).unwrap();
     fit_frames(&mut built, &rig.cache(), true, &nothing, &|| Ok(())).unwrap();

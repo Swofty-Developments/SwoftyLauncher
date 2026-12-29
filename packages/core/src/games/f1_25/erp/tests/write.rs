@@ -551,7 +551,12 @@ fn an_archive_write_that_finds_the_drive_full_names_its_file() {
         erp(&[("eaid://car", layer(&["car"]))]),
     )
     .unwrap();
-    std::os::unix::fs::symlink("/dev/full", out.join(shader).with_extension("erp.tmp")).unwrap();
+    std::os::unix::fs::symlink(
+        "/dev/full",
+        out.join(shader)
+            .with_extension(format!("erp.{}.tmp", std::process::id())),
+    )
+    .unwrap();
     let ops = erp_ops(&format!(
         r#"{{"schema_version":1,"ops":[{{"op":"put-resource","erp":"{shader}","resource":"eaid://car","source":"mods/car.erp"}}]}}"#
     ));
