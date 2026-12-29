@@ -25,6 +25,7 @@ jobs:
       rust: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.rust == 'true' }}
       installer: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.installer == 'true' }}
       native: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.native == 'true' }}
+      f1m-sanitizers: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.f1m-sanitizers == 'true' }}
       swofty-ui: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.swofty-ui == 'true' }}
       docs: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.docs == 'true' }}
       std: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.std == 'true' }}
@@ -111,6 +112,21 @@ jobs:
               - templates/std/**
               - tools/std/templates.py
               - .github/runners/apt-install.sh
+            # What the F1 Manager 2024 sanitizer tests (group f1m_san in native/test/manifest.py) are built from and run by.
+            # They take over half of the host tests' time and include nothing else of the native code.
+            # manifest.py is not here, since every new native test changes it; a push to main runs them whatever changed.
+            f1m-sanitizers:
+              - *always
+              - native/f1m/**
+              - native/include/**
+              - native/src/loader/**
+              - native/test/f1m/**
+              - native/test/lib/**
+              - native/test/run_*tests.sh
+              - native/test/run_f1m_san_test.sh
+              - native/tools/test_graph.py
+              - packages/sdk/include/swofty/json.hpp
+              - packages/sdk/include/swofty_f1m_api.h
             # build.py puts tools/ on the module path; the app imports erp, pkg and idf from there.
             swofty-ui:
               - *always
@@ -722,6 +738,7 @@ jobs:
           PART: ${{ matrix.part }}
           CORE_NAMES_CONTRIBUTION: ${{ needs.changes.outputs.contribution }}
           NATIVE_WINE_JOBS: ${{ matrix.part == 'wine' && '4' || '' }}
+          NATIVE_TEST_SKIP: ${{ needs.changes.outputs.f1m-sanitizers == 'false' && 'f1m_san' || '' }}
         run: |
           df -h / "$RUNNER_TEMP"
           trap 'df -h / "$RUNNER_TEMP"' EXIT
