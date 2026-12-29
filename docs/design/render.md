@@ -22,7 +22,9 @@ The process waits for a `start` line on stdin before it does anything. On Window
 object first. It ends itself when the 2 s heartbeat on stdin stops for 6 s, when stdin closes, or when the service's
 process is gone.
 
-`SWOFTY_NO_RENDER=1`, or no host program beside the running one, makes every job `unavailable`. So do no WebView2
+The host program is `SWOFTY_RENDER_HOST` (the launcher sets it to itself, or to the `swofty-ads` beside it, for the
+CLI it starts), else the one beside the running program, else the one in `<data>/bin/`. `SWOFTY_NO_RENDER=1`, or no
+host program, makes every job `unavailable`. So do no WebView2
 runtime, GTK failing to start, and a gate with no GPU memory number for 30 s.
 
 ## Files
