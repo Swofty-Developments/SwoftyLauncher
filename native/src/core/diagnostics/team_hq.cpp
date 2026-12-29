@@ -1,0 +1,119 @@
+#include "core/diagnostics/load_stall_logic.hpp"
+#include "core/diagnostics/team_hq_logic.hpp"
+#include "core/runtime/build.hpp"
+#include "core/runtime/runtime.hpp"
+
+#include <windows.h>
+
+#include <swofty/mem.hpp>
+#include <swofty/mixin.hpp>
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+
+// The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq_logic.hpp).
+// Nothing is hooked and nothing is written. The patterns are scanned once at the ready stage; where one does not match,
+// the section says which and reads nothing.
+
+namespace {
+
+namespace th = runtime::team_hq;
+namespace bp = runtime::build_proof;
+
+constexpr bp::Proof LAYOUT{"the front end scene system's worlds (+0xf0, +0xf8, +0x100)",
+                           bp::bit(bp::Build::kb) | bp::bit(bp::Build::ea) | bp::bit(bp::Build::steam_1_0_145) |
+                               bp::bit(bp::Build::ea_1_0_145)};
+constexpr bp::Gate GATE{"the Team HQ scene's worlds in the load-stall report", &LAYOUT};
+
+constinit std::atomic<bool> resolved{false};
+constinit std::atomic<bool> worlds{false};
+constinit std::atomic<uint64_t> node{0};
+constinit std::atomic<uint64_t> since{0};
+char why[192] = "not set up";
+
+constinit std::mutex lock;
+constinit th::Waits waits{};
+constinit th::Snapshot snapshot{};
+
+bool read_game(uint64_t at, void *out, size_t n)
+{
+    if (!at || at + n < at || !swofty::mem::readable(uintptr_t(at), n))
+        return false;
+    std::memcpy(out, reinterpret_cast<const void *>(at), n);
+    return true;
+}
+
+}
+
+namespace runtime {
+
+void team_hq_setup()
+{
+    static bool done;
+    if (done)
+        return;
+    done = true;
+    for (const th::Pattern &p : th::kPatterns) {
+        uintptr_t at = 0;
+        int hits = swofty::api->scan(".xtls", p.bytes, &at);
+        if (hits != 1 || !at) {
+            std::snprintf(why, sizeof why, "%s matched %d time(s) on this build", p.what, hits);
+            swofty::log("[stall] team hq: the Team HQ scene section is off, %s", why);
+            return;
+        }
+    }
+    worlds.store(runtime::proven(GATE));
+    resolved.store(true);
+    swofty::log("[stall] team hq: a load-stall report in StateCareerHQWorld Entering names what its enter step waits on");
+}
+
+void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state)
+{
+    uint64_t now = GetTickCount64();
+    if (hash == th::kState) {
+        bool entering = to == th::kEntering;
+        node.store(entering ? state : 0, std::memory_order_relaxed);
+        if (!entering)
+            since.store(0, std::memory_order_relaxed);
+        else {
+            uint64_t none = 0;
+            since.compare_exchange_strong(none, now);
+        }
+    }
+    char line[192];
+    bool say;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        say = waits.flow(hash, to, name, runtime::load_stall::status_name(to), now, line, sizeof line);
+    }
+    if (say)
+        swofty::log("%s", line);
+}
+
+void team_hq_poll()
+{
+    char line[192];
+    bool say;
+    {
+        std::lock_guard<std::mutex> g(lock);
+        say = waits.due(GetTickCount64(), line, sizeof line);
+    }
+    if (say)
+        swofty::log("%s", line);
+}
+
+size_t team_hq_report(char *out, size_t cap)
+{
+    uint64_t state = node.load(), at = since.load();
+    if (!state || !at)
+        return 0;
+    bool on = resolved.load();
+    snapshot = th::Snapshot{};
+    if (on)
+        th::capture(read_game, state, worlds.load(), snapshot);
+    return th::text(snapshot, GetTickCount64() - at, on ? nullptr : why, out, cap);
+}
+
+}

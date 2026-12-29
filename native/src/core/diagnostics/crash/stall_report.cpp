@@ -640,6 +640,8 @@ bool stall_report(int index, int max, const char *why, const char *state)
     if (t.n + 1 < t.cap)
         t.n += runtime::boot_route_report(t.b + t.n, t.cap - t.n, stall_frame);
     if (t.n + 1 < t.cap)
+        t.n += runtime::team_hq_report(t.b + t.n, t.cap - t.n);
+    if (t.n + 1 < t.cap)
         t.n += runtime::asset_loader_report(t.b + t.n, t.cap - t.n);
     if (t.n + 1 < t.cap)
         t.n += runtime::core_locks_report(t.b + t.n, t.cap - t.n);

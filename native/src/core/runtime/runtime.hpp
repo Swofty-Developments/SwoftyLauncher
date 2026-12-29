@@ -414,6 +414,11 @@ void physics_ops_flow(uint32_t to, const char *name);
 void physics_ops_tick();
 // Finds the route record behind the load-stall report's front end boot route section (boot_route.cpp).
 void boot_route_setup();
+// The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq.cpp).
+void team_hq_setup();
+void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state);
+void team_hq_poll();
+size_t team_hq_report(char *out, size_t cap);
 // Finds the resource module behind the load-stall report's asset loader section (asset_loader.cpp).
 void asset_loader_setup();
 void tyre_models_tick();

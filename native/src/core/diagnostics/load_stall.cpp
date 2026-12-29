@@ -281,6 +281,7 @@ DWORD WINAPI loop(void *)
         wait_for_next();
         look_at_window();
         look_at_start();
+        runtime::team_hq_poll();
         runtime::graphics_heap_poll();
         runtime::spare_heap_poll();
         ls::Due d;
