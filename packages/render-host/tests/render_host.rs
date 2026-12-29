@@ -1,6 +1,6 @@
-//! `swofty-launcher.exe render-host`, the Windows render process, run as the render service runs it: a job file,
-//! a gate that allows rendering, and WebView2 drawing a test page (`tests/render_page`) into a pack. The page
-//! itself checks that the network, loopback, files and folders outside its own can't be reached.
+//! The Windows render process, `swofty-launcher.exe render-host`, in a small program of its own, run as the render
+//! service runs it: a job file, a gate that allows rendering, and WebView2 drawing a test page (`tests/render_page`)
+//! into a pack. The page itself checks that the network, loopback, files and folders outside its own can't be reached.
 #![cfg(windows)]
 
 use std::collections::HashMap;
@@ -27,7 +27,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 fn host_exe() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_swofty-launcher"))
+    PathBuf::from(env!("CARGO_BIN_EXE_render-host-test"))
 }
 
 fn host(data: &Path, stdin: Stdio) -> Child {

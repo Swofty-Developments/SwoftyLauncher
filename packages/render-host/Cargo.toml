@@ -11,6 +11,12 @@ publish = false
 # Only `swofty-launcher` (Windows) and `swofty-ads` (Linux) depend on this crate, so WebView2, GTK and WebKitGTK
 # never reach the `swofty` CLI, whatever features a build turns on.
 
+# For tests/render_host.rs; no release has it.
+[[bin]]
+name = "render-host-test"
+path = "tests/host/host.rs"
+test = false
+
 [dependencies]
 base64.workspace = true
 serde.workspace = true

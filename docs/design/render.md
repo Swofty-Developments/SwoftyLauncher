@@ -95,6 +95,6 @@ A done job whose pack is deleted becomes `failed`, so the add-on can ask again.
 
 `cargo nextest run -p swofty-render` covers the pack writer against `pack.py`'s bytes, gate parsing and rules, job
 checks, path confinement (symlinks, and junctions on Windows), the queue with a fake process, process groups and job
-objects. `apps/ads-helper/tests` runs the Linux process without a display. `apps/launcher/tests/render_host.rs` renders
+objects. `apps/ads-helper/tests` runs the Linux process without a display. `packages/render-host/tests/render_host.rs` renders
 a test page to a pack in WebView2 on Windows; the page also checks that the network, loopback and files outside its
 folder can't be reached, and the run's log line shows more than one process in the job and none after the kill.
