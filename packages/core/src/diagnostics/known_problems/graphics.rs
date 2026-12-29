@@ -550,65 +550,117 @@ pub(super) fn driver_crash(c: &Crash) -> Option<Diagnosis> {
 const SWAPCHAIN_DENIED: &str = "failed: 0x80070005";
 
 /// How long after the refused swapchain a crash still follows from it.
-const DENIED_SECS: f64 = 10.0;
+const DENIED_SECS: f64 = 2.0;
 
-/// The crash right after the game is refused its swapchain because something else holds its window. OptiScaler
-/// is named only when its folder or settings file is in the game folder.
+/// The names OptiScaler can be loaded under. F1 25 ships its own dbghelp.dll, and version.dll is Swofty's.
+const OPTISCALER_PROXIES: &[&str] = &[
+    "dxgi.dll",
+    "winmm.dll",
+    "d3d12.dll",
+    "wininet.dll",
+    "winhttp.dll",
+    "optiscaler.asi",
+    "optiscaler.dll",
+];
+
+/// Whether the loader line is the game's own swapchain creation being refused, not one made inside another.
+fn refused_swapchain(line: &str) -> bool {
+    line.split_once("[d3d12] ").is_some_and(|(_, call)| {
+        (call.starts_with("CreateSwapChain") || call.starts_with("IDXGIFactory::CreateSwapChain"))
+            && call.contains(SWAPCHAIN_DENIED)
+            && !call.contains("called from inside another creation")
+    })
+}
+
+/// Whether the game was refused its swapchain just before it crashed, and got none after all.
+fn swapchain_refused(loader: &str, crashed: f64) -> bool {
+    let lines: Vec<&str> = loader.lines().collect();
+    lines.iter().enumerate().any(|(i, l)| {
+        refused_swapchain(l)
+            && stamp(l).is_some_and(|at| at <= crashed && crashed - at <= DENIED_SECS)
+            && !lines[i + 1..].iter().any(|l| {
+                l.contains("[d3d12] swapchain ")
+                    && l.contains(" created through ")
+                    && stamp(l).is_none_or(|at| at <= crashed)
+            })
+    })
+}
+
+/// The crash right after the game is refused its swapchain, probably because something else holds its window.
+/// OptiScaler is named only when its folder or a DLL of its own name is in the game folder.
 pub(super) fn swapchain_denied(c: &Crash) -> Option<Diagnosis> {
     let e = c.evidence;
     let crashed = crash_time(e, &c.fatal)?;
-    e.loader
-        .lines()
-        .filter(|l| l.contains("[d3d12] CreateSwapChain") && l.contains(SWAPCHAIN_DENIED))
-        .filter_map(stamp)
-        .any(|at| at <= crashed && crashed - at <= DENIED_SECS)
-        .then_some(())?;
-    let named = |wanted: fn(&str) -> bool| -> Vec<String> {
+    swapchain_refused(&e.loader, crashed).then_some(())?;
+    let named = |wanted: &dyn Fn(&str) -> bool| -> Vec<String> {
         e.game_files
             .iter()
             .filter(|f| wanted(&f.to_ascii_lowercase()))
             .cloned()
             .collect()
     };
-    let dxgi = named(|f| f == "dxgi.dll");
-    let optiscaler = named(|f| f.starts_with("optiscaler"));
-    let asi = named(|f| f.ends_with(".asi"));
-    let mut found = String::new();
-    let mut steps = Vec::new();
-    if !dxgi.is_empty() {
-        let part = match (optiscaler.is_empty(), asi.is_empty()) {
-            (false, _) => ", with OptiScaler's files beside it".to_owned(),
-            (true, false) => format!(", with {} beside it", list(&asi)),
-            (true, true) => String::new(),
+    let optiscaler =
+        !named(&|f| f == "optiscaler" || (f.starts_with("optiscaler") && f.ends_with(".dll"))).is_empty();
+    let proxies = match optiscaler {
+        true => named(&|f| OPTISCALER_PROXIES.contains(&f)),
+        false => named(&|f| f == "dxgi.dll"),
+    };
+    let asi = named(&|f| f.ends_with(".asi"));
+    let found = if optiscaler {
+        " OptiScaler is installed in your F1 25 folder.".to_owned()
+    } else if proxies.is_empty() {
+        String::new()
+    } else {
+        let beside = match asi.is_empty() {
+            true => String::new(),
+            false => format!(", with {} beside it", list(&asi)),
         };
-        found = format!(" Your F1 25 folder has a dxgi.dll that F1 25 doesn't ship{part}.");
+        format!(" Your F1 25 folder has a dxgi.dll that F1 25 doesn't ship{beside}.")
+    };
+    let mods = optiscaler || !proxies.is_empty();
+    let mut steps = Vec::new();
+    if let Some(first) = proxies.first() {
         steps.push(format!(
-            "Close Swofty Launcher, then rename {} in the F1 25 folder, for example to dxgi.dll.off.",
-            dxgi[0]
+            "Close Swofty Launcher, then rename {} in the F1 25 folder, for example to {first}.off.",
+            list(&proxies)
         ));
-    } else if !optiscaler.is_empty() {
-        found = " OptiScaler is installed in your F1 25 folder.".to_owned();
-        steps.push(format!(
-            "Close Swofty Launcher, then move {} out of the F1 25 folder into a folder of their own.",
-            list(&optiscaler)
-        ));
+    } else if optiscaler {
+        steps.push(
+            "Close Swofty Launcher, then move OptiScaler's files out of the F1 25 folder into a folder of their \
+             own."
+                .to_owned(),
+        );
     } else {
         steps.push("Close other graphics mods, overlays and recording tools.".to_owned());
     }
-    let keep = match dxgi.is_empty() && optiscaler.is_empty() {
-        true => "If that doesn't help, turn",
-        false => "Or keep the files and turn",
+    let keep = match mods {
+        true => "Or keep the files and turn",
+        false => "If that doesn't help, turn",
     };
     steps.push(format!(
         "{keep} off frame generation (DLSS, FSR or XeSS frame generation) in F1 25's graphics settings."
     ));
     steps.push("Press Play.".to_owned());
+    let overlay = SessionOverlay::scan(&e.loader).unwrap_or_default();
+    let mut also = String::new();
+    if overlay.drew && !painters(e, &overlay).is_empty() {
+        let addons = list(&painters(e, &overlay));
+        also = format!(
+            " Swofty's in-game overlay was drawing for {addons} just before, and it is experimental, so it may \
+             be the cause."
+        );
+        steps.insert(0, format!("To test, turn off {addons} in your profile."));
+    }
+    let title = match mods {
+        true => "Another graphics mod is probably holding the game's window",
+        false => "Something else was probably holding the game's window",
+    };
     Some(Diagnosis {
         id: "swapchain_denied",
-        title: "Another graphics mod is holding the game's window".to_owned(),
+        title: title.to_owned(),
         what: format!(
-            "Windows refused to let F1 25 draw in its window because something else already had hold of it, and \
-             F1 25 crashed right after.{found}"
+            "Windows refused to let F1 25 draw in its window, probably because something else still had hold of \
+             it, and F1 25 crashed right after.{found}{also}"
         ),
         steps,
     })

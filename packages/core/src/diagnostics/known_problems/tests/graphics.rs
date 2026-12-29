@@ -598,21 +598,70 @@ const DENIED: &str = "\
 2026-12-29 18:35:56.645 [31336] [crash] unhandled ACCESS_VIOLATION (0xc0000005) at F1_25.exe+0x1234 .tls$ fn base+0x1200+0x34 reached the top-level filter; passing it to the game's filter
 ";
 
+fn denied(log: &str, files: &[&str]) -> Diagnosis {
+    let d = diagnose(&ev(log, files)).unwrap();
+    assert_eq!(d.id, "swapchain_denied");
+    d
+}
+
+fn held(log: &str) -> bool {
+    diagnose(&ev(log, &["F1_25.exe"])).is_some_and(|d| d.id == "swapchain_denied")
+}
+
 #[test]
 fn a_refused_swapchain_with_optiscaler_in_the_folder_names_it() {
-    let files = ["F1_25.exe", "dxgi.dll", "OptiScaler", "OptiScaler.ini"];
-    let d = diagnose(&ev(DENIED, &files)).unwrap();
-    assert_eq!(d.id, "swapchain_denied");
-    assert_eq!(d.title, "Another graphics mod is holding the game's window");
-    assert!(d.what.contains("OptiScaler"), "{}", d.what);
-    assert!(d.steps[0].contains("rename dxgi.dll"), "{:?}", d.steps);
+    let d = denied(
+        DENIED,
+        &[
+            "F1_25.exe",
+            "version.dll",
+            "dbghelp.dll",
+            "dxgi.dll",
+            "OptiScaler",
+        ],
+    );
+    assert_eq!(
+        d.title,
+        "Another graphics mod is probably holding the game's window"
+    );
+    assert!(
+        d.what.contains("probably") && d.what.contains("OptiScaler"),
+        "{}",
+        d.what
+    );
+    assert!(d.steps[0].contains("rename dxgi.dll in"), "{:?}", d.steps);
     assert!(d.steps[1].contains("frame generation"), "{:?}", d.steps);
 }
 
 #[test]
+fn optiscaler_under_another_name_has_that_file_named() {
+    let d = denied(
+        DENIED,
+        &[
+            "F1_25.exe",
+            "version.dll",
+            "dbghelp.dll",
+            "winmm.dll",
+            "OptiScaler",
+        ],
+    );
+    assert!(d.steps[0].contains("rename winmm.dll in"), "{:?}", d.steps);
+    assert!(d.steps[0].ends_with("winmm.dll.off."), "{:?}", d.steps);
+}
+
+#[test]
+fn leftover_optiscaler_files_do_not_name_it() {
+    let d = denied(
+        DENIED,
+        &["F1_25.exe", "winmm.dll", "OptiScaler.ini", "OptiScaler.log"],
+    );
+    assert!(!d.text().contains("OptiScaler"), "{}", d.text());
+    assert!(!d.text().contains("winmm"), "{}", d.text());
+}
+
+#[test]
 fn a_refused_swapchain_with_another_dxgi_does_not_name_optiscaler() {
-    let d = diagnose(&ev(DENIED, &["F1_25.exe", "dxgi.dll", "Unlock.asi"])).unwrap();
-    assert_eq!(d.id, "swapchain_denied");
+    let d = denied(DENIED, &["F1_25.exe", "dxgi.dll", "Unlock.asi"]);
     assert!(
         d.what.contains("dxgi.dll") && d.what.contains("Unlock.asi"),
         "{}",
@@ -622,19 +671,68 @@ fn a_refused_swapchain_with_another_dxgi_does_not_name_optiscaler() {
 }
 
 #[test]
-fn a_refused_swapchain_without_mod_files_has_a_neutral_text() {
-    let d = diagnose(&ev(DENIED, &["F1_25.exe"])).unwrap();
-    assert_eq!(d.id, "swapchain_denied");
-    for word in ["OptiScaler", "dxgi"] {
+fn a_refused_swapchain_without_mod_files_names_no_mod() {
+    let d = denied(DENIED, &["F1_25.exe", "version.dll", "dbghelp.dll"]);
+    assert_eq!(d.title, "Something else was probably holding the game's window");
+    for word in ["OptiScaler", "dxgi", "overlay addons", "turn off your"] {
         assert!(!d.text().contains(word), "{}", d.text());
     }
 }
 
 #[test]
+fn a_refused_swapchain_after_the_overlay_drew_adds_the_test_without_it() {
+    let log = format!(
+        "2026-12-29 18:35:56.281 [31336] [overlay] api: kizi.pitlane on_paint -> ok (token 1)\n\
+         2026-12-29 18:35:56.300 [31336] [overlay] first overlay frame submitted: 2820 vertices\n{DENIED}"
+    );
+    let d = diagnose(&with_names(
+        ev(&log, &["F1_25.exe"]),
+        &[("kizi.pitlane", "Manual Pit Lane")],
+    ))
+    .unwrap();
+    assert_eq!(d.id, "swapchain_denied");
+    assert_eq!(d.steps[0], "To test, turn off Manual Pit Lane in your profile.");
+    assert!(d.what.contains("may be the cause"), "{}", d.what);
+}
+
+#[test]
+fn the_factory_form_of_the_call_is_recognised() {
+    assert!(held(&DENIED.replace(
+        "CreateSwapChainForHwnd failed",
+        "IDXGIFactory::CreateSwapChain failed"
+    )));
+}
+
+#[test]
+fn a_refusal_the_game_got_past_is_not_the_held_window() {
+    let retried = DENIED.replace(
+        "3 buffer(s))\n",
+        "3 buffer(s))\n2026-12-29 18:35:56.575 [31336] [d3d12] swapchain 0000000086F24520 created through CreateSwapChainForHwnd on queue 000000007F48DFA0\n",
+    );
+    assert_ne!(retried, DENIED);
+    assert!(!held(&retried));
+}
+
+#[test]
+fn a_refusal_inside_another_creation_is_not_the_held_window() {
+    let nested = DENIED.replace(
+        "3 buffer(s))\n",
+        "3 buffer(s)); called from inside another creation\n",
+    );
+    assert_ne!(nested, DENIED);
+    assert!(!held(&nested));
+}
+
+#[test]
+fn a_more_exact_rule_wins_over_the_held_window() {
+    let removed = DENIED.replace("reading 0x0", "rdi=00000000887a0005");
+    assert_eq!(diagnose(&ev(&removed, &["F1_25.exe"])).unwrap().id, "gpu_removed");
+}
+
+#[test]
 fn only_an_access_denied_swapchain_followed_by_a_crash_is_the_held_window() {
-    let held = |log: &str| diagnose(&ev(log, &["F1_25.exe"])).is_some_and(|d| d.id == "swapchain_denied");
     assert!(held(DENIED));
     assert!(!held(&DENIED.replace("0x80070005", "0x887a0001")));
     assert!(!held(DENIED.lines().next().unwrap()));
-    assert!(!held(&DENIED.replace("18:35:56.575", "18:35:30.575")));
+    assert!(!held(&DENIED.replace("18:35:56.575", "18:35:53.575")));
 }
