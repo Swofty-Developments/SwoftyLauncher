@@ -333,3 +333,9 @@ armed [acclim] track acclimatisation mode guard armed: a programme loaded before
 off [session] track audio guard off (SWOFTY_AUDIO_ZONE_GUARD=%s)
 failed [session] track audio guard: the hook failed: %s
 armed [session] track audio guard armed: a track line without zone entries is skipped instead of dividing by zero
+
+[pit_stint]
+off [session] pit strategy guard off (SWOFTY_PIT_STRATEGY_GUARD=%s)
+unresolved [session] pit strategy guard off: needs site_Hud_PitEditorVm_StintTyreIndex and site_Hud_PitEditorVm_StintUnchanged, which this build does not resolve
+armed [session] pit strategy guard armed: a strategy stint row without a tyre compound is left unchanged instead of faulting
+not_installed [session] pit strategy guard did not install (see the [core] lines)

@@ -193,6 +193,7 @@ UNITS = [
     Unit('ffb_reset', 'Force feedback reset guard unit test'),
     Unit('cutscene_car', 'Cutscene car guard unit test'),
     Unit('red_flag_recompute', 'Red flag recompute guard unit test'),
+    Unit('pit_stint', 'Pit strategy stint guard unit test'),
     Unit('empty_stints', 'Empty stint list guard unit test'),
     Unit('entrant_vehicle', 'Entrant vehicle guard unit test'),
     Unit('tyre_allocation_sets', 'Tyre allocation dry set check unit test'),
