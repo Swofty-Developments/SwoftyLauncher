@@ -162,9 +162,9 @@ fn graphics_mods_before_the_window_are_named() {
     ))
     .unwrap();
     assert_eq!(d.id, "graphics_mods");
-    assert!(d.title.starts_with("OptiScaler and an ASI loader"), "{}", d.title);
+    assert!(d.title.starts_with("an ASI loader"), "{}", d.title);
     assert!(d.what.contains("before its window opened"), "{}", d.what);
-    assert!(d.steps[0].contains("OptiScaler.ini, nvngx.dll, dxgi.dll and OptiPatcher.asi"));
+    assert!(d.steps[0].contains("move OptiPatcher.asi out"), "{}", d.steps[0]);
 }
 
 #[test]
@@ -250,7 +250,8 @@ fn reshade_plays_no_part_in_an_abort_before_the_game_made_its_graphics() {
     let in_reshade = BOOT_ABORT.replace("F1_25.exe+0x39078c4", "dxgi.dll+0x39078c4");
     assert_eq!(
         diagnose(&ev(&in_reshade, RESHADE_FOLDER)).map(|d| d.id),
-        Some("graphics_mods")
+        Some("graphics_mods_installed"),
+        "dxgi.dll alone doesn't say whose it is"
     );
 }
 
@@ -363,11 +364,12 @@ fn a_crash_in_a_graphics_driver_names_the_vendor() {
     let d = diagnose(&ev(&crash_in("amdxc64.dll"), &["F1_25.exe"])).unwrap();
     assert_eq!(d.id, "graphics_driver");
     assert_eq!(d.title, "F1 25 crashed inside your AMD graphics driver");
-    let d = diagnose(&ev(
+    let mut e = ev(
         &crash_in("amdxc64.dll"),
         &["F1_25.exe", "amdxc64.dll", "OptiScaler.ini"],
-    ))
-    .unwrap();
+    );
+    e.report = Some(module_report(r"C:\Games\F1 25\amdxc64.dll"));
+    let d = diagnose(&e).unwrap();
     assert_eq!(d.id, "graphics_mods", "OptiScaler's own amdxc64.dll");
 }
 
@@ -615,6 +617,20 @@ const VKD3D_OUT_OF_MEMORY: &str = "\
 1.000:0100:0200:warn:vkd3d-proton:hresult_from_vk_result: Out of device memory.
 ";
 
+/// Made up: a crash report whose second frame is in the module at `path`.
+fn module_report(path: &str) -> String {
+    format!(
+        "== Stack (unwound with the modules' exception data)
+  #0  0000000180001000 rsp=0000000000100000  d3d12core.dll+0x1000
+  #1  0000000190001000 rsp=0000000000100100  module+0x1000
+== Loaded modules (3)
+  0000000140000000   18434000  stamp 00000001  C:\\Games\\F1 25\\F1_25.exe
+  0000000180000000     100000  stamp 00000002  C:\\windows\\system32\\d3d12core.dll
+  0000000190000000     100000  stamp 00000003  {path}
+"
+    )
+}
+
 const OPTISCALER_FOLDER: &[&str] = &["F1_25.exe", "OptiScaler.ini", "dxgi.dll"];
 
 fn proton_session(name: &str, loader: &str, proton_log: Option<&str>) -> Evidence {
@@ -663,8 +679,40 @@ fn graphics_mods_without_evidence_are_not_blamed() {
 
 #[test]
 fn a_graphics_mod_at_the_fault_is_still_named() {
-    let loader = PROTON_LOADER.replace("#1  swofty_core.dll", "#1  dxgi.dll");
-    let d = diagnose(&proton_session("own", &loader, None)).unwrap();
-    assert_eq!(d.id, "graphics_mods");
-    assert_eq!(d.title, "OptiScaler in your game folder crashed F1 25");
+    for path in [
+        r"C:\Games\F1 25\dxgi.dll",
+        r"C:\Games\F1 25\OptiScaler\libxess.dll",
+        r"C:\Games\F1 25\OptiScaler\amd_fidelityfx_dx12.dll",
+    ] {
+        let mut e = ev(PROTON_LOADER, &["F1_25.exe", "OptiScaler", "dxgi.dll"]);
+        e.report = Some(module_report(path));
+        let d = diagnose(&e).unwrap();
+        assert_eq!(d.id, "graphics_mods", "{path}");
+        assert_eq!(d.title, "OptiScaler in your game folder crashed F1 25");
+    }
+}
+
+#[test]
+fn a_system_or_game_dll_named_like_a_mod_s_is_not_the_mod() {
+    for path in [
+        r"C:\windows\system32\dxgi.dll",
+        r"C:\Games\F1 25\amd_fidelityfx_dx12.dll",
+    ] {
+        let mut e = ev(PROTON_LOADER, &["F1_25.exe", "OptiScaler", "dxgi.dll"]);
+        e.report = Some(module_report(path));
+        assert!(diagnose(&e).is_none_or(|d| d.id != "graphics_mods"), "{path}");
+    }
+}
+
+#[test]
+fn an_earlier_survived_failure_does_not_explain_the_end() {
+    let later = format!("{VKD3D_OUT_OF_MEMORY}900.000:0100:0200:warn:vkd3d-proton:later: Something else.\n");
+    let noise = "1.000:0100:0200:warn:vkd3d-proton:later: Something else.\n".repeat(300);
+    for (name, log) in [
+        ("late", later),
+        ("buried", format!("{VKD3D_OUT_OF_MEMORY}{noise}")),
+    ] {
+        let e = proton_session(name, PROTON_LOADER, Some(&log));
+        assert!(!e.vulkan_out_of_memory, "{name}");
+    }
 }

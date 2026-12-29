@@ -5,7 +5,7 @@ use crate::diagnostics::memory_end::MemoryEnd;
 use crate::diagnostics::overlay_guard::{Removal, SessionOverlay};
 use crate::games::TextureFault;
 
-use super::crash_record::{crash_holds, crash_line, stamp, thread};
+use super::crash_record::{NEAR_FRAMES, crash_holds, crash_line, stamp, thread};
 use super::evidence::Evidence;
 use super::memory::{KEEP_YEARS, NOT_RESPONDING, needs_all_years};
 use super::wording::{VERIFY, list, name};
@@ -32,8 +32,18 @@ pub(super) fn out_of_memory(e: &Evidence) -> bool {
 /// The most of the end of a session's Proton log that is searched.
 const PROTON_LOG_TAIL: u64 = 1 << 20;
 
+/// How close to the end of the Proton log, in lines and in seconds of its own clock, a failure has to be for it to
+/// explain how the session ended. An earlier one was survived.
+const PROTON_LAST_LINES: usize = 200;
+const PROTON_LAST_SECS: f64 = 60.0;
+
+/// The time a Wine log line starts with, as in `365.255:0178:02f0:warn:`.
+fn wine_time(line: &str) -> Option<f64> {
+    line.split_once(':')?.0.parse().ok()
+}
+
 /// Whether vkd3d-proton, which runs the game's D3D12 under Proton, ran out of device memory for a command buffer
-/// near the end of the Proton log at `path`. The game is not given the error: it carries on and crashes. A missing
+/// at the end of the Proton log at `path`. The game is not given the error: it carries on and crashes. A missing
 /// log is not one.
 pub(super) fn vkd3d_out_of_memory(path: &Path) -> bool {
     let tail = || -> std::io::Result<Vec<u8>> {
@@ -45,11 +55,16 @@ pub(super) fn vkd3d_out_of_memory(path: &Path) -> bool {
         Ok(bytes)
     };
     tail().is_ok_and(|bytes| {
-        String::from_utf8_lossy(&bytes).lines().any(|l| {
+        let text = String::from_utf8_lossy(&bytes);
+        let end = text.lines().rev().find_map(wine_time);
+        text.lines().rev().take(PROTON_LAST_LINES).any(|l| {
             l.contains("vkd3d-proton:")
                 && l.contains("Failed to ")
                 && l.contains("command buffer")
                 && l.trim_end().trim_end_matches('.').ends_with("vr -2")
+                && end
+                    .zip(wine_time(l))
+                    .is_none_or(|(end, at)| end - at <= PROTON_LAST_SECS)
         })
     })
 }
@@ -544,15 +559,64 @@ fn made_graphics(line: &str, crashed_on: Option<u32>) -> bool {
     made && (!core || (crashed_on.is_some() && thread(line) == crashed_on))
 }
 
-/// The graphics mods of the game folder whose own modules are at or near the fault.
+/// The files the crash's nearest frames are in that were loaded from the game folder, lower case and relative to
+/// it, by the crash report's stack addresses and loaded modules. A module's name alone does not tell: Windows,
+/// DXVK and the game ship DLLs named like the mods'.
+fn game_folder_frames(report: &str) -> Vec<String> {
+    let mut section = "";
+    let mut frames = Vec::new();
+    let mut modules: Vec<(u64, u64, String)> = Vec::new();
+    for line in report.lines() {
+        if let Some(name) = line.strip_prefix("== ") {
+            section = name;
+        } else if section.starts_with("Stack (") {
+            let mut words = line.split_whitespace();
+            if words.next().is_some_and(|w| w.starts_with('#'))
+                && let Some(address) = words.next().and_then(|w| u64::from_str_radix(w, 16).ok())
+            {
+                frames.push(address);
+            }
+        } else if section.starts_with("Loaded modules")
+            && let Some((range, rest)) = line.split_once("  stamp ")
+            && let Some((_, path)) = rest.split_once("  ")
+        {
+            let mut words = range.split_whitespace().map(|w| u64::from_str_radix(w, 16).ok());
+            if let (Some(Some(base)), Some(Some(size))) = (words.next(), words.next()) {
+                modules.push((base, base.saturating_add(size), path.trim().to_ascii_lowercase()));
+            }
+        }
+    }
+    let exe = format!("\\{}", crate::GAME_EXE.to_ascii_lowercase());
+    let Some(game) = modules.iter().find_map(|(_, _, path)| path.strip_suffix(&exe)) else {
+        return Vec::new();
+    };
+    frames
+        .iter()
+        .take(NEAR_FRAMES)
+        .filter_map(|at| modules.iter().find(|(base, end, _)| (*base..*end).contains(at)))
+        .filter_map(|(_, _, path)| path.strip_prefix(game)?.strip_prefix('\\'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The graphics mods of the game folder whose own modules are at or near the fault: loaded from the mod's files in
+/// the game folder, or named like nothing else is.
 fn faulting_mods(c: &Crash) -> Vec<(&'static str, Vec<String>)> {
+    let in_game = c
+        .evidence
+        .report
+        .as_deref()
+        .map(game_folder_frames)
+        .unwrap_or_default();
+    let at_fault = |file: &String| {
+        let file = file.to_ascii_lowercase();
+        in_game.iter().any(|path| {
+            path.split('\\').next() == Some(file.as_str()) || path.rsplit('\\').next() == Some(file.as_str())
+        }) || (distinctive(&file) && c.fatal.near().any(|m| m == file))
+    };
     c.mods
         .iter()
-        .filter(|(_, files)| {
-            c.fatal
-                .near()
-                .any(|m| files.iter().any(|f| f.eq_ignore_ascii_case(m)))
-        })
+        .filter(|(_, files)| files.iter().any(at_fault))
         .cloned()
         .collect()
 }
