@@ -107,8 +107,12 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use swofty_core::session::{Ending, SessionEnd};
+    use std::collections::BTreeSet;
+
+    use swofty_core::diagnostics::gpu_memory::{Dismissed, GpuMemory};
+    use swofty_core::session::{Ending, SessionEnd, SessionRecord};
+
+    use super::notice;
 
     fn session(dir: &str, end: Ending) -> SessionRecord {
         SessionRecord {
