@@ -128,12 +128,17 @@ private:
     std::map<std::string, State> last_;
 };
 
+// Whether the popup is shown. env is SWOFTY_RACE_DATES_POPUP: 0 turns it off everywhere, 1 on everywhere. Without it a
+// normal single career is told; two players, rooms and My Team are not.
+inline bool popup_on(std::string_view env, bool single) { return env == "1" || (env != "0" && single); }
+
 constexpr uint64_t SECOND_LOOK_MS = 5000;
 
 struct Seen {
     std::string career;
     int season = -1;
     Warning warning;
+    bool single = false; // one player, driver calendar
 
     bool operator==(const Seen &) const = default;
 };
@@ -178,80 +183,122 @@ struct Words {
 // The game's language codes, English last for every other one. The Career Mode Editor's button is English in all of them.
 inline constexpr Words WORDS[] = {
     {"ger", "Renntermine fehlen",
-     "In dieser Saison hat nicht jede Runde einen Renntermin, sie würde nach Runde {last} von {rounds} stehen bleiben. "
-     "Bewahre eine Kopie deines Spielstands auf und nutze dann \"Repair the round count\" im Career Mode Editor (ab Version "
-     "0.4.25), bevor du "
-     "Runde {last} beendest. Das nimmt die Runden ohne Termin heraus.",
-     "In dieser Saison hat nicht jede Runde einen Renntermin, sie würde nach Runde {last} von {rounds} stehen bleiben. "
-     "Bewahre eine Kopie deines Spielstands auf, beende Runde {last} noch nicht und bitte im Launcher über \"Logs senden\" um "
-     "Hilfe.",
-     "Nach Runde {last} von {rounds} hat diese Saison keine Renntermine mehr, von hier aus geht sie nicht weiter. Rücke nicht "
-     "weiter vor, sondern lade einen Spielstand von vor dem Ende von Runde {last}. Dort steht dann, was zu tun ist.",
-     "Keine der {rounds} Runden dieser Saison hat einen Renntermin, sie kann nicht gefahren werden. Rücke nicht weiter vor, "
-     "bewahre eine Kopie deines Spielstands auf und bitte im Launcher über \"Logs senden\" um Hilfe."},
+     "Runden ohne Renntermin in dieser Saison: {without} von {rounds}. Die Saison würde nach Runde {last} stehen bleiben. "
+     "Bewahre eine Kopie deines Spielstands auf. Bevor Runde {last} beendet ist: Bleib am Team-Hauptquartier, öffne im "
+     "Launcher Career Editor > Season und nutze \"Repair the round count\". Das nimmt die Runden ohne Termin heraus. Dafür "
+     "brauchst du das Add-on Career Mode Editor (ab Version 0.4.25); fehlt es, beende das Spiel und installiere es zuerst "
+     "im Launcher. Wechsle das Kalender-Add-on nicht mitten in einer Karriere.",
+     "Runden ohne Renntermin in dieser Saison: {without} von {rounds}. Die Saison würde nach Runde {last} stehen bleiben. "
+     "Bewahre eine Kopie deines Spielstands auf, beende Runde {last} noch nicht und bitte im Launcher über \"Logs senden\" "
+     "um Hilfe. Wechsle das Kalender-Add-on nicht mitten in einer Karriere.",
+     "Runden ohne Renntermin in dieser Saison: {without} von {rounds}. Nach Runde {last} gibt es keine Renntermine mehr, "
+     "von hier aus geht die Saison nicht weiter. Rücke nicht weiter vor, sondern lade einen Spielstand von vor dem "
+     "Wochenende von Runde {last}. Dort steht dann, was zu tun ist. Wechsle das Kalender-Add-on nicht mitten in einer "
+     "Karriere.",
+     "Keine der {rounds} Runden dieser Saison hat einen Renntermin, sie kann nicht gefahren werden. Rücke nicht weiter "
+     "vor, bewahre eine Kopie deines Spielstands auf und bitte im Launcher über \"Logs senden\" um Hilfe. Wechsle das "
+     "Kalender-Add-on nicht mitten in einer Karriere."},
     {"spa mex", "Faltan fechas de carrera",
-     "No todas las rondas de esta temporada tienen fecha de carrera: se detendría después de la ronda {last} de {rounds}. "
-     "Guarda una copia de tu partida y usa \"Repair the round count\" en Career Mode Editor (0.4.25 o posterior) antes de "
-     "terminar la ronda {last}. "
-     "Eso quita las rondas sin fecha.",
-     "No todas las rondas de esta temporada tienen fecha de carrera: se detendría después de la ronda {last} de {rounds}. "
-     "Guarda una copia de tu partida, no termines todavía la ronda {last} y pide ayuda con \"Enviar registros\" en el launcher.",
-     "Después de la ronda {last} de {rounds} no quedan fechas de carrera, así que la temporada no puede seguir desde aquí. No "
-     "avances: carga una partida de antes de terminar la ronda {last}. Allí este mensaje te dirá qué hacer.",
-     "Ninguna de las {rounds} rondas de esta temporada tiene fecha de carrera, así que no se puede correr. No avances, guarda "
-     "una copia de tu partida y pide ayuda con \"Enviar registros\" en el launcher."},
+     "Rondas de esta temporada sin fecha de carrera: {without} de {rounds}. La temporada se detendría después de la ronda "
+     "{last}. Guarda una copia de tu partida. Antes de que termine la ronda {last}, quédate en la sede del equipo, abre en "
+     "el launcher Career Editor > Season y usa \"Repair the round count\". Eso quita las rondas sin fecha. Necesitas el "
+     "complemento Career Mode Editor (0.4.25 o posterior); si no lo tienes, cierra el juego e instálalo primero desde el "
+     "launcher. No cambies el complemento de calendario en mitad de una carrera.",
+     "Rondas de esta temporada sin fecha de carrera: {without} de {rounds}. La temporada se detendría después de la ronda "
+     "{last}. Guarda una copia de tu partida, no termines todavía la ronda {last} y pide ayuda con \"Enviar registros\" en "
+     "el launcher. No cambies el complemento de calendario en mitad de una carrera.",
+     "Rondas de esta temporada sin fecha de carrera: {without} de {rounds}. Después de la ronda {last} no quedan fechas de "
+     "carrera, así que la temporada no puede seguir desde aquí. No avances: carga una partida de antes del fin de semana "
+     "de la ronda {last}. Allí este mensaje te dirá qué hacer. No cambies el complemento de calendario en mitad de una "
+     "carrera.",
+     "Ninguna de las {rounds} rondas de esta temporada tiene fecha de carrera, así que no se puede correr. No avances, "
+     "guarda una copia de tu partida y pide ayuda con \"Enviar registros\" en el launcher. No cambies el complemento de "
+     "calendario en mitad de una carrera."},
     {"bra", "Faltam datas de corrida",
-     "Nem todas as etapas desta temporada têm data de corrida: ela pararia depois da etapa {last} de {rounds}. Guarde uma cópia "
-     "do seu save e use \"Repair the round count\" no Career Mode Editor (0.4.25 ou mais recente) antes de terminar a etapa "
-     "{last}. Isso remove as "
-     "etapas sem data.",
-     "Nem todas as etapas desta temporada têm data de corrida: ela pararia depois da etapa {last} de {rounds}. Guarde uma cópia "
-     "do seu save, não termine a etapa {last} ainda e peça ajuda com \"Enviar logs\" no launcher.",
-     "Depois da etapa {last} de {rounds} não há mais datas de corrida, então a temporada não pode continuar daqui. Não avance: "
-     "carregue um save de antes de terminar a etapa {last}. Lá esta mensagem dirá o que fazer.",
-     "Nenhuma das {rounds} etapas desta temporada tem data de corrida, então ela não pode ser disputada. Não avance, guarde uma "
-     "cópia do seu save e peça ajuda com \"Enviar logs\" no launcher."},
+     "Etapas desta temporada sem data de corrida: {without} de {rounds}. A temporada pararia depois da etapa {last}. Guarde "
+     "uma cópia do seu save. Antes de a etapa {last} terminar, fique na sede da equipe, abra no launcher Career Editor > "
+     "Season e use \"Repair the round count\". Isso remove as etapas sem data. É preciso o complemento Career Mode Editor "
+     "(0.4.25 ou mais recente); se não estiver instalado, feche o jogo e instale-o primeiro pelo launcher. Não troque o "
+     "complemento de calendário no meio de uma carreira.",
+     "Etapas desta temporada sem data de corrida: {without} de {rounds}. A temporada pararia depois da etapa {last}. Guarde "
+     "uma cópia do seu save, não termine a etapa {last} ainda e peça ajuda com \"Enviar logs\" no launcher. Não troque "
+     "o complemento de calendário no meio de uma carreira.",
+     "Etapas desta temporada sem data de corrida: {without} de {rounds}. Depois da etapa {last} não há mais datas de "
+     "corrida, então a temporada não pode continuar daqui. Não avance: carregue um save de antes do fim de semana da "
+     "etapa {last}. Lá esta mensagem dirá o que fazer. Não troque o complemento de calendário no meio de uma carreira.",
+     "Nenhuma das {rounds} etapas desta temporada tem data de corrida, então ela não pode ser disputada. Não avance, "
+     "guarde uma cópia do seu save e peça ajuda com \"Enviar logs\" no launcher. Não troque o complemento de calendário "
+     "no meio de uma carreira."},
     {"kor", "레이스 날짜 부족",
-     "이번 시즌에는 레이스 날짜가 없는 라운드가 있어 전체 {rounds}라운드 중 {last}라운드 이후에 시즌이 멈춥니다. 세이브 "
-     "사본을 보관한 다음, {last}라운드를 끝내기 전에 Career Mode Editor(0.4.25 이상)에서 \"Repair the round count\"를 "
-     "사용하세요. 날짜가 "
-     "없는 라운드가 제거됩니다.",
-     "이번 시즌에는 레이스 날짜가 없는 라운드가 있어 전체 {rounds}라운드 중 {last}라운드 이후에 시즌이 멈춥니다. 세이브 "
-     "사본을 보관하고, {last}라운드를 아직 끝내지 말고 런처의 \"로그 보내기\"로 도움을 요청하세요.",
-     "전체 {rounds}라운드 중 {last}라운드 이후로 남은 레이스 날짜가 없어 여기서는 시즌을 이어갈 수 없습니다. 더 진행하지 "
-     "말고 {last}라운드를 끝내기 전의 세이브를 불러오세요. 그러면 이 메시지가 할 일을 알려 줍니다.",
-     "이번 시즌의 {rounds}개 라운드 모두 레이스 날짜가 없어 시즌을 진행할 수 없습니다. 더 진행하지 말고 세이브 사본을 "
-     "보관한 다음 런처의 \"로그 보내기\"로 도움을 요청하세요."},
+     "이번 시즌에서 레이스 날짜가 없는 라운드: {rounds}라운드 중 {without}개. 시즌이 "
+     "{last}라운드 이후에 멈춥니다. 세이브 사본을 보관하세요. {last}라운드가 끝나기 전에, 팀 "
+     "HQ에 머문 채 런처에서 Career Editor > Season을 열고 \"Repair the round count\"를 사용하세요. "
+     "날짜가 없는 라운드가 제거됩니다. Career Mode Editor 애드온(0.4.25 이상)이 필요합니다. "
+     "설치되어 있지 않다면 게임을 종료하고 런처에서 먼저 설치하세요. 커리어 도중에는 "
+     "캘린더 애드온을 바꾸지 마세요.",
+     "이번 시즌에서 레이스 날짜가 없는 라운드: {rounds}라운드 중 {without}개. 시즌이 "
+     "{last}라운드 이후에 멈춥니다. 세이브 사본을 보관하고, {last}라운드를 아직 끝내지 말고 "
+     "런처의 \"로그 보내기\"로 도움을 요청하세요. 커리어 도중에는 캘린더 애드온을 바꾸지 "
+     "마세요.",
+     "이번 시즌에서 레이스 날짜가 없는 라운드: {rounds}라운드 중 {without}개. {last}라운드 "
+     "이후로 남은 레이스 날짜가 없어 여기서는 시즌을 이어갈 수 없습니다. 더 진행하지 "
+     "말고 {last}라운드 주말이 시작되기 전의 세이브를 불러오세요. 그러면 이 메시지가 할 "
+     "일을 알려 줍니다. 커리어 도중에는 캘린더 애드온을 바꾸지 마세요.",
+     "이번 시즌의 {rounds}개 라운드 모두 레이스 날짜가 없어 시즌을 진행할 수 없습니다. 더 "
+     "진행하지 말고 세이브 사본을 보관한 다음 런처의 \"로그 보내기\"로 도움을 요청하세요. "
+     "커리어 도중에는 캘린더 애드온을 바꾸지 마세요."},
     {"rus", "Не хватает дат гонок",
-     "Не у всех этапов этого сезона есть дата гонки: он остановится после этапа {last} из {rounds}. Сохраните копию своего "
-     "сохранения и используйте \"Repair the round count\" в Career Mode Editor (0.4.25 или новее) до завершения этапа {last}. "
-     "Этапы без даты будут "
-     "убраны.",
-     "Не у всех этапов этого сезона есть дата гонки: он остановится после этапа {last} из {rounds}. Сохраните копию своего "
-     "сохранения, пока не завершайте этап {last} и попросите помощи через \"Отправить журналы\" в лаунчере.",
-     "После этапа {last} из {rounds} дат гонок больше нет, поэтому отсюда сезон продолжить нельзя. Не продвигайтесь дальше: "
-     "загрузите сохранение, сделанное до завершения этапа {last}. Там это сообщение подскажет, что делать.",
-     "Ни у одного из этапов этого сезона (всего {rounds}) нет даты гонки, поэтому провести его нельзя. Не продвигайтесь дальше, "
-     "сохраните копию своего сохранения и попросите помощи через \"Отправить журналы\" в лаунчере."},
+     "Этапы этого сезона без даты гонки: {without} из {rounds}. Сезон "
+     "остановится после этапа {last}. Сохраните копию своего сохранения. "
+     "До завершения этапа {last}, оставаясь в штаб-квартире команды, "
+     "откройте в лаунчере Career Editor > Season и используйте \"Repair the round count\". "
+     "Этапы без даты будут убраны. Для этого нужно дополнение Career Mode "
+     "Editor (0.4.25 или новее); если оно не установлено, закройте игру и "
+     "сначала установите его в лаунчере. Не меняйте дополнение с "
+     "календарём в середине карьеры.",
+     "Этапы этого сезона без даты гонки: {without} из {rounds}. Сезон "
+     "остановится после этапа {last}. Сохраните копию своего сохранения, "
+     "пока не завершайте этап {last} и попросите помощи через \"Отправить "
+     "журналы\" в лаунчере. Не меняйте дополнение с календарём в "
+     "середине карьеры.",
+     "Этапы этого сезона без даты гонки: {without} из {rounds}. После этапа {last} "
+     "дат гонок больше нет, поэтому отсюда сезон продолжить нельзя. Не "
+     "продвигайтесь дальше: загрузите сохранение, сделанное до "
+     "начала уик-энда этапа {last}. Там это сообщение подскажет, что "
+     "делать. Не меняйте дополнение с календарём в середине карьеры.",
+     "Ни у одного из этапов этого сезона (всего {rounds}) нет даты гонки, "
+     "поэтому провести его нельзя. Не продвигайтесь дальше, сохраните "
+     "копию своего сохранения и попросите помощи через \"Отправить "
+     "журналы\" в лаунчере. Не меняйте дополнение с календарём в "
+     "середине карьеры."},
     {"zhs", "缺少比赛日期",
-     "本赛季并非每一轮都有比赛日期：赛季会在第 {last} 轮（共 {rounds} 轮）之后停住。请先保留一份存档副本，然后在完成第 {last} "
-     "轮之前使用 Career Mode Editor（0.4.25 或更高版本）中的“Repair the round count”。没有日期的轮次会被移除。",
-     "本赛季并非每一轮都有比赛日期：赛季会在第 {last} 轮（共 {rounds} 轮）之后停住。请保留一份存档副本，先不要完成第 {last} "
-     "轮，并在启动器中通过“发送日志”寻求帮助。",
-     "第 {last} 轮（共 {rounds} 轮）之后已没有比赛日期，赛季无法从这里继续。请不要继续推进，改为载入完成第 {last} 轮之前的"
-     "存档。届时此消息会告诉你该怎么做。",
-     "本赛季的 {rounds} 轮都没有比赛日期，因此无法进行。请不要继续推进，保留一份存档副本，并在启动器中通过“发送日志”寻求帮助。"},
+     "本赛季没有比赛日期的轮次：共 {rounds} 轮中有 {without} 轮。赛季会在第 {last} 轮之后停住"
+     "。请先保留一份存档副本。在第 {last} 轮结束之前，停留在车队总部，在启动器中打开 "
+     "Career Editor > Season 并使用“Repair the round count”。没有日期的轮次会被移除。这需要 Career "
+     "Mode Editor 插件（0.4.25 或更高版本）；如果尚未安装，请关闭游戏并先在启动器中安装。请"
+     "不要在生涯中途更换赛历插件。",
+     "本赛季没有比赛日期的轮次：共 {rounds} 轮中有 {without} 轮。赛季会在第 {last} 轮之后停住"
+     "。请保留一份存档副本，先不要完成第 {last} 轮，并在启动器中通过“发送日志”寻求帮"
+     "助。请不要在生涯中途更换赛历插件。",
+     "本赛季没有比赛日期的轮次：共 {rounds} 轮中有 {without} 轮。第 {last} 轮之后已没有比赛日"
+     "期，赛季无法从这里继续。请不要继续推进，改为载入第 {last} 轮比赛周末开始之前的存"
+     "档。届时此消息会告诉你该怎么做。请不要在生涯中途更换赛历插件。",
+     "本赛季的 {rounds} 轮都没有比赛日期，因此无法进行。请不要继续推进，保留一份存档副本"
+     "，并在启动器中通过“发送日志”寻求帮助。请不要在生涯中途更换赛历插件。"},
     {"", "Race dates are missing",
-     "Not every round of this season has a race date: it would stop after round {last} of {rounds}. Keep a copy of your save, "
-     "then use \"Repair the round count\" with Career Mode Editor 0.4.25 or newer before you finish round {last}. That takes out "
-     "the rounds "
-     "without a date.",
-     "Not every round of this season has a race date: it would stop after round {last} of {rounds}. Keep a copy of your save, "
-     "don't finish round {last} yet, and ask for help with \"Send logs\" in the launcher.",
-     "This season has no race dates left after round {last} of {rounds}, so it can't go on from here. Don't advance: load a "
-     "save from before you finished round {last}. This message then says what to do there.",
-     "None of this season's {rounds} rounds has a race date, so it can't be raced. Don't advance, keep a copy of your save and "
-     "ask for help with \"Send logs\" in the launcher."},
+     "Rounds of this season without a race date: {without} of {rounds}. The season would stop after round {last}. Keep a "
+     "copy of your save. Before round {last} is over, stay at Team HQ, open Career Editor > Season in the launcher and use "
+     "\"Repair the round count\". It takes out the rounds without a date. This needs the Career Mode Editor add-on (0.4.25 "
+     "or newer): if it isn't installed, close the game and install it in the launcher first. Don't change your calendar "
+     "add-on in the middle of a career.",
+     "Rounds of this season without a race date: {without} of {rounds}. The season would stop after round {last}. Keep a "
+     "copy of your save, don't finish round {last} yet, and ask for help with \"Send logs\" in the launcher. Don't change "
+     "your calendar add-on in the middle of a career.",
+     "Rounds of this season without a race date: {without} of {rounds}. No race dates are left after round {last}, so the "
+     "season can't go on from here. Don't advance: load a save from before round {last}'s weekend. This message then says "
+     "what to do there. Don't change your calendar add-on in the middle of a career.",
+     "None of this season's {rounds} rounds has a race date, so it can't be raced. Don't advance, keep a copy of your save "
+     "and ask for help with \"Send logs\" in the launcher. Don't change your calendar add-on in the middle of a career."},
 };
 
 inline const Words &words(std::string_view language)
@@ -274,6 +321,7 @@ inline std::string fill(std::string text, const Warning &w)
         for (size_t at = 0; (at = text.find(key, at)) != std::string::npos; at += v.size())
             text.replace(at, key.size(), v);
     };
+    put("{without}", uint32_t(w.without));
     put("{last}", w.last);
     put("{rounds}", w.rounds);
     return text;

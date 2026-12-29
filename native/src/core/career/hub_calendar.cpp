@@ -48,8 +48,9 @@
 // Last at each Team HQ entry comes one "[career] race dates" line: the rounds left, the dates left to race them on and
 // the season the calendar and the championship are each in (hc::race_dates). When rounds are left without a date, the
 // core looks again a few seconds later in the same visit (hub_calendar_tick) and, when that says the same, writes one
-// "[career] race dates warning" line per state (race_dates_warning_logic.hpp). With SWOFTY_RACE_DATES_POPUP=1 the game's
-// own popup tells the player too; in a room only the host. With two human drivers both their calendars are looked up by
+// "[career] race dates warning" line per state (race_dates_warning_logic.hpp). In a normal single career the game's own
+// popup tells the player too; SWOFTY_RACE_DATES_POPUP=0 turns it off. With two players, in a room (the host only) and in
+// My Team it needs SWOFTY_RACE_DATES_POPUP=1. With two human drivers both their calendars are looked up by
 // driver key. When every figure on them is the same, that is what is counted; otherwise the driver calendar with the most
 // race weekends is, the line says why, and no warning is given. My Team has no driver calendars: there the line is counted
 // from the team calendars and says so. SWOFTY_MY_TEAM_CALENDAR=1 lets the warning and the fixes above use the team
@@ -341,14 +342,14 @@ bool race_dates_off()
     return off;
 }
 
-bool race_dates_popup()
+const std::string &race_dates_popup_env()
 {
-    static const bool on = [] {
+    static const std::string value = [] {
         char v[8] = {};
         DWORD n = GetEnvironmentVariableA("SWOFTY_RACE_DATES_POPUP", v, sizeof v);
-        return n > 0 && n < sizeof v && !std::strcmp(v, "1");
+        return std::string(n > 0 && n < sizeof v ? v : "");
     }();
-    return on;
+    return value;
 }
 
 bool writable(uintptr_t p, size_t n)
@@ -522,6 +523,7 @@ race_dates_warning::Seen look_at(const Count &c, const hc::Weekend &w)
         return seen;
     seen.career = career.key;
     seen.season = c.championship;
+    seen.single = !c.two_players && !c.team;
     seen.warning = race_dates_warning::judge(c.dates, w, c.season, c.championship, !c.two_players && !c.team);
     return seen;
 }
@@ -547,8 +549,11 @@ void warn_race_dates(const race_dates_warning::Seen &seen)
     namespace rw = race_dates_warning;
     if (runtime::online_career_guest() || !told().due(seen.career, seen.season, seen.warning))
         return;
-    const char *result = "the popup is off (SWOFTY_RACE_DATES_POPUP=1 turns it on)";
-    if (race_dates_popup()) {
+    const std::string &env = race_dates_popup_env();
+    const char *result = env == "0"
+                             ? "the popup is off (SWOFTY_RACE_DATES_POPUP=0)"
+                             : "no popup with two players, in a room or in My Team (SWOFTY_RACE_DATES_POPUP=1 turns it on)";
+    if (rw::popup_on(env, seen.single && !runtime::online_career_in_room())) {
         rw::Text text = rw::text(seen.warning, game_language());
         if (runtime::popup_show(text.title, text.body, "swofty_core (race dates)") != SWOFTY_ASSET_OK) {
             told().forget(seen.career);

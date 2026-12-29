@@ -195,6 +195,14 @@ static void my_team()
            "a normal My Team career says nothing");
 }
 
+static void popup()
+{
+    expect(rw::popup_on("", true), "a single career is told without the variable");
+    expect(!rw::popup_on("", false), "two players, a room and My Team are not");
+    expect(!rw::popup_on("0", true), "0 turns it off");
+    expect(rw::popup_on("1", false) && rw::popup_on("1", true), "1 turns it on everywhere");
+}
+
 static void second_look()
 {
     const uint64_t wait = rw::SECOND_LOOK_MS;
@@ -254,10 +262,12 @@ static void texts()
 {
     rw::Warning w{Kind::repair, 11, 13, 2};
     const std::string english = rw::text(w, "eng").body;
-    expect(english == "Not every round of this season has a race date: it would stop after round 11 of 13. Keep a copy of your "
-                      "save, then use \"Repair the round count\" with Career Mode Editor 0.4.25 or newer before you finish round "
-                      "11. That takes "
-                      "out the rounds without a date.",
+    expect(english ==
+               "Rounds of this season without a race date: 2 of 13. The season would stop after round 11. Keep a copy "
+               "of your save. Before round 11 is over, stay at Team HQ, open Career Editor > Season in the launcher and use "
+               "\"Repair the round count\". It takes out the rounds without a date. This needs the Career Mode Editor add-on "
+               "(0.4.25 or newer): if it isn't installed, close the game and install it in the launcher first. Don't change "
+               "your calendar add-on in the middle of a career.",
            english);
     for (const char *code : {"ger", "spa", "mex", "bra", "kor", "rus", "zhs", "eng", "fre", ""}) {
         bool own = std::string(code) != "eng" && std::string(code) != "fre" && *code;
@@ -268,6 +278,7 @@ static void texts()
             expect(!t.title.empty() && !t.body.empty() && t.body.size() < 4000 && t.body.find('{') == std::string::npos, what);
             expect(t.body.find("13") != std::string::npos && (k == Kind::no_dates || t.body.find("11") != std::string::npos),
                    "it names the rounds");
+            expect(k == Kind::no_dates || t.body.find('2') != std::string::npos, "and how many have no date");
             expect((t.body.find("Repair the round count") != std::string::npos) == (k == Kind::repair),
                    "and the repair only where it helps");
             expect((t.body.find("0.4.25") != std::string::npos) == (k == Kind::repair), "with the version that can do it");
@@ -290,6 +301,7 @@ int main()
     a_year_late();
     two_players();
     my_team();
+    popup();
     second_look();
     once_per_state();
     texts();
