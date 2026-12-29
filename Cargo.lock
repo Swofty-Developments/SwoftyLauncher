@@ -8944,7 +8944,7 @@ dependencies = [
 
 [[package]]
 name = "swofty-render-host"
-version = "1.13.72"
+version = "1.13.73"
 dependencies = [
  "base64 0.23.1",
  "gtk",
