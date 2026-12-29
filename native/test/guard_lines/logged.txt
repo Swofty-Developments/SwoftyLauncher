@@ -341,6 +341,14 @@
 [physics] freed body guard: body 0x%llx in the moving list of world 0x%llx names another world; left as it is (logged once per session)
 [physics] freed body guard off: needs %s, which this build does not resolve
 
+[log engine/phys_island_guard.cpp]
+[physics] island count guard: %s list %s: counted %u, reachable %u (island 0x%llx, solver %c); hits since load: %llu constraint, %llu body (logged once per session)
+[physics] island count guard off: the hook failed: %s
+[physics] island count guard off (SWOFTY_PHYS_ISLAND_GUARD=%s)
+[physics] island count guard off: %s is not found on this build
+[physics] island count guard armed: a physics island's constraint and body counts are held to what its lists reach before it is solved
+[physics] island count guard: %llu constraint and %llu body list(s) trimmed since load
+
 [log engine/phys_list_guard.cpp]
 [physics] %s
 [physics] list guard: the hook failed: %s
