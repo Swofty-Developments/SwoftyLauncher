@@ -291,7 +291,7 @@ A controller's buttons are numbered as DirectInput numbers them, which can diffe
 
 ## Videos (v8)
 
-A core whose `SwoftyCoreOverlayVersion` returns 8 or more plays videos rendered ahead into a `.swseq` pack: 1920x1080 baseline JPEG frames at 50 fps, up to 1500 frames and 600 MiB. `v8()` returns `true` there. Sequences are off unless the game starts with `SWOFTY_OVERLAY_SEQUENCES=1`; until then every call returns `unavailable`. The launcher has no switch for it yet: put `"launch": {"env": {"SWOFTY_OVERLAY_SEQUENCES": "1"}}` in the launcher's `config.json`.
+A core whose `SwoftyCoreOverlayVersion` returns 8 or more plays videos rendered ahead into a `.swseq` pack: 1920x1080 baseline JPEG frames at 50 fps, up to 1500 frames and 600 MiB. `v8()` returns `true` there. Sequences are always on; every call returns `unavailable` only when `SWOFTY_OVERLAY_KILL=sequences` switches them off. The log says `[overlay] api: <addon> open_sequence <id> (<file>) -> ok` or why it was refused, and `[overlay] sequence <id> closed: its addon paints no more` when an addon left one open.
 
 ```cpp
 // outside paint, like load_image

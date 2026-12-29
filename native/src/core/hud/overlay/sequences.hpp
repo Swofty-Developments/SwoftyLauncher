@@ -22,8 +22,8 @@ struct Renderer;
 // slot's copy never touches a texture an earlier slot's list may still sample; each buffer is written again only
 // once the fence of the last list that copied from it has completed. A sequence draws only while the game shows a
 // menu, a cutscene, a replay or a pause and has for SHOWN_MS, never over driving, and never before its first frame.
-// Switched off unless SWOFTY_OVERLAY_SEQUENCES=1 (or overlay_sequences in swofty/assets.json) turns it on; with it off
-// the renderer reserves nothing for it. overlay_kill / SWOFTY_OVERLAY_KILL "sequences" turns it off again.
+// Always on; overlay_kill / SWOFTY_OVERLAY_KILL "sequences" turns it off, and then the renderer reserves nothing for
+// it.
 constexpr UINT SEQ_MAX = 2;
 // Descriptor groups: a closed sequence holds its group until the next present frees it, so an addon may close one
 // and open the next at once.
