@@ -197,10 +197,41 @@ static void my_team()
 
 static void popup()
 {
-    expect(rw::popup_on("", true), "a single career is told without the variable");
-    expect(!rw::popup_on("", false), "two players, a room and My Team are not");
+    expect(rw::popup_on("", true), "the clear case is told without the variable");
+    expect(!rw::popup_on("", false), "nothing else is");
     expect(!rw::popup_on("0", true), "0 turns it off");
     expect(rw::popup_on("1", false) && rw::popup_on("1", true), "1 turns it on everywhere");
+}
+
+static void clear_cases()
+{
+    hc::RaceDates d = dates(17, 15, 1);
+    expect(rw::clear_case(d, 0, 0, true), "one season, one player, a weekend a day");
+    expect(!rw::clear_case(d, 0, 0, false), "not two players or My Team");
+    expect(!rw::clear_case(d, 0, 1, true) && !rw::clear_case(d, 0, -1, true), "not across two seasons");
+    d.same_day = 3;
+    expect(!rw::clear_case(d, 0, 0, true), "not with two race weekends on one day");
+}
+
+static void sightings()
+{
+    auto at = [](uint32_t day, const char *session, size_t weekends = 17, size_t without = 1) {
+        return rw::Sighting{0, 18, weekends, without, day, session};
+    };
+    rw::Sightings seen;
+    expect(!seen.confirms("a", at(243, "1-10")) && seen.changed(), "the first visit is kept, not told");
+    expect(!seen.confirms("a", at(243, "1-10")) && !seen.changed(), "nor the same one again");
+    expect(seen.confirms("a", at(257, "1-10")), "the same figures on another day confirm it");
+    expect(seen.confirms("a", at(243, "2-20")), "as does another game start");
+    expect(!seen.confirms("b", at(257, "2-20")), "another career starts anew");
+    expect(!seen.confirms("a", at(257, "2-20", 18)), "other figures start anew");
+
+    rw::Sightings again;
+    again.read(seen.text() + "broken line\n");
+    expect(again.text() == seen.text(), "it reads back what it wrote");
+    expect(again.confirms("a", at(271, "3-30", 18)), "and confirms across game starts");
+    again.forget("a");
+    expect(again.changed() && !again.confirms("a", at(271, "3-30", 18)), "a season put right is forgotten");
 }
 
 static void second_look()
@@ -262,13 +293,17 @@ static void texts()
 {
     rw::Warning w{Kind::repair, 11, 13, 2};
     const std::string english = rw::text(w, "eng").body;
-    expect(english ==
-               "Rounds of this season without a race date: 2 of 13. The season would stop after round 11. Keep a copy "
-               "of your save. Before round 11 is over, stay at Team HQ, open Career Editor > Season in the launcher and use "
-               "\"Repair the round count\". It takes out the rounds without a date. This needs the Career Mode Editor add-on "
-               "(0.4.25 or newer): if it isn't installed, close the game and install it in the launcher first. Don't change "
-               "your calendar add-on in the middle of a career.",
-           english);
+    expect(
+        english ==
+            "Rounds of this season without a race date: 2 of 13. By the calendar the season would stop after about round 11. "
+            "Check "
+            "this before round 11 is over: stay at Team HQ and open Career Editor > Season in the launcher. Its Round count card "
+            "decides. If the card says the calendar doesn't match the race weekends, keep a copy of your save and use \"Repair "
+            "the "
+            "round count\". If there is no Round count card, nothing needs repairing. This needs the Career Mode Editor add-on "
+            "(0.4.25 or newer): if it isn't installed, close the game and install it in the launcher first. Don't change your "
+            "calendar add-on in the middle of a career.",
+        english);
     for (const char *code : {"ger", "spa", "mex", "bra", "kor", "rus", "zhs", "eng", "fre", ""}) {
         bool own = std::string(code) != "eng" && std::string(code) != "fre" && *code;
         for (Kind k : {Kind::repair, Kind::ask, Kind::gone, Kind::no_dates}) {
@@ -302,6 +337,8 @@ int main()
     two_players();
     my_team();
     popup();
+    clear_cases();
+    sightings();
     second_look();
     once_per_state();
     texts();
