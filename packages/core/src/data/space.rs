@@ -43,6 +43,8 @@ pub struct Usage {
     pub total: u64,
     /// Free bytes on the data folder's drive.
     pub free: Option<u64>,
+    /// The data folder's drive says it is a hard disk.
+    pub hard_disk: bool,
     /// Free bytes on the drive with the player's profile, which F1 25 checks.
     pub profile_free: Option<u64>,
     pub sessions: usize,
@@ -109,6 +111,7 @@ pub fn measure(root: &Path) -> Usage {
         total,
         parts,
         free: room.data,
+        hard_disk: crate::platform::disk::hard_disk(root),
         profile_free: room.game,
         sessions: sessions(&real.join("sessions")).len(),
     }

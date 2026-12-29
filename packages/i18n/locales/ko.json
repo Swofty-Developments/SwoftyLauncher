@@ -2792,5 +2792,6 @@
   "Nothing was moved": "아무것도 옮기지 않았습니다",
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "마지막 세션에서 그래픽 카드가 제공할 수 있는 것보다 많은 그래픽 메모리가 필요했습니다({given} GB 중 {used} GB).",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "사용하지 않는 차량과 리버리를 끄거나 텍스처 품질을 낮추세요.",
-  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["가져온 차량 및 리버리 애드온 {count}개가 켜져 있습니다. 사용하지 않는 것을 끄거나 텍스처 품질을 낮추세요."]
+  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["가져온 차량 및 리버리 애드온 {count}개가 켜져 있습니다. 사용하지 않는 것을 끄거나 텍스처 품질을 낮추세요."],
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "애드온과 세이브가 하드 디스크(HDD)에 있어 빌드가 SSD보다 훨씬 오래 걸립니다."
 }

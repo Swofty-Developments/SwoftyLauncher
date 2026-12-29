@@ -59,6 +59,12 @@ pub(crate) fn all_seekless<'a>(folders: impl IntoIterator<Item = &'a Path>) -> b
     })
 }
 
+/// Whether the drive `path` is really on says it seeks, as a hard disk does. False where it doesn't say.
+pub fn hard_disk(path: &Path) -> bool {
+    let real = crate::data::relocate::real_path(path);
+    existing(&real).and_then(sys::drive).and_then(sys::seekless) == Some(false)
+}
+
 /// Whether `says` holds for where each of `folders` really is: a junction can lead to another drive than its path
 /// starts with.
 fn all_real<'a>(folders: impl IntoIterator<Item = &'a Path>, mut says: impl FnMut(&Path) -> bool) -> bool {
@@ -458,6 +464,7 @@ mod tests {
     fn a_path_on_no_known_drive_counts_as_one_that_seeks() {
         let temp = std::env::temp_dir();
         assert!(all_seekless([]));
+        assert!(!hard_disk(Path::new("")));
         assert!(!all_seekless([Path::new("")]));
         assert!(!all_seekless([temp.as_path(), Path::new("")]));
         assert_eq!(
