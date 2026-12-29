@@ -791,7 +791,7 @@ mod tests {
         let store = Store::new(&root);
         let dir = store.addon_dir("t.bad");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("manifest.json"), "{").unwrap();
+        std::fs::write(dir.join("swofty.json"), "{").unwrap();
         assert!(store.unreadable_addons().iter().any(|u| u.id == "t.bad"));
         let mut profile = store.profile(&store.active_profile()).unwrap();
         let order: Vec<String> = profile.enabled().map(str::to_owned).collect();
