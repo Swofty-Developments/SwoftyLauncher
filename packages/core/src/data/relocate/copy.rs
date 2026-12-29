@@ -213,7 +213,8 @@ fn copy_once(src: &Path, dst: &Path, cancel: &AtomicBool, wrote: &mut dyn FnMut(
         output.write_all(&buffer[..n])?;
         wrote(n as u64);
     }
-    output.flush()?;
+    // Before the time, which is what marks a file as copied: the old folder is deleted on the strength of it.
+    output.sync_all()?;
     if let Some(modified) = modified {
         output.set_modified(modified)?;
     }
