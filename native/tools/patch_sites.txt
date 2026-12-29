@@ -68,6 +68,7 @@ core/assets/lang_override.cpp: size_t s = install(gather(nullptr), nullptr); => 
 core/assets/lang_override.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(g_find_at), reinterpret_cast<void *>(&find_hook)); => inline sig S_SET_FIND
 core/assets/lang_override.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(&init_hook)); => inline sig S_MODULE_INIT
 core/assets/lang_override.cpp: bool install(bool late, const std::string &subscribers) override => none
+core/guards/garage/garage_crew.cpp: const runtime::loader::Installed r = runtime::loader::install(parked_car_hook, at, S_PARKED_CAR.what, parked_car); => mid sig S_PARKED_CAR
 core/hooks/mfd_pages_point.cpp: g_point = std::make_unique<GamePoint>(mfd_point::POINT, "Hud_MfdVm_RefreshPanelAvailability", => inline binding Hud_MfdVm_RefreshPanelAvailability
 core/hooks/track_select_point.cpp: bool install(bool late, const std::string &subscribers) override => none
 core/hooks/track_select_point.cpp: g_gp = std::make_unique<GamePoint>(ui_points::TRACK_SELECT_POINT, GP, reinterpret_cast<void *>(&d_gp), game_ops()); => inline binding Trk_GrandPrixTrackSelectVm_RefreshTrackList
