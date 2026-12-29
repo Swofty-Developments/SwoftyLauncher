@@ -81,7 +81,7 @@ inline State state_of(uint32_t s)
 
 }
 
-// The core has the render table, sequences are on and the game has the launcher's data folder.
+// The core has the render table, the overlay feature and sequences are on and the game has the launcher's data folder.
 inline bool available()
 {
     auto t = detail::table();
@@ -89,7 +89,9 @@ inline bool available()
 }
 
 // Asks the launcher to render page (relative to your addon's folder, '/'-separated) with input_json, the JSON its
-// prepare() gets. Returns the job id, or "" when refused (the reason is in swofty/loader.log under [render]).
+// prepare() gets. Returns the job id, or "" when refused (the reason is in swofty/loader.log under [render]). Keep
+// calling it while you want the video: it answers from memory, and keeps the pack in the launcher's cache. A failed
+// job stays failed for the launch; cancel() it and request again to try again.
 inline std::string request(std::string_view page, std::string_view input_json)
 {
     auto t = detail::table();

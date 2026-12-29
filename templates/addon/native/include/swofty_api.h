@@ -3245,10 +3245,11 @@ typedef struct SwoftySessionHost {
    available answers 1 when a request can be made: the overlay feature is on, sequences are on and the game has the
    launcher's data folder.
    request writes the job file <data>/render/jobs/<addon>/<job>.json (on its first call each launch, then every 10
-   minutes) for page (relative to the addon's folder, letters, digits, '.', '_', '-' and '/' between folders) and input
-   (JSON text, given to the page's prepare), and puts the job id, 32 lowercase hex digits and a NUL, in job (cap at
-   least 33). The same page and input give the same id, so a finished video is not made again. SWOFTY_ASSET_UNAVAILABLE
-   while SWOFTY_OVERLAY_KILL switches sequences off or the game has no data folder; SWOFTY_ASSET_INVALID for a bad page,
+   minutes while the job waits or is done, which keeps its pack in the launcher's cache) for page (relative to the
+   addon's folder, letters, digits, '.', '_', '-' and '/' between folders) and input (JSON text, given to the page's
+   prepare), and puts the job id, 32 lowercase hex digits and a NUL, in job (cap at least 33). The same page and input
+   give the same id, so a finished video is not made again. SWOFTY_ASSET_UNAVAILABLE while SWOFTY_OVERLAY_KILL switches
+   sequences off, the game has no data folder or 8 jobs of the addon already wait; SWOFTY_ASSET_INVALID for a bad page,
    input that is not JSON, a job file over 64 KiB, or a caller that is no addon. While a job of this game waits, the
    core writes <data>/render/gate four times a second, and the launcher renders only while it shows the player is not
    driving.
@@ -3257,7 +3258,8 @@ typedef struct SwoftySessionHost {
    with frame of frames written, DONE with pack the absolute path to pass to the overlay's open_sequence, FAILED or
    UNAVAILABLE (this PC can not render) with error. It answers from what the core last read; the core reads a waiting
    job's state twice a second off the caller's thread. A failed or unavailable job stays so for the launch until it is
-   cancelled and requested again. SWOFTY_ASSET_INVALID for a job with no job file. cancel deletes the job file and the
+   cancelled and requested again: request does not write its job file again. A done job whose pack the launcher evicted
+   turns FAILED within about 5 s. SWOFTY_ASSET_INVALID for a job with no job file. cancel deletes the job file and the
    launcher's state for it, which stops the job. */
 #define SWOFTY_API_RENDER 1
 #define SWOFTY_RENDER_VERSION 1
