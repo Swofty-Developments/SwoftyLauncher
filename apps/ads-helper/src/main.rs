@@ -3,7 +3,7 @@
 //! `swofty_ads::Command` lines on stdin and quits when stdin closes.
 //!
 //! `swofty-ads render --data <dir>`: the render service's webview process
-//! (`swofty_render::host`), which the launcher starts while the game runs.
+//! (`swofty_render_host`), which `swofty run` starts while the game runs.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -13,7 +13,7 @@ fn main() {
     {
         let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
         if args.first().is_some_and(|a| a == "render") {
-            std::process::exit(swofty_render::host::main(&args[1..]));
+            std::process::exit(swofty_render_host::main(&args[1..]));
         }
     }
     #[cfg(target_os = "linux")]

@@ -21,7 +21,7 @@ fn main() {
     {
         let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
         if args.first().is_some_and(|a| a == "render-host") {
-            std::process::exit(swofty_render::host::main(&args[1..]));
+            std::process::exit(swofty_render_host::main(&args[1..]));
         }
     }
     swofty_core::tls::install();

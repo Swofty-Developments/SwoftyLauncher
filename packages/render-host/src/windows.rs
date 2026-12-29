@@ -26,10 +26,10 @@ use wry::{
     WebViewExtWindows,
 };
 
-use super::{HEIGHT, WIDTH, emit, respond};
-use crate::protocol::{FromHost, Start};
-use crate::route::{self, Router};
-use crate::{Paths, SCHEME};
+use crate::{HEIGHT, WIDTH, emit, respond};
+use swofty_render::protocol::{FromHost, Start};
+use swofty_render::route::{self, Router};
+use swofty_render::{Paths, SCHEME};
 
 /// Replaces wry's default browser arguments (keeping its `--disable-features` list): a proxy at a dead address
 /// for every host including loopback, so nothing on the network or this PC is reachable (the custom scheme is
@@ -203,7 +203,7 @@ pub fn run(start: Start, paths: Option<Paths>) -> i32 {
                     },
                     &[],
                 );
-                super::die(1);
+                crate::die(1);
             }
             Ok(())
         }));

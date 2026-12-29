@@ -17,10 +17,10 @@ use wry::{
     WebViewExtUnix,
 };
 
-use super::{HEIGHT, WIDTH, ack_script, emit, ipc, respond};
-use crate::protocol::{FromHost, Start};
-use crate::route::{self, Router};
-use crate::{Paths, SCHEME};
+use crate::{HEIGHT, WIDTH, ack_script, emit, ipc, respond};
+use swofty_render::protocol::{FromHost, Start};
+use swofty_render::route::{self, Router};
+use swofty_render::{Paths, SCHEME};
 
 /// IPC answers waiting to go back to the page.
 type Acks = Rc<RefCell<Vec<(u64, Result<(), String>)>>>;
@@ -171,7 +171,7 @@ pub fn run(start: Start, _paths: Option<Paths>) -> i32 {
             },
             &[],
         );
-        super::die(1);
+        crate::die(1);
     });
     window.show_all();
     if let Err(e) = webview.load_url(&route::page_url(&start.page)) {

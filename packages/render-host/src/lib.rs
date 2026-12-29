@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use wry::http::{Method, Request, Response};
 
-use crate::pack::MAX_FRAME;
-use crate::protocol::{FromHost, Start, ToHost};
-use crate::route::{CSP, Router, Said};
+use swofty_render::pack::MAX_FRAME;
+use swofty_render::protocol::{FromHost, Start, ToHost};
+use swofty_render::route::{CSP, Router, Said};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -95,7 +95,7 @@ pub fn main(args: &[OsString]) -> i32 {
     if watchdog.is_err() {
         return 1;
     }
-    let paths = data.map(crate::Paths::new);
+    let paths = data.map(swofty_render::Paths::new);
     platform::run(start, paths)
 }
 
@@ -242,7 +242,29 @@ pub fn ack_script(id: u64, answer: &Result<(), String>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::TempDir;
+    use std::path::Path;
+
+    /// A fresh folder under the temporary folder, removed when dropped.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("swofty-render-host-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     fn router(dir: &TempDir) -> Router {
         let root = dir.path().join("addon");

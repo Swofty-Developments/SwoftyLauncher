@@ -8783,7 +8783,7 @@ dependencies = [
  "gtk",
  "serde_json",
  "swofty-ads",
- "swofty-render",
+ "swofty-render-host",
  "wry",
 ]
 
@@ -8890,6 +8890,7 @@ dependencies = [
  "swofty-i18n",
  "swofty-preview",
  "swofty-render",
+ "swofty-render-host",
  "swofty-shaders",
  "tokio",
  "ureq",
@@ -8935,11 +8936,22 @@ dependencies = [
 name = "swofty-render"
 version = "1.13.73"
 dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "swofty-render-host"
+version = "1.13.72"
+dependencies = [
  "base64 0.23.1",
  "gtk",
  "libc",
  "serde",
  "serde_json",
+ "swofty-render",
  "webkit2gtk",
  "webview2-com",
  "windows 0.62.2",

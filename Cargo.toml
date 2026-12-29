@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["addons/builtins", "apps/ads-helper", "apps/cli", "apps/launcher", "installer", "packages/addon-api", "packages/ads", "packages/core", "packages/formats", "packages/i18n", "packages/line-thinning", "packages/preview", "packages/render", "packages/sdk", "packages/shaders", "templates/launcher-addon", "templates/std/whatif/launcher"]
+members = ["addons/builtins", "apps/ads-helper", "apps/cli", "apps/launcher", "installer", "packages/addon-api", "packages/ads", "packages/core", "packages/formats", "packages/i18n", "packages/line-thinning", "packages/preview", "packages/render", "packages/render-host", "packages/sdk", "packages/shaders", "templates/launcher-addon", "templates/std/whatif/launcher"]
 default-members = ["addons/builtins", "apps/cli", "packages/addon-api", "packages/ads", "packages/core", "packages/formats", "packages/i18n", "packages/line-thinning", "packages/render", "packages/sdk", "packages/shaders", "templates/launcher-addon", "templates/std/whatif/launcher"]
 
 [workspace.package]
@@ -20,6 +20,7 @@ swofty-i18n = { path = "packages/i18n" }
 swofty-line-thinning = { path = "packages/line-thinning" }
 swofty-preview = { path = "packages/preview" }
 swofty-render = { path = "packages/render" }
+swofty-render-host = { path = "packages/render-host" }
 swofty-shaders = { path = "packages/shaders" }
 aes = "0.9"
 anyhow = "1"
