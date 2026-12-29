@@ -167,8 +167,10 @@ impl Sources<'_> {
             let added = crate::game_folder::placed::Placed::load(&store.root)
                 .map(|p| p.added())
                 .unwrap_or_default();
-            for rel in crate::game_folder::stock::extra_archives(dir, &depots, &added) {
-                s.push_str(&format!("  extra archive, not one of the game's files: {rel}\n"));
+            let extra = crate::game_folder::stock::extra_archives(dir, &depots, &added);
+            let before = "  extra archive, not one of the game's files: ";
+            for line in crate::game_folder::stock::extra_lines(&extra, before, "") {
+                s.push_str(&format!("{line}\n"));
             }
         }
         let eac = game.map(eac_files).unwrap_or_default();

@@ -810,6 +810,18 @@ fn an_archive_that_is_not_the_games_is_never_composed() {
 }
 
 #[test]
+fn only_the_first_twenty_extra_archives_get_a_line() {
+    use crate::game_folder::stock::extra_lines;
+    let extra: Vec<String> = (0..23).map(|i| format!("a/{i}.erp")).collect();
+    let lines = extra_lines(&extra, "hud: ", " left");
+    assert_eq!(lines.len(), 21);
+    assert_eq!(lines[19], "hud: a/19.erp left");
+    assert_eq!(lines[20], "hud: and 3 more");
+    assert_eq!(extra_lines(&extra[..20], "", "").len(), 20);
+    assert!(extra_lines(&[], "", "").is_empty());
+}
+
+#[test]
 fn two_screen_records_get_a_host_scene_each() {
     let Some(stock) = game() else { return };
     let dir = addon_dir("two-screens");

@@ -277,6 +277,22 @@ pub fn extra_archives(dir: &Path, depots: &Depots, added: &BTreeSet<String>) -> 
     files
 }
 
+const EXTRA_SHOWN: usize = 20;
+
+/// One line for each of the `extra` archives between `before` and `after`, the first twenty of them, then one
+/// for how many more there are.
+pub fn extra_lines(extra: &[String], before: &str, after: &str) -> Vec<String> {
+    let mut lines: Vec<String> = extra
+        .iter()
+        .take(EXTRA_SHOWN)
+        .map(|rel| format!("{before}{rel}{after}"))
+        .collect();
+    if extra.len() > EXTRA_SHOWN {
+        lines.push(format!("{before}and {} more", extra.len() - EXTRA_SHOWN));
+    }
+    lines
+}
+
 /// Every `.erp` file under `dir`, as `rel/<path>`; a macOS `._` file is not one.
 fn archives_in(dir: &Path, rel: &str, out: &mut Vec<String>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {

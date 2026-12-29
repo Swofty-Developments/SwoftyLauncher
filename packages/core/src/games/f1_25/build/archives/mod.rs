@@ -266,9 +266,11 @@ impl Pipeline<'_, '_> {
         built
             .lines
             .extend(composed.lines.iter().map(|l| format!("hud: {l}")));
-        built.lines.extend(stock.extra_archives().into_iter().map(|rel| {
-            format!("hud: {rel} is not one of the game's files and no add-on placed it; left as it is")
-        }));
+        built.lines.extend(crate::game_folder::stock::extra_lines(
+            &stock.extra_archives(),
+            "hud: ",
+            " is not one of the game's files and no add-on placed it; left as it is",
+        ));
         built.warnings.extend(composed.warnings);
         built.report.hud_editor = composed.editor;
         Ok(composed.ops)
@@ -474,14 +476,16 @@ impl Pipeline<'_, '_> {
         for n in erps.take_notes() {
             built.lines.push(format!("erp: {n}"));
         }
-        for w in crate::diagnostics::phases::time_part("build.check.ui", || erps.check_ui(&name))? {
+        let huds: Vec<&str> = inputs.hud_inputs.iter().map(|i| i.addon.as_str()).collect();
+        let blamed = |origin: &str| crate::hud::integrate::blamed(origin, &huds, &name);
+        for w in crate::diagnostics::phases::time_part("build.check.ui", || erps.check_ui(&blamed))? {
             built.warnings.push(format!("ui: {w}"));
         }
         for line in crate::diagnostics::phases::time_part("build.check.arrays", || erps.cohere_arrays())? {
             built.lines.push(format!("erp: {line}"));
         }
         for (severity, w) in
-            crate::diagnostics::phases::time_part("build.check.textures", || erps.check_textures(&name))
+            crate::diagnostics::phases::time_part("build.check.textures", || erps.check_textures(&blamed))
         {
             let kind = match severity {
                 crate::content::texture_check::Severity::Invalid => "texture the game's renderer may reject",
