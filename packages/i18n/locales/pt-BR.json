@@ -414,7 +414,7 @@
   "F1 25 started outside the launcher": "O F1 25 foi iniciado fora do launcher",
   "F1 25 was not found.": "O F1 25 não foi encontrado.",
   "FOLDER": "PASTA",
-  "FROM THE ADDON BROWSER": "DO NAVEGADOR DE COMPLEMENTOS",
+  "FROM DISCOVER": "DO DESCOBRIR",
   "FROM {name}": "DE {name}",
   "Fail": "Reprovado",
   "Failed – Retry": "Falhou – Tentar de novo",
@@ -2766,7 +2766,7 @@
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season} está ativado, mas você ainda não tem uma carreira nele. Comece uma com Nova carreira no jogo, depois salve, feche o jogo e pressione Jogar de novo para carregar os carros.",
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season} está ativado, mas você ainda não tem uma carreira nele. Comece uma com Nova carreira no jogo.",
   "After rebuild": "Após recompilar",
-  "Your {count} installed addon is up to date": ["Seu complemento instalado está atualizado", "Os {count} complementos instalados estão atualizados", "Os {count} complementos instalados estão atualizados"],
+  "Your {count} addon from Discover is up to date": ["Seu complemento do Descobrir está atualizado", "Os {count} de complementos do Descobrir estão atualizados", "Os {count} complementos do Descobrir estão atualizados"],
   "Back to all addons": "Voltar a todos os complementos",
   "Checked {when}.": "Verificado {when}.",
   "My tools": "Minhas ferramentas",
@@ -2782,5 +2782,6 @@
   "{game} is ready to start": "{game} está pronto para iniciar",
   "Open in Library": "Abrir na biblioteca",
   "Turn off": "Desativar",
-  "Less": "Menos"
+  "Less": "Menos",
+  "changed addons": "complementos alterados"
 }

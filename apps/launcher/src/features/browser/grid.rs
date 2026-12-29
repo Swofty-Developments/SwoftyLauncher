@@ -202,6 +202,9 @@ impl Shell {
     /// How many of Discover's addons are installed, while Has updates is the only filter and none has one.
     fn all_up_to_date(&self) -> Option<usize> {
         let b = &self.browser;
+        if b.feed.trouble.is_some() {
+            return None;
+        }
         let only = b.facets.iter().eq([&Facet::State(Want::Update)]);
         let searched = b.grid_cache.as_ref().is_some_and(|c| !c.query.is_empty());
         if !only || searched || b.addons.iter().any(|a| self.catalog_update(&a.id).is_some()) {
@@ -241,8 +244,8 @@ impl Shell {
                 );
             let title = trn(
                 n,
-                "Your {count} installed addon is up to date",
-                "All {count} installed addons are up to date",
+                "Your {count} addon from Discover is up to date",
+                "All {count} addons from Discover are up to date",
             );
             return self.empty(IconName::CircleCheck, title, checked, actions, p);
         }

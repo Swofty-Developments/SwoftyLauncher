@@ -417,14 +417,14 @@ impl Shell {
                 .min_h_0()
                 .pb(px(if self.addons.selection.is_empty() { 6. } else { 76. })),
             )
-            .children(self.folder_heading(p, cx))
-            .children(self.inline_back(p, cx))
+            .children(match self.inline_back(p, cx) {
+                Some(back) => Some(back.into_any_element()),
+                None => self.folder_heading(p, cx).map(IntoElement::into_any_element),
+            })
             .child(self.addons.smooth.overlay(&self.addons.scroll, cx))
             .into_any_element()
     }
 
-    /// Back and the addon's name over the top of the list, while the panel open inline
-    /// has its row scrolled away above.
     /// The heading of the folder being scrolled through, kept at the top of the list until the next item after its
     /// rows pushes it away.
     fn folder_heading(&self, p: Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -448,7 +448,7 @@ impl Shell {
         };
         let next = items[at + 1..]
             .iter()
-            .position(|item| !matches!(item, AddonListItem::Addon { nested: Some(_), .. }))
+            .position(|item| !item.inside())
             .and_then(|n| scroll.bounds_for_item(at + 1 + n))
             .map(|b| b.top() - scroll.viewport_bounds().top() - px(FOLDER_H));
         let row = self.folder_row(key, *count, *on, *open, members, p, cx);
@@ -464,6 +464,8 @@ impl Shell {
         )
     }
 
+    /// Back and the addon's name over the top of the list, while the panel open inline
+    /// has its row scrolled away above.
     fn inline_back(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if self.layout.content_width >= SPLIT_AT {
             return None;

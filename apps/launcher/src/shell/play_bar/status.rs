@@ -6,7 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_i18n::{tr, trf, trn};
+use swofty_i18n::{tr, trf};
 
 use crate::services::game::{self, Owner};
 use crate::ui::format::{ago, duration};
@@ -302,11 +302,7 @@ impl Shell {
                         .child(memory_lines(memory, p));
                 }
                 if self.rebuild_due() && !saves_need_you && memory.is_none() {
-                    let changes = trn(
-                        self.library.rebuild.len(),
-                        "{count} changed setting",
-                        "{count} changed settings",
-                    );
+                    let changes = self.rebuild_changes();
                     let text = match self.prefs.use_profiles {
                         true => trf!(
                             "Ready · rebuilds {profile} for {changes} on launch",

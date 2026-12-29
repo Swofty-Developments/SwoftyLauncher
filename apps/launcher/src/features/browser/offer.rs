@@ -229,14 +229,17 @@ impl Shell {
     /// What can be done with an installed addon, on its own page: update it, open it in the Library, turn it on or
     /// off and uninstall it.
     pub(super) fn installed_menu(&self, a: &Addon, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let held =
+            self.browser.game == swofty_core::game::GameId::F1Manager24 && self.manager_room_holds(&a.id);
         let (version, newer) = match self.offer(a) {
             Offer::Installed(v) => (v, None),
-            Offer::Update(from, to) | Offer::UpdateHere(from, to) => (from, Some(to)),
+            Offer::Update(from, to) | Offer::UpdateHere(from, to) => (from, Some(to).filter(|_| !held)),
             _ => return None,
         };
         let m = self.lib().addons.iter().find(|m| m.manifest.id == a.id)?;
         let p = palette(cx);
         let (id, name, on) = (a.id.clone(), m.manifest.name.clone(), m.enabled);
+        let listed = self.lib().listed().any(|m| m.manifest.id == a.id);
         let shader_only = m.manifest.is_shader_only();
         let switchable = !m.locked && !self.vanilla() && !shader_only;
         let removable = !m.locked && m.source != Source::Builtin;
@@ -262,14 +265,16 @@ impl Shell {
                             }),
                     );
                 }
-                let open = (shell.clone(), id.clone());
-                menu = menu.item(
-                    PopupMenuItem::new(tr("Open in Library"))
-                        .icon(IconName::Library)
-                        .on_click(move |_, _, cx| {
-                            open.0.update(cx, |s, cx| s.open_in_library(&open.1, cx)).ok();
-                        }),
-                );
+                if listed {
+                    let (shell, id) = (shell.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("Open in Library"))
+                            .icon(IconName::Library)
+                            .on_click(move |_, _, cx| {
+                                shell.update(cx, |s, cx| s.open_in_library(&id, cx)).ok();
+                            }),
+                    );
+                }
                 if !shader_only {
                     let (shell, id) = (shell.clone(), id.clone());
                     menu = menu.item(

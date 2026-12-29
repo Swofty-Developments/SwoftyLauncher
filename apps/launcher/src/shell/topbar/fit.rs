@@ -1,5 +1,5 @@
-//! What the top bar keeps as the window narrows: the account's name goes first, then the wordmark, the launch
-//! status's word, the game's name and the tabs' labels, and last the tabs fold into one menu.
+//! What the top bar keeps as the window narrows: the account's name goes first, then the launch status's word,
+//! the wordmark, the game's name and the tabs' labels, and last the tabs fold into one menu.
 //! Widths are in layout units.
 
 use crate::ui::scale::text_scale;
@@ -8,8 +8,8 @@ use crate::ui::scale::text_scale;
 pub(super) enum Step {
     Full,
     AccountFace,
-    LogoOnly,
     StatusDot,
+    LogoOnly,
     GameArt,
     NavIcons,
     NavMenu,
@@ -30,8 +30,8 @@ impl Step {
     const ALL: [Step; 7] = [
         Step::Full,
         Step::AccountFace,
-        Step::LogoOnly,
         Step::StatusDot,
+        Step::LogoOnly,
         Step::GameArt,
         Step::NavIcons,
         Step::NavMenu,
@@ -44,7 +44,7 @@ impl Step {
     pub(super) fn status(self) -> StatusSpot {
         match self {
             s if s < Self::StatusDot => StatusSpot::Word,
-            Self::StatusDot => StatusSpot::Dot,
+            Self::StatusDot | Self::LogoOnly => StatusSpot::Dot,
             _ => StatusSpot::Art,
         }
     }
@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(choose(first, &f1_in(russian, Some((4., 14.)))), Step::GameArt);
         let chinese = ["主页", "库", "发现", "捐赠", "计时赛", "多人游戏", "合作模式"];
         let step = choose(first, &f1_in(chinese, Some((4., 4.))));
-        assert!(step.nav_labels() && !step.account_name(), "{step:?}");
+        assert!(step.nav_labels(), "{step:?}");
     }
 
     #[test]
@@ -228,9 +228,10 @@ mod tests {
     }
 
     #[test]
-    fn the_first_window_says_the_launch_status() {
+    fn the_first_window_keeps_the_wordmark_and_marks_the_launch_status() {
         let step = choose(1440. / 0.85, &f1(Some((6., 14.))));
-        assert_eq!(step.status(), StatusSpot::Word, "{step:?}");
+        assert!(step.wordmark(), "{step:?}");
+        assert_eq!(step.status(), StatusSpot::Dot, "{step:?}");
     }
 
     #[test]

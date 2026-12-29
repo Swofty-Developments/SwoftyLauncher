@@ -414,7 +414,7 @@
   "F1 25 started outside the launcher": "F1 25 wurde außerhalb des Launchers gestartet",
   "F1 25 was not found.": "F1 25 wurde nicht gefunden.",
   "FOLDER": "ORDNER",
-  "FROM THE ADDON BROWSER": "AUS DEM ADDON-BROWSER",
+  "FROM DISCOVER": "AUS „ENTDECKEN“",
   "FROM {name}": "VON {name}",
   "Fail": "Nicht bestanden",
   "Failed – Retry": "Fehlgeschlagen – Erneut versuchen",
@@ -2768,7 +2768,7 @@
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season} ist aktiviert, aber du hast darin noch keine Karriere. Starte im Spiel eine mit „Neue Karriere“, speichere dann, schließe das Spiel und drücke erneut auf Spielen, damit die Autos geladen werden.",
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season} ist aktiviert, aber du hast darin noch keine Karriere. Starte im Spiel eine mit „Neue Karriere“.",
   "After rebuild": "Nach Neuaufbau",
-  "Your {count} installed addon is up to date": ["Dein installiertes Addon ist aktuell", "Alle {count} installierten Addons sind aktuell"],
+  "Your {count} addon from Discover is up to date": ["Dein Addon aus „Entdecken“ ist aktuell", "Alle {count} Addons aus „Entdecken“ sind aktuell"],
   "Back to all addons": "Zurück zu allen Addons",
   "Checked {when}.": "Geprüft {when}.",
   "My tools": "Meine Werkzeuge",
@@ -2784,5 +2784,6 @@
   "{game} is ready to start": "{game} ist startbereit",
   "Open in Library": "In der Bibliothek öffnen",
   "Turn off": "Ausschalten",
-  "Less": "Weniger"
+  "Less": "Weniger",
+  "changed addons": "geänderte Addons"
 }

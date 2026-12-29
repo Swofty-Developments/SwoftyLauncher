@@ -588,7 +588,7 @@
   "F1 25 closed outside the launcher": "F1 25 закрыта вне лаунчера",
   "F1 25 started outside the launcher": "F1 25 запущена вне лаунчера",
   "F1 25 was not found.": "F1 25 не найдена.",
-  "FROM THE ADDON BROWSER": "ИЗ КАТАЛОГА АДДОНОВ",
+  "FROM DISCOVER": "ИЗ ОБЗОРА",
   "FROM {name}": "ИЗ {name}",
   "Fail": "Не пройдено",
   "Failed – Retry": "Ошибка – Повторить",
@@ -2723,7 +2723,7 @@
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season} включён, но карьеры в нём у вас ещё нет. Начните её в игре через «Новую карьеру», затем сохранитесь, закройте игру и снова нажмите «Играть», чтобы загрузились машины.",
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season} включён, но карьеры в нём у вас ещё нет. Начните её в игре через «Новую карьеру».",
   "After rebuild": "После пересборки",
-  "Your {count} installed addon is up to date": ["Установлен {count} аддон, обновлений нет", "Установлено {count} аддона, обновлений нет", "Установлено {count} аддонов, обновлений нет"],
+  "Your {count} addon from Discover is up to date": ["Обновлений нет: {count} аддон из «Обзора»", "Обновлений нет: {count} аддона из «Обзора»", "Обновлений нет: {count} аддонов из «Обзора»"],
   "Back to all addons": "Назад ко всем аддонам",
   "Checked {when}.": "Проверено {when}.",
   "My tools": "Мои инструменты",
@@ -2739,5 +2739,6 @@
   "{game} is ready to start": "{game}: всё готово к запуску",
   "Open in Library": "Открыть в библиотеке",
   "Turn off": "Выключить",
-  "Less": "Меньше"
+  "Less": "Меньше",
+  "changed addons": "изменённые аддоны"
 }

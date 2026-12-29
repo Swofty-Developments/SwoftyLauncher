@@ -163,9 +163,18 @@ impl Shell {
         letters(tr("Ready")).max(letters(tr("Will rebuild")))
     }
 
-    /// Whether the next launch rebuilds the game files, for settings changed since the last build.
+    /// Whether the next launch rebuilds the game files, for addons or settings changed since the last build.
     pub(super) fn rebuild_due(&self) -> bool {
-        !self.library.profile.is_vanilla() && !self.library.rebuild.is_empty()
+        !self.library.profile.is_vanilla()
+            && (self.library.addons_changed || !self.library.rebuild.is_empty())
+    }
+
+    /// What the next rebuild is for, inside a sentence.
+    pub(super) fn rebuild_changes(&self) -> String {
+        match self.library.rebuild.len() {
+            0 => tr("changed addons").to_owned(),
+            n => trn(n, "{count} changed setting", "{count} changed settings"),
+        }
     }
 
     /// What Play does next, beside it: nothing while the game is busy, or while the strip under the bar has
@@ -190,11 +199,7 @@ impl Shell {
             return None;
         }
         if self.rebuild_due() {
-            let changes = trn(
-                self.library.rebuild.len(),
-                "{count} changed setting",
-                "{count} changed settings",
-            );
+            let changes = self.rebuild_changes();
             return Some(LaunchStatus {
                 word: tr("Will rebuild"),
                 colour: p.warning,

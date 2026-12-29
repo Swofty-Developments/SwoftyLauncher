@@ -134,6 +134,11 @@ pub(super) enum AddonListItem {
 }
 
 impl AddonListItem {
+    /// Whether it belongs to the folder above it: an addon in it, or the panel open under one.
+    pub(super) fn inside(&self) -> bool {
+        matches!(self, Self::Addon { nested: Some(_), .. } | Self::Detail(_))
+    }
+
     fn key(&self) -> String {
         match self {
             Self::Heading => "heading".to_owned(),
@@ -159,10 +164,7 @@ pub(super) fn anchor(old: &[AddonListItem], new: &[AddonListItem], top: usize) -
 /// The open folder whose rows fill the top of the list while its own heading is above it, given the item at the top
 /// and whether that item is cut off.
 pub(super) fn folder_above(items: &[AddonListItem], top: usize, cut: bool) -> Option<usize> {
-    let at = items
-        .get(..=top)?
-        .iter()
-        .rposition(|item| !matches!(item, AddonListItem::Addon { nested: Some(_), .. }))?;
+    let at = items.get(..=top)?.iter().rposition(|item| !item.inside())?;
     let open = matches!(items[at], AddonListItem::Folder { open: true, .. });
     (open && (at < top || cut)).then_some(at)
 }

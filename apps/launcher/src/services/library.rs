@@ -338,6 +338,8 @@ impl ProfileItem {
 pub struct Library {
     pub profile: Profile,
     pub rebuild: Vec<String>,
+    /// Whether the last build was of other addons than the profile has on now, or of older files of them.
+    pub addons_changed: bool,
     pub addons: Vec<AddonItem>,
     pub profiles: Vec<ProfileItem>,
     pub sections: Vec<SectionItem>,
@@ -359,6 +361,24 @@ pub struct Library {
 
 pub(crate) fn left_out_limit_line(room: usize) -> String {
     swofty_i18n::trf!("Left out: the game holds {room} tracks", room = room)
+}
+
+fn addons_changed(store: &Store, profile: &Profile, readable: impl Fn(&str) -> bool) -> bool {
+    if profile.is_vanilla() {
+        return false;
+    }
+    let Some(last) = swofty_core::profile::conflicts::last(store, &profile.name) else {
+        return true;
+    };
+    let now: Vec<&str> = profile.enabled().filter(|id| readable(id)).collect();
+    let newer = |id: &&str| {
+        std::fs::metadata(store.addon_dir(id))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|t| t.as_secs_f64() > last.built_at)
+    };
+    !now.iter().copied().eq(last.order.iter().map(String::as_str)) || now.iter().any(newer)
 }
 
 impl Library {
@@ -441,6 +461,7 @@ impl Library {
         Self {
             tracks_page,
             rebuild: profile.rebuild_pending(&manifests),
+            addons_changed: addons_changed(store, &profile, |id| manifests.contains_key(id)),
             profile,
             addons,
             profiles,
@@ -508,6 +529,7 @@ impl Library {
         Self {
             tracks_page: None,
             rebuild: Vec::new(),
+            addons_changed: false,
             profile,
             addons,
             profiles,
@@ -528,6 +550,7 @@ impl Library {
         Self {
             tracks_page: None,
             rebuild: Vec::new(),
+            addons_changed: false,
             profile: Profile::new(game),
             addons,
             profiles: Vec::new(),

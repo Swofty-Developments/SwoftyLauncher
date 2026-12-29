@@ -588,7 +588,7 @@
   "F1 25 closed outside the launcher": "F1 25 在启动器外关闭",
   "F1 25 started outside the launcher": "F1 25 在启动器外启动",
   "F1 25 was not found.": "未找到 F1 25。",
-  "FROM THE ADDON BROWSER": "来自插件浏览器",
+  "FROM DISCOVER": "来自“发现”",
   "FROM {name}": "来自 {name}",
   "Fail": "不通过",
   "Failed – Retry": "失败 – 重试",
@@ -2723,7 +2723,7 @@
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season} 已启用，但你还没有该赛季的生涯。请在游戏中通过“新生涯”开始一个，然后保存、关闭游戏并再次点击开始游戏，以加载其赛车。",
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season} 已启用，但你还没有该赛季的生涯。请在游戏中通过“新生涯”开始一个。",
   "After rebuild": "重新构建后",
-  "Your {count} installed addon is up to date": ["已安装的 {count} 个插件均为最新"],
+  "Your {count} addon from Discover is up to date": ["来自“发现”的 {count} 个插件均为最新"],
   "Back to all addons": "返回全部插件",
   "Checked {when}.": "检查时间：{when}。",
   "My tools": "我的工具",
@@ -2739,5 +2739,6 @@
   "{game} is ready to start": "{game} 可以启动",
   "Open in Library": "在库中打开",
   "Turn off": "关闭",
-  "Less": "收起"
+  "Less": "收起",
+  "changed addons": "插件变更"
 }

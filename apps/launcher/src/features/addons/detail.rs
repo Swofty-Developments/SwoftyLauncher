@@ -319,6 +319,7 @@ impl Shell {
                     .label(trf!("Update to {v}", v = update.to.version))
                     .loading(working)
                     .disabled(working || self.launching())
+                    .when(self.launching(), |b| b.opacity(0.45))
                     .on_click(cx.listener(move |this, _, _, cx| Browser::install(this, &target, cx))),
             )
             .children(changelog);

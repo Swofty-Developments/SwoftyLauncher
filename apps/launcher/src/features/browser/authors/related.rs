@@ -446,7 +446,7 @@ impl Shell {
         Some(
             v_flex()
                 .gap(px(10.))
-                .child(label(tr("FROM THE ADDON BROWSER"), p))
+                .child(label(tr("FROM DISCOVER"), p))
                 .child(
                     h_flex()
                         .gap(px(10.))

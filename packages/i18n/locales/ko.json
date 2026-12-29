@@ -414,7 +414,7 @@
   "F1 25 started outside the launcher": "F1 25가 런처 외부에서 시작됨",
   "F1 25 was not found.": "F1 25를 찾을 수 없습니다.",
   "FOLDER": "폴더",
-  "FROM THE ADDON BROWSER": "Addon Browser에서",
+  "FROM DISCOVER": "탐색에서",
   "FROM {name}": "{name}에서",
   "Fail": "실패",
   "Failed – Retry": "실패 – 다시 시도",
@@ -2766,7 +2766,7 @@
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season}이(가) 켜져 있지만 아직 이 시즌의 커리어가 없습니다. 게임에서 새 커리어를 시작한 다음 저장하고 게임을 닫은 뒤 플레이를 다시 눌러야 차량이 로드됩니다.",
   "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season}이(가) 켜져 있지만 아직 이 시즌의 커리어가 없습니다. 게임에서 새 커리어를 시작하세요.",
   "After rebuild": "재빌드 후",
-  "Your {count} installed addon is up to date": ["설치된 애드온 {count}개가 모두 최신입니다"],
+  "Your {count} addon from Discover is up to date": ["탐색에서 설치한 애드온 {count}개가 모두 최신입니다"],
   "Back to all addons": "모든 애드온으로 돌아가기",
   "Checked {when}.": "{when} 확인했습니다.",
   "My tools": "내 도구",
@@ -2782,5 +2782,6 @@
   "{game} is ready to start": "{game} 시작 준비 완료",
   "Open in Library": "라이브러리에서 열기",
   "Turn off": "끄기",
-  "Less": "간단히"
+  "Less": "간단히",
+  "changed addons": "변경된 애드온"
 }
