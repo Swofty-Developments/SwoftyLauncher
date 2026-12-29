@@ -18,6 +18,7 @@ pub struct Palette {
     pub text_muted: Hsla,
     pub text_placeholder: Hsla,
     pub accent: Hsla,
+    pub accent_hover: Hsla,
     /// What sits under [`Self::on_accent`] text: dark enough for 4.5:1.
     pub accent_fill: Hsla,
     pub accent_fill_hover: Hsla,
@@ -70,6 +71,7 @@ impl Palette {
             text_muted: hex(0xb3b8c6),
             text_placeholder: hex(0x8c93a5),
             accent: hex(0x8b7fd6),
+            accent_hover: hex(0x998ee0),
             accent_fill: hex(0x6f60cc),
             accent_fill_hover: hex(0x7667d0),
             calm: hex(0x383253),
@@ -131,6 +133,7 @@ fn apply(light: bool, cx: &mut App) {
             text_muted: hex(0x505a70),
             text_placeholder: hex(0x616b80),
             accent: hex(0x5743a6),
+            accent_hover: hex(0x463389),
             accent_fill: hex(0x5743a6),
             accent_fill_hover: hex(0x463389),
             calm: hex(0xe6e1fa),

@@ -285,7 +285,7 @@ impl Shell {
     }
 
     /// Every addon in the order of the landing row `strip`, under its title.
-    pub(super) fn open_section(&mut self, strip: super::featured::Strip, cx: &mut Context<Self>) {
+    pub(super) fn open_strip(&mut self, strip: super::featured::Strip, cx: &mut Context<Self>) {
         self.shelve(None, cx);
         self.browser.landing = false;
         self.browser.section = Some(strip);

@@ -180,7 +180,7 @@ impl Shell {
                     .child(div().flex_1())
                     .child(
                         text_link(format!("{}-all", strip.id()), tr("See all"), p)
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_section(strip, cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_strip(strip, cx))),
                     )
                     .child(h_flex().gap(px(8.)).child(arrow(false)).child(arrow(true))),
             )
