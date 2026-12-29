@@ -335,7 +335,7 @@ SWOFTY_EXPORT const SwoftyCareerSaves *SwoftyCoreCareerSaves(void);
 - **Buffers:** `SWOFTY_TOO_SMALL` sets `*len` to the size needed.
 - **`data_set`:** `SWOFTY_REFUSED` for a career the index does not know, `SWOFTY_ASSET_INVALID` for text that is not JSON or an addon id with a path in it.
 - **`data_export` and `data_import`:** all of a career's addon data, `{"<addon>": {"version": n, "data": <json>}}`. `data_import` writes each entry as `data_set` would. With `SWOFTY_CAREER_DATA_REPLACE` it also removes the career's other addon data. An entry that isn't `{"version", "data"}` or names no addon id gives `SWOFTY_ASSET_INVALID`, and nothing is written.
-- **Online careers:** `data_set` and `data_import` are refused for a player who joined someone else's online career.
+- **Online careers:** `data_set`, `data_import` and `data_remove` are refused for a player who joined someone else's online career.
 - **Threads:** any thread.
 
 ## What the C++ wrapper calls
