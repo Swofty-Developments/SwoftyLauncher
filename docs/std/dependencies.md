@@ -78,7 +78,7 @@ SWOFTY_REGISTER
 ```text
 Progressive Career 1.3.0 doesn't work with Career Editor 0.4.2
   Its contract overwrite switches off Progressive's contract hook.
-  Update Career Editor in the Addon Browser, or turn one of them off.
+  Update Career Editor in Discover, or turn one of them off.
 ```
 
 - **`conflicts`** warns before Play and lets the player go on.
