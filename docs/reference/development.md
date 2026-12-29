@@ -123,4 +123,6 @@ pnpm docs:build
 
 ## Commits
 
-Write your commit messages using [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). When you commit, the hook checks Rust formatting and clippy.
+Write your commit messages using [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). When you commit, the hooks check Rust formatting and the commit message; clippy runs before a push.
+
+`pnpm install` in your main checkout installs the hooks. A linked worktree shares them and never installs its own. The commit message check needs the root dependencies, so run `pnpm install --filter f1-mod-manager` in a new worktree before committing there.
