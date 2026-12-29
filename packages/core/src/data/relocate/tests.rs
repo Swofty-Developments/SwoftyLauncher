@@ -387,6 +387,50 @@ fn a_rename_left_for_the_next_start_goes_on_after_a_crash_before_the_link() {
     assert!(!journal_left(&default));
 }
 
+#[test]
+fn an_old_folder_made_again_after_a_rename_names_where_the_data_is() {
+    for linked in [false, true] {
+        let dir = temp("old-made-again");
+        let (default, to) = (dir.join("Swofty"), dir.join("D/Data"));
+        let from = if linked {
+            dir.join("D/First")
+        } else {
+            default.clone()
+        };
+        seed(&from);
+        if linked {
+            link::create(&from, &default).unwrap();
+        }
+        let j = Journal {
+            from: from.clone(),
+            to: to.clone(),
+            default: default.clone(),
+            linked,
+            aside: aside(&default),
+            to_existed: false,
+            kind: Kind::Move,
+            rename: true,
+        };
+        j.save().unwrap();
+        std::fs::rename(&from, &to).unwrap();
+        write(&from.join("config.json"), "{}");
+        let e = recover(&default, &SAME_VOLUME).unwrap().unwrap_err();
+        assert_eq!(
+            e,
+            Error::BothThere {
+                from: from.clone(),
+                to: to.clone()
+            }
+        );
+        assert!(
+            e.to_string().ends_with(&format!("they are in {}.", to.display())),
+            "{e}"
+        );
+        whole(&to);
+        assert!(from.join("config.json").exists());
+    }
+}
+
 fn spot_is_folder(path: &Path) -> bool {
     link::target(path).is_none() && path.is_dir()
 }

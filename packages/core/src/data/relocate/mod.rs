@@ -85,6 +85,8 @@ pub enum Error {
     NotFolder(PathBuf),
     #[error("{} is not empty. Choose an empty folder or a new one.", .0.display())]
     NotEmpty(PathBuf),
+    #[error("The move did not finish: both {} and {} are there, and nothing was deleted. If your addons and saves are missing, they are in {}.", .from.display(), .to.display(), .to.display())]
+    BothThere { from: PathBuf, to: PathBuf },
     #[error("Cannot write to {}: {}", .0.display(), .1)]
     NotWritable(PathBuf, String),
     #[error("Not enough free space in {}: it needs {} GB and {} GB is free.", .path.display(), disk::gb(*.need), disk::gb(*.free))]
@@ -637,9 +639,13 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
     }
     remove_stray(j);
     if j.rename && exists(&j.from) {
-        // It was empty when the move was planned, so it isn't the launcher's, or the folder is there already.
+        // It was empty when the move was planned, so either it isn't the launcher's, or the folder is there already and
+        // something made the old one again.
         if holds(&j.to) {
-            return Err(Error::NotEmpty(j.to.clone()));
+            return Err(Error::BothThere {
+                from: j.from.clone(),
+                to: j.to.clone(),
+            });
         }
         trail::timed(&j.default, "renaming the folder", || {
             once_free(&j.from, || rename_to_target(j, ops))
