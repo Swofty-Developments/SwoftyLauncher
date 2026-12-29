@@ -714,6 +714,24 @@ fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_typ
     .unwrap();
     let on = career_type::careers_in(&root, Some(&dir));
     assert!(on.warnings.is_empty() && !on.unread);
+    let said = || career_type::seasons_to_hint(&root, &dir);
+    assert!(said().is_empty(), "it has a career");
+    let career = std::fs::read(dir.join("a.sav")).unwrap();
+    std::fs::remove_file(dir.join("a.sav")).unwrap();
+    assert_eq!(
+        said(),
+        [career_type::NoCareer {
+            season: "SWOFTY 2021".to_owned(),
+            restart: false
+        }]
+    );
+    assert!(said().is_empty(), "said once");
+    std::fs::write(dir.join("a.sav"), &career).unwrap();
+    assert!(said().is_empty());
+    std::fs::remove_file(dir.join("a.sav")).unwrap();
+    assert_eq!(said().len(), 1, "said again once it has no career again");
+    assert!(career_type::seasons_to_hint(&root, &dir.join("gone")).is_empty());
+    std::fs::write(dir.join("a.sav"), &career).unwrap();
     for unreadable in [dir.join("gone"), dir.join("a.sav")] {
         let none = career_type::careers_in(&root, Some(&unreadable));
         assert!(none.warnings.is_empty() && none.unread);

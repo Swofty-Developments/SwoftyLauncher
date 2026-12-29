@@ -2729,5 +2729,8 @@
   "Show versions": "查看版本",
   "Restore anyway": "仍然恢复",
   "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "其中没有 {careers} 的车队。以后如果只恢复该生涯，它会在没有车队的情况下返回。要找回它，请在“版本”中恢复启动器现在保存的完整版本。",
-  "The launcher could not check whether your My Team careers keep their team.": "启动器无法确认你的我的车队生涯是否会保留车队。"
+  "The launcher could not check whether your My Team careers keep their team.": "启动器无法确认你的我的车队生涯是否会保留车队。",
+  "No career in this season yet": "本赛季还没有生涯",
+  "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season} 已启用，但你还没有该赛季的生涯。请在游戏中通过“新生涯”开始一个，然后保存、关闭游戏并再次点击开始游戏，以加载其赛车。",
+  "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season} 已启用，但你还没有该赛季的生涯。请在游戏中通过“新生涯”开始一个。"
 }

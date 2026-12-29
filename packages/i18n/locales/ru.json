@@ -2729,5 +2729,8 @@
   "Show versions": "Показать версии",
   "Restore anyway": "Всё равно восстановить",
   "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "В нём нет команды для {careers}. Если позже восстановить только эту карьеру, она вернётся без своей команды. Чтобы вернуть её, восстановите в разделе «Версии» всю версию, которую лаунчер сохраняет сейчас.",
-  "The launcher could not check whether your My Team careers keep their team.": "Лаунчер не смог проверить, сохранятся ли команды у ваших карьер «Моя команда»."
+  "The launcher could not check whether your My Team careers keep their team.": "Лаунчер не смог проверить, сохранятся ли команды у ваших карьер «Моя команда».",
+  "No career in this season yet": "В этом сезоне ещё нет карьеры",
+  "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season} включён, но карьеры в нём у вас ещё нет. Начните её в игре через «Новую карьеру», затем сохранитесь, закройте игру и снова нажмите «Играть», чтобы загрузились машины.",
+  "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season} включён, но карьеры в нём у вас ещё нет. Начните её в игре через «Новую карьеру»."
 }

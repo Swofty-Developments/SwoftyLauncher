@@ -2729,5 +2729,8 @@
   "Show versions": "Ver versiones",
   "Restore anyway": "Restaurar de todos modos",
   "It does not hold the team of {careers}. Restoring only that career later would bring it back without its team. To get it back, restore the whole version the launcher keeps now, under Versions.": "No contiene el equipo de {careers}. Si más adelante restauras solo esa trayectoria, volverá sin su equipo. Para recuperarla, restaura en Versiones la versión completa que el launcher guarda ahora.",
-  "The launcher could not check whether your My Team careers keep their team.": "El launcher no pudo comprobar si tus trayectorias Mi Equipo conservan su equipo."
+  "The launcher could not check whether your My Team careers keep their team.": "El launcher no pudo comprobar si tus trayectorias Mi Equipo conservan su equipo.",
+  "No career in this season yet": "Aún no hay trayectoria en esta temporada",
+  "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.": "{season} está activado, pero todavía no tienes ninguna trayectoria en él. Empieza una con Nueva trayectoria en el juego; después guarda, cierra el juego y vuelve a pulsar Jugar para cargar sus coches.",
+  "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.": "{season} está activado, pero todavía no tienes ninguna trayectoria en él. Empieza una con Nueva trayectoria en el juego."
 }
