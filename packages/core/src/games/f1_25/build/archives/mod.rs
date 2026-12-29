@@ -213,8 +213,13 @@ impl Pipeline<'_, '_> {
         let (hud_inputs, shared) = crate::hud::shared_records(inputs.hud_inputs.clone())?;
         built.lines.extend(shared.iter().map(|l| format!("hud: {l}")));
         let hud_inputs = &hud_inputs;
-        let stock = crate::hud::GameStock::with_baseline(&game.dir, &store.root)
+        let mut stock = crate::hud::GameStock::with_baseline(&game.dir, &store.root)
             .unwrap_or_else(|_| crate::hud::GameStock::new(&game.dir));
+        if let Some(depots) = crate::game_folder::stock::Depots::of_folder(&game.dir) {
+            let mut added = crate::game_folder::placed::Placed::load(&store.root)?.added();
+            added.extend(bases.puts.keys().chain(bases.added.keys()).cloned());
+            stock = stock.with_file_list(depots, added);
+        }
         let base = |rel: &str| bases.path(rel);
         let resolve = |rel: &str| run.original(rel);
         let name = |origin: &str| run.origin_name(origin);
@@ -261,6 +266,9 @@ impl Pipeline<'_, '_> {
         built
             .lines
             .extend(composed.lines.iter().map(|l| format!("hud: {l}")));
+        built.lines.extend(stock.extra_archives().into_iter().map(|rel| {
+            format!("hud: {rel} is not one of the game's files and no add-on placed it; left as it is")
+        }));
         built.warnings.extend(composed.warnings);
         built.report.hud_editor = composed.editor;
         Ok(composed.ops)

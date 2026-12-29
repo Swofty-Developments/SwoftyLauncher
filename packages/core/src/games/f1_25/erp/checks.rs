@@ -34,6 +34,15 @@ pub fn texture_findings_in(file: &ErpFile) -> Result<Vec<crate::content::texture
     Ok(out)
 }
 
+/// Whether a UI finding at `at` is in `resource` of `erp`: a finding names the resource and then its part, as
+/// `erp: resource: part` or `erp: resource ui#0: part`.
+pub(super) fn found_in(at: &str, erp: &str, resource: &str) -> bool {
+    at.strip_prefix(erp)
+        .and_then(|r| r.strip_prefix(": "))
+        .and_then(|r| r.strip_prefix(resource))
+        .is_some_and(|r| r.starts_with(": ") || r.starts_with(' '))
+}
+
 impl ErpBuild<'_> {
     /// The warnings for the handling files addons wrote that move a stock car's wheels: its render positions,
     /// visual height offsets or tyre sizes, beyond [`wheel_check::TOLERANCE`].
@@ -145,12 +154,7 @@ impl ErpBuild<'_> {
         let by = |f: &Finding| {
             self.writers
                 .iter()
-                .find(|((erp, res), _)| {
-                    f.at.strip_prefix(erp.as_str())
-                        .and_then(|r| r.strip_prefix(": "))
-                        .and_then(|r| r.strip_prefix(res.as_str()))
-                        .is_some_and(|r| r.starts_with(": "))
-                })
+                .find(|((erp, res), _)| found_in(&f.at, erp, res))
                 .map_or_else(|| "the game's own copy".to_owned(), |(_, origin)| name(origin))
         };
         let (renamed, hard): (Vec<Finding>, Vec<Finding>) =

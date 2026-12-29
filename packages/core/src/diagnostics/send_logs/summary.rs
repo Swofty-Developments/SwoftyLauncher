@@ -161,6 +161,16 @@ impl Sources<'_> {
             )),
             None => s.push_str("  No stock-check failure on record\n"),
         }
+        if let Some((dir, depots)) =
+            game.and_then(|g| Some((g, crate::game_folder::stock::Depots::of_folder(g)?)))
+        {
+            let added = crate::game_folder::placed::Placed::load(&store.root)
+                .map(|p| p.added())
+                .unwrap_or_default();
+            for rel in crate::game_folder::stock::extra_archives(dir, &depots, &added) {
+                s.push_str(&format!("  extra archive, not one of the game's files: {rel}\n"));
+            }
+        }
         let eac = game.map(eac_files).unwrap_or_default();
         if eac.is_empty() {
             s.push_str("  No EAAntiCheat.* files found in the game folder\n");

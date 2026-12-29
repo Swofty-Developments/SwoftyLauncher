@@ -9,7 +9,7 @@
 //! replacement (an upscaler build, a VR runtime, a graphics hook): it is
 //! logged and never stops the session. A missing one still does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -191,6 +191,20 @@ impl Depots {
         }
     }
 
+    /// Steam's list for the copy of the game in `dir`; `None` when it is not Steam's copy or the list can't be
+    /// read.
+    pub fn of_folder(dir: &Path) -> Option<Self> {
+        crate::platform::steam::find_game()
+            .filter(|i| crate::game_folder::copies::same_dir(&i.dir, dir))
+            .and_then(|i| Self::load(&i).ok())
+    }
+
+    /// Whether the file `rel`, read at `path`, is one of the game's: listed by its path, or with the content of
+    /// a listed file whose name Steam encrypted.
+    pub fn lists(&self, rel: &str, path: &Path) -> Result<bool> {
+        Ok(self.get(rel).is_some() || (!self.contents.is_empty() && self.holds_content(path)?))
+    }
+
     /// The manifests of the depots Steam lists as installed for the game, or
     /// why they can't be read. Any depot without a readable manifest makes the
     /// whole list unknown, so a partial list never reports a file as foreign.
@@ -249,6 +263,18 @@ impl Depots {
         let size = std::fs::metadata(path).map_err(io_err(path))?.len();
         Ok(Some(size == e.size && sha1_file(path)? == e.sha1))
     }
+}
+
+/// The `.erp` files of the game's asset folders that are neither on Steam's list nor among `added`, the files
+/// add-ons placed: something else put them there.
+pub fn extra_archives(dir: &Path, depots: &Depots, added: &BTreeSet<String>) -> Vec<String> {
+    let mut files = Vec::new();
+    crate::erp::erp_files(&dir.join("2025_asset_groups"), "2025_asset_groups", &mut files);
+    files.retain(|rel| {
+        !added.contains(&rel.to_ascii_lowercase()) && !depots.lists(rel, &dir.join(rel)).unwrap_or(true)
+    });
+    files.sort();
+    files
 }
 
 impl DepotHashes for Depots {
