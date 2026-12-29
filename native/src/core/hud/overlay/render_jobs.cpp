@@ -167,10 +167,21 @@ void copy_text(char *dst, size_t cap, const std::string &src)
 }
 
 struct Read {
-    bool known = false;
+    bool known = false, answered = false;
     JobState s;
     std::string pack;
 };
+
+std::wstring pack_path(const std::wstring &root, const std::string &addon, const std::string &job)
+{
+    return root + L"cache\\render\\" + ::runtime::wide(addon) + L"\\" + ::runtime::wide(job) + L".swseq";
+}
+
+bool pack_there(const std::wstring &pack)
+{
+    uint64_t size = 0;
+    return ::runtime::file_size(pack, &size) && size;
+}
 
 // The job as the launcher left it (seen() has the rules). Unknown without a job file. A done job's pack is where the
 // data folder puts it, in the game's own path for it.
@@ -184,10 +195,10 @@ Read read_job(const std::wstring &root, const std::string &addon, const std::str
         return r;
     r.known = true;
     f.state = parse_state(read_shared(dir + name + L".state", STATE_FILE_MAX, f.state_time), f.s);
-    if (f.state && f.s.state == SWOFTY_RENDER_DONE) {
-        std::wstring pack = root + L"cache\\render\\" + ::runtime::wide(addon) + L"\\" + name + L".swseq";
-        uint64_t size = 0;
-        f.pack = ::runtime::file_size(pack, &size) && size;
+    r.answered = f.state;
+    if (!f.state || f.s.state == SWOFTY_RENDER_DONE) {
+        std::wstring pack = pack_path(root, addon, job);
+        f.pack = pack_there(pack);
         r.pack = ::runtime::narrow(pack);
         f.pack_fits = r.pack.size() < sizeof(SwoftyRenderState::pack);
     }
@@ -198,9 +209,9 @@ Read read_job(const std::wstring &root, const std::string &addon, const std::str
 }
 
 // Under the jobs lock: takes a read and logs the job's state when it changes.
-void note(Tracked &t, const Read &r)
+void note(Tracked &t, const Read &r, uint64_t now)
 {
-    if (!Book::update(t, r.s, r.pack))
+    if (!Book::update(t, r.s, r.pack, r.answered, now))
         return;
     if (r.s.state == SWOFTY_RENDER_DONE)
         swofty::log("[render] %s job %s: done (%u frames), pack %s (the launcher wrote %s)", t.addon.c_str(), t.job.c_str(),
@@ -271,15 +282,20 @@ int request(const Caller &c, SwoftyText page, SwoftyText input, char *out, size_
     std::string id = job_id(c.id, pv, iv);
     Jobs &j = jobs();
     uint64_t now = ::runtime::OffThread::now_ms();
-    bool waits = false, cached = false;
+    bool waits = false, cached = false, full = false;
     {
         std::lock_guard<std::mutex> g(j.lock);
         Tracked *t = j.book.find(c.id, id);
         if (!Book::rewrite_due(t, now)) {
             cached = true;
             waits = !settled(t->s.state);
+        } else {
+            full = j.book.over_cap(c.id, t);
         }
     }
+    if (full)
+        return refuse(who, "request", SWOFTY_ASSET_UNAVAILABLE,
+                      std::to_string(WAITING_MAX) + " jobs of this addon already wait; ask for more once one is done");
     if (!cached) {
         const std::wstring &root = ::runtime::state_root();
         std::wstring dir = jobs_dir(root, c.id), file = dir + ::runtime::wide(id) + L".json";
@@ -291,14 +307,14 @@ int request(const Caller &c, SwoftyText page, SwoftyText input, char *out, size_
                           "could not write " + ::runtime::narrow(file) + " (error " + std::to_string(err) + ")");
         Read r = read_job(root, c.id, id);
         std::lock_guard<std::mutex> g(j.lock);
-        auto [t, fresh] = j.book.track(c.id, id);
-        t->written_ms = now;
+        auto [t, fresh] = j.book.track(c.id, id, now);
+        Book::written(*t, now);
         if (fresh) {
-            Book::update(*t, r.s, r.pack);
+            Book::update(*t, r.s, r.pack, r.answered, now);
             swofty::log("[render] api: %s request %s (%.*s, %zu byte(s) of input) -> %s", c.id.c_str(), id.c_str(),
                         int(pv.size()), pv.data(), iv.size(), state_name(r.s.state));
         } else {
-            note(*t, r);
+            note(*t, r, now);
         }
         waits = !settled(t->s.state);
     }
@@ -337,11 +353,13 @@ int state(const Caller &c, const char *job, SwoftyRenderState *out)
         return SWOFTY_ASSET_UNAVAILABLE;
     Jobs &j = jobs();
     SwoftyRenderState full;
-    bool have = false;
+    uint64_t now = ::runtime::OffThread::now_ms();
+    bool have = false, check = false;
     {
         std::lock_guard<std::mutex> g(j.lock);
         if (const Tracked *t = j.book.find(c.id, job)) {
             fill(*t, full);
+            check = Book::pack_due(*t, now);
             have = true;
         }
     }
@@ -350,14 +368,14 @@ int state(const Caller &c, const char *job, SwoftyRenderState *out)
         if (!r.known)
             return SWOFTY_ASSET_INVALID;
         std::lock_guard<std::mutex> g(j.lock);
-        auto [t, fresh] = j.book.track(c.id, job);
+        auto [t, fresh] = j.book.track(c.id, job, now);
         if (fresh) {
-            Book::update(*t, r.s, r.pack);
+            Book::update(*t, r.s, r.pack, r.answered, now);
             swofty::log("[render] api: %s state %s -> %s (not requested this launch)", c.id.c_str(), job, state_name(r.s.state));
         }
         fill(*t, full);
     }
-    if (!settled(full.state))
+    if (!settled(full.state) || check)
         worker().want();
     uint32_t size = out->size;
     memcpy(out, &full, std::min<size_t>(size, sizeof full));
@@ -392,13 +410,15 @@ int rq_cancel(const char *job) { return cancel(caller(__builtin_return_address(0
 
 // The worker's state; only tick touches it.
 struct Gate {
-    // written: a write was tried since the gate started.
-    bool writing = false, written = false, room_read = false, room = false, gpu_told = false, dir_made = false;
+    bool writing = false, room_read = false, room = false, gpu_told = false, dir_made = false;
+    // slow: no launcher answers (Book::unanswered); slow_told and fast_told: each said once a launch.
+    bool slow = false, slow_told = false, fast_told = false;
     size_t waiting = 0;
-    uint32_t seq = 0, last_flags = 0, vendor = 0, device = 0;
-    uint64_t last_ms = 0, states_ms = 0, asked_ms = 0;
+    uint32_t seq = 0, vendor = 0, device = 0;
+    uint64_t states_ms = 0, asked_ms = 0;
     DWORD write_error = 0;
     Hold hold;
+    GateTimer timer;
     IDXGIAdapter3 *adapter = nullptr;
 };
 
@@ -408,14 +428,17 @@ Gate &gate()
     return *g;
 }
 
-// Reads the state files of the jobs that have not settled; returns how many still wait.
-size_t refresh(const std::wstring &root)
+// Reads the state files of the jobs that have not settled, and checks the packs of done jobs every PACK_CHECK_MS;
+// returns how many jobs still wait, and sets unanswered when no launcher reads them.
+size_t refresh(const std::wstring &root, uint64_t now, bool &unanswered)
 {
     Jobs &j = jobs();
     std::vector<std::tuple<std::string, std::string, uint64_t>> open;
+    std::vector<std::tuple<std::string, std::string, std::string>> packs;
     {
         std::lock_guard<std::mutex> g(j.lock);
         open = j.book.open();
+        packs = j.book.packs_due(now);
     }
     for (auto &[addon, job, written] : open) {
         Read r = read_job(root, addon, job);
@@ -428,9 +451,20 @@ size_t refresh(const std::wstring &root)
             j.book.erase(addon, job);
             continue;
         }
-        note(*t, r);
+        note(*t, r, now);
+    }
+    for (auto &[addon, job, pack] : packs) {
+        bool there = pack_there(pack_path(root, addon, job));
+        std::lock_guard<std::mutex> g(j.lock);
+        Tracked *t = j.book.find(addon, job);
+        if (!t || t->pack != pack)
+            continue;
+        if (!Book::pack_seen(*t, there, now))
+            swofty::log("[render] %s job %s: failed: the finished pack is gone (%s); cancel and request it to make it again",
+                        addon.c_str(), job.c_str(), pack.c_str());
     }
     std::lock_guard<std::mutex> g(j.lock);
+    unanswered = j.book.unanswered(now);
     return j.book.waiting();
 }
 
@@ -474,7 +508,8 @@ uint64_t unix_ms()
 void stop(Gate &g)
 {
     g.writing = false;
-    g.written = false;
+    g.slow = false;
+    g.timer = GateTimer{};
     g.hold = Hold{};
     gpu_asked.store(false, std::memory_order_relaxed);
     IDXGIAdapter3 *late = nullptr;
@@ -503,8 +538,17 @@ void tick()
         return;
     uint64_t now = ::runtime::OffThread::now_ms();
     if (!g.writing || now - g.states_ms >= STATES_EVERY_MS) {
-        g.waiting = refresh(root);
+        bool unanswered = false;
+        g.waiting = refresh(root, now, unanswered);
         g.states_ms = now;
+        if (unanswered && !g.slow && !std::exchange(g.slow_told, true))
+            swofty::log("[render] gate: no launcher has answered for %llu s; the record goes out every %llu s until one does",
+                        static_cast<unsigned long long>(UNANSWERED_MS / 1000),
+                        static_cast<unsigned long long>(GATE_SLOW_MS / 1000));
+        if (!unanswered && g.slow && !std::exchange(g.fast_told, true))
+            swofty::log("[render] gate: the launcher answered; the record goes out every %llu ms again",
+                        static_cast<unsigned long long>(GATE_EVERY_MS));
+        g.slow = unanswered;
     }
     if (!g.waiting) {
         if (g.writing)
@@ -529,7 +573,7 @@ void tick()
     }
     uint32_t flags = gate_flags(h.known, h.hidden_by, view, g.room || ::runtime::online_career_in_room());
     uint32_t held = g.hold.step(flags, now);
-    if (!gate_due(flags, g.last_flags, g.written, now, g.last_ms))
+    if (!g.timer.due(flags, now, g.slow ? GATE_SLOW_MS : GATE_EVERY_MS))
         return;
     GateRecord rec{};
     rec.pid = GetCurrentProcessId();
@@ -552,10 +596,9 @@ void tick()
         g.dir_made = true;
     }
     DWORD err = 0;
-    g.written = true;
-    g.last_ms = now;
-    g.last_flags = flags;
-    if (write_atomic(dir + L"gate", bytes, sizeof bytes, err)) {
+    bool ok = write_atomic(dir + L"gate", bytes, sizeof bytes, err);
+    g.timer.wrote(ok, flags, now);
+    if (ok) {
         g.seq = rec.seq;
         g.write_error = 0;
         return;

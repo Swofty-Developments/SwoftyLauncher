@@ -79,9 +79,16 @@ static void pages()
     expect(rj::page_ok(std::string(rj::PAGE_MAX, 'a'), why), "page: PAGE_MAX bytes");
     expect(!rj::page_ok(std::string(rj::PAGE_MAX + 1, 'a'), why), "page: PAGE_MAX + 1 bytes is refused");
     expect(rj::addon_ok("swofty.f1-broadcast-overlay"), "addon id: swofty.f1-broadcast-overlay");
-    expect(!rj::addon_ok("") && !rj::addon_ok("..") && !rj::addon_ok(".") && !rj::addon_ok("a/b") && !rj::addon_ok("a\\b") &&
-               !rj::addon_ok("a:b"),
-           "addon id: empty, '.', '..' and separators are refused");
+    expect(rj::addon_ok("a.b") && rj::addon_ok("author_1.my-addon.extra9"), "addon id: the manifest's valid_id");
+    expect(rj::addon_ok(std::string(64, 'a') + "." + std::string(63, 'b')), "addon id: ADDON_MAX bytes");
+    expect(!rj::addon_ok(std::string(64, 'a') + "." + std::string(64, 'b')), "addon id: ADDON_MAX + 1 bytes is refused");
+    const char *bad_ids[] = {
+        "",    ".",     "..",     "a",     "a.",    ".a",    ".a.b",      "a.b.", "a..b", "A.b", "Swofty.Overlay",
+        "a.B", "a/b.c", "a\\b.c", "a:b.c", "a b.c", "a.b c", "a.\xc3\xa9"};
+    for (const char *id : bad_ids) {
+        std::string label = std::string("addon id refused: '") + id + "'";
+        expect(!rj::addon_ok(id), label.c_str());
+    }
 }
 
 static void inputs()
@@ -246,6 +253,12 @@ static rj::Found found(uint32_t state, uint64_t job_time, uint64_t state_time)
 static void seen()
 {
     expect(rj::seen(found(0, 100, 0), 1023).state == SWOFTY_RENDER_QUEUED, "seen: no state file is queued");
+    rj::Found cancelled = found(0, 100, 0);
+    cancelled.pack = true;
+    expect(rj::seen(cancelled, 1023).state == SWOFTY_RENDER_DONE,
+           "seen: no state file but the pack is there is done (cancelled once done, asked again before the launcher saw it)");
+    cancelled.pack_fits = false;
+    expect(rj::seen(cancelled, 1023).state == SWOFTY_RENDER_FAILED, "seen: that pack's path still has to fit");
     expect(rj::seen(found(SWOFTY_RENDER_RENDERING, 100, 200), 1023).state == SWOFTY_RENDER_RENDERING, "seen: rendering");
     rj::JobState s = rj::seen(found(SWOFTY_RENDER_FAILED, 100, 200), 1023);
     expect(s.state == SWOFTY_RENDER_FAILED && s.error == "waited too long", "seen: failed after the job file was written");
@@ -273,51 +286,125 @@ static void book()
 {
     const std::string A = "a.b", J = "d232b634e01120c4291443152f37b625", K = "a252221faaaec046218e0da4a4fb72b9";
     rj::Book b;
-    expect(b.waiting() == 0 && b.open().empty() && !b.find(A, J), "book: empty");
+    expect(b.waiting() == 0 && b.open().empty() && !b.find(A, J) && !b.unanswered(0), "book: empty");
     expect(rj::Book::rewrite_due(nullptr, 5), "book: a request for a job not in the book writes its job file");
 
-    auto [t, fresh] = b.track(A, J);
-    expect(fresh && t->addon == A && t->job == J && t->s.state == SWOFTY_RENDER_QUEUED, "book: a new job is queued");
-    t->written_ms = 1000;
-    expect(b.waiting() == 1 && b.open().size() == 1, "book: a queued job waits, so the gate goes out");
+    auto [t, fresh] = b.track(A, J, 1000);
+    expect(fresh && t->addon == A && t->job == J && t->s.state == SWOFTY_RENDER_QUEUED && t->since_ms == 1000,
+           "book: a new job is queued");
+    rj::Book::written(*t, 1000);
+    expect(b.waiting() == 1 && b.waiting(A) == 1 && b.waiting("c.d") == 0 && b.open().size() == 1,
+           "book: a queued job waits, so the gate goes out");
     expect(!rj::Book::rewrite_due(t, 1000 + rj::REWRITE_MS - 1), "book: a second request within REWRITE_MS writes nothing");
     expect(rj::Book::rewrite_due(t, 1000 + rj::REWRITE_MS), "book: a request REWRITE_MS later writes the job file again");
-    expect(!b.track(A, J).second && b.track(A, J).first == t, "book: tracking a job again finds the same entry");
+    expect(!b.track(A, J, 2000).second && b.track(A, J, 2000).first == t && t->since_ms == 1000,
+           "book: tracking a job again finds the same entry");
 
-    // The launcher fails the job: the gate stops.
-    expect(rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_FAILED, 100, 200), 1023), ""), "B1: failed is a change");
+    // The launcher fails the job: the gate stops, and the launch does not try it again by itself.
+    expect(rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_FAILED, 100, 200), 1023), "", true, 3000), "B1: failed is a change");
     expect(t->s.state == SWOFTY_RENDER_FAILED && b.waiting() == 0 && b.open().empty(), "B1: a failed job stops the gate");
-    // A request writes the job file again: the old failure no longer counts, and the gate starts.
-    t->written_ms = 1000 + rj::REWRITE_MS;
-    expect(rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_FAILED, 300, 200), 1023), ""), "B1: request again is a change");
-    expect(t->s.state == SWOFTY_RENDER_QUEUED && b.waiting() == 1, "B1: request again, the job waits and the gate starts");
-    expect(rj::gate_due(0, 0, false, 0, 0), "B1: the gate's first write goes out at once");
-    // The launcher answers the new job file with queued, then renders.
-    expect(!rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_QUEUED, 300, 400), 1023), "") && b.waiting() == 1,
+    expect(!rj::Book::rewrite_due(t, 1000 + 10 * rj::REWRITE_MS), "retry: a failed job's file is not written again this launch");
+    t->s.state = SWOFTY_RENDER_UNAVAILABLE;
+    expect(!rj::Book::rewrite_due(t, 1000 + 10 * rj::REWRITE_MS), "retry: nor an unavailable one's");
+    t->s.state = SWOFTY_RENDER_FAILED;
+
+    // The next launch asks again: its request writes a newer job file, the old failure no longer counts, the gate starts.
+    rj::Book next;
+    auto [n, nfresh] = next.track(A, J, 50);
+    rj::Book::written(*n, 50);
+    expect(nfresh && !rj::Book::update(*n, rj::seen(found(SWOFTY_RENDER_FAILED, 300, 200), 1023), "", true, 50) &&
+               n->s.state == SWOFTY_RENDER_QUEUED && next.waiting() == 1,
+           "B1: request again next launch, the job waits and the gate starts");
+    expect(!rj::Book::update(*n, rj::seen(found(SWOFTY_RENDER_QUEUED, 300, 400), 1023), "", true, 600) && next.waiting() == 1,
            "B1: the launcher writes queued, the gate goes on");
-    expect(rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_RENDERING, 300, 500), 1023), "") && b.waiting() == 1,
+    expect(rj::Book::update(*n, rj::seen(found(SWOFTY_RENDER_RENDERING, 300, 500), 1023), "", true, 1100) && next.waiting() == 1,
            "B1: then rendering");
-    auto open = b.open();
-    expect(open.size() == 1 && std::get<2>(open[0]) == 1000 + rj::REWRITE_MS,
+    rj::Book::written(*n, 7000);
+    auto open = next.open();
+    expect(open.size() == 1 && std::get<2>(open[0]) == 7000,
            "book: the worker's list carries when the job file was written, so an overtaken read is dropped");
 
     rj::Found done = found(SWOFTY_RENDER_DONE, 300, 600);
     done.s.frames = 250;
-    expect(rj::Book::update(*t, rj::seen(done, 1023), "Z:\\data\\cache\\render\\a.b\\x.swseq") &&
-               t->pack == "Z:\\data\\cache\\render\\a.b\\x.swseq" && t->s.frames == 250 && b.waiting() == 0,
+    const std::string pack = "Z:\\data\\cache\\render\\a.b\\x.swseq";
+    expect(rj::Book::update(*n, rj::seen(done, 1023), pack, true, 10000) && n->pack == pack && n->s.frames == 250 &&
+               next.waiting() == 0 && n->pack_ms == 10000,
            "book: done keeps the core's pack path and stops the gate");
-    rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_FAILED, 300, 700), 1023), "x");
-    expect(t->s.state == SWOFTY_RENDER_FAILED && t->pack.empty(), "book: a state other than done has no pack");
+    expect(rj::Book::rewrite_due(n, 7000 + rj::REWRITE_MS), "book: a done job's file is written again, which keeps its pack");
+
+    // The worker checks a done job's pack every PACK_CHECK_MS.
+    expect(!rj::Book::pack_due(*n, 10000 + rj::PACK_CHECK_MS - 1) && next.packs_due(10000 + rj::PACK_CHECK_MS - 1).empty(),
+           "pack check: not before PACK_CHECK_MS");
+    auto due = next.packs_due(10000 + rj::PACK_CHECK_MS);
+    expect(rj::Book::pack_due(*n, 10000 + rj::PACK_CHECK_MS) && due.size() == 1 && std::get<2>(due[0]) == pack,
+           "pack check: due after PACK_CHECK_MS");
+    expect(rj::Book::pack_seen(*n, true, 15000) && n->s.state == SWOFTY_RENDER_DONE && n->pack_ms == 15000 &&
+               !rj::Book::pack_due(*n, 15001),
+           "pack check: a pack still there keeps the job done");
+    expect(!rj::Book::pack_seen(*n, false, 20000) && n->s.state == SWOFTY_RENDER_FAILED &&
+               n->s.error == "the finished pack is gone" && n->pack.empty() && next.waiting() == 0 &&
+               next.packs_due(99999).empty(),
+           "pack check: an evicted pack fails the job, and the addon stops getting a path it can not open");
+
+    rj::Book::update(*n, rj::seen(found(SWOFTY_RENDER_FAILED, 300, 700), 1023), "x", true, 21000);
+    expect(n->s.state == SWOFTY_RENDER_FAILED && n->pack.empty(), "book: a state other than done has no pack");
 
     // Cancel, then request: the job starts afresh.
-    expect(b.erase(A, J) && !b.find(A, J) && b.waiting() == 0, "book: cancel drops the job");
-    auto again = b.track(A, J);
-    expect(again.second && again.first->s.state == SWOFTY_RENDER_QUEUED && again.first->written_ms == 0 && b.waiting() == 1,
+    expect(next.erase(A, J) && !next.find(A, J) && next.waiting() == 0, "book: cancel drops the job");
+    auto again = next.track(A, J, 30000);
+    expect(again.second && again.first->s.state == SWOFTY_RENDER_QUEUED && again.first->written_ms == 0 && next.waiting() == 1,
            "book: a request after cancel is a new, queued job");
-    b.track(A, K);
-    expect(b.waiting() == 2 && b.open().size() == 2, "book: two jobs wait");
-    rj::Book::update(*b.find(A, K), rj::seen(found(SWOFTY_RENDER_UNAVAILABLE, 100, 200), 1023), "");
-    expect(b.waiting() == 1 && b.open().size() == 1, "book: only jobs not settled are read and counted");
+    next.track(A, K, 30000);
+    expect(next.waiting() == 2 && next.open().size() == 2, "book: two jobs wait");
+    rj::Book::update(*next.find(A, K), rj::seen(found(SWOFTY_RENDER_UNAVAILABLE, 100, 200), 1023), "", true, 30000);
+    expect(next.waiting() == 1 && next.open().size() == 1, "book: only jobs not settled are read and counted");
+}
+
+static std::string job_n(size_t i)
+{
+    std::string id = rj::job_id("a.b", "p.html", std::to_string(i));
+    return id;
+}
+
+static void caps()
+{
+    rj::Book b;
+    for (size_t i = 0; i < rj::WAITING_MAX; i++) {
+        expect(!b.over_cap("a.b", b.find("a.b", job_n(i))), "cap: a job under WAITING_MAX is taken");
+        b.track("a.b", job_n(i), 0);
+    }
+    expect(b.waiting("a.b") == rj::WAITING_MAX && b.over_cap("a.b", nullptr), "cap: one more new job is refused");
+    expect(!b.over_cap("a.b", b.find("a.b", job_n(0))), "cap: asking again for a job that waits is not refused");
+    expect(!b.over_cap("c.d", nullptr), "cap: per addon");
+    rj::Tracked *done = b.track("a.b", job_n(100), 0).first;
+    rj::Book::update(*done, rj::seen(found(SWOFTY_RENDER_DONE, 1, 2), 1023), "p", true, 0);
+    expect(!b.over_cap("a.b", done), "cap: writing a done job's file again adds no waiting job");
+    rj::Tracked *failed = b.track("a.b", job_n(101), 0).first;
+    rj::Book::update(*failed, rj::seen(found(SWOFTY_RENDER_FAILED, 1, 2), 1023), "", true, 0);
+    expect(b.over_cap("a.b", failed), "cap: a failed job that would wait again counts");
+    rj::Book::update(*b.find("a.b", job_n(0)), rj::seen(found(SWOFTY_RENDER_DONE, 1, 2), 1023), "p", true, 0);
+    expect(!b.over_cap("a.b", nullptr), "cap: room again once one is done");
+}
+
+static void unanswered()
+{
+    rj::Book b;
+    rj::Tracked *t = b.track("a.b", job_n(1), 1000).first;
+    rj::Book::written(*t, 1000);
+    expect(!b.unanswered(1000 + rj::UNANSWERED_MS - 1), "back-off: not before UNANSWERED_MS");
+    expect(b.unanswered(1000 + rj::UNANSWERED_MS), "back-off: no state file UNANSWERED_MS after the request");
+    rj::Tracked *u = b.track("a.b", job_n(2), 20000).first;
+    expect(!b.unanswered(1000 + rj::UNANSWERED_MS), "back-off: a job asked for less than UNANSWERED_MS ago keeps it fast");
+    rj::Book::update(*u, rj::seen(found(SWOFTY_RENDER_DONE, 1, 2), 1023), "p", true, 20000);
+    expect(b.unanswered(1000 + rj::UNANSWERED_MS), "back-off: settled jobs do not count");
+    rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_QUEUED, 1, 2), 1023), "", true, 40000);
+    expect(!b.unanswered(40000), "back-off: a state file shows up, the gate is fast again");
+    rj::Book::update(*t, rj::seen(found(0, 1, 0), 1023), "", false, 50000);
+    expect(b.unanswered(50000), "back-off: the state file gone again");
+    rj::Book::written(*t, 60000);
+    expect(!b.unanswered(60000) && b.unanswered(60000 + rj::UNANSWERED_MS),
+           "back-off: a new request gives it UNANSWERED_MS again");
+    expect(!b.unanswered(59000), "back-off: a worker clock read just before the request is not a long wait");
 }
 
 static void gate()
@@ -359,24 +446,42 @@ static void gate()
     expect(rj::gate_flags(true, MENU, 0, true) == (rj::GATE_VIEW_KNOWN | rj::GATE_COVERABLE | rj::GATE_ONLINE),
            "gate flags: a room or online session sets bit 3");
 
+    constexpr uint32_t COV = rj::GATE_VIEW_KNOWN | rj::GATE_COVERABLE;
     rj::Hold h;
     expect(h.step(rj::GATE_VIEW_KNOWN, 1000) == 0, "hold: driving holds nothing");
-    expect(h.step(rj::GATE_VIEW_KNOWN | rj::GATE_COVERABLE, 1000) == 0, "hold: starts at 0");
-    expect(h.step(rj::GATE_VIEW_KNOWN | rj::GATE_COVERABLE, 6000) == 5000, "hold: coverable for 5 s");
-    expect(h.step(rj::GATE_VIEW_KNOWN | rj::GATE_PAUSED, 6050) == 0, "hold: a session's pause menu is a break");
-    expect(h.step(rj::GATE_VIEW_KNOWN | rj::GATE_PAUSED, 20000) == 0, "hold: paused never holds");
-    expect(h.step(rj::GATE_VIEW_KNOWN, 20050) == 0, "hold: driving is a break");
-    expect(h.step(rj::GATE_VIEW_KNOWN | rj::GATE_COVERABLE, 7000) == 0 &&
-               h.step(rj::GATE_VIEW_KNOWN | rj::GATE_COVERABLE, 7250) == 250,
-           "hold: starts again after the break");
+    expect(h.step(COV, 1050) == 0, "hold: starts at 0");
+    uint32_t held = 0;
+    for (uint64_t t = 1100; t <= 6050; t += 50)
+        held = h.step(COV, t);
+    expect(held == 5000, "hold: coverable for 5 s, sampled every 50 ms");
+    expect(h.step(rj::GATE_VIEW_KNOWN | rj::GATE_PAUSED, 6100) == 0, "hold: a session's pause menu is a break");
+    expect(h.step(rj::GATE_VIEW_KNOWN | rj::GATE_PAUSED, 6150) == 0, "hold: paused never holds");
+    expect(h.step(rj::GATE_VIEW_KNOWN, 6200) == 0, "hold: driving is a break");
+    expect(h.step(COV, 6250) == 0 && h.step(COV, 6500) == 250, "hold: starts again after the break");
+    expect(h.step(COV, 7000) == 750, "hold: samples HOLD_GAP_MS apart are no break");
+    expect(h.step(COV, 7501) == 0, "hold: samples more than HOLD_GAP_MS apart are a break");
+    expect(h.step(COV, 7800) == 299, "hold: and it counts again from there");
+    expect(h.step(COV, 7000) == 0, "hold: a clock that goes back is a break");
     rj::Hold s;
-    s.step(rj::GATE_COVERABLE, 0);
-    expect(s.step(rj::GATE_COVERABLE, 0x100000005ull) == 0xffffffffu, "hold: saturates at 32 bits");
+    uint64_t t = 0;
+    for (; t <= 0x100000000ull; t += rj::HOLD_GAP_MS)
+        s.step(rj::GATE_COVERABLE, t);
+    expect(s.step(rj::GATE_COVERABLE, t) == 0xffffffffu, "hold: saturates at 32 bits");
 
-    expect(rj::gate_due(1, 1, false, 100, 100), "gate due: the first write at once");
-    expect(!rj::gate_due(3, 3, true, 1249, 1000), "gate due: not before 250 ms with the same flags");
-    expect(rj::gate_due(3, 3, true, 1250, 1000), "gate due: every 250 ms");
-    expect(rj::gate_due(1, 3, true, 1001, 1000), "gate due: at once when the flags change");
+    rj::GateTimer gt;
+    expect(gt.due(1, 100, rj::GATE_EVERY_MS), "gate timer: the first write at once");
+    gt.wrote(true, 3, 1000);
+    expect(!gt.due(3, 1249, rj::GATE_EVERY_MS), "gate timer: not before 250 ms with the same flags");
+    expect(gt.due(3, 1250, rj::GATE_EVERY_MS), "gate timer: every 250 ms");
+    expect(gt.due(1, 1001, rj::GATE_EVERY_MS), "gate timer: at once when the flags change");
+    gt.wrote(false, 3, 1250);
+    expect(gt.due(3, 1300, rj::GATE_EVERY_MS), "gate timer: a failed write is tried again on the next tick");
+    gt.wrote(true, 3, 1300);
+    expect(!gt.due(3, 1549, rj::GATE_EVERY_MS) && gt.due(3, 1550, rj::GATE_EVERY_MS),
+           "gate timer: the 250 ms count from the write that went through");
+    expect(!gt.due(3, 1300 + rj::GATE_SLOW_MS - 1, rj::GATE_SLOW_MS) && gt.due(3, 1300 + rj::GATE_SLOW_MS, rj::GATE_SLOW_MS),
+           "gate timer: every GATE_SLOW_MS while no launcher answers");
+    expect(gt.due(1, 1301, rj::GATE_SLOW_MS), "gate timer: slow or not, at once when the flags change");
 }
 
 int main()
@@ -388,6 +493,8 @@ int main()
     states();
     seen();
     book();
+    caps();
+    unanswered();
     gate();
     std::printf("%s\n", failed ? "FAILED" : "all passed");
     return failed ? 1 : 0;

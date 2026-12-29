@@ -38,14 +38,26 @@ inline bool name_char(char c)
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
 }
 
+// The manifest's rule for an addon id (addon-api valid_id): at least two '.'-separated parts, each of lowercase letters,
+// digits, '-' and '_'. At most ADDON_MAX bytes, the launcher's limit.
 inline bool addon_ok(std::string_view id)
 {
-    if (id.empty() || id.size() > ADDON_MAX || id == "." || id == "..")
+    if (id.size() > ADDON_MAX)
         return false;
-    for (char c : id)
-        if (!name_char(c))
+    size_t parts = 0, part = 0;
+    for (char c : id) {
+        if (c == '.') {
+            if (!part)
+                return false;
+            parts++;
+            part = 0;
+        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+            part++;
+        } else {
             return false;
-    return true;
+        }
+    }
+    return part && parts >= 1;
 }
 
 inline bool page_ok(std::string_view page, std::string &why)
@@ -396,11 +408,14 @@ struct Found {
     bool pack = false, pack_fits = true;
 };
 
-// The state an addon sees. No state file is queued. A failed or unavailable state older than the job file answered an
-// earlier request, so the job is queued until the launcher answers this one. A done job needs its pack.
+// The state an addon sees. No state file is queued, unless the pack is there: a job cancelled once done and asked for
+// again before the launcher saw it gone gets no new state file. A failed or unavailable state older than the job file
+// answered an earlier request, so the job is queued until the launcher answers this one. A done job needs its pack.
 inline JobState seen(const Found &f, size_t pack_max)
 {
     JobState s = f.state ? f.s : JobState{};
+    if (!f.state && f.pack)
+        s.state = SWOFTY_RENDER_DONE;
     if ((s.state == SWOFTY_RENDER_FAILED || s.state == SWOFTY_RENDER_UNAVAILABLE) && f.state_time < f.job_time)
         s = JobState{};
     if (s.state == SWOFTY_RENDER_DONE && !f.pack) {
@@ -415,6 +430,12 @@ inline JobState seen(const Found &f, size_t pack_max)
 
 // A request writes its job file at most this often, so the launcher's cache sees the job asked for again.
 constexpr uint64_t REWRITE_MS = 10 * 60 * 1000;
+// The worker checks a done job's pack at most this often.
+constexpr uint64_t PACK_CHECK_MS = 5000;
+// With no state file this long after a request, no launcher is answering: the gate slows to GATE_SLOW_MS.
+constexpr uint64_t UNANSWERED_MS = 30 * 1000;
+// Jobs one addon may have waiting at once.
+constexpr size_t WAITING_MAX = 8;
 
 // One job the game asked for or about this launch, as the core last read it.
 struct Tracked {
@@ -424,6 +445,12 @@ struct Tracked {
     std::string pack;
     // When this launch last wrote the job file; 0 when it has not.
     uint64_t written_ms = 0;
+    // When the job came into the book or its job file was last written, for UNANSWERED_MS.
+    uint64_t since_ms = 0;
+    // When a done job's pack was last seen.
+    uint64_t pack_ms = 0;
+    // The last read found a state file.
+    bool answered = false;
 };
 
 // The jobs of this launch. The worker reads the files of those that have not settled; state() answers from here, so
@@ -438,31 +465,84 @@ public:
     }
 
     // The job, added as queued when new; second is true when it was.
-    std::pair<Tracked *, bool> track(const std::string &addon, const std::string &job)
+    std::pair<Tracked *, bool> track(const std::string &addon, const std::string &job, uint64_t now_ms)
     {
         auto [it, fresh] = jobs_.try_emplace(key(addon, job));
         if (fresh) {
             it->second.addon = addon;
             it->second.job = job;
+            it->second.since_ms = now_ms;
         }
         return {&it->second, fresh};
     }
 
     bool erase(const std::string &addon, const std::string &job) { return jobs_.erase(key(addon, job)) != 0; }
 
-    // A request is due to write the job file: this launch has not, or did REWRITE_MS ago.
+    // A request is due to write the job file: this launch has not, or did REWRITE_MS ago. A failed or unavailable job
+    // is not written again in the launch, so it is not tried again behind the addon's back: cancel and request it.
     static bool rewrite_due(const Tracked *t, uint64_t now_ms)
     {
-        return !t || !t->written_ms || now_ms - t->written_ms >= REWRITE_MS;
+        if (!t || !t->written_ms)
+            return true;
+        if (t->s.state == SWOFTY_RENDER_FAILED || t->s.state == SWOFTY_RENDER_UNAVAILABLE)
+            return false;
+        return now_ms - t->written_ms >= REWRITE_MS;
     }
 
-    // Takes a read; true when the state changed, which the caller logs.
-    static bool update(Tracked &t, const JobState &s, const std::string &pack)
+    // A request that writes the job file for t (nullptr: a new job) would make one more of addon's jobs wait while
+    // WAITING_MAX already do.
+    bool over_cap(const std::string &addon, const Tracked *t) const
+    {
+        bool adds = !t || t->s.state == SWOFTY_RENDER_FAILED || t->s.state == SWOFTY_RENDER_UNAVAILABLE;
+        return adds && waiting(addon) >= WAITING_MAX;
+    }
+
+    // A request wrote the job file.
+    static void written(Tracked &t, uint64_t now_ms)
+    {
+        t.written_ms = now_ms;
+        t.since_ms = now_ms;
+    }
+
+    // Takes a read: the state seen, the pack's path and whether a state file was there. True when the state changed,
+    // which the caller logs.
+    static bool update(Tracked &t, const JobState &s, const std::string &pack, bool answered, uint64_t now_ms)
     {
         bool changed = t.s.state != s.state;
         t.s = s;
+        t.answered = answered;
         t.pack = s.state == SWOFTY_RENDER_DONE ? pack : std::string();
+        if (s.state == SWOFTY_RENDER_DONE)
+            t.pack_ms = now_ms;
         return changed;
+    }
+
+    // A done job is due to have its pack checked.
+    static bool pack_due(const Tracked &t, uint64_t now_ms)
+    {
+        return t.s.state == SWOFTY_RENDER_DONE && now_ms - t.pack_ms >= PACK_CHECK_MS;
+    }
+
+    // The worker's check of a done job's pack: false when it is gone, and the job is then failed.
+    static bool pack_seen(Tracked &t, bool there, uint64_t now_ms)
+    {
+        t.pack_ms = now_ms;
+        if (there || t.s.state != SWOFTY_RENDER_DONE)
+            return true;
+        t.s.state = SWOFTY_RENDER_FAILED;
+        t.s.error = "the finished pack is gone";
+        t.pack.clear();
+        return false;
+    }
+
+    // The done jobs due a pack check, as (addon, job, pack).
+    std::vector<std::tuple<std::string, std::string, std::string>> packs_due(uint64_t now_ms) const
+    {
+        std::vector<std::tuple<std::string, std::string, std::string>> out;
+        for (const auto &[k, t] : jobs_)
+            if (pack_due(t, now_ms))
+                out.emplace_back(t.addon, t.job, t.pack);
+        return out;
     }
 
     // The jobs the worker reads: addon, job and written_ms as they were, so a read that a request's new job file
@@ -483,6 +563,28 @@ public:
         for (const auto &[k, t] : jobs_)
             n += !settled(t.s.state);
         return n;
+    }
+
+    size_t waiting(const std::string &addon) const
+    {
+        size_t n = 0;
+        for (const auto &[k, t] : jobs_)
+            n += t.addon == addon && !settled(t.s.state);
+        return n;
+    }
+
+    // Every waiting job has had no state file for UNANSWERED_MS since it was asked for: no launcher reads them.
+    bool unanswered(uint64_t now_ms) const
+    {
+        bool any = false;
+        for (const auto &[k, t] : jobs_) {
+            if (settled(t.s.state))
+                continue;
+            if (t.answered || now_ms < t.since_ms || now_ms - t.since_ms < UNANSWERED_MS)
+                return false;
+            any = true;
+        }
+        return any;
     }
 
 private:
@@ -551,35 +653,62 @@ inline uint32_t gate_flags(bool known, uint8_t hidden_by, uint32_t view_flags, b
     return f;
 }
 
+// Samples further apart than this are a break in the hold: the view between them was not seen.
+constexpr uint64_t HOLD_GAP_MS = 500;
+
 // How long the view has been coverable without a break, in ms, saturating. A session's pause menu does not count: online
 // the car keeps going under it.
 class Hold {
 public:
     uint32_t step(uint32_t flags, uint64_t now_ms)
     {
+        bool gap = sampled_ && (now_ms < last_ || now_ms - last_ > HOLD_GAP_MS);
+        sampled_ = true;
+        last_ = now_ms;
         if (!(flags & GATE_COVERABLE)) {
             on_ = false;
             return 0;
         }
-        if (!on_) {
+        if (!on_ || gap) {
             on_ = true;
             since_ = now_ms;
         }
-        uint64_t held = now_ms >= since_ ? now_ms - since_ : 0;
+        uint64_t held = now_ms - since_;
         return held > 0xffffffffull ? 0xffffffffu : uint32_t(held);
     }
 
 private:
-    bool on_ = false;
-    uint64_t since_ = 0;
+    bool on_ = false, sampled_ = false;
+    uint64_t since_ = 0, last_ = 0;
 };
 
 // Write the record at least this often while a job waits, and at once when the flags change.
 constexpr uint64_t GATE_EVERY_MS = 250;
+// How often while no launcher answers (Book::unanswered).
+constexpr uint64_t GATE_SLOW_MS = 5000;
 
-inline bool gate_due(uint32_t flags, uint32_t last_flags, bool written, uint64_t now_ms, uint64_t last_ms)
-{
-    return !written || flags != last_flags || now_ms - last_ms >= GATE_EVERY_MS;
-}
+// When the gate record is due: at once at the start, when the flags change and after a write that failed; otherwise
+// every_ms after the last write that went through.
+class GateTimer {
+public:
+    bool due(uint32_t flags, uint64_t now_ms, uint64_t every_ms) const
+    {
+        return !ok_ || flags != flags_ || now_ms - at_ >= every_ms;
+    }
+
+    void wrote(bool ok, uint32_t flags, uint64_t now_ms)
+    {
+        ok_ = ok;
+        if (ok) {
+            flags_ = flags;
+            at_ = now_ms;
+        }
+    }
+
+private:
+    bool ok_ = false;
+    uint32_t flags_ = 0;
+    uint64_t at_ = 0;
+};
 
 }
