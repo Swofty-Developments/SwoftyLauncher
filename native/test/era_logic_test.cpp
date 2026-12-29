@@ -706,7 +706,7 @@ static void coop_tests()
 {
     const uint64_t LIST = 0x3b7b786e0;
     era::CoopLoad load;
-    expect(!load.stops(0), "co-op list: nothing stops before a session loads");
+    expect(load.stops(0) == era::LIST_STOP, "co-op list: a read before any load is worded as no career's");
     load.begin("online_career");
     expect(load.stops(0) == era::COOP_STOP, "co-op list: a Co-op career without a list stops");
     expect(!load.stops(LIST), "co-op list: a Co-op career with a list goes on, also when the list came after the load began");

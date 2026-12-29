@@ -35,7 +35,7 @@ fn a_session_without_its_list_outside_a_coop_career_says_so() {
 fn other_stops_are_not_a_missing_coop_list() {
     for log in [
         "2026-12-26 14:24:25.912 [20436] [era] Driver Career load stopped: the game left the entrants manager's list empty\n",
-        "2026-12-26 14:24:25.912 [20436] [era] co-op list guard armed: a Co-op career whose list of cars is not on this PC stops with a message instead of faulting in the garage step\n",
+        "2026-12-26 14:24:25.912 [20436] [era] co-op list guard armed: a session whose list of cars is not on this PC stops with a message instead of faulting in the garage step\n",
         "",
     ] {
         assert!(no_coop_list(&ev(log, &[])).is_none(), "{log}");
