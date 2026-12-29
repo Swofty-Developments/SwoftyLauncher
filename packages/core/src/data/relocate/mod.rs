@@ -111,6 +111,15 @@ pub enum Error {
     },
     #[error("{0}")]
     Io(String),
+    /// Like [`Error::Io`], but trying again would not help.
+    #[error("{0}")]
+    Stopped(String),
+    #[error("{reason}. Nothing was deleted from {}, and some of your addons and saves may still be only there. Fix that and restart Swofty Launcher to finish copying them to {}.", .from.display(), .to.display())]
+    Unfinished {
+        from: PathBuf,
+        to: PathBuf,
+        reason: String,
+    },
 }
 
 fn what_to_close(programs: &[String]) -> String {
@@ -243,6 +252,9 @@ struct Journal {
     /// is at the old place after it is never taken for the data folder.
     #[serde(default)]
     rename: bool,
+    /// Written by a launcher that has every copied file on disk before stamping it.
+    #[serde(default)]
+    synced: bool,
 }
 
 impl Journal {
@@ -483,6 +495,7 @@ pub fn move_data(
         to_existed: plan.to_existed,
         kind: Kind::Move,
         rename: plan.same_volume,
+        synced: true,
     };
     journal.save()?;
     history::record(&plan.default, &plan.from, "moved the data folder");
@@ -751,10 +764,15 @@ fn bring_changes(j: &Journal, source: &Path) -> Result<bool, Error> {
 
 fn check_copy(j: &Journal, source: &Path) -> Result<(), Error> {
     trail::timed(&j.default, "checking the copy", || {
-        copy::verify(source, &j.to).map_err(|reason| Error::Mismatch {
+        let mismatch = |reason| Error::Mismatch {
             from: source.to_path_buf(),
             reason,
-        })
+        };
+        if j.synced {
+            copy::verify(source, &j.to).map_err(mismatch)
+        } else {
+            copy::verify_fully(source, &j.to).map_err(|reason| Error::Stopped(mismatch(reason).to_string()))
+        }
     })
 }
 
@@ -997,6 +1015,10 @@ fn recover_trying(default: &Path, ops: &Ops, tries: u32) -> Option<Result<Recove
                 ),
             );
             Ok(done)
+        }
+        Err(e @ Error::Unfinished { .. }) => {
+            trail::note(default, &format!("data move: not finished yet: {e}"));
+            Err(e)
         }
         Err(e) => {
             trail::note(

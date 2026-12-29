@@ -114,6 +114,7 @@ fn adopt_finishes_after_a_crash_at_every_journal_step() {
             to_existed: false,
             kind: Kind::Adopt,
             rename: false,
+            synced: false,
         };
         link::remove(&default).ok();
         if step == 0 {
@@ -327,6 +328,7 @@ fn journal_of_an_older_launcher(default: &Path, found: &Path, aside: &Path, link
         to_existed: false,
         kind: Kind::Relocate,
         rename: false,
+        synced: false,
     }
     .save()
     .unwrap();
@@ -378,9 +380,15 @@ fn a_move_out_that_fails_part_way_keeps_both_folders() {
         "a file where the found folder has a folder",
     );
     journal_of_an_older_launcher(&default, &found, &aside, false);
-    recover_trying(&default, &OTHER_DRIVE, 2).unwrap().unwrap_err();
+    let err = recover_trying(&default, &OTHER_DRIVE, 2).unwrap().unwrap_err();
+    assert!(matches!(err, Error::Unfinished { .. }), "{err}");
+    assert!(journal_left(&default));
     assert!(default.join("only-here.json").is_file());
     all_moved(&found);
+    std::fs::remove_file(default.join("saves")).unwrap();
+    recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    all_moved(&default);
+    assert!(default.join("only-here.json").is_file());
 }
 
 #[test]
@@ -463,7 +471,11 @@ fn a_copy_cut_before_or_after_a_file_takes_its_name_is_finished() {
         let (_dir, default, found, _) = moving_out("relocate-rename-cut", false);
         write(&default.join("profiles/default.json"), "{}");
         stamp(&default.join("profiles/default.json"));
-        let name = if renamed { "one.bin" } else { ".swofty-copying" };
+        let name = if renamed {
+            "one.bin"
+        } else {
+            "one.bin.swofty-copying"
+        };
         write(&default.join("saves/career").join(name), "a career");
         stamp(&default.join("saves/career").join(name));
         let aside = default.with_file_name("Swofty.fresh-old");
@@ -471,7 +483,7 @@ fn a_copy_cut_before_or_after_a_file_takes_its_name_is_finished() {
         let done = recover(&default, &OTHER_DRIVE).unwrap().unwrap();
         assert_eq!(done.leftover, None, "{renamed}");
         all_moved(&default);
-        assert!(!default.join("saves/career/.swofty-copying").exists());
+        assert!(!default.join("saves/career/one.bin.swofty-copying").exists());
         assert!(!aside.exists() && !found.exists(), "{renamed}");
     }
 }
@@ -492,4 +504,44 @@ fn a_used_default_folder_is_neither_set_aside_nor_filled_again() {
     assert!(default.join("addons/mine.progressive/swofty.json").is_file());
     assert!(!default.join("saves/career/one.bin").exists(), "not brought back");
     assert_eq!(read(&found.join("saves/career/one.bin")), "a career");
+}
+
+#[test]
+fn an_unfinished_file_that_is_all_there_is_takes_its_name() {
+    let (_dir, default, found, _) = moving_out("relocate-unfinished-only", false);
+    fill_with_moved(&default);
+    let only = default.join("saves/career/two.bin.swofty-copying");
+    write(&only, "made before the cut");
+    let aside = default.with_file_name("Swofty.fresh-old");
+    write(&aside.join("config.json"), "{}");
+    journal_of_an_older_launcher(&default, &found, &aside, false);
+    recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    assert_eq!(read(&default.join("saves/career/two.bin")), "made before the cut");
+    assert!(!only.exists());
+}
+
+fn dies_after_the_saves(at: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir_all(at.join("saves"))?;
+    panic!("power cut");
+}
+
+#[test]
+fn what_a_cut_leaves_of_a_found_folder_is_never_offered_and_changes_after_it_stay() {
+    let (dir, default, found, l) = moving_out("relocate-cut-linked", false);
+    let empty = dir.join("E/Empty");
+    write(&empty.join("config.json"), "{}");
+    link::create(&empty, &default).unwrap();
+    adopt(&l, &found, &[], BUNDLED).unwrap();
+    let ops = Ops {
+        remove: dies_after_the_saves,
+        ..OTHER_DRIVE
+    };
+    std::panic::catch_unwind(|| recover(&default, &ops)).unwrap_err();
+    write(&default.join("profiles/default.json"), "{\"since\":true}");
+    assert!(recover(&default, &OTHER_DRIVE).is_none());
+    finish_delete(&default);
+    let offered = crate::data::relocate::find::candidates_on(&l, &[], BUNDLED, &[]);
+    assert!(offered.iter().all(|f| !same_path(&f.path, &found)), "{offered:?}");
+    assert_eq!(read(&default.join("profiles/default.json")), "{\"since\":true}");
+    assert_eq!(read(&default.join("saves/career/one.bin")), "a career");
 }

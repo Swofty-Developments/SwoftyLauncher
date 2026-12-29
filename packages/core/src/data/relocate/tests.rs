@@ -378,6 +378,7 @@ fn a_rename_left_for_the_next_start_goes_on_after_a_crash_before_the_link() {
         to_existed: false,
         kind: Kind::Move,
         rename: true,
+        synced: false,
     };
     j.save().unwrap();
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -411,6 +412,7 @@ fn an_old_folder_made_again_after_a_rename_names_where_the_data_is() {
             to_existed: false,
             kind: Kind::Move,
             rename: true,
+            synced: false,
         };
         j.save().unwrap();
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -606,6 +608,7 @@ fn recover_finishes_a_rename_that_crashed_before_the_link() {
         to_existed: false,
         kind: Kind::Move,
         rename: false,
+        synced: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
@@ -630,6 +633,7 @@ fn recover_rolls_back_a_copy_that_no_longer_matches() {
         to_existed: false,
         kind: Kind::Move,
         rename: false,
+        synced: false,
     };
     journal.save().unwrap();
     std::fs::create_dir_all(&to).unwrap();
@@ -1185,4 +1189,23 @@ fn recovery_is_logged_next_to_the_journal() {
     ] {
         assert!(log.contains(step), "{step} missing from {log}");
     }
+}
+
+#[test]
+fn a_move_an_older_launcher_recorded_is_checked_byte_for_byte() {
+    let (default, to, _) = copied_move("older-full-check");
+    let (from, copy) = (default.join("saves/big.bin"), to.join("saves/big.bin"));
+    write(&from, &"y".repeat(2 << 20));
+    write(&copy, &"\0".repeat(2 << 20));
+    let stamped = std::fs::metadata(&from).unwrap().modified().unwrap();
+    let file = std::fs::File::options().write(true).open(&copy).unwrap();
+    file.set_modified(stamped).unwrap();
+    let path = Journal::path(&default);
+    let mut journal: serde_json::Value = serde_json::from_str(&read(&path)).unwrap();
+    journal.as_object_mut().unwrap().remove("synced");
+    write(&path, &journal.to_string());
+    let err = recover(&default, &OTHER_DRIVE).unwrap().unwrap_err();
+    assert!(matches!(err, Error::Stopped(_)), "{err}");
+    assert_eq!(read(&from).len(), 2 << 20);
+    assert!(!journal_left(&default));
 }

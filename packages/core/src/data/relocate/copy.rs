@@ -18,7 +18,7 @@ const LOCKED_TRIES: u32 = 5;
 const LOCKED_PAUSE: Duration = Duration::from_secs(1);
 const SHARING_VIOLATION: i32 = 32;
 const LOCK_VIOLATION: i32 = 33;
-/// The name a file is written under, beside its own, until all of it is on disk.
+/// What a file's name ends with while it is written, beside where it goes, until all of it is on disk.
 pub(super) const UNFINISHED: &str = ".swofty-copying";
 
 #[derive(Debug, PartialEq)]
@@ -57,7 +57,11 @@ pub fn listing(root: &Path) -> io::Result<Listing> {
                 walk(&child.path(), rel.join(child.file_name()), out)?;
             }
             Entry::Dir
-        } else if lock_file(&rel) || volatile_cache(&rel) || rel.file_name().is_some_and(|n| n == UNFINISHED)
+        } else if lock_file(&rel)
+            || volatile_cache(&rel)
+            || rel
+                .file_name()
+                .is_some_and(|n| n.as_encoded_bytes().ends_with(UNFINISHED.as_bytes()))
         {
             return Ok(());
         } else {
@@ -155,7 +159,9 @@ pub fn traces(old: &Path, new: &Path) -> (bool, bool) {
 #[derive(PartialEq)]
 enum Compared {
     Same,
-    /// The start of the other, with nothing or only zeros after it: a copy a power cut stopped.
+    /// The start of the other, with nothing or only zeros after it: a copy a power cut stopped. A file the player
+    /// wrote since that reads this way is taken for one and filled again; all it held is in the other. A file the
+    /// player removed since comes back the same way, as nothing tells it from one not copied yet.
     Cut,
     Differs,
 }
@@ -202,17 +208,17 @@ fn add(
     seen: &mut dyn FnMut(&Path, u64),
 ) -> Result<bool, Stop> {
     let mut kept = false;
-    std::fs::remove_file(dst.join(UNFINISHED)).ok();
+    let dirs = have.iter().filter(|(_, e)| matches!(e, Entry::Dir));
+    for (rel, _) in dirs.filter(|(rel, _)| keep_differing || from.contains_key(*rel)) {
+        settle_unfinished(&src.join(rel), &dst.join(rel), keep_differing)?;
+    }
     for (rel, entry) in from {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
         let (from, to) = (src.join(rel), dst.join(rel));
         match entry {
-            Entry::Dir => {
-                std::fs::create_dir_all(&to)?;
-                std::fs::remove_file(to.join(UNFINISHED)).ok();
-            }
+            Entry::Dir => std::fs::create_dir_all(&to)?,
             Entry::Link(_) => {
                 if to.symlink_metadata().is_err() {
                     copy_link(&from, &to)?;
@@ -250,6 +256,53 @@ fn add(
         }
     }
     Ok(kept)
+}
+
+/// Deals with the unfinished files a cut copy left in `dst`. One whose final name is missing there and in `src` may
+/// be all there is of it, so with `finish` it takes that name; one `src` still has is written over by the copy.
+fn settle_unfinished(src: &Path, dst: &Path, finish: bool) -> io::Result<()> {
+    // A sync may just have removed the folder.
+    let Ok(children) = std::fs::read_dir(dst) else {
+        return Ok(());
+    };
+    for child in children {
+        let child = child?;
+        let name = child.file_name();
+        let Some(of) = name.to_str().and_then(|n| n.strip_suffix(UNFINISHED)) else {
+            continue;
+        };
+        if of.is_empty() || !finish || dst.join(of).symlink_metadata().is_ok() {
+            std::fs::remove_file(child.path()).ok();
+        } else if src.join(of).symlink_metadata().is_err() {
+            std::fs::rename(child.path(), dst.join(of))?;
+        }
+    }
+    Ok(())
+}
+
+fn unfinished(dst: &Path) -> PathBuf {
+    let mut name = dst
+        .file_name()
+        // A name near the longest one allowed has no room for the ending.
+        .filter(|n| n.len() <= 200)
+        .unwrap_or_default()
+        .to_os_string();
+    name.push(UNFINISHED);
+    dst.with_file_name(name)
+}
+
+/// Windows refuses for a moment while an antivirus reads either file.
+fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    let mut left = LOCKED_TRIES;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if left > 1 && in_use(&e) => {
+                left -= 1;
+                sleep(LOCKED_PAUSE);
+            }
+            other => return other,
+        }
+    }
 }
 
 pub fn webview_profile(rel: &Path) -> bool {
@@ -312,10 +365,12 @@ fn copy_file(src: &Path, dst: &Path, cancel: &AtomicBool, wrote: &mut dyn FnMut(
 }
 
 fn copy_once(src: &Path, dst: &Path, cancel: &AtomicBool, wrote: &mut dyn FnMut(u64)) -> io::Result<bool> {
-    let unfinished = dst.with_file_name(UNFINISHED);
+    let unfinished = unfinished(dst);
     let done = write_to(src, &unfinished, cancel, wrote).and_then(|all| {
         if all {
-            std::fs::rename(&unfinished, dst)?;
+            rename_over(&unfinished, dst)?;
+            // The new name too has to be on disk before the old folder is deleted.
+            File::options().write(true).open(dst)?.sync_all()?;
         }
         Ok(all)
     });
@@ -391,6 +446,21 @@ pub fn verify(src: &Path, dst: &Path) -> Result<(), String> {
         return Err(format!("{} entries were copied of {}", b.len(), a.len()));
     }
     matching(src, dst, &a, &b)
+}
+
+/// [`verify`] reading every byte, for a copy an older launcher made: it stamped a file before it was on disk.
+pub fn verify_fully(src: &Path, dst: &Path) -> Result<(), String> {
+    verify(src, dst)?;
+    let all = listing(src).map_err(|e| format!("could not read {}: {e}", src.display()))?;
+    for (rel, entry) in &all {
+        if matches!(entry, Entry::File { len, .. } if *len > HASHED_UP_TO)
+            && !live(rel)
+            && !compare(&src.join(rel), &dst.join(rel)).is_ok_and(|c| c == Compared::Same)
+        {
+            return Err(format!("{} differs after the copy", rel.display()));
+        }
+    }
+    Ok(())
 }
 
 /// [`verify`] for a `dst` that may hold more than `src` does, and logs of its own.

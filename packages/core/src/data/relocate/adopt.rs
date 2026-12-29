@@ -75,6 +75,7 @@ pub fn adopt(
         to_existed: false,
         kind: if moves_out { Kind::Relocate } else { Kind::Adopt },
         rename: false,
+        synced: true,
     }
     .save()?;
     history::record(&loc.default, &current, "before using a found folder");
@@ -219,22 +220,35 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
         match copied {
             // The move is over before anything is deleted, so a start cut short from here leaves only a leftover.
             Ok(()) => {
+                history::record(&j.default, &j.to, history::OLD_COPY);
                 if !j.commit() || (ops.remove)(&j.to).is_err() {
                     left = Some(j.to.clone());
+                } else {
+                    history::forget(&j.default, &j.to);
                 }
             }
             Err(e) if made => {
                 copy::remove(&j.default).ok();
                 restore(j, ops);
-                return Err(e);
+                return Err(Error::Stopped(e.to_string()));
             }
             // The folder in use differs from what is in `to`: both stay.
             Err(Error::Mismatch { .. }) => {
                 left = Some(j.to.clone());
                 differs = true;
             }
-            Err(e) => return Err(e),
+            // The default folder is partly filled and in use by now, so the move stays recorded for the next start.
+            Err(e) => {
+                return Err(Error::Unfinished {
+                    from: j.to.clone(),
+                    to: j.default.clone(),
+                    reason: e.to_string(),
+                });
+            }
         }
+    }
+    if let Some(left) = &left {
+        history::record(&j.default, left, history::OLD_COPY);
     }
     let mut finished = done(j);
     finished.to = j.default.clone();

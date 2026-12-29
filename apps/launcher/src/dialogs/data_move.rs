@@ -422,7 +422,7 @@ impl Shell {
                         )
                     }
                     Some(old) if done.differs => trf!(
-                        "Your addons and saves are in {to}. The old folder {old} was kept because some files in it differ.",
+                        "Your addons and saves are in {to}, but the old folder {old} holds files that are missing there or differ. Both folders were kept, so check {old} before you delete anything in it.",
                         to = done.to.display(),
                         old = old.display()
                     ),
@@ -442,13 +442,15 @@ impl Shell {
             }
             Err(e) => {
                 crate::app::app_log::note(&format!("data move: not finished: {e}"));
-                window.notify(
-                    Notification::error(trf!(
+                let text = match e {
+                    data_move::Error::Unfinished { .. } => e.to_string(),
+                    _ => trf!(
                         "Your addons and saves were not moved. They are where they were. {error}",
                         error = e
-                    )),
-                    cx,
-                );
+                    )
+                    .to_string(),
+                };
+                window.notify(Notification::error(text), cx);
             }
         }
     }
