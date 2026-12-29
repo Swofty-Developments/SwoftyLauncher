@@ -233,7 +233,7 @@ impl Shell {
             self.browser.game == swofty_core::game::GameId::F1Manager24 && self.manager_room_holds(&a.id);
         let (version, newer) = match self.offer(a) {
             Offer::Installed(v) => (v, None),
-            Offer::Update(from, to) | Offer::UpdateHere(from, to) => (from, Some(to).filter(|_| !held)),
+            Offer::Update(from, to) | Offer::UpdateHere(from, to) => (from, (!held).then_some(to)),
             _ => return None,
         };
         let m = self.lib().addons.iter().find(|m| m.manifest.id == a.id)?;
