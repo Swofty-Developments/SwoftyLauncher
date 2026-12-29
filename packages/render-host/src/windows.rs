@@ -8,7 +8,7 @@ use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PROCESS_FAILED_KIND, ICoreWebView2Controller3,
 };
-use webview2_com::ProcessFailedEventHandler;
+use webview2_com::{ProcessFailedEventHandler, ScriptDialogOpeningEventHandler};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
@@ -45,7 +45,7 @@ pub fn protocol_out() -> Box<dyn Write + Send> {
 }
 
 pub fn die(code: i32) -> ! {
-    // SAFETY: ends this process at once; the WebView2 processes follow it, and the launcher's job object holds
+    // SAFETY: ends this process at once; the WebView2 processes follow it, and the service's job object holds
     // them in any case.
     unsafe {
         let _ = TerminateProcess(GetCurrentProcess(), code as u32);
@@ -53,7 +53,7 @@ pub fn die(code: i32) -> ! {
     std::process::abort()
 }
 
-/// The launcher process, watched through a handle opened at start.
+/// The service's process, watched through a handle opened at start.
 pub struct Parent(isize);
 
 impl Parent {
@@ -139,12 +139,12 @@ pub fn run(start: Start, paths: Option<Paths>) -> i32 {
     };
     let Some(hwnd) = popup() else {
         emit(
-            &FromHost::Crashed {
+            &FromHost::Unavailable {
                 why: "no window for the webview".into(),
             },
             &[],
         );
-        return 1;
+        return 0;
     };
     let mut context = WebContext::new(paths.map(|p| p.webview()));
     let built = WebViewBuilder::new_with_web_context(&mut context)
@@ -172,14 +172,15 @@ pub fn run(start: Start, paths: Option<Paths>) -> i32 {
         .build_as_child(&Popup(hwnd));
     let webview = match built {
         Ok(webview) => webview,
+        // This PC can't make the webview: no job would fare better.
         Err(e) => {
             emit(
-                &FromHost::Crashed {
+                &FromHost::Unavailable {
                     why: format!("the webview didn't start: {e}"),
                 },
                 &[],
             );
-            return 1;
+            return 0;
         }
     };
     // SAFETY: COM calls on the controller and webview wry made, on their thread.
@@ -209,6 +210,14 @@ pub fn run(start: Start, paths: Option<Paths>) -> i32 {
         }));
         let mut token = 0i64;
         let _ = webview.webview().add_ProcessFailed(&failed, &mut token);
+        // No alert, confirm or prompt box: with the default dialogs off, a dialog no handler accepts is
+        // dismissed at once (confirm gives false, prompt null).
+        if let Ok(settings) = webview.webview().Settings() {
+            let _ = settings.SetAreDefaultScriptDialogsEnabled(false);
+        }
+        let dialogs = ScriptDialogOpeningEventHandler::create(Box::new(|_, _| Ok(())));
+        let mut token = 0i64;
+        let _ = webview.webview().add_ScriptDialogOpening(&dialogs, &mut token);
     }
     if let Err(e) = webview.load_url(&route::page_url(&start.page)) {
         emit(

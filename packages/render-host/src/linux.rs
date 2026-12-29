@@ -53,7 +53,7 @@ pub fn protocol_out() -> Box<dyn Write + Send> {
 }
 
 pub fn die(code: i32) -> ! {
-    // SAFETY: plain syscalls. The launcher starts this process as the leader of its own process group, which holds
+    // SAFETY: plain syscalls. The service starts this process as the leader of its own process group, which holds
     // the WebKit processes too; only then is the whole group killed.
     unsafe {
         if libc::getpgrp() == libc::getpid() {
@@ -63,7 +63,7 @@ pub fn die(code: i32) -> ! {
     }
 }
 
-/// The launcher process: this process's parent.
+/// The service's process: this process's parent.
 pub struct Parent(libc::pid_t);
 
 impl Parent {
@@ -136,14 +136,15 @@ pub fn run(start: Start, _paths: Option<Paths>) -> i32 {
         .build_gtk(&window);
     let webview = match built {
         Ok(webview) => webview,
+        // This PC can't make the webview: no job would fare better.
         Err(e) => {
             emit(
-                &FromHost::Crashed {
+                &FromHost::Unavailable {
                     why: format!("the webview didn't start: {e}"),
                 },
                 &[],
             );
-            return 1;
+            return 0;
         }
     };
     let view = webview.webview();
@@ -164,6 +165,9 @@ pub fn run(start: Start, _paths: Option<Paths>) -> i32 {
     if let Some(security) = WebViewExt::context(&view).and_then(|c| c.security_manager()) {
         security.register_uri_scheme_as_cors_enabled(SCHEME);
     }
+    // No alert, confirm or prompt box: handling the dialog without answering it dismisses it at once (confirm gives
+    // false, prompt null).
+    view.connect_script_dialog(|_, _| true);
     view.connect_web_process_terminated(|_, reason| {
         emit(
             &FromHost::Crashed {

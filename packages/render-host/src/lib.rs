@@ -1,9 +1,9 @@
 //! The render process: `swofty-launcher.exe render-host --data <dir>` on Windows, `swofty-ads render --data <dir>`
 //! on Linux. It shows the add-on's page in a webview no one sees, serves the page only from the add-on's folder
-//! and `/__swofty/*`, and passes what the page sends to the launcher on stdout.
+//! and `/__swofty/*`, and passes what the page sends to the render service (`swofty run`) on stdout.
 //!
-//! It does nothing until the launcher's `start` line, and ends itself, with everything it started, when the
-//! heartbeat on stdin stops for 6 s, stdin closes, or the launcher process is gone.
+//! It does nothing until the service's `start` line, and ends itself, with everything it started, when the
+//! heartbeat on stdin stops for 6 s, stdin closes, or the service's process is gone.
 
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -45,7 +45,7 @@ fn since_born_ms() -> u64 {
     BORN.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-/// Sends an event (and a frame's bytes) to the launcher. If the launcher can't be reached, the process ends.
+/// Sends an event (and a frame's bytes) to the service. If the service can't be reached, the process ends.
 pub fn emit(event: &FromHost, payload: &[u8]) {
     let Some(out) = OUT.get() else {
         return;
@@ -99,7 +99,7 @@ pub fn main(args: &[OsString]) -> i32 {
     platform::run(start, paths)
 }
 
-/// Reads the launcher's lines. Stdin closing, or a line that isn't a command, ends the process.
+/// Reads the service's lines. Stdin closing, or a line that isn't a command, ends the process.
 fn read_stdin(send_start: Sender<Start>) {
     let mut send_start = Some(send_start);
     for line in std::io::stdin().lock().lines() {
@@ -120,7 +120,7 @@ fn read_stdin(send_start: Sender<Start>) {
     die(0);
 }
 
-/// Ends the process when the heartbeat stops or the launcher process is gone.
+/// Ends the process when the heartbeat stops or the service's process is gone.
 fn watch(parent: &platform::Parent) {
     loop {
         std::thread::sleep(Duration::from_millis(250));
@@ -168,7 +168,7 @@ pub fn respond(router: &Router, request: Request<Vec<u8>>) -> Response<Cow<'stat
         .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[][..])))
 }
 
-/// Passes what the page said to the launcher. This blocks while the launcher is behind, and with it the page's
+/// Passes what the page said to the service. This blocks while the service is behind, and with it the page's
 /// request: the page draws the next frame only after the launcher took this one.
 pub fn tell(said: Said) {
     match said {
