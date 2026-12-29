@@ -74,7 +74,7 @@ fn walk(dir: &Path, skip: Option<&Path>, out: &mut Vec<PathBuf>) {
             }
         } else if kind.is_file() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if is_generated(name.strip_suffix(MOVING).unwrap_or(&name)) {
+            if is_generated(name.trim_end_matches(MOVING)) {
                 out.push(path);
             }
         }
@@ -109,23 +109,33 @@ pub fn move_away(root: &Path, game_dir: &Path, now: i64) -> Result<Option<PathBu
     // A rename in place fails for a file that is open or may not be changed, before anything has left the folder.
     let mut held: Vec<(PathBuf, PathBuf)> = Vec::new();
     for path in found {
-        let was = match path.extension().is_some_and(|e| e == &MOVING[1..]) {
-            true => path.with_extension(""),
-            false => path.clone(),
+        // One an earlier move left is under its moving name already.
+        let moving = match path.extension().is_some_and(|e| e == &MOVING[1..]) {
+            true => path.clone(),
+            false => {
+                let moving = unused(&path);
+                if let Err(e) = std::fs::rename(&path, &moving) {
+                    put_back(&held);
+                    return Err(io_err(&path)(e));
+                }
+                moving
+            }
         };
-        let mut moving = was.clone().into_os_string();
-        moving.push(MOVING);
-        let moving = PathBuf::from(moving);
-        if path != moving
-            && let Err(e) = std::fs::rename(&path, &moving)
-        {
-            put_back(&held);
-            return Err(io_err(&path)(e));
-        }
-        held.push((was, moving));
+        held.push((path, moving));
     }
-    for (was, moving) in &held {
-        let kept = to.join(was.strip_prefix(&paks).unwrap_or(was));
+    let mut taken = std::collections::HashSet::new();
+    for (path, moving) in &held {
+        let below = path.strip_prefix(&paks).unwrap_or(path);
+        let mut kept = below
+            .as_os_str()
+            .to_string_lossy()
+            .trim_end_matches(MOVING)
+            .to_owned();
+        // A file left by an earlier move beside a newer one of its name: both are kept.
+        while !taken.insert(kept.clone()) {
+            kept.push_str(MOVING);
+        }
+        let kept = to.join(kept);
         if let Err(e) = keep(moving, &kept) {
             // Only the copies this made: every original is still in the game folder.
             std::fs::remove_dir_all(&to).ok();
@@ -140,9 +150,22 @@ pub fn move_away(root: &Path, game_dir: &Path, now: i64) -> Result<Option<PathBu
     Ok(Some(to))
 }
 
+/// The first moving name of `path` that no file has.
+fn unused(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    loop {
+        name.push(MOVING);
+        if std::fs::symlink_metadata(&name).is_err() {
+            return PathBuf::from(name);
+        }
+    }
+}
+
 fn put_back(held: &[(PathBuf, PathBuf)]) {
-    for (was, moving) in held {
-        std::fs::rename(moving, was).ok();
+    for (path, moving) in held {
+        if path != moving && std::fs::symlink_metadata(path).is_err() {
+            std::fs::rename(moving, path).ok();
+        }
     }
 }
 
@@ -150,6 +173,10 @@ fn put_back(held: &[(PathBuf, PathBuf)]) {
 fn keep(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
+    }
+    // A copy over a second name of the same file would empty both.
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
     }
     if std::fs::hard_link(from, to).is_ok() {
         return Ok(());
@@ -271,13 +298,40 @@ mod tests {
         assert_eq!(move_away(&t.root(), &t.game(), 0).unwrap(), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn one_that_cant_be_renamed_leaves_all_as_they_were() {
-        let (t, copies, _) = made("held");
-        t.file(&format!("{PAKS}/zzzz_swofty_P.pak{MOVING}/in the way"));
-        assert!(move_away(&t.root(), &t.game(), 0).is_err());
+        use std::os::unix::fs::PermissionsExt;
+        let (t, mut copies, _) = made("held");
+        copies.push(t.file(&format!("{PAKS}/zz_locked/zzzz_swofty_P.utoc")));
+        let locked = t.0.join(PAKS).join("zz_locked");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let done = move_away(&t.root(), &t.game(), 0);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(done.is_err());
         assert!(copies.iter().all(|p| p.is_file()), "{copies:?}");
         assert!(!t.root().exists());
+    }
+
+    #[test]
+    fn a_leftover_beside_a_newer_file_of_its_name_keeps_both() {
+        let t = Made::new("both");
+        let newer = t.file(&format!("{PAKS}/zzzz_swofty_P.pak"));
+        let left = t.file(&format!("{PAKS}/zzzz_swofty_P.pak{MOVING}"));
+        let to = move_away(&t.root(), &t.game(), 0).unwrap().unwrap();
+        assert!(!newer.exists() && !left.exists());
+        let mut kept: Vec<String> = std::fs::read_dir(&to)
+            .unwrap()
+            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect();
+        kept.sort();
+        assert_eq!(
+            kept,
+            [
+                format!("{PAKS}/zzzz_swofty_P.pak"),
+                format!("{PAKS}/zzzz_swofty_P.pak{MOVING}")
+            ]
+        );
     }
 
     #[test]

@@ -1563,7 +1563,7 @@ impl Shell {
                         this.reload_side(cx);
                         this.ask_stranded(asked, asks.key, found, seasons, window, cx);
                     }
-                    Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
+                    Ok(Begun::Migrate(found)) => this.ask_migration(asked, accepted, found, window, cx),
                     Ok(Begun::Seasons(found)) => {
                         this.reload_side(cx);
                         this.ask_seasons(asked, asks.key, accepted, found, window, cx);
