@@ -87,7 +87,7 @@ struct Sequences::Seq {
 
 bool Sequences::enabled() { return settings().sequences; }
 
-UINT Sequences::descriptors() { return enabled() ? SEQ_MAX * SLOTS : 0; }
+UINT Sequences::descriptors() { return enabled() ? SEQ_GROUPS * SLOTS : 0; }
 
 int Sequences::open(const std::string &owner, const std::string &key, const std::wstring &path, std::string &why)
 {
@@ -100,17 +100,24 @@ int Sequences::open(const std::string &owner, const std::string &key, const std:
     s->owner = owner;
     s->key = key;
     std::lock_guard<std::mutex> g(lock_);
-    bool used[SEQ_MAX] = {};
+    bool used[SEQ_GROUPS] = {};
+    UINT open = 0;
     for (auto &o : seqs_) {
         used[o->group] = true;
-        if (!o->closing && o->key == key)
+        if (o->closing)
+            continue;
+        open++;
+        if (o->key == key)
             return why = "a sequence under this id is open; close it first", SWOFTY_ASSET_INVALID;
     }
+    if (open >= SEQ_MAX)
+        return why = "two sequences are open already", SWOFTY_ASSET_INVALID;
     UINT group = 0;
-    while (group < SEQ_MAX && used[group])
+    while (group < SEQ_GROUPS && used[group])
         group++;
-    if (group == SEQ_MAX)
-        return why = "two sequences are open already, or one is still closing", SWOFTY_ASSET_INVALID;
+    if (group == SEQ_GROUPS)
+        return why = "the sequences closed since the last frame are not freed yet; open it again next frame",
+               SWOFTY_ASSET_INVALID;
     {
         std::lock_guard<std::mutex> r(overlay.reg_lock);
         s->image = overlay.reg.set_sequence(key, s->player.header().width, s->player.header().height);
@@ -258,14 +265,15 @@ bool Sequences::make_gpu(Renderer &r, Seq &s)
 }
 
 // The resources go to the renderer's graveyard (freed once lists that may use them are done), or at once when there
-// is no renderer (shutdown). The group's descriptors are not written again until then.
+// is no renderer (shutdown). The group's descriptors are not written again until then. Called between lists, or
+// while recording one for a sequence that list never copies to, so the last list that may use them is fence_val's.
 void Sequences::free_gpu(Renderer *r, Seq &s)
 {
     auto drop = [r](ID3D12Resource *&res) {
         if (!res)
             return;
         if (r)
-            r->graveyard.push_back({r->fence_val + 1, res});
+            r->graveyard.push_back({r->fence_val, res});
         else
             res->Release();
         res = nullptr;
@@ -275,8 +283,29 @@ void Sequences::free_gpu(Renderer *r, Seq &s)
     for (auto &t : s.tex)
         drop(t);
     if (r)
-        group_free_at_[s.group] = r->fence_val + 1;
+        group_free_at_[s.group] = r->fence_val;
     s.gpu = false;
+}
+
+bool Sequences::tidy(Renderer &r)
+{
+    close_orphans(GetTickCount64());
+    bool freed = false;
+    std::lock_guard<std::mutex> g(lock_);
+    for (size_t i = 0; i < seqs_.size();) {
+        Seq &s = *seqs_[i];
+        if (!s.closing || !s.player.stopped()) {
+            i++;
+            continue;
+        }
+        s.player.join();
+        free_gpu(&r, s);
+        delete seqs_[i];
+        seqs_.erase(seqs_.begin() + long(i));
+        freed = true;
+    }
+    live_.store(unsigned(seqs_.size()));
+    return freed;
 }
 
 void Sequences::sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot)
@@ -284,25 +313,13 @@ void Sequences::sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot)
     mapped_ = 0;
     if (!live_.load())
         return;
-    ULONGLONG now_ms = GetTickCount64();
-    close_orphans(now_ms);
-    bool view = view_allows(now_ms);
+    bool view = view_allows(GetTickCount64());
     uint64_t now = now_us();
     std::lock_guard<std::mutex> g(lock_);
-    for (size_t i = 0; i < seqs_.size();) {
-        Seq &s = *seqs_[i];
-        if (s.closing) {
-            if (s.player.stopped()) {
-                s.player.join();
-                free_gpu(&r, s);
-                delete seqs_[i];
-                seqs_.erase(seqs_.begin() + long(i));
-            } else {
-                i++;
-            }
+    for (Seq *p : seqs_) {
+        Seq &s = *p;
+        if (s.closing)
             continue;
-        }
-        i++;
         if (!s.gpu && !s.gpu_failed && r.fence->GetCompletedValue() >= group_free_at_[s.group] && !make_gpu(r, s)) {
             free_gpu(&r, s);
             s.gpu_failed = true;
@@ -332,7 +349,6 @@ void Sequences::sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot)
             map_[mapped_++] = {UINT(s.image + 1), descriptor_of(s.group, slot),
                                view && k.buf >= 0 && s.tex_frame[slot] == k.frame};
     }
-    live_.store(unsigned(seqs_.size()));
 }
 
 bool Sequences::remap(UINT tex, UINT &descriptor, bool &draw) const

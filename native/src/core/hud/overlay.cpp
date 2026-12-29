@@ -160,6 +160,12 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
         return;
     static const uint32_t probe = perf::probe("core", "overlay present");
     perf::Scope timed(probe);
+    if (renderer.sequences.any()) {
+        // Before the frame may turn out empty: an addon that closed its sequence or stopped painting draws nothing.
+        std::lock_guard<std::mutex> g(render_lock);
+        if (renderer.sequences.tidy(renderer) && renderer.fence)
+            renderer.bury();
+    }
     std::vector<hud::drawlist::Paintsub> subs;
     if (implemented) {
         std::lock_guard<std::mutex> g(reg_lock);

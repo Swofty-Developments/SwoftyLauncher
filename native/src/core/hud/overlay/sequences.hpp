@@ -25,6 +25,9 @@ struct Renderer;
 // Switched off unless overlay_sequences (swofty/assets.json) or SWOFTY_OVERLAY_SEQUENCES=1 turns it on; with it off
 // the renderer reserves nothing for it. overlay_kill / SWOFTY_OVERLAY_KILL "sequences" turns it off again.
 constexpr UINT SEQ_MAX = 2;
+// Descriptor groups: a closed sequence holds its group until the next present frees it, so an addon may close one
+// and open the next at once.
+constexpr UINT SEQ_GROUPS = 2 * SEQ_MAX;
 
 class Sequences {
 public:
@@ -48,8 +51,14 @@ public:
     // The device was removed: every sequence fails and its decoder ends.
     void lost();
 
-    // Render thread, while recording slot's list after the textures' uploads: starts decoders, records this frame's
-    // copies and frees closed sequences.
+    // A sequence is open or still being freed.
+    bool any() const { return live_.load() != 0; }
+    // Render thread, under the render lock, at every present while any() holds, whether the overlay draws or not:
+    // closes the sequences of addons that paint no more and frees closed ones whose decoder has ended. True when it
+    // freed one.
+    bool tidy(Renderer &r);
+    // Render thread, while recording slot's list after the textures' uploads: starts decoders and records this
+    // frame's copies.
     void sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot);
     // Render thread, per batch: true when texture tex is a sequence's, with the descriptor (an index for
     // Renderer::tex_gpu) its batches use in this slot and whether it draws this frame.
@@ -77,7 +86,7 @@ private:
     UINT mapped_ = 0;
     ULONGLONG coverable_since_ = 0, owners_checked_ = 0;
     // The fence value after which a closed sequence's descriptor group may be written again.
-    UINT64 group_free_at_[SEQ_MAX] = {};
+    UINT64 group_free_at_[SEQ_GROUPS] = {};
 };
 
 }
