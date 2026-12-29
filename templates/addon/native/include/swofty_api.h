@@ -3237,6 +3237,48 @@ typedef struct SwoftySessionHost {
     uint32_t (*room_setups)(int layout_steps);
 } SwoftySessionHost;
 
+/* Videos the launcher renders from a web page an addon ships (swofty/render.hpp). Present on cores that export
+   SwoftyCoreRender; the table is read through GetProcAddress, so an addon built against this header also loads on an
+   older core and sees it absent. Each call reads or writes files in the launcher's data folder: call it outside paint
+   callbacks, where load_image would go. The calling addon is the one whose module holds the caller.
+   available answers 1 when a request can be made: sequences are on and the game has the launcher's data folder.
+   request writes the job file <data>/render/jobs/<addon>/<job>.json for page (relative to the addon's folder, letters,
+   digits, '.', '_', '-' and '/' between folders) and input (JSON text, given to the page's prepare), and puts the job
+   id, 32 lowercase hex digits and a NUL, in job (cap at least 33). The same page and input give the same id, so a
+   finished video is not made again. SWOFTY_ASSET_UNAVAILABLE while SWOFTY_OVERLAY_KILL switches sequences off or the
+   game has no data folder; SWOFTY_ASSET_INVALID for a bad page, input that is not JSON, a job file over 64 KiB, or a
+   caller that is no addon. While a job of this game waits, the core writes <data>/render/gate four times a second,
+   and the launcher renders only while it shows the player is not driving.
+   state fills a SwoftyRenderState for one of the caller's jobs (set size to sizeof(SwoftyRenderState); the core fills
+   fields up to it): SWOFTY_RENDER_QUEUED until the launcher has started it (also with no launcher at all), RENDERING
+   with frame of frames written, DONE with pack the absolute path to pass to the overlay's open_sequence, FAILED or
+   UNAVAILABLE (this PC can not render) with error. SWOFTY_ASSET_INVALID for a job with no job file. cancel deletes
+   the job file, which stops the job. */
+#define SWOFTY_API_RENDER 1
+#define SWOFTY_RENDER_VERSION 1
+enum {
+    SWOFTY_RENDER_QUEUED = 1,
+    SWOFTY_RENDER_RENDERING = 2,
+    SWOFTY_RENDER_DONE = 3,
+    SWOFTY_RENDER_FAILED = 4,
+    SWOFTY_RENDER_UNAVAILABLE = 5,
+};
+typedef struct SwoftyRenderState {
+    uint32_t size;
+    uint32_t state; /* SWOFTY_RENDER_* */
+    uint32_t frame, frames;
+    char pack[1024]; /* UTF-8, NUL-terminated; set when DONE */
+    char error[256]; /* UTF-8, NUL-terminated; set when FAILED or UNAVAILABLE */
+} SwoftyRenderState;
+typedef struct SwoftyRender {
+    uint32_t size;
+    uint32_t version;
+    int (*available)(void);
+    int (*request)(SwoftyText page, SwoftyText input, char *job, size_t cap);
+    int (*state)(const char *job, SwoftyRenderState *out);
+    int (*cancel)(const char *job);
+} SwoftyRender;
+
 typedef int (*SwoftyCoreAttachFn)(SwoftyApi *api);
 typedef int (*SwoftyCoreInitFn)(const wchar_t *name, SwoftyAddonInitFn init);
 typedef int (*SwoftyCoreCommitFn)(void);
@@ -3272,6 +3314,7 @@ typedef const SwoftyMyTeam *(*SwoftyCoreMyTeamFn)(void);
 typedef const SwoftyCareerWizardChoices *(*SwoftyCoreCareerWizardChoicesFn)(void);
 typedef const SwoftyCareerRnd *(*SwoftyCoreCareerRndFn)(void);
 typedef const SwoftyMyTeamGroups *(*SwoftyCoreMyTeamGroupsFn)(void);
+typedef const SwoftyRender *(*SwoftyCoreRenderFn)(void);
 
 #define SWOFTY_STAGE_WINDOW 1
 
@@ -3313,6 +3356,7 @@ SWOFTY_EXPORT const SwoftyMyTeam *SwoftyCoreMyTeam(void);
 SWOFTY_EXPORT const SwoftyCareerWizardChoices *SwoftyCoreCareerWizardChoices(void);
 SWOFTY_EXPORT const SwoftyCareerRnd *SwoftyCoreCareerRnd(void);
 SWOFTY_EXPORT const SwoftyMyTeamGroups *SwoftyCoreMyTeamGroups(void);
+SWOFTY_EXPORT const SwoftyRender *SwoftyCoreRender(void);
 
 #ifdef __cplusplus
 }
