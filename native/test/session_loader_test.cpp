@@ -665,7 +665,7 @@ struct SpawnWorld {
             uint64_t node = m.alloc(0x10);
             m.put<uint32_t>(node + sl::kNodeId, vehicles[i].first);
             if (vehicles[i].second >= 0) {
-                uint64_t req = m.alloc(0x20);
+                uint64_t req = m.alloc(0x6900);
                 m.put<uint8_t>(req, uint8_t(vehicles[i].second));
                 m.put<uint64_t>(node + sl::kNodeRequest, req);
             }
@@ -688,6 +688,48 @@ struct SpawnWorld {
     static uint64_t vt_slot(uint64_t vtable) { return vtable + sl::kModuleUnloadReady; }
     uint64_t spawn_vtable = 0;
 };
+
+static void decal_waits()
+{
+    SpawnWorld w({{3, 5}, {14, 4}, {18, 4}}, {}, true);
+    sl::Snapshot &s = fresh(w.at);
+    s.unload_proven = true;
+    s.spawn_vtable = w.spawn_vtable;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == 0 && s.spawning.waits_total == 0);
+
+    s.decals_proven = true;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == 2 && s.spawning.waits_total == 2);
+    CHECK(s.spawning.wait[0].vehicle == 14 && s.spawning.wait[0].request_read && !s.spawning.wait[0].service);
+
+    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(10 * sl::kDecalStride), decal = w.m.alloc(0x40);
+    w.m.put<uint8_t>(s.spawning.wait[0].request + sl::kRequestWait, 1);
+    w.m.put<uint64_t>(s.spawning.wait[0].request + sl::kRequestService, service);
+    w.m.put<uint64_t>(s.spawning.wait[1].request + sl::kRequestService, 0x10);
+    w.m.put<uint8_t>(service + sl::kServiceState, 2);
+    w.m.put<uint8_t>(service + sl::kServicePending, 1);
+    w.m.put<uint16_t>(service + sl::kServiceLivery, 812);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsBegin, list);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + 10 * sl::kDecalStride);
+    w.m.put<uint64_t>(list, decal);
+    w.m.put<uint64_t>(decal + 0x20, 77);
+    sl::capture(w.m.reader(), s);
+    const sl::DecalWait &d = s.spawning.wait[0];
+    CHECK(d.wait == 1 && d.service_read && d.state == 2 && d.pending == 1 && d.livery == 812);
+    CHECK(d.list_read && d.total == 10 && d.read == sl::kMaxDecals);
+    CHECK(d.decal[0].read && d.decal[0].word[4] == 77 && !d.decal[1].read);
+    sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(has(g_out, "    vehicle 14 Generating, request 0x"));
+    CHECK(has(g_out, ", +0x6868 1, decal service 0x"));
+    CHECK(has(g_out, "      service state 2 ePreloadingDecals, regeneration pending 1, livery id 812\n"));
+    CHECK(has(g_out, "      10 decal(s) in 0x"));
+    CHECK(has(g_out, " 000000000000004d 0000000000000000\n"));
+    CHECK(has(g_out, "      decal #1 object 0x0: not readable\n"));
+    CHECK(has(g_out, "      2 more decal(s) not shown\n"));
+    CHECK(has(g_out, "      the service is not readable\n"));
+    CHECK(has(g_out, "      its decal list is not readable\n"));
+}
 
 static void unload_gates_spawning()
 {
@@ -1161,6 +1203,7 @@ int main()
     unreadable_loader();
     probes();
     unload_gates_spawning();
+    decal_waits();
     gate_verdicts();
     unload_unreadable();
     world_tasks();

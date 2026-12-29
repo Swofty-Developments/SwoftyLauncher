@@ -47,6 +47,13 @@
 // instruction, the vehicle spawning sub-task's constructor is equal over 541, and the unload-ready function and its
 // active-record helper differ from Steam's only by protector filler. The sub-task's vtable is at RVA 0x58628b0 on Steam
 // and 0x5974bd0 on EA, both the vtable the constructor stores.
+//
+// On Steam 1.0.145 each request in state 4 (Generating) also prints what it waits on. The request update (state 4 at
+// 0x142f3bda1 on Steam 1.0.141, the same bytes at 0x142f3e331 on 1.0.145) goes on to Ready when the request has no
+// CustomisationDecalGenerationService (+0x68f8), the service is eReady (+0xd8 == 9) with no regeneration pending
+// (+0x160), or the byte at +0x6868 is 0. The service's state, pending byte, livery id (+0x12a) and decal list
+// ([+0x170,+0x178), 16 bytes an entry) are at those offsets in 1.0.145's code too. What an entry's object holds is not
+// proven, so its first bytes are dumped. The EA App's file can't be read that way.
 
 // On Steam 1.0.145 the section also decodes each module of the +0x200 list that is a world task (Ne_WorldLoadTask,
 // vtables +0x57e8ba0 primary and +0x5a8f650 secondary): busy byte +0x88 (cleared only by the world stop callback,
@@ -160,6 +167,18 @@ constexpr size_t kMaxWorlds = 8;
 constexpr size_t kNameMax = 48;
 constexpr size_t kMaxModules = 32;
 constexpr size_t kMaxVehicles = 64;
+constexpr uint8_t kRequestGenerating = 4;
+constexpr uint64_t kRequestWait = 0x6868;
+constexpr uint64_t kRequestService = 0x68f8;
+constexpr uint64_t kServiceState = 0xd8;
+constexpr uint64_t kServiceLivery = 0x12a;
+constexpr uint64_t kServicePending = 0x160;
+constexpr uint64_t kServiceDecalsBegin = 0x170;
+constexpr uint64_t kServiceDecalsEnd = 0x178;
+constexpr uint64_t kDecalStride = 16;
+constexpr size_t kMaxDecalWaits = 8;
+constexpr size_t kMaxDecals = 8;
+constexpr size_t kDecalWords = 6;
 constexpr size_t kMaxActive = 128;
 
 constexpr uint32_t kReady = 2;
@@ -374,7 +393,26 @@ struct Unload {
     uint64_t list_c_begin = 0, list_c_end = 0, list_a_begin = 0, list_a_end = 0, vehicle_task = 0;
 };
 
+struct DecalEntry {
+    uint64_t object = 0;
+    bool read = false;
+    uint64_t word[kDecalWords] = {};
+};
+
+struct DecalWait {
+    uint8_t vehicle = 0;
+    uint64_t request = 0, service = 0;
+    bool request_read = false, service_read = false, list_read = false;
+    uint8_t wait = 0, state = 0, pending = 0;
+    uint16_t livery = 0;
+    uint64_t begin = 0, end = 0;
+    size_t total = 0, read = 0;
+    DecalEntry decal[kMaxDecals];
+};
+
 struct Spawning {
+    size_t waits = 0, waits_total = 0;
+    DecalWait wait[kMaxDecalWaits];
     bool found = false;
     uint64_t task = 0, vtable = 0, system = 0, ids_begin = 0, ids_end = 0, active_begin = 0, active_end = 0;
     bool task_read = false, system_read = false, ids_read_ok = false, active_read_ok = false;
@@ -624,6 +662,7 @@ struct Snapshot {
     bool unload_proven = false;
     char unload_proof[320] = {};
     uint64_t spawn_vtable = 0;
+    bool decals_proven = false;
     bool world_proven = false;
     bool world_loose = false;
     char world_proof[320] = {};
@@ -684,7 +723,27 @@ size_t read_list(Read &read, uint64_t begin, uint64_t end, uint64_t stride, uint
     return got;
 }
 
-template <class Read> void read_spawning(Read &read, uint64_t task, Spawning &sp)
+template <class Read> void read_decal_wait(Read &read, uint64_t request, DecalWait &d)
+{
+    d.request = request;
+    d.request_read = fetch(read, request + kRequestWait, d.wait) && fetch(read, request + kRequestService, d.service);
+    if (!d.request_read || !d.service)
+        return;
+    d.service_read = fetch(read, d.service + kServiceState, d.state) && fetch(read, d.service + kServicePending, d.pending) &&
+                     fetch(read, d.service + kServiceLivery, d.livery);
+    d.list_read = fetch(read, d.service + kServiceDecalsBegin, d.begin) && fetch(read, d.service + kServiceDecalsEnd, d.end) &&
+                  d.end >= d.begin && (d.end - d.begin) % kDecalStride == 0 && d.end - d.begin <= (uint64_t(1) << 16);
+    if (!d.list_read)
+        return;
+    d.total = size_t((d.end - d.begin) / kDecalStride);
+    d.read = d.total < kMaxDecals ? d.total : kMaxDecals;
+    for (size_t i = 0; i < d.read; i++) {
+        DecalEntry &e = d.decal[i];
+        e.read = fetch(read, d.begin + i * kDecalStride, e.object) && fetch(read, e.object, e.word);
+    }
+}
+
+template <class Read> void read_spawning(Read &read, uint64_t task, Spawning &sp, bool decals)
 {
     sp = Spawning{};
     sp.found = true;
@@ -727,6 +786,14 @@ template <class Read> void read_spawning(Read &read, uint64_t task, Spawning &sp
             if (v.request_at && !fetch(read, v.request_at, v.state))
                 v.request = ReqUnread;
         }
+        if (decals && v.request == ReqState && v.state == kRequestGenerating) {
+            if (sp.waits < kMaxDecalWaits) {
+                DecalWait &d = sp.wait[sp.waits++];
+                d.vehicle = v.id;
+                read_decal_wait(read, v.request_at, d);
+            }
+            sp.waits_total++;
+        }
         for (size_t j = 0; j < sp.active_read; j++)
             if (sp.active[j] == v.id)
                 v.active = ActYes;
@@ -764,7 +831,7 @@ template <class Read> void capture_unload(Read &read, Snapshot &s)
         if (s.list_c[i].spawning)
             task = s.list_c[i].object;
     if (task)
-        read_spawning(read, task, s.spawning);
+        read_spawning(read, task, s.spawning, s.decals_proven);
 }
 
 template <class Read> void capture(Read &&read, Snapshot &s)
@@ -974,6 +1041,62 @@ inline const char *request_state_text(uint8_t st)
     }
 }
 
+inline const char *decal_service_text(uint8_t st)
+{
+    constexpr const char *NAMES[] = {"eIdle",
+                                     "ePreconditionsCheck",
+                                     "ePreloadingDecals",
+                                     "eWaitForVehicleComponent",
+                                     "eGenerateBake",
+                                     "eReadbackCompressedMipData",
+                                     "eCreateMipMapTextureUsage",
+                                     "eReadbackUncompressedAbuseImageData",
+                                     "eWaitForAbuseImageWritten",
+                                     "eReady",
+                                     "eReleasingResources",
+                                     "eDeactivated"};
+    return st < sizeof NAMES / sizeof *NAMES ? NAMES[st] : "unknown";
+}
+
+inline void decal_waits_text(stall_order::Out &o, const Spawning &sp)
+{
+    for (size_t i = 0; i < sp.waits; i++) {
+        const DecalWait &d = sp.wait[i];
+        o.put("    vehicle %u Generating, request 0x%llx", unsigned(d.vehicle), (unsigned long long)d.request);
+        if (!d.request_read) {
+            o.put(": its decal fields are not readable\n");
+            continue;
+        }
+        o.put(", +0x6868 %u, decal service 0x%llx\n", unsigned(d.wait), (unsigned long long)d.service);
+        if (!d.service)
+            continue;
+        if (!d.service_read)
+            o.put("      the service is not readable\n");
+        else
+            o.put("      service state %u %s, regeneration pending %u, livery id %u\n", unsigned(d.state),
+                  decal_service_text(d.state), unsigned(d.pending), unsigned(d.livery));
+        if (!d.list_read) {
+            o.put("      its decal list is not readable\n");
+            continue;
+        }
+        o.put("      %zu decal(s) in 0x%llx..0x%llx\n", d.total, (unsigned long long)d.begin, (unsigned long long)d.end);
+        for (size_t j = 0; j < d.read; j++) {
+            const DecalEntry &e = d.decal[j];
+            o.put("      decal #%zu object 0x%llx:", j, (unsigned long long)e.object);
+            if (!e.read)
+                o.put(" not readable");
+            else
+                for (uint64_t w : e.word)
+                    o.put(" %016llx", (unsigned long long)w);
+            o.put("\n");
+        }
+        if (d.read < d.total)
+            o.put("      %zu more decal(s) not shown\n", d.total - d.read);
+    }
+    if (sp.waits < sp.waits_total)
+        o.put("    %zu more Generating vehicle(s) not detailed\n", sp.waits_total - sp.waits);
+}
+
 inline const char *gate_text(GateWhere w)
 {
     switch (w) {
@@ -1086,6 +1209,7 @@ inline void spawning_text(stall_order::Out &o, const Snapshot &s, Namer name)
     o.put("    %zu id(s): %zu with a live request, %zu of those not Ready, %zu in the active list; unload-ready is false while "
           "any id has a live request or an active record\n",
           sp.ids_total, live, not_ready, active);
+    decal_waits_text(o, sp);
 }
 
 inline const char *kind_text(uint32_t k) { return k == 0 ? "primary world" : k == 1 ? "secondary world" : "unknown kind"; }
