@@ -97,7 +97,7 @@ python3 tools/erpw.py rebuild "$F1_25_DIR/2025_asset_groups/ui_package/databases
 To check the ADDON SETTINGS build, run the test below. It compares the result byte for byte with a reference build of the same session (`packages/core/tests/fixtures/menu_session.json`). Make sure `F1_25_DIR` holds unmodified UI archives.
 
 ```sh
-F1_25_DIR="/path/to/F1 25" SWOFTY_MENU_ORACLE=/path/to/reference cargo test -p swofty-core --test real_menus
+F1_25_DIR="/path/to/F1 25" SWOFTY_MENU_ORACLE=/path/to/reference cargo test -p swofty-core --test main real_menus::
 ```
 
 To check track edits alongside ADDON SETTINGS, set `SWOFTY_MAPS_DIR` to a folder holding an imported `bahrain24` package. The same test file then checks that both are written into a single `databases.erp` and a single `persistent.erp`.

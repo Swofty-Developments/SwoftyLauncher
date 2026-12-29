@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+autotests = false # tests/main.rs has them all
 
 [dependencies]
 aes.workspace = true
@@ -38,6 +39,10 @@ zstd.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
 
 [dev-dependencies]
 rars = { workspace = true, features = ["write"] }

@@ -257,4 +257,4 @@ python3 tools/map_check.py <overlay folder> --game <game folder> --maps "$DATA/a
 
 To check for missing keys too, put `F1_25.exe` in the game folder (or use `--exe`) and install `numpy`, `pefile` and `capstone`. Then `map_check.py` also checks that your track's row has every key the game reads on the source row: the slot track's Track row, its track resource, per-track rows and TrackData rows.
 
-You can also run `cargo test -p swofty-core --test real_maps` to activate the Sepang and Okayama packages in the database from `F1_25_DIR` and check the row counts and cloned rows.
+You can also run `cargo test -p swofty-core --test main real_maps::` to activate the Sepang and Okayama packages in the database from `F1_25_DIR` and check the row counts and cloned rows.
