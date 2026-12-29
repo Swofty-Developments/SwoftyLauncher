@@ -796,20 +796,6 @@ impl Listing {
         }
     }
 
-    /// Whether `plan` needs an addon or a version that a listing read now may have and this one doesn't.
-    fn may_lack(&self, plan: &Plan) -> bool {
-        let unlisted = |b: &Blocker| {
-            matches!(
-                b,
-                Blocker::Addon {
-                    why: Unlisted::NotListed | Unlisted::OtherCopy,
-                    ..
-                }
-            )
-        };
-        !self.now && plan.blockers.iter().any(unlisted)
-    }
-
     /// The listing to check the player's own addons against.
     fn for_installed(&self, store: &Store) -> Option<Vec<catalog::Addon>> {
         if self.now {
@@ -827,14 +813,16 @@ pub(super) struct Planned {
     pub(super) plan: Plan,
 }
 
-/// Plans a match with `plan` from what is installed and `listing`, with the addons only career rooms list (`room`).
-/// What a saved listing doesn't have may have been published since, so it is read again with `fetch` for that, while
-/// no other match waits for this one.
+/// Plans a match with the host's or the career's `addons` with `plan`, from what is installed and `listing`, with the
+/// addons only career rooms list (`room`). What a saved listing doesn't have may have been published since, so it is
+/// read again with `fetch` for that, while no other match waits for this one.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn planned(
     store: &Store,
     game: Option<&swofty_core::install::Game>,
     job: &MatchJob,
     listing: &mut Listing,
+    addons: &[HostAddon],
     room: &[catalog::Addon],
     plan: impl Fn(&Own) -> Plan,
     fetch: impl Fn() -> Option<Vec<catalog::Addon>>,
@@ -843,12 +831,11 @@ pub(super) fn planned(
         let writer = job.enter()?;
         let mut own = Own::read(store, game).map_err(|e| e.to_string())?;
         own.catalog = matching::with_room_addons(listing.addons.clone().unwrap_or_default(), room.to_vec());
-        let plan = plan(&own);
-        if !listing.may_lack(&plan) {
+        if listing.now || !matching::may_be_listed_since(addons, &own) {
             return Ok(Planned {
                 _writer: writer,
+                plan: plan(&own),
                 latest: own.catalog,
-                plan,
             });
         }
         drop(writer);
@@ -885,6 +872,7 @@ pub(crate) fn run(
         Some(&game),
         job,
         &mut listing,
+        &host.addons,
         &[],
         |own| matching::plan_for(host, own),
         || matching::listing_now(&store.root),
@@ -1025,6 +1013,7 @@ pub(crate) fn run_career(
         Some(&game),
         job,
         &mut listing,
+        &set.addons,
         &room_addons,
         |own| matching::career_plan(set, own),
         || matching::listing_now(&store.root),

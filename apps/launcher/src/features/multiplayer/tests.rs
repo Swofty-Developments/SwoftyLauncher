@@ -4636,76 +4636,102 @@ fn a_match_downloads_the_listing_again_only_for_what_a_saved_one_lacks() {
     use std::sync::{Arc, Mutex};
 
     use super::fix::{Listing, MatchJob, planned};
-    use swofty_core::catalog::Addon;
-    use swofty_core::online::multiplayer::matching::{Blocker, Plan, Progress, Unlisted};
+    use swofty_core::catalog::{Addon, Version, record_install};
+    use swofty_core::online::multiplayer::matching::{Progress, career_plan};
+    use swofty_core::online::multiplayer::types::{CareerProfile, HostAddon};
 
     let root = std::env::temp_dir().join(format!("swofty-match-listing-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let store = Store::new(root.join("data"));
     let progress = Arc::new(Mutex::new(Progress::default()));
     let job = MatchJob::new(&progress);
-    let addon = |id: &str| -> Addon {
+    let version = |v: &str, sha: char| -> Version {
         serde_json::from_value(serde_json::json!({
-            "id": id, "name": id, "author": "a", "summary": "", "description": "", "versions": []
+            "version": v, "game": "f1_25", "size": 1, "sha256": sha.to_string().repeat(64),
+            "url": "http://localhost/a", "published_at": ""
         }))
         .unwrap()
     };
-    let lacks = |why: Unlisted| Blocker::Addon {
-        name: "New".into(),
-        version: semver::Version::new(1, 0, 0),
-        why,
+    let addon = |id: &str, versions: &[Version]| -> Addon {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "author": "a", "summary": "", "description": "", "versions": versions
+        }))
+        .unwrap()
     };
-    // How often the listing is downloaded, what the match goes by, and whether it still lacks something.
-    let run = |now: bool, blocker: Blocker, fetched: Option<Vec<Addon>>| {
+    let install = |v: &str, from: Option<char>| {
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let doc = serde_json::json!({
+            "schema_version": 1, "id": "x.k", "name": "K", "version": v, "author": "a",
+            "compat": { "game": "f1_25" }
+        });
+        std::fs::write(src.join("swofty.json"), doc.to_string()).unwrap();
+        store.install_addon(&src).unwrap();
+        std::fs::remove_file(store.registry_install_path("x.k")).ok();
+        if let Some(sha) = from {
+            record_install(&store, "x.k", &version(v, sha)).unwrap();
+        }
+    };
+    // How often the listing is downloaded, and how many addons the match then installs and lacks. The host has
+    // x.k 1.1.0 from the download `a`.
+    let run = |now: bool, saved: &[Version], fetched: Option<&[Version]>| {
         let fetches = Cell::new(0);
         let mut listing = Listing {
-            addons: Some(vec![addon("x.old")]),
+            addons: Some(vec![addon("x.k", saved)]),
             now,
+        };
+        let set = CareerProfile {
+            rev: 1,
+            addons: vec![HostAddon {
+                id: "x.k".into(),
+                name: "K".into(),
+                version: semver::Version::new(1, 1, 0),
+                registry: Some("a".repeat(64)),
+                content: None,
+                order: None,
+                builtin: false,
+            }],
+            options: Default::default(),
         };
         let made = planned(
             &store,
             None,
             &job,
             &mut listing,
-            &[addon("x.room")],
-            |own| Plan {
-                installs: Vec::new(),
-                blockers: match own.catalog.iter().any(|a| a.id == "x.new") {
-                    true => Vec::new(),
-                    false => vec![blocker.clone()],
-                },
-            },
+            &set.addons,
+            &[addon("x.room", &[])],
+            |own| career_plan(&set, own),
             || {
                 fetches.set(fetches.get() + 1);
-                fetched.clone()
+                fetched.map(|versions| vec![addon("x.k", versions)])
             },
         )
         .unwrap();
-        let ids: Vec<String> = made.latest.iter().map(|a| a.id.clone()).collect();
-        (fetches.get(), ids.join(" "), made.plan.blockers.is_empty())
+        assert!(made.latest.iter().any(|a| a.id == "x.room"));
+        (fetches.get(), made.plan.installs.len(), made.plan.blockers.len())
     };
-    let new = || Some(vec![addon("x.old"), addon("x.new")]);
-    for why in [Unlisted::NotListed, Unlisted::OtherCopy] {
-        let made = run(false, lacks(why), new());
-        assert_eq!(made, (1, "x.old x.new x.room".to_owned(), true), "{why:?}");
-    }
-    let old = "x.old x.room".to_owned();
-    let again = |fetched| run(false, lacks(Unlisted::NotListed), fetched);
-    assert_eq!(again(None), (1, old.clone(), false), "no connection");
+    let old = [version("1.0.0", 'b')];
+    let new = [version("1.1.0", 'a'), version("1.0.0", 'b')];
+
+    assert_eq!(run(false, &old, Some(&new)), (1, 1, 0), "published since");
+    assert_eq!(run(false, &old, Some(&old)), (1, 0, 1), "not published");
+    assert_eq!(run(false, &old, None), (1, 0, 1), "no connection");
+    assert_eq!(run(true, &old, Some(&new)), (0, 0, 1), "just downloaded");
+    assert_eq!(run(false, &new, None), (0, 1, 0), "listed");
+
+    install("1.1.0", Some('c'));
     assert_eq!(
-        again(Some(vec![addon("x.old")])),
-        (1, old.clone(), false),
-        "it isn't published"
+        run(false, &old, Some(&new)),
+        (1, 1, 0),
+        "this player has that version from another download"
     );
+    install("1.1.0", None);
     assert_eq!(
-        run(true, lacks(Unlisted::NotListed), new()),
-        (0, old.clone(), false),
-        "just downloaded"
+        run(false, &old, Some(&new)),
+        (1, 0, 0),
+        "from a file, which stays, but whether the host's is listed is said"
     );
-    assert_eq!(
-        run(false, Blocker::Game, new()),
-        (0, old, false),
-        "no listing helps there"
-    );
+    install("1.1.0", Some('a'));
+    assert_eq!(run(false, &old, Some(&new)), (0, 0, 0), "the host's own download");
     std::fs::remove_dir_all(&root).ok();
 }

@@ -323,6 +323,30 @@ pub fn needs(addons: &[HostAddon], launcher: Option<&str>, own: &Own) -> Vec<Nee
         .collect()
 }
 
+/// Whether a newer listing than `own`'s could have the host's copy of one of `addons`: this one doesn't, and this
+/// player's copy isn't that download. [`needs`] doesn't tell, as another copy at the host's version is one it has
+/// when the host's isn't listed.
+pub fn may_be_listed_since(addons: &[HostAddon], own: &Own) -> bool {
+    let current = semver::Version::parse(&own.launcher).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+    addons
+        .iter()
+        .filter(|h| !h.builtin && !crate::updates::managed::is_managed(&h.id))
+        .filter_map(|h| Some((h, h.registry.as_deref()?)))
+        .any(|(h, sha)| {
+            let same = own.have.get(&h.id).is_some_and(|m| {
+                m.version == h.version
+                    && m.from
+                        .as_deref()
+                        .is_some_and(|from| from.eq_ignore_ascii_case(sha))
+            });
+            !same
+                && matches!(
+                    listing(&own.catalog, h, &current),
+                    Err(Unlisted::NotListed | Unlisted::OtherCopy)
+                )
+        })
+}
+
 /// What matching the host's `addons` takes, with `launcher`, `game` and `dlc` from the host when known.
 pub fn plan(
     addons: &[HostAddon],
