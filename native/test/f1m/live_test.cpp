@@ -7616,7 +7616,16 @@ static void puppet_guards()
         expect(g.logged("host reports state") == 1 && g.logged("car 3: host reports state 6, shown as 4") == 1,
                "which is logged once for the car");
         expect(g.show("0") && g.updated(2) == 0, "a state that can be shown replaces it");
-        expect(g.show("6") && g.updated(2) == 0, "and is then the one that stays");
+        expect(g.show("6") && g.updated(0) == 4, "but none is not kept: a car out then shows a major mechanical fault");
+    }
+    {
+        DamageRig g;
+        g.join();
+        expect(g.show("2") && g.updated(0) == 2, "a minor fault");
+        g.guest.reset();
+        g.r.tick(g.guest.at());
+        g.join();
+        expect(g.show("6") && g.updated(0) == 4, "a state of the session before is not kept into the next");
     }
     for (const std::string first : {"6", "7"}) {
         DamageRig g;

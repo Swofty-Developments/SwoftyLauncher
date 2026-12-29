@@ -1503,7 +1503,7 @@ std::string Puppet::car_updated(Platform &p, uintptr_t actor)
     const bool out = state > MAX_SHOWN_DAMAGE;
     if (out) {
         const auto last = damage_host_.find(car);
-        state = last != damage_host_.end() ? last->second : DAMAGE_FOR_OUT;
+        state = last != damage_host_.end() && last->second ? last->second : DAMAGE_FOR_OUT;
     }
     if (!p.put(data + DAMAGE, state))
         return {};

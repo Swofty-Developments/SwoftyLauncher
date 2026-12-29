@@ -109,10 +109,10 @@ struct Second {
 
 // EDamageFaultState. A guest is shown the host's up to ERSFailure. PowertrainFailure and Destroyed, the last one, say
 // that a car is out, and what the game's sound does with that on a car its own sim still runs cannot be read: such a car
-// keeps the last state shown of the host's.
+// keeps the last state shown of the host's, unless that is none.
 inline constexpr uint8_t MAX_SHOWN_DAMAGE = 5, DAMAGE_DESTROYED = 7;
-// What it shows when there is none: MajorMechanicalFault, the worst that names no part. ERSFailure has the higher number,
-// but says that the ERS is what failed.
+// What it shows when there is none, or the last was none: MajorMechanicalFault, the worst that names no part. ERSFailure
+// has the higher number, but says that the ERS is what failed.
 inline constexpr uint8_t DAMAGE_FOR_OUT = 4;
 // The most changes of it that are logged in one session.
 inline constexpr unsigned MAX_DAMAGE_LINES = 64;
