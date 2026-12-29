@@ -714,6 +714,7 @@ fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_typ
     .unwrap();
     let on = career_type::careers_in(&root, Some(&dir));
     assert!(on.warnings.is_empty() && !on.unread);
+    std::fs::create_dir_all(addon.join("ui")).unwrap();
     let said = || career_type::seasons_to_hint(&root, &dir);
     assert!(said().is_empty(), "it has a career");
     let career = std::fs::read(dir.join("a.sav")).unwrap();
