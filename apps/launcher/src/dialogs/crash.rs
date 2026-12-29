@@ -740,6 +740,7 @@ mod tests {
             ended: Some(2.0),
             exit_code,
             end: None,
+            gpu_memory: None,
         }
     }
 

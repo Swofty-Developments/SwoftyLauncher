@@ -352,6 +352,9 @@
 %s
 %s
 [phys] non-finite log: g_Sess_VehicleTable or g_Sess_VehicleCount does not resolve on this build, so its lines do not name the car a body belongs to
+[phys] non-finite step start check armed: each car whose velocity is not finite is logged once, saying whether it already was when the step began
+[phys] non-finite step start check off (SWOFTY_PHYS_PRESTEP_LOG=%s)
+[phys] non-finite step start check off: Ne_PhysUpdateStage_RunSubsteps is not resolved on this build
 
 [log engine/placed_record.cpp]
 [gfx] placed records: heap %u reached %d of %d this frame (buffer '%s', flags 0x%llx, %llu bytes)

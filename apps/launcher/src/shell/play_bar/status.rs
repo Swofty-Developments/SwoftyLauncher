@@ -11,6 +11,7 @@ use swofty_i18n::{tr, trf};
 use crate::services::game::{self, Owner};
 use crate::ui::format::{ago, duration};
 
+use super::graphics_memory::Notice;
 use super::low_memory::MemoryLine;
 use super::{launch_failed, link, status_row};
 use crate::shell::{Page, PlayState, Shell};
@@ -44,6 +45,35 @@ fn memory_lines(line: &MemoryLine, p: Palette) -> Div {
 }
 
 impl Shell {
+    fn graphics_memory_lines(&self, notice: &Notice, p: Palette, cx: &mut Context<Self>) -> Div {
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(2.))
+            .child(div().min_w_0().child(notice.headline.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_size(font_px(12.))
+                    .text_color(p.text_muted)
+                    .child(notice.help.clone()),
+            )
+            .child(
+                h_flex()
+                    .gap(px(12.))
+                    .when(notice.library, |d| {
+                        d.child(
+                            link("graphics-library", tr("Open Library"), p)
+                                .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Addons, cx))),
+                        )
+                    })
+                    .child(
+                        link("graphics-dismiss", tr("Dismiss"), p)
+                            .on_click(cx.listener(|this, _, _, cx| this.dismiss_graphics_memory(cx))),
+                    ),
+            )
+    }
+
     /// This player's frozen game or one that doesn't respond while it loads, else the frozen games of the others in
     /// their room.
     pub(super) fn frozen_words(&self, state: &PlayState) -> Option<String> {
@@ -258,6 +288,10 @@ impl Shell {
                                     .text_color(p.text_muted)
                                     .when(!whole, |d| d.truncate())
                                     .child(summary),
+                            )
+                            .children(
+                                self.graphics_memory_notice()
+                                    .map(|n| self.graphics_memory_lines(&n, p, cx)),
                             ),
                     )
             }
@@ -300,6 +334,12 @@ impl Shell {
                         .items_start()
                         .child(div().mt(px(6.)).child(dot(p.warning)))
                         .child(memory_lines(memory, p));
+                }
+                if let Some(notice) = self.graphics_memory_notice().filter(|_| !saves_need_you) {
+                    return row
+                        .items_start()
+                        .child(div().mt(px(6.)).child(dot(p.warning)))
+                        .child(self.graphics_memory_lines(&notice, p, cx));
                 }
                 if self.rebuild_due() && !saves_need_you && memory.is_none() {
                     let changes = self.rebuild_changes();
