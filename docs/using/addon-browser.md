@@ -5,7 +5,7 @@ description: Finding, installing and starring community addons in the launcher's
 
 # Addon Browser
 
-The **Addon Browser** is **Browser** in the section bar of **Discover**. It lists the addons creators publish to Swofty Launcher. Every version is reviewed before it's listed.
+The **Addon Browser** is **Addons** in the section bar of **Discover**. It lists the addons creators publish to Swofty Launcher. Every version is reviewed before it's listed.
 
 ## Find an addon
 
