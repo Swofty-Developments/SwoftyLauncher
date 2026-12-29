@@ -32,7 +32,7 @@ const AT_ONCE_SEEKLESS: usize = 6;
 /// length up to that; two large ones never run together, on a small PC's memory or its disk.
 const IN_FLIGHT: u64 = 96 << 20;
 
-pub(super) fn off() -> bool {
+pub(crate) fn off() -> bool {
     std::env::var(OFF_ENV).is_ok_and(|v| v.trim() == "0")
 }
 
@@ -46,8 +46,9 @@ impl Pipeline<'_, '_> {
     /// Packs the zstd frames again that make the game's decoder set aside more than its own archives do, in every
     /// archive the plan places. The game reads many at once from one fixed heap, and a track full of 8 MiB
     /// frames runs it out while the session loads. The addon's own file stays as it is. `ahead` has the checksums of
-    /// the last build's refits, and the next build gets the list of this one's.
-    pub(super) fn fit_frames(&mut self, tracks: &Tracks, ahead: &Ahead) -> Result<()> {
+    /// the last build's refits, and the next build gets the list of this one's. False when the refit in a placed
+    /// track's folder changed: the folder is gone, and the build starts again to place the track.
+    pub(super) fn fit_frames(&mut self, tracks: &Tracks, ahead: &Ahead) -> Result<bool> {
         let run = self.run;
         let cache = run.store.root.join("cache");
         let dirs: Vec<(PathBuf, &str)> = run
@@ -72,11 +73,15 @@ impl Pipeline<'_, '_> {
             Some(Owner { addon, shown })
         };
         ahead.enough();
-        let refits = fit_frames_ahead(&mut self.built, &cache, !off(), None, ahead, &owner, &|| {
+        let placed = fit_frames_ahead(&mut self.built, &cache, !off(), None, ahead, &owner, &|| {
             run.cancel()
         })?;
-        crate::write_json_shared(&super::inputs::refits_path(run.store, run.profile), &refits).ok();
-        Ok(())
+        let list = super::inputs::refits_path(run.store, run.profile);
+        crate::write_json_shared(&list, &placed.refits).ok();
+        for dir in &placed.damaged {
+            std::fs::remove_dir_all(dir).map_err(io_err(dir))?;
+        }
+        Ok(placed.damaged.is_empty())
     }
 }
 
@@ -190,6 +195,22 @@ fn contents(src: &Path, cache: &Path, archives: &Path, name: &str, read: &mut u6
     Ok(Contents::Known(digest))
 }
 
+/// The folder of the placed track the archive `src` is of.
+fn placement<'a>(src: &'a Path, cache: &Path) -> Option<&'a Path> {
+    let maps = cache.join(crate::cache::MAPS_DIR);
+    src.ancestors()
+        .find(|dir| dir.parent().and_then(Path::parent) == Some(maps.as_path()))
+}
+
+/// The refits a build placed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Refits {
+    /// Where the cache has them, from its folder.
+    pub refits: Vec<PathBuf>,
+    /// The folders of the placed tracks with a refit that changed since it was put there.
+    pub damaged: Vec<PathBuf>,
+}
+
 /// An archive of the plan to look at.
 struct Job {
     src: PathBuf,
@@ -203,8 +224,10 @@ struct Job {
 #[derive(Default)]
 struct Done {
     lines: Vec<String>,
-    /// The refit to place, and the key it is kept under.
-    refitted: Option<(PathBuf, String)>,
+    /// The refit to place, and where the cache keeps it.
+    refitted: Option<(PathBuf, PathBuf)>,
+    /// The refit in a placed track's folder isn't the one a build put there.
+    damaged: bool,
     earlier: bool,
     /// Its kept refit was read ahead of this step.
     ahead: bool,
@@ -302,6 +325,23 @@ fn one(
     } = job;
     let mut made = Done::default();
     let archives = cache.join(crate::cache::ARCHIVES_DIR);
+    let track = placement(src, cache);
+    if track.is_some() {
+        let intact = ArchiveEntry::placed(src).intact(|path| {
+            let sum = ahead.sum(path);
+            made.ahead = sum.is_some();
+            sum.or_else(|| {
+                made.read += len;
+                crate::cache::archive_entry::sum(path)
+            })
+        });
+        if let Some(intact) = intact {
+            made.earlier = true;
+            made.damaged = !intact;
+            made.refitted = intact.then(|| (src.clone(), src.clone()));
+            return made;
+        }
+    }
     let id = match contents(src, cache, &archives, name, &mut made.read) {
         Ok(Contents::Known(id)) => id,
         Ok(Contents::Nothing { earlier }) => {
@@ -370,7 +410,15 @@ fn one(
             if !made.ahead {
                 made.read += std::fs::metadata(out).map_or(0, |m| m.len());
             }
-            made.refitted = Some((out.to_path_buf(), key));
+            // The placed archive has no use any more, and takes the space of a second one.
+            let entry = ArchiveEntry::at(&archives, &key);
+            made.refitted = Some(match track.is_some() && !partly && entry.stand_in(src) {
+                true => {
+                    std::fs::remove_file(out).ok();
+                    (src.clone(), src.clone())
+                }
+                false => (out.clone(), entry.path().to_path_buf()),
+            });
         }
         Err(e) => made.lines.push(format!("frames: {name}: left as it is: {e}")),
     }
@@ -473,7 +521,7 @@ pub(super) fn fit_frames_as(
     fit_frames_ahead(built, cache, on, side, &Ahead::default(), owner, cancel).map(drop)
 }
 
-/// [`fit_frames_as`] with the checksums taken `ahead`; the keys of the refits it placed.
+/// [`fit_frames_as`] with the checksums taken `ahead`; the refits it placed.
 pub(super) fn fit_frames_ahead(
     built: &mut Built,
     cache: &Path,
@@ -482,13 +530,13 @@ pub(super) fn fit_frames_ahead(
     ahead: &Ahead,
     owner: &dyn Fn(&str, &Path) -> Option<Owner>,
     cancel: &dyn Fn() -> Result<()>,
-) -> Result<Vec<String>> {
+) -> Result<Refits> {
     let Built {
         plan, overlay, lines, ..
     } = built;
     if !on {
         lines.push(format!("frames: left as they are, {OFF_ENV}=0"));
-        return Ok(Vec::new());
+        return Ok(Refits::default());
     }
     let started = Instant::now();
     let erp = |rel: &str| rel.to_ascii_lowercase().ends_with(".erp");
@@ -541,13 +589,21 @@ pub(super) fn fit_frames_ahead(
         .iter_mut()
         .chain(plan.added.iter_mut())
         .filter(|(rel, _)| erp(rel));
-    let mut refits = Vec::new();
+    let mut placed = Refits::default();
     for ((_, src), made) in places.zip(done.into_iter().flatten()) {
         lines.extend(made.lines);
-        if let Some((out, key)) = made.refitted {
+        if made.damaged
+            && let Some(dir) = placement(src, cache)
+            && !placed.damaged.iter().any(|d| d == dir)
+        {
+            placed.damaged.push(dir.to_path_buf());
+        }
+        if let Some((out, kept)) = made.refitted {
             *src = out;
-            refits.push(key);
+            placed
+                .refits
+                .extend(kept.strip_prefix(cache).ok().map(Path::to_path_buf));
         }
     }
-    Ok(refits)
+    Ok(placed)
 }

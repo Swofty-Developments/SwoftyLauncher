@@ -24,6 +24,13 @@ impl ArchiveEntry {
         }
     }
 
+    /// The archive at `path`, elsewhere in the cache, once [`ArchiveEntry::stand_in`] put a kept one there.
+    pub(crate) fn placed(path: &Path) -> Self {
+        Self {
+            path: path.to_path_buf(),
+        }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -41,19 +48,36 @@ impl ArchiveEntry {
     /// [`ArchiveEntry::link_to`] with the size and checksum the archive has now from `sum`, which a caller that
     /// took them already gives.
     pub(crate) fn link_summed(&self, out: &Path, sum: impl FnOnce(&Path) -> Option<Sum>) -> bool {
-        let kept: Option<Sum> = std::fs::read(self.record())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
-        let Some(kept) = kept else {
-            return false;
-        };
-        let intact =
-            std::fs::metadata(&self.path).is_ok_and(|m| m.len() == kept.len) && sum(&self.path) == Some(kept);
-        if !intact || std::fs::hard_link(&self.path, out).is_err() {
+        if self.intact(sum) != Some(true) || std::fs::hard_link(&self.path, out).is_err() {
             return false;
         }
         super::mark_used(&self.path);
         true
+    }
+
+    /// Whether the archive still has the size and checksum it was kept with, going by those it has now from `sum`;
+    /// None without a record of them.
+    pub(crate) fn intact(&self, sum: impl FnOnce(&Path) -> Option<Sum>) -> Option<bool> {
+        let kept: Sum = serde_json::from_slice(&std::fs::read(self.record()).ok()?).ok()?;
+        Some(
+            std::fs::metadata(&self.path).is_ok_and(|m| m.len() == kept.len) && sum(&self.path) == Some(kept),
+        )
+    }
+
+    /// Puts a link to the kept archive in place of the one at `path`, which it was made from, with a record of its
+    /// size and checksum beside it. False, with the file at `path` as it was, when it can't.
+    pub(crate) fn stand_in(&self, path: &Path) -> bool {
+        let (tmp, record) = (path.with_extension("erp.tmp"), Self::placed(path).record());
+        std::fs::remove_file(&tmp).ok();
+        // The record goes first: one that isn't of the file beside it makes a build place the archive again.
+        let done = std::fs::hard_link(&self.path, &tmp).is_ok()
+            && std::fs::copy(self.record(), &record).is_ok()
+            && std::fs::rename(&tmp, path).is_ok();
+        if !done {
+            std::fs::remove_file(&tmp).ok();
+            std::fs::remove_file(&record).ok();
+        }
+        done
     }
 
     /// Keeps `out`, an archive just written, in place of whatever was kept here, with its size and
@@ -73,7 +97,7 @@ impl ArchiveEntry {
     }
 }
 
-fn sum(path: &Path) -> Option<Sum> {
+pub(crate) fn sum(path: &Path) -> Option<Sum> {
     sum_while(path, || true)
 }
 

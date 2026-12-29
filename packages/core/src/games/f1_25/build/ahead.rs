@@ -1,16 +1,16 @@
-//! The checksums of the refits a profile's last build linked, taken on threads while the build edits the archives. A
-//! refit is linked only while it still has the checksum it was kept with, and reading them all takes about as long as
+//! The checksums of the refits a profile's last build placed, taken on threads while the build edits the archives. A
+//! refit is placed only while it still has the checksum it was kept with, and reading them all takes about as long as
 //! those edits do.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use super::digests::{SETTLED, Times, settled, times_of};
-use crate::cache::archive_entry::{ArchiveEntry, Sum, sum_while};
+use crate::cache::archive_entry::{Sum, sum_while};
 
 /// The checksums taken ahead of the step that links the refits. Dropping it stops the threads.
 #[derive(Default)]
@@ -41,21 +41,21 @@ struct Checked {
 }
 
 impl Ahead {
-    /// Starts on the refits the cache in `archives` keeps under the keys listed at `list`. Nothing is started where a
+    /// Starts on the refits in `cache` whose paths there are listed at `list`. Nothing is started where a
     /// drive is slower at reading several files at once: the rest of the build reads from it meanwhile.
-    pub fn start(archives: &Path, list: &Path) -> Self {
-        let keys: Vec<String> = crate::read_json(list).unwrap_or_default();
-        match crate::parallel::readers([archives]) {
+    pub fn start(cache: &Path, list: &Path) -> Self {
+        let refits: Vec<PathBuf> = crate::read_json(list).unwrap_or_default();
+        match crate::parallel::readers([cache]) {
             0 | 1 => Self::default(),
-            threads => Self::on(archives, &keys, threads, SETTLED),
+            threads => Self::on(cache, &refits, threads, SETTLED),
         }
     }
 
-    pub(super) fn on(archives: &Path, keys: &[String], threads: usize, settled: Duration) -> Self {
-        let paths: Vec<PathBuf> = keys
+    pub(super) fn on(cache: &Path, refits: &[PathBuf], threads: usize, settled: Duration) -> Self {
+        let paths: Vec<PathBuf> = refits
             .iter()
-            .filter(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_hexdigit()))
-            .map(|k| ArchiveEntry::at(archives, k).path().to_path_buf())
+            .filter(|p| p.components().all(|c| matches!(c, Component::Normal(_))))
+            .map(|p| cache.join(p))
             .collect();
         let refits = Arc::new(Refits {
             checked: paths.iter().map(|p| (p.clone(), OnceLock::new())).collect(),

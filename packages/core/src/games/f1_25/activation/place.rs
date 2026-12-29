@@ -816,6 +816,10 @@ fn stamp(input: &PlaceInput) -> Result<String> {
             input.cars
         ),
     );
+    // The archive in the other folder may have its frames packed again.
+    if crate::build::frames::off() {
+        sha2::Digest::update(&mut h, "|frames as they are");
+    }
     for w in input.worlds {
         sha2::Digest::update(&mut h, format!("|{}|{}", w.group, w.eri));
     }

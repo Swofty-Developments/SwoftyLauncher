@@ -1028,7 +1028,7 @@ impl Placing<'_> {
                 mend_tiles: self.mend_tiles,
                 cancel: &|| self.cancel(),
             },
-            &self.data.join("cache/maps").join(code),
+            &self.data.join("cache").join(crate::cache::MAPS_DIR).join(code),
             self.packer,
         )?;
         crate::diagnostics::phases::note(format!(
@@ -1085,7 +1085,7 @@ impl Placing<'_> {
         if let Some(n) = AT_ONCE.get() {
             return n;
         }
-        let maps = self.data.join("cache/maps");
+        let maps = self.data.join("cache").join(crate::cache::MAPS_DIR);
         let dirs = tracks.iter().map(|(track, _)| track.dir);
         crate::parallel::readers(dirs.chain([maps.as_path()]))
             .min(swofty_formats::erp::parallelism())

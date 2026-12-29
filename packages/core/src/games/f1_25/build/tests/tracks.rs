@@ -3087,7 +3087,7 @@ fn a_career_round_past_the_limit_in_force_is_missing_at_64_tracks_and_at_254() {
 }
 
 /// A game and a store of its own for a build whose added tracks load in asset groups of their own.
-fn tracks_in_groups(name: &str) -> (PathBuf, crate::addons::builtin::LoaderPin, Game, Store) {
+pub(super) fn tracks_in_groups(name: &str) -> (PathBuf, crate::addons::builtin::LoaderPin, Game, Store) {
     let root = std::env::temp_dir().join(format!("swofty-build-{name}-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let pin = crate::addons::builtin::LoaderPin::none();
@@ -3109,7 +3109,7 @@ fn stock_ai(code: &str, team: &str) -> (String, String) {
 }
 
 /// Adds a track with AI data for `teams`, and `more` other files so that it takes longer to place.
-fn add_track(store: &Store, root: &Path, code: &str, teams: &[&str], more: usize) {
+pub(super) fn add_track(store: &Store, root: &Path, code: &str, teams: &[&str], more: usize) {
     // An addon's id is lower case, and two codes can differ in their case alone.
     let id = match code.to_ascii_lowercase() {
         lower if lower == code => format!("mod.{code}"),

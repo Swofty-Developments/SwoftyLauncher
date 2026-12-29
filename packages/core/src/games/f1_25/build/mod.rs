@@ -10,7 +10,7 @@ pub(crate) mod digests;
 mod failure;
 mod files;
 mod finish;
-mod frames;
+pub(crate) mod frames;
 mod hooks;
 mod inputs;
 mod loader;
@@ -459,10 +459,7 @@ fn build_pass(
     // Not sooner: a Play that reuses its last build would only be slower for it, and so would the database.
     let ahead = match frames::off() {
         true => Ahead::default(),
-        false => Ahead::start(
-            &store.root.join("cache").join(crate::cache::ARCHIVES_DIR),
-            &inputs::refits_path(store, profile),
-        ),
+        false => Ahead::start(&store.root.join("cache"), &inputs::refits_path(store, profile)),
     };
     if let Some(places) = &places {
         crate::diagnostics::phases::time_part("build.database.place", || {
@@ -488,8 +485,21 @@ fn build_pass(
     crate::diagnostics::phases::time_part("build.vp_tables", || {
         pipeline.fit_velocity_tables(&inputs.tracks)
     })?;
-    crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames(&inputs.tracks, &ahead))?;
+    let intact = crate::diagnostics::phases::time_part("build.frames", || {
+        pipeline.fit_frames(&inputs.tracks, &ahead)
+    })?;
     drop(ahead);
+    if !intact {
+        crate::diagnostics::phases::note(
+            "frames: a placed track changed since a build kept it; building again with the track placed anew",
+        );
+        return Ok(ControlFlow::Continue(Again {
+            tracks: Arc::clone(&tracks),
+            told,
+            replies: hooks.replies(),
+            left_out_db: left_out_db.clone(),
+        }));
+    }
     crate::now_doing("placing files");
     pipeline.loader_files(&inputs, &edits, &std16)?;
     pipeline

@@ -71,7 +71,7 @@ pub fn prune(cache: &Path, profile: &str, used: &[PathBuf], other_age: std::time
             (None, _) => {}
         }
     }
-    let maps = cache.join("maps");
+    let maps = cache.join(MAPS_DIR);
     stamps.extend(children(&overlays.join(profile)));
     stamps.extend(children(&cache.join("menus")));
     stamps.extend(children(&cache.join("ers")));
@@ -100,6 +100,9 @@ fn lies_in(path: &Path, dir: &Path) -> bool {
 }
 
 pub const PACKED_DIR: &str = "zstd";
+
+/// The added tracks as builds place them, `<code>/<placement>/`.
+pub const MAPS_DIR: &str = "maps";
 
 /// The answers of the stock archive check kept between builds; see `stock_holders_cached`.
 pub const STOCK_HOLDERS_DIR: &str = "stock-holders";
