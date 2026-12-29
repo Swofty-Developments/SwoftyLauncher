@@ -20,7 +20,7 @@ pub struct Start {
     pub input: serde_json::Value,
     /// The first frame to render.
     pub start: u32,
-    /// The launcher's process id; the render process ends when it does.
+    /// The service's process id (`swofty run`); the render process ends when it does.
     pub parent: u32,
 }
 

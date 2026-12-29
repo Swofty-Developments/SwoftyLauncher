@@ -18,6 +18,12 @@ struct Shared {
     kills: u32,
     beats: u32,
     refuse: Option<String>,
+    /// Kills and memory reads, in order.
+    calls: Vec<&'static str>,
+    samples: u32,
+    /// The process count before a kill; 0 after it.
+    processes: Option<u32>,
+    stderr: Option<String>,
 }
 
 struct FakeHost(Rc<RefCell<Shared>>);
@@ -41,6 +47,25 @@ impl Host for FakeHost {
         s.kills += 1;
         s.alive = false;
         s.queue.clear();
+        s.calls.push("kill");
+        s.processes = s.processes.map(|_| 0);
+    }
+
+    fn sample(&mut self) {
+        self.0.borrow_mut().samples += 1;
+    }
+
+    fn processes(&mut self) -> Option<u32> {
+        self.0.borrow().processes
+    }
+
+    fn peak_memory(&mut self) -> Option<u64> {
+        self.0.borrow_mut().calls.push("peak");
+        Some(7_000_000)
+    }
+
+    fn stderr_tail(&mut self) -> Option<String> {
+        self.0.borrow().stderr.clone()
     }
 }
 
@@ -54,6 +79,9 @@ impl Spawn for FakeSpawn {
         }
         s.starts.push(start.clone());
         s.alive = true;
+        if s.processes == Some(0) {
+            s.processes = Some(5);
+        }
         Ok(Box::new(FakeHost(self.0.clone())))
     }
 }
@@ -783,4 +811,103 @@ fn the_cache_keeps_three_packs_and_an_evicted_job_fails() {
         assert!(h.paths.pack(ADDON, id).exists());
         assert_eq!(h.phase(id), Some(Phase::Done));
     }
+}
+
+#[test]
+fn three_silent_render_processes_in_a_row_make_the_session_unavailable() {
+    let mut h = Harness::new("sup-silent");
+    h.shared.borrow_mut().stderr = Some("Gtk-WARNING: cannot open display".into());
+    let old = h.request(ID, "web/index.html");
+    set_mtime(&old, SystemTime::now() - Duration::from_secs(60));
+    h.request(ID2, "web/index.html");
+    for n in 1..=2 {
+        h.tick();
+        h.shared.borrow_mut().alive = false;
+        h.pump();
+        assert_eq!(h.phase(ID), Some(Phase::Queued), "silent run {n}");
+    }
+    h.tick();
+    h.shared.borrow_mut().alive = false;
+    h.pump();
+    let why = "the render process ended 3 times without a word: Gtk-WARNING: cannot open display";
+    for id in [ID, ID2] {
+        assert_eq!(h.state(id).state, Phase::Unavailable, "{id}");
+        assert_eq!(h.state(id).error.as_deref(), Some(why), "{id}");
+    }
+    assert!(h.log().contains(&format!("unavailable: {why}")));
+    for _ in 0..3 {
+        h.advance(SCAN_EVERY);
+        h.tick();
+    }
+    assert_eq!(h.starts().len(), 3, "nothing starts again this session");
+}
+
+#[test]
+fn a_webview_that_cannot_start_makes_the_session_unavailable_not_the_job_failed() {
+    let mut h = Harness::new("sup-no-build");
+    h.request(ID, "web/index.html");
+    h.tick();
+    h.send(
+        FromHost::Unavailable {
+            why: "the webview didn't start: no GL".into(),
+        },
+        vec![],
+    );
+    h.pump();
+    assert_eq!(h.state(ID).state, Phase::Unavailable);
+    assert_eq!(
+        h.state(ID).error.as_deref(),
+        Some("the webview didn't start: no GL")
+    );
+}
+
+#[test]
+fn memory_is_sampled_while_rendering_and_read_after_the_kill() {
+    let mut h = Harness::new("sup-sample");
+    h.shared.borrow_mut().processes = Some(5);
+    h.request(ID, "web/index.html");
+    h.tick();
+    h.advance(Duration::from_millis(249));
+    h.tick();
+    assert_eq!(h.shared.borrow().samples, 0);
+    h.advance(Duration::from_millis(1));
+    h.tick();
+    assert_eq!(h.shared.borrow().samples, 1);
+    h.advance(SAMPLE_EVERY);
+    h.tick();
+    assert_eq!(h.shared.borrow().samples, 2);
+    h.send(FromHost::Prepared { frames: 1 }, vec![]);
+    h.send_frames(0..1);
+    h.send(FromHost::Done, vec![]);
+    h.pump();
+    assert_eq!(h.phase(ID), Some(Phase::Done));
+    assert_eq!(
+        h.shared.borrow().calls,
+        ["kill", "peak"],
+        "killed first, then read"
+    );
+    assert!(
+        h.log()
+            .contains("peak 7 MB, 5 processes at most, 0 left after the kill"),
+        "{}",
+        h.log()
+    );
+}
+
+#[test]
+fn a_pack_that_cannot_be_finished_fails_the_job_and_leaves_no_part() {
+    let mut h = Harness::new("sup-unfinished");
+    h.request(ID, "web/index.html");
+    h.tick();
+    h.send(FromHost::Prepared { frames: 1 }, vec![]);
+    h.send_frames(0..1);
+    h.pump();
+    let pack = h.paths.pack(ADDON, ID);
+    assert!(pack::part_path(&pack).is_file());
+    std::fs::create_dir_all(pack.join("in-the-way")).unwrap();
+    h.send(FromHost::Done, vec![]);
+    h.pump();
+    assert_eq!(h.phase(ID), Some(Phase::Failed));
+    assert!(h.state(ID).error.unwrap().starts_with("can't finish the pack"));
+    assert!(!pack::part_path(&pack).exists());
 }

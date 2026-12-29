@@ -247,6 +247,14 @@ pub struct Writer {
     limit: u64,
 }
 
+/// The final header, and the file cut at the end of its last frame.
+fn seal(file: &mut File, frames: u32, end: u64) -> io::Result<()> {
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&header(frames, end))?;
+    file.set_len(end)?;
+    file.sync_all()
+}
+
 impl Writer {
     /// A new part for `frames` frames (1..=1500), replacing any part already there.
     pub fn create(pack: &Path, frames: u32) -> io::Result<Self> {
@@ -260,12 +268,7 @@ impl Writer {
             std::fs::create_dir_all(dir)?;
         }
         let part = part_path(pack);
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&part)?;
+        let mut file = crate::file::create_fresh(&part, true)?;
         file.write_all(&header(frames, 0))?;
         file.write_all(&vec![0u8; (INDEX_ENTRY * u64::from(frames)) as usize])?;
         Ok(Self {
@@ -284,7 +287,11 @@ impl Writer {
     /// deleted then).
     pub fn resume(pack: &Path) -> io::Result<Option<Self>> {
         let part = part_path(pack);
-        let mut file = match OpenOptions::new().read(true).write(true).open(&part) {
+        if crate::file::is_link(&part) {
+            crate::file::remove_stale(&part)?;
+            return Ok(None);
+        }
+        let mut file = match crate::file::no_follow(OpenOptions::new().read(true).write(true)).open(&part) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
@@ -374,18 +381,31 @@ impl Writer {
         Ok(())
     }
 
-    /// Writes the final header and renames the part to the pack. Every frame must be written.
-    pub fn finish(mut self) -> io::Result<PathBuf> {
-        if self.written != self.frames {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "frames are missing"));
+    /// Writes the final header and renames the part to the pack. Every frame must be written. If any step fails,
+    /// the part is deleted.
+    pub fn finish(self) -> io::Result<PathBuf> {
+        let Self {
+            mut file,
+            part,
+            pack,
+            frames,
+            written,
+            end,
+            ..
+        } = self;
+        let sealed = if written == frames {
+            seal(&mut file, frames, end)
+        } else {
+            Err(io::Error::new(io::ErrorKind::InvalidData, "frames are missing"))
+        };
+        drop(file);
+        match sealed.and_then(|()| std::fs::rename(&part, &pack)) {
+            Ok(()) => Ok(pack),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                Err(e)
+            }
         }
-        self.file.seek(SeekFrom::Start(0))?;
-        self.file.write_all(&header(self.frames, self.end))?;
-        self.file.set_len(self.end)?;
-        self.file.sync_all()?;
-        drop(self.file);
-        std::fs::rename(&self.part, &self.pack)?;
-        Ok(self.pack)
     }
 
     /// Deletes the part.
@@ -486,6 +506,44 @@ mod tests {
         let w = Writer::resume(&pack).unwrap().unwrap();
         assert_eq!(w.written(), 1);
         assert_eq!(w.bytes(), data_offset(5) + frame(0).len() as u64);
+    }
+
+    #[test]
+    fn a_pack_that_cannot_be_finished_leaves_no_part() {
+        let dir = TempDir::new("pack-unfinished");
+        let pack = dir.path().join("job.swseq");
+        let mut w = Writer::create(&pack, 2).unwrap();
+        w.append(&frame(0)).unwrap();
+        w.append(&frame(1)).unwrap();
+        // A folder where the pack goes: the rename fails.
+        std::fs::create_dir_all(pack.join("in-the-way")).unwrap();
+        assert!(w.finish().is_err());
+        assert!(!part_path(&pack).exists());
+
+        let other = dir.path().join("short.swseq");
+        let mut w = Writer::create(&other, 2).unwrap();
+        w.append(&frame(0)).unwrap();
+        assert!(w.finish().is_err());
+        assert!(!part_path(&other).exists());
+        assert!(!other.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_part_is_never_written_through() {
+        let dir = TempDir::new("pack-link");
+        let outside = dir.path().join("outside.bin");
+        std::fs::write(&outside, "keep").unwrap();
+        let pack = dir.path().join("job.swseq");
+        std::os::unix::fs::symlink(&outside, part_path(&pack)).unwrap();
+        assert!(Writer::resume(&pack).unwrap().is_none());
+        assert!(!part_path(&pack).exists());
+        std::os::unix::fs::symlink(&outside, part_path(&pack)).unwrap();
+        let mut w = Writer::create(&pack, 1).unwrap();
+        w.append(&frame(0)).unwrap();
+        w.finish().unwrap();
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
+        assert_eq!(count(&pack), Some(1));
     }
 
     #[test]

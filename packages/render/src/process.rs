@@ -3,16 +3,18 @@
 //! Windows: the process starts below normal priority (which the processes it starts inherit) with no console, and
 //! before it is told anything it goes into a job object that holds every process it starts (the WebView2 browser,
 //! GPU and renderer processes): together they may use 3 GiB, and they all die when the job is terminated or its
-//! last handle closes, which happens when the launcher side exits in any way.
+//! last handle closes, which happens when `swofty run` exits in any way.
 //!
 //! Linux: the process starts in its own process group at nice 19 and gets SIGKILL when the thread that started it
-//! ends. Killing sends SIGKILL to the whole group, which holds the WebKitGTK web and network processes.
+//! ends. Killing sends SIGKILL to the whole group, which holds the WebKitGTK web and network processes. The group's
+//! memory and size are read every 250 ms while it renders, as nothing is left to read once it is killed.
 //!
 //! The process waits for the `start` line before it does anything, and ends itself when the heartbeat on its stdin
 //! stops or its parent is gone.
 
 use std::ffi::OsString;
-use std::io::{BufReader, Write};
+use std::fs::OpenOptions;
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, sync_channel};
@@ -21,6 +23,13 @@ use std::time::Duration;
 use crate::protocol::{self, Start, ToHost};
 use crate::supervisor::{Host, Recv, Spawn};
 use crate::{HOST_ENV, NO_RENDER_ENV, Paths};
+
+/// After a kill, how long to wait for the job object to empty, so the next render process never finds the last
+/// one's WebView2 processes holding `<data>/render/webview`.
+#[cfg(windows)]
+pub const KILL_WAIT: Duration = Duration::from_secs(2);
+/// How much of the end of the render process's stderr a reason quotes.
+const STDERR_TAIL: u64 = 160;
 
 /// The program that hosts the webview, and its arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +117,13 @@ pub struct ProcessHost {
     /// The process was waited for, so its id may belong to another process now.
     #[cfg(unix)]
     reaped: bool,
+    stderr_log: PathBuf,
+    /// The most memory the group used, by the samples taken while it ran.
+    #[cfg(target_os = "linux")]
+    peak: Option<u64>,
+    /// The group's size at the last sample.
+    #[cfg(target_os = "linux")]
+    processes: Option<u32>,
 }
 
 impl ProcessHost {
@@ -116,7 +132,7 @@ impl ProcessHost {
         if let Some(dir) = stderr_log.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let stderr = std::fs::File::create(stderr_log)
+        let stderr = crate::file::create_fresh(stderr_log, false)
             .map(Stdio::from)
             .unwrap_or_else(|_| Stdio::null());
         let mut command = Command::new(&located.program);
@@ -151,6 +167,11 @@ impl ProcessHost {
             killed: false,
             #[cfg(unix)]
             reaped: false,
+            stderr_log: stderr_log.to_path_buf(),
+            #[cfg(target_os = "linux")]
+            peak: None,
+            #[cfg(target_os = "linux")]
+            processes: None,
         };
         let stdout = stdout.ok_or("no stdout")?;
         std::thread::Builder::new()
@@ -248,14 +269,78 @@ impl Host for ProcessHost {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+        self.after_kill();
+    }
+
+    fn sample(&mut self) {
+        if !self.killed {
+            self.platform_sample();
+        }
+    }
+
+    fn processes(&mut self) -> Option<u32> {
+        self.platform_processes()
     }
 
     fn peak_memory(&mut self) -> Option<u64> {
         self.platform_peak_memory()
     }
+
+    fn stderr_tail(&mut self) -> Option<String> {
+        tail(&self.stderr_log, STDERR_TAIL)
+    }
 }
 
 impl ProcessHost {
+    /// Waits for the job to empty: TerminateJobObject only starts the processes' end.
+    #[cfg(windows)]
+    fn after_kill(&mut self) {
+        let until = std::time::Instant::now() + KILL_WAIT;
+        while self.job.active_processes().is_some_and(|n| n > 0) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The group is gone; its last sample is no longer its size.
+    #[cfg(target_os = "linux")]
+    fn after_kill(&mut self) {
+        self.processes = None;
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    fn after_kill(&mut self) {}
+
+    /// The job keeps its own numbers.
+    #[cfg(windows)]
+    fn platform_sample(&mut self) {}
+
+    #[cfg(target_os = "linux")]
+    fn platform_sample(&mut self) {
+        let (processes, bytes) = group_usage(self.child.id());
+        self.processes = Some(processes);
+        if bytes > 0 {
+            self.peak = Some(self.peak.map_or(bytes, |p| p.max(bytes)));
+        }
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    fn platform_sample(&mut self) {}
+
+    #[cfg(windows)]
+    fn platform_processes(&self) -> Option<u32> {
+        self.job.active_processes()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn platform_processes(&self) -> Option<u32> {
+        self.processes
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    fn platform_processes(&self) -> Option<u32> {
+        None
+    }
+
     #[cfg(windows)]
     fn platform_peak_memory(&self) -> Option<u64> {
         self.job.peak_memory()
@@ -263,13 +348,27 @@ impl ProcessHost {
 
     #[cfg(target_os = "linux")]
     fn platform_peak_memory(&self) -> Option<u64> {
-        group_peak_memory(self.child.id())
+        self.peak
     }
 
     #[cfg(not(any(windows, target_os = "linux")))]
     fn platform_peak_memory(&self) -> Option<u64> {
         None
     }
+}
+
+/// The last `bytes` of a file on one line, control characters dropped. `None` when there is nothing.
+fn tail(path: &Path, bytes: u64) -> Option<String> {
+    let mut file = crate::file::no_follow(OpenOptions::new().read(true))
+        .open(path)
+        .ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(bytes))).ok()?;
+    let mut end = Vec::new();
+    file.take(bytes).read_to_end(&mut end).ok()?;
+    let text = crate::hostlog::clean(&String::from_utf8_lossy(&end));
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty()).then_some(text)
 }
 
 impl Drop for ProcessHost {
@@ -324,11 +423,15 @@ fn kill_group(pid: u32) {
     }
 }
 
-/// The sum of the peak resident memory of the processes in the group `pgid` leads.
+/// How many processes the group `pgid` leads holds, and the sum of their peak resident memory.
 #[cfg(target_os = "linux")]
-fn group_peak_memory(pgid: u32) -> Option<u64> {
+fn group_usage(pgid: u32) -> (u32, u64) {
+    let mut processes = 0u32;
     let mut total = 0u64;
-    for entry in std::fs::read_dir("/proc").ok()?.flatten() {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return (0, 0);
+    };
+    for entry in entries.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else {
             continue;
         };
@@ -338,6 +441,7 @@ fn group_peak_memory(pgid: u32) -> Option<u64> {
         if stat_pgrp(&stat) != Some(pgid) {
             continue;
         }
+        processes += 1;
         let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
             continue;
         };
@@ -350,7 +454,7 @@ fn group_peak_memory(pgid: u32) -> Option<u64> {
             total += kb * 1024;
         }
     }
-    (total > 0).then_some(total)
+    (processes, total)
 }
 
 /// The process group in a `/proc/<pid>/stat` line (field 5, after the `(comm)` that may hold spaces).
@@ -436,7 +540,6 @@ mod windows_job {
                 .filter(|&b| b > 0)
         }
 
-        #[cfg(test)]
         pub fn active_processes(&self) -> Option<u32> {
             use windows::Win32::System::JobObjects::{
                 JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
@@ -585,8 +688,45 @@ mod tests {
             "the grandchild is in the host's group"
         );
         assert!(!gone(grandchild));
+        host.sample();
+        assert!(
+            host.processes().is_some_and(|n| n >= 2),
+            "the sample counts the group"
+        );
+        assert!(host.peak_memory().is_some_and(|b| b > 0));
         host.kill();
         assert!(wait_for(|| gone(grandchild)), "the grandchild outlived the kill");
+        assert_eq!(host.processes(), None, "no stale count after the kill");
+        assert!(
+            host.peak_memory().is_some(),
+            "the peak sampled before the kill stays"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_end_of_stderr_is_kept_and_a_link_there_is_not_followed() {
+        let dir = TempDir::new("process-stderr");
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        let log = dir.path().join("stderr.log");
+        std::os::unix::fs::symlink(&outside, &log).unwrap();
+        let script = r#"read line; printf 'starting\nGtk-WARNING: \033[1mcannot open display\r\n' >&2"#;
+        let mut host = ProcessHost::start(&sh(script), &log, &start()).unwrap();
+        let mut ended = false;
+        for _ in 0..100 {
+            if matches!(host.recv(Duration::from_millis(50)), Recv::Gone) {
+                ended = true;
+                break;
+            }
+        }
+        assert!(ended);
+        assert_eq!(
+            host.stderr_tail().as_deref(),
+            Some("starting Gtk-WARNING: [1mcannot open display")
+        );
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
+        assert!(!crate::file::is_link(&log));
     }
 
     #[cfg(target_os = "linux")]
@@ -683,7 +823,7 @@ mod tests {
         }
         assert!(both, "cmd and the ping it started are both in the job");
         host.kill();
-        assert_eq!(host.job.active_processes(), Some(0));
+        assert_eq!(host.processes(), Some(0), "the kill waits for the job to empty");
     }
 
     #[cfg(windows)]

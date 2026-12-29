@@ -1,7 +1,10 @@
-//! The render service: a thread in the process that runs the game. It reads the gate every 50 ms while a job
-//! waits or renders, and stops (killing any render) when dropped, as when the game exits.
+//! The render service: a thread in `swofty run`, the process that follows the game. It reads the gate every 50 ms
+//! while a job waits or renders, and stops (killing any render) when dropped, as when the game exits. One service
+//! renders per data folder: a second `swofty run` on it doesn't start one.
 
 use std::collections::HashMap;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,10 +34,14 @@ pub struct Options {
 pub struct Service {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// Released after the thread ends, so the next service never meets this one's render process.
+    _lock: File,
 }
 
 impl Service {
-    pub fn start(options: Options) -> std::io::Result<Self> {
+    /// Starts the service, unless another process already runs one for this data folder (`WouldBlock`).
+    pub fn start(options: Options) -> io::Result<Self> {
+        let lock = lock(&Paths::new(&options.data))?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
@@ -43,7 +50,32 @@ impl Service {
         Ok(Self {
             stop,
             thread: Some(thread),
+            _lock: lock,
         })
+    }
+}
+
+/// The data folder's service lock, held until the file is closed.
+fn lock(paths: &Paths) -> io::Result<File> {
+    let path = paths.service_lock();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let file = crate::file::no_follow(
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false),
+    )
+    .open(&path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "another `swofty run` renders for this data folder",
+        )),
+        Err(TryLockError::Error(e)) => Err(e),
     }
 }
 
@@ -176,5 +208,24 @@ mod tests {
         let state = state.expect("a state file");
         assert_eq!(state.state, crate::state::Phase::Unavailable);
         assert!(state.error.unwrap().starts_with("no render host"));
+    }
+
+    #[test]
+    fn one_service_renders_per_data_folder() {
+        let dir = TempDir::new("service-lock");
+        let options = || Options {
+            data: dir.path().to_path_buf(),
+            addons: HashMap::new(),
+            game_path: |p| p.display().to_string(),
+            host: Some(dir.path().join("no-such-host")),
+        };
+        let first = Service::start(options()).unwrap();
+        let second = Service::start(options())
+            .err()
+            .expect("a second service is refused");
+        assert_eq!(second.kind(), io::ErrorKind::WouldBlock);
+        drop(first);
+        let third = Service::start(options()).expect("the lock goes with the first service");
+        drop(third);
     }
 }

@@ -7,6 +7,7 @@
 //! `swofty-ads render` on Linux, which the supervisor kills whenever the game's gate closes.
 
 pub mod cache;
+pub mod file;
 pub mod gate;
 pub mod hostlog;
 pub mod job;
@@ -83,6 +84,11 @@ impl Paths {
     /// The render process's stderr, replaced at each start.
     pub fn host_stderr(&self) -> PathBuf {
         self.render().join("host-stderr.log")
+    }
+
+    /// Held by the one service that renders for this data folder.
+    pub fn service_lock(&self) -> PathBuf {
+        self.render().join("service.lock")
     }
 }
 

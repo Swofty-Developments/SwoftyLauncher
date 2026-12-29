@@ -1,5 +1,5 @@
 //! What the render process answers on the `swofty-render` scheme. The add-on's folder is the root: a request
-//! reaches only a file inside it, symlinks resolved, and `/__swofty/*` is the launcher's own. Nothing else is
+//! reaches only a file inside it, symlinks resolved, and `/__swofty/*` is the service's own. Nothing else is
 //! served, and the webview may navigate nowhere else.
 
 use std::fmt::Write as _;

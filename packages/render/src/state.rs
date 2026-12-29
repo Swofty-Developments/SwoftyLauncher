@@ -1,7 +1,7 @@
 //! State files (`<data>/render/jobs/<addon>/<job>.state`): what the launcher tells the core about a job.
 
 use serde::{Deserialize, Serialize};
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -49,7 +49,9 @@ pub fn write(path: &Path, state: &State) -> io::Result<()> {
     part.push(".part");
     let part = std::path::PathBuf::from(part);
     let text = serde_json::to_vec(state).map_err(io::Error::other)?;
-    std::fs::write(&part, text)?;
+    let mut file = crate::file::create_fresh(&part, false)?;
+    file.write_all(&text)?;
+    drop(file);
     let mut tries = 0;
     loop {
         match std::fs::rename(&part, path) {
@@ -127,5 +129,26 @@ mod tests {
         write(&path, &rendering).unwrap();
         assert_eq!(read(&path), Some(rendering));
         assert!(!dir.path().join("x.state.part").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_at_the_part_is_never_written_through() {
+        let dir = crate::testing::TempDir::new("state-link");
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        let path = dir.path().join("x.state");
+        std::os::unix::fs::symlink(&outside, dir.path().join("x.state.part")).unwrap();
+        let queued = State {
+            state: Phase::Queued,
+            frame: 0,
+            frames: 0,
+            pack: None,
+            error: None,
+        };
+        write(&path, &queued).unwrap();
+        assert_eq!(read(&path), Some(queued));
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
+        assert!(!crate::file::is_link(&path));
     }
 }

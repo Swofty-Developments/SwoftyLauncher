@@ -25,15 +25,29 @@ impl HostLog {
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
+        let Ok(mut file) =
+            crate::file::no_follow(std::fs::OpenOptions::new().create(true).append(true)).open(&self.path)
         else {
             return;
         };
-        let _ = writeln!(file, "{} {}", stamp(SystemTime::now()), text.replace('\n', " "));
+        let _ = writeln!(file, "{} {}", stamp(SystemTime::now()), clean(text));
     }
+}
+
+/// `text` on one line: line breaks, escape sequences' ESC, other control characters and bidirectional overrides
+/// become spaces, so a page's error text can't forge or hide lines.
+pub fn clean(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control()
+                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// `2026-12-29T11:15:03Z`.
@@ -67,6 +81,20 @@ fn civil(days: i64) -> (i64, u32, u32) {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_line_stays_one_plain_line() {
+        assert_eq!(
+            clean("a\r\nb\u{1b}[31mc\u{7}d\u{202e}e\u{85}f\tg"),
+            "a  b [31mc d e f g"
+        );
+        let dir = crate::testing::TempDir::new("hostlog-clean");
+        let log = HostLog::open(dir.path().join("host.log"));
+        log.line("page error: x\r\n2026-01-01T00:00:00Z done fake");
+        let text = std::fs::read_to_string(dir.path().join("host.log")).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text:?}");
+        assert!(!text.contains('\r'));
+    }
 
     #[test]
     fn stamps_are_utc_iso_times() {

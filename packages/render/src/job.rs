@@ -392,7 +392,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_junction_or_link_out_of_the_addon_is_refused() {
+    fn a_symlink_out_of_the_addon_is_refused_where_symlinks_can_be_made() {
         let f = Fixture::new("job-symlink");
         let outside = f.dir.path().join("outside");
         std::fs::create_dir_all(&outside).unwrap();
@@ -407,6 +407,34 @@ mod tests {
             f.load(&found),
             Err("the page is outside the add-on's folder".into())
         );
+    }
+
+    /// Any account can make a junction, so this one never skips.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_out_of_the_addon_is_refused() {
+        let f = Fixture::new("job-junction");
+        let outside = f.dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("page.html"), "x").unwrap();
+        let web = f.addons[ADDON].join("web");
+        let made = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(web.join("junction"))
+            .arg(&outside)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        assert!(web.join("junction/page.html").is_file(), "the junction works");
+        let found = f.write(&f.job("web/junction/page.html"));
+        assert_eq!(
+            f.load(&found),
+            Err("the page is outside the add-on's folder".into())
+        );
+        let root = std::fs::canonicalize(&f.addons[ADDON]).unwrap();
+        assert_eq!(inside(&root, "web/junction/page.html"), None);
     }
 
     #[test]
