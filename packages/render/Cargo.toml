@@ -1,0 +1,43 @@
+[package]
+name = "swofty-render"
+description = "Renders the videos add-ons ask for from a web page, in a hidden webview while the player is not driving"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The webview side: `swofty-launcher.exe render-host` on Windows, `swofty-ads render` on Linux.
+host = ["dep:base64", "dep:wry", "dep:webview2-com", "dep:windows-core", "dep:gtk", "dep:webkit2gtk"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64 = { workspace = true, optional = true }
+wry = { version = "0.57.2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = { version = "0.39", optional = true }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = { version = "0.62", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }
+webkit2gtk = { version = "2.0", features = ["v2_38"], optional = true }
+
+[lints]
+workspace = true

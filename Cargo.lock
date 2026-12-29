@@ -8781,7 +8781,9 @@ name = "swofty-ads-helper"
 version = "1.13.72"
 dependencies = [
  "gtk",
+ "serde_json",
  "swofty-ads",
+ "swofty-render",
  "wry",
 ]
 
@@ -8805,6 +8807,7 @@ dependencies = [
  "swofty-builtins",
  "swofty-core",
  "swofty-formats",
+ "swofty-render",
  "swofty-shaders",
 ]
 
@@ -8886,6 +8889,7 @@ dependencies = [
  "swofty-formats",
  "swofty-i18n",
  "swofty-preview",
+ "swofty-render",
  "swofty-shaders",
  "tokio",
  "ureq",
@@ -8925,6 +8929,22 @@ dependencies = [
  "wgpu",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "swofty-render"
+version = "1.13.72"
+dependencies = [
+ "base64 0.23.1",
+ "gtk",
+ "libc",
+ "serde",
+ "serde_json",
+ "webkit2gtk",
+ "webview2-com",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "wry",
 ]
 
 [[package]]
