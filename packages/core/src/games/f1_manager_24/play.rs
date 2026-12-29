@@ -1399,7 +1399,7 @@ pub fn stale_look(root: &Path, game_dir: &Path) -> Option<StaleLook> {
 
 fn outdated(mounted: &str, mounted_own_team: Option<bool>, want: Look) -> Option<StaleLook> {
     let own_team = mounted_own_team.is_some_and(|m| m != want.custom_team);
-    (own_team || want.id_or_stock() != mounted).then(|| StaleLook {
+    (own_team || want.id_or_stock() != mounted).then_some(StaleLook {
         own_team: own_team && want.custom_team,
         career: want.name,
     })
