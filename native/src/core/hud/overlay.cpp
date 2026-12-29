@@ -1,6 +1,7 @@
 #include "core/runtime/runtime.hpp"
 
 #include "core/hud/overlay/overlay.hpp"
+#include "core/hud/overlay/render_jobs.hpp"
 #include "core/frontend/main_menu.hpp"
 #include "core/frontend/keybind_capture.hpp"
 #include "core/frontend/setting_graph_paint.hpp"
@@ -160,6 +161,7 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
         return;
     static const uint32_t probe = perf::probe("core", "overlay present");
     perf::Scope timed(probe);
+    hud::render_jobs::present(sc);
     if (renderer.sequences.any()) {
         // Before the frame may turn out empty: an addon that closed its sequence or stopped painting draws nothing.
         std::lock_guard<std::mutex> g(render_lock);

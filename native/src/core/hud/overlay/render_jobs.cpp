@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include "core/hud/overlay/render_jobs.hpp"
 #include "core/hud/overlay/render_jobs_logic.hpp"
 
 #include "core/apply/moments.hpp"
@@ -18,26 +19,27 @@
 #include <swofty/mixin.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 // The core's side of addon videos the launcher renders (render_jobs_logic.hpp has the contract's pure parts). An addon's
-// request writes a job file; its state reads the launcher's state file; the gate record goes out from a worker, and only
-// while a job this game asked for has not settled, so a game without render jobs writes nothing.
+// request writes a job file; the worker reads the launcher's state files and state() answers from what it read; the
+// gate record goes out from the worker, and only while a job of this launch has not settled, so a game without render
+// jobs writes nothing.
 
 namespace hud::render_jobs {
 
 namespace {
 
 constexpr uint64_t TICK_MS = 50, KEEP_MS = 1000, STATES_EVERY_MS = 500, ADAPTER_RETRY_MS = 2000;
-// A request rewrites its job file at most this often, so the launcher's cache sees the job asked for again.
-constexpr uint64_t REWRITE_MS = 10 * 60 * 1000;
 constexpr size_t TOLD_MAX = 256;
 
 struct Caller {
@@ -51,15 +53,9 @@ Caller caller(const void *from)
     return c;
 }
 
-struct Tracked {
-    std::string addon, job;
-    uint32_t state = 0;
-    uint64_t written_ms = 0;
-};
-
 struct Jobs {
     std::mutex lock;
-    std::map<std::string, Tracked> tracked;
+    Book book;
     std::set<std::string> told;
 };
 
@@ -69,6 +65,22 @@ Jobs &jobs()
     static Jobs *j = new Jobs;
     return *j;
 }
+
+// The game's GPU, handed from the render thread to the worker.
+struct Gpu {
+    std::mutex lock;
+    IDXGIAdapter3 *adapter = nullptr;
+    uint32_t vendor = 0, device = 0;
+    const char *failed = nullptr;
+};
+
+Gpu &gpu()
+{
+    static Gpu *g = new Gpu;
+    return *g;
+}
+
+constinit std::atomic<bool> gpu_asked{false};
 
 void tick();
 
@@ -89,14 +101,20 @@ void make_dirs(const std::wstring &dir)
         CreateDirectoryW(dir.substr(0, i).c_str(), nullptr);
 }
 
-bool exists(const std::wstring &path)
+uint64_t ticks(const FILETIME &ft) { return uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime; }
+
+// A file, not a folder, and its last write.
+bool file_time(const std::wstring &path, uint64_t &time)
 {
-    DWORD a = GetFileAttributesW(path.c_str());
-    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return false;
+    time = ticks(a.ftLastWriteTime);
+    return true;
 }
 
 // Shares delete, so the launcher's rename of a new state file over this one goes ahead while it is read.
-std::string read_shared(const std::wstring &path, size_t limit)
+std::string read_shared(const std::wstring &path, size_t limit, uint64_t &time)
 {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -104,7 +122,10 @@ std::string read_shared(const std::wstring &path, size_t limit)
         return {};
     std::string out;
     LARGE_INTEGER size{};
-    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && uint64_t(size.QuadPart) <= limit) {
+    FILETIME written{};
+    if (GetFileTime(f, nullptr, nullptr, &written) && GetFileSizeEx(f, &size) && size.QuadPart > 0 &&
+        uint64_t(size.QuadPart) <= limit) {
+        time = ticks(written);
         out.resize(size_t(size.QuadPart));
         DWORD got = 0;
         if (!ReadFile(f, out.data(), DWORD(out.size()), &got, nullptr) || got != out.size())
@@ -151,40 +172,36 @@ struct Read {
     std::string pack;
 };
 
-// The job as the launcher left it. Unknown without a job file; queued without a whole state file. A done job's pack is
-// where the data folder puts it, in the game's own path for it, and must be there.
+// The job as the launcher left it (seen() has the rules). Unknown without a job file. A done job's pack is where the
+// data folder puts it, in the game's own path for it.
 Read read_job(const std::wstring &root, const std::string &addon, const std::string &job)
 {
     Read r;
+    Found f;
     std::wstring dir = jobs_dir(root, addon), name = ::runtime::wide(job);
-    if (!exists(dir + name + L".json"))
+    f.job = file_time(dir + name + L".json", f.job_time);
+    if (!f.job)
         return r;
     r.known = true;
-    if (!parse_state(read_shared(dir + name + L".state", STATE_FILE_MAX), r.s))
-        r.s = JobState{};
-    if (r.s.state != SWOFTY_RENDER_DONE)
-        return r;
-    std::wstring pack = root + L"cache\\render\\" + ::runtime::wide(addon) + L"\\" + name + L".swseq";
-    uint64_t size = 0;
-    r.pack = ::runtime::narrow(pack);
-    if (!::runtime::file_size(pack, &size) || !size) {
-        r.s.state = SWOFTY_RENDER_FAILED;
-        r.s.error = "the finished pack is missing from the launcher's cache";
-        r.pack.clear();
-    } else if (r.pack.size() >= sizeof(SwoftyRenderState::pack)) {
-        r.s.state = SWOFTY_RENDER_FAILED;
-        r.s.error = "the pack's path is longer than " + std::to_string(sizeof(SwoftyRenderState::pack) - 1) + " bytes";
-        r.pack.clear();
+    f.state = parse_state(read_shared(dir + name + L".state", STATE_FILE_MAX, f.state_time), f.s);
+    if (f.state && f.s.state == SWOFTY_RENDER_DONE) {
+        std::wstring pack = root + L"cache\\render\\" + ::runtime::wide(addon) + L"\\" + name + L".swseq";
+        uint64_t size = 0;
+        f.pack = ::runtime::file_size(pack, &size) && size;
+        r.pack = ::runtime::narrow(pack);
+        f.pack_fits = r.pack.size() < sizeof(SwoftyRenderState::pack);
     }
+    r.s = seen(f, sizeof(SwoftyRenderState::pack) - 1);
+    if (r.s.state != SWOFTY_RENDER_DONE)
+        r.pack.clear();
     return r;
 }
 
-// Under the jobs lock: logs the job's state when it changes.
+// Under the jobs lock: takes a read and logs the job's state when it changes.
 void note(Tracked &t, const Read &r)
 {
-    if (t.state == r.s.state)
+    if (!Book::update(t, r.s, r.pack))
         return;
-    t.state = r.s.state;
     if (r.s.state == SWOFTY_RENDER_DONE)
         swofty::log("[render] %s job %s: done (%u frames), pack %s (the launcher wrote %s)", t.addon.c_str(), t.job.c_str(),
                     r.s.frames, r.pack.c_str(), r.s.launcher_pack.empty() ? "no path" : r.s.launcher_pack.c_str());
@@ -225,62 +242,65 @@ int rq_available()
 
 int request(const Caller &c, SwoftyText page, SwoftyText input, char *out, size_t cap)
 {
+    std::string_view pv(page.data ? page.data : "", page.data ? page.size : 0);
+    std::string_view iv(input.data ? input.data : "", input.data ? input.size : 0);
     std::string who = c.id.empty() ? c.dll : c.id, why;
     if (out && cap)
         out[0] = 0;
+    if (iv.size() > JOB_FILE_MAX)
+        return refuse(who, "request", SWOFTY_ASSET_INVALID,
+                      "the input is " + std::to_string(iv.size()) + " bytes; the job file holds at most " +
+                          std::to_string(JOB_FILE_MAX));
     if (c.id.empty() || !addon_ok(c.id))
         return refuse(who, "request", SWOFTY_ASSET_INVALID, "no addon in settings.json lists " + c.dll + " under a usable id");
     if (!may_request(why))
         return refuse(who, "request", SWOFTY_ASSET_UNAVAILABLE, why);
     if (!out || cap < JOB_CHARS + 1)
         return refuse(who, "request", SWOFTY_ASSET_INVALID, "the job id buffer holds fewer than 33 bytes");
-    std::string_view pv(page.data ? page.data : "", page.data ? page.size : 0);
-    std::string_view iv(input.data ? input.data : "", input.data ? input.size : 0);
     if (!page_ok(pv, why))
         return refuse(who, "request", SWOFTY_ASSET_INVALID, why);
+    size_t size = job_file_size(c.id, pv, iv);
+    if (size > JOB_FILE_MAX)
+        return refuse(who, "request", SWOFTY_ASSET_INVALID,
+                      "the job file for " + std::string(pv) + " would be " + std::to_string(size) + " bytes; the most is " +
+                          std::to_string(JOB_FILE_MAX));
     if (!json_ok(iv, INPUT_DEPTH_MAX))
         return refuse(who, "request", SWOFTY_ASSET_INVALID,
                       "the input for " + std::string(pv) + " is not JSON (UTF-8, nested at most " +
-                          std::to_string(INPUT_DEPTH_MAX) + " deep)");
-    std::string id = job_id(c.id, pv, iv), text = job_file(c.id, id, pv, iv);
-    if (text.size() > JOB_FILE_MAX)
-        return refuse(who, "request", SWOFTY_ASSET_INVALID,
-                      "the job file for " + std::string(pv) + " would be " + std::to_string(text.size()) +
-                          " bytes; the most is " + std::to_string(JOB_FILE_MAX));
-    const std::wstring &root = ::runtime::state_root();
-    std::wstring dir = jobs_dir(root, c.id), file = dir + ::runtime::wide(id) + L".json";
-    std::string key = c.id + "/" + id;
+                          std::to_string(INPUT_DEPTH_MAX) + " deep, numbers that fit a double)");
+    std::string id = job_id(c.id, pv, iv);
     Jobs &j = jobs();
-    uint64_t now = ::runtime::OffThread::now_ms(), written = 0;
+    uint64_t now = ::runtime::OffThread::now_ms();
+    bool waits = false, cached = false;
     {
         std::lock_guard<std::mutex> g(j.lock);
-        auto it = j.tracked.find(key);
-        if (it != j.tracked.end())
-            written = it->second.written_ms;
+        Tracked *t = j.book.find(c.id, id);
+        if (!Book::rewrite_due(t, now)) {
+            cached = true;
+            waits = !settled(t->s.state);
+        }
     }
-    bool write = !written || now - written >= REWRITE_MS || !exists(file);
-    if (write) {
+    if (!cached) {
+        const std::wstring &root = ::runtime::state_root();
+        std::wstring dir = jobs_dir(root, c.id), file = dir + ::runtime::wide(id) + L".json";
+        std::string text = job_file(c.id, id, pv, iv);
         make_dirs(dir);
         DWORD err = 0;
         if (!write_atomic(file, text.data(), text.size(), err))
             return refuse(who, "request", SWOFTY_ASSET_UNAVAILABLE,
                           "could not write " + ::runtime::narrow(file) + " (error " + std::to_string(err) + ")");
-    }
-    Read r = read_job(root, c.id, id);
-    bool waits;
-    {
+        Read r = read_job(root, c.id, id);
         std::lock_guard<std::mutex> g(j.lock);
-        auto [it, fresh] = j.tracked.try_emplace(key, Tracked{c.id, id, 0, 0});
-        if (write)
-            it->second.written_ms = now;
+        auto [t, fresh] = j.book.track(c.id, id);
+        t->written_ms = now;
         if (fresh) {
-            it->second.state = r.s.state;
+            Book::update(*t, r.s, r.pack);
             swofty::log("[render] api: %s request %s (%.*s, %zu byte(s) of input) -> %s", c.id.c_str(), id.c_str(),
                         int(pv.size()), pv.data(), iv.size(), state_name(r.s.state));
         } else {
-            note(it->second, r);
+            note(*t, r);
         }
-        waits = !settled(it->second.state);
+        waits = !settled(t->s.state);
     }
     if (waits)
         worker().want();
@@ -293,6 +313,19 @@ int rq_request(SwoftyText page, SwoftyText input, char *out, size_t cap)
     return request(caller(__builtin_return_address(0)), page, input, out, cap);
 }
 
+void fill(const Tracked &t, SwoftyRenderState &full)
+{
+    memset(&full, 0, sizeof full);
+    full.size = sizeof full;
+    full.state = t.s.state;
+    full.frame = t.s.frame;
+    full.frames = t.s.frames;
+    copy_text(full.pack, sizeof full.pack, t.pack);
+    if (t.s.state == SWOFTY_RENDER_FAILED || t.s.state == SWOFTY_RENDER_UNAVAILABLE)
+        copy_text(full.error, sizeof full.error, t.s.error);
+}
+
+// From what the worker last read. A job not yet in the book is read here once, and from then on the worker reads it.
 int state(const Caller &c, const char *job, SwoftyRenderState *out)
 {
     if (!out || out->size < offsetof(SwoftyRenderState, pack))
@@ -302,25 +335,30 @@ int state(const Caller &c, const char *job, SwoftyRenderState *out)
     const std::wstring &root = ::runtime::state_root();
     if (root.empty())
         return SWOFTY_ASSET_UNAVAILABLE;
-    Read r = read_job(root, c.id, job);
-    if (!r.known)
-        return SWOFTY_ASSET_INVALID;
-    {
-        Jobs &j = jobs();
-        std::lock_guard<std::mutex> g(j.lock);
-        auto it = j.tracked.find(c.id + "/" + job);
-        if (it != j.tracked.end())
-            note(it->second, r);
-    }
+    Jobs &j = jobs();
     SwoftyRenderState full;
-    memset(&full, 0, sizeof full);
-    full.size = sizeof full;
-    full.state = r.s.state;
-    full.frame = r.s.frame;
-    full.frames = r.s.frames;
-    copy_text(full.pack, sizeof full.pack, r.pack);
-    if (r.s.state == SWOFTY_RENDER_FAILED || r.s.state == SWOFTY_RENDER_UNAVAILABLE)
-        copy_text(full.error, sizeof full.error, r.s.error);
+    bool have = false;
+    {
+        std::lock_guard<std::mutex> g(j.lock);
+        if (const Tracked *t = j.book.find(c.id, job)) {
+            fill(*t, full);
+            have = true;
+        }
+    }
+    if (!have) {
+        Read r = read_job(root, c.id, job);
+        if (!r.known)
+            return SWOFTY_ASSET_INVALID;
+        std::lock_guard<std::mutex> g(j.lock);
+        auto [t, fresh] = j.book.track(c.id, job);
+        if (fresh) {
+            Book::update(*t, r.s, r.pack);
+            swofty::log("[render] api: %s state %s -> %s (not requested this launch)", c.id.c_str(), job, state_name(r.s.state));
+        }
+        fill(*t, full);
+    }
+    if (!settled(full.state))
+        worker().want();
     uint32_t size = out->size;
     memcpy(out, &full, std::min<size_t>(size, sizeof full));
     out->size = size;
@@ -329,6 +367,7 @@ int state(const Caller &c, const char *job, SwoftyRenderState *out)
 
 int rq_state(const char *job, SwoftyRenderState *out) { return state(caller(__builtin_return_address(0)), job, out); }
 
+// Deletes the job file and the launcher's state for it, so a later request starts the job afresh.
 int cancel(const Caller &c, const char *job)
 {
     if (c.id.empty() || !addon_ok(c.id) || !job || !job_ok(job))
@@ -336,11 +375,13 @@ int cancel(const Caller &c, const char *job)
     const std::wstring &root = ::runtime::state_root();
     if (root.empty())
         return SWOFTY_ASSET_UNAVAILABLE;
-    bool deleted = DeleteFileW((jobs_dir(root, c.id) + ::runtime::wide(job) + L".json").c_str()) != 0, was;
+    std::wstring base = jobs_dir(root, c.id) + ::runtime::wide(job);
+    bool deleted = DeleteFileW((base + L".json").c_str()) != 0, was;
+    DeleteFileW((base + L".state").c_str());
     {
         Jobs &j = jobs();
         std::lock_guard<std::mutex> g(j.lock);
-        was = j.tracked.erase(c.id + "/" + job) != 0;
+        was = j.book.erase(c.id, job);
     }
     if (deleted || was)
         swofty::log("[render] api: %s cancel %s -> ok%s", c.id.c_str(), job, deleted ? "" : " (its job file was gone)");
@@ -352,11 +393,10 @@ int rq_cancel(const char *job) { return cancel(caller(__builtin_return_address(0
 // The worker's state; only tick touches it.
 struct Gate {
     // written: a write was tried since the gate started.
-    bool writing = false, written = false, room_read = false, room = false, adapter_tried = false, adapter_told = false;
-    bool dir_made = false;
+    bool writing = false, written = false, room_read = false, room = false, gpu_told = false, dir_made = false;
     size_t waiting = 0;
     uint32_t seq = 0, last_flags = 0, vendor = 0, device = 0;
-    uint64_t last_ms = 0, states_ms = 0, adapter_ms = 0;
+    uint64_t last_ms = 0, states_ms = 0, asked_ms = 0;
     DWORD write_error = 0;
     Hold hold;
     IDXGIAdapter3 *adapter = nullptr;
@@ -372,77 +412,61 @@ Gate &gate()
 size_t refresh(const std::wstring &root)
 {
     Jobs &j = jobs();
-    std::vector<std::pair<std::string, std::string>> open;
+    std::vector<std::tuple<std::string, std::string, uint64_t>> open;
     {
         std::lock_guard<std::mutex> g(j.lock);
-        for (auto &[key, t] : j.tracked)
-            if (!settled(t.state))
-                open.emplace_back(t.addon, t.job);
+        open = j.book.open();
     }
-    size_t waiting = 0;
-    for (auto &[addon, job] : open) {
+    for (auto &[addon, job, written] : open) {
         Read r = read_job(root, addon, job);
         std::lock_guard<std::mutex> g(j.lock);
-        auto it = j.tracked.find(addon + "/" + job);
-        if (it == j.tracked.end())
+        Tracked *t = j.book.find(addon, job);
+        if (!t || t->written_ms != written)
             continue;
         if (!r.known) {
             swofty::log("[render] %s job %s: its job file is gone; the game no longer waits for it", addon.c_str(), job.c_str());
-            j.tracked.erase(it);
+            j.book.erase(addon, job);
             continue;
         }
-        note(it->second, r);
-        if (!settled(it->second.state))
-            waiting++;
+        note(*t, r);
     }
-    return waiting;
+    std::lock_guard<std::mutex> g(j.lock);
+    return j.book.waiting();
 }
 
-void find_adapter(Gate &g, uint64_t now)
+// Takes the adapter present() found, or asks it again every ADAPTER_RETRY_MS.
+void take_gpu(Gate &g, uint64_t now)
 {
-    if (g.adapter || (g.adapter_tried && now - g.adapter_ms < ADAPTER_RETRY_MS))
+    if (g.adapter)
         return;
-    g.adapter_tried = true;
-    g.adapter_ms = now;
-    const char *why = nullptr;
-    ID3D12Device *dev = hud::overlay::overlay.live_dev.load();
-    IDXGIFactory4 *factory = nullptr;
-    IDXGIAdapter3 *a = nullptr;
-    if (!dev || hud::overlay::overlay.lost_once.load()) {
-        why = "the overlay has no GPU device yet";
-    } else {
-        LUID luid = dev->GetAdapterLuid();
-        HMODULE dxgi = GetModuleHandleW(L"dxgi.dll");
-        using CreateFn = HRESULT(WINAPI *)(REFIID, void **);
-        auto create =
-            dxgi ? reinterpret_cast<CreateFn>(reinterpret_cast<void *>(GetProcAddress(dxgi, "CreateDXGIFactory1"))) : nullptr;
-        if (!create || FAILED(create(__uuidof(IDXGIFactory4), reinterpret_cast<void **>(&factory))) || !factory)
-            why = "dxgi.dll gave no IDXGIFactory4";
-        else if (FAILED(factory->EnumAdapterByLuid(luid, __uuidof(IDXGIAdapter3), reinterpret_cast<void **>(&a))) || !a)
-            why = "DXGI has no IDXGIAdapter3 for the device's adapter";
-        if (factory)
-            factory->Release();
+    const char *failed = nullptr;
+    {
+        Gpu &p = gpu();
+        std::lock_guard<std::mutex> l(p.lock);
+        std::swap(g.adapter, p.adapter);
+        g.vendor = p.vendor;
+        g.device = p.device;
+        failed = std::exchange(p.failed, nullptr);
     }
-    if (!a) {
-        if (!g.adapter_told)
-            swofty::log("[render] gate: the game's GPU is not known yet (%s); the record says 0 for its memory", why);
-        g.adapter_told = true;
+    if (g.adapter) {
+        swofty::log("[render] gate: the game's GPU is %04x:%04x", unsigned(g.vendor), unsigned(g.device));
         return;
     }
-    DXGI_ADAPTER_DESC1 d{};
-    if (SUCCEEDED(a->GetDesc1(&d))) {
-        g.vendor = d.VendorId;
-        g.device = d.DeviceId;
+    if (failed && !g.gpu_told) {
+        g.gpu_told = true;
+        swofty::log("[render] gate: the game's GPU is not known (%s); the record says 0 for its memory", failed);
     }
-    g.adapter = a;
-    swofty::log("[render] gate: the game's GPU is %04x:%04x", unsigned(g.vendor), unsigned(g.device));
+    if (!g.asked_ms || now - g.asked_ms >= ADAPTER_RETRY_MS) {
+        g.asked_ms = now;
+        gpu_asked.store(true, std::memory_order_relaxed);
+    }
 }
 
 uint64_t unix_ms()
 {
     FILETIME ft{};
     GetSystemTimeAsFileTime(&ft);
-    uint64_t t = uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime;
+    uint64_t t = ticks(ft);
     constexpr uint64_t EPOCH = 116444736000000000ull;
     return t >= EPOCH ? (t - EPOCH) / 10000 : 0;
 }
@@ -452,10 +476,22 @@ void stop(Gate &g)
     g.writing = false;
     g.written = false;
     g.hold = Hold{};
+    gpu_asked.store(false, std::memory_order_relaxed);
+    IDXGIAdapter3 *late = nullptr;
+    {
+        Gpu &p = gpu();
+        std::lock_guard<std::mutex> l(p.lock);
+        late = std::exchange(p.adapter, nullptr);
+        p.failed = nullptr;
+    }
+    if (late)
+        late->Release();
     if (g.adapter)
         g.adapter->Release();
     g.adapter = nullptr;
-    g.adapter_tried = false;
+    g.vendor = g.device = 0;
+    g.asked_ms = 0;
+    g.gpu_told = false;
     swofty::log("[render] gate: stopped; no job of this game waits");
 }
 
@@ -482,7 +518,7 @@ void tick()
         swofty::log("[render] gate: writing %sgate while %zu job(s) of this game wait", ::runtime::narrow(dir).c_str(),
                     g.waiting);
     }
-    find_adapter(g, now);
+    take_gpu(g, now);
     namespace lh = swofty_core::live::hud;
     bool seen = frontend::view::flow_seen();
     uint32_t view = frontend::view::current().flags;
@@ -502,7 +538,8 @@ void tick()
     rec.flags = flags;
     rec.held_ms = held;
     DXGI_QUERY_VIDEO_MEMORY_INFO m{};
-    if (g.adapter && SUCCEEDED(g.adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &m))) {
+    if (g.adapter && !hud::overlay::overlay.lost_once.load() &&
+        SUCCEEDED(g.adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &m))) {
         rec.gpu_budget = m.Budget;
         rec.gpu_usage = m.CurrentUsage;
     }
@@ -533,6 +570,43 @@ void tick()
 
 const SwoftyRender render_table = {sizeof(SwoftyRender), SWOFTY_RENDER_VERSION, rq_available, rq_request, rq_state, rq_cancel};
 
+}
+
+void present(IDXGISwapChain3 *sc)
+{
+    if (!sc || !gpu_asked.load(std::memory_order_relaxed) || !gpu_asked.exchange(false, std::memory_order_relaxed))
+        return;
+    const char *failed = nullptr;
+    IDXGIFactory4 *factory = nullptr;
+    ID3D12CommandQueue *queue = nullptr;
+    ID3D12Device *dev = nullptr;
+    IDXGIAdapter3 *a = nullptr;
+    DXGI_ADAPTER_DESC1 d{};
+    if (FAILED(sc->GetParent(IID_PPV_ARGS(&factory))) || !factory)
+        failed = "the game's swap chain gave no IDXGIFactory4";
+    else if (FAILED(sc->GetDevice(IID_PPV_ARGS(&queue))) || !queue || FAILED(queue->GetDevice(IID_PPV_ARGS(&dev))) || !dev)
+        failed = "the game's swap chain gave no D3D12 device";
+    else if (FAILED(factory->EnumAdapterByLuid(dev->GetAdapterLuid(), IID_PPV_ARGS(&a))) || !a)
+        failed = "DXGI has no IDXGIAdapter3 for the device's adapter";
+    else if (FAILED(a->GetDesc1(&d)))
+        d = DXGI_ADAPTER_DESC1{};
+    if (dev)
+        dev->Release();
+    if (queue)
+        queue->Release();
+    if (factory)
+        factory->Release();
+    Gpu &p = gpu();
+    IDXGIAdapter3 *old = nullptr;
+    {
+        std::lock_guard<std::mutex> l(p.lock);
+        old = std::exchange(p.adapter, a);
+        p.vendor = d.VendorId;
+        p.device = d.DeviceId;
+        p.failed = failed;
+    }
+    if (old)
+        old->Release();
 }
 
 }

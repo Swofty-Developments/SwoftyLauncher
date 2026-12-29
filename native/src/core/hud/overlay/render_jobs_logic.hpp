@@ -2,8 +2,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include <swofty_api.h>
 
@@ -100,7 +105,23 @@ inline void ws(std::string_view t, size_t &i)
 
 inline bool digit(std::string_view t, size_t i) { return i < t.size() && t[i] >= '0' && t[i] <= '9'; }
 
-inline bool hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+inline int hex(char c)
+{
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+// The UTF-16 code unit the four hex digits at i spell; -1 when they are not four hex digits.
+inline int32_t unit(std::string_view t, size_t i)
+{
+    int32_t u = 0;
+    for (int k = 0; k < 4; k++, i++) {
+        int d = i < t.size() ? hex(t[i]) : -1;
+        if (d < 0)
+            return -1;
+        u = u << 4 | d;
+    }
+    return u;
+}
 
 inline bool string(std::string_view t, size_t &i)
 {
@@ -119,9 +140,17 @@ inline bool string(std::string_view t, size_t &i)
             return false;
         char e = t[i++];
         if (e == 'u') {
-            for (int k = 0; k < 4; k++, i++)
-                if (i >= t.size() || !hex(t[i]))
+            // A surrogate must come as a high one then a low one, as serde_json takes them.
+            int32_t u = unit(t, i);
+            if (u < 0 || (u >= 0xdc00 && u < 0xe000))
+                return false;
+            i += 4;
+            if (u >= 0xd800 && u < 0xdc00) {
+                int32_t low = i + 1 < t.size() && t[i] == '\\' && t[i + 1] == 'u' ? unit(t, i + 2) : -1;
+                if (low < 0xdc00 || low >= 0xe000)
                     return false;
+                i += 6;
+            }
         } else if (e != '"' && e != '\\' && e != '/' && e != 'b' && e != 'f' && e != 'n' && e != 'r' && e != 't') {
             return false;
         }
@@ -129,8 +158,11 @@ inline bool string(std::string_view t, size_t &i)
     return false;
 }
 
+// A number literal whose value fits a double: serde_json refuses one that does not (1e400), and takes one too small
+// for it as 0.
 inline bool number(std::string_view t, size_t &i)
 {
+    size_t from = i;
     if (i < t.size() && t[i] == '-')
         i++;
     if (!digit(t, i))
@@ -156,7 +188,8 @@ inline bool number(std::string_view t, size_t &i)
         while (digit(t, i))
             i++;
     }
-    return true;
+    std::string literal(t.substr(from, i - from));
+    return std::isfinite(std::strtod(literal.c_str(), nullptr));
 }
 
 inline bool key(std::string_view t, size_t &i)
@@ -255,19 +288,33 @@ inline bool json_ok(std::string_view t, size_t max_depth)
     }
 }
 
+inline constexpr std::string_view JOB_FILE_PARTS[] = {"{\"version\": 1, \"addon\": \"", "\", \"job\": \"", "\", \"page\": \"",
+                                                      "\", \"input\": ", "}\n"};
+
+// The job file's size before it is built, so an input too big is refused before anything is done with it.
+inline size_t job_file_size(std::string_view addon, std::string_view page, std::string_view input)
+{
+    size_t n = addon.size() + JOB_CHARS + page.size() + input.size();
+    for (std::string_view p : JOB_FILE_PARTS)
+        n += p.size();
+    return n;
+}
+
 // The job file: {"version": 1, "addon": ..., "job": ..., "page": ..., "input": <input as given>}. addon and page pass
 // addon_ok and page_ok, so they need no escapes.
 inline std::string job_file(std::string_view addon, std::string_view job, std::string_view page, std::string_view input)
 {
-    std::string out = "{\"version\": 1, \"addon\": \"";
+    std::string out;
+    out.reserve(job_file_size(addon, page, input));
+    out += JOB_FILE_PARTS[0];
     out += addon;
-    out += "\", \"job\": \"";
+    out += JOB_FILE_PARTS[1];
     out += job;
-    out += "\", \"page\": \"";
+    out += JOB_FILE_PARTS[2];
     out += page;
-    out += "\", \"input\": ";
+    out += JOB_FILE_PARTS[3];
     out += input;
-    out += "}\n";
+    out += JOB_FILE_PARTS[4];
     return out;
 }
 
@@ -337,6 +384,112 @@ inline bool parse_state(std::string_view text, JobState &out)
     return true;
 }
 
+// What one read of a job's files found. Times are the files' last writes, all in one clock.
+struct Found {
+    bool job = false;
+    uint64_t job_time = 0;
+    // A whole, valid state file.
+    bool state = false;
+    uint64_t state_time = 0;
+    JobState s;
+    // A done job's pack is in the cache, and its path fits SwoftyRenderState::pack.
+    bool pack = false, pack_fits = true;
+};
+
+// The state an addon sees. No state file is queued. A failed or unavailable state older than the job file answered an
+// earlier request, so the job is queued until the launcher answers this one. A done job needs its pack.
+inline JobState seen(const Found &f, size_t pack_max)
+{
+    JobState s = f.state ? f.s : JobState{};
+    if ((s.state == SWOFTY_RENDER_FAILED || s.state == SWOFTY_RENDER_UNAVAILABLE) && f.state_time < f.job_time)
+        s = JobState{};
+    if (s.state == SWOFTY_RENDER_DONE && !f.pack) {
+        s.state = SWOFTY_RENDER_FAILED;
+        s.error = "the finished pack is missing from the launcher's cache";
+    } else if (s.state == SWOFTY_RENDER_DONE && !f.pack_fits) {
+        s.state = SWOFTY_RENDER_FAILED;
+        s.error = "the pack's path is longer than " + std::to_string(pack_max) + " bytes";
+    }
+    return s;
+}
+
+// A request writes its job file at most this often, so the launcher's cache sees the job asked for again.
+constexpr uint64_t REWRITE_MS = 10 * 60 * 1000;
+
+// One job the game asked for or about this launch, as the core last read it.
+struct Tracked {
+    std::string addon, job;
+    JobState s;
+    // The pack's path in the game's own form, when done.
+    std::string pack;
+    // When this launch last wrote the job file; 0 when it has not.
+    uint64_t written_ms = 0;
+};
+
+// The jobs of this launch. The worker reads the files of those that have not settled; state() answers from here, so
+// the addon's thread does no file I/O for a job already here. A settled job changes only when a request writes its job
+// file again or it is cancelled.
+class Book {
+public:
+    Tracked *find(const std::string &addon, const std::string &job)
+    {
+        auto it = jobs_.find(key(addon, job));
+        return it == jobs_.end() ? nullptr : &it->second;
+    }
+
+    // The job, added as queued when new; second is true when it was.
+    std::pair<Tracked *, bool> track(const std::string &addon, const std::string &job)
+    {
+        auto [it, fresh] = jobs_.try_emplace(key(addon, job));
+        if (fresh) {
+            it->second.addon = addon;
+            it->second.job = job;
+        }
+        return {&it->second, fresh};
+    }
+
+    bool erase(const std::string &addon, const std::string &job) { return jobs_.erase(key(addon, job)) != 0; }
+
+    // A request is due to write the job file: this launch has not, or did REWRITE_MS ago.
+    static bool rewrite_due(const Tracked *t, uint64_t now_ms)
+    {
+        return !t || !t->written_ms || now_ms - t->written_ms >= REWRITE_MS;
+    }
+
+    // Takes a read; true when the state changed, which the caller logs.
+    static bool update(Tracked &t, const JobState &s, const std::string &pack)
+    {
+        bool changed = t.s.state != s.state;
+        t.s = s;
+        t.pack = s.state == SWOFTY_RENDER_DONE ? pack : std::string();
+        return changed;
+    }
+
+    // The jobs the worker reads: addon, job and written_ms as they were, so a read that a request's new job file
+    // overtook is dropped.
+    std::vector<std::tuple<std::string, std::string, uint64_t>> open() const
+    {
+        std::vector<std::tuple<std::string, std::string, uint64_t>> out;
+        for (const auto &[k, t] : jobs_)
+            if (!settled(t.s.state))
+                out.emplace_back(t.addon, t.job, t.written_ms);
+        return out;
+    }
+
+    // Jobs not settled: the gate record goes out while this is above 0.
+    size_t waiting() const
+    {
+        size_t n = 0;
+        for (const auto &[k, t] : jobs_)
+            n += !settled(t.s.state);
+        return n;
+    }
+
+private:
+    static std::string key(const std::string &addon, const std::string &job) { return addon + "/" + job; }
+    std::map<std::string, Tracked> jobs_;
+};
+
 // The gate record, <data>/render/gate: 64 bytes, little-endian.
 constexpr uint8_t GATE_MAGIC[8] = {0x53, 0x57, 0x47, 0x41, 0x54, 0x45, 0x00, 0x01};
 constexpr size_t GATE_BYTES = 64;
@@ -398,12 +551,13 @@ inline uint32_t gate_flags(bool known, uint8_t hidden_by, uint32_t view_flags, b
     return f;
 }
 
-// How long the view has been coverable or paused without a break, in ms, saturating.
+// How long the view has been coverable without a break, in ms, saturating. A session's pause menu does not count: online
+// the car keeps going under it.
 class Hold {
 public:
     uint32_t step(uint32_t flags, uint64_t now_ms)
     {
-        if (!(flags & (GATE_COVERABLE | GATE_PAUSED))) {
+        if (!(flags & GATE_COVERABLE)) {
             on_ = false;
             return 0;
         }
