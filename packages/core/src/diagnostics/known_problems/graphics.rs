@@ -2,7 +2,7 @@ use crate::diagnostics::memory_end::MemoryEnd;
 use crate::diagnostics::overlay_guard::{Removal, SessionOverlay};
 use crate::games::TextureFault;
 
-use super::crash_record::{crash_holds, crash_line, stamp, thread};
+use super::crash_record::{crash_holds, crash_line, crash_time, stamp, thread};
 use super::evidence::Evidence;
 use super::memory::{KEEP_YEARS, NOT_RESPONDING, needs_all_years};
 use super::wording::{VERIFY, list, name};
@@ -542,6 +542,73 @@ pub(super) fn driver_crash(c: &Crash) -> Option<Diagnosis> {
         title: format!("F1 25 crashed inside your {vendor} graphics driver"),
         what: format!("The crash happened in {module}, part of the {vendor} graphics driver."),
         steps: driver_steps(),
+    })
+}
+
+/// What the loader writes after the swapchain call Windows refused with E_ACCESSDENIED, as it does for a window
+/// that already has a swapchain.
+const SWAPCHAIN_DENIED: &str = "failed: 0x80070005";
+
+/// How long after the refused swapchain a crash still follows from it.
+const DENIED_SECS: f64 = 10.0;
+
+/// The crash right after the game is refused its swapchain because something else holds its window. OptiScaler
+/// is named only when its folder or settings file is in the game folder.
+pub(super) fn swapchain_denied(c: &Crash) -> Option<Diagnosis> {
+    let e = c.evidence;
+    let crashed = crash_time(e, &c.fatal)?;
+    e.loader
+        .lines()
+        .filter(|l| l.contains("[d3d12] CreateSwapChain") && l.contains(SWAPCHAIN_DENIED))
+        .filter_map(stamp)
+        .any(|at| at <= crashed && crashed - at <= DENIED_SECS)
+        .then_some(())?;
+    let named = |wanted: fn(&str) -> bool| -> Vec<String> {
+        e.game_files
+            .iter()
+            .filter(|f| wanted(&f.to_ascii_lowercase()))
+            .cloned()
+            .collect()
+    };
+    let dxgi = named(|f| f == "dxgi.dll");
+    let optiscaler = named(|f| f.starts_with("optiscaler"));
+    let asi = named(|f| f.ends_with(".asi"));
+    let mut found = String::new();
+    let mut steps = Vec::new();
+    if !dxgi.is_empty() {
+        let part = match (optiscaler.is_empty(), asi.is_empty()) {
+            (false, _) => ", with OptiScaler's files beside it".to_owned(),
+            (true, false) => format!(", with {} beside it", list(&asi)),
+            (true, true) => String::new(),
+        };
+        found = format!(" Your F1 25 folder has a dxgi.dll that F1 25 doesn't ship{part}.");
+        steps.push(format!(
+            "Close Swofty Launcher, then rename {} in the F1 25 folder, for example to dxgi.dll.off.",
+            dxgi[0]
+        ));
+    } else if !optiscaler.is_empty() {
+        found = " OptiScaler is installed in your F1 25 folder.".to_owned();
+        steps.push(format!(
+            "Close Swofty Launcher, then move {} out of the F1 25 folder into a folder of their own.",
+            list(&optiscaler)
+        ));
+    } else {
+        steps.push("Close other graphics mods, overlays and recording tools.".to_owned());
+    }
+    steps.push(
+        "Or keep it and turn off frame generation (DLSS, FSR or XeSS frame generation) in F1 25's graphics \
+         settings."
+            .to_owned(),
+    );
+    steps.push("Press Play.".to_owned());
+    Some(Diagnosis {
+        id: "swapchain_denied",
+        title: "Another graphics mod is holding the game's window".to_owned(),
+        what: format!(
+            "Windows refused to let F1 25 draw in its window because something else already had hold of it, and \
+             F1 25 crashed right after.{found}"
+        ),
+        steps,
     })
 }
 

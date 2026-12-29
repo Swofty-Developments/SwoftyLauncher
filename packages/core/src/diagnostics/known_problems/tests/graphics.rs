@@ -590,3 +590,51 @@ fn two_frame_generations_need_both_to_be_on() {
         assert_ne!(id, Some("two_frame_generations"), "{log}");
     }
 }
+
+const DENIED: &str = "\
+2026-12-29 18:35:56.575 [31336] [d3d12] CreateSwapChainForHwnd failed: 0x80070005 for window 00000000000E0AE4 (1920x1080, format 28, 3 buffer(s))
+2026-12-29 18:35:56.576 [31336] [crash] #1 first-chance (the game may still handle it) ACCESS_VIOLATION (0xc0000005) on thread 31336, 34 s after load, at F1_25.exe+0x1234 .tls$ fn base+0x1200+0x34
+2026-12-29 18:35:56.578 [31336] [crash]   reading 0x0
+2026-12-29 18:35:56.645 [31336] [crash] unhandled ACCESS_VIOLATION (0xc0000005) at F1_25.exe+0x1234 .tls$ fn base+0x1200+0x34 reached the top-level filter; passing it to the game's filter
+";
+
+#[test]
+fn a_refused_swapchain_with_optiscaler_in_the_folder_names_it() {
+    let files = ["F1_25.exe", "dxgi.dll", "OptiScaler", "OptiScaler.ini"];
+    let d = diagnose(&ev(DENIED, &files)).unwrap();
+    assert_eq!(d.id, "swapchain_denied");
+    assert_eq!(d.title, "Another graphics mod is holding the game's window");
+    assert!(d.what.contains("OptiScaler"), "{}", d.what);
+    assert!(d.steps[0].contains("rename dxgi.dll"), "{:?}", d.steps);
+    assert!(d.steps[1].contains("frame generation"), "{:?}", d.steps);
+}
+
+#[test]
+fn a_refused_swapchain_with_another_dxgi_does_not_name_optiscaler() {
+    let d = diagnose(&ev(DENIED, &["F1_25.exe", "dxgi.dll", "Unlock.asi"])).unwrap();
+    assert_eq!(d.id, "swapchain_denied");
+    assert!(
+        d.what.contains("dxgi.dll") && d.what.contains("Unlock.asi"),
+        "{}",
+        d.what
+    );
+    assert!(!d.text().contains("OptiScaler"), "{}", d.text());
+}
+
+#[test]
+fn a_refused_swapchain_without_mod_files_has_a_neutral_text() {
+    let d = diagnose(&ev(DENIED, &["F1_25.exe"])).unwrap();
+    assert_eq!(d.id, "swapchain_denied");
+    for word in ["OptiScaler", "dxgi"] {
+        assert!(!d.text().contains(word), "{}", d.text());
+    }
+}
+
+#[test]
+fn only_an_access_denied_swapchain_followed_by_a_crash_is_the_held_window() {
+    let held = |log: &str| diagnose(&ev(log, &["F1_25.exe"])).is_some_and(|d| d.id == "swapchain_denied");
+    assert!(held(DENIED));
+    assert!(!held(&DENIED.replace("0x80070005", "0x887a0001")));
+    assert!(!held(DENIED.lines().next().unwrap()));
+    assert!(!held(&DENIED.replace("18:35:56.575", "18:35:30.575")));
+}
