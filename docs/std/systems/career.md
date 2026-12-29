@@ -529,11 +529,7 @@ The call provides a `career.content` record with these fields under `community.f
 A season's box supplies its cars, liveries, sounds and session rules. The box each season uses is chosen when the career is created.
 
 - **Two packs for one year.** When more than one installed pack offers a box for a season's year, the career setup page shows a choice for that year. It defaults to the box the season names, and the choice is frozen at creation.
-- **A missing pack at the season break.** If the season's box is gone when its season starts, and the pack brought rules or systems, the career stops at the season break with a guard popup naming the pack. If the pack only brought cars and looks, the season uses the fallback after `.or_else()`, and the pack's tile in ADDON SETTINGS and in the launcher says so. No popup appears.
-
-```text
-[registry] career season 2019: box swofty.classic-seasons-2019/f1_2019 is off (cars and looks only); using game/f1_2025
-```
+- **A missing pack.** The career's record names the pack. The launcher warns before Play, and [Resume Career](/std/dependencies#resume-career) asks **Load Anyway** or **Back** before it loads the career.
 
 ### The season's rules
 

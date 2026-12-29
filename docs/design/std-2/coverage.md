@@ -90,7 +90,7 @@ Two terms the cards use:
   - a `career::rnd_departments` record, with its upgrades in `career::rnd_trees`;
   - field edits on `cars::handling` (the tyre thermal fields and `rad_upgrades`);
   - `ui::texture_slices` for the pie art;
-  - a guard on My Team (`guards::on`);
+  - a block on My Team (`career::block`);
   - `deps::used(...)`, called in each career that uses a Tyres upgrade, which records that the career needs the addon.
 - **Ends:** handling clashes with Heavier Damage and with every imported livery that carries handling files, and careers silently losing Tyres progress.
 

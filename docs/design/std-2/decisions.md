@@ -102,10 +102,8 @@ All launcher profiles share one game save and one addon storage folder, so a wha
 Chosen defaults:
 
 - An unmet `requires`, or a `breaks` on an installed addon, stops Play with a message naming the fix. `conflicts` only warns.
-- If a pack for a career's next season is missing at the season break, the load stops when the pack brings rules or systems. When it only brings cars and looks, the season falls back to the stock year.
-- If a box can't apply live (after a game update, or on the EA build), Grand Prix and Time Trial offer "Play anyway", and careers stop.
 - The vanilla profile warns before Play when a career needs addons, and backs up saves.
-- Players learn that something didn't apply from a status line on the addon's tile in ADDON SETTINGS and in the launcher. The only popups are guards that stop a load.
+- Players learn that something didn't apply from a status line on the addon's tile in ADDON SETTINGS and in the launcher.
 
 The career fallback in the second point shows on the status line only, with no popup.
 

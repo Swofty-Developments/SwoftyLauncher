@@ -542,7 +542,7 @@ These lines confirm registration and track-data application. Verify world loadin
 
 ## When something's missing
 
-A missing `requires` entry stops Play and names the requirement; a missing hard reference leaves its record unresolved and can hide or guard the affected content. An optional calendar venue drops that round when the career starts, as described under [missing references](/std/dependencies#when-a-reference-is-missing).
+A missing `requires` entry stops Play and names the requirement; a missing hard reference leaves its record unresolved and can hide the affected content. An optional calendar venue drops that round when the career starts, as described under [missing references](/std/dependencies#when-a-reference-is-missing).
 
 ```text
 [registry] career.calendar swofty.classic-seasons-2016/f1_2016: round 12 dropped (venue/hockenheimring: no
@@ -572,7 +572,7 @@ Once a career has raced Hockenheim, its [dependency record](/std/dependencies#ca
 }
 ```
 
-This is an excerpt of career-owned data, not a file to ship. Removing or disabling `mod.hockenheim` makes the launcher warn that the career cannot load; the core's [dependency guard](/std/dependencies#guards) stops Continue with a “Missing addons for this career” popup directing the player to restore the addon.
+This is an excerpt of career-owned data, not a file to ship. Removing or disabling `mod.hockenheim` makes the launcher warn about the career, and in game [Resume Career](/std/dependencies#resume-career) asks **Load Anyway** or **Back** before it loads it.
 
 A career that skipped Hockenheim records it under `dropped`; enabling the track later does not make that career depend on it.
 
