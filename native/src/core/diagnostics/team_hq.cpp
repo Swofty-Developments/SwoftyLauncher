@@ -63,13 +63,17 @@ bool matches_once(const th::Pattern &p)
     return hits == 1 && at;
 }
 
+using GameLogText = size_t (*)(char *, size_t);
+
+// Looked up ahead by the watchdog's poll: a crash report must not ask the loader for it.
+constinit std::atomic<GameLogText> game_log_steps{nullptr};
+
 // The game log's kept lines, from swofty_gamelog.dll.
 size_t game_log_text(char *out, size_t cap)
 {
     HMODULE module = GetModuleHandleW(L"swofty_gamelog.dll");
-    auto recent = module ? reinterpret_cast<size_t (*)(char *, size_t)>(
-                               reinterpret_cast<void *>(GetProcAddress(module, "SwoftyGameLogRecent")))
-                         : nullptr;
+    auto recent =
+        module ? reinterpret_cast<GameLogText>(reinterpret_cast<void *>(GetProcAddress(module, "SwoftyGameLogRecent"))) : nullptr;
     return recent ? recent(out, cap) : 0;
 }
 
@@ -137,8 +141,18 @@ void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state)
         swofty::log("%s", line);
 }
 
+size_t decal_steps_text(char *out, size_t cap)
+{
+    GameLogText steps = game_log_steps.load();
+    return steps ? steps(out, cap) : 0;
+}
+
 void team_hq_poll()
 {
+    if (!game_log_steps.load())
+        if (HMODULE module = GetModuleHandleW(L"swofty_gamelog.dll"))
+            game_log_steps.store(
+                reinterpret_cast<GameLogText>(reinterpret_cast<void *>(GetProcAddress(module, "SwoftyGameLogSteps"))));
     char line[192];
     bool say;
     {

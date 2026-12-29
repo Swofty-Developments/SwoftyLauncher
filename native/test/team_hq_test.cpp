@@ -2,8 +2,8 @@
 // (native/src/core/diagnostics/team_hq_logic.hpp): a state that is not StateCareerHQWorld in Entering, the wait for the
 // old scene, the HQ sub-task's unmet conditions, pending sub-tasks with what they wait for, all conditions met, unread
 // memory, unresolved patterns, the scene manager's parts (busy, idle, broken vectors, null pointers, an unproven build)
-// the long Entering lines, the front end cars (loading, not in the map, their request) and the game log lines kept for
-// the report. Built and run by native/test/run_tests.sh team_hq.
+// the long Entering lines, the front end cars (loading, not in the map, their request, their decals) and the game log
+// lines kept for the two reports. Built and run by native/test/run_tests.sh team_hq.
 
 #include "core/diagnostics/team_hq_cars_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
@@ -302,6 +302,36 @@ static void front_end_cars()
     }
 }
 
+// A car whose request waits on a decal service with one decal: the service's state is named, its decals' ids are shown
+// and the words of the decal object, which could spell what the player typed, are not.
+static void front_end_car_decals()
+{
+    constexpr uint64_t kService = 0x1020000, kList = 0x1030000, kObject = 0x1031000;
+    constexpr uint64_t kTyped = 0x6972617272654620;
+    Mem m = with_cars();
+    m.map(kService, 0x200);
+    m.map(kList, sl::kDecalStride);
+    m.map(kObject, sl::kDecalWords * 8);
+    m.put<uint64_t>(kRequest + sl::kRequestService, kService);
+    m.put<uint64_t>(kService + sl::kServiceDecalsBegin, kList);
+    m.put<uint64_t>(kService + sl::kServiceDecalsEnd, kList + sl::kDecalStride);
+    m.put<uint64_t>(kList, kObject);
+    for (size_t k = 0; k < sl::kDecalWords; k++)
+        m.put<uint64_t>(kObject + k * 8, kTyped);
+    m.put<uint8_t>(kService + sl::kServiceState, 3);
+    std::string r = cars_report(m);
+    CHECK(has(r, "service state 3 eWaitForVehicleComponent"));
+    CHECK(has(r, "      its decal service is waiting for the car's parts\n"));
+    CHECK(has(r, "decal #0 object 0x1031000: set id "));
+    CHECK(!has(r, "6972617272654620"));
+    CHECK(!has(r, "69726172"));
+    CHECK(!has(r, "Ferrar"));
+    m.put<uint8_t>(kService + sl::kServiceState, 2);
+    CHECK(has(cars_report(m), "      its decal service is loading stickers\n"));
+    m.put<uint8_t>(kService + sl::kServiceState, 9);
+    CHECK(!has(cars_report(m), "its decal service is"));
+}
+
 static void game_log_lines()
 {
     namespace gr = gamelog::recent;
@@ -312,6 +342,7 @@ static void game_log_lines()
     auto add = [&](int channel, const char *format, uint64_t now, const char *text) {
         if (char *to = ring.add(channel, format, now))
             std::snprintf(to, gr::TEXT, "%s", text);
+        ring.settle();
     };
     add(0, formats[0], 1000, "car 26");
     add(0, formats[0], 1200, "car 27");
@@ -329,6 +360,7 @@ static void game_log_lines()
     CHECK(has(r, "last 64 of 102 entries, 5 over the rate limit"));
     CHECK(!has(r, "car 26"));
     CHECK(has(r, "state changes (last 0 of 0)\n"));
+    CHECK(ring.write_steps(out, sizeof out, 5000) == 0);
     static const char step[] = "vehicle %d, list %I64d, changing state from %s to %s";
     add(0, step, 5000, "vehicle 34 to eGenerateBake");
     add(0, step, 5000, "vehicle 35 to eGenerateBake");
@@ -338,11 +370,20 @@ static void game_log_lines()
     CHECK(has(r, "state changes (last 2 of 2)\n"
                  "  2.0 s ago CUSTOMISATION_DECALS: vehicle 34 to eGenerateBake\n"
                  "  2.0 s ago CUSTOMISATION_DECALS: vehicle 35 to eGenerateBake\n"));
+    add(0, step, 7100, "vehicle 35 to eGenerateBake");
+    add(0, step, 7200, "vehicle 35 to eGenerateBake");
+    r.assign(out, ring.write_steps(out, sizeof out, 7200));
+    CHECK(r == std::string(gr::STEPS_TITLE) + "\n  state changes (last 2 of 2)\n"
+                                              "  2.2 s ago CUSTOMISATION_DECALS: vehicle 34 to eGenerateBake\n"
+                                              "  0.0 s ago CUSTOMISATION_DECALS: vehicle 35 to eGenerateBake\n"
+                                              "      x3\n");
     for (size_t i = 0; i < gr::STEPS; i++)
-        add(0, step, 8000, "later");
+        add(0, step, 8000, i % 2 ? "later" : "after");
     r.assign(out, ring.write(out, sizeof out, 8000));
     CHECK(has(r, "state changes (last 48 of 50)\n"));
     CHECK(!has(r, "vehicle 34"));
+    CHECK(ring.write_steps(out, 32, 8000) == 31);
+    CHECK(ring.write_steps(out, 0, 8000) == 0);
     CHECK(ring.write(out, 32, 5000) == 31);
     CHECK(ring.write(out, 0, 5000) == 0);
 }
@@ -376,6 +417,7 @@ static void redacted_lines()
 int main()
 {
     front_end_cars();
+    front_end_car_decals();
     game_log_lines();
     redacted_lines();
     {

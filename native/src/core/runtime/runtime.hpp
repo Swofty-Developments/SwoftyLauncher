@@ -419,6 +419,8 @@ void team_hq_setup();
 void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state);
 void team_hq_poll();
 size_t team_hq_report(char *out, size_t cap);
+// The game log's last decal and vehicle state changes, for the crash report.
+size_t decal_steps_text(char *out, size_t cap);
 // Finds the resource module behind the load-stall report's asset loader section (asset_loader.cpp).
 void asset_loader_setup();
 void tyre_models_tick();

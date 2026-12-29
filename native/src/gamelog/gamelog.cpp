@@ -325,13 +325,16 @@ __attribute__((noinline)) void redact_line(char *out, const char *fmt, va_list a
 void keep_recent(int channel, const char *fmt, va_list ap)
 {
     AcquireSRWLockExclusive(&recent_lock);
-    if (char *out = recent_lines.add(channel, fmt, GetTickCount64())) {
-        __try {
+    char *out = nullptr;
+    __try {
+        out = recent_lines.add(channel, fmt, GetTickCount64());
+        if (out)
             redact_line(out, fmt, ap);
-        } __except (bad_read(GetExceptionCode())) {
+    } __except (bad_read(GetExceptionCode())) {
+        if (out)
             snprintf(out, gamelog::recent::TEXT, "(not readable)");
-        }
     }
+    recent_lines.settle();
     ReleaseSRWLockExclusive(&recent_lock);
 }
 
@@ -601,6 +604,21 @@ extern "C" __declspec(dllexport) size_t SwoftyGameLogRecent(char *out, size_t ca
         return n < 0 ? 0 : size_t(n) < cap ? size_t(n) : cap - 1;
     }
     size_t n = recent_lines.write(out, cap, GetTickCount64());
+    ReleaseSRWLockShared(&recent_lock);
+    return n;
+}
+
+// For the crash report: it waits a bounded time for the lock and takes nothing else.
+extern "C" __declspec(dllexport) size_t SwoftyGameLogSteps(char *out, size_t cap)
+{
+    if (!active || !cap)
+        return 0;
+    for (int tries = 0; !TryAcquireSRWLockShared(&recent_lock); tries++) {
+        if (tries == 20)
+            return 0;
+        Sleep(1);
+    }
+    size_t n = recent_lines.write_steps(out, cap, GetTickCount64());
     ReleaseSRWLockShared(&recent_lock);
     return n;
 }

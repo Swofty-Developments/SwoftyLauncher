@@ -204,6 +204,16 @@ inline void parameter_text(stall_order::Out &o, uint64_t v, bool pointer)
         o.put(" -");
 }
 
+// The two decal service states a car is seen to wait in, in words, or null for any other.
+inline const char *decal_wait_words(uint8_t state)
+{
+    if (state == 2)
+        return "loading stickers";
+    if (state == 3)
+        return "waiting for the car's parts";
+    return nullptr;
+}
+
 inline void car_text(stall_order::Out &o, const Car &c, bool decals, const Image &image)
 {
     if (c.single)
@@ -248,9 +258,11 @@ inline void car_text(stall_order::Out &o, const Car &c, bool decals, const Image
         else {
             o.put("      vehicle request 0x%llx: state %u %s", (unsigned long long)c.decal.request, unsigned(c.request_state),
                   sl::request_state_text(c.request_state));
-            if (decals)
+            if (decals) {
                 sl::decal_detail_text(o, c.decal, false);
-            else
+                if (const char *words = c.decal.service_read ? decal_wait_words(c.decal.state) : nullptr)
+                    o.put("      its decal service is %s\n", words);
+            } else
                 o.put(" (its decal fields are not known for this build)\n");
         }
     }
