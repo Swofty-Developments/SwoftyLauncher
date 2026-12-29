@@ -121,6 +121,7 @@ UNITS = [
     Unit('setup_row_text', 'Setup row text over the number formatter unit test'),
     Unit('setup_steps', 'Setup steps read unit test'),
     Unit('setup_wire', 'Car setup message widths unit test'),
+    Unit('seq_pack', 'Overlay sequence pack checks (header, index, frame markers, mutated packs) unit test'),
     Unit('garage_slots', 'Garage slot guard unit test'),
     Unit('gp_continue', 'Grand Prix continue guard unit test'),
     Unit('gp_track', 'Grand Prix remembered-track fallback unit test'),
@@ -535,6 +536,8 @@ SCRIPTS = [
     Script('wine_setup', 'Wine test: setup', ['bash', 'native/test/run_wine_test.sh', '--setup'], wine=True, group='wine'),
     *[Script(f'wine_{case}', f'Wine test: {case}', ['bash', 'native/test/run_wine_test.sh', '--case', case], wine=True,
              after=['wine_setup'], group='wine') for case in WINE_CASES],
+    Script('seq_player', 'Overlay sequence player (timing, slow decoder, lost file, two at once) with UBSan and TSan',
+           ['bash', 'native/test/run_seq_player_test.sh', '{out}']),
     Script('registry', 'Registry core (shared corpus, Python reference, random stacks, read benchmark)',
            ['bash', 'native/test/run_registry_test.sh', '{out}'], programs=REGISTRY),
     Script('sdk_headers', 'Standard library 1.6 headers compile test', ['{out}/sdk_headers_test'], cwd='test', programs=[
