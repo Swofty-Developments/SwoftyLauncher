@@ -364,6 +364,12 @@ void watchdog_screen(const char *name);
 void hub_calendar_flow(uint32_t hash, uint32_t to);
 void hub_calendar_team_hq();
 void hub_calendar_tick();
+// The career day from the game's clock; false without a career or when it does not read.
+bool hub_calendar_day(unsigned &day);
+// The stopped time advance log (time_advance.cpp): the flow and screen feeds, and the frame's look.
+void time_advance_flow(uint32_t to, const char *name);
+void time_advance_screen(const char *name);
+void time_advance_tick();
 void hub_calendar_load_loop();
 std::string hub_calendar_now();
 std::string standings_place();
