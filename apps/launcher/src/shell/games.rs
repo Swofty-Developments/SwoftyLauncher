@@ -1128,6 +1128,7 @@ impl Shell {
                     if this.games.sides.iter().any(|s| s.starting) {
                         cx.notify();
                     }
+                    let step = crate::app::app_log::ui_step("looking whether a game closed");
                     let mut ended = Vec::new();
                     for side in &mut this.games.sides {
                         if let Some(status) = side.reap() {
@@ -1145,6 +1146,7 @@ impl Shell {
                     if !ended.is_empty() {
                         this.update_discord_presence();
                     }
+                    drop(step);
                     this.manager_tick(cx);
                     this.follow_games(cx);
                     if this.games.side().is_some_and(|s| s.def.caps().levels) {
