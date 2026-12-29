@@ -18,6 +18,8 @@ const LOCKED_TRIES: u32 = 5;
 const LOCKED_PAUSE: Duration = Duration::from_secs(1);
 const SHARING_VIOLATION: i32 = 32;
 const LOCK_VIOLATION: i32 = 33;
+/// The name a file is written under, beside its own, until all of it is on disk.
+pub(super) const UNFINISHED: &str = ".swofty-copying";
 
 #[derive(Debug, PartialEq)]
 pub enum Entry {
@@ -55,7 +57,8 @@ pub fn listing(root: &Path) -> io::Result<Listing> {
                 walk(&child.path(), rel.join(child.file_name()), out)?;
             }
             Entry::Dir
-        } else if lock_file(&rel) || volatile_cache(&rel) {
+        } else if lock_file(&rel) || volatile_cache(&rel) || rel.file_name().is_some_and(|n| n == UNFINISHED)
+        {
             return Ok(());
         } else {
             Entry::File {
@@ -117,8 +120,8 @@ pub fn sync(
 }
 
 /// [`sync`] for a `dst` that may be in use, and a `src` that a delete may have started on: nothing is removed, and a
-/// file of `dst` is replaced only when it is the start of the one in `src`, as a copy that was cut short leaves it.
-/// True when `dst` kept a file of its own that differs.
+/// file of `dst` is replaced only when it is what a cut copy of the one in `src` leaves. True when `dst` kept a file
+/// of its own that differs.
 pub fn fill(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<bool, Stop> {
     let from = listing(src)?;
     std::fs::create_dir_all(dst)?;
@@ -126,27 +129,67 @@ pub fn fill(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<bool, Stop> {
     add(src, dst, &from, &have, cancel, true, &mut |_, _| {})
 }
 
-/// Whether everything in `src` has a namesake in `dst`, whatever is in it.
-pub fn names_held(src: &Path, dst: &Path) -> bool {
-    matches!((listing(src), listing(dst)), (Ok(a), Ok(b)) if a.keys().all(|k| b.contains_key(k)))
+/// What `new` shows of `old`: whether it is a copy of it, holding a file copied from there or all of its files and
+/// more, and whether it has since been used too, each of the two holding a file the other lacks. A copy that was only
+/// cut short holds nothing of its own.
+pub fn traces(old: &Path, new: &Path) -> (bool, bool) {
+    let (Ok(a), Ok(b)) = (listing(old), listing(new)) else {
+        return (false, false);
+    };
+    let lacks = |one: &Listing, other: &Listing| {
+        one.iter()
+            .any(|(rel, e)| matches!(e, Entry::File { .. }) && !live(rel) && !other.contains_key(rel))
+    };
+    let (extra, missing) = (lacks(&b, &a), lacks(&a, &b));
+    let copied = extra && !missing
+        || a.iter().any(|(rel, entry)| {
+            matches!(
+                (entry, b.get(rel)),
+                (Entry::File { len: x, modified: m }, Some(Entry::File { len: y, modified: n }))
+                    if x == y && same_stamp(*m, *n)
+            )
+        });
+    (copied, copied && extra && missing)
 }
 
-fn starts(whole: &Path, part: &Path) -> io::Result<bool> {
+#[derive(PartialEq)]
+enum Compared {
+    Same,
+    /// The start of the other, with nothing or only zeros after it: a copy a power cut stopped.
+    Cut,
+    Differs,
+}
+
+fn compare(whole: &Path, part: &Path) -> io::Result<Compared> {
     let (mut whole, mut part) = (File::open(whole)?, File::open(part)?);
     let (mut a, mut b) = (vec![0u8; CHUNK], vec![0u8; CHUNK]);
+    let mut zeros = false;
     loop {
         let n = part.read(&mut b)?;
         if n == 0 {
-            return Ok(true);
+            break;
         }
         match whole.read_exact(&mut a[..n]) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(Compared::Differs),
             read => read?,
         }
-        if a[..n] != b[..n] {
-            return Ok(false);
+        let from = if zeros {
+            Some(0)
+        } else {
+            a[..n].iter().zip(&b[..n]).position(|(x, y)| x != y)
+        };
+        if let Some(from) = from {
+            if b[from..n].iter().any(|&byte| byte != 0) {
+                return Ok(Compared::Differs);
+            }
+            zeros = true;
         }
     }
+    Ok(if !zeros && whole.read(&mut a[..1])? == 0 {
+        Compared::Same
+    } else {
+        Compared::Cut
+    })
 }
 
 fn add(
@@ -159,13 +202,17 @@ fn add(
     seen: &mut dyn FnMut(&Path, u64),
 ) -> Result<bool, Stop> {
     let mut kept = false;
+    std::fs::remove_file(dst.join(UNFINISHED)).ok();
     for (rel, entry) in from {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
         let (from, to) = (src.join(rel), dst.join(rel));
         match entry {
-            Entry::Dir => std::fs::create_dir_all(&to)?,
+            Entry::Dir => {
+                std::fs::create_dir_all(&to)?;
+                std::fs::remove_file(to.join(UNFINISHED)).ok();
+            }
             Entry::Link(_) => {
                 if to.symlink_metadata().is_err() {
                     copy_link(&from, &to)?;
@@ -176,11 +223,26 @@ fn add(
                     have.get(rel),
                     Some(Entry::File { len: l, modified: m }) if l == len && same_stamp(*m, *modified)
                 );
-                if current {
-                    continue;
-                }
-                if keep_differing && have.contains_key(rel) && !starts(&from, &to)? {
-                    kept = true;
+                if keep_differing && have.contains_key(rel) {
+                    // A log goes on being written, and the one in use stays.
+                    if live(rel) {
+                        continue;
+                    }
+                    // The bytes decide here: an older launcher could stamp a file that never reached the disk.
+                    let found = if matches!(have.get(rel), Some(Entry::File { .. })) {
+                        compare(&from, &to)?
+                    } else {
+                        Compared::Differs
+                    };
+                    match found {
+                        Compared::Same if current => continue,
+                        Compared::Same | Compared::Cut => {}
+                        Compared::Differs => {
+                            kept = true;
+                            continue;
+                        }
+                    }
+                } else if current {
                     continue;
                 }
                 copy_file(&from, &to, cancel, &mut |n| seen(rel, n))?;
@@ -250,6 +312,20 @@ fn copy_file(src: &Path, dst: &Path, cancel: &AtomicBool, wrote: &mut dyn FnMut(
 }
 
 fn copy_once(src: &Path, dst: &Path, cancel: &AtomicBool, wrote: &mut dyn FnMut(u64)) -> io::Result<bool> {
+    let unfinished = dst.with_file_name(UNFINISHED);
+    let done = write_to(src, &unfinished, cancel, wrote).and_then(|all| {
+        if all {
+            std::fs::rename(&unfinished, dst)?;
+        }
+        Ok(all)
+    });
+    if !matches!(done, Ok(true)) {
+        std::fs::remove_file(&unfinished).ok();
+    }
+    done
+}
+
+fn write_to(src: &Path, dst: &Path, cancel: &AtomicBool, wrote: &mut dyn FnMut(u64)) -> io::Result<bool> {
     let mut input = File::open(src)?;
     let modified = input.metadata()?.modified().ok();
     let mut output = File::create(dst)?;
@@ -317,12 +393,13 @@ pub fn verify(src: &Path, dst: &Path) -> Result<(), String> {
     matching(src, dst, &a, &b)
 }
 
-/// [`verify`] for a `dst` that may hold more than `src` does.
+/// [`verify`] for a `dst` that may hold more than `src` does, and logs of its own.
 pub fn covers(src: &Path, dst: &Path) -> Result<(), String> {
-    let (a, b) = (
+    let (mut a, b) = (
         listing(src).map_err(|e| format!("could not read {}: {e}", src.display()))?,
         listing(dst).map_err(|e| format!("could not read {}: {e}", dst.display()))?,
     );
+    a.retain(|rel, _| !(live(rel) && b.contains_key(rel)));
     matching(src, dst, &a, &b)
 }
 

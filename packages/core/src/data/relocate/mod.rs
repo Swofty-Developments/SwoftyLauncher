@@ -216,6 +216,8 @@ pub struct Moved {
 pub struct Recovered {
     pub to: PathBuf,
     pub leftover: Option<PathBuf>,
+    /// The leftover holds files that differ from the ones in use, or that those lack.
+    pub differs: bool,
     pub adopted: bool,
 }
 
@@ -834,6 +836,7 @@ fn cleanup(j: &Journal) -> Recovered {
     Recovered {
         to: j.to.clone(),
         leftover,
+        differs: false,
         adopted: false,
     }
 }

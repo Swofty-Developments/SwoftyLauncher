@@ -421,6 +421,11 @@ impl Shell {
                             to = done.to.display()
                         )
                     }
+                    Some(old) if done.differs => trf!(
+                        "Your addons and saves are in {to}. The old folder {old} was kept because some files in it differ.",
+                        to = done.to.display(),
+                        old = old.display()
+                    ),
                     Some(old) => trf!(
                         "Your addons and saves moved to {to}, but the old copy in {old} could not be deleted. You can delete it yourself.",
                         to = done.to.display(),

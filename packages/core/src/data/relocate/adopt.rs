@@ -170,10 +170,14 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
             _ => Err(Error::Io(format!("{} is missing.", j.to.display()))),
         };
     }
-    // With no folder set aside, one that already has all of `to` in it is the copy, not the folder to set aside.
-    let started = matches!(spot(&j.default), Spot::Folder)
-        && (j.linked || exists(&j.aside) || copy::names_held(&j.to, &j.default));
-    if !started {
+    let folder = matches!(spot(&j.default), Spot::Folder);
+    // With no folder set aside, one that holds copied files is the copy, not the folder to set aside.
+    let (copied, used) = if folder && !j.linked && !exists(&j.aside) {
+        copy::traces(&j.to, &j.default)
+    } else {
+        (false, false)
+    };
+    if !(folder && (j.linked || exists(&j.aside) || copied)) {
         clear_default(j)?;
     }
     if let Some(parent) = j.default.parent() {
@@ -185,7 +189,12 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
         (ops.rename)(&j.to, &j.default).ok()
     };
     let mut left = None;
-    if moved.is_none() {
+    let mut differs = false;
+    if used {
+        // Filling it could bring back what the player removed since, so both stay as they are.
+        left = Some(j.to.clone());
+        differs = true;
+    } else if moved.is_none() {
         let made = !exists(&j.default);
         // Nothing is ever removed from a default folder that was there, nor is a different file in it replaced: a
         // launcher before this one deleted `to` with the move still recorded, so `to` can be what is left of a folder
@@ -220,13 +229,17 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
                 return Err(e);
             }
             // The folder in use differs from what is in `to`: both stay.
-            Err(Error::Mismatch { .. }) => left = Some(j.to.clone()),
+            Err(Error::Mismatch { .. }) => {
+                left = Some(j.to.clone());
+                differs = true;
+            }
             Err(e) => return Err(e),
         }
     }
     let mut finished = done(j);
     finished.to = j.default.clone();
     finished.leftover = left;
+    finished.differs = differs;
     Ok(finished)
 }
 
@@ -235,6 +248,7 @@ fn done(j: &Journal) -> Recovered {
     Recovered {
         to: j.to.clone(),
         leftover: None,
+        differs: false,
         adopted: true,
     }
 }

@@ -252,9 +252,24 @@ fn all_moved(at: &Path) {
     }
 }
 
+/// The time of the files in a found folder, which a copy keeps.
+fn long_ago() -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)
+}
+
+fn stamp(at: &Path) {
+    std::fs::File::options()
+        .write(true)
+        .open(at)
+        .unwrap()
+        .set_modified(long_ago())
+        .unwrap();
+}
+
 fn fill_with_moved(at: &Path) {
     for (rel, text) in MOVED {
         write(&at.join(rel), text);
+        stamp(&at.join(rel));
     }
 }
 
@@ -412,10 +427,69 @@ fn a_file_changed_since_the_cut_is_never_replaced_by_the_older_one() {
         journal_of_an_older_launcher(&default, &found, &aside, linked);
         let done = recover(&default, &OTHER_DRIVE).unwrap().unwrap();
         assert_eq!(done.leftover, Some(found.clone()), "{fresh} {linked}");
+        assert!(done.differs, "{fresh} {linked}");
         assert_eq!(read(&default.join("profiles/default.json")), "{\"edited\":true}");
         assert_eq!(read(&default.join("saves/career/one.bin")), "a newer career");
         assert!(default.join("addons/mine.progressive/swofty.json").is_file());
         assert_eq!(read(&found.join("saves/career/one.bin")), "a career");
         assert!(!journal_left(&default), "{fresh} {linked}");
     }
+}
+
+#[test]
+fn a_copy_cut_in_the_middle_of_a_file_is_copied_again() {
+    let whole = "a career";
+    for cut in ["a ca", "a ca\0\0\0\0", "\0\0\0\0\0\0\0\0", "a ca\0\0", ""] {
+        for stamped in [false, true] {
+            let (dir, default, found, _) = moving_out("relocate-zero-tail", false);
+            let aside = dir.join("Local/Swofty.fresh-old");
+            write(&aside.join("config.json"), "{}");
+            write(&default.join("saves/career/one.bin"), cut);
+            if stamped {
+                stamp(&default.join("saves/career/one.bin"));
+            }
+            journal_of_an_older_launcher(&default, &found, &aside, false);
+            let done = recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+            assert_eq!((done.leftover, done.differs), (None, false), "{cut:?} {stamped}");
+            assert_eq!(read(&default.join("saves/career/one.bin")), whole);
+            all_moved(&default);
+        }
+    }
+}
+
+#[test]
+fn a_copy_cut_before_or_after_a_file_takes_its_name_is_finished() {
+    for renamed in [false, true] {
+        let (_dir, default, found, _) = moving_out("relocate-rename-cut", false);
+        write(&default.join("profiles/default.json"), "{}");
+        stamp(&default.join("profiles/default.json"));
+        let name = if renamed { "one.bin" } else { ".swofty-copying" };
+        write(&default.join("saves/career").join(name), "a career");
+        stamp(&default.join("saves/career").join(name));
+        let aside = default.with_file_name("Swofty.fresh-old");
+        journal_of_an_older_launcher(&default, &found, &aside, false);
+        let done = recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+        assert_eq!(done.leftover, None, "{renamed}");
+        all_moved(&default);
+        assert!(!default.join("saves/career/.swofty-copying").exists());
+        assert!(!aside.exists() && !found.exists(), "{renamed}");
+    }
+}
+
+#[test]
+fn a_used_default_folder_is_neither_set_aside_nor_filled_again() {
+    let (_dir, default, found, _) = moving_out("relocate-used", false);
+    fill_with_moved(&default);
+    std::fs::remove_file(default.join("saves/career/one.bin")).unwrap();
+    write(&default.join("saves/career/two.bin"), "made since");
+    half_delete(&found).unwrap();
+    let aside = default.with_file_name("Swofty.fresh-old");
+    journal_of_an_older_launcher(&default, &found, &aside, false);
+    let done = recover(&default, &OTHER_DRIVE).unwrap().unwrap();
+    assert_eq!((done.leftover, done.differs), (Some(found.clone()), true));
+    assert!(!aside.exists());
+    assert_eq!(read(&default.join("saves/career/two.bin")), "made since");
+    assert!(default.join("addons/mine.progressive/swofty.json").is_file());
+    assert!(!default.join("saves/career/one.bin").exists(), "not brought back");
+    assert_eq!(read(&found.join("saves/career/one.bin")), "a career");
 }

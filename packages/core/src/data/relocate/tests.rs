@@ -460,6 +460,7 @@ fn a_copy_changes_nothing_until_recover_switches_it() {
         Recovered {
             to: to.clone(),
             leftover: None,
+            differs: false,
             adopted: false
         }
     );
