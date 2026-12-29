@@ -73,11 +73,11 @@ A `failed` or `unavailable` job stays that way for the launch: `request` does no
 
 | `State` | Means |
 |---|---|
-| `queued` | waiting. Also what you see when no launcher reads the job (an older launcher, or none running) |
+| `queued` | waiting. Also what you see when no launcher reads the job: an older launcher, a game started from Steam rather than the launcher's Play, or none running |
 | `rendering` | `frame` of `frames` written; `frames` is 0 until `prepare` answers |
 | `done` | `pack` is the absolute path to pass to `open_sequence` |
 | `failed` | `error` says why |
-| `unavailable` | this PC can not render: no web view runtime, no GPU numbers for 30 s, or `SWOFTY_NO_RENDER=1` |
+| `unavailable` | this PC can not render: no render program or web view runtime, a web view that will not start, the render program ending 3 times in a row without a word, no GPU numbers for 30 s, or `SWOFTY_NO_RENDER=1` |
 
 `pack` is the game's own path to `<data>/cache/render/<addon>/<job>.swseq`, built by the core from its data folder (a `Z:\` path under Proton). The core reports `done` only when that file is there. It never passes on the path the launcher wrote in the state file, which can be a Linux path when the launcher runs natively on Linux; that path only goes to the log.
 
@@ -159,7 +159,7 @@ These parts are built and unit tested but have not run in a game yet:
 
 ## Cache
 
-The launcher keeps at most 3 packs for all addons. The oldest goes first, never one asked for in the last 30 minutes. Packs older than 7 days go at the launcher's start. A `request` writes the job file again every 10 minutes, which counts as asking. A gone pack makes its job `failed` with `the finished pack is gone`: cancel it and request it again.
+The launcher keeps at most 3 packs for all addons. The oldest goes first, never one asked for in the last 30 minutes. Packs older than 7 days go each time Play starts the game. A `request` writes the job file again every 10 minutes, which counts as asking. A gone pack makes its job `failed` with `the finished pack is gone`: cancel it and request it again.
 
 ## Switches
 
