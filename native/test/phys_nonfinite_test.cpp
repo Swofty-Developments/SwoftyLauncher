@@ -279,8 +279,7 @@ int main()
         expect(lines.size() == 1, "another world's step says nothing");
         start.finished(p.world.at(), 3, cars);
         start.began(p.world.at(), 4, cars);
-        expect(lines.size() == 2 &&
-                   count_with("angular velocity was finite when the step began and not finite after it") == 1,
+        expect(lines.size() == 2 && count_with("angular velocity was finite when the step began and not finite after it") == 1,
                "a car that stops being finite in a step is logged once");
         p.set(2, pn::BODY_LINEAR, 0, nan);
         start.began(p.world.at(), 5, cars);
