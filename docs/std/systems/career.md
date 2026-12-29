@@ -86,27 +86,38 @@ The rest: `characters`, `wizards`, `hub_tabs`, and the [R&D trees and the driver
 
 namespace swofty::career {
 
-enum class Kind { driver_career, my_team };
+enum class Kind { driver_career, my_team, online_career };
 enum class Freeze { per_season, at_creation };
 enum class AfterLast { market, hold, end };
 enum class ChangeKind { swap, stand_in, move, replace };
 enum class Careers { driver, my_team, both };
 
 struct ModeRecord {
-    static constexpr Version version{1, 0};
+    static constexpr Version version{1, 1};
     std::string data_group;                    // partitions 8 career tables and the save slots: "f1_career_progressive"
     std::string save_container;                // save_data.name: the mode's own container in the profile save
     Text title;                                // the career tile's title
     Kind kind = Kind::driver_career;
     Freeze freeze = Freeze::per_season;        // per_season: each season's line-up, ratings and rules freeze when it starts
     StatId stat_id = StatId::automatic;        // a game_modes.ModeChampionship row
+    std::string row;                           // since 1.1, online_career only: the game mode row it adds, career_<n>_online
+    std::string from;                          // the online row it copies; empty: career_25_online
+    std::string like;                          // the offline Driver Career row whose championship, event list and setup modes it runs
+    std::string needs;                         // only on a game that owns this content
     json::Value extra;
 };
-SWOFTY_RECORD(ModeRecord, data_group, save_container, title, kind, freeze, stat_id)
+SWOFTY_RECORD(ModeRecord, data_group, save_container, title, kind, freeze, stat_id, row, from, like, needs)
 inline Registry<ModeRecord> modes{"career.mode", {.applies = Applies::boot}};
 
+struct Requirement {                           // an addon the content's careers need (see Requirements)
+    std::string id;
+    std::string range;                         // a version range; empty: any
+    std::string why;
+};
+SWOFTY_RECORD(Requirement, id, range, why)
+
 struct Content {
-    static constexpr Version version{1, 0};
+    static constexpr Version version{1, 1};
     Ref<ModeRecord> mode;
     Path tile;                                 // the tile image
     Ref<Content> model;                        // clone the 8 data-group tables, championship and components from it
@@ -121,10 +132,11 @@ struct Content {
     int badge = 0;
     std::string entitlement;
     Careers careers = Careers::driver;
+    std::vector<Requirement> needs;            // since 1.1
     json::Value extra;
 };
 SWOFTY_RECORD(Content, mode, tile, model, calendar, after_last, title, description, data_group, suffix, save_container,
-              car_group, badge, entitlement, careers)
+              car_group, badge, entitlement, careers, needs)
 inline Registry<Content> contents{"career.content", {.applies = Applies::boot}};
 
 struct SeasonTeam {
@@ -168,13 +180,14 @@ struct Round {
 SWOFTY_RECORD(Round, round, race, venue, date)
 
 struct Calendar {
-    static constexpr Version version{1, 0};
+    static constexpr Version version{1, 1};
+    std::string data_group;                    // since 1.1: it exists only while a career of that group is loaded
     Keyed<Round, &Round::round> rounds;        // schedule.event_lists rows
     int seasons = 10;                          // _season_instancecount_: the career length
     std::vector<int> transfer_windows;         // the round after which a window opens
     json::Value extra;
 };
-SWOFTY_RECORD(Calendar, rounds, seasons, transfer_windows)
+SWOFTY_RECORD(Calendar, data_group, rounds, seasons, transfer_windows)
 inline Registry<Calendar> calendars{"career.calendar", {.applies = Applies::boot}};
 
 struct DriverRatings {
@@ -227,8 +240,18 @@ struct WizardSwap {
 };
 SWOFTY_RECORD(WizardSwap, at, with)
 
+struct WizardChoice {                          // a tile added to a stock setup step (see Career wizard: Choices)
+    std::string id;
+    int step = 0;
+    int option = 0;
+    int next_step = 0;
+    int needs_option = 0;
+    std::string title, description, chosen, route;
+};
+SWOFTY_RECORD(WizardChoice, id, step, option, next_step, needs_option, title, description, chosen, route)
+
 struct Wizard {                                // new-career setup steps, after the game's own
-    static constexpr Version version{1, 0};
+    static constexpr Version version{1, 1};
     Ref<Content> content;                      // the career tile it runs for
     std::vector<WizardStep> steps;
     std::string data_group;
@@ -238,10 +261,11 @@ struct Wizard {                                // new-career setup steps, after 
     Keyed<WizardSwap, &WizardSwap::at> force_options;
     Keyed<WizardRoute, &WizardRoute::from> confirm_routes;
     std::vector<std::string> hide_driver_tabs;
+    Keyed<WizardChoice, &WizardChoice::id> choices;   // since 1.1
     json::Value extra;
 };
 SWOFTY_RECORD(Wizard, content, steps, data_group, starts_in_f1, tile_routes, replace_steps, force_options, confirm_routes,
-              hide_driver_tabs)
+              hide_driver_tabs, choices)
 inline Registry<Wizard> wizards{"career.wizard", {.applies = Applies::content}};
 
 struct HubTab {
