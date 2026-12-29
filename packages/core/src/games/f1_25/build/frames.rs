@@ -47,7 +47,7 @@ impl Pipeline<'_, '_> {
     /// archive the plan places. The game reads many at once from one fixed heap, and a track full of 8 MiB
     /// frames runs it out while the session loads. The addon's own file stays as it is. `ahead` has the checksums of
     /// the last build's refits, and the next build gets the list of this one's. False when the refit in a placed
-    /// track's folder changed: the folder is gone, and the build starts again to place the track.
+    /// track's folder changed or an older launcher made it another way: the folder is gone, and the build starts again to place the track.
     pub(super) fn fit_frames(&mut self, tracks: &Tracks, ahead: &Ahead) -> Result<bool> {
         let run = self.run;
         let cache = run.store.root.join("cache");
@@ -207,7 +207,8 @@ fn placement<'a>(src: &'a Path, cache: &Path) -> Option<&'a Path> {
 pub(super) struct Refits {
     /// Where the cache has them, from its folder.
     pub refits: Vec<PathBuf>,
-    /// The folders of the placed tracks with a refit that changed since it was put there.
+    /// The folders of the placed tracks with a refit that changed since it was put there, or that was made another way
+    /// than this launcher makes them.
     pub damaged: Vec<PathBuf>,
 }
 
@@ -327,7 +328,7 @@ fn one(
     let archives = cache.join(crate::cache::ARCHIVES_DIR);
     let track = placement(src, cache);
     if track.is_some() {
-        let intact = ArchiveEntry::placed(src).intact(|path| {
+        let intact = crate::cache::archive_entry::stands_in(src, &refit_stamp(), |path| {
             let sum = ahead.sum(path);
             made.ahead = sum.is_some();
             sum.or_else(|| {
@@ -412,13 +413,15 @@ fn one(
             }
             // The placed archive has no use any more, and takes the space of a second one.
             let entry = ArchiveEntry::at(&archives, &key);
-            made.refitted = Some(match track.is_some() && !partly && entry.stand_in(src) {
-                true => {
-                    std::fs::remove_file(out).ok();
-                    (src.clone(), src.clone())
-                }
-                false => (out.clone(), entry.path().to_path_buf()),
-            });
+            made.refitted = Some(
+                match track.is_some() && !partly && entry.stand_in(src, &refit_stamp()) {
+                    true => {
+                        std::fs::remove_file(out).ok();
+                        (src.clone(), src.clone())
+                    }
+                    false => (out.clone(), entry.path().to_path_buf()),
+                },
+            );
         }
         Err(e) => made.lines.push(format!("frames: {name}: left as it is: {e}")),
     }

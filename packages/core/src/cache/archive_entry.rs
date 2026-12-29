@@ -17,17 +17,19 @@ pub(crate) struct Sum {
     crc: u32,
 }
 
+/// The record beside an archive [`ArchiveEntry::stand_in`] put in place of another.
+#[derive(Serialize, Deserialize)]
+struct StoodIn {
+    #[serde(flatten)]
+    sum: Sum,
+    /// What the kept archive was made by.
+    made: String,
+}
+
 impl ArchiveEntry {
     pub fn at(dir: &Path, key: &str) -> Self {
         Self {
             path: dir.join(&key[..2]).join(format!("{key}.erp")),
-        }
-    }
-
-    /// The archive at `path`, elsewhere in the cache, once [`ArchiveEntry::stand_in`] put a kept one there.
-    pub(crate) fn placed(path: &Path) -> Self {
-        Self {
-            path: path.to_path_buf(),
         }
     }
 
@@ -48,30 +50,35 @@ impl ArchiveEntry {
     /// [`ArchiveEntry::link_to`] with the size and checksum the archive has now from `sum`, which a caller that
     /// took them already gives.
     pub(crate) fn link_summed(&self, out: &Path, sum: impl FnOnce(&Path) -> Option<Sum>) -> bool {
-        if self.intact(sum) != Some(true) || std::fs::hard_link(&self.path, out).is_err() {
+        let kept: Option<Sum> = std::fs::read(self.record())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        if !kept.is_some_and(|kept| intact(&self.path, kept, sum))
+            || std::fs::hard_link(&self.path, out).is_err()
+        {
             return false;
         }
         super::mark_used(&self.path);
         true
     }
 
-    /// Whether the archive still has the size and checksum it was kept with, going by those it has now from `sum`;
-    /// None without a record of them.
-    pub(crate) fn intact(&self, sum: impl FnOnce(&Path) -> Option<Sum>) -> Option<bool> {
-        let kept: Sum = serde_json::from_slice(&std::fs::read(self.record()).ok()?).ok()?;
-        Some(
-            std::fs::metadata(&self.path).is_ok_and(|m| m.len() == kept.len) && sum(&self.path) == Some(kept),
-        )
-    }
-
-    /// Puts a link to the kept archive in place of the one at `path`, which it was made from, with a record of its
-    /// size and checksum beside it. False, with the file at `path` as it was, when it can't.
-    pub(crate) fn stand_in(&self, path: &Path) -> bool {
-        let (tmp, record) = (path.with_extension("erp.tmp"), Self::placed(path).record());
+    /// Puts a link to the kept archive in place of the one at `path`, which it was made from, with a record beside it
+    /// of its size, its checksum and what it was `made` by. False, with the file at `path` as it was, when it can't.
+    pub(crate) fn stand_in(&self, path: &Path, made: &str) -> bool {
+        let kept = std::fs::read(self.record()).ok();
+        let Some(sum) = kept.and_then(|b| serde_json::from_slice(&b).ok()) else {
+            return false;
+        };
+        let stood_in = StoodIn {
+            sum,
+            made: made.to_owned(),
+        };
+        let record = path.with_extension("sum");
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         std::fs::remove_file(&tmp).ok();
         // The record goes first: one that isn't of the file beside it makes a build place the archive again.
         let done = std::fs::hard_link(&self.path, &tmp).is_ok()
-            && std::fs::copy(self.record(), &record).is_ok()
+            && std::fs::write(&record, serde_json::to_vec(&stood_in).expect("json")).is_ok()
             && std::fs::rename(&tmp, path).is_ok();
         if !done {
             std::fs::remove_file(&tmp).ok();
@@ -95,6 +102,24 @@ impl ArchiveEntry {
             && std::fs::hard_link(out, &self.path).is_ok()
             && std::fs::write(&record, serde_json::to_vec(&s).expect("json")).is_ok()
     }
+}
+
+/// Whether the file at `path` still has the size and checksum `kept`, going by those it has now from `sum`.
+fn intact(path: &Path, kept: Sum, sum: impl FnOnce(&Path) -> Option<Sum>) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.len() == kept.len) && sum(path) == Some(kept)
+}
+
+/// Whether the archive at `path` is still the one [`ArchiveEntry::stand_in`] put there, going by the checksum it has now
+/// from `sum`, and one `made` the same way. None when nothing was put in its place; a record that can't be read says it
+/// isn't.
+pub(crate) fn stands_in(path: &Path, made: &str, sum: impl FnOnce(&Path) -> Option<Sum>) -> Option<bool> {
+    let record = match std::fs::read(path.with_extension("sum")) {
+        Ok(record) => record,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(false),
+    };
+    let stood_in: Option<StoodIn> = serde_json::from_slice(&record).ok();
+    Some(stood_in.is_some_and(|s| s.made == made && intact(path, s.sum, sum)))
 }
 
 pub(crate) fn sum(path: &Path) -> Option<Sum> {

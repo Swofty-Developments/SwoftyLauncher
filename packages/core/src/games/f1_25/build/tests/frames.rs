@@ -1,4 +1,4 @@
-use swofty_formats::erp::{Erp, ErpFile, Fragment, HEADER_LEN, MAGIC, Resource, STORED, ZSTD};
+use swofty_formats::erp::{Erp, ErpFile, Fragment, HEADER_LEN, MAGIC, Resource, STORED, ZSTD, refit_stamp};
 
 use super::*;
 use crate::build::ahead::Ahead;
@@ -831,9 +831,26 @@ fn a_placed_track_keeps_its_refit_alone_until_that_changes() {
         assert_eq!((again, lines), (first.clone(), vec![]));
     }
 
+    // One a launcher with another refit made, and one whose record can't be read.
+    let sum = src.with_extension("sum");
+    let record = std::fs::read_to_string(&sum).unwrap();
+    let older = record.replace(&refit_stamp(), "refit 0");
+    assert_ne!(older, record);
+    for other in [older.as_str(), "torn"] {
+        std::fs::write(&sum, other).unwrap();
+        let (left, _) = build(3, &ahead);
+        assert_eq!(
+            (left.refits, left.damaged),
+            (vec![], vec![dir.clone()]),
+            "{other}"
+        );
+    }
+    std::fs::write(&sum, &record).unwrap();
+    assert_eq!(build(3, &ahead).0, first);
+
     std::thread::sleep(std::time::Duration::from_millis(50));
     crate::cache::archive_entry::change_a_byte_in_place(&src);
-    let (changed, _) = build(3, &ahead);
+    let (changed, _) = build(4, &ahead);
     assert_eq!((changed.refits, changed.damaged), (vec![], vec![dir]));
 }
 
@@ -888,11 +905,21 @@ fn a_build_places_a_track_again_whose_one_archive_changed() {
     let (again, bytes, _) = build();
     assert!(again == src && bytes == good);
 
+    let placed_again = || {
+        let (healed, bytes, lines) = build();
+        assert!(healed == src && bytes == good);
+        let packed = |l: &&String| l.contains("zstd frame(s) packed again");
+        assert_eq!(lines.iter().filter(packed).count(), 1, "{lines:?}");
+    };
     crate::cache::archive_entry::change_a_byte_in_place(&src);
     assert!(std::fs::read(&src).unwrap() != good);
-    let (healed, bytes, lines) = build();
-    assert!(healed == src && bytes == good);
-    let packed = |l: &&String| l.contains("zstd frame(s) packed again");
-    assert_eq!(lines.iter().filter(packed).count(), 1, "{lines:?}");
+    placed_again();
+
+    // A launcher with another refit put the one there.
+    let sum = src.with_extension("sum");
+    let record = std::fs::read_to_string(&sum).unwrap();
+    std::fs::write(&sum, record.replace(&refit_stamp(), "refit 0")).unwrap();
+    placed_again();
+    assert_eq!(std::fs::read_to_string(&sum).unwrap(), record);
     std::fs::remove_dir_all(&root).ok();
 }
