@@ -231,8 +231,11 @@ void arm_parked_car()
     if (!at)
         return;
     const runtime::loader::Installed r = runtime::loader::install(parked_car_hook, at, S_PARKED_CAR.what, parked_car);
-    if (!r)
+    if (!r) {
         swofty::log("[garage] crew parked car guard off: the hook failed: %s", r.error.c_str());
+        return;
+    }
+    swofty::log("[garage] crew parked car guard armed: a crew with no parked car is left unplaced");
 }
 
 constexpr const char *CUTSCENES[][2] = {
