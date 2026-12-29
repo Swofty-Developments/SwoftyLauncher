@@ -316,8 +316,9 @@ typedef struct SwoftyOverlay {
        a cutscene, a replay or a pause for a quarter of a second, so never over driving. play_sequence starts its
        clock at the next frame drawn; the video ends on time, and a frame the decoder did not finish in time is
        skipped while the one before stays up. sequence_state fills a SwoftySequenceState. close_sequence frees it;
-       it also closes when its addon has no paint callback left. At most two are open at once. Each returns
-       SWOFTY_ASSET_UNAVAILABLE while sequences are switched off (overlay_sequences in swofty/assets.json). */
+       it also closes when its addon has no paint callback left. At most two are open at once; a closed one makes
+       room at once, so the next may open right after it. Each returns
+       SWOFTY_ASSET_UNAVAILABLE while sequences are switched off (SWOFTY_OVERLAY_SEQUENCES=1 turns them on). */
     int (*open_sequence)(const char *id, const char *file);
     int (*play_sequence)(const char *id);
     int (*sequence_state)(const char *id, SwoftySequenceState *out);
