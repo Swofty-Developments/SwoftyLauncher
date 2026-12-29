@@ -67,7 +67,7 @@ A frame must depend only on `i` and the input. The launcher may stop the page an
 
 `page` uses letters, digits, `.`, `_` and `-`, with `/` between folders. No `..`, no leading `/`, no backslash. `input_json` must be strict JSON in UTF-8, nested at most 64 deep, with numbers that fit a double and `\u` surrogates in pairs, and the job file at most 64 KiB.
 
-The same page and input give the same job id. A finished video is kept, so asking again costs nothing. Keep calling `request` for as long as you want the video: a job renders only while a game that asked for it runs, and the job file it writes again every 10 minutes keeps the launcher from evicting the pack. One addon can have at most 8 jobs queued or rendering; `request` refuses a ninth.
+The same page and input give the same job id. A finished video is kept, so asking again costs nothing. Keep calling `request` for as long as you want the video: a job renders only while a game that asked for it runs, and the job file it writes again every 10 minutes keeps the launcher from evicting the pack. One addon can have at most 8 of this launch's jobs queued or rendering; `request` refuses a ninth.
 
 A `failed` or `unavailable` job stays that way for the launch: `request` does not write its job file again, so the launcher never tries it again behind your back. To try again, `cancel` it and `request` it again. The first `request` of the next launch also tries again. A `done` job whose pack the launcher evicted turns `failed` with `the finished pack is gone` within about 5 s.
 
@@ -90,6 +90,7 @@ namespace ov = swofty::overlay;
 namespace rd = swofty::render;
 
 static bool opened = false;
+static int retries = 0;
 static ULONGLONG next_poll = 0;
 
 // From a tick, never from paint. Once a second is plenty.
@@ -102,9 +103,18 @@ static void poll_intro()
     // Each poll, for as long as you want the video: it answers from memory and keeps the pack in the cache.
     std::string job = rd::request("web/intro/index.html", R"({"title": "Round 1"})");
     rd::Job j;
-    if (opened || job.empty() || !rd::state(job, j) || j.state != rd::State::done)
+    if (opened || job.empty() || !rd::state(job, j))
         return;
-    if (ov::open_sequence("intro", j.pack) == ov::Result::ok && ov::play_sequence("intro") == ov::Result::ok)
+    if (j.state == rd::State::failed && retries < 3) {
+        // It waited more than 10 minutes, or its pack was evicted, and it will not be tried again by itself. Cancel
+        // it; the request a few seconds later, once the launcher has seen it go, starts it afresh.
+        retries++;
+        rd::cancel(job);
+        next_poll = now + 5000;
+        return;
+    }
+    if (j.state == rd::State::done && ov::open_sequence("intro", j.pack) == ov::Result::ok &&
+        ov::play_sequence("intro") == ov::Result::ok)
         opened = true;
 }
 ```
@@ -118,9 +128,9 @@ Never while the player drives. The launcher renders only while all of these hold
 - the GPU has 2.5 GiB free to start and 1 GiB to go on;
 - the PC has 6 GiB of free memory to start and 3 GiB to go on.
 
-When one stops holding, the launcher stops the page at once and goes on later from the next frame. One job renders at a time, oldest first. No game running, no rendering. A job that can not run for 10 minutes fails with `waited too long`.
+When one stops holding, the launcher stops the page at once and goes on later from the next frame. One job renders at a time, oldest first. No game running, no rendering. A job that can not run for 10 minutes fails with `waited too long`, and is not tried again by itself: cancel it and request it again, as the example above does.
 
-The core tells the launcher what the game shows through `<data>/render/gate`, four times a second, only while a job this game asked for is queued or rendering. A game with no render jobs writes nothing. When no state file has shown up 30 s after a request, no launcher is reading the jobs, and the core writes the record every 5 s until one shows up.
+The core tells the launcher what the game shows through `<data>/render/gate`, four times a second, only while a job this game asked for is queued or rendering. A game with no render jobs writes nothing. When no read has found a state file in the 30 s after a request, no launcher is reading the jobs, and the core writes the record every 5 s until one shows up. Once a state file has shown up for a request, a read that fails later does not slow it down.
 
 The GPU numbers come from the adapter of the game's own swap chain, read in the overlay's present hook, so the core opens no GPU objects of its own. Without that hook running there are none: while RivaTuner Statistics Server runs without `SWOFTY_OVERLAY_RIVAL=1`, before the overlay has drawn a frame, and after the GPU is lost. Then the numbers are 0, nothing renders, and after 30 s the launcher marks the jobs `unavailable`. `SWOFTY_OVERLAY_KILL=all` switches sequences off too, so `request` refuses.
 
@@ -130,6 +140,10 @@ These parts are built and unit tested but have not run in a game yet:
 
 - the gate's flags against real views: menus, cutscenes, replays, photo mode, a session's pause menu, online and room sessions;
 - the GPU numbers, on Windows and under Proton;
+- the hold starting again after the core missed the view for more than 500 ms;
+- the record slowing to every 5 s with no launcher, and speeding up when one answers;
+- the check every 5 s that a done job's pack is still there;
+- the cap of 8 waiting jobs per addon;
 - a whole render from `request` to a pack that `open_sequence` plays.
 
 ## Files
