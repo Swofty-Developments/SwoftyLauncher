@@ -106,12 +106,20 @@ struct Second {
     std::optional<std::array<uint8_t, WEATHER_STRIDE>> weather;
 };
 
-// Lap and sector times, which CarActor_UpdateCarData takes from a store the recording does not feed.
+// The last EDamageFaultState a guest is shown of the host's cars, ERSFailure. PowertrainFailure and Destroyed say that a
+// car is out, and what the game's sound does with that on a car its own sim still runs cannot be read.
+inline constexpr int64_t MAX_SHOWN_DAMAGE = 5;
+// The most changes of it that are logged in one session.
+inline constexpr unsigned MAX_DAMAGE_LINES = 64;
+
+// Lap and sector times and the fault state, which CarActor_UpdateCarData takes from stores the recording does not feed.
 struct Times {
     float best = 0, last = 0, current = 0;
     std::array<float, 3> sector{};
     std::array<uint8_t, 3> sector_state{};
     bool disqualified = false;
+    // Empty when the host's frame has none or one that is not shown: the car keeps this game's.
+    std::optional<uint8_t> damage;
 };
 
 struct Track {
@@ -294,8 +302,8 @@ public:
     void set_grow_laps(uintptr_t fn) { grow_laps_ = fn; }
     // Why a second did not go in, once for each reason.
     std::string problem();
-    // After the game refreshed `actor`'s FCarData.
-    void car_updated(Platform &p, uintptr_t actor);
+    // After the game refreshed `actor`'s FCarData. Returns the line to log when the fault state shown for it changed.
+    std::string car_updated(Platform &p, uintptr_t actor);
 
     struct Feed {
         // off, waiting, showing, finished, holding, dropped, ending, ended, failed.
@@ -380,6 +388,9 @@ private:
     std::vector<Pose> last_poses_;
     std::vector<Times> times_;
     float times_clock_ = 0;
+    // The fault state each car shows in place of this game's.
+    std::map<uint8_t, uint8_t> damage_shown_;
+    unsigned damage_lines_ = 0;
 };
 
 } // namespace f1m::recording
