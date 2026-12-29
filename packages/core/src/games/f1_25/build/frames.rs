@@ -79,7 +79,7 @@ impl Pipeline<'_, '_> {
         let list = super::inputs::refits_path(run.store, run.profile);
         crate::write_json_shared(&list, &placed.refits).ok();
         for dir in &placed.damaged {
-            std::fs::remove_dir_all(dir).map_err(io_err(dir))?;
+            crate::activation::place::remove_placed(dir).map_err(io_err(dir))?;
         }
         Ok(placed.damaged.is_empty())
     }
