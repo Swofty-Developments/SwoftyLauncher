@@ -19,7 +19,8 @@
 //
 // Each pattern matched once on Steam 1.0.141 (KB), EA App 1.0.141, Steam 1.0.145 and EA App 1.0.145. The decal pattern
 // stands alone: where it does not match, only the decal fields are left out. No name of the car's model or livery is
-// known; the first bytes of the part's car parameters (+0xd0) are dumped.
+// known. Of the part's car parameters (+0xd0) only numbers and pointers are printed, never raw bytes, which could hold
+// a name the player typed; the decal objects' bytes are left out for the same reason.
 
 namespace runtime::team_hq {
 
@@ -75,6 +76,7 @@ struct Car {
     uint16_t handle = 0;
     bool parameters_read = false;
     uint64_t parameters[kParameterWords] = {};
+    bool pointer[kParameterWords] = {};
     Lookup lookup = Lookup::unread;
     uint64_t object = 0;
     bool object_read = false;
@@ -119,6 +121,11 @@ template <class Read> void read_car(Read &read, uint64_t part, bool decals, cons
     c.has_car = ms::byte_at(read, part + kPartHasCar);
     c.handle_read = ms::fetch(read, part + kPartHandle, c.handle);
     c.parameters_read = ms::fetch(read, part + kPartParameters, c.parameters);
+    for (size_t i = 0; c.parameters_read && i < kParameterWords; i++) {
+        const uint64_t v = c.parameters[i];
+        uint8_t first = 0;
+        c.pointer[i] = v >= 0x10000 && v < 0x800000000000 && !(v % 8) && ms::fetch(read, v, first);
+    }
     if (c.has_car == 0) {
         c.lookup = Lookup::no_car;
         return;
@@ -175,6 +182,20 @@ inline const char *load_name(uint8_t state)
     return state < 4 ? names[state] : "unknown";
 }
 
+// A parameter word as a pointer, a number, or two numbers of its halves; anything else could be text and is not shown.
+inline void parameter_text(stall_order::Out &o, uint64_t v, bool pointer)
+{
+    const uint32_t low = uint32_t(v), high = uint32_t(v >> 32);
+    if (pointer)
+        o.put(" pointer 0x%llx", (unsigned long long)v);
+    else if (low < 0x100 && !high)
+        o.put(" %u", low);
+    else if (low < 0x100 && high < 0x100)
+        o.put(" %u,%u", low, high);
+    else
+        o.put(" -");
+}
+
 inline void car_text(stall_order::Out &o, const Car &c, bool decals, const Image &image)
 {
     if (c.single)
@@ -190,8 +211,8 @@ inline void car_text(stall_order::Out &o, const Car &c, bool decals, const Image
     o.put("\n");
     if (c.parameters_read) {
         o.put("      parameters +0xd0:");
-        for (uint64_t w : c.parameters)
-            o.put(" %016llx", (unsigned long long)w);
+        for (size_t i = 0; i < kParameterWords; i++)
+            parameter_text(o, c.parameters[i], c.pointer[i]);
         o.put("\n");
     }
     if (c.lookup == Lookup::no_car)
@@ -218,7 +239,7 @@ inline void car_text(stall_order::Out &o, const Car &c, bool decals, const Image
             o.put("      vehicle request 0x%llx: state %u %s", (unsigned long long)c.decal.request, unsigned(c.request_state),
                   sl::request_state_text(c.request_state));
             if (decals)
-                sl::decal_detail_text(o, c.decal);
+                sl::decal_detail_text(o, c.decal, false);
             else
                 o.put(" (its decal fields are not known for this build)\n");
         }

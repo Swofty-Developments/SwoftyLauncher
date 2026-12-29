@@ -8,6 +8,7 @@
 #include "core/diagnostics/team_hq_cars_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
 #include "gamelog/recent.hpp"
+#include "gamelog/redact.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -197,7 +198,9 @@ static Mem with_cars()
         m.put<uint8_t>(at + th::kPartHasCar, 1);
         m.put<uint16_t>(at + th::kPartHandle, uint16_t(40 + i));
         m.put<uint64_t>(at + th::kPartScene, kScene);
-        m.put<uint64_t>(at + th::kPartParameters, 0x1122334455667788);
+        const uint64_t parameters[] = {0, 5, kRequest, 0x700000003, 0x0069726172726546, 0x626f42, 0x10008};
+        for (size_t k = 0; k < sizeof parameters / sizeof *parameters; k++)
+            m.put<uint64_t>(at + th::kPartParameters + k * 8, parameters[k]);
     }
     m.map(kScene, 0x1000);
     m.put<uint64_t>(kScene + th::kSceneCars, kEntries);
@@ -238,7 +241,7 @@ static void front_end_cars()
         CHECK(!has(r, "car #8: "));
         CHECK(!has(r, "car part +0x1d0"));
         CHECK(has(r, "state 1 spawning, wanted 0 unloaded, class F1_25.exe+"));
-        CHECK(has(r, ", handle 40\n      parameters +0xd0: 1122334455667788 "));
+        CHECK(has(r, ", handle 40\n      parameters +0xd0: 0 5 pointer 0x1010000 3,7 - - - 0\n"));
         CHECK(has(r, "load +0x94 1 loading, wanted +0x95 0 idle, vehicle id +0x96 26, spawning system +0x80 0x90000"));
         CHECK(has(r, "vehicle request 0xa0000: state 4 Generating, +0x6868 1, decal service 0x0\n"));
         CHECK(has(r, "its handle is not in the scene's map"));
@@ -281,27 +284,56 @@ static void game_log_lines()
         if (char *to = ring.add(channel, format, now))
             std::snprintf(to, gr::TEXT, "%s", text);
     };
-    add(0, formats[0], 1000, "first");
-    add(0, formats[0], 1500, "again");
+    add(0, formats[0], 1000, "car 26");
+    add(0, formats[0], 1200, "car 27");
+    add(0, formats[0], 1500, "car 31");
     add(1, formats[1], 2000, "second");
-    char out[16384];
+    static char out[16384];
     std::string r(out, ring.write(out, sizeof out, 3000));
-    CHECK(has(r, "last 2 of 2 line(s), 0 over the rate limit"));
-    CHECK(has(r, "  1.5 s ago CUSTOMISATION_DECALS: first (x2)\n  1.0 s ago VEHICLE_SPAWNING_SYSTEM: second\n"));
+    CHECK(has(r, "last 2 of 2 entries, 0 over the rate limit"));
+    CHECK(has(r, "  1.5 s ago CUSTOMISATION_DECALS: car 26\n      x3, latest: car 31\n"
+                 "  1.0 s ago VEHICLE_SPAWNING_SYSTEM: second\n"));
     static const char many[gr::PER_SECOND + 5] = {};
     for (uint32_t i = 0; i < gr::PER_SECOND + 5; i++)
         add(0, many + i, 5000, "flood");
     r.assign(out, ring.write(out, sizeof out, 5000));
-    CHECK(has(r, "last 64 of 102 line(s), 5 over the rate limit"));
-    CHECK(!has(r, "first"));
+    CHECK(has(r, "last 64 of 102 entries, 5 over the rate limit"));
+    CHECK(!has(r, "car 26"));
     CHECK(ring.write(out, 32, 5000) == 31);
     CHECK(ring.write(out, 0, 5000) == 0);
+}
+
+static std::string redacted(const char *format, const std::vector<uint64_t> &args)
+{
+    static const char *const kOwn = "Loading";
+    size_t at = 0;
+    char out[192];
+    gamelog::redact::line(
+        out, sizeof out, format, [&](gamelog::redact::Arg) { return at < args.size() ? args[at++] : 0; },
+        [](uint64_t p) { return p == 1 ? kOwn : nullptr; });
+    return out;
+}
+
+static void redacted_lines()
+{
+    double half = 0.5;
+    uint64_t bits = 0;
+    std::memcpy(&bits, &half, sizeof bits);
+    CHECK(redacted("car %d of %u: %s", {uint64_t(uint32_t(-2)), 6, 1}) == "car -2 of 6: Loading");
+    CHECK(redacted("team '%s' livery %-4s| %ls", {2, 3, 1}) == "team '(text)' livery (text)| (text)");
+    CHECK(redacted("%s %.3s %hs", {0, 1, 1}) == "(null) Loa Loading");
+    CHECK(redacted("%03d %llx %I64u %zu %08X", {7, 0x123456789a, 0x100000000, 9, 255}) == "007 123456789a 4294967296 9 000000FF");
+    CHECK(redacted("%*d|%.*f|%.2f", {4, 7, 1, bits, bits}) == "   7|0.5|0.50");
+    CHECK(redacted("100%% %c %p\n", {'x', 0xbeef}) == "100% x 0xbeef ");
+    CHECK(redacted("a %n b", {1}) == "a ...");
+    CHECK(redacted("tail %", {}) == "tail ...");
 }
 
 int main()
 {
     front_end_cars();
     game_log_lines();
+    redacted_lines();
     {
         Mem m = game();
         m.put<uint32_t>(kNode + th::kStatus, 2);

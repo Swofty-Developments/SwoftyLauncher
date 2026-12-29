@@ -1062,8 +1062,9 @@ inline const char *decal_service_text(uint8_t st)
     return st < sizeof NAMES / sizeof *NAMES ? NAMES[st] : "unknown";
 }
 
-// What one request's decal wait reads, from the end of the line that names the request.
-inline void decal_detail_text(stall_order::Out &o, const DecalWait &d)
+// What one request's decal wait reads, from the end of the line that names the request. `words` adds each decal
+// object's first bytes.
+inline void decal_detail_text(stall_order::Out &o, const DecalWait &d, bool words = true)
 {
     if (!d.request_read) {
         o.put(": its decal fields are not readable\n");
@@ -1097,8 +1098,8 @@ inline void decal_detail_text(stall_order::Out &o, const DecalWait &d)
                 o.put(" set id none, area id %u:", unsigned(area));
             else
                 o.put(" set id %u, area id %u:", unsigned(set), unsigned(area));
-            for (uint64_t w : e.word)
-                o.put(" %016llx", (unsigned long long)w);
+            for (size_t k = 0; words && k < kDecalWords; k++)
+                o.put(" %016llx", (unsigned long long)e.word[k]);
         }
         o.put("\n");
     }

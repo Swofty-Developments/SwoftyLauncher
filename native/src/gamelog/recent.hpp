@@ -8,13 +8,15 @@
 
 // The last lines of the engine's decal, vehicle spawn and car manager channels, kept in memory for the load-stall
 // report (core's Team HQ section reads them through SwoftyGameLogRecent). Nothing of them goes to loader.log. The same
-// format twice in a row is counted, not formatted again, and no more than PER_SECOND new lines are taken in a second.
+// format in a row is one entry with its count, the first line and the latest one, and no more than PER_SECOND new
+// entries are taken in a second.
 
 namespace gamelog::recent {
 
 inline constexpr const char *CHANNELS[] = {"CUSTOMISATION_DECALS", "VEHICLE_SPAWNING_SYSTEM", "FRONTEND_SCENE_CAR_MANAGER"};
 constexpr size_t KEPT = 64, TEXT = 192;
 constexpr uint32_t PER_SECOND = 100;
+inline constexpr const char *TITLE = "\n== Game log, decal, vehicle spawn and car manager channels";
 
 inline int channel(const char *name)
 {
@@ -26,7 +28,7 @@ inline int channel(const char *name)
 
 class Ring {
 public:
-    // Where to write the line's TEXT bytes, or null when it is counted into the line before it or left out.
+    // Where to write the line's TEXT bytes, the entry's first or its latest, or null when it is left out.
     char *add(int channel, const char *format, uint64_t now_ms)
     {
         if (total) {
@@ -34,7 +36,7 @@ public:
             if (last.format == format && last.channel == channel) {
                 last.times++;
                 last.ms = now_ms;
-                return nullptr;
+                return last.latest;
             }
         }
         if (now_ms / 1000 != second) {
@@ -52,22 +54,20 @@ public:
         e.format = format;
         e.ms = now_ms;
         e.times = 1;
-        return e.text;
+        return e.first;
     }
 
     size_t write(char *out, size_t cap, uint64_t now_ms) const
     {
         runtime::stall_order::Out o(out, cap);
         const size_t shown = total < KEPT ? size_t(total) : KEPT;
-        o.put("\n== Game log, decal, vehicle spawn and car manager channels (last %zu of %llu line(s), %llu over the rate "
-              "limit)\n",
-              shown, (unsigned long long)total, (unsigned long long)left_out);
+        o.put("%s (last %zu of %llu entries, %llu over the rate limit)\n", TITLE, shown, (unsigned long long)total,
+              (unsigned long long)left_out);
         for (size_t i = 0; i < shown; i++) {
             const Entry &e = entry[(total - shown + i) % KEPT];
-            o.put("  %.1f s ago %s: %s", double(now_ms - e.ms) / 1000, CHANNELS[e.channel], e.text);
+            o.put("  %.1f s ago %s: %s\n", double(now_ms - e.ms) / 1000, CHANNELS[e.channel], e.first);
             if (e.times > 1)
-                o.put(" (x%u)", e.times);
-            o.put("\n");
+                o.put("      x%u, latest: %s\n", e.times, e.latest);
         }
         return o.size();
     }
@@ -78,7 +78,7 @@ private:
         const char *format;
         int channel;
         uint32_t times;
-        char text[TEXT];
+        char first[TEXT], latest[TEXT];
     };
     Entry entry[KEPT] = {};
     uint64_t total = 0, left_out = 0, second = 0;
