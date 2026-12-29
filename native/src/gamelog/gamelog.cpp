@@ -11,6 +11,7 @@
 #include <swofty/mixin.hpp>
 #include "core/runtime/json.hpp"
 #include "gamelog/channel_table.hpp"
+#include "gamelog/recent.hpp"
 
 extern "C" _invalid_parameter_handler __cdecl _set_thread_local_invalid_parameter_handler(_invalid_parameter_handler);
 
@@ -107,6 +108,9 @@ using PerfLeave = void (*)();
 PerfEnter perf_enter;
 PerfLeave perf_leave;
 uint32_t log_probe;
+
+gamelog::recent::Ring recent_lines;
+SRWLOCK recent_lock = SRWLOCK_INIT;
 
 struct Timed {
     bool on = perf_enter && log_probe;
@@ -258,6 +262,14 @@ int format(char *out, size_t n, const char *fmt, va_list ap)
         if (*p == '\r' || *p == '\n' || *p == '\t')
             *p = ' ';
     return r;
+}
+
+void keep_recent(int channel, const char *fmt, va_list ap)
+{
+    AcquireSRWLockExclusive(&recent_lock);
+    if (char *text = recent_lines.add(channel, fmt, GetTickCount64()))
+        format(text, gamelog::recent::TEXT, fmt, ap);
+    ReleaseSRWLockExclusive(&recent_lock);
 }
 
 bool admit(Slot *fmt_slot, const char *fmt)
@@ -441,7 +453,7 @@ void open_gates(const std::wstring &dir)
             if (b == std::string::npos)
                 b = names.size();
             std::string n = names.substr(a, b - a);
-            hit = n != "-" && channel_threshold(n.c_str()) != L_OFF;
+            hit = n != "-" && (channel_threshold(n.c_str()) != L_OFF || gamelog::recent::channel(n.c_str()) >= 0);
             a = b + 1;
         }
         if (hit && h)
@@ -516,6 +528,15 @@ bool check()
 
 }
 
+extern "C" __declspec(dllexport) size_t SwoftyGameLogRecent(char *out, size_t cap)
+{
+    if (!active || !TryAcquireSRWLockShared(&recent_lock))
+        return 0;
+    size_t n = recent_lines.write(out, cap, GetTickCount64());
+    ReleaseSRWLockShared(&recent_lock);
+    return n;
+}
+
 SWOFTY_OVERWRITE(0, Ne_Log_Thunk, void, const char *channel, const char *fmt, ...)
 {
     if (!active || !fmt)
@@ -523,6 +544,12 @@ SWOFTY_OVERWRITE(0, Ne_Log_Thunk, void, const char *channel, const char *fmt, ..
     Timed timed;
     if (!channel)
         channel = "?";
+    if (int kept = gamelog::recent::channel(channel); kept >= 0) {
+        va_list ap;
+        va_start(ap, fmt);
+        keep_recent(kept, fmt, ap);
+        va_end(ap);
+    }
     Slot *cs = channel_levels.find(reinterpret_cast<uintptr_t>(channel));
     uint8_t threshold = cs ? cs->value.load(std::memory_order_acquire) : 0;
     if (!threshold) {

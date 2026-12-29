@@ -2,9 +2,12 @@
 // (native/src/core/diagnostics/team_hq_logic.hpp): a state that is not StateCareerHQWorld in Entering, the wait for the
 // old scene, the HQ sub-task's unmet conditions, pending sub-tasks with what they wait for, all conditions met, unread
 // memory, unresolved patterns, the scene manager's parts (busy, idle, broken vectors, null pointers, an unproven build)
-// and the long Entering lines. Built and run by native/test/run_tests.sh team_hq.
+// the long Entering lines, the front end cars (loading, not in the map, their request) and the game log lines kept for
+// the report. Built and run by native/test/run_tests.sh team_hq.
 
+#include "core/diagnostics/team_hq_cars_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
+#include "gamelog/recent.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -14,6 +17,7 @@
 
 namespace th = runtime::team_hq;
 namespace ms = runtime::menu_scene;
+namespace sl = runtime::session_loader;
 
 static int g_fail;
 
@@ -168,8 +172,136 @@ static std::string report(Mem &m, bool worlds = true)
 
 static bool has(const std::string &s, const char *part) { return s.find(part) != std::string::npos; }
 
+constexpr uint64_t kScene = 0x1000000, kEntries = 0x1001000, kCarObject = 0x1002000, kSpawnSystem = 0x1003000,
+                   kSpawnSlots = 0x1004000, kSpawnInfo = 0x1005000, kSpawnNode = 0x1006000, kRequest = 0x1010000;
+
+static std::string cars_report(Mem &m, bool decals = true)
+{
+    static th::Cars cars;
+    th::read_cars(m, kManager, decals, kImage, cars);
+    std::vector<char> out(32768);
+    size_t n = th::cars_text(cars, kImage, out.data(), out.size());
+    return std::string(out.data(), n);
+}
+
+// Ten cars in the scene manager's vector: #0 loading with a request, #1 whose handle the scene does not hold, the rest
+// with no car.
+static Mem with_cars()
+{
+    Mem m = game();
+    m.map(kCarVec, 10 * th::kCarStride);
+    vector_bounds(m, th::kCars, kCarVec, kCarVec + 10 * th::kCarStride);
+    for (int i = 0; i < 2; i++) {
+        uint64_t at = kCarVec + i * th::kCarStride;
+        part(m, at, 1, 0);
+        m.put<uint8_t>(at + th::kPartHasCar, 1);
+        m.put<uint16_t>(at + th::kPartHandle, uint16_t(40 + i));
+        m.put<uint64_t>(at + th::kPartScene, kScene);
+        m.put<uint64_t>(at + th::kPartParameters, 0x1122334455667788);
+    }
+    m.map(kScene, 0x1000);
+    m.put<uint64_t>(kScene + th::kSceneCars, kEntries);
+    m.put<uint64_t>(kScene + th::kSceneCarInfo, kEntries + 4 * th::kCarEntry);
+    m.map(kEntries, 4 * th::kCarEntry + 4);
+    m.put<uint16_t>(kEntries + th::kCarEntry, 41);
+    m.put<uint16_t>(kEntries + 2 * th::kCarEntry, 40);
+    m.put<uint64_t>(kEntries + 2 * th::kCarEntry + th::kCarEntryObject, kCarObject);
+    m.put<uint8_t>(kEntries + 4 * th::kCarEntry + 2, 1);
+    m.map(kCarObject, 0x100);
+    m.put<uint8_t>(kCarObject + th::kCarLoad, 1);
+    m.put<uint8_t>(kCarObject + th::kCarVehicle, 26);
+    m.put<uint64_t>(kCarObject + th::kCarSystem, kSpawnSystem);
+    m.map(kSpawnSystem, 0x100);
+    m.put<uint64_t>(kSpawnSystem + sl::kSpawnMap.slots, kSpawnSlots);
+    m.put<uint64_t>(kSpawnSystem + sl::kSpawnMap.info, kSpawnInfo);
+    m.put<uint32_t>(kSpawnSystem + sl::kSpawnMap.inc, 1);
+    m.map(kSpawnSlots, 0x40);
+    m.map(kSpawnInfo, 0x40);
+    m.put<uint8_t>(kSpawnInfo, 1);
+    m.put<uint64_t>(kSpawnSlots, kSpawnNode);
+    m.map(kSpawnNode, 0x40);
+    m.put<uint32_t>(kSpawnNode + sl::kNodeId, 26);
+    m.put<uint64_t>(kSpawnNode + sl::kNodeRequest, kRequest);
+    m.map(kRequest, 0x6900);
+    m.put<uint8_t>(kRequest, sl::kRequestGenerating);
+    m.put<uint8_t>(kRequest + sl::kRequestWait, 1);
+    return m;
+}
+
+static void front_end_cars()
+{
+    {
+        Mem m = with_cars();
+        std::string r = cars_report(m);
+        CHECK(has(r, "10 in [+0x6fd8], the first 8 shown"));
+        CHECK(has(r, "car #7: "));
+        CHECK(!has(r, "car #8: "));
+        CHECK(!has(r, "car part +0x1d0"));
+        CHECK(has(r, "state 1 spawning, wanted 0 unloaded, class F1_25.exe+"));
+        CHECK(has(r, ", handle 40\n      parameters +0xd0: 1122334455667788 "));
+        CHECK(has(r, "load +0x94 1 loading, wanted +0x95 0 idle, vehicle id +0x96 26, spawning system +0x80 0x90000"));
+        CHECK(has(r, "vehicle request 0xa0000: state 4 Generating, +0x6868 1, decal service 0x0\n"));
+        CHECK(has(r, "its handle is not in the scene's map"));
+        CHECK(has(r, "no car (+0x6981 0)"));
+        CHECK(has(cars_report(m, false), "state 4 Generating (its decal fields are not known for this build)"));
+        m.put<uint32_t>(kSpawnNode + sl::kNodeId, 27);
+        CHECK(has(cars_report(m), "vehicle request: not in the system's map"));
+        m.regions.erase(kSpawnNode);
+        CHECK(has(cars_report(m), "vehicle request: not readable"));
+        m.put<uint8_t>(kCarObject + th::kCarVehicle, th::kNoVehicle);
+        r = cars_report(m);
+        CHECK(has(r, "vehicle id +0x96 none"));
+        CHECK(!has(r, "vehicle request"));
+        m.regions.erase(kCarObject);
+        CHECK(has(cars_report(m), "its car object is not readable"));
+    }
+    {
+        Mem m = with_cars();
+        m.put<uint64_t>(kScene + th::kSceneCarInfo, kEntries + 5);
+        CHECK(has(cars_report(m), "its car object is not readable"));
+        vector_bounds(m, th::kCars, kCarVec, kCarVec + 5);
+        CHECK(has(cars_report(m), "[+0x6fd8]: not readable"));
+    }
+    {
+        static th::Cars cars;
+        Mem m = with_cars();
+        th::read_cars(m, kManager, true, th::Image{}, cars);
+        CHECK(!cars.read && !cars.got);
+    }
+}
+
+static void game_log_lines()
+{
+    namespace gr = gamelog::recent;
+    CHECK(gr::channel("CUSTOMISATION_DECALS") == 0 && gr::channel("FRONTEND_SCENE_CAR_MANAGER") == 2 &&
+          gr::channel("GAME") == -1);
+    static gr::Ring ring;
+    static const char formats[2][8] = {"a %d", "b %d"};
+    auto add = [&](int channel, const char *format, uint64_t now, const char *text) {
+        if (char *to = ring.add(channel, format, now))
+            std::snprintf(to, gr::TEXT, "%s", text);
+    };
+    add(0, formats[0], 1000, "first");
+    add(0, formats[0], 1500, "again");
+    add(1, formats[1], 2000, "second");
+    char out[16384];
+    std::string r(out, ring.write(out, sizeof out, 3000));
+    CHECK(has(r, "last 2 of 2 line(s), 0 over the rate limit"));
+    CHECK(has(r, "  1.5 s ago CUSTOMISATION_DECALS: first (x2)\n  1.0 s ago VEHICLE_SPAWNING_SYSTEM: second\n"));
+    static const char many[gr::PER_SECOND + 5] = {};
+    for (uint32_t i = 0; i < gr::PER_SECOND + 5; i++)
+        add(0, many + i, 5000, "flood");
+    r.assign(out, ring.write(out, sizeof out, 5000));
+    CHECK(has(r, "last 64 of 102 line(s), 5 over the rate limit"));
+    CHECK(!has(r, "first"));
+    CHECK(ring.write(out, 32, 5000) == 31);
+    CHECK(ring.write(out, 0, 5000) == 0);
+}
+
 int main()
 {
+    front_end_cars();
+    game_log_lines();
     {
         Mem m = game();
         m.put<uint32_t>(kNode + th::kStatus, 2);

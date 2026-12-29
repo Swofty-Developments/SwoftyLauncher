@@ -1062,50 +1062,56 @@ inline const char *decal_service_text(uint8_t st)
     return st < sizeof NAMES / sizeof *NAMES ? NAMES[st] : "unknown";
 }
 
+// What one request's decal wait reads, from the end of the line that names the request.
+inline void decal_detail_text(stall_order::Out &o, const DecalWait &d)
+{
+    if (!d.request_read) {
+        o.put(": its decal fields are not readable\n");
+        return;
+    }
+    o.put(", +0x6868 %u, decal service 0x%llx\n", unsigned(d.wait), (unsigned long long)d.service);
+    if (!d.service)
+        return;
+    if (!d.service_read)
+        o.put("      the service is not readable\n");
+    else
+        o.put("      service state %u %s, regeneration pending %u, livery id %u\n", unsigned(d.state),
+              decal_service_text(d.state), unsigned(d.pending), unsigned(d.livery));
+    if (!d.list_read) {
+        o.put("      its decal list is not readable\n");
+        return;
+    }
+    o.put("      %zu decal(s) in 0x%llx..0x%llx\n", d.total, (unsigned long long)d.begin, (unsigned long long)d.end);
+    for (size_t j = 0; j < d.read; j++) {
+        const DecalEntry &e = d.decal[j];
+        o.put("      decal #%zu object 0x%llx:", j, (unsigned long long)e.object);
+        if (!e.read)
+            o.put(" not readable");
+        else {
+            const uint8_t *bytes = reinterpret_cast<const uint8_t *>(e.word);
+            uint16_t set = 0;
+            uint32_t area = 0;
+            std::memcpy(&set, bytes + kDecalSet, sizeof set);
+            std::memcpy(&area, bytes + kDecalArea, sizeof area);
+            if (set == kNoDecalSet)
+                o.put(" set id none, area id %u:", unsigned(area));
+            else
+                o.put(" set id %u, area id %u:", unsigned(set), unsigned(area));
+            for (uint64_t w : e.word)
+                o.put(" %016llx", (unsigned long long)w);
+        }
+        o.put("\n");
+    }
+    if (d.read < d.total)
+        o.put("      %zu more decal(s) not shown\n", d.total - d.read);
+}
+
 inline void decal_waits_text(stall_order::Out &o, const Spawning &sp)
 {
     for (size_t i = 0; i < sp.waits; i++) {
         const DecalWait &d = sp.wait[i];
         o.put("    vehicle %u Generating, request 0x%llx", unsigned(d.vehicle), (unsigned long long)d.request);
-        if (!d.request_read) {
-            o.put(": its decal fields are not readable\n");
-            continue;
-        }
-        o.put(", +0x6868 %u, decal service 0x%llx\n", unsigned(d.wait), (unsigned long long)d.service);
-        if (!d.service)
-            continue;
-        if (!d.service_read)
-            o.put("      the service is not readable\n");
-        else
-            o.put("      service state %u %s, regeneration pending %u, livery id %u\n", unsigned(d.state),
-                  decal_service_text(d.state), unsigned(d.pending), unsigned(d.livery));
-        if (!d.list_read) {
-            o.put("      its decal list is not readable\n");
-            continue;
-        }
-        o.put("      %zu decal(s) in 0x%llx..0x%llx\n", d.total, (unsigned long long)d.begin, (unsigned long long)d.end);
-        for (size_t j = 0; j < d.read; j++) {
-            const DecalEntry &e = d.decal[j];
-            o.put("      decal #%zu object 0x%llx:", j, (unsigned long long)e.object);
-            if (!e.read)
-                o.put(" not readable");
-            else {
-                const uint8_t *bytes = reinterpret_cast<const uint8_t *>(e.word);
-                uint16_t set = 0;
-                uint32_t area = 0;
-                std::memcpy(&set, bytes + kDecalSet, sizeof set);
-                std::memcpy(&area, bytes + kDecalArea, sizeof area);
-                if (set == kNoDecalSet)
-                    o.put(" set id none, area id %u:", unsigned(area));
-                else
-                    o.put(" set id %u, area id %u:", unsigned(set), unsigned(area));
-                for (uint64_t w : e.word)
-                    o.put(" %016llx", (unsigned long long)w);
-            }
-            o.put("\n");
-        }
-        if (d.read < d.total)
-            o.put("      %zu more decal(s) not shown\n", d.total - d.read);
+        decal_detail_text(o, d);
     }
     if (sp.waits < sp.waits_total)
         o.put("    %zu more Generating vehicle(s) not detailed\n", sp.waits_total - sp.waits);

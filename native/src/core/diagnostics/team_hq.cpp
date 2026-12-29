@@ -1,4 +1,5 @@
 #include "core/diagnostics/load_stall_logic.hpp"
+#include "core/diagnostics/team_hq_cars_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/runtime.hpp"
@@ -37,6 +38,9 @@ constinit std::atomic<uint64_t> node{0};
 constinit std::atomic<uint64_t> since{0};
 char why[192] = "not set up";
 constinit th::Image image{};
+constinit std::atomic<bool> cars_on{false};
+constinit std::atomic<bool> decals_on{false};
+constinit th::Cars cars;
 
 constinit std::mutex lock;
 constinit th::Waits waits{};
@@ -48,6 +52,25 @@ bool read_game(uint64_t at, void *out, size_t n)
         return false;
     std::memcpy(out, reinterpret_cast<const void *>(at), n);
     return true;
+}
+
+bool matches_once(const th::Pattern &p)
+{
+    uintptr_t at = 0;
+    int hits = swofty::api->scan(".xtls", p.bytes, &at);
+    if (hits != 1 || !at)
+        swofty::log("[stall] team hq: %s matched %d time(s) on this build", p.what, hits);
+    return hits == 1 && at;
+}
+
+// The game log's kept lines, from swofty_gamelog.dll.
+size_t game_log_text(char *out, size_t cap)
+{
+    HMODULE module = GetModuleHandleW(L"swofty_gamelog.dll");
+    auto recent = module ? reinterpret_cast<size_t (*)(char *, size_t)>(
+                               reinterpret_cast<void *>(GetProcAddress(module, "SwoftyGameLogRecent")))
+                         : nullptr;
+    return recent ? recent(out, cap) : 0;
 }
 
 th::Image game_image()
@@ -81,6 +104,13 @@ void team_hq_setup()
     if (runtime::proven(PARTS_GATE))
         image = game_image();
     resolved.store(true);
+    bool all = true;
+    for (const th::Pattern &p : th::kCarPatterns)
+        all = matches_once(p) && all;
+    cars_on.store(all);
+    decals_on.store(matches_once(th::kDecalPattern));
+    if (!all)
+        swofty::log("[stall] team hq: the load-stall report leaves out the front end cars");
     swofty::log("[stall] team hq: a load-stall report in StateCareerHQWorld Entering names what its enter step waits on");
 }
 
@@ -128,7 +158,16 @@ size_t team_hq_report(char *out, size_t cap)
     snapshot = th::Snapshot{};
     if (on)
         th::capture(read_game, state, worlds.load(), snapshot, image);
-    return th::text(snapshot, GetTickCount64() - at, on ? nullptr : why, out, cap);
+    size_t n = th::text(snapshot, GetTickCount64() - at, on ? nullptr : why, out, cap);
+    uint64_t manager = 0;
+    if (cars_on.load() && snapshot.read && n + 1 < cap && th::ms::fetch(read_game, state + th::kManager, manager)) {
+        th::read_cars(read_game, manager, decals_on.load(), snapshot.image, cars);
+        if (cars.read || cars.got)
+            n += th::cars_text(cars, snapshot.image, out + n, cap - n);
+    }
+    if (n + 1 < cap)
+        n += game_log_text(out + n, cap - n);
+    return n;
 }
 
 }
