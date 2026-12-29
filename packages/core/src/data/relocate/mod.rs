@@ -593,9 +593,11 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
     match state {
         Spot::Folder => {
             let waited = trail::timed(&j.default, "setting the old folder aside", || set_aside(j))?;
-            if waited {
-                // What used the folder may have written to it since the check.
-                bring_up_to_date(j, &j.aside)?;
+            // A program may have written to the folder since the check. None has it open any more, so this is the last
+            // of it.
+            let late = bring_changes(j, &j.aside)?;
+            if waited || late {
+                check_copy(j, &j.aside)?;
             }
         }
         Spot::Link(_) => trail::timed(&j.default, "removing the old link", || {
@@ -623,9 +625,16 @@ fn switch(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
 }
 
 fn bring_up_to_date(j: &Journal, source: &Path) -> Result<(), Error> {
+    bring_changes(j, source)?;
+    check_copy(j, source)
+}
+
+/// Copies what `source` has that the copy hasn't. True when there was something.
+fn bring_changes(j: &Journal, source: &Path) -> Result<bool, Error> {
     let never = AtomicBool::new(false);
+    let mut copied = false;
     trail::timed(&j.default, "bringing the copy up to date", || {
-        copy::sync(source, &j.to, &never, &mut |_, _| {}).map_err(|e| match e {
+        copy::sync(source, &j.to, &never, &mut |_, _| copied = true).map_err(|e| match e {
             copy::Stop::Cancelled => Error::Io("The move was cancelled.".into()),
             copy::Stop::Io(e) => Error::Io(format!(
                 "Could not copy {} to {}: {e}",
@@ -634,6 +643,10 @@ fn bring_up_to_date(j: &Journal, source: &Path) -> Result<(), Error> {
             )),
         })
     })?;
+    Ok(copied)
+}
+
+fn check_copy(j: &Journal, source: &Path) -> Result<(), Error> {
     trail::timed(&j.default, "checking the copy", || {
         copy::verify(source, &j.to).map_err(|reason| Error::Mismatch {
             from: source.to_path_buf(),
