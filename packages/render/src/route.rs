@@ -392,10 +392,13 @@ mod tests {
         assert!(r.said("frame", Some(3), b"x".to_vec()).is_err());
     }
 
+    /// A message the page sends: kind, frame index, body.
+    type Step = (&'static str, Option<u32>, Vec<u8>);
+
     #[test]
     fn out_of_order_or_oversize_messages_end_the_render() {
         let dir = TempDir::new("route-refuse");
-        let cases: [&[(&str, Option<u32>, Vec<u8>)]; 7] = [
+        let cases: [&[Step]; 7] = [
             &[("frame", Some(0), b"x".to_vec())],
             &[
                 ("prepared", None, br#"{"frames":2}"#.to_vec()),

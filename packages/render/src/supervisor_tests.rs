@@ -1,5 +1,5 @@
 use super::*;
-use crate::gate::{COVERABLE, GIB, Gate, ONLINE, VIEW_KNOWN};
+use crate::gate::{COVERABLE, GIB, Gate, ONLINE, PAUSED, VIEW_KNOWN};
 use crate::testing::{TempDir, frame, jpeg};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -304,13 +304,19 @@ fn a_closed_gate_kills_the_render_and_it_resumes_from_the_first_missing_frame() 
     assert!(h.log().contains("stop: the player is driving"));
 }
 
+/// A gate rule's name and how it closes the gate.
+type Rule = (&'static str, fn(&mut Inputs));
+
 #[test]
 fn every_gate_rule_stops_a_running_render() {
-    let cases: [(&str, fn(&mut Inputs)); 9] = [
+    let cases: [Rule; 10] = [
         ("no gate", |i| i.gate = None),
         ("stale", |i| i.now_ms += 500),
         ("view unknown", |i| i.gate.as_mut().unwrap().flags = COVERABLE),
         ("driving", |i| i.gate.as_mut().unwrap().flags = VIEW_KNOWN),
+        ("paused only", |i| {
+            i.gate.as_mut().unwrap().flags = VIEW_KNOWN | PAUSED
+        }),
         ("online", |i| i.gate.as_mut().unwrap().flags |= ONLINE),
         ("not held", |i| i.gate.as_mut().unwrap().held_ms = 100),
         ("gpu low", |i| i.gpu_free = Some(GIB - 1)),

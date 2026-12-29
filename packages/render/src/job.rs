@@ -57,6 +57,18 @@ pub fn valid_addon(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
+/// The longest page path the core writes.
+pub const MAX_PAGE: usize = 240;
+
+/// A page path as the core writes it: at most 240 bytes of `[A-Za-z0-9._/-]`, and a [`valid_relative`] path.
+pub fn valid_page(page: &str) -> bool {
+    page.len() <= MAX_PAGE
+        && page
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-'))
+        && valid_relative(page)
+}
+
 /// A relative, `/`-separated path with no `..`, `.`, empty part, backslash, colon or NUL, and not absolute.
 pub fn valid_relative(path: &str) -> bool {
     !path.is_empty()
@@ -159,7 +171,7 @@ pub fn load(found: &Found, addons: &dyn Fn(&str) -> Option<PathBuf>) -> Result<J
     if file.addon != found.addon {
         return Err("the add-on differs from its folder".into());
     }
-    if !valid_relative(&file.page) {
+    if !valid_page(&file.page) {
         return Err("the page path is not allowed".into());
     }
     let folder = addons(&file.addon).ok_or("the add-on is not installed and enabled")?;
@@ -303,6 +315,25 @@ mod tests {
     }
 
     #[test]
+    fn a_page_path_is_what_the_core_writes() {
+        assert!(valid_page("web/f1tools/index-2_b.html"));
+        let longest = format!("{}.html", "a".repeat(MAX_PAGE - 5));
+        assert!(valid_page(&longest));
+        assert!(!valid_page(&format!("a{longest}")));
+        for bad in [
+            "web/a b.html",
+            "web/a%2e.html",
+            "web/a?.html",
+            "web/a#b",
+            "web/ä.html",
+            "../a.html",
+            "a//b",
+        ] {
+            assert!(!valid_page(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn traversal_and_absolute_pages_are_refused() {
         let f = Fixture::new("job-traversal");
         std::fs::write(f.paths.data.join("addons/secret.txt"), "no").unwrap();
@@ -312,6 +343,9 @@ mod tests {
             "/etc/hosts",
             "web\\f1tools\\index.html",
             "C:/Windows/win.ini",
+            "web/f1tools/index.html?x=1",
+            "web/f1 tools/index.html",
+            "web/f1tools/índex.html",
         ] {
             let found = f.write(&f.job(page));
             assert_eq!(

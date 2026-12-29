@@ -9,14 +9,18 @@ pub const MAGIC: [u8; 8] = [0x53, 0x57, 0x47, 0x41, 0x54, 0x45, 0x00, 0x01];
 
 /// Flag bits.
 pub const VIEW_KNOWN: u32 = 1;
+/// A menu, cutscene or replay: the only state a render may run in.
 pub const COVERABLE: u32 = 1 << 1;
+/// Not a reason to render: online the car keeps driving under the pause menu, and the core can't tell a public
+/// lobby from offline play.
 pub const PAUSED: u32 = 1 << 2;
 pub const ONLINE: u32 = 1 << 3;
 
 pub const GIB: u64 = 1 << 30;
-/// The record must be younger than this.
+/// The record must be younger than this. It is the only sign that the game is alive: the record's pid is a
+/// Windows pid under Proton, so it is never checked.
 pub const MAX_AGE_MS: u64 = 500;
-/// How long the coverable-or-paused state must have held.
+/// How long the coverable state must have held.
 pub const HOLD_MS: u32 = 5000;
 pub const GPU_START: u64 = 5 * GIB / 2;
 pub const GPU_KEEP: u64 = GIB;
@@ -133,7 +137,7 @@ impl Block {
             Block::ViewUnknown => "the game's view is unknown",
             Block::Online => "online session",
             Block::Driving => "the player is driving",
-            Block::NotHeld => "menu or pause not held for 5 s",
+            Block::NotHeld => "menu, cutscene or replay not held for 5 s",
             Block::GpuUnknown => "gpu memory unknown",
             Block::GpuLow => "low gpu memory",
             Block::RamUnknown => "available memory unknown",
@@ -159,7 +163,7 @@ pub fn check(inputs: &Inputs, phase: Phase) -> Result<(), Block> {
     if gate.flags & ONLINE != 0 {
         return Err(Block::Online);
     }
-    if gate.flags & (COVERABLE | PAUSED) == 0 {
+    if gate.flags & COVERABLE == 0 {
         return Err(Block::Driving);
     }
     if gate.held_ms < HOLD_MS {
@@ -255,8 +259,8 @@ mod tests {
     fn an_open_gate_lets_a_render_start_and_go_on() {
         assert_eq!(check(&open(), Phase::Start), Ok(()));
         assert_eq!(check(&open(), Phase::Continue), Ok(()));
-        let paused = gate(|g| g.flags = VIEW_KNOWN | PAUSED);
-        assert_eq!(check(&paused, Phase::Start), Ok(()));
+        let paused_in_a_menu = gate(|g| g.flags = VIEW_KNOWN | COVERABLE | PAUSED);
+        assert_eq!(check(&paused_in_a_menu, Phase::Start), Ok(()));
     }
 
     #[test]
@@ -282,6 +286,7 @@ mod tests {
         let cases = [
             (gate(|g| g.flags = COVERABLE), Block::ViewUnknown),
             (gate(|g| g.flags = VIEW_KNOWN), Block::Driving),
+            (gate(|g| g.flags = VIEW_KNOWN | PAUSED), Block::Driving),
             (gate(|g| g.flags = VIEW_KNOWN | COVERABLE | ONLINE), Block::Online),
             (gate(|g| g.flags = VIEW_KNOWN | PAUSED | ONLINE), Block::Online),
             (gate(|g| g.held_ms = 4999), Block::NotHeld),

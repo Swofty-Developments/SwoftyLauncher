@@ -40,7 +40,8 @@ Every job is checked before anything else happens to it (`job.rs`):
 - the file is at most 64 KiB and has exactly the fields of version 1;
 - its id is 32 lowercase letters or digits and matches its file name;
 - its add-on matches its folder and is installed and enabled in the running profile;
-- its page path is relative, `/`-separated, with no `..`, `.`, `\`, `:` or empty part;
+- its page path is at most 240 bytes of `[A-Za-z0-9._/-]`, as the core writes it, relative, with no `..`, `.` or
+  empty part;
 - the page, symlinks resolved, is a file inside the add-on's folder, symlinks resolved.
 
 A job that fails a check is `failed` with the reason and never renders.
@@ -68,7 +69,12 @@ first frame not yet in the pack. A job that can't run for 10 minutes fails. Thre
 fail it, and so does a process that sends nothing for 60 s three times. A frame that fails the core's checks fails
 the job and deletes its unfinished pack. Deleting the job file cancels it.
 
-The GPU and RAM thresholds are in GiB, which is stricter than the contract's GB.
+A render may run only while the gate is under 500 ms old, the view is known, the session isn't online, and the
+game has been in a menu, cutscene or replay (bit 1) for at least 5 s (`gate.rs`). Paused (bit 2) is not enough:
+online the car keeps driving under the pause menu, and the core can't tell a public lobby from offline play. The
+gate's freshness is the only sign the game is alive; its pid is a Windows pid under Proton, so it is never checked.
+To start, it also needs 2.5 GiB of free GPU memory and 6 GiB of RAM; to go on, 1 GiB and 3 GiB. These are in GiB,
+which is stricter than the contract's GB.
 
 ## Cache
 
