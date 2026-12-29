@@ -1496,3 +1496,35 @@ fn the_addon_the_launcher_keeps_goes_by_its_version_alone() {
     let mine = Fingerprint::new(game, None, vec![print], BTreeMap::new(), None);
     assert_eq!(compare_copies(&[theirs], &mine), Compared::default());
 }
+
+#[test]
+fn a_recent_listing_checks_the_installed_addons_unless_one_is_newer_than_it() {
+    let at = |path: &std::path::Path, ago: u64| {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(ago);
+        file.set_modified(then).unwrap();
+    };
+    let mut rig = Rig::new("recent");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", true, false);
+    assert!(recent_for_installed(&rig.store).is_none(), "nothing saved");
+    let saved = catalog::cache_path(&rig.store.root);
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, json!({ "addons": &rig.listing }).to_string()).unwrap();
+    at(&saved, 30);
+    assert_eq!(recent_for_installed(&rig.store).as_ref(), Some(&rig.listing));
+
+    rig.add("x.new", true, true);
+    let noted = rig.store.registry_install_path("x.new");
+    assert!(
+        recent_for_installed(&rig.store).is_none(),
+        "installed after the listing was saved"
+    );
+    at(&noted, 40);
+    assert!(
+        recent_for_installed(&rig.store).is_some(),
+        "installed before it, so it was taken off the Addon Browser"
+    );
+    at(&saved, 400);
+    assert!(recent_for_installed(&rig.store).is_none(), "too old");
+}

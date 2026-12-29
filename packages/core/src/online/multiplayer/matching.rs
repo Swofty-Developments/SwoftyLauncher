@@ -619,6 +619,33 @@ pub fn listing_now(root: &Path) -> Option<Vec<Addon>> {
     catalog::fetch(root).ok().or_else(|| catalog::cached(root))
 }
 
+/// The listing to check the installed addons against: the saved one while it is [`catalog::recent`] and as new as
+/// they are, else [`listing_now`].
+pub fn listing_for_installed(store: &Store) -> Option<Vec<Addon>> {
+    recent_for_installed(store).or_else(|| listing_now(&store.root))
+}
+
+/// The recent saved listing, unless an addon was installed since from a download it doesn't list. One installed before
+/// it was saved was taken off the Addon Browser, and a newer listing says the same.
+fn recent_for_installed(store: &Store) -> Option<Vec<Addon>> {
+    let (listed, saved) = catalog::recent(&store.root)?;
+    let since = |m: &AddonManifest| {
+        std::fs::metadata(store.registry_install_path(&m.id))
+            .and_then(|f| f.modified())
+            .is_ok_and(|at| at >= saved)
+    };
+    store
+        .addons()
+        .ok()?
+        .values()
+        .filter(|m| since(m))
+        .all(|m| {
+            let from = catalog::installed_from(store, m);
+            from.is_none() || is_listed(&listed, m, from.as_deref())
+        })
+        .then_some(listed)
+}
+
 /// Why a room's game leaves off a cosmetic addon of the player's own. The Addon Browser's copy, as installed,
 /// is not part of the match between players. Any other goes only into a private race room whose host has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

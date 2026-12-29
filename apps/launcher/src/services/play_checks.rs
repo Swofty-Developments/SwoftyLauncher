@@ -300,7 +300,7 @@ fn room_addons(
     notes: &mut Vec<Note>,
     lines: &mut Vec<String>,
 ) -> Option<String> {
-    let listing = || matching::listing_now(&store.root);
+    let listing = || matching::listing_for_installed(store);
     let built = matching::is_room_profile(profile);
     let checked = match built {
         true => matching::turn_off_barred(store, profile, listing),
