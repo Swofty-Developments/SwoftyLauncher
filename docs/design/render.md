@@ -1,0 +1,82 @@
+# Render service
+
+If you're changing how add-on videos are rendered, this is how the launcher side works. An add-on asks the core for
+a video made from a web page it ships. The core writes a job file. The launcher renders the page frame by frame in a
+webview no one sees, only while the player isn't driving, and writes a `.swseq` pack the core plays. The code is in
+`packages/render`.
+
+## Where it runs
+
+The service runs in the process that follows the game: `swofty run`, which the launcher's Play and the test runs
+both use (`apps/cli/src/commands/run/render.rs`). It starts once the game's session has begun and stops when the game
+exits. A Steam launch through the wrapper alone has no service.
+
+The webview runs in a process of its own, which the service starts and kills:
+
+| | Program | Confinement |
+|---|---|---|
+| Windows | `swofty-launcher.exe render-host --data <dir>` | job object: 3 GiB for all its processes, killed when the job closes; below normal priority |
+| Linux | `swofty-ads render --data <dir>` | own process group, killed as a group; SIGKILL when the starting thread ends; nice 19 |
+
+The process waits for a `start` line on stdin before it does anything. On Windows the service puts it in the job
+object first. It ends itself when the 2 s heartbeat on stdin stops for 6 s, when stdin closes, or when the service's
+process is gone.
+
+`SWOFTY_NO_RENDER=1`, or no host program beside the running one, makes every job `unavailable`. So do no WebView2
+runtime, GTK failing to start, and a gate with no GPU memory number for 30 s.
+
+## Files
+
+The contract is `<data>/render/jobs/<addon>/<job>.json` in, `<job>.state` and `<data>/cache/render/<addon>/<job>.swseq`
+out, `<data>/render/gate` from the core. `<data>/render/host.log` has a line per job event: start, stop and why,
+frames, ms per frame, peak memory. `host-stderr.log` beside it is the last render process's stderr.
+
+## Job checks
+
+Every job is checked before anything else happens to it (`job.rs`):
+
+- the file is at most 64 KiB and has exactly the fields of version 1;
+- its id is 32 lowercase letters or digits and matches its file name;
+- its add-on matches its folder and is installed and enabled in the running profile;
+- its page path is relative, `/`-separated, with no `..`, `.`, `\`, `:` or empty part;
+- the page, symlinks resolved, is a file inside the add-on's folder, symlinks resolved.
+
+A job that fails a check is `failed` with the reason and never renders.
+
+## What the page can reach
+
+The page is served from the `swofty-render` scheme, the add-on's folder as the root (`route.rs`). A GET reaches a
+file only if, symlinks resolved, it is inside that folder, and `/__swofty/render.js` and `/__swofty/job`. Nothing
+else is served. POSTs reach only `/__swofty/prepared`, `frame`, `error` and `done`, which must come in that order;
+anything out of order fails the job. Every answer carries the CSP
+`default-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'`.
+
+The webview may navigate only within the page's origin. New windows, downloads and permission requests are refused.
+It runs incognito, so nothing is kept between jobs. The network is behind a proxy at a dead address, loopback
+included; the scheme itself isn't proxied. WebRTC, media and sound are off, and so are devtools.
+
+On Linux WebKitGTK gives the scheme no request bodies (that needs webkit2gtk 2.40), so `render.js` sends the same
+messages over the webview's IPC, frames as base64, and waits for each answer. The router checks them the same way.
+
+## The queue
+
+`supervisor.rs` holds the jobs. One renders at a time, oldest first. Each 50 ms it checks the gate's rules; when
+one fails, it kills the render process at once and the job goes back to `queued`. The next process starts from the
+first frame not yet in the pack. A job that can't run for 10 minutes fails. Three crashes with no frame between them
+fail it, and so does a process that sends nothing for 60 s three times. A frame that fails the core's checks fails
+the job and deletes its unfinished pack. Deleting the job file cancels it.
+
+The GPU and RAM thresholds are in GiB, which is stricter than the contract's GB.
+
+## Cache
+
+At most 3 packs. The oldest by mtime goes first, never one whose job file exists and was requested in the last
+30 minutes. At start, packs older than 7 days go, and so do unfinished packs and state files whose job is gone.
+A done job whose pack is deleted becomes `failed`, so the add-on can ask again.
+
+## Tests
+
+`cargo nextest run -p swofty-render` covers the pack writer against `pack.py`'s bytes, gate parsing and rules, job
+checks, path confinement, the queue with a fake process, process groups and job objects. `apps/ads-helper/tests`
+runs the Linux process without a display. `apps/launcher/tests/render_host.rs` renders a test page to a pack in
+WebView2 on Windows; the page also checks that the network, loopback and files outside its folder can't be reached.
