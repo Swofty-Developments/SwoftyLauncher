@@ -38,11 +38,16 @@
 
 [log ai/ai_speed_walk_guard.cpp]
 [ai] speed walk: a car's acceleration table reaches %.2f m/s of the %.2f m/s it drives after %u segments (%u with no gain); the walk ends there%s
+[ai] line end guard: car %llu has no next node on racing line %u; its speed walk ends there (logged once per session)
 [ai] speed walk guard: %s: the hook failed: %s
 [ai] speed walk guard off (SWOFTY_AI_SPEED_WALK_GUARD=%s)
 [ai] speed walk guard off: the walk is not found on this build
+[ai] line end guard off (SWOFTY_AI_LINE_END_GUARD=%s)
+[ai] line end guard off: the walk and its exit are not found on this build
 [ai] speed walk guard armed: an AI speed walk that stops gaining speed ends instead of hanging the frame
 [ai] speed walk guard off: a hook failed, the ones placed are removed
+[ai] line end guard off: the hook failed: %s
+[ai] line end guard armed: an AI speed walk that reaches a node with no next one for its line ends there
 
 [log ai/ai_vehicle_slots_guard.cpp]
 [ai] vehicle slot %u (register id 0x%02x) %s; left to the game

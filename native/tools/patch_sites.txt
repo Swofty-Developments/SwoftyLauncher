@@ -193,7 +193,8 @@ core/guards/career/leverage_event_guard.cpp: const swofty_core::guards::MidHookS
 core/guards/ai/ai_ers_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_READ
 core/guards/session/replay_page_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WRITE
 core/guards/ai/ai_speed_walk_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
-core/guards/ai/ai_speed_walk_guard.cpp: if (arm(h_start, start, S_START.what, walk_start) && arm(h_test, test, S_TEST.what, walk_test)) { => mid sig S_START S_TEST
+core/guards/ai/ai_speed_walk_guard.cpp: if (arm(h_start, at.start, S_START.what, walk_start) && arm(h_test, at.test, S_TEST.what, walk_test)) { => mid sig S_START S_TEST
+core/guards/ai/ai_speed_walk_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_end, join, S_JOIN.what, line_end); => mid sig S_JOIN
 core/guards/career/absent_team_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, address, s.what, fn); => via
 core/guards/career/absent_team_guard.cpp: int armed = arm(h_loop, S_LOOP, loop_at, loop_row); => mid sig S_LOOP
 core/guards/career/absent_team_guard.cpp: armed += arm(h_player, S_PLAYER, player_at, player_row); => mid sig S_PLAYER
