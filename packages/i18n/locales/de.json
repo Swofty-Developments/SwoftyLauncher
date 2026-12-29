@@ -1093,7 +1093,7 @@
   "Swofty Launcher looked at what the game left behind and didn't recognise this crash. Send your logs to the developers, then join the Swofty Developments Discord so they can get back to you.": "Swofty Launcher hat untersucht, was das Spiel hinterlassen hat, und diesen Absturz nicht erkannt. Sende deine Logs an die Entwickler und tritt dann dem Swofty Developments Discord bei, damit sie sich bei dir melden können.",
   "Swofty Launcher {version} is available. {reason}. You have {current}.": "Swofty Launcher {version} ist verfügbar. {reason}. Du hast {current}.",
   "Swofty couldn't put the game folder back: {e}": "Swofty konnte den Spielordner nicht zurücksetzen: {e}",
-  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are, and the next Play builds again.": "Swofty stoppt nach der aktuellen Datei und setzt die Spieldateien zurück. Dein Profil und deine Addons bleiben unverändert, und beim nächsten „Spielen“ wird neu aufgebaut.",
+  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are. A build can take several minutes, mostly a first one or one after an update, and the next Play reuses what it can of this one.": "Swofty stoppt nach der aktuellen Datei und setzt die Spieldateien zurück. Dein Profil und deine Addons bleiben unverändert. Ein Aufbau kann mehrere Minuten dauern, vor allem der erste oder einer nach einem Update, und das nächste „Spielen“ verwendet von diesem wieder, was möglich ist.",
   "Synced stars": "Synchronisierte Sterne",
   "TV mode": "TV-Modus",
   "TV or handheld": "TV oder Handheld",
@@ -2794,5 +2794,6 @@
   "Nothing was moved": "Nichts wurde verschoben",
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "Deine letzte Sitzung hat mehr Grafikspeicher gebraucht, als deine Grafikkarte hergeben konnte ({used} GB von {given} GB).",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "Schalte Autos und Lackierungen aus, die du nicht nutzt, oder verringere die Texturqualität.",
-  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["{count} importiertes Auto- oder Lackierungs-Add-on ist aktiv. Schalte aus, was du nicht nutzt, oder verringere die Texturqualität.", "{count} importierte Auto- und Lackierungs-Add-ons sind aktiv. Schalte aus, was du nicht nutzt, oder verringere die Texturqualität."]
+  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["{count} importiertes Auto- oder Lackierungs-Add-on ist aktiv. Schalte aus, was du nicht nutzt, oder verringere die Texturqualität.", "{count} importierte Auto- und Lackierungs-Add-ons sind aktiv. Schalte aus, was du nicht nutzt, oder verringere die Texturqualität."],
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Deine Addons und Spielstände liegen auf einer Festplatte (HDD), deshalb dauert das Bauen viel länger als auf einer SSD."
 }

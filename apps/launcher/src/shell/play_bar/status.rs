@@ -181,7 +181,7 @@ impl Shell {
                     false => format!(
                         "{} · {} · {}",
                         crate::ui::format::capitalised(&b.progress()),
-                        duration((b.minutes() * 60).max(1)),
+                        duration(b.seconds().max(1)),
                         b.profile
                     ),
                 };

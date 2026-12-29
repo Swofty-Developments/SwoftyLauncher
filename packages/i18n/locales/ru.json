@@ -1109,7 +1109,7 @@
   "Manage subscription": "Управление подпиской",
   "Manage": "Управлять",
   "Switch": "Сменить",
-  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are, and the next Play builds again.": "Swofty остановится после текущего файла и вернёт файлы игры. Ваш профиль и аддоны останутся как есть, а при следующем нажатии «Играть» сборка начнётся заново.",
+  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are. A build can take several minutes, mostly a first one or one after an update, and the next Play reuses what it can of this one.": "Swofty остановится после текущего файла и вернёт файлы игры. Ваш профиль и аддоны останутся как есть. Сборка может занять несколько минут, особенно первая или первая после обновления, а при следующем нажатии «Играть» всё, что можно, из этой сборки будет использовано снова.",
   "Synced stars": "Звёзды синхронизированы",
   "TYPE": "ТИП",
   "Table · {rows}": "Таблица · {rows}",
@@ -2749,5 +2749,6 @@
   "Nothing was moved": "Ничего не перемещено",
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "В последней сессии понадобилось больше видеопамяти, чем могла дать ваша видеокарта ({used} ГБ из {given} ГБ).",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "Отключите машины и ливреи, которыми не пользуетесь, или понизьте качество текстур.",
-  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["Включён {count} импортированный аддон с машиной или ливреей. Отключите ненужные или понизьте качество текстур.", "Включены {count} импортированных аддона с машинами и ливреями. Отключите ненужные или понизьте качество текстур.", "Включено {count} импортированных аддонов с машинами и ливреями. Отключите ненужные или понизьте качество текстур."]
+  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["Включён {count} импортированный аддон с машиной или ливреей. Отключите ненужные или понизьте качество текстур.", "Включены {count} импортированных аддона с машинами и ливреями. Отключите ненужные или понизьте качество текстур.", "Включено {count} импортированных аддонов с машинами и ливреями. Отключите ненужные или понизьте качество текстур."],
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Ваши аддоны и сохранения находятся на жёстком диске (HDD), поэтому сборка занимает намного больше времени, чем на SSD."
 }

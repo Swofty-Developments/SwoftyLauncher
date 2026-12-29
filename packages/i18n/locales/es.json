@@ -1109,7 +1109,7 @@
   "Manage subscription": "Administrar suscripción",
   "Manage": "Administrar",
   "Switch": "Cambiar",
-  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are, and the next Play builds again.": "Swofty se detiene después del archivo en el que está y vuelve a poner los archivos del juego. Tu perfil y tus complementos se quedan como están, y el siguiente Jugar vuelve a compilar.",
+  "Swofty stops after the file it is on and puts the game files back. Your profile and addons stay as they are. A build can take several minutes, mostly a first one or one after an update, and the next Play reuses what it can of this one.": "Swofty se detiene después del archivo en el que está y vuelve a poner los archivos del juego. Tu perfil y tus complementos se quedan como están. Una compilación puede tardar varios minutos, sobre todo la primera o la que sigue a una actualización, y el siguiente Jugar reutiliza lo que puede de esta.",
   "Synced stars": "Estrellas sincronizadas",
   "TYPE": "TIPO",
   "Table · {rows}": "Tabla · {rows}",
@@ -2749,5 +2749,6 @@
   "Nothing was moved": "No se ha movido nada",
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "Tu última sesión necesitó más memoria gráfica de la que tu tarjeta podía darle ({used} GB de {given} GB).",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "Desactiva los coches y diseños que no uses, o baja la calidad de las texturas.",
-  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["Hay {count} complemento importado de coche o diseño activado. Desactiva los que no uses, o baja la calidad de las texturas.", "Hay {count} complementos importados de coches y diseños activados. Desactiva los que no uses, o baja la calidad de las texturas."]
+  "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["Hay {count} complemento importado de coche o diseño activado. Desactiva los que no uses, o baja la calidad de las texturas.", "Hay {count} complementos importados de coches y diseños activados. Desactiva los que no uses, o baja la calidad de las texturas."],
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Tus complementos y partidas guardadas están en un disco duro (HDD), así que las compilaciones tardan mucho más que en un SSD."
 }

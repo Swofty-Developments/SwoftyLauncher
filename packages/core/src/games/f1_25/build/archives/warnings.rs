@@ -163,7 +163,7 @@ impl<'a> Query<'a> {
     fn key(&self, game_dir: &Path, files: &BTreeMap<&str, Vec<String>>) -> String {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
-        h.update(b"stock-holders 1\n");
+        h.update(b"stock-holders 2\n");
         for (root, uris) in &self.by_root {
             h.update(format!("root {root}\n"));
             for uri in uris {
@@ -198,15 +198,29 @@ impl<'a> Query<'a> {
                 let Some(index) = crate::erp::index_of(&game_dir.join(rel)) else {
                     continue;
                 };
-                for (uri, name) in &names {
-                    if name.in_index(&index) && !self.written.contains(&(rel.to_ascii_lowercase(), *uri)) {
-                        out.push(format!(
-                            "erp: {uri} is resized, but {rel} also carries it and keeps the stock copy; replace it there too, or the game may show either one"
-                        ));
-                    }
-                }
+                let held: Vec<&str> = names
+                    .iter()
+                    .filter(|(uri, name)| {
+                        name.in_index(&index) && !self.written.contains(&(rel.to_ascii_lowercase(), *uri))
+                    })
+                    .map(|(uri, _)| *uri)
+                    .collect();
+                out.extend(held_line(&held, rel));
             }
         }
         out
     }
+}
+
+/// One line for each stock archive: a track's sponsors alone made sixteen thousand, a line per resource.
+fn held_line(uris: &[&str], rel: &str) -> Option<String> {
+    let first = uris.first()?;
+    Some(match uris.len() - 1 {
+        0 => format!(
+            "erp: {first} is resized, but {rel} also carries it and keeps the stock copy; replace it there too, or the game may show either one"
+        ),
+        more => format!(
+            "erp: {first} and {more} more resized resource(s) are also in {rel}, which keeps the stock copies; replace them there too, or the game may show either one"
+        ),
+    })
 }
