@@ -239,7 +239,7 @@ The game's own popup also tells the player what to do, in the clear case only: o
 
 | Case | What the popup says |
 | --- | --- |
-| The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Check Career Editor > Season from Team HQ before that last round is finished: its **Round count** card decides, and without the card nothing needs repairing. It needs Career Mode Editor 0.4.25 or newer |
+| The Career Mode Editor's **Repair the round count** can shorten the season to the rounds that have a date | Check Career Editor > Season from Team HQ before that last round is finished: its **Round count** card decides. If the card isn't there, don't advance past that round and press **Send logs**. It needs Career Mode Editor 0.4.25 or newer |
 | The repair can't put it right: a round it would take out has started, the calendar and the championship are in different seasons, or the career has two players | Keep a copy, don't finish the last round with a date, ask for help with **Send logs** |
 | No date is left | Don't advance, load a save from before the weekend of the last round with a date |
 | No round of the season has a date | Don't advance, keep a copy, ask for help with **Send logs** |

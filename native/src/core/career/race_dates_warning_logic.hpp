@@ -255,10 +255,10 @@ inline constexpr Words WORDS[] = {
      "Runden ohne Renntermin in dieser Saison: {without} von {rounds}. Nach dem Kalender würde die Saison etwa nach Runde "
      "{last} stehen bleiben. Prüfe das, bevor Runde {last} beendet ist: Bleib am Team-Hauptquartier und öffne im Launcher "
      "Career Editor > Season. Die Karte „Round count“ entscheidet. Sagt sie, dass der Kalender nicht zu den "
-     "Rennwochenenden passt, bewahre eine Kopie deines Spielstands auf und nutze \"Repair the round count\". Gibt es keine "
-     "Karte „Round count“, muss nichts repariert werden. Dafür brauchst du das Add-on Career Mode Editor (ab Version "
-     "0.4.25); fehlt es, beende das Spiel und installiere es zuerst im Launcher. Wechsle das Kalender-Add-on nicht mitten "
-     "in einer Karriere.",
+     "Rennwochenenden passt, bewahre eine Kopie deines Spielstands auf und nutze \"Repair the round count\". Fehlt die "
+     "Karte „Round count“, rücke nicht über Runde {last} hinaus vor und drücke im Launcher auf \"Logs senden\". "
+     "Dafür brauchst du das Add-on Career Mode Editor (ab Version 0.4.25); fehlt es, beende das Spiel und installiere es "
+     "zuerst im Launcher. Wechsle das Kalender-Add-on nicht mitten in einer Karriere.",
      "Runden ohne Renntermin in dieser Saison: {without} von {rounds}. Die Saison würde nach Runde {last} stehen bleiben. "
      "Bewahre eine Kopie deines Spielstands auf, beende Runde {last} noch nicht und bitte im Launcher über \"Logs senden\" "
      "um Hilfe. Wechsle das Kalender-Add-on nicht mitten in einer Karriere.",
@@ -274,9 +274,9 @@ inline constexpr Words WORDS[] = {
      "detendría más o menos después de la ronda {last}. Compruébalo antes de que termine la ronda {last}: quédate en "
      "la sede del equipo y abre en el launcher Career Editor > Season. La tarjeta \"Round count\" decide: si dice que el "
      "calendario no coincide con los fines de semana de carrera, guarda una copia de tu partida y usa \"Repair the round "
-     "count\". Si no aparece la tarjeta \"Round count\", no hay nada que reparar. Necesitas el complemento Career Mode "
-     "Editor (0.4.25 o posterior); si no lo tienes, cierra el juego e instálalo primero desde el launcher. No cambies el "
-     "complemento de calendario en mitad de una trayectoria.",
+     "count\". Si no aparece la tarjeta \"Round count\", no avances más allá de la ronda {last} y pulsa \"Enviar registros"
+     "\" en el launcher. Necesitas el complemento Career Mode Editor (0.4.25 o posterior); si no lo tienes, cierra el juego "
+     "e instálalo primero desde el launcher. No cambies el complemento de calendario en mitad de una trayectoria.",
      "Rondas de esta temporada sin fecha de carrera: {without} de {rounds}. La temporada se detendría después de la ronda "
      "{last}. Guarda una copia de tu partida, no termines todavía la ronda {last} y pide ayuda con \"Enviar registros\" en "
      "el launcher. No cambies el complemento de calendario en mitad de una trayectoria.",
@@ -292,9 +292,9 @@ inline constexpr Words WORDS[] = {
      "menos depois da etapa {last}. Confira antes de a etapa {last} terminar: fique na sede da equipe e abra no launcher "
      "Career Editor > Season. O cartão \"Round count\" decide: se ele disser que o calendário não bate com os fins de "
      "semana de corrida, guarde uma cópia do seu save e use \"Repair the round count\". Se não houver cartão \"Round "
-     "count\", não há nada a reparar. É preciso o complemento Career Mode Editor (0.4.25 ou mais recente); se não "
-     "estiver instalado, feche o jogo e instale-o primeiro pelo launcher. Não troque o complemento de calendário no meio "
-     "de uma carreira.",
+     "count\", não avance além da etapa {last} e use \"Enviar logs\" no launcher. É preciso o complemento Career Mode "
+     "Editor (0.4.25 ou mais recente); se não estiver instalado, feche o jogo e instale-o primeiro pelo launcher. Não "
+     "troque o complemento de calendário no meio de uma carreira.",
      "Etapas desta temporada sem data de corrida: {without} de {rounds}. A temporada pararia depois da etapa {last}. Guarde "
      "uma cópia do seu save, não termine a etapa {last} ainda e peça ajuda com \"Enviar logs\" no launcher. Não troque "
      "o complemento de calendário no meio de uma carreira.",
@@ -309,9 +309,10 @@ inline constexpr Words WORDS[] = {
      "{last}라운드 무렵 이후에 멈출 수 있습니다. {last}라운드가 끝나기 전에 확인하세요. 팀 "
      "HQ에 머문 채 런처에서 Career Editor > Season을 여세요. \"Round count\" 카드가 기준입니다. "
      "카드에 캘린더가 레이스 주말과 맞지 않는다고 나오면 세이브 사본을 보관하고 \"Repair "
-     "the round count\"를 사용하세요. \"Round count\" 카드가 없으면 수리할 것이 없습니다. Career Mode "
-     "Editor 애드온(0.4.25 이상)이 필요합니다. 설치되어 있지 않다면 게임을 종료하고 런처에서 "
-     "먼저 설치하세요. 커리어 도중에는 캘린더 애드온을 바꾸지 마세요.",
+     "the round count\"를 사용하세요. \"Round count\" 카드가 없으면 {last}라운드 이후로 진행하지 "
+     "말고 런처에서 \"로그 보내기\"를 누르세요. Career Mode Editor 애드온(0.4.25 이상)이 "
+     "필요합니다. 설치되어 있지 않다면 게임을 종료하고 런처에서 먼저 설치하세요. 커리어 "
+     "도중에는 캘린더 애드온을 바꾸지 마세요.",
      "이번 시즌에서 레이스 날짜가 없는 라운드: {rounds}라운드 중 {without}개. 시즌이 "
      "{last}라운드 이후에 멈춥니다. 세이브 사본을 보관하고, {last}라운드를 아직 끝내지 말고 "
      "런처의 \"로그 보내기\"로 도움을 요청하세요. 커리어 도중에는 캘린더 애드온을 바꾸지 "
@@ -330,7 +331,8 @@ inline constexpr Words WORDS[] = {
      "откройте в лаунчере Career Editor > Season. Решает карточка \"Round count\": если "
      "в ней сказано, что календарь не совпадает с гоночными "
      "уик-эндами, сохраните копию своего сохранения и используйте \""
-     "Repair the round count\". Если карточки \"Round count\" нет, исправлять нечего. Для "
+     "Repair the round count\". Если карточки \"Round count\" нет, не продвигайтесь "
+     "дальше этапа {last} и нажмите \"Отправить журналы\" в лаунчере. Для "
      "этого нужно дополнение Career Mode Editor (0.4.25 или новее); если оно не "
      "установлено, закройте игру и сначала установите его в лаунчере. "
      "Не меняйте дополнение с календарём в середине карьеры.",
@@ -353,9 +355,10 @@ inline constexpr Words WORDS[] = {
      "本赛季没有比赛日期的轮次：共 {rounds} 轮中有 {without} 轮。按赛历，赛季大约会在第 "
      "{last} 轮之后停住。请在第 {last} 轮结束之前检查：停留在车队总部，在启动器中打开 "
      "Career Editor > Season。以“Round count”卡片为准：如果卡片显示赛历与比赛周末不符，请先保"
-     "留一份存档副本，再使用“Repair the round count”。如果没有“Round count”卡片，则无需修复"
-     "。这需要 Career Mode Editor 插件（0.4.25 或更高版本）；如果尚未安装，请关闭游戏并先在启"
-     "动器中安装。请不要在生涯中途更换赛历插件。",
+     "留一份存档副本，再使用“Repair the round count”。如果没有“Round count”卡片，请不要推进"
+     "到第 {last} 轮之后，并在启动器中点击“发送日志”。这需要 Career Mode Editor 插件（0.4.25 "
+     "或更高版本）；如果尚未安装，请关闭游戏并先在启动器中安装。请不要在生涯中途更换"
+     "赛历插件。",
      "本赛季没有比赛日期的轮次：共 {rounds} 轮中有 {without} 轮。赛季会在第 {last} 轮之后停住"
      "。请保留一份存档副本，先不要完成第 {last} 轮，并在启动器中通过“发送日志”寻求帮"
      "助。请不要在生涯中途更换赛历插件。",
@@ -368,9 +371,9 @@ inline constexpr Words WORDS[] = {
      "Rounds of this season without a race date: {without} of {rounds}. By the calendar the season would stop after about "
      "round {last}. Check this before round {last} is over: stay at Team HQ and open Career Editor > Season in the "
      "launcher. Its Round count card decides. If the card says the calendar doesn't match the race weekends, keep a copy of "
-     "your save and use \"Repair the round count\". If there is no Round count card, nothing needs repairing. This needs "
-     "the Career Mode Editor add-on (0.4.25 or newer): if it isn't installed, close the game and install it in the launcher "
-     "first. Don't change your calendar add-on in the middle of a career.",
+     "your save and use \"Repair the round count\". If the card isn't there, don't advance past round {last} and press \""
+     "Send logs\" in the launcher. This needs the Career Mode Editor add-on (0.4.25 or newer): if it isn't installed, close "
+     "the game and install it in the launcher first. Don't change your calendar add-on in the middle of a career.",
      "Rounds of this season without a race date: {without} of {rounds}. The season would stop after round {last}. Keep a "
      "copy of your save, don't finish round {last} yet, and ask for help with \"Send logs\" in the launcher. Don't change "
      "your calendar add-on in the middle of a career.",

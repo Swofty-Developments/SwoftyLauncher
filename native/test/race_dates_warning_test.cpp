@@ -300,9 +300,9 @@ static void texts()
             "this before round 11 is over: stay at Team HQ and open Career Editor > Season in the launcher. Its Round count card "
             "decides. If the card says the calendar doesn't match the race weekends, keep a copy of your save and use \"Repair "
             "the "
-            "round count\". If there is no Round count card, nothing needs repairing. This needs the Career Mode Editor add-on "
-            "(0.4.25 or newer): if it isn't installed, close the game and install it in the launcher first. Don't change your "
-            "calendar add-on in the middle of a career.",
+            "round count\". If the card isn't there, don't advance past round 11 and press \"Send logs\" in the launcher. This "
+            "needs the Career Mode Editor add-on (0.4.25 or newer): if it isn't installed, close the game and install it in the "
+            "launcher first. Don't change your calendar add-on in the middle of a career.",
         english);
     for (const char *code : {"ger", "spa", "mex", "bra", "kor", "rus", "zhs", "eng", "fre", ""}) {
         bool own = std::string(code) != "eng" && std::string(code) != "fre" && *code;

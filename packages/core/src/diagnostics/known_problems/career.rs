@@ -550,7 +550,8 @@ pub fn stuck_weekend(e: &Evidence) -> Option<Diagnosis> {
                     "Keep your save. Open Career saves: when its banner offers a version from before the weekend of \
                      round {last}, restore it. It replaces the whole profile, and Review the restore shows the season \
                      and round of each career first. At Team HQ and before round {last} is over, open Career Editor > \
-                     Season: its Round count card decides, and without the card nothing needs repairing. This needs the Career Mode Editor add-on: install it first if you \
+                     Season: its Round count card decides. If the card isn't there, don't advance past round {last} and press Send Logs. This needs \
+                     the Career Mode Editor add-on: install it first if you \
                      don't have it. Don't change your calendar add-on in the middle of a career."
                 ),
                 "If no version is offered, press Send Logs, then ask in the support forum.".to_owned(),
