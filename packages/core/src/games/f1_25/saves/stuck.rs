@@ -281,7 +281,12 @@ fn slot_round(c: &Career) -> Option<i64> {
 /// the first one without a date, and the calendar repair is refused once the round before it is complete. The
 /// career is the driver career of the stuck save's index that stands on the stuck round, the last played one when
 /// there are more.
-fn before_last_date(vault: &Vault, loc: &Location, ledger: &Ledger, stuck: &Stuck) -> Option<Snapshot> {
+fn before_last_date(
+    vault: &Vault,
+    loc: &Location,
+    ledger: &Ledger,
+    stuck: &Stuck,
+) -> Option<(Snapshot, i64)> {
     let round = i64::from(stuck.weekend.round);
     let list = vault.list().unwrap_or_default();
     let held = list
@@ -293,15 +298,16 @@ fn before_last_date(vault: &Vault, loc: &Location, ledger: &Ledger, stuck: &Stuc
         .filter(|c| c.field("mode") == Some("driver_career") && slot_round(c) == Some(round))
         .max_by_key(|c| number(c, "last_played"))?;
     let season = number(&career, "slot_season");
-    list.into_iter().find(|s| {
-        restorable(vault, loc, ledger, s)
-            && vault.index_of(s).is_some_and(|index| {
-                index.iter().any(|c| {
-                    c.career == career.career
-                        && number(c, "slot_season") == season
-                        && slot_round(c).is_some_and(|r| r < round - 1)
-                })
-            })
+    list.into_iter().find_map(|s| {
+        if !restorable(vault, loc, ledger, &s) {
+            return None;
+        }
+        let at = vault
+            .index_of(&s)?
+            .iter()
+            .filter(|c| c.career == career.career && number(c, "slot_season") == season)
+            .find_map(|c| slot_round(c).filter(|r| *r < round - 1))?;
+        Some((s, at))
     })
 }
 
@@ -318,6 +324,9 @@ pub struct Offer {
     /// before the weekend of its last dated round.
     pub snapshot: Option<String>,
     pub snapshot_at: Option<i64>,
+    /// The round that version stands on by the career index kept with it, which can lag the save itself. Only for a
+    /// season with no race dates left.
+    pub snapshot_round: Option<i64>,
 }
 
 /// The learned saves still in their save folder that the player has not dismissed.
@@ -340,12 +349,16 @@ pub fn offers(data: &Path) -> Vec<Offer> {
         if current(&loc, s.size).as_deref() != Some(s.sha256.as_str()) {
             continue;
         }
-        let snapshot = Vault::of(data, &loc)
+        let found = Vault::of(data, &loc)
             .ok()
             .and_then(|v| match s.weekend.dates_gone() {
-                true => before_last_date(&v, &loc, &ledger, s),
-                false => newest_unstuck(&v, &loc, &ledger),
+                true => before_last_date(&v, &loc, &ledger, s).map(|(v, round)| (v, Some(round))),
+                false => newest_unstuck(&v, &loc, &ledger).map(|v| (v, None)),
             });
+        let (snapshot, snapshot_round) = match found {
+            Some((v, round)) => (Some(v), round),
+            None => (None, None),
+        };
         out.push(Offer {
             source: s.source.clone(),
             sha256: s.sha256.clone(),
@@ -354,6 +367,7 @@ pub fn offers(data: &Path) -> Vec<Offer> {
             sessions: s.sessions.len(),
             snapshot_at: snapshot.as_ref().map(|s| s.at),
             snapshot: snapshot.map(|s| s.id),
+            snapshot_round,
         });
     }
     out

@@ -230,6 +230,7 @@ fn a_season_with_no_race_dates_offers_a_version_from_before_its_last_dated_round
     let held = v.list().unwrap().into_iter().find(|s| s.id == id).unwrap();
     let index = v.index_of(&held).unwrap();
     assert_eq!(index[0].extra["slot_weekend"].as_i64(), Some(5));
+    assert_eq!(offered[0].snapshot_round, Some(6));
 }
 
 #[test]

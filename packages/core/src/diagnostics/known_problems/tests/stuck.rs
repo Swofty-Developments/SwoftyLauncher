@@ -51,8 +51,7 @@ fn a_career_with_no_race_dates_left_is_sent_to_a_version_before_its_last_dated_r
     assert!(d.what.contains("no race dates left"), "{}", d.what);
     assert!(d.steps[0].starts_with("Keep your save"), "{:?}", d.steps);
     assert!(
-        d.steps[0].contains("before the weekend of round 11")
-            && d.steps[0].contains("Repair the round count"),
+        d.steps[0].contains("before the weekend of round 11") && d.steps[0].contains("Round count card"),
         "{:?}",
         d.steps
     );
