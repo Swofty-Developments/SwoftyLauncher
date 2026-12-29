@@ -400,7 +400,9 @@ static void unanswered()
     rj::Book::update(*t, rj::seen(found(SWOFTY_RENDER_QUEUED, 1, 2), 1023), "", true, 40000);
     expect(!b.unanswered(40000), "back-off: a state file shows up, the gate is fast again");
     rj::Book::update(*t, rj::seen(found(0, 1, 0), 1023), "", false, 50000);
-    expect(b.unanswered(50000), "back-off: the state file gone again");
+    expect(!b.unanswered(50000), "back-off: one read that finds no whole state file does not slow the gate");
+    rj::Book::update(*t, rj::seen(found(0, 1, 0), 1023), "", false, 55000);
+    expect(!b.unanswered(55000), "back-off: nor do more, once the launcher has answered this request");
     rj::Book::written(*t, 60000);
     expect(!b.unanswered(60000) && b.unanswered(60000 + rj::UNANSWERED_MS),
            "back-off: a new request gives it UNANSWERED_MS again");
@@ -475,7 +477,12 @@ static void gate()
     expect(gt.due(3, 1250, rj::GATE_EVERY_MS), "gate timer: every 250 ms");
     expect(gt.due(1, 1001, rj::GATE_EVERY_MS), "gate timer: at once when the flags change");
     gt.wrote(false, 3, 1250);
-    expect(gt.due(3, 1300, rj::GATE_EVERY_MS), "gate timer: a failed write is tried again on the next tick");
+    expect(!gt.due(3, 1300, rj::GATE_EVERY_MS) && !gt.due(3, 1499, rj::GATE_EVERY_MS),
+           "gate timer: a failed write is not tried again before GATE_EVERY_MS");
+    expect(!gt.due(1, 1300, rj::GATE_EVERY_MS), "gate timer: nor sooner when the flags change");
+    expect(gt.due(3, 1500, rj::GATE_EVERY_MS), "gate timer: a failed write is tried again GATE_EVERY_MS later");
+    expect(!gt.due(3, 1250 + rj::GATE_SLOW_MS - 1, rj::GATE_SLOW_MS) && gt.due(3, 1250 + rj::GATE_SLOW_MS, rj::GATE_SLOW_MS),
+           "gate timer: while slow, a failed write is tried again GATE_SLOW_MS later");
     gt.wrote(true, 3, 1300);
     expect(!gt.due(3, 1549, rj::GATE_EVERY_MS) && gt.due(3, 1550, rj::GATE_EVERY_MS),
            "gate timer: the 250 ms count from the write that went through");

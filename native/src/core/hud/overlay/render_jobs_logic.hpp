@@ -449,7 +449,7 @@ struct Tracked {
     uint64_t since_ms = 0;
     // When a done job's pack was last seen.
     uint64_t pack_ms = 0;
-    // The last read found a state file.
+    // A read found a state file since the job file was last written. One read that fails does not undo it.
     bool answered = false;
 };
 
@@ -497,11 +497,12 @@ public:
         return adds && waiting(addon) >= WAITING_MAX;
     }
 
-    // A request wrote the job file.
+    // A request wrote the job file: the launcher has this request still to answer.
     static void written(Tracked &t, uint64_t now_ms)
     {
         t.written_ms = now_ms;
         t.since_ms = now_ms;
+        t.answered = false;
     }
 
     // Takes a read: the state seen, the pack's path and whether a state file was there. True when the state changed,
@@ -510,7 +511,7 @@ public:
     {
         bool changed = t.s.state != s.state;
         t.s = s;
-        t.answered = answered;
+        t.answered = t.answered || answered;
         t.pack = s.state == SWOFTY_RENDER_DONE ? pack : std::string();
         if (s.state == SWOFTY_RENDER_DONE)
             t.pack_ms = now_ms;
@@ -687,26 +688,30 @@ constexpr uint64_t GATE_EVERY_MS = 250;
 // How often while no launcher answers (Book::unanswered).
 constexpr uint64_t GATE_SLOW_MS = 5000;
 
-// When the gate record is due: at once at the start, when the flags change and after a write that failed; otherwise
-// every_ms after the last write that went through.
+// When the gate record is due: at once at the start and when the flags change, otherwise every_ms after the last try.
+// After a write that failed, the next try waits every_ms whatever the flags do, so a write that keeps failing is tried
+// four times a second at most (every GATE_SLOW_MS while slow).
 class GateTimer {
 public:
     bool due(uint32_t flags, uint64_t now_ms, uint64_t every_ms) const
     {
-        return !ok_ || flags != flags_ || now_ms - at_ >= every_ms;
+        if (!tried_)
+            return true;
+        bool waited = now_ms < at_ || now_ms - at_ >= every_ms;
+        return ok_ ? waited || flags != flags_ : waited;
     }
 
     void wrote(bool ok, uint32_t flags, uint64_t now_ms)
     {
+        tried_ = true;
         ok_ = ok;
-        if (ok) {
+        at_ = now_ms;
+        if (ok)
             flags_ = flags;
-            at_ = now_ms;
-        }
     }
 
 private:
-    bool ok_ = false;
+    bool tried_ = false, ok_ = false;
     uint32_t flags_ = 0;
     uint64_t at_ = 0;
 };
