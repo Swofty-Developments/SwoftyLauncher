@@ -49,6 +49,7 @@ void Overlay::device_lost(HRESULT present_hr)
     if (lost_once.exchange(true))
         return;
     off.store(true);
+    renderer.sequences.lost();
     ID3D12Device *dev = live_dev.load();
     HRESULT reason = dev ? dev->GetDeviceRemovedReason() : S_OK;
     ULONGLONG now = GetTickCount64(), last = last_draw_ms.load();
