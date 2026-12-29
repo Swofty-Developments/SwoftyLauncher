@@ -8,14 +8,18 @@
 // gets both players ready 10-11 s after it begins. A stopped one raises no hang signal and leaves the flow in
 // StateTeamHQTimeAdvance, so nothing else in the log says it happened.
 //
-// The only progress counted is the career day: screens and flow transitions come from a player waiting, too. A line is
-// due kFirstMs after the advance began or its day last moved, and again at kSecondMs, at most kMaxLines a process.
+// The only progress counted is the career day: screens and flow transitions come from a player waiting, too. Time the day
+// does not read, and time without a frame's look, is left out. In one advance the line at kFirstMs is written once, so
+// popups read slowly leave the later lines for a real stop, and the line at kSecondMs once a stop. A day that does not
+// read for kFirstMs gets one line an advance saying only that. At most kMaxLines of the stop lines a process.
 
 namespace runtime::time_advance {
 
 constexpr uint64_t kFirstMs = 30000;
 constexpr uint64_t kSecondMs = 120000;
 constexpr uint64_t kPollMs = 1000;
+// A longer time between two looks is the PC asleep or a long stretch without frames.
+constexpr uint64_t kGapMs = 5000;
 constexpr int kMaxLines = 8;
 
 struct Due {
@@ -33,8 +37,9 @@ public:
     {
         if (advancing && !inside_) {
             entered_ = moved_ = polled_ = now;
-            said_ = 0;
+            said_first_ = said_second_ = said_unread_ = false;
             day_read_ = false;
+            unread_ms_ = 0;
             days_ = 0;
         }
         inside_ = advancing;
@@ -45,27 +50,46 @@ public:
     Due poll(uint64_t now, bool day_read, unsigned day)
     {
         Due d;
-        if (!inside_ || lines_ >= kMaxLines || now < moved_)
+        if (!inside_ || lines_ >= kMaxLines || now < polled_)
             return d;
+        const uint64_t since = now - polled_;
         polled_ = now;
-        if (day_read) {
-            if (day_read_ && day != day_) {
-                days_ += day > day_ ? day - day_ : 0;
-                moved_ = now;
-                said_ = 0;
-            }
-            day_ = day;
-            day_read_ = true;
+        if (since > kGapMs) {
+            entered_ += since;
+            moved_ += since;
         }
-        const uint64_t still = now - moved_;
-        if (said_ >= 2 || still < (said_ ? kSecondMs : kFirstMs))
+        if (!day_read) {
+            if (since <= kGapMs) {
+                moved_ += since;
+                unread_ms_ += since;
+            }
+            if (said_unread_ || unread_ms_ < kFirstMs)
+                return d;
+            said_unread_ = true;
+            d.report = true;
+            d.in_ms = now - entered_;
             return d;
-        said_ = still >= kSecondMs ? 2 : 1;
+        }
+        unread_ms_ = 0;
+        if (day_read_ && day != day_) {
+            days_ += day > day_ ? day - day_ : 0;
+            moved_ = now;
+            said_second_ = false;
+        }
+        day_ = day;
+        day_read_ = true;
+        const uint64_t still = now - moved_;
+        const bool first = still >= kFirstMs && !said_first_;
+        const bool second = still >= kSecondMs && !said_second_;
+        if (!first && !second)
+            return d;
+        said_first_ = true;
+        said_second_ = still >= kSecondMs;
         lines_++;
         d.report = true;
         d.still_ms = still;
         d.in_ms = now - entered_;
-        d.day_read = day_read_;
+        d.day_read = true;
         d.day = day_;
         d.days_passed = days_;
         return d;
@@ -73,8 +97,9 @@ public:
 
 private:
     bool inside_ = false;
-    uint64_t entered_ = 0, moved_ = 0, polled_ = 0;
-    int said_ = 0, lines_ = 0;
+    uint64_t entered_ = 0, moved_ = 0, polled_ = 0, unread_ms_ = 0;
+    bool said_first_ = false, said_second_ = false, said_unread_ = false;
+    int lines_ = 0;
     bool day_read_ = false;
     unsigned day_ = 0, days_ = 0;
 };
@@ -83,16 +108,17 @@ inline size_t line(const Due &d, const char *screen, const char *flow, const cha
 {
     if (!out || !cap)
         return 0;
-    char day[64];
+    char what[192];
     if (d.day_read)
-        std::snprintf(day, sizeof day, "%u (%u day(s) passed in this advance)", d.day, d.days_passed);
+        std::snprintf(what, sizeof what,
+                      "no day has passed for %llu s, %llu s after it began: career day %u (%u day(s) passed in this advance)",
+                      static_cast<unsigned long long>(d.still_ms / 1000), static_cast<unsigned long long>(d.in_ms / 1000), d.day,
+                      d.days_passed);
     else
-        std::snprintf(day, sizeof day, "not readable");
-    int n = std::snprintf(out, cap,
-                          "[career] time advance: no day has passed for %llu s, %llu s after it began: career day %s, newest "
-                          "screen \"%s\", last flow \"%s\", co-op %s",
-                          static_cast<unsigned long long>(d.still_ms / 1000), static_cast<unsigned long long>(d.in_ms / 1000),
-                          day, screen && screen[0] ? screen : "none seen", flow && flow[0] ? flow : "none seen", coop);
+        std::snprintf(what, sizeof what, "the career day is not readable, %llu s after it began",
+                      static_cast<unsigned long long>(d.in_ms / 1000));
+    int n = std::snprintf(out, cap, "[career] time advance: %s, newest screen \"%s\", last flow \"%s\", co-op %s", what,
+                          screen && screen[0] ? screen : "none seen", flow && flow[0] ? flow : "none seen", coop);
     return n < 0 ? 0 : size_t(n) >= cap ? cap - 1 : size_t(n);
 }
 
