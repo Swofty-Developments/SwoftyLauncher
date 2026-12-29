@@ -227,8 +227,8 @@ impl StockLists {
 
     /// When an addon's ops leave a stock list without a row of its name, puts back each stock row they renamed or
     /// removed, with everything under it; rows that only moved stay as the addon has them. Content sets get back the
-    /// stock names taken out of them, entrant setup modes those of the rows put back, and both lose the names no list
-    /// has. The lists and references the addon added stay.
+    /// stock names taken out of them, entrant setup modes those of the rows put back, or all of theirs when the
+    /// addon left them no list, and both lose the names no list has. The lists and references the addon added stay.
     pub fn leave_out(
         &self,
         db: &mut Gvdb,
@@ -274,17 +274,20 @@ impl StockLists {
                 continue;
             };
             let setup_mode = path.starts_with(SETUP_MODES);
+            // A mode that points at no list any more would be left empty.
+            let emptied = !now.iter().any(|l| listed.contains(l));
+            let narrow = setup_mode && !emptied;
             let lost: Vec<&String> = was
                 .iter()
                 .filter(|l| !now.contains(l) && self.names.contains(*l) && listed.contains(*l))
-                .filter(|l| !setup_mode || put_back.contains(*l))
+                .filter(|l| !narrow || put_back.contains(*l))
                 .collect();
             let dead = now.iter().any(|l| !was.contains(l) && !listed.contains(l));
             if lost.is_empty() && !(dead && !out.rows.is_empty()) {
                 continue;
             }
             let mut merged = was.clone();
-            merged.retain(|l| now.contains(l) || lost.contains(&l) || !setup_mode && listed.contains(l));
+            merged.retain(|l| now.contains(l) || lost.contains(&l) || !narrow && listed.contains(l));
             merged.extend(now.into_iter().filter(|l| !was.contains(l) && listed.contains(l)));
             out.lists.extend(lost.into_iter().cloned());
             if let Some((_, value)) = db.records.value_mut(fnv1a64(path)) {

@@ -1053,6 +1053,42 @@ fn an_imported_mod_that_inserts_or_reorders_lists_or_swaps_one_into_a_setup_mode
 }
 
 #[test]
+fn an_imported_mod_that_leaves_a_setup_mode_without_a_list_gets_its_stock_lists_back() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let renamed = [
+        put_text("entrants.entrant_lists.entrant_list_2._metadata_", "f1_1990"),
+        put_text(SETUP_LISTS, "f1_1990"),
+    ];
+    let blanked = [put_text(SETUP_LISTS, "")];
+    let cases: [(&str, &[String], &str, &[&str]); 2] = [
+        (
+            "mode-renamed",
+            &renamed,
+            "f2_2025, f2_2026",
+            &["f2_2025", "f2_2026"],
+        ),
+        ("mode-blanked", &blanked, "f2_2026", &["f2_2026"]),
+    ];
+    for (test, ops, named, left) in cases {
+        let (built, out) = build_lists(test, true, ops);
+        assert_eq!(out.get_text(SETUP_LISTS).as_deref(), Some("f2_2026"), "{test}");
+        assert_eq!(list_field(&out, 2, "_metadata_").as_deref(), Some("f2_2025"));
+        let line = format!(
+            "Old Team Pack: made for an older version of the game: its changes to the entrant list(s) {named} "
+        );
+        assert!(
+            built.warnings.iter().any(|w| w.starts_with(&line)),
+            "{:?}",
+            built.warnings
+        );
+        let left: Vec<String> = left.iter().map(|l| (*l).to_owned()).collect();
+        assert_eq!(built.report.left_out_lists.get("t.old"), Some(&left), "{test}");
+    }
+}
+
+#[test]
 fn an_imported_mod_does_not_remove_a_stock_list() {
     if loader_dir().is_some() {
         return;
