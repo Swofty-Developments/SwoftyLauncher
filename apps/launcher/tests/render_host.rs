@@ -182,5 +182,19 @@ fn a_job_renders_to_a_pack_in_webview2() {
     let pack = paths.pack(ADDON, JOB);
     assert_eq!(state.pack, Some(pack.display().to_string()));
     assert_eq!(swofty_render::pack::count(&pack), Some(3));
+    // The run's line in host.log: the job object held the WebView2 processes while it rendered, and none after.
+    let run = log
+        .lines()
+        .find(|l| l.contains(&format!(" done {ADDON}/{JOB}:")))
+        .unwrap_or_else(|| panic!("no line for the run\n{log}"));
+    let number_before = |label: &str| -> Option<u32> {
+        let at = run.find(label)?;
+        run[..at].rsplit(' ').next()?.parse().ok()
+    };
+    assert!(
+        number_before(" processes at most").is_some_and(|n| n > 1),
+        "{run}"
+    );
+    assert_eq!(number_before(" left after the kill"), Some(0), "{run}");
     let _ = std::fs::remove_dir_all(data);
 }

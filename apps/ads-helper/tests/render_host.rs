@@ -1,4 +1,4 @@
-//! `swofty-ads render`, the Linux render process, run as the launcher runs it. CI has no display, so these check
+//! `swofty-ads render`, the Linux render process, run as the render service runs it. CI has no display, so these check
 //! how the process starts and ends, and that a failing WebKitGTK becomes `unavailable` on a clean stdout.
 #![cfg(target_os = "linux")]
 
