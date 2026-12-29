@@ -148,6 +148,7 @@ Each entry names the header, the `SwoftyApi` member and its API version, the fea
   - **[Career](./career)** (`swofty/career.hpp`): flow states, the running career, its components, the game bus and career-mode blocks. `career`, API 6 (`block` and `unblock` 7); feature `career` (stable); the flow thread.
 - **What the player sees**
   - **[Overlay](./overlay)** (`swofty/overlay.hpp`): 2D rectangles, lines, text and images drawn over the game. `overlay`, API 5; feature `overlay` (experimental); the render thread.
+  - **[Rendered videos](./render)** (`swofty/render.hpp`): ask the launcher to render a video from a web page your addon ships, to play with the overlay's video calls. The `SwoftyCoreRender` export (table version 1), feature-detected; feature `overlay` (experimental); any thread but paint.
   - **[Popup](./popup)** (`swofty/popup.hpp`): the game's message popup with your text. `popup`, API 7; feature `popup` (stable); any thread, shown on the flow thread.
   - **[Race HUD](./hud)** (`swofty/hud.hpp`): toasts in the race HUD's own notification, and HUD data leaves. The `SwoftyCoreHud` export, feature-detected (API 8 header); feature `popup` (stable); any thread, posted on the flow thread.
   - **[HUD slots](./hud-slots)** (`swofty/hud_slot.hpp`): an entry of your own in the game's HUD editor, made by a `hud.slot` record, and the placement the player gives it. The `SwoftyCoreHudSlotRead` export, feature-detected; no feature; any thread.
@@ -176,6 +177,7 @@ packages/sdk/include/
   swofty/mixin.hpp          the C++ layer: mixin macros, bindings, settings, swofty::log, SWOFTY_ADDON
   swofty/events.hpp         lifecycle events and the frame tick
   swofty/overlay.hpp        the 2D overlay
+  swofty/render.hpp         videos the launcher renders from a web page the addon ships
   swofty/telemetry.hpp      live car and session reads
   swofty/live.hpp           live car, session, order and turn reads from memory
   swofty/standings.hpp      the career's drivers' and constructors' championships, from any thread

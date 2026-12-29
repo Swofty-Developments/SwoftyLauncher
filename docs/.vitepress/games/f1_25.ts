@@ -346,6 +346,7 @@ export default {
                   items: [
                     { text: "Events & frame", link: "/reference/std/events", icon: "file" },
                     { text: "Overlay", link: "/reference/std/overlay", icon: "file" },
+                    { text: "Rendered videos", link: "/reference/std/render", icon: "file" },
                     { text: "Telemetry", link: "/reference/std/telemetry", icon: "file" },
                     { text: "Live state", link: "/reference/std/live", icon: "file" },
                     { text: "Pit lane", link: "/reference/std/pitlane", icon: "file" },

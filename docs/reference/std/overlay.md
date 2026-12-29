@@ -323,6 +323,8 @@ void paint_intro(ov::Paint *p, void *)
 [overlay] api: author.my-addon open_sequence intro (videos/intro.swseq) -> ok
 ```
 
+To make a pack from a web page your addon ships, ask the launcher to render it: see [Rendered videos](./render). Pass the finished job's `pack` to `open_sequence`.
+
 ## Toolkit
 
 `swofty/overlay_ui.hpp` (namespace `swofty::overlay::ui`) is a header-only immediate-mode toolkit built on the calls above. Keep one `State` per addon and make a `Ui` at the top of each paint callback. Rects are framebuffer pixels; the `Theme` sizes are for 1920×1080 and scale with `ui_scale()`.

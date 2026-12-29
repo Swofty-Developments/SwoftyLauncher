@@ -1,0 +1,161 @@
+---
+title: Rendered videos
+description: Ask the launcher to render a video from a web page your addon ships, then play it with the overlay's sequence calls, with swofty/render.hpp.
+---
+
+# Rendered videos
+
+Your addon ships a web page that draws frames. It asks the launcher to render a video from it. The launcher renders it in a hidden web view while the player is not driving, and writes a `.swseq` pack. Your addon plays the pack with the overlay's [video calls](./overlay#videos-v8).
+
+`swofty/render.hpp`, namespace `swofty::render`. The core export `SwoftyCoreRender` (table version 1), feature-detected: on an older core `available()` is `false` and the addon still loads.
+
+## The page
+
+The page lives in your addon's folder. The launcher serves that folder and nothing else: no network, and no navigation to another URL. The content security policy is `default-src 'self'; img-src 'self' data: blob:; script-src 'self'; connect-src 'self'`, so scripts are files, not inline.
+
+The page loads the launcher's host script, then registers two functions:
+
+```html [web/intro/index.html]
+<!doctype html>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/__swofty/render.js"></script>
+<script src="intro.js"></script>
+```
+
+```js [web/intro/intro.js]
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let title = "";
+
+swoftyRender.register({
+  // input: the JSON the addon passed to request(). Returns the frame count, 1 to 1500.
+  async prepare(input) {
+    title = input.title;
+    return { frames: 250 };
+  },
+  // Draws frame i (time i / 50 s) and returns it as a baseline JPEG Blob.
+  async frame(i) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 1920, 1080);
+    ctx.fillStyle = "#fff";
+    ctx.font = "96px sans-serif";
+    ctx.fillText(title, 120 + i * 4, 540);
+    return await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.9));
+  },
+});
+```
+
+| Rule | Value |
+|---|---|
+| Size | 1920x1080 |
+| Rate | 50 fps; frame `i` is at `i / 50` s |
+| Frames | 1 to 1500 (30 s) |
+| Each frame | a baseline JPEG, 8-bit, 3 components, at most 2 MiB |
+
+A frame must depend only on `i` and the input. The launcher may stop the page and start it again later from the first frame it does not have. The first bad frame fails the job.
+
+## Calls
+
+| Call | Does |
+|---|---|
+| `available()` | `true` when the core has the table, sequences are on and the game has the launcher's data folder |
+| `request(page, input_json)` | asks for a video of `page` (relative to your addon's folder) with `input_json`. Returns the job id, or `""` when refused |
+| `state(job, out)` | fills a `Job`: `state`, `frame` of `frames` written, `pack` when done, `error` when failed or unavailable. `false` for an unknown job |
+| `cancel(job)` | deletes the job file, which stops the job |
+
+`request` and `state` read and write files. Call them where `load_image` would go, not in a paint callback.
+
+`page` uses letters, digits, `.`, `_` and `-`, with `/` between folders. No `..`, no leading `/`, no backslash. `input_json` must be strict JSON in UTF-8, nested at most 64 deep, and the job file at most 64 KiB.
+
+The same page and input give the same job id. A finished video is kept, so asking again costs nothing. Call `request` each launch: a job renders only while a game that asked for it runs.
+
+| `State` | Means |
+|---|---|
+| `queued` | waiting. Also what you see when no launcher reads the job (an older launcher, or none running) |
+| `rendering` | `frame` of `frames` written; `frames` is 0 until `prepare` answers |
+| `done` | `pack` is the absolute path to pass to `open_sequence` |
+| `failed` | `error` says why |
+| `unavailable` | this PC can not render: no web view runtime, no GPU numbers, or `SWOFTY_NO_RENDER=1` |
+
+`pack` is the game's own path to `<data>/cache/render/<addon>/<job>.swseq`, built by the core from its data folder (a `Z:\` path under Proton). The core reports `done` only when that file is there. It never passes on the path the launcher wrote in the state file, which can be a Linux path when the launcher runs natively on Linux; that path only goes to the log.
+
+```cpp [native/src/intro.cpp]
+#include <swofty/mixin.hpp>
+#include <swofty/overlay.hpp>
+#include <swofty/render.hpp>
+
+namespace ov = swofty::overlay;
+namespace rd = swofty::render;
+
+static std::string job;
+static bool opened = false;
+
+// From a tick, never from paint.
+static void poll_intro()
+{
+    if (!rd::available())
+        return;
+    if (job.empty())
+        job = rd::request("web/intro/index.html", R"({"title": "Round 1"})");
+    rd::Job j;
+    if (opened || !rd::state(job, j) || j.state != rd::State::done)
+        return;
+    if (ov::open_sequence("intro", j.pack) == ov::Result::ok && ov::play_sequence("intro") == ov::Result::ok)
+        opened = true;
+}
+```
+
+## When it renders
+
+Never while the player drives. The launcher renders only while all of these hold, checked every 50 ms:
+
+- the game shows a menu, a cutscene or a replay, or is paused in a session, and has for 5 s;
+- the session is not online or a room, when the core knows it;
+- the GPU has 2.5 GB free to start and 1 GB to go on;
+- the PC has 6 GB of free memory to start and 3 GB to go on.
+
+When one stops holding, the launcher stops the page at once and goes on later from the next frame. One job renders at a time, oldest first. No game running, no rendering. A job that can not run for 10 minutes fails with `waited too long`.
+
+The core tells the launcher what the game shows through `<data>/render/gate`, four times a second, only while a job this game asked for is queued or rendering. A game with no render jobs writes nothing.
+
+## Files
+
+| File | What |
+|---|---|
+| `<data>/render/jobs/<addon>/<job>.json` | the request, written by the core |
+| `<data>/render/jobs/<addon>/<job>.state` | the job's state, written by the launcher |
+| `<data>/cache/render/<addon>/<job>.swseq` | the pack |
+| `<data>/render/host.log` | one line per job event from the launcher |
+
+`<data>` is the launcher's data folder, `%LOCALAPPDATA%\Swofty` unless you moved it.
+
+## Cache
+
+The launcher keeps at most 3 packs for all addons. The oldest goes first, never one asked for in the last 30 minutes. Packs older than 7 days go at the launcher's start. A gone pack makes its job `failed`: cancel it and request it again.
+
+## Switches
+
+- `SWOFTY_NO_RENDER=1` in the launcher's environment: no rendering; every job is `unavailable`.
+- `SWOFTY_OVERLAY_KILL=sequences` for the game, or `"overlay_kill": ["sequences"]` in `swofty/assets.json`: `request` refuses, and the overlay plays no videos.
+
+## Log
+
+The core writes `[render]` lines to `swofty/loader.log`, one per state change, never per frame:
+
+```text [swofty/loader.log]
+[render] api: author.my-addon request 6c1f0e2a9b8d4e7f1a2b3c4d5e6f7a8b (web/intro/index.html, 20 byte(s) of input) -> queued
+[render] gate: writing C:\Users\me\AppData\Local\Swofty\render\gate while 1 job(s) of this game wait
+[render] gate: the game's GPU is 10de:2684
+[render] author.my-addon job 6c1f0e2a9b8d4e7f1a2b3c4d5e6f7a8b: rendering
+[render] author.my-addon job 6c1f0e2a9b8d4e7f1a2b3c4d5e6f7a8b: done (250 frames), pack C:\Users\me\AppData\Local\Swofty\cache\render\author.my-addon\6c1f0e2a9b8d4e7f1a2b3c4d5e6f7a8b.swseq (the launcher wrote C:\Users\me\AppData\Local\Swofty\cache\render\author.my-addon\6c1f0e2a9b8d4e7f1a2b3c4d5e6f7a8b.swseq)
+[render] gate: stopped; no job of this game waits
+```
+
+A refused call says why, once per reason:
+
+```text
+[render] api: author.my-addon request -> invalid: the page path has an empty, '.' or '..' folder
+[render] api: author.my-addon request -> unavailable: sequences are switched off (SWOFTY_OVERLAY_KILL)
+```
+
+The launcher writes its own lines to `<data>/render/host.log`: each start, frame count, stop reason, time per frame and peak memory.
