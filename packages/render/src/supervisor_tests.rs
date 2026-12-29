@@ -911,3 +911,57 @@ fn a_pack_that_cannot_be_finished_fails_the_job_and_leaves_no_part() {
     assert!(h.state(ID).error.unwrap().starts_with("can't finish the pack"));
     assert!(!pack::part_path(&pack).exists());
 }
+
+/// Renders `ID` from a job file a minute old to `done`.
+fn render_done(h: &mut Harness) {
+    let job = h.request(ID, "web/index.html");
+    set_mtime(&job, SystemTime::now() - Duration::from_secs(60));
+    h.tick();
+    h.send(FromHost::Prepared { frames: 1 }, vec![]);
+    h.send_frames(0..1);
+    h.send(FromHost::Done, vec![]);
+    h.pump();
+    assert_eq!(h.phase(ID), Some(Phase::Done));
+}
+
+/// The add-on asks for `ID` again: a new job file, newer than the finish.
+fn ask_again(h: &mut Harness) {
+    let job = h.request(ID, "web/index.html");
+    set_mtime(&job, SystemTime::now() + Duration::from_secs(1));
+    h.advance(SCAN_EVERY);
+    h.tick();
+}
+
+#[test]
+fn a_done_job_asked_for_again_after_its_pack_went_renders_again() {
+    let mut h = Harness::new("sup-done-gone");
+    render_done(&mut h);
+    // The pack goes, the core reports the job failed, and the add-on cancels it and asks again within one scan.
+    std::fs::remove_file(h.paths.pack(ADDON, ID)).unwrap();
+    std::fs::remove_file(h.paths.state_file(ADDON, ID)).unwrap();
+    ask_again(&mut h);
+    assert_eq!(h.phase(ID), Some(Phase::Rendering));
+    assert_eq!(h.state(ID).state, Phase::Rendering);
+    assert_eq!(h.starts(), [0, 0]);
+    assert!(h.log().contains(&format!("asked again {ADDON}/{ID}")));
+}
+
+#[test]
+fn a_done_job_cancelled_and_asked_for_again_with_its_pack_kept_is_done_again() {
+    let mut h = Harness::new("sup-done-cancelled");
+    render_done(&mut h);
+    std::fs::remove_file(h.paths.state_file(ADDON, ID)).unwrap();
+    ask_again(&mut h);
+    assert_eq!(h.state(ID).state, Phase::Done);
+    assert_eq!(h.starts().len(), 1, "the pack is reused");
+}
+
+#[test]
+fn a_done_job_whose_file_is_rewritten_stays_done() {
+    let mut h = Harness::new("sup-done-rewritten");
+    render_done(&mut h);
+    ask_again(&mut h);
+    assert_eq!(h.phase(ID), Some(Phase::Done));
+    assert_eq!(h.starts().len(), 1);
+    assert!(!h.log().contains("asked again"));
+}

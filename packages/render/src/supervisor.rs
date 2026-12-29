@@ -85,6 +85,8 @@ type Key = (String, String);
 
 struct Entry {
     requested: SystemTime,
+    /// When the job became `done`.
+    finished: Option<SystemTime>,
     phase: Phase,
     job: Option<Job>,
     writer: Option<Writer>,
@@ -101,6 +103,7 @@ impl Entry {
     fn new(requested: SystemTime) -> Self {
         Self {
             requested,
+            finished: None,
             phase: Phase::Queued,
             job: None,
             writer: None,
@@ -331,10 +334,7 @@ impl Supervisor {
         }
         for f in found {
             let key = (f.addon.clone(), f.id.clone());
-            let asked_again = self
-                .jobs
-                .get(&key)
-                .map(|e| f.requested > e.requested && matches!(e.phase, Phase::Failed | Phase::Unavailable));
+            let asked_again = self.jobs.get(&key).map(|e| self.asked_again(&key, e, &f));
             match asked_again {
                 Some(true) => {
                     self.log.line(&format!("asked again {}/{}", key.0, key.1));
@@ -376,6 +376,7 @@ impl Supervisor {
         let pack_path = self.config.paths.pack(&key.0, &key.1);
         if pack_path.is_file() {
             e.phase = Phase::Done;
+            e.finished = Some(SystemTime::now());
             e.frames = pack::count(&pack_path).unwrap_or(0);
             e.written = e.frames;
             e.pack = Some((self.config.game_path)(&pack_path));
@@ -406,6 +407,22 @@ impl Supervisor {
             self.set_unavailable(&key, &why);
         } else {
             self.write_state(&key);
+        }
+    }
+
+    /// Whether a job seen before was asked for again and its answer no longer stands. A failed or unavailable job
+    /// whose file is newer is tried again. A done one is too when its file is newer than its finish and its pack
+    /// or its state file is gone: the add-on cancelled it (or the core saw the pack go) and asked again within one
+    /// scan, so the job file never went missing.
+    fn asked_again(&self, key: &Key, e: &Entry, f: &Found) -> bool {
+        match e.phase {
+            Phase::Failed | Phase::Unavailable => f.requested > e.requested,
+            Phase::Done => {
+                f.requested > e.finished.unwrap_or(e.requested)
+                    && (!self.config.paths.pack(&key.0, &key.1).is_file()
+                        || !self.config.paths.state_file(&key.0, &key.1).is_file())
+            }
+            Phase::Queued | Phase::Rendering => false,
         }
     }
 
@@ -637,6 +654,7 @@ impl Supervisor {
         match w.finish() {
             Ok(path) => {
                 e.phase = Phase::Done;
+                e.finished = Some(SystemTime::now());
                 e.pack = Some((self.config.game_path)(&path));
                 self.log.line(&format!(
                     "done {}/{} {} frames, {:.1} MB",
