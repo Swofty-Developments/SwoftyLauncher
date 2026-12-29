@@ -595,11 +595,13 @@ pub(super) fn swapchain_denied(c: &Crash) -> Option<Diagnosis> {
     } else {
         steps.push("Close other graphics mods, overlays and recording tools.".to_owned());
     }
-    steps.push(
-        "Or keep it and turn off frame generation (DLSS, FSR or XeSS frame generation) in F1 25's graphics \
-         settings."
-            .to_owned(),
-    );
+    let keep = match dxgi.is_empty() && optiscaler.is_empty() {
+        true => "If that doesn't help, turn",
+        false => "Or keep the files and turn",
+    };
+    steps.push(format!(
+        "{keep} off frame generation (DLSS, FSR or XeSS frame generation) in F1 25's graphics settings."
+    ));
     steps.push("Press Play.".to_owned());
     Some(Diagnosis {
         id: "swapchain_denied",
