@@ -4,6 +4,7 @@
 #include "core/render/d3d12/native_ref_logic.hpp"
 
 #include <cstdio>
+#include <initializer_list>
 
 static int failures;
 
