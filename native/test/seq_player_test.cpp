@@ -1,13 +1,20 @@
 // Host test for hud::seq::Player (src/core/hud/overlay/seq_player.cpp): packs of flat grey 1920x1080 baseline JPEGs
-// whose grey level names the frame, played by the real decoder thread against the steady clock. run_seq_player_test.sh.
+// whose grey level names the frame, played by the real decoder thread against a test clock. run_seq_player_test.sh.
+//
+// The clock is the caller's (Player::pick takes the time), and the runs under sanitizers share a CI runner, so no check
+// depends on how fast the machine is: the clock stands still until the decoder has done what the check is about, and a
+// slow decoder is one whose reads the test lets through one at a time. A pick that waited for the decoder would never
+// return from such a test. play_file() alone, run by hand on a real pack, measures real time.
 #include "core/hud/overlay/seq_player.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -20,18 +27,6 @@ namespace {
 
 int failures = 0, checks = 0;
 
-#if defined(__SANITIZE_THREAD__)
-constexpr bool TSAN = true;
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-constexpr bool TSAN = true;
-#else
-constexpr bool TSAN = false;
-#endif
-#else
-constexpr bool TSAN = false;
-#endif
-
 void expect(bool ok, const std::string &what)
 {
     checks++;
@@ -39,17 +34,6 @@ void expect(bool ok, const std::string &what)
         failures++;
         std::printf("FAIL %s\n", what.c_str());
     }
-}
-
-// A check on how fast frames decode. ThreadSanitizer makes decoding many times slower, so there it is reported, not
-// failed; the run is there for races, and the checks on content, order and timing of the clock still hold.
-void expect_speed(bool ok, const std::string &what)
-{
-    if (TSAN && !ok) {
-        std::printf("slower under ThreadSanitizer, not checked: %s\n", what.c_str());
-        return;
-    }
-    expect(ok, what);
 }
 
 // ----- a baseline JPEG of one flat grey: every 8x8 block has only its DC coefficient ----------------------------
@@ -215,18 +199,47 @@ Bytes video(int frames, int base, int corrupt = -1)
     return pack;
 }
 
-// Reads from memory; can slow every read, or start failing (the file deleted) or end early (the file cut short).
+// Reads from memory; can hold every read until the test lets it through, or start failing (the file deleted) or end
+// early (the file cut short).
 struct MemSource : Source {
     const Bytes *data;
-    std::atomic<int> delay_ms{0};
     std::atomic<bool> gone{false};
     std::atomic<uint64_t> cut{UINT64_MAX};
+    std::atomic<int> arrived{0};
+    std::mutex m;
+    std::condition_variable cv;
+    bool gated = false;
+    int permits = 0;
     explicit MemSource(const Bytes *d) : data(d) {}
+    void hold_reads()
+    {
+        std::lock_guard<std::mutex> g(m);
+        gated = true;
+    }
+    void let_one_through()
+    {
+        std::lock_guard<std::mutex> g(m);
+        permits++;
+        cv.notify_all();
+    }
+    void let_all_through()
+    {
+        std::lock_guard<std::mutex> g(m);
+        gated = false;
+        cv.notify_all();
+    }
     uint64_t size() override { return data->size(); }
     bool read_at(uint64_t offset, void *dst, size_t n) override
     {
-        if (int d = delay_ms.load())
-            std::this_thread::sleep_for(std::chrono::milliseconds(d));
+        {
+            std::unique_lock<std::mutex> lk(m);
+            if (gated) {
+                arrived++;
+                cv.wait(lk, [this] { return !gated || permits > 0; });
+                if (gated)
+                    permits--;
+            }
+        }
         if (gone.load() || offset > data->size() || n > data->size() - offset || offset + n > cut.load())
             return false;
         memcpy(dst, data->data() + offset, n);
@@ -251,80 +264,78 @@ struct Out {
     int level(int buf) const { return mem[size_t(buf)][(size_t(540) * 1920 + 960) * 4]; }
 };
 
+// Real time, for play_file().
 uint64_t now_us(Clock::time_point t0)
 {
     return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t0).count());
 }
 
-bool wait_state(Player &p, State s, int ms)
+// Waits for something the decoder thread does. The limit only ends a run whose decoder is stuck.
+template <class F> bool until(F done)
 {
-    for (int i = 0; i < ms; i++) {
-        if (p.status().state == s)
-            return true;
+    auto end = Clock::now() + std::chrono::seconds(60);
+    while (!done()) {
+        if (Clock::now() > end)
+            return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    return p.status().state == s;
+    return true;
+}
+
+bool reaches(Player &p, State s)
+{
+    return until([&] { return p.status().state == s; });
+}
+
+// The test clock: the packs run at 50 frames a second, the renderer presents at about 144 Hz.
+constexpr uint64_t FRAME_US = 20000, PRESENT_US = 6944;
+
+uint64_t at(int frame) { return uint64_t(frame) * FRAME_US; }
+
+// Picks at the same time until the decoder has delivered that frame.
+bool picks_frame(Player &p, uint64_t t, int32_t frame, Pick &k)
+{
+    return until([&] {
+        k = p.pick(t);
+        return k.frame == frame;
+    });
 }
 
 struct Run {
-    bool monotonic = true, content_ok = true;
+    bool arrived = true, monotonic = true, content_ok = true;
     int32_t last = -1;
-    double max_pick_us = 0, ended_at_s = -1, max_gap_s = 0;
-    uint32_t picks = 0, long_picks = 0;
+    uint64_t ended_at_us = 0;
 };
 
-// A pick only looks at what the decoder has finished and never waits for a decode or a read. The OS may take the
-// thread away during one now and then (a busy CI runner), so one pick in fifty may run long, never more: a pick that
-// waited for the decoder would be long every time the decoder is at work.
-constexpr double LONG_PICK_US = 2000;
-
-bool picks_short(uint32_t long_picks, uint32_t picks) { return long_picks <= 1 + picks / 50; }
-
-std::string pick_times(const Run &r)
-{
-    return std::to_string(r.long_picks) + " of " + std::to_string(r.picks) + " over 2 ms, longest " +
-           std::to_string(r.max_pick_us) + " us";
-}
-
-// Presents at about 144 Hz from play until end_s, checking each pick's buffer holds that frame's grey.
-Run present(Player &p, Out &o, int base, double end_s, uint64_t fence_from = 0)
+// Presents from play until end_us on a clock that stands still until the frame it wants is there, so the decoder is
+// never late, and checks each pick's buffer holds that frame's grey.
+Run present(Player &p, Out &o, int base, uint64_t end_us, uint64_t fence_from = 0)
 {
     Run r;
-    auto t0 = Clock::now();
+    int32_t last_frame = int32_t(p.header().count) - 1;
     p.play();
-    uint64_t fence = fence_from, prev = 0;
-    while (now_us(t0) < uint64_t(end_s * 1e6)) {
-        auto a = Clock::now();
-        uint64_t t = now_us(t0);
-        r.max_gap_s = std::max(r.max_gap_s, double(t - prev) / 1e6);
-        prev = t;
-        Pick k = p.pick(t);
-        double us = std::chrono::duration<double, std::micro>(Clock::now() - a).count();
-        r.max_pick_us = std::max(r.max_pick_us, us);
-        r.long_picks += us > LONG_PICK_US;
-        r.picks++;
-        if (k.buf >= 0) {
-            if (k.frame < r.last)
-                r.monotonic = false;
-            if (std::abs(o.level(k.buf) - int(level_of(k.frame, base))) > 2)
-                r.content_ok = false;
-            r.last = k.frame;
-            if (fence_from)
-                p.used(k.buf, ++fence);
+    uint64_t fence = fence_from;
+    for (uint64_t t = 0; t <= end_us; t += PRESENT_US) {
+        Pick k;
+        if (!picks_frame(p, t, std::min(last_frame, int32_t(t / FRAME_US)), k)) {
+            r.arrived = false;
+            break;
         }
-        if (r.ended_at_s < 0 && p.status().state == State::ended)
-            r.ended_at_s = double(now_us(t0)) / 1e6;
-        std::this_thread::sleep_for(std::chrono::microseconds(6900));
+        if (k.frame < r.last)
+            r.monotonic = false;
+        if (std::abs(o.level(k.buf) - int(level_of(k.frame, base))) > 2)
+            r.content_ok = false;
+        r.last = k.frame;
+        if (fence_from)
+            p.used(k.buf, ++fence);
+        if (!r.ended_at_us && p.status().state == State::ended)
+            r.ended_at_us = t;
     }
     return r;
 }
 
-// Ended at the first present at or after the video's length: within the longest gap between two presents (the
-// build slot stops the test while the PC is hot) and a little scheduling slack.
-bool on_time(const Run &r, double length_s)
-{
-    return r.ended_at_s >= length_s - 0.001 && r.ended_at_s <= length_s + r.max_gap_s + 0.03;
-}
+// The first present at or after the video's length.
+uint64_t first_present_after(int frames) { return (at(frames) + PRESENT_US - 1) / PRESENT_US * PRESENT_US; }
 
 std::unique_ptr<Player> opened(const Bytes &pack, MemSource **src = nullptr)
 {
@@ -357,38 +368,65 @@ void test_preroll_and_on_time()
     Out o;
     auto p = opened(pack);
     p->start(o.buffers());
-    expect(wait_state(*p, State::ready, 2000), "first frame ready before play");
+    expect(reaches(*p, State::ready), "first frame ready before play");
     Pick first = p->pick(0);
     expect(first.buf >= 0 && first.frame == 0 && o.level(first.buf) == level_of(0, 20), "first frame shown before play");
-    Run r = present(*p, o, 20, 2.3);
+    Run r = present(*p, o, 20, at(115));
     Status s = p->status();
+    expect(r.arrived, "every frame the clock wants is delivered");
     expect(r.monotonic, "frames never go back");
     expect(r.content_ok, "each pick's buffer holds that frame");
-    expect_speed(r.last == 99, "last frame reached (" + std::to_string(r.last) + ")");
-    expect(on_time(r, 2.0), "ended on time (" + std::to_string(r.ended_at_s) + " s)");
-    expect_speed(r.max_gap_s > 0.05 || s.dropped < 8, "few frames dropped at full speed (" + std::to_string(s.dropped) + ")");
-    expect(picks_short(r.long_picks, r.picks), "pick stays short (" + pick_times(r) + ")");
-    std::printf("on time: %u picks, %u dropped, ended at %.3f s, longest pick %.0f us\n", r.picks, s.dropped, r.ended_at_s,
-                r.max_pick_us);
+    expect(r.last == 99, "last frame reached (" + std::to_string(r.last) + ")");
+    expect(r.ended_at_us == first_present_after(100), "ended on time (" + std::to_string(r.ended_at_us) + " us)");
+    expect(s.dropped == 0 && s.bad == 0, "no frame dropped at full speed (" + std::to_string(s.dropped) + ")");
 }
 
+// A decoder that takes three frames' time for each one: the clock moves three frames while a read is held, then the
+// read is let through.
 void test_slow_decoder_ends_on_time()
 {
     Bytes pack = video(50, 40);
     Out o;
     MemSource *src;
     auto p = opened(pack, &src);
-    src->delay_ms = 60;
+    src->hold_reads();
     p->start(o.buffers());
-    expect(wait_state(*p, State::ready, 2000), "slow: first frame ready");
-    Run r = present(*p, o, 40, 1.4);
+    int reads = 1;
+    expect(until([&] { return src->arrived >= reads; }), "slow: the first read starts");
+    // Ends once the decoder is inside its next read, so what it decoded before is delivered.
+    auto decode_one = [&] {
+        reads++;
+        src->let_one_through();
+        return until([&] { return src->arrived >= reads; });
+    };
+    expect(decode_one() && p->status().state == State::ready, "slow: first frame ready");
+    p->play();
+    Pick k = p->pick(0);
+    bool in_step = k.frame == 0, right = k.buf >= 0 && o.level(k.buf) == level_of(0, 40);
+    int32_t shown = 0;
+    auto take = [&](uint64_t t, int32_t frame) {
+        Pick got = p->pick(t);
+        in_step &= got.frame == frame;
+        right &= got.buf >= 0 && o.level(got.buf) == level_of(got.frame, 40);
+    };
+    for (int f = 3; f <= 48; f += 3) {
+        for (int i = f - 2; i <= f; i++)
+            take(at(i), shown);
+        in_step &= decode_one();
+        shown = f == 3 ? 1 : f - 3;
+        take(at(f), shown);
+    }
+    expect(p->status().state == State::playing, "slow: still playing before its length");
+    take(at(50), 45);
+    expect(p->status().state == State::ended, "slow: ended on time, the decoder behind");
+    in_step &= decode_one();
+    take(at(50), 48);
+    src->let_all_through();
+    expect(picks_frame(*p, at(50), 49, k), "slow: the last frame still comes");
     Status s = p->status();
-    expect(r.monotonic && r.content_ok, "slow: frames in order and right");
-    expect(on_time(r, 1.0), "slow: ended on time (" + std::to_string(r.ended_at_s) + " s)");
-    expect(s.dropped > 20, "slow: late frames dropped (" + std::to_string(s.dropped) + ")");
-    expect(picks_short(r.long_picks, r.picks), "slow: pick never waits for the decoder (" + pick_times(r) + ")");
-    std::printf("slow decoder (60 ms a frame): %u dropped of 50, ended at %.3f s, longest pick %.0f us\n", s.dropped,
-                r.ended_at_s, r.max_pick_us);
+    expect(in_step, "slow: a pick shows the newest decoded frame without waiting for the decoder");
+    expect(right, "slow: each pick's buffer holds that frame");
+    expect(s.dropped == 31, "slow: late frames dropped and counted (" + std::to_string(s.dropped) + " of 50)");
 }
 
 void test_gpu_fence_holds_buffers()
@@ -398,33 +436,30 @@ void test_gpu_fence_holds_buffers()
     o.completed = 0;
     auto p = opened(pack);
     p->start(o.buffers());
-    expect(wait_state(*p, State::ready, 2000), "fence: ready");
+    expect(reaches(*p, State::ready), "fence: ready");
     // Every buffer picked is in use by a list that has not completed: none of them may be written again.
-    auto t0 = Clock::now();
     p->play();
     std::vector<std::pair<int, int>> held;
     uint64_t fence = 0;
-    while (now_us(t0) < 600000) {
-        Pick k = p->pick(now_us(t0));
-        if (k.buf >= 0) {
-            p->used(k.buf, ++fence);
-            bool seen = false;
-            for (auto &h : held)
-                seen |= h.first == k.buf;
-            if (!seen)
-                held.push_back({k.buf, o.level(k.buf)});
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(7));
+    Pick k;
+    for (int f = 0; f < BUFS; f++) {
+        if (!picks_frame(*p, at(f), f, k))
+            break;
+        p->used(k.buf, ++fence);
+        held.push_back({k.buf, o.level(k.buf)});
     }
+    expect(held.size() == size_t(BUFS), "fence: a frame in every buffer");
+    p->pick(at(10));
+    // Time for a decoder that would write anyway to do it.
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    expect(p->pick(at(10)).frame == BUFS - 1, "fence: no further frame while the GPU reads every buffer");
     bool untouched = true;
     for (auto &h : held)
         untouched &= o.level(h.first) == h.second;
     expect(untouched, "fence: no buffer the GPU still reads was written");
-    int32_t stuck = p->status().frame;
     o.completed = UINT64_MAX;
-    Run r = present(*p, o, 30, 0.3, fence);
-    expect(r.content_ok, "fence: frames after the GPU is done hold their pictures");
-    expect_speed(p->status().frame > uint32_t(stuck), "fence: playback goes on once the GPU is done");
+    bool went_on = picks_frame(*p, at(10), 10, k);
+    expect(went_on && o.level(k.buf) == level_of(10, 30), "fence: playback goes on once the GPU is done");
 }
 
 void test_file_gone_and_cut()
@@ -436,39 +471,29 @@ void test_file_gone_and_cut()
         MemSource *src;
         auto p = opened(pack, &src);
         p->start(o.buffers());
-        expect(wait_state(*p, State::ready, 2000), std::string(what) + ": ready");
-        auto t0 = Clock::now();
+        expect(reaches(*p, State::ready), std::string(what) + ": ready");
         p->play();
-        bool failed = false;
-        uint32_t picks = 0, long_picks = 0;
-        while (now_us(t0) < 1500000) {
-            uint64_t t = now_us(t0);
-            if (t > 300000) {
+        uint64_t t = 0;
+        bool failed = until([&] {
+            if (p->status().state == State::failed)
+                return true;
+            p->pick(t);
+            if (t < at(75))
+                t += FRAME_US;
+            if (t >= at(15)) {
                 if (mode)
                     src->cut = pack.size() / 2;
                 else
                     src->gone = true;
             }
-            auto a = Clock::now();
-            Pick k = p->pick(t);
-            long_picks += std::chrono::duration<double, std::micro>(Clock::now() - a).count() > LONG_PICK_US;
-            picks++;
-            if (p->status().state == State::failed) {
-                failed = true;
-                expect(k.buf < 0, std::string(what) + ": nothing drawn once failed");
-                break;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(7));
-        }
+            return false;
+        });
         expect(failed, std::string(what) + ": the sequence fails");
-        expect(picks_short(long_picks, picks), std::string(what) + ": pick stays short (" + std::to_string(long_picks) + " of " +
-                                                   std::to_string(picks) + " over 2 ms)");
+        expect(p->pick(t).buf < 0, std::string(what) + ": nothing drawn once failed");
         expect(p->status().bad == Player::MAX_BAD, std::string(what) + ": after MAX_BAD bad frames");
-        auto a = Clock::now();
+        expect(until([&] { return p->stopped(); }), std::string(what) + ": the decoder ends by itself");
         p->stop();
         p->join();
-        // A decoder stuck retrying the file would not end at all; half a second leaves room for a busy runner.
-        expect(Clock::now() - a < std::chrono::milliseconds(500), std::string(what) + ": decoder ended at once");
     }
 }
 
@@ -478,11 +503,27 @@ void test_one_bad_frame_is_skipped()
     Out o;
     auto p = opened(pack);
     p->start(o.buffers());
-    expect(wait_state(*p, State::ready, 2000), "bad frame: ready");
-    Run r = present(*p, o, 20, 1.2);
+    expect(reaches(*p, State::ready), "bad frame: ready");
+    p->play();
+    bool delivered = true, right = true;
+    for (int f = 0; f < 50; f++) {
+        Pick k;
+        if (f == 10) {
+            p->pick(at(f));
+            delivered &= until([&] { return p->status().bad == 1; });
+            continue;
+        }
+        if (!picks_frame(*p, at(f), f, k)) {
+            delivered = false;
+            break;
+        }
+        right &= std::abs(o.level(k.buf) - int(level_of(f, 20))) <= 2;
+    }
+    p->pick(at(50));
     Status s = p->status();
-    expect(s.state == State::ended && r.content_ok && s.bad <= 1, "bad frame: skipped, video ends");
-    expect_speed(s.bad == 1 && r.last == 49, "bad frame: found and skipped, last frame reached");
+    expect(delivered && right, "bad frame: found and skipped, every other frame shown");
+    expect(s.state == State::ended && s.bad == 1 && s.frame == 49, "bad frame: video ends on its last frame");
+    expect(s.dropped == 1, "bad frame: counted as dropped (" + std::to_string(s.dropped) + ")");
 }
 
 void test_stop_while_decoding()
@@ -491,21 +532,14 @@ void test_stop_while_decoding()
     Out o;
     MemSource *src;
     auto p = opened(pack, &src);
-    src->delay_ms = 200;
+    src->hold_reads();
     p->start(o.buffers());
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    auto a = Clock::now();
+    expect(until([&] { return src->arrived >= 1; }), "the decoder is inside a read");
+    // A stop that waited for the decoder would never return: the read is held until after it.
     p->stop();
-    double stop_us = std::chrono::duration<double, std::micro>(Clock::now() - a).count();
-    // The decoder is inside a 200 ms read: a stop that waited for it would take most of that.
-    expect(stop_us < 50000, "stop does not wait (" + std::to_string(stop_us) + " us)");
-    expect(!p->stopped(), "decoder still finishing its frame");
-    bool ended = false;
-    for (int i = 0; i < 400 && !ended; i++) {
-        ended = p->stopped();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    expect(ended, "decoder ends after its frame");
+    expect(!p->stopped(), "stop does not wait: the decoder is still in its read");
+    src->let_all_through();
+    expect(until([&] { return p->stopped(); }), "decoder ends after its frame");
     expect(p->pick(0).buf < 0, "nothing drawn after stop");
     p->join();
     Player q;
@@ -520,28 +554,28 @@ void test_two_at_once()
     auto pa = opened(a), pb = opened(b);
     pa->start(oa.buffers());
     pb->start(ob.buffers());
-    expect(wait_state(*pa, State::ready, 2000) && wait_state(*pb, State::ready, 2000), "two: both ready");
+    expect(reaches(*pa, State::ready) && reaches(*pb, State::ready), "two: both ready");
     Run ra, rb;
-    std::thread other([&] { rb = present(*pb, ob, 120, 1.7); });
-    ra = present(*pa, oa, 20, 1.7);
+    std::thread other([&] { rb = present(*pb, ob, 120, at(85)); });
+    ra = present(*pa, oa, 20, at(85));
     other.join();
+    expect(ra.arrived && rb.arrived, "two: every frame the clock wants is delivered");
     expect(ra.content_ok && rb.content_ok && ra.monotonic && rb.monotonic, "two: each shows its own frames");
-    expect_speed(ra.last == 74 && rb.last == 74, "two: both reach their last frame");
-    expect(on_time(ra, 1.5) && on_time(rb, 1.5), "two: both end on time");
+    expect(ra.last == 74 && rb.last == 74, "two: both reach their last frame");
+    expect(ra.ended_at_us == first_present_after(75) && rb.ended_at_us == first_present_after(75), "two: both end on time");
+    expect(pa->status().dropped == 0 && pb->status().dropped == 0, "two: no frame dropped");
 }
 
+// Returns only if destroying a running player ends its decoder.
 void test_destroy_running()
 {
     Bytes pack = video(40, 20);
     Out o;
-    auto a = Clock::now();
-    {
-        auto p = opened(pack);
-        p->start(o.buffers());
-        p->play();
-        p->pick(0);
-    }
-    expect(Clock::now() - a < std::chrono::milliseconds(500), "destroying a running player ends its decoder");
+    auto p = opened(pack);
+    p->start(o.buffers());
+    p->play();
+    p->pick(0);
+    p.reset();
 }
 
 // A pack on disk, read the way the core reads it: positioned reads from one open file.
@@ -579,7 +613,7 @@ int play_file(const char *path)
     Out o;
     p.start(o.buffers());
     auto ready_at = Clock::now();
-    bool ready = wait_state(p, State::ready, 2000);
+    bool ready = reaches(p, State::ready);
     double preroll_ms = std::chrono::duration<double, std::milli>(Clock::now() - ready_at).count();
     const Header &h = p.header();
     double length_s = double(h.count) * h.fps_den / h.fps_num;
