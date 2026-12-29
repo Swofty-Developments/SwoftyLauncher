@@ -14,9 +14,10 @@ A **career mode** is the game's mode row, with its own save container and **data
 An addon that owns a career mode changes only its own careers. The addon owns a mode when it registers a `career.mode` or `career.content` record, or a content through `career::content::add`, with a data group. Every layer and selector that addon registers on a registry applied at `content`, `session` or `read` takes an implicit `{"data_group": <its group>}` selector. The core enforces it where the store decides which layers are active, so a layer needs no `.in()`:
 
 ```cpp
-SWOFTY_REGISTER(swofty::Registrar &r)
+SWOFTY_REGISTER
 {
-    career::contents.add("progressive", {.mode = "driver_career_progressive", .data_group = "f1_career_progressive"});
+    career::contents.add("progressive", {.mode = career::modes["swofty.progressive/driver_career_progressive"],
+                                         .data_group = "f1_career_progressive"});
 
     // A mid-season change, in Progressive careers only. Every other career reads 2019 unchanged.
     career::seasons.layer(career::seasons["swofty.progressive/2019"], [](career::Season &s) {

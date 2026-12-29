@@ -179,7 +179,7 @@ template <class A, class B> void migrate(Registry<A> &from, Registry<B> &to, std
 
 ## The core's registries
 
-The core owns the registries that describe the game. Their handles live in one header per system under `swofty/systems/`, next to the system's events (`swofty::<system>::events`), hook payloads and operations (`swofty::cars::set_attribute(...)`):
+The core owns the registries that describe the game. Their handles live in one header per system under `swofty/systems/`, next to the system's events (`swofty::<system>::events`), hook payloads and operations (`swofty::sessions::set_control(...)`):
 
 ```text
 swofty/registry.hpp            Registry<T>, Ref<T>, Edit<T>, Select<T>, Tag<T>, LayerHandle<T>, Scope, RegistryOptions,

@@ -300,10 +300,10 @@ Every career gets an id and a dependency record when it's created. The record is
 ```
 
 ```cpp
-#include <swofty/deps.hpp>
+#include <swofty/systems/career.hpp>
 
-swofty::deps::used("swofty.rnd-tyres-thermal", "the Tyres R&D department");    // this career now needs the addon
-swofty::deps::used_record("track", "mod.hockenheim/hockenheim", "calendar round 12");
+// the loaded career now needs the addon; the second argument is a version range, empty for any
+swofty::career::saves::need("swofty.rnd-tyres-thermal", "", "the Tyres R&D department");
 ```
 
 - **`saves.affects` and its message** stay in `swofty.json` (see [saves](/reference/addons/manifest#saves)).
