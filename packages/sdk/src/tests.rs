@@ -361,6 +361,10 @@ fn template_headers_match() {
         include_str!("../../../templates/addon/native/include/swofty/mfd.hpp"),
         MFD_HEADER
     );
+    assert_eq!(
+        include_str!("../../../templates/addon/native/include/swofty/render.hpp"),
+        include_str!("../include/swofty/render.hpp")
+    );
 }
 
 #[test]

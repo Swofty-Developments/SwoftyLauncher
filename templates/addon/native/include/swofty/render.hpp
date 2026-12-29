@@ -20,7 +20,8 @@
 // Videos the launcher renders from a web page your addon ships (docs: reference/std/render). request() asks for one
 // and returns its job id; state() says how far it is; once it is done, play job.pack with the overlay's
 // open_sequence. The launcher renders only while the player is not driving, and keeps the finished pack, so the same
-// request later costs nothing. request() and state() read and write files: call them outside paint callbacks.
+// request later costs nothing. request() and state() may read and write files: call them outside paint callbacks,
+// about once a second.
 //
 // Feature detection: the table is read only when the running swofty_core.dll exports SwoftyCoreRender, so an addon
 // built against this header also loads on an older core and sees available() == false.
@@ -120,8 +121,8 @@ inline bool state(std::string_view job, Job &out)
     return true;
 }
 
-// Deletes the job file, which stops the job. The pack of a finished job stays in the launcher's cache until it is
-// evicted.
+// Deletes the job file and the launcher's state for it, which stops the job; request it again to start it afresh. The
+// pack of a finished job stays in the launcher's cache until it is evicted.
 inline void cancel(std::string_view job)
 {
     if (auto t = detail::table())

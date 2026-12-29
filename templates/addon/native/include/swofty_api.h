@@ -3239,21 +3239,26 @@ typedef struct SwoftySessionHost {
 
 /* Videos the launcher renders from a web page an addon ships (swofty/render.hpp). Present on cores that export
    SwoftyCoreRender; the table is read through GetProcAddress, so an addon built against this header also loads on an
-   older core and sees it absent. Each call reads or writes files in the launcher's data folder: call it outside paint
-   callbacks, where load_image would go. The calling addon is the one whose module holds the caller.
-   available answers 1 when a request can be made: sequences are on and the game has the launcher's data folder.
-   request writes the job file <data>/render/jobs/<addon>/<job>.json for page (relative to the addon's folder, letters,
-   digits, '.', '_', '-' and '/' between folders) and input (JSON text, given to the page's prepare), and puts the job
-   id, 32 lowercase hex digits and a NUL, in job (cap at least 33). The same page and input give the same id, so a
-   finished video is not made again. SWOFTY_ASSET_UNAVAILABLE while SWOFTY_OVERLAY_KILL switches sequences off or the
-   game has no data folder; SWOFTY_ASSET_INVALID for a bad page, input that is not JSON, a job file over 64 KiB, or a
-   caller that is no addon. While a job of this game waits, the core writes <data>/render/gate four times a second,
-   and the launcher renders only while it shows the player is not driving.
+   older core and sees it absent. request and state may read or write files in the launcher's data folder: call them
+   outside paint callbacks, where load_image would go, about once a second. The calling addon is the one whose module
+   holds the caller.
+   available answers 1 when a request can be made: the overlay feature is on, sequences are on and the game has the
+   launcher's data folder.
+   request writes the job file <data>/render/jobs/<addon>/<job>.json (on its first call each launch, then every 10
+   minutes) for page (relative to the addon's folder, letters, digits, '.', '_', '-' and '/' between folders) and input
+   (JSON text, given to the page's prepare), and puts the job id, 32 lowercase hex digits and a NUL, in job (cap at
+   least 33). The same page and input give the same id, so a finished video is not made again. SWOFTY_ASSET_UNAVAILABLE
+   while SWOFTY_OVERLAY_KILL switches sequences off or the game has no data folder; SWOFTY_ASSET_INVALID for a bad page,
+   input that is not JSON, a job file over 64 KiB, or a caller that is no addon. While a job of this game waits, the
+   core writes <data>/render/gate four times a second, and the launcher renders only while it shows the player is not
+   driving.
    state fills a SwoftyRenderState for one of the caller's jobs (set size to sizeof(SwoftyRenderState); the core fills
    fields up to it): SWOFTY_RENDER_QUEUED until the launcher has started it (also with no launcher at all), RENDERING
    with frame of frames written, DONE with pack the absolute path to pass to the overlay's open_sequence, FAILED or
-   UNAVAILABLE (this PC can not render) with error. SWOFTY_ASSET_INVALID for a job with no job file. cancel deletes
-   the job file, which stops the job. */
+   UNAVAILABLE (this PC can not render) with error. It answers from what the core last read; the core reads a waiting
+   job's state twice a second off the caller's thread. A failed or unavailable job stays so for the launch until it is
+   cancelled and requested again. SWOFTY_ASSET_INVALID for a job with no job file. cancel deletes the job file and the
+   launcher's state for it, which stops the job. */
 #define SWOFTY_API_RENDER 1
 #define SWOFTY_RENDER_VERSION 1
 enum {
