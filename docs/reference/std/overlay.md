@@ -13,7 +13,7 @@ You draw an immediate-mode 2D overlay on top of the game by registering a paint 
 | Namespace | `swofty::overlay` |
 | Table | `SwoftyApi::overlay` (`SwoftyOverlay`) |
 | Feature | `overlay` — experimental, on while an addon lists it in `experimental_features` |
-| API version | 6 |
+| API version | 8 |
 | Thread | Render thread (the swapchain present path) for paint callbacks |
 
 Position your overlay in framebuffer pixels, measured from the top-left. The drawable size changes with the window, so query it each frame. Colours use `0xRRGGBBAA`.
@@ -288,6 +288,42 @@ A controller's buttons are numbered as DirectInput numbers them, which can diffe
 ```
 
 `SWOFTY_OVERLAY_KILL=joy` (or `"overlay_kill": ["joy"]` in `swofty/assets.json`) leaves `dinput8.dll` unhooked and the `joy_*` fields 0.
+
+## Videos (v8)
+
+A core whose `SwoftyCoreOverlayVersion` returns 8 or more plays videos rendered ahead into a `.swseq` pack: 1920x1080 baseline JPEG frames at 50 fps, up to 1500 frames and 600 MiB. `v8()` returns `true` there. Sequences are off unless the player turns them on with `"overlay_sequences": true` in `swofty/assets.json` (or `SWOFTY_OVERLAY_SEQUENCES=1`); until then every call returns `unavailable`.
+
+```cpp
+// outside paint, like load_image
+if (ov::open_sequence("intro", "videos/intro.swseq") == ov::Result::ok)
+    ov::play_sequence("intro");
+
+void paint_intro(ov::Paint *p, void *)
+{
+    float w, h;
+    ov::size(p, &w, &h);
+    ov::image(p, "intro", 0, 0, w, h); // draws once the first frame is decoded
+    SwoftySequenceState st;
+    if (ov::sequence_state("intro", st) == ov::Result::ok && st.state == SWOFTY_SEQUENCE_ENDED)
+        ov::close_sequence("intro");
+}
+```
+
+| Call | Does |
+|---|---|
+| `v8()` | `true` when the core implements the sequence calls |
+| `open_sequence(id, file)` | opens a pack under the image `id`; `file` is relative to your addon's folder, or an absolute path ending in `.swseq`. It reads the pack's header and index at once and checks them, so call it outside paint. `invalid` for a bad pack, an `id` already open, or a third open sequence |
+| `play_sequence(id)` | starts the clock at the next frame the overlay draws |
+| `sequence_state(id, out)` | fills a `SwoftySequenceState`: `state` (`SWOFTY_SEQUENCE_LOADING`, `READY`, `PLAYING`, `ENDED` or `FAILED`), `frame`, `frames`, `fps_num`, `fps_den`, `dropped` and `bad` |
+| `close_sequence(id)` | frees it; a sequence also closes when your addon has no paint callback left |
+
+`image()` and its kin draw the sequence's current frame. A sequence draws nothing before its first frame is decoded, and only while the game shows a menu, a cutscene, a replay or a pause, and has for a quarter of a second; never over driving. Frames decode on a thread of their own, never on the game's frame. A frame not decoded by the time it is due is skipped and counted in `dropped`, and the frame before it stays up, so the video ends on time on a slow PC. A frame that fails its checks is skipped and counted in `bad`. If the file goes or is cut short while playing, the sequence fails and draws nothing.
+
+```text [swofty/loader.log]
+[overlay] api: author.my-addon open_sequence intro (videos/intro.swseq) -> ok
+```
+
+`SWOFTY_OVERLAY_KILL=sequences` (or `"overlay_kill": ["sequences"]`) turns them off even when the switch is on.
 
 ## Toolkit
 

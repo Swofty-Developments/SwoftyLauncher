@@ -146,8 +146,9 @@ typedef void (*SwoftyPaintFn)(SwoftyPaint *paint, void *user);
    up to their size field, so later fields can be added. The v4 entry after focus() exists when it returns 4 or
    more, and the v5 entries after load_image_rgba() and SwoftyTextStyle.font_id when it returns 5 or more. From 6 the
    core fills SwoftyInput's joy_* fields and gives mouse buttons to every addon while nobody holds focus. The v7 entry
-   after polygon_concave() exists when it returns 7 or more. */
-#define SWOFTY_OVERLAY_VERSION 7
+   after polygon_concave() exists when it returns 7 or more, and the v8 entries after hold_pads() when it returns 8 or
+   more. */
+#define SWOFTY_OVERLAY_VERSION 8
 
 enum {
     SWOFTY_TEXT_LEFT = 0x00,
@@ -237,6 +238,24 @@ typedef struct SwoftyTextStyle {
     const char *font_id;
 } SwoftyTextStyle;
 
+/* Overlay v8: a video sequence's state. Set size to sizeof(SwoftySequenceState); the core fills fields up to it. */
+enum {
+    SWOFTY_SEQUENCE_LOADING = 1,
+    SWOFTY_SEQUENCE_READY = 2,
+    SWOFTY_SEQUENCE_PLAYING = 3,
+    SWOFTY_SEQUENCE_ENDED = 4,
+    SWOFTY_SEQUENCE_FAILED = 5,
+};
+
+typedef struct SwoftySequenceState {
+    uint32_t size;
+    uint32_t state; /* SWOFTY_SEQUENCE_* */
+    uint32_t frame, frames;
+    uint32_t fps_num, fps_den;
+    /* Frames the clock passed before they were decoded or drawn, and frames that failed their checks. */
+    uint32_t dropped, bad;
+} SwoftySequenceState;
+
 typedef struct SwoftyOverlay {
     int (*available)(void);
     int (*on_paint)(SwoftyPaintFn fn, void *user, uint32_t *token);
@@ -290,6 +309,19 @@ typedef struct SwoftyOverlay {
     /* v7: with on, the calling addon, which must hold focus, asks for the game to read controllers as untouched until
        its focus ends. Never while the car can be driven. SWOFTY_ASSET_INVALID when it does not hold focus. */
     int (*hold_pads)(int on);
+    /* v8: videos. open_sequence opens a .swseq pack (1920x1080 baseline JPEG frames at 50 fps), a file relative to
+       the addon's folder or an absolute path ending in .swseq, under an image id: image() and its kin draw it like
+       an image. It reads the pack's header and index at once, so call it where load_image() would go, not in a
+       paint callback. It draws nothing before its first frame is decoded, and nothing unless the game has shown a menu,
+       a cutscene, a replay or a pause for a quarter of a second, so never over driving. play_sequence starts its
+       clock at the next frame drawn; the video ends on time, and a frame the decoder did not finish in time is
+       skipped while the one before stays up. sequence_state fills a SwoftySequenceState. close_sequence frees it;
+       it also closes when its addon has no paint callback left. At most two are open at once. Each returns
+       SWOFTY_ASSET_UNAVAILABLE while sequences are switched off (overlay_sequences in swofty/assets.json). */
+    int (*open_sequence)(const char *id, const char *file);
+    int (*play_sequence)(const char *id);
+    int (*sequence_state)(const char *id, SwoftySequenceState *out);
+    int (*close_sequence)(const char *id);
 } SwoftyOverlay;
 
 #define SWOFTY_TELEMETRY_VERSION 2
