@@ -703,7 +703,8 @@ static void decal_waits()
     CHECK(s.spawning.waits == 2 && s.spawning.waits_total == 2);
     CHECK(s.spawning.wait[0].vehicle == 14 && s.spawning.wait[0].request_read && !s.spawning.wait[0].service);
 
-    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(10 * sl::kDecalStride), decal = w.m.alloc(0x40);
+    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(40 * sl::kDecalStride), decal = w.m.alloc(0x40),
+             empty = w.m.alloc(0x40);
     w.m.put<uint8_t>(s.spawning.wait[0].request + sl::kRequestWait, 1);
     w.m.put<uint64_t>(s.spawning.wait[0].request + sl::kRequestService, service);
     w.m.put<uint64_t>(s.spawning.wait[1].request + sl::kRequestService, 0x10);
@@ -711,24 +712,58 @@ static void decal_waits()
     w.m.put<uint8_t>(service + sl::kServicePending, 1);
     w.m.put<uint16_t>(service + sl::kServiceLivery, 812);
     w.m.put<uint64_t>(service + sl::kServiceDecalsBegin, list);
-    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + 10 * sl::kDecalStride);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + 40 * sl::kDecalStride);
     w.m.put<uint64_t>(list, decal);
+    w.m.put<uint64_t>(list + sl::kDecalStride, empty);
+    w.m.put<uint16_t>(decal + sl::kDecalSet, 57);
     w.m.put<uint64_t>(decal + 0x20, 77);
+    w.m.put<uint32_t>(decal + sl::kDecalArea, 3);
+    w.m.put<uint16_t>(empty + sl::kDecalSet, sl::kNoDecalSet);
     sl::capture(w.m.reader(), s);
     const sl::DecalWait &d = s.spawning.wait[0];
     CHECK(d.wait == 1 && d.service_read && d.state == 2 && d.pending == 1 && d.livery == 812);
-    CHECK(d.list_read && d.total == 10 && d.read == sl::kMaxDecals);
-    CHECK(d.decal[0].read && d.decal[0].word[4] == 77 && !d.decal[1].read);
+    CHECK(d.list_read && d.total == 40 && d.read == 32);
+    CHECK(d.decal[0].read && d.decal[0].word[4] == 77 && d.decal[1].read && !d.decal[2].read);
     sl::text(s, g_out, sizeof g_out, namer);
     CHECK(has(g_out, "    vehicle 14 Generating, request 0x"));
     CHECK(has(g_out, ", +0x6868 1, decal service 0x"));
     CHECK(has(g_out, "      service state 2 ePreloadingDecals, regeneration pending 1, livery id 812\n"));
-    CHECK(has(g_out, "      10 decal(s) in 0x"));
-    CHECK(has(g_out, " 000000000000004d 0000000000000000\n"));
-    CHECK(has(g_out, "      decal #1 object 0x0: not readable\n"));
-    CHECK(has(g_out, "      2 more decal(s) not shown\n"));
+    CHECK(has(g_out, "      40 decal(s) in 0x"));
+    CHECK(has(g_out, " set id 57, area id 3: "));
+    CHECK(has(g_out, " 000000000000004d 0000000000000003\n"));
+    CHECK(has(g_out, " set id none, area id 0: "));
+    CHECK(has(g_out, "      decal #2 object 0x0: not readable\n"));
+    CHECK(has(g_out, "      8 more decal(s) not shown\n"));
     CHECK(has(g_out, "      the service is not readable\n"));
     CHECK(has(g_out, "      its decal list is not readable\n"));
+}
+
+static void decal_waits_full_report()
+{
+    std::vector<std::pair<uint8_t, int>> cars;
+    for (uint8_t i = 0; i < sl::kMaxDecalWaits; i++)
+        cars.push_back({i, 4});
+    SpawnWorld w(cars, {}, true);
+    sl::Snapshot &s = fresh(w.at);
+    s.unload_proven = true;
+    s.spawn_vtable = w.spawn_vtable;
+    s.decals_proven = true;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == sl::kMaxDecalWaits);
+
+    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(sl::kMaxDecals * sl::kDecalStride), decal = w.m.alloc(0x40);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsBegin, list);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + sl::kMaxDecals * sl::kDecalStride);
+    for (size_t i = 0; i < sl::kMaxDecals; i++)
+        w.m.put<uint64_t>(list + i * sl::kDecalStride, decal);
+    for (size_t i = 0; i < s.spawning.waits; i++)
+        w.m.put<uint64_t>(s.spawning.wait[i].request + sl::kRequestService, service);
+    sl::capture(w.m.reader(), s);
+    size_t n = sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(n < (size_t(128) << 10));
+    CHECK(s.spawning.wait[sl::kMaxDecalWaits - 1].read == sl::kMaxDecals);
+    CHECK(has(g_out, "    vehicle 7 Generating, request 0x"));
+    CHECK(has(g_out, "      decal #31 object 0x"));
 }
 
 static void unload_gates_spawning()
@@ -1204,6 +1239,7 @@ int main()
     probes();
     unload_gates_spawning();
     decal_waits();
+    decal_waits_full_report();
     gate_verdicts();
     unload_unreadable();
     world_tasks();

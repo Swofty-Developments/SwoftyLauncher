@@ -52,8 +52,9 @@
 // 0x142f3bda1 on Steam 1.0.141, the same bytes at 0x142f3e331 on 1.0.145) goes on to Ready when the request has no
 // CustomisationDecalGenerationService (+0x68f8), the service is eReady (+0xd8 == 9) with no regeneration pending
 // (+0x160), or the byte at +0x6868 is 0. The service's state, pending byte, livery id (+0x12a) and decal list
-// ([+0x170,+0x178), 16 bytes an entry) are at those offsets in 1.0.145's code too. What an entry's object holds is not
-// proven, so its first bytes are dumped. The EA App's file can't be read that way.
+// ([+0x170,+0x178), 16 bytes an entry) are at those offsets in 1.0.145's code too. Of an entry's object two fields are
+// proven, the decal set id (u16 +0x12, 0xffff none; read at 0x14142a18c) and the projection area id (u32 +0x28; read at
+// 0x14142a1a6). The rest is not, so its first bytes are dumped. The EA App's file can't be read that way.
 
 // On Steam 1.0.145 the section also decodes each module of the +0x200 list that is a world task (Ne_WorldLoadTask,
 // vtables +0x57e8ba0 primary and +0x5a8f650 secondary): busy byte +0x88 (cleared only by the world stop callback,
@@ -177,7 +178,10 @@ constexpr uint64_t kServiceDecalsBegin = 0x170;
 constexpr uint64_t kServiceDecalsEnd = 0x178;
 constexpr uint64_t kDecalStride = 16;
 constexpr size_t kMaxDecalWaits = 8;
-constexpr size_t kMaxDecals = 8;
+constexpr size_t kMaxDecals = 32;
+constexpr size_t kDecalSet = 0x12;
+constexpr size_t kDecalArea = 0x28;
+constexpr uint16_t kNoDecalSet = 0xffff;
 constexpr size_t kDecalWords = 6;
 constexpr size_t kMaxActive = 128;
 
@@ -1085,9 +1089,19 @@ inline void decal_waits_text(stall_order::Out &o, const Spawning &sp)
             o.put("      decal #%zu object 0x%llx:", j, (unsigned long long)e.object);
             if (!e.read)
                 o.put(" not readable");
-            else
+            else {
+                const uint8_t *bytes = reinterpret_cast<const uint8_t *>(e.word);
+                uint16_t set = 0;
+                uint32_t area = 0;
+                std::memcpy(&set, bytes + kDecalSet, sizeof set);
+                std::memcpy(&area, bytes + kDecalArea, sizeof area);
+                if (set == kNoDecalSet)
+                    o.put(" set id none, area id %u:", unsigned(area));
+                else
+                    o.put(" set id %u, area id %u:", unsigned(set), unsigned(area));
                 for (uint64_t w : e.word)
                     o.put(" %016llx", (unsigned long long)w);
+            }
             o.put("\n");
         }
         if (d.read < d.total)
