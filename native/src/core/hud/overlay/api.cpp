@@ -602,8 +602,8 @@ int sequences_unavailable(const Caller &c, const char *what)
         return 0;
     static std::atomic<bool> told{false};
     if (!told.exchange(true))
-        swofty::log("[overlay] api: %s %s -> unavailable: sequences are switched off (SWOFTY_OVERLAY_SEQUENCES)", owner_of(c).c_str(),
-                    what);
+        swofty::log("[overlay] api: %s %s -> unavailable: sequences are switched off (SWOFTY_OVERLAY_SEQUENCES)",
+                    owner_of(c).c_str(), what);
     return SWOFTY_ASSET_UNAVAILABLE;
 }
 
