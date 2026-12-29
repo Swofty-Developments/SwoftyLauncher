@@ -32,14 +32,16 @@
 // A second wrap, on Ne_PhysUpdateStage_RunSubsteps, reads only the cars' chassis before the update's first step, so a
 // car's velocity can be told apart as written between steps or gone wrong inside one.
 //
-// SWOFTY_PHYS_NONFINITE_LOG=0 turns it off.
+// The second wrap is added only when the log is admitted on this build.
+//
+// SWOFTY_PHYS_NONFINITE_LOG=0 turns both off, SWOFTY_PHYS_PRESTEP_LOG=0 only the second.
 
 namespace {
 
 constexpr const char *MIXIN = "swofty_core.dll (physics non-finite log)";
 constexpr const char *FINISH_STEP = "Ne_PhysUpdateStage_FinishStepNotifyBodies";
-constexpr const char *START_MIXIN = "swofty_core.dll (physics non-finite step start check)";
 constexpr const char *RUN_SUBSTEPS = "Ne_PhysUpdateStage_RunSubsteps";
+constexpr const char *START_ENV = "SWOFTY_PHYS_PRESTEP_LOG";
 
 constexpr size_t CAR_VEHICLE_ID = 0xe8, CAR_IS_AI = 0x124, CAR_CHASSIS = 0x558, CAR_SUSPENSION = 0x580;
 constexpr size_t CHASSIS_BODY = 0x340, SUSPENSION_WHEELS = 0x70;
@@ -58,7 +60,7 @@ constexpr const char *GATE_BINDINGS[] = {FINISH_STEP};
 const runtime::build_proof::Gate GATE{"the physics non-finite log", &pn::BODY_LIST, GATE_BINDINGS};
 
 uintptr_t vehicle_table = 0, vehicle_count = 0;
-bool car_table = false, wheel_fields = false;
+bool car_table = false, wheel_fields = false, start_check = false;
 
 uintptr_t ptr(uintptr_t base, size_t off)
 {
@@ -193,35 +195,44 @@ void armed()
     if (car_table && (!vehicle_table || !vehicle_count))
         swofty::log("[phys] non-finite log: g_Sess_VehicleTable or g_Sess_VehicleCount does not resolve on this build, so "
                     "its lines do not name the car a body belongs to");
+    if (start_check)
+        swofty::log("[phys] non-finite step start check armed: each car whose velocity is not finite is logged once, "
+                    "saying whether it already was when the step began");
 }
 
 class PhysNonfiniteLog final : public guards::SiteGuard {
 public:
     PhysNonfiniteLog()
-        : SiteGuard(
-              guards::CoreSetId::phys_nonfinite,
-              {
-                  .set = MIXIN,
-                  .name = "[phys] non-finite log",
-                  .env = "SWOFTY_PHYS_NONFINITE_LOG",
-                  .needs = {FINISH_STEP},
-                  .mixins = {{FINISH_STEP, SWOFTY_MIXIN_WRAP, 100, (void *)&finish_step, (void **)&orig_finish_step}},
-                  .armed = "each physics body that holds a value that is not finite after a step is logged once",
-                  .parts = {{
-                      .set = START_MIXIN,
-                      .name = "[phys] non-finite step start check",
-                      .needs = {RUN_SUBSTEPS},
-                      .mixins = {{RUN_SUBSTEPS, SWOFTY_MIXIN_WRAP, 100, (void *)&run_substeps, (void **)&orig_run_substeps}},
-                      .armed = "each car whose velocity is not finite is logged once, saying whether it already was "
-                               "when the step began",
-                  }},
-                  .on_armed = &armed,
-              })
+        : SiteGuard(guards::CoreSetId::phys_nonfinite,
+                    {
+                        .set = MIXIN,
+                        .name = "[phys] non-finite log",
+                        .env = "SWOFTY_PHYS_NONFINITE_LOG",
+                        .needs = {FINISH_STEP},
+                        .mixins = {{FINISH_STEP, SWOFTY_MIXIN_WRAP, 100, (void *)&finish_step, (void **)&orig_finish_step}},
+                        .armed = "each physics body that holds a value that is not finite after a step is logged once",
+                        .on_armed = &armed,
+                    })
     {
     }
 
 private:
     bool admit() override { return runtime::holds(GATE); }
+
+    void extend(runtime::CoreMixins &set) override
+    {
+        char v[16] = {};
+        if (guards::env_off(START_ENV, v)) {
+            swofty::log("[phys] non-finite step start check off (SWOFTY_PHYS_PRESTEP_LOG=%s)", v);
+            return;
+        }
+        if (!swofty::api->resolve(RUN_SUBSTEPS)) {
+            swofty::log("[phys] non-finite step start check off: Ne_PhysUpdateStage_RunSubsteps is not resolved on this build");
+            return;
+        }
+        start_check = true;
+        set.mixins.push_back({RUN_SUBSTEPS, SWOFTY_MIXIN_WRAP, 100, (void *)&run_substeps, (void **)&orig_run_substeps});
+    }
 };
 
 PhysNonfiniteLog guard;
