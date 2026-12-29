@@ -240,7 +240,7 @@ pub fn blocked(session: &SessionRecord, game: Option<&Path>, store: &Store) -> O
 /// older than [`LATEST_GAME_VERSION`], is put down to the old build. Any other
 /// diagnosis ends with a step naming the withdrawn addons that are on.
 pub fn diagnose(e: &Evidence) -> Option<Diagnosis> {
-    let d = matched(e).or_else(|| withdrawn_crash(e)).or_else(|| {
+    let outdated = || {
         let mut d = outdated_exe(e.game_version.as_deref())?;
         d.what = format!(
             "Your F1 25 is {}. Mods are made for {LATEST_GAME_VERSION}, the latest update, and F1 25 crashed on \
@@ -248,7 +248,11 @@ pub fn diagnose(e: &Evidence) -> Option<Diagnosis> {
             e.game_version.as_deref().unwrap_or_default().trim()
         );
         Some(d)
-    })?;
+    };
+    let d = matched(e)
+        .or_else(|| withdrawn_crash(e))
+        .or_else(outdated)
+        .or_else(|| graphics::graphics_mods_installed(&Crash::new(e)))?;
     Some(noted(d, e))
 }
 

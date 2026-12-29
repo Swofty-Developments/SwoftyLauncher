@@ -151,7 +151,7 @@ fn a_removed_gpu_after_the_overlay_drew_names_the_addons() {
 #[test]
 fn graphics_mods_before_the_window_are_named() {
     let d = diagnose(&ev(
-        &crash_in("sl.common.dll"),
+        &crash_in("OptiPatcher.asi").replace("F1_25.exe+0x1234", "dxgi.dll+0x1234"),
         &[
             "F1_25.exe",
             "OptiScaler.ini",
@@ -217,8 +217,11 @@ fn reshade_plays_no_part_in_an_abort_before_the_game_made_its_graphics() {
         1,
     );
     let d = diagnose(&ev(&device_first, RESHADE_FOLDER)).unwrap();
-    assert_eq!(d.id, "graphics_mods");
-    assert_eq!(d.title, "ReShade in your game folder crashed F1 25");
+    assert_eq!(d.id, "graphics_mods_installed");
+    assert_eq!(
+        d.title,
+        "F1 25 crashed while setting up its graphics, with ReShade installed"
+    );
     let device_after = format!(
         "{BOOT_ABORT}2026-11-23 00:16:12.000 [29700] [d3d12] the first CreateDXGIFactory from outside the D3D12 arm, from sl.common.dll (thread 29700): waited for the arm, 314.6 ms waited, 1.5 ms in the call (0x00000000)\n"
     );
@@ -236,7 +239,7 @@ fn reshade_plays_no_part_in_an_abort_before_the_game_made_its_graphics() {
     );
     assert_eq!(
         diagnose(&ev(&core_crashed, RESHADE_FOLDER)).map(|d| d.id),
-        Some("graphics_mods")
+        Some("graphics_mods_installed")
     );
     let arm_announced = BOOT_ABORT.replacen(
         "2026-11-23 00:16:08.888",
@@ -308,7 +311,7 @@ runtime      Windows
 fn a_graphics_module_only_in_the_stack_scan_does_not_blame_graphics_mods() {
     let mut e = ev(REPLAY_LOADER, &["F1_25.exe", "DINPUT8.dll"]);
     e.report = Some(REPLAY_REPORT.to_owned());
-    assert!(diagnose(&e).is_none_or(|d| d.id != "graphics_mods"));
+    assert!(diagnose(&e).is_none_or(|d| !d.id.starts_with("graphics_mods")));
     let mut through_d3d12 = ev(
         &REPLAY_LOADER.replace(
             "#3  F1_25.exe+0x3b7579 .xtls Car_Tyres_ApplyStateToCarPair+0x69",
@@ -318,8 +321,11 @@ fn a_graphics_module_only_in_the_stack_scan_does_not_blame_graphics_mods() {
     );
     through_d3d12.report = Some(REPLAY_REPORT.to_owned());
     let d = diagnose(&through_d3d12).expect("d3d12.dll is among the near frames");
-    assert_eq!(d.id, "graphics_mods");
-    assert_eq!(d.title, "an ASI loader in your game folder crashed F1 25");
+    assert_eq!(d.id, "graphics_mods_installed");
+    assert_eq!(
+        d.title,
+        "F1 25 crashed while drawing, with an ASI loader installed"
+    );
 }
 
 #[test]
@@ -589,4 +595,76 @@ fn two_frame_generations_need_both_to_be_on() {
         let id = diagnose(&ev(&log, &["F1_25.exe"])).map(|d| d.id);
         assert_ne!(id, Some("two_frame_generations"), "{log}");
     }
+}
+
+/// Made up: a Proton start whose command list could not be closed, then a crash inside vkd3d-proton with no mod
+/// on the stack.
+const PROTON_LOADER: &str = "\
+2027-01-01 10:00:00.000 [1] [offline] module: winex11.drv @ 0x6ffffde80000
+2027-01-01 10:00:01.000 [1] trigger: main window visible
+2027-01-01 10:05:00.000 [1] [crash] #1 first-chance (the game may still handle it) ACCESS_VIOLATION (0xc0000005) on thread 1, 300 s after load, at d3d12core.dll+0x1000
+2027-01-01 10:05:00.000 [1] [crash]   stack:
+2027-01-01 10:05:00.000 [1] [crash]   #0  d3d12core.dll+0x1000
+2027-01-01 10:05:00.000 [1] [crash]   #1  swofty_core.dll+0x2000
+2027-01-01 10:05:00.000 [1] [crash]   #2  F1_25.exe+0x3000
+2027-01-01 10:05:00.100 [1] [crash] unhandled ACCESS_VIOLATION (0xc0000005) at d3d12core.dll+0x1000 reached the top-level filter; passing it to the game's filter
+";
+
+const VKD3D_OUT_OF_MEMORY: &str = "\
+1.000:0100:0200:warn:vkd3d-proton:d3d12_command_list_Close: Failed to end command buffer, vr -2.
+1.000:0100:0200:warn:vkd3d-proton:hresult_from_vk_result: Out of device memory.
+";
+
+const OPTISCALER_FOLDER: &[&str] = &["F1_25.exe", "OptiScaler.ini", "dxgi.dll"];
+
+fn proton_session(name: &str, loader: &str, proton_log: Option<&str>) -> Evidence {
+    let root = std::env::temp_dir().join(format!("swofty-proton-{name}-{}", std::process::id()));
+    let (session, game) = (root.join("session"), root.join("game"));
+    std::fs::create_dir_all(&session).unwrap();
+    std::fs::create_dir_all(&game).unwrap();
+    for file in OPTISCALER_FOLDER {
+        std::fs::write(game.join(file), "").unwrap();
+    }
+    std::fs::write(session.join("loader.log"), loader).unwrap();
+    let record = crate::session::SessionRecord::read(&session);
+    if let Some(log) = proton_log {
+        std::fs::write(record.wine_log(), log).unwrap();
+    }
+    let e = Evidence::read(&record, Some(&game), Default::default(), None);
+    std::fs::remove_dir_all(root).ok();
+    e
+}
+
+#[test]
+fn running_out_of_graphics_memory_under_proton_comes_before_graphics_mods() {
+    let e = proton_session("oom", PROTON_LOADER, Some(VKD3D_OUT_OF_MEMORY));
+    let d = diagnose(&e).unwrap();
+    assert_eq!(d.id, "out_of_memory");
+    assert_eq!(d.title, "F1 25 ran out of graphics memory");
+    assert!(d.what.contains("Steam Deck"), "{}", d.what);
+    assert!(!d.text().contains("OptiScaler"), "{}", d.text());
+}
+
+#[test]
+fn graphics_mods_without_evidence_are_not_blamed() {
+    for (name, log) in [
+        ("none", None),
+        (
+            "other",
+            Some("1.000:0100:0200:warn:vkd3d-proton:d3d12_command_list_Close: Error occurred.\n"),
+        ),
+    ] {
+        let d = diagnose(&proton_session(name, PROTON_LOADER, log)).unwrap();
+        assert_eq!(d.id, "graphics_mods_installed");
+        assert_eq!(d.title, "F1 25 crashed while drawing, with OptiScaler installed");
+        assert!(d.what.contains("Nothing in this crash shows"), "{}", d.what);
+    }
+}
+
+#[test]
+fn a_graphics_mod_at_the_fault_is_still_named() {
+    let loader = PROTON_LOADER.replace("#1  swofty_core.dll", "#1  dxgi.dll");
+    let d = diagnose(&proton_session("own", &loader, None)).unwrap();
+    assert_eq!(d.id, "graphics_mods");
+    assert_eq!(d.title, "OptiScaler in your game folder crashed F1 25");
 }
