@@ -186,7 +186,7 @@ static std::string cars_report(Mem &m, bool decals = true)
 }
 
 // Ten cars in the scene manager's vector: #0 loading with a request, #1 whose handle the scene does not hold, the rest
-// with no car.
+// unloaded.
 static Mem with_cars()
 {
     Mem m = game();
@@ -196,7 +196,6 @@ static Mem with_cars()
         uint64_t at = kCarVec + i * th::kCarStride;
         part(m, at, 1, 0);
         m.put<uint64_t>(at, kBase + 0x57b87f0);
-        m.put<uint8_t>(at + th::kPartHasCar, 1);
         m.put<uint16_t>(at + th::kPartHandle, uint16_t(40 + i));
         m.put<uint64_t>(at + th::kPartScene, kScene);
         const uint64_t parameters[] = {0, 5, kRequest, 0x700000003, 0x0069726172726546, 0x626f42, 0xdead0008};
@@ -246,7 +245,8 @@ static void front_end_cars()
         CHECK(has(r, "load +0x94 1 loading, wanted +0x95 0 idle, vehicle id +0x96 26, spawning system +0x80 0x1003000"));
         CHECK(has(r, "vehicle request 0x1010000: state 4 Generating, +0x6868 1, decal service 0x0\n"));
         CHECK(has(r, "its handle is not in the scene's map"));
-        CHECK(has(r, "no car (+0x6981 0)"));
+        CHECK(has(r, "no car (state 0 unloaded)"));
+        CHECK(!has(r, "0x6981"));
         CHECK(has(cars_report(m, false), "state 4 Generating (its decal fields are not known for this build)"));
         m.put<uint32_t>(kSpawnNode + sl::kNodeId, 27);
         CHECK(has(cars_report(m), "vehicle request: not in the system's map"));
@@ -265,6 +265,34 @@ static void front_end_cars()
         CHECK(has(cars_report(m), "its car object is not readable"));
         vector_bounds(m, th::kCars, kCarVec, kCarVec + 5);
         CHECK(has(cars_report(m), "[+0x6fd8]: not readable"));
+    }
+    {
+        Mem m = with_cars();
+        m.put<uint8_t>(kCarVec + 0x6981, 0);
+        m.put<uint8_t>(kCarObject + th::kCarLoad, 2);
+        CHECK(has(cars_report(m), "load +0x94 2 loaded"));
+        m.put<uint16_t>(kCarVec + th::kPartHandle, th::kNoHandle);
+        std::string r = cars_report(m);
+        CHECK(has(r, "handle 65535"));
+        CHECK(has(r, "no car (handle 0xffff)"));
+        CHECK(!has(r, "load +0x94"));
+        m.put<uint16_t>(kCarVec + th::kPartHandle, 40);
+        part(m, kCarVec, 0, 0);
+        r = cars_report(m);
+        CHECK(!has(r, "load +0x94"));
+        part(m, kCarVec, 1, 0);
+        m.put<uint16_t>(kCarVec + th::kPartHandle, 99);
+        r = cars_report(m);
+        CHECK(has(r, "its handle is not in the scene's map"));
+        CHECK(!has(r, "load +0x94"));
+    }
+    {
+        Mem m = with_cars();
+        part(m, kManager + th::kCarPart, 1, 0);
+        m.put<uint16_t>(kManager + th::kCarPart + th::kPartHandle, 40);
+        m.put<uint64_t>(kManager + th::kCarPart + th::kPartScene, kScene);
+        std::string r = cars_report(m);
+        CHECK(has(r, "car part +0x1d0: "));
     }
     {
         static th::Cars cars;
@@ -300,6 +328,21 @@ static void game_log_lines()
     r.assign(out, ring.write(out, sizeof out, 5000));
     CHECK(has(r, "last 64 of 102 entries, 5 over the rate limit"));
     CHECK(!has(r, "car 26"));
+    CHECK(has(r, "state changes (last 0 of 0)\n"));
+    static const char step[] = "vehicle %d, list %I64d, changing state from %s to %s";
+    add(0, step, 5000, "vehicle 34 to eGenerateBake");
+    add(0, step, 5000, "vehicle 35 to eGenerateBake");
+    for (uint32_t i = 0; i < gr::PER_SECOND; i++)
+        add(0, many + i, 7000, "flood");
+    r.assign(out, ring.write(out, sizeof out, 7000));
+    CHECK(has(r, "state changes (last 2 of 2)\n"
+                 "  2.0 s ago CUSTOMISATION_DECALS: vehicle 34 to eGenerateBake\n"
+                 "  2.0 s ago CUSTOMISATION_DECALS: vehicle 35 to eGenerateBake\n"));
+    for (size_t i = 0; i < gr::STEPS; i++)
+        add(0, step, 8000, "later");
+    r.assign(out, ring.write(out, sizeof out, 8000));
+    CHECK(has(r, "state changes (last 48 of 50)\n"));
+    CHECK(!has(r, "vehicle 34"));
     CHECK(ring.write(out, 32, 5000) == 31);
     CHECK(ring.write(out, 0, 5000) == 0);
 }

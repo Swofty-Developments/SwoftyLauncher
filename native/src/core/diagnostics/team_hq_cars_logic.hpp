@@ -9,7 +9,7 @@
 // The front end cars of the load-stall report's Team HQ section (team_hq.cpp). Read only.
 //
 // The cars are the scene manager's vector at +0x6fd8 and the single part at +0x1d0 (team_hq_parts_logic.hpp). A car part
-// with a car (byte +0x6981) holds its scene (+0x98) and a u16 handle (+0xc0) into the scene's map: entries of 0x18 bytes
+// that is not unloaded holds its scene (+0x98) and a u16 handle (+0xc0, 0xffff none) into the scene's map: entries of 0x18 bytes
 // (u16 key at +0, the car object at +0x10) from [scene+0xf80] up to the control bytes at [scene+0xf88], one byte an
 // entry, 0 for an empty one. The car object holds its load state (+0x94: 0 idle, 1 loading, 2 loaded, 3 unloading), the
 // state wanted (+0x95), its vehicle id in the vehicle spawning system (u8 +0x96, 0xff none) and that system (+0x80).
@@ -47,7 +47,7 @@ inline constexpr Pattern kDecalPattern = {
 constexpr uint64_t kPartScene = 0x98;
 constexpr uint64_t kPartHandle = 0xc0;
 constexpr uint64_t kPartParameters = 0xd0;
-constexpr uint64_t kPartHasCar = 0x6981;
+constexpr uint16_t kNoHandle = 0xffff;
 
 constexpr uint64_t kSceneCars = 0xf80;
 constexpr uint64_t kSceneCarInfo = 0xf88;
@@ -65,13 +65,12 @@ constexpr size_t kShownCars = 8;
 constexpr uint64_t kMaxCarEntries = 4096;
 constexpr size_t kParameterWords = 8;
 
-enum class Lookup { unread, no_car, not_in_map, found };
+enum class Lookup { unread, unloaded, no_handle, not_in_map, found };
 
 struct Car {
     size_t index = 0;
     bool single = false;
     Part part;
-    int has_car = -1;
     bool handle_read = false;
     uint16_t handle = 0;
     bool parameters_read = false;
@@ -118,7 +117,6 @@ template <class Read> Lookup find_car(Read &read, uint64_t scene, uint16_t handl
 template <class Read> void read_car(Read &read, uint64_t part, bool decals, Car &c)
 {
     read_part(read, part, true, c.part);
-    c.has_car = ms::byte_at(read, part + kPartHasCar);
     c.handle_read = ms::fetch(read, part + kPartHandle, c.handle);
     c.parameters_read = ms::fetch(read, part + kPartParameters, c.parameters);
     for (size_t i = 0; c.parameters_read && i < kParameterWords; i++) {
@@ -126,12 +124,20 @@ template <class Read> void read_car(Read &read, uint64_t part, bool decals, Car 
         uint8_t first = 0;
         c.pointer[i] = v >= 0x10000 && v < 0x800000000000 && !(v % 8) && ms::fetch(read, v, first);
     }
-    if (c.has_car == 0) {
-        c.lookup = Lookup::no_car;
+    if (!c.part.read)
+        return;
+    if (!c.part.state) {
+        c.lookup = Lookup::unloaded;
+        return;
+    }
+    if (!c.handle_read)
+        return;
+    if (c.handle == kNoHandle) {
+        c.lookup = Lookup::no_handle;
         return;
     }
     uint64_t scene = 0;
-    if (c.has_car < 0 || !c.handle_read || !ms::fetch(read, part + kPartScene, scene) || !scene)
+    if (!ms::fetch(read, part + kPartScene, scene) || !scene)
         return;
     c.lookup = find_car(read, scene, c.handle, c.object);
     if (c.lookup != Lookup::found)
@@ -151,7 +157,7 @@ template <class Read> void read_car(Read &read, uint64_t part, bool decals, Car 
         sl::read_decal_wait(read, request, c.decal);
 }
 
-// The first kShownCars cars of the vector, then the single car part when it holds a car.
+// The first kShownCars cars of the vector, then the single car part when it is not unloaded.
 template <class Read> void read_cars(Read &&read, uint64_t manager, bool decals, const Image &image, Cars &cars)
 {
     cars = Cars{};
@@ -169,7 +175,9 @@ template <class Read> void read_cars(Read &&read, uint64_t manager, bool decals,
             read_car(read, begin + i * kCarStride, decals, c);
         }
     }
-    if (ms::byte_at(read, manager + kCarPart + kPartHasCar) == 1) {
+    Part single;
+    read_part(read, manager + kCarPart, true, single);
+    if (single.read && single.state) {
         Car &c = cars.car[cars.got++];
         c.single = true;
         read_car(read, manager + kCarPart, decals, c);
@@ -215,8 +223,10 @@ inline void car_text(stall_order::Out &o, const Car &c, bool decals, const Image
             parameter_text(o, c.parameters[i], c.pointer[i]);
         o.put("\n");
     }
-    if (c.lookup == Lookup::no_car)
-        o.put("      no car (+0x6981 0)\n");
+    if (c.lookup == Lookup::unloaded)
+        o.put("      no car (state 0 unloaded)\n");
+    else if (c.lookup == Lookup::no_handle)
+        o.put("      no car (handle 0xffff)\n");
     else if (c.lookup == Lookup::not_in_map)
         o.put("      its handle is not in the scene's map\n");
     else if (c.lookup != Lookup::found || !c.object_read)
