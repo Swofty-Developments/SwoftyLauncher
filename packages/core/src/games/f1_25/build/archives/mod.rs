@@ -450,6 +450,7 @@ impl Pipeline<'_, '_> {
         let run = self.run;
         let name = |origin: &str| run.origin_name(origin);
         let packer = self.run.packer.clone();
+        let ui_checks = run.store.root.join("cache").join(crate::cache::UI_CHECKS_DIR);
         let Self { planner, built, .. } = self;
         built.warnings.extend(crate::diagnostics::phases::time_part(
             "build.check.wheels",
@@ -489,7 +490,9 @@ impl Pipeline<'_, '_> {
         }
         let huds: Vec<&str> = inputs.hud_inputs.iter().map(|i| i.addon.as_str()).collect();
         let blamed = |origin: &str| crate::hud::integrate::blamed(origin, &huds, &name);
-        for w in crate::diagnostics::phases::time_part("build.check.ui", || erps.check_ui(&blamed))? {
+        for w in crate::diagnostics::phases::time_part("build.check.ui", || {
+            erps.check_ui(&blamed, Some(&ui_checks))
+        })? {
             built.warnings.push(format!("ui: {w}"));
         }
         for line in crate::diagnostics::phases::time_part("build.check.arrays", || erps.cohere_arrays())? {

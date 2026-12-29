@@ -130,17 +130,8 @@ pub(in crate::games::f1_25::build) fn stock_holders_cached(
     }
     let files = query.files(game_dir);
     let key = query.key(game_dir, &files);
-    let path = cache.join(format!("{key}.json"));
-    if let Ok(found) = crate::read_json::<Vec<String>>(&path) {
-        if let Ok(f) = std::fs::File::options().write(true).open(&path) {
-            f.set_modified(std::time::SystemTime::now()).ok();
-        }
-        return found;
-    }
-    let found = query.scan(game_dir, &files);
-    if std::fs::create_dir_all(cache).is_ok() && crate::write_json(&path, &found).is_ok() {
-        crate::cache::prune_files(cache, STOCK_HOLDERS_BYTES);
-    }
+    let scan = || Ok::<_, std::convert::Infallible>(query.scan(game_dir, &files));
+    let Ok(found) = crate::cache::kept_answer(cache, &key, STOCK_HOLDERS_BYTES, |_| true, scan);
     found
 }
 
