@@ -2793,5 +2793,9 @@
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "마지막 세션에서 그래픽 카드가 제공할 수 있는 것보다 많은 그래픽 메모리가 필요했습니다({given} GB 중 {used} GB).",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "사용하지 않는 차량과 리버리를 끄거나 텍스처 품질을 낮추세요.",
   "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["가져온 차량 및 리버리 애드온 {count}개가 켜져 있습니다. 사용하지 않는 것을 끄거나 텍스처 품질을 낮추세요."],
-  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "애드온과 세이브가 하드 디스크(HDD)에 있어 빌드가 SSD보다 훨씬 오래 걸립니다."
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "애드온과 세이브가 하드 디스크(HDD)에 있어 빌드가 SSD보다 훨씬 오래 걸립니다.",
+  "This session can't load on this PC": "이 PC에서는 이 세션을 불러올 수 없습니다",
+  "F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.": "F1 25가 이 PC에서 이 세션의 차량 목록을 찾지 못합니다. 그대로 두면 충돌하므로 세션이 시작되기 전에 게임을 종료했습니다.",
+  "In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and start it again from the room.": "멀티플레이어 방에서는 두 플레이어가 같은 애드온을 켰는지 확인한 뒤, 둘 다 F1 25를 닫고 방에서 다시 시작하세요.",
+  "If that doesn't help, press {button} and say what you were loading.": "해결되지 않으면 {button}을(를) 누르고 무엇을 불러오고 있었는지 알려 주세요."
 }

@@ -2793,5 +2793,9 @@
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "Sua última sessão precisou de mais memória de vídeo do que sua placa podia fornecer ({used} GB de {given} GB).",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "Desative os carros e pinturas que você não usa ou reduza a qualidade das texturas.",
   "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["{count} complemento importado de carro ou pintura está ativado. Desative o que você não usa ou reduza a qualidade das texturas.", "{count} de complementos importados de carros e pinturas estão ativados. Desative os que você não usa ou reduza a qualidade das texturas.", "{count} complementos importados de carros e pinturas estão ativados. Desative os que você não usa ou reduza a qualidade das texturas."],
-  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Seus complementos e saves estão em um disco rígido (HD), então as compilações demoram muito mais do que em um SSD."
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Seus complementos e saves estão em um disco rígido (HD), então as compilações demoram muito mais do que em um SSD.",
+  "This session can't load on this PC": "Esta sessão não pode ser carregada neste PC",
+  "F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.": "O F1 25 não encontra a lista de carros desta sessão neste PC. Ele foi fechado antes do início da sessão, porque teria travado.",
+  "In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and start it again from the room.": "Em uma sala multiplayer, confiram se os dois jogadores estão com os mesmos complementos ativados, depois fechem o F1 25 e iniciem de novo pela sala.",
+  "If that doesn't help, press {button} and say what you were loading.": "Se isso não ajudar, pressione {button} e diga o que você estava carregando."
 }

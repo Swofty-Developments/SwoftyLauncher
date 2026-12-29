@@ -2750,5 +2750,9 @@
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "В последней сессии понадобилось больше видеопамяти, чем могла дать ваша видеокарта ({used} ГБ из {given} ГБ).",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "Отключите машины и ливреи, которыми не пользуетесь, или понизьте качество текстур.",
   "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["Включён {count} импортированный аддон с машиной или ливреей. Отключите ненужные или понизьте качество текстур.", "Включены {count} импортированных аддона с машинами и ливреями. Отключите ненужные или понизьте качество текстур.", "Включено {count} импортированных аддонов с машинами и ливреями. Отключите ненужные или понизьте качество текстур."],
-  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Ваши аддоны и сохранения находятся на жёстком диске (HDD), поэтому сборка занимает намного больше времени, чем на SSD."
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "Ваши аддоны и сохранения находятся на жёстком диске (HDD), поэтому сборка занимает намного больше времени, чем на SSD.",
+  "This session can't load on this PC": "Этот заезд не загружается на этом компьютере",
+  "F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.": "F1 25 не находит список машин этого заезда на этом компьютере. Игра закрыта до начала заезда, иначе она бы вылетела.",
+  "In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and start it again from the room.": "В сетевой комнате убедитесь, что у обоих игроков включены одни и те же дополнения, затем оба закройте F1 25 и запустите её заново из комнаты.",
+  "If that doesn't help, press {button} and say what you were loading.": "Если это не поможет, нажмите {button} и напишите, что загружалось."
 }

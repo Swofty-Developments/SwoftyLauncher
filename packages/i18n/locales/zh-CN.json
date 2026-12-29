@@ -2750,5 +2750,9 @@
   "Your last session needed more graphics memory than your card could give it ({used} GB of {given} GB).": "上一次游戏所需的显存超过了显卡能提供的量（{used} GB / {given} GB）。",
   "Turn off cars and liveries you don't use, or lower the texture quality.": "请关闭不用的赛车和涂装，或降低纹理质量。",
   "{count} imported car or livery add-on is on. Turn off the ones you don't use, or lower the texture quality.": ["已启用 {count} 个导入的赛车和涂装插件。请关闭不用的，或降低纹理质量。"],
-  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "你的插件和存档位于机械硬盘上，因此构建耗时比在固态硬盘上长得多。"
+  "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.": "你的插件和存档位于机械硬盘上，因此构建耗时比在固态硬盘上长得多。",
+  "This session can't load on this PC": "此电脑无法加载该会话",
+  "F1 25 can't find this session's list of cars on this PC. It was closed before the session started, because it would have crashed.": "F1 25 在此电脑上找不到该会话的赛车列表。为避免崩溃，游戏已在会话开始前关闭。",
+  "In a multiplayer room, make sure both players have the same add-ons on, then both close F1 25 and start it again from the room.": "在多人房间中，请确认两位玩家开启了相同的插件，然后双方关闭 F1 25 并从房间重新启动。",
+  "If that doesn't help, press {button} and say what you were loading.": "如果仍然无效，请按 {button} 并说明你当时在加载什么。"
 }
