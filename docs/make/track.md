@@ -373,7 +373,7 @@ The build places the files at `videos/track_select/hockenheim.bk2` and `videos/t
 
 <Split>
 
-[Each box's track list](/std/systems/tracks#a-track-is-in-every-year) offers Hockenheim wherever it fits: room for its grid, AI data for its cars, and Time Trial support where the box has Time Trial. A box where it doesn't fit leaves it out. To hide it from a box where it fits but you don't want it, set `offered` to false.
+[Each box's track list](/std/systems/tracks#the-tracks-a-box-offers) offers Hockenheim wherever it fits: room for its grid, AI data for its cars, and Time Trial support where the box has Time Trial. A box where it doesn't fit leaves it out. To hide it from a box where it fits but you don't want it, set `offered` to false.
 
 <template #example>
 <Example root="mod.hockenheim" code-file="native/src/track.cpp" data-file="registry/layers.json" files="swofty.json, registry.json, registry/track.json, track/hockenheim.erp">

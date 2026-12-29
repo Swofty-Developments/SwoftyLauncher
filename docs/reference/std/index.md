@@ -116,7 +116,7 @@ addon session_counter.dll: SwoftyAddonInit returned 1 (ok)
 [session-counter] session 1 started (write ok)
 ```
 
-Build the DLL as in [Build and load one](/reference/addons/native-plugins#build-and-load-one).
+To build it, see [Build the DLL](/reference/addons/native-plugins#build-the-dll).
 
 ## The map
 
