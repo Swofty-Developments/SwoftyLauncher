@@ -73,7 +73,7 @@ A `failed` or `unavailable` job stays that way for the launch: `request` does no
 
 | `State` | Means |
 |---|---|
-| `queued` | waiting. Also what you see when no launcher reads the job: an older launcher, a game started outside the launcher's Play (from Steam, say), or none running |
+| `queued` | waiting. Also what you see when no launcher reads the job: an older launcher, a game you started yourself (from Steam, say), or none running |
 | `rendering` | `frame` of `frames` written; `frames` is 0 until `prepare` answers |
 | `done` | `pack` is the absolute path to pass to `open_sequence` |
 | `failed` | `error` says why |
@@ -159,7 +159,7 @@ These parts are built and unit tested but have not run in a game yet:
 
 ## Cache
 
-The launcher keeps at most 3 packs for all addons. The oldest goes first, never one asked for in the last 30 minutes. Packs made more than 7 days ago go each time Play starts the game, even ones still asked for. A `request` writes the job file again every 10 minutes, which counts as asking. A gone pack makes its job `failed` with `the finished pack is gone`: cancel it and request it again.
+The launcher keeps at most 3 packs for all addons. The oldest goes first, never one asked for in the last 30 minutes. Packs made more than 7 days ago go each time Play starts the game, even ones still asked for; those render again. A `request` writes the job file again every 10 minutes, which counts as asking. A gone pack makes its job `failed` with `the finished pack is gone`: cancel it and request it again.
 
 ## Switches
 
