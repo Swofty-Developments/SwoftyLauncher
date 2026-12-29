@@ -6,6 +6,10 @@
 #include <chrono>
 #include <cstring>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace hud::seq {
 
 Player::~Player()
@@ -165,6 +169,10 @@ int Player::free_buf(int32_t from) const
 
 void Player::run()
 {
+#ifdef _WIN32
+    // The game's own threads come first: on a PC with no core to spare, a video frame is dropped, not a game frame.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
     std::vector<uint8_t> bytes;
     std::unique_lock<std::mutex> lk(m_);
     while (!quit_) {
