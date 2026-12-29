@@ -8,7 +8,8 @@ use std::time::SystemTime;
 use crate::Paths;
 
 pub const MAX_BYTES: u64 = 64 * 1024;
-pub const MAX_PAGE: usize = 1024;
+/// The longest path inside an add-on the page may ask for.
+pub const MAX_PATH: usize = 1024;
 pub const MAX_ADDON: usize = 128;
 
 #[derive(Deserialize)]
@@ -72,7 +73,7 @@ pub fn valid_page(page: &str) -> bool {
 /// A relative, `/`-separated path with no `..`, `.`, empty part, backslash, colon or NUL, and not absolute.
 pub fn valid_relative(path: &str) -> bool {
     !path.is_empty()
-        && path.len() <= MAX_PAGE
+        && path.len() <= MAX_PATH
         && !path.starts_with('/')
         && !path.contains(['\\', ':', '\0'])
         && path
