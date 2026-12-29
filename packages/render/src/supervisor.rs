@@ -54,10 +54,12 @@ pub trait Spawn {
     fn spawn(&mut self, start: &Start) -> Result<Box<dyn Host>, String>;
 }
 
+/// The folder of an add-on installed and enabled in the running profile, by id.
+pub type Addons = Box<dyn Fn(&str) -> Option<PathBuf> + Send>;
+
 pub struct Config {
     pub paths: Paths,
-    /// The folder of an add-on installed and enabled in the running profile.
-    pub addons: Box<dyn Fn(&str) -> Option<PathBuf> + Send>,
+    pub addons: Addons,
     /// A path as the game sees it (`Z:\…` under Proton).
     pub game_path: fn(&Path) -> String,
     /// Set when this PC can't render at all: every job is `unavailable` with this reason.

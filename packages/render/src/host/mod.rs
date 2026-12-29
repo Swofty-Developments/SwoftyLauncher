@@ -293,7 +293,7 @@ mod tests {
             &r,
             request(Method::HEAD, "swofty-render://localhost/index.html", b""),
         );
-        assert_eq!((head.status(), head.body().len()), (200, 0));
+        assert_eq!((head.status().as_u16(), head.body().len()), (200, 0));
         let post_file = respond(
             &r,
             request(Method::POST, "swofty-render://localhost/index.html", b"x"),
