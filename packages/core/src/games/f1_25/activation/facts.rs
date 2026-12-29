@@ -1281,9 +1281,12 @@ mod tests {
         let at = dir.join("monza_2012.erp");
         std::fs::write(&at, archive(resources)).unwrap();
         let file = ErpFile::open(&at).unwrap();
-        let found = room(&[&file], "monza", &eri).unwrap();
+        let found = room(&[&file], "monza", &eri, &mut Vec::new()).unwrap();
         assert_eq!((found.grid_slots, found.garages, found.pit_boxes), (24, 12, 12));
-        assert_eq!(room(&[&file], "monza", &wep_name("monza", "2012")), None);
+        assert_eq!(
+            room(&[&file], "monza", &wep_name("monza", "2012"), &mut Vec::new()),
+            None
+        );
         let rows = vec![
             (
                 Layer {
@@ -1316,7 +1319,7 @@ mod tests {
             data_off: 0,
             wrong_length: None,
         };
-        assert_eq!(room(&[&file], "t", &wep_name("t", "f1")), None);
+        assert_eq!(room(&[&file], "t", &wep_name("t", "f1"), &mut Vec::new()), None);
     }
 
     #[test]
@@ -1374,7 +1377,13 @@ mod tests {
         let at = dir.join("valencia.erp");
         std::fs::write(&at, archive(resources)).unwrap();
         let file = ErpFile::open(&at).unwrap();
-        let found = room(&[&file], "valencia", &wep_name("valencia", "f1_26")).unwrap();
+        let found = room(
+            &[&file],
+            "valencia",
+            &wep_name("valencia", "f1_26"),
+            &mut Vec::new(),
+        )
+        .unwrap();
         assert_eq!((found.grid_slots, found.garages, found.pit_boxes), (22, 11, 11));
         std::fs::remove_dir_all(&dir).ok();
     }
