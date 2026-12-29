@@ -122,6 +122,7 @@ UNITS = [
     Unit('setup_steps', 'Setup steps read unit test'),
     Unit('setup_wire', 'Car setup message widths unit test'),
     Unit('seq_pack', 'Overlay sequence pack checks (header, index, frame markers, mutated packs) unit test'),
+    Unit('seq_view', 'Overlay sequence views (what a video may cover) unit test'),
     Unit('garage_slots', 'Garage slot guard unit test'),
     Unit('gp_continue', 'Grand Prix continue guard unit test'),
     Unit('gp_track', 'Grand Prix remembered-track fallback unit test'),

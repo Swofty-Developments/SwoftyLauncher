@@ -21,7 +21,8 @@ struct Renderer;
 // A sequence has three upload buffers its decoder writes frames into and one texture per command list slot, so a
 // slot's copy never touches a texture an earlier slot's list may still sample; each buffer is written again only
 // once the fence of the last list that copied from it has completed. A sequence draws only while the game shows a
-// menu, a cutscene, a replay or a pause and has for SHOWN_MS, never over driving, and never before its first frame.
+// menu, a cutscene or a replay and has for SHOWN_MS (seq_view.hpp: never photo mode or a pause alone), never over
+// driving, and never before its first frame.
 // Always on; overlay_kill / SWOFTY_OVERLAY_KILL "sequences" turns it off, and then the renderer reserves nothing for
 // it.
 constexpr UINT SEQ_MAX = 2;
@@ -54,11 +55,11 @@ public:
     // A sequence is open or still being freed.
     bool any() const { return live_.load() != 0; }
     // Render thread, under the render lock, at every present while any() holds, whether the overlay draws or not:
-    // closes the sequences of addons that paint no more and frees closed ones whose decoder has ended. True when it
-    // freed one.
+    // closes the sequences of addons that paint no more, frees closed ones whose decoder has ended, and once the
+    // renderer is up makes a newly opened one's textures and starts its decoder, so it reaches ready before anything
+    // draws it. True when it freed one.
     bool tidy(Renderer &r);
-    // Render thread, while recording slot's list after the textures' uploads: starts decoders and records this
-    // frame's copies.
+    // Render thread, while recording slot's list after the textures' uploads: records this frame's copies.
     void sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot);
     // Render thread, per batch: true when texture tex is a sequence's, with the descriptor (an index for
     // Renderer::tex_gpu) its batches use in this slot and whether it draws this frame.

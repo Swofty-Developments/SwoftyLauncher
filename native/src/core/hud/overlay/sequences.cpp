@@ -3,6 +3,7 @@
 #include "core/frontend/view_state.hpp"
 #include "core/hud/overlay/overlay.hpp"
 #include "core/hud/overlay/renderer.hpp"
+#include "core/hud/overlay/seq_view.hpp"
 #include "core/hud/overlay/settings.hpp"
 #include "core/live/live_hud.hpp"
 #include "core/render/d3d12/filled_texture.hpp"
@@ -185,15 +186,14 @@ void Sequences::lost()
         s->player.stop(true);
 }
 
-// The game shows a menu, a cutscene, a replay or a pause (not only photo mode) and has for SHOWN_MS: a sequence may
-// cover the screen. The menu reads for two or three frames at lights out, which the wait rides over.
+// The game shows a menu, a cutscene or a replay, not photo mode and not a pause alone (hud::seq::coverable), and has
+// for SHOWN_MS: a sequence may cover the screen. The menu reads for two or three frames at lights out, which the wait
+// rides over.
 bool Sequences::view_allows(ULONGLONG now_ms)
 {
     namespace lh = swofty_core::live::hud;
     lh::Shown h = lh::from_view(frontend::view::flow_seen(), frontend::view::current().flags, frontend::view::pause_reasons());
-    constexpr uint8_t COVERABLE =
-        SWOFTY_LIVE_HUD_MENU | SWOFTY_LIVE_HUD_CUTSCENE | SWOFTY_LIVE_HUD_REPLAY | SWOFTY_LIVE_HUD_PAUSED;
-    if (!h.known || !(h.hidden_by & COVERABLE)) {
+    if (!hud::seq::coverable(h.known, h.hidden_by)) {
         coverable_since_ = 0;
         return false;
     }
@@ -304,6 +304,17 @@ bool Sequences::tidy(Renderer &r)
         seqs_.erase(seqs_.begin() + long(i));
         freed = true;
     }
+    if (r.ready && r.dev && r.fence)
+        for (Seq *p : seqs_) {
+            Seq &s = *p;
+            if (s.closing || s.gpu || s.gpu_failed || r.fence->GetCompletedValue() < group_free_at_[s.group] || make_gpu(r, s))
+                continue;
+            free_gpu(&r, s);
+            s.gpu_failed = true;
+            s.player.stop(true);
+            swofty::log("[overlay] sequence %s failed: its textures or upload buffers could not be made",
+                        s.key.substr(s.key.find('\n') + 1).c_str());
+        }
     live_.store(unsigned(seqs_.size()));
     return freed;
 }
@@ -318,16 +329,7 @@ void Sequences::sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot)
     std::lock_guard<std::mutex> g(lock_);
     for (Seq *p : seqs_) {
         Seq &s = *p;
-        if (s.closing)
-            continue;
-        if (!s.gpu && !s.gpu_failed && r.fence->GetCompletedValue() >= group_free_at_[s.group] && !make_gpu(r, s)) {
-            free_gpu(&r, s);
-            s.gpu_failed = true;
-            s.player.stop(true);
-            swofty::log("[overlay] sequence %s failed: its textures or upload buffers could not be made",
-                        s.key.substr(s.key.find('\n') + 1).c_str());
-        }
-        if (!s.gpu)
+        if (s.closing || !s.gpu)
             continue;
         hud::seq::Pick k = s.player.pick(now);
         if (k.buf >= 0 && s.tex_frame[slot] != k.frame) {

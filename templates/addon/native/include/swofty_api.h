@@ -313,7 +313,8 @@ typedef struct SwoftyOverlay {
        the addon's folder or an absolute path ending in .swseq, under an image id: image() and its kin draw it like
        an image. It reads the pack's header and index at once, so call it where load_image() would go, not in a
        paint callback. It draws nothing before its first frame is decoded, and nothing unless the game has shown a menu,
-       a cutscene, a replay or a pause for a quarter of a second, so never over driving. play_sequence starts its
+       a cutscene or a replay for a quarter of a second, so never over driving, in photo mode or on a session's
+       pause menu. play_sequence starts its
        clock at the next frame drawn; the video ends on time, and a frame the decoder did not finish in time is
        skipped while the one before stays up. sequence_state fills a SwoftySequenceState. close_sequence frees it;
        it also closes when its addon has no paint callback left. At most two are open at once; a closed one makes

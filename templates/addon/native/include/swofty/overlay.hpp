@@ -666,7 +666,8 @@ inline Result hold_pads(bool on)
 // Open a .swseq pack (1920x1080 baseline JPEG frames at 50 fps) under an image id: image() draws it. file is relative
 // to the addon's folder, or an absolute path ending in .swseq. It reads the pack's index at once, so call it where
 // load_image() would go, not in a paint callback. It draws nothing before its first frame, and nothing
-// unless the game has shown a menu, a cutscene, a replay or a pause for a quarter of a second. At most two are open;
+// unless the game has shown a menu, a cutscene or a replay for a quarter of a second: not in photo mode, and not on
+// a session's pause menu. At most two are open;
 // closing one makes room at once.
 // unavailable while SWOFTY_OVERLAY_KILL switches sequences off, or before overlay version 8.
 inline Result open_sequence(std::string_view id, std::string_view file)
