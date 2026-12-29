@@ -170,8 +170,9 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
             _ => Err(Error::Io(format!("{} is missing.", j.to.display()))),
         };
     }
-    let started = j.linked && matches!(spot(&j.default), Spot::Folder)
-        || !j.linked && exists(&j.aside) && matches!(spot(&j.default), Spot::Folder);
+    // With no folder set aside, one that already holds all of `to` is the copy, not the folder to set aside.
+    let started = matches!(spot(&j.default), Spot::Folder)
+        && (j.linked || exists(&j.aside) || copy::covers(&j.to, &j.default).is_ok());
     if !started {
         clear_default(j)?;
     }
@@ -183,9 +184,13 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
     } else {
         (ops.rename)(&j.to, &j.default).ok()
     };
+    let mut left = None;
     if moved.is_none() {
+        let made = !exists(&j.default);
+        // Nothing is ever removed from the default folder here: a launcher before this one deleted `to` with the move
+        // still recorded, so `to` can be what is left of a folder whose only whole copy is the default one.
         let never = AtomicBool::new(false);
-        let copied = copy::sync(&j.to, &j.default, &never, &mut |_, _| {})
+        let copied = copy::fill(&j.to, &j.default, &never)
             .map_err(|e| match e {
                 copy::Stop::Cancelled => Error::Io("The move was cancelled.".into()),
                 copy::Stop::Io(e) => Error::Io(format!(
@@ -195,20 +200,23 @@ fn relocate(j: &Journal, ops: &Ops) -> Result<Recovered, Error> {
                 )),
             })
             .and_then(|()| {
-                copy::verify(&j.to, &j.default).map_err(|reason| Error::Mismatch {
+                copy::covers(&j.to, &j.default).map_err(|reason| Error::Mismatch {
                     from: j.to.clone(),
                     reason,
                 })
             });
         if let Err(e) = copied {
-            copy::remove(&j.default).ok();
-            restore(j, ops);
+            if made {
+                copy::remove(&j.default).ok();
+                restore(j, ops);
+            }
             return Err(e);
         }
+        // The move is over before anything is deleted, so a start that is cut short from here leaves only a leftover.
+        if !j.commit() || (ops.remove)(&j.to).is_err() {
+            left = Some(j.to.clone());
+        }
     }
-    let left = exists(&j.to)
-        .then(|| copy::remove(&j.to).err().map(|_| j.to.clone()))
-        .flatten();
     let mut finished = done(j);
     finished.to = j.default.clone();
     finished.leftover = left;

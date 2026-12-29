@@ -168,6 +168,7 @@ pub struct Ops {
     pub free: fn(&Path) -> Option<u64>,
     pub same_volume: fn(&Path, &Path) -> bool,
     pub link: fn(&Path, &Path) -> std::io::Result<()>,
+    pub remove: fn(&Path) -> std::io::Result<()>,
 }
 
 impl Ops {
@@ -177,6 +178,7 @@ impl Ops {
             free: disk::free_space,
             same_volume: |a, b| matches!((disk::volume(a), disk::volume(b)), (Some(a), Some(b)) if a == b),
             link: link::create,
+            remove: copy::remove,
         }
     }
 }
@@ -253,6 +255,18 @@ impl Journal {
 
     fn clear(&self) {
         std::fs::remove_file(Self::path(&self.default)).ok();
+    }
+
+    /// [`Journal::clear`], and on disk before this returns. False when the record is still there.
+    fn commit(&self) -> bool {
+        self.clear();
+        let path = Self::path(&self.default);
+        // Windows keeps the order of these changes in its own log.
+        #[cfg(unix)]
+        if let Some(parent) = path.parent() {
+            std::fs::File::open(parent).and_then(|d| d.sync_all()).ok();
+        }
+        !path.exists()
     }
 }
 
@@ -860,6 +874,10 @@ pub fn delete_pending(default: &Path) -> bool {
 /// be deleted. The record stays until the folder is gone, so a launcher that
 /// closes part way finishes it at the next start. Never deletes the new folder.
 pub fn finish_delete(default: &Path) -> Option<Option<PathBuf>> {
+    // A move still recorded could copy from the old folder again, and take what is deleted here for deleted by the player.
+    if journal_pending(default) {
+        return None;
+    }
     let path = Pending::path(default);
     let text = std::fs::read_to_string(&path).ok()?;
     let Ok(pending) = serde_json::from_str::<Pending>(&text) else {

@@ -90,8 +90,8 @@ fn same_stamp(a: Option<SystemTime>, b: Option<SystemTime>) -> bool {
 
 /// Makes `dst` match `src`: copies the files that are missing or differ in
 /// size or time, and removes what `src` no longer has. Safe to run again after
-/// it stopped half way. `seen` gets each file's path and bytes as they are
-/// written.
+/// it stopped half way, as long as nothing has been deleted from `src`. `seen`
+/// gets each file's path and bytes as they are written.
 pub fn sync(
     src: &Path,
     dst: &Path,
@@ -112,7 +112,26 @@ pub fn sync(
             remove(&dst.join(rel))?;
         }
     }
-    for (rel, entry) in &from {
+    add(src, dst, &from, &have, cancel, seen)
+}
+
+/// [`sync`] that removes nothing: for a `src` that a delete may have started on.
+pub fn fill(src: &Path, dst: &Path, cancel: &AtomicBool) -> Result<(), Stop> {
+    let from = listing(src)?;
+    std::fs::create_dir_all(dst)?;
+    let have = listing(dst)?;
+    add(src, dst, &from, &have, cancel, &mut |_, _| {})
+}
+
+fn add(
+    src: &Path,
+    dst: &Path,
+    from: &Listing,
+    have: &Listing,
+    cancel: &AtomicBool,
+    seen: &mut dyn FnMut(&Path, u64),
+) -> Result<(), Stop> {
+    for (rel, entry) in from {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
@@ -262,7 +281,20 @@ pub fn verify(src: &Path, dst: &Path) -> Result<(), String> {
     if a.len() != b.len() {
         return Err(format!("{} entries were copied of {}", b.len(), a.len()));
     }
-    for (rel, entry) in &a {
+    matching(src, dst, &a, &b)
+}
+
+/// [`verify`] for a `dst` that may hold more than `src` does.
+pub fn covers(src: &Path, dst: &Path) -> Result<(), String> {
+    let (a, b) = (
+        listing(src).map_err(|e| format!("could not read {}: {e}", src.display()))?,
+        listing(dst).map_err(|e| format!("could not read {}: {e}", dst.display()))?,
+    );
+    matching(src, dst, &a, &b)
+}
+
+fn matching(src: &Path, dst: &Path, a: &Listing, b: &Listing) -> Result<(), String> {
+    for (rel, entry) in a {
         match (entry, b.get(rel)) {
             (Entry::Dir, Some(Entry::Dir)) => {}
             (Entry::Link(x), Some(Entry::Link(y))) if x == y => {}
