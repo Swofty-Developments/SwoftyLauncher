@@ -312,12 +312,12 @@ void paint_intro(ov::Paint *p, void *)
 | Call | Does |
 |---|---|
 | `v8()` | `true` when the core implements the sequence calls |
-| `open_sequence(id, file)` | opens a pack under the image `id`; `file` is relative to your addon's folder, or an absolute path ending in `.swseq`. It reads the pack's header and index at once and checks them, so call it outside paint. `invalid` for a bad pack, an `id` already open, or a third open sequence |
+| `open_sequence(id, file)` | opens a pack under the image `id`; `file` is relative to your addon's folder, or an absolute path ending in `.swseq`. It reads the pack's header and index at once and checks them, so call it outside paint. `invalid` for a bad pack, an `id` already open, or a third open sequence; a closed one makes room at once |
 | `play_sequence(id)` | starts the clock at the next frame the overlay draws |
 | `sequence_state(id, out)` | fills a `SwoftySequenceState`: `state` (`SWOFTY_SEQUENCE_LOADING`, `READY`, `PLAYING`, `ENDED` or `FAILED`), `frame`, `frames`, `fps_num`, `fps_den`, `dropped` and `bad` |
 | `close_sequence(id)` | frees it; a sequence also closes when your addon has no paint callback left |
 
-`image()` and its kin draw the sequence's current frame. A sequence draws nothing before its first frame is decoded, and only while the game shows a menu, a cutscene, a replay or a pause, and has for a quarter of a second; never over driving. Frames decode on a thread of their own, never on the game's frame. A frame not decoded by the time it is due is skipped and counted in `dropped`, and the frame before it stays up, so the video ends on time on a slow PC. A frame that fails its checks is skipped and counted in `bad`. If the file goes or is cut short while playing, the sequence fails and draws nothing.
+`image()` and its kin draw the sequence's current frame. A sequence draws nothing before its first frame is decoded, and only while the game shows a menu, a cutscene, a replay or a pause, and has for a quarter of a second; never over driving. Frames decode on a thread of their own, never on the game's frame. A frame not decoded by the time it is due is skipped and counted in `dropped`, and the frame before it stays up, so the video ends on time on a slow PC. `dropped` also counts the frames that fall between two of the game's frames when it draws fewer than 50 a second: 2 in 5 at 30 fps. A frame that fails its checks is skipped and counted in `bad`. If the file goes or is cut short while playing, the sequence fails and draws nothing.
 
 ```text [swofty/loader.log]
 [overlay] api: author.my-addon open_sequence intro (videos/intro.swseq) -> ok
