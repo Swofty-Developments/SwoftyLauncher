@@ -412,6 +412,7 @@ fn an_old_folder_made_again_after_a_rename_names_where_the_data_is() {
             rename: true,
         };
         j.save().unwrap();
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::rename(&from, &to).unwrap();
         write(&from.join("config.json"), "{}");
         let e = recover(&default, &SAME_VOLUME).unwrap().unwrap_err();
