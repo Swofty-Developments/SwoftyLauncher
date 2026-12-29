@@ -363,22 +363,21 @@ pub(crate) fn left_out_limit_line(room: usize) -> String {
     swofty_i18n::trf!("Left out: the game holds {room} tracks", room = room)
 }
 
-fn addons_changed(store: &Store, profile: &Profile, readable: impl Fn(&str) -> bool) -> bool {
+fn addons_changed(store: &Store, profile: &Profile) -> bool {
     if profile.is_vanilla() {
         return false;
     }
     let Some(last) = swofty_core::profile::conflicts::last(store, &profile.name) else {
         return true;
     };
-    let now: Vec<&str> = profile.enabled().filter(|id| readable(id)).collect();
-    let newer = |id: &&str| {
+    let newer = |id: &str| {
         std::fs::metadata(store.addon_dir(id))
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .is_some_and(|t| t.as_secs_f64() > last.built_at)
     };
-    !now.iter().copied().eq(last.order.iter().map(String::as_str)) || now.iter().any(newer)
+    !last.is_current(profile) || profile.enabled().any(newer)
 }
 
 impl Library {
@@ -461,7 +460,7 @@ impl Library {
         Self {
             tracks_page,
             rebuild: profile.rebuild_pending(&manifests),
-            addons_changed: addons_changed(store, &profile, |id| manifests.contains_key(id)),
+            addons_changed: addons_changed(store, &profile),
             profile,
             addons,
             profiles,
@@ -763,6 +762,23 @@ mod tests {
             .database,
             2
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+    #[test]
+    fn an_enabled_addon_that_is_not_installed_does_not_keep_asking_for_a_rebuild() {
+        let root = std::env::temp_dir().join(format!("swofty-library-rebuild-{}", std::process::id()));
+        let store = Store::new(&root);
+        let mut profile = Profile::new("t");
+        profile.set_enabled("t.gone", true).unwrap();
+        assert!(super::addons_changed(&store, &profile));
+        let path = swofty_core::profile::conflicts::path(&store, "t");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let order: Vec<&str> = profile.enabled().collect();
+        let report = serde_json::json!({"profile": "t", "built_at": 1e12, "pairs": [], "order": order});
+        std::fs::write(&path, report.to_string()).unwrap();
+        assert!(!super::addons_changed(&store, &profile));
+        profile.set_enabled("t.gone", false).unwrap();
+        assert!(super::addons_changed(&store, &profile));
         std::fs::remove_dir_all(&root).ok();
     }
 }
