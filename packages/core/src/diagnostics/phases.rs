@@ -2,6 +2,8 @@
 //! The wrapper prints them as `[play] phase <name> <ms>` lines, so a Send Logs bundle carries them: `<name>`
 //! is a dotted lowercase word and `<ms>` whole milliseconds.
 
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -11,6 +13,10 @@ pub const TAG: &str = "play";
 static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STEP: Mutex<Option<(&'static str, Instant)>> = Mutex::new(None);
 static SUMS: Mutex<Vec<(&'static str, Duration)>> = Mutex::new(Vec::new());
+static FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// A kept file over this size starts again, so it always fits a bundle whole.
+const FILE_MOST: u64 = 256 << 10;
 
 /// Lines kept for a process that builds without printing them, such as the launcher's own checks.
 const KEPT: usize = 512;
@@ -19,7 +25,34 @@ fn lines() -> std::sync::MutexGuard<'static, Vec<String>> {
     LINES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// From now on, also appends each line to `path` as it is recorded, so the steps of a build that was cancelled,
+/// killed or buried under a long log are still there. None stops.
+pub fn keep_in(path: Option<PathBuf>) {
+    if let Some(p) = &path {
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir).ok();
+        }
+        if std::fs::metadata(p).is_ok_and(|m| m.len() > FILE_MOST) {
+            std::fs::remove_file(p).ok();
+        }
+    }
+    *FILE.lock().unwrap_or_else(|e| e.into_inner()) = path;
+}
+
+/// Writes `line` to the kept file only, for a line the caller prints itself.
+pub fn keep(line: &str) {
+    let file = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(path) = file.as_ref() else {
+        return;
+    };
+    let at = crate::diagnostics::send_logs::utc_stamp(crate::time::now_secs());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        writeln!(f, "{at} {line}").ok();
+    }
+}
+
 fn push(line: String) {
+    keep(&line);
     let mut lines = lines();
     if lines.len() >= KEPT {
         lines.remove(0);
@@ -47,7 +80,11 @@ pub fn take() -> Vec<String> {
     end_step();
     let sums = std::mem::take(&mut *SUMS.lock().unwrap_or_else(|e| e.into_inner()));
     let mut out = std::mem::take(&mut *lines());
-    out.extend(sums.into_iter().map(|(name, took)| line(name, took)));
+    for (name, took) in sums {
+        let line = line(name, took);
+        keep(&line);
+        out.push(line);
+    }
     out
 }
 
@@ -144,6 +181,24 @@ mod tests {
             .parse()
             .unwrap();
         assert!(ms >= 6, "{ms}");
+    }
+
+    #[test]
+    fn a_line_is_in_the_kept_file_as_soon_as_it_is_recorded() {
+        let dir = std::env::temp_dir().join(format!("swofty-phases-{}", std::process::id()));
+        let path = dir.join("state/build-steps.log");
+        keep_in(Some(path.clone()));
+        record("test.kept", Duration::from_millis(7));
+        note("test note kept");
+        let text = std::fs::read_to_string(&path).unwrap();
+        keep_in(None);
+        record("test.after", Duration::from_millis(7));
+        assert!(text.contains(" phase test.kept 7\n"), "{text}");
+        assert!(text.contains(" test note kept\n"), "{text}");
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("test.after"));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

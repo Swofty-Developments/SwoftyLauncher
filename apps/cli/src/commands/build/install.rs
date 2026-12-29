@@ -159,6 +159,7 @@ fn install_checked(
     progress: &dyn Fn(usize, usize),
 ) -> Result<String> {
     crate::commands::setup::gate(store)?;
+    swofty_core::diagnostics::phases::keep_in(Some(store.root.join("state/build-steps.log")));
     Blocked::clear(&store.root).ok();
     stock::Report::clear(&store.root).ok();
     // A session's wrapper checked the copy before it got here.
@@ -221,6 +222,11 @@ fn install_checked(
             .map(|dir| (dir, swofty_core::data::space::GAME_NEEDS)),
         ..inst
     };
+    let addons = store.profile(profile)?.enabled().count();
+    let start = swofty_core::data::space::build_start_line(&store.root, &g.dir, addons);
+    swofty_core::diagnostics::phases::keep(&start);
+    out(&start);
+    inst.check_room_before_build()?;
     let built = timed_build(store, profile, g, integrity, &plugins)?;
     if session {
         crate::commands::laps::note_integrity(

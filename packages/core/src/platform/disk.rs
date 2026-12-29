@@ -33,6 +33,16 @@ pub fn space(path: &Path) -> Option<Space> {
     sys::space(existing(path)?)
 }
 
+/// Whether the drive `path` is really on says reading from many places at once costs it time, as a hard disk does.
+/// None where it doesn't say.
+pub fn seeks(path: &Path) -> Option<bool> {
+    let real = crate::data::relocate::real_path(path);
+    existing(&real)
+        .and_then(sys::drive)
+        .and_then(sys::seekless)
+        .map(|seekless| !seekless)
+}
+
 /// Whether `e` says the volume, or this account's quota on it, is full.
 pub fn is_full(e: &std::io::Error) -> bool {
     const ERROR_HANDLE_DISK_FULL: i32 = 39;
@@ -458,6 +468,7 @@ mod tests {
     fn a_path_on_no_known_drive_counts_as_one_that_seeks() {
         let temp = std::env::temp_dir();
         assert!(all_seekless([]));
+        assert_eq!(seeks(Path::new("")), None);
         assert!(!all_seekless([Path::new("")]));
         assert!(!all_seekless([temp.as_path(), Path::new("")]));
         assert_eq!(

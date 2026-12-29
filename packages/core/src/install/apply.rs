@@ -44,6 +44,23 @@ impl<'a> Installer<'a> {
         (crate::stdlib::state::FILE, crate::stdlib::state::text(self.data))
     }
 
+    /// Stops before a build that could not be installed whatever it made: the drive that must keep room free is
+    /// short of it even with the whole link cache gone and nothing written. The check after the build stays the one
+    /// that counts what an install writes.
+    pub fn check_room_before_build(&self) -> Result<()> {
+        let Some((dir, keep)) = &self.keep_free else {
+            return Ok(());
+        };
+        let (Some(drive), Some(free)) = ((self.volume)(dir), (self.free_space)(dir)) else {
+            return Ok(());
+        };
+        let held = match (self.volume)(&self.game.dir) {
+            Some(game) if game.id == drive.id => crate::cache::link::size(&self.game.dir),
+            _ => 0,
+        };
+        leaves_room(drive, i128::from(free) + i128::from(held), *keep)
+    }
+
     pub fn apply(&self, plan: &Plan) -> Result<()> {
         let mut hashes = phases::time("install.hashes_load", || Hashes::load(self.data));
         let out = self.apply_with(plan, &mut hashes);
@@ -86,6 +103,10 @@ impl<'a> Installer<'a> {
         let space = self.space(plan, &loaded);
         let linking = self.linking(plan, hashes);
         let need = self.need(plan, &loaded, linking).unwrap_or_else(|| space.clone());
+        phases::note(format!(
+            "install writes up to {} MB on the data folder's drive (originals to back up and state files)",
+            self.backed_up(plan, &loaded) >> 20
+        ));
         phases::record("install.baseline", started.elapsed());
         let stash = self.room_for_originals(plan, &space);
         if let Some((dir, keep)) = &self.keep_free

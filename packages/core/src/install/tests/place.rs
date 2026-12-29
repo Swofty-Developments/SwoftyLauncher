@@ -927,6 +927,26 @@ fn an_install_on_another_drive_leaves_the_start_drive_as_it_is() {
 }
 
 #[test]
+fn a_build_stops_first_only_where_no_install_could_leave_the_room() {
+    let f = Fixture::new("space-before");
+    let game = f.game();
+    let out = |_: &str| {};
+    let inst = Installer {
+        free_space: |_| Some(90),
+        keep_free: Some((game.dir.clone(), 100)),
+        ..installer(&f, &game, &out)
+    };
+    match inst.check_room_before_build().unwrap_err() {
+        Error::NoRoomToStart { short, .. } => assert_eq!(short, 10),
+        e => panic!("{e}"),
+    }
+    let cache = crate::cache::link::dir(&game.dir);
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("held"), [0u8; 20]).unwrap();
+    inst.check_room_before_build().unwrap();
+}
+
+#[test]
 fn the_missing_room_to_start_is_rounded_up_and_what_is_left_down() {
     let mb = |n: u64| n << 20;
     let said = Error::NoRoomToStart {

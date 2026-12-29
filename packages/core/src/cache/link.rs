@@ -41,6 +41,8 @@ pub struct Synced {
     pub copied: usize,
     pub reused: usize,
     pub removed: usize,
+    /// The bytes of the files copied.
+    pub bytes: u64,
     pub files: BTreeMap<String, PathBuf>,
 }
 
@@ -428,6 +430,7 @@ fn sync_on(
         index.insert(item.key.to_owned(), kept);
         out.files.insert(item.key.to_owned(), cache.join(item.key));
         out.copied += 1;
+        out.bytes += item.now.len;
         going = going && progress(out.copied, todo.len());
         going
     });
@@ -645,8 +648,9 @@ mod tests {
         put(&built.join("sub/b.bin"), "two");
         let first = run(&built, &game, &["a.bin", "sub/b.bin"]).unwrap();
         assert_eq!((first.copied, first.reused, first.removed), (2, 0, 0));
+        assert!(first.bytes > 0);
         let again = run(&built, &game, &["a.bin", "sub/b.bin"]).unwrap();
-        assert_eq!((again.copied, again.reused), (0, 2));
+        assert_eq!((again.copied, again.reused, again.bytes), (0, 2, 0));
         let at = &again.files["sub/b.bin"];
         assert_eq!(at, &root_of(&game).join("sub/b.bin"));
         assert_eq!(std::fs::read_to_string(at).unwrap(), "two");
