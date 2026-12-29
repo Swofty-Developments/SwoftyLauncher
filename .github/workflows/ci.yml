@@ -468,6 +468,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m pip install capstone==5.0.5
+      # The tests call rustfmt from several processes. The first call installs the toolchain of rust-toolchain.toml.
+      - run: rustfmt --version
       # The tests of re/tools/tests with a process per CPU.
       - run: python3 re/tools/run_tests.py
 
