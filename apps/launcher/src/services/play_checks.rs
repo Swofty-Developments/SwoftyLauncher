@@ -689,12 +689,22 @@ pub(crate) fn career_track_line(r: &MissingRound) -> String {
     let why = match &r.why {
         Why::Off => tr("its addon is off").to_owned(),
         Why::NotInstalled => tr("its addon isn't installed").to_owned(),
+        Why::OtherCopy(addon) if r.current => trf!(
+            "the career was made with another copy of this track. The career is at this weekend, so Career Editor can't change \
+             it: if you load it like this, it is raced at Melbourne, not at the one from {addon}, and saving keeps that",
+            addon = addon
+        ),
         Why::OtherCopy(addon) => trf!(
             "the career was made with another copy of this track; with the career loaded, choose the one from {addon} with Replace track in Career Editor before that round",
             addon = addon
         ),
         Why::NoRoom => tr("the game has no room for it").to_owned(),
         Why::NotAdded => tr("its addon can't add it").to_owned(),
+        Why::Moved if r.current => tr(
+            "its number on this PC has changed. The career is at this weekend, so Career Editor can't change it: if you load it \
+             like this, it is raced at Melbourne, and saving keeps that",
+        )
+        .to_owned(),
         Why::Moved => tr(
             "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round",
         )
@@ -1878,6 +1888,27 @@ mod tests {
              has it: the career was probably started on another PC, or its track addon is gone. The career is at this \
              weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, and saving \
              keeps that"
+        );
+    }
+
+    #[test]
+    fn a_moved_or_copied_track_at_the_current_round_is_said_to_race_melbourne() {
+        let line = |why| {
+            let mut round = missing_round("a", 3, 48, Some("Mugello"), why);
+            round.current = true;
+            super::career_track_line(&round)
+        };
+        assert_eq!(
+            line(Why::Moved),
+            "Driver Career 26 (Career Save 1), round 3: Mugello, its number on this PC has changed. The career is at this \
+             weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, and saving keeps \
+             that"
+        );
+        assert_eq!(
+            line(Why::OtherCopy("Tuscany".into())),
+            "Driver Career 26 (Career Save 1), round 3: Mugello, the career was made with another copy of this track. The \
+             career is at this weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, \
+             not at the one from Tuscany, and saving keeps that"
         );
     }
 
