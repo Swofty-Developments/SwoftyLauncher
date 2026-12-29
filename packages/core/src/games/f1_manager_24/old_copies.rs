@@ -4,6 +4,7 @@
 //! the builds give their sets count, and the player's own files never do. They are moved to the data folder, all of
 //! them or none, and never deleted.
 
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use super::Place;
@@ -181,10 +182,29 @@ fn keep(from: &Path, to: &Path) -> std::io::Result<()> {
     if std::fs::hard_link(from, to).is_ok() {
         return Ok(());
     }
-    if std::fs::copy(from, to)? != std::fs::metadata(from)?.len() {
-        return Err(std::io::Error::other("the copy is short"));
+    std::fs::copy(from, to)?;
+    // The original is removed only for a copy that reads back the same.
+    match same(from, to)? {
+        true => Ok(()),
+        false => Err(std::io::Error::other("the copy differs from the file")),
     }
-    Ok(())
+}
+
+fn same(a: &Path, b: &Path) -> std::io::Result<bool> {
+    let mut a = BufReader::new(std::fs::File::open(a)?);
+    let mut b = BufReader::new(std::fs::File::open(b)?);
+    loop {
+        let (left, right) = (a.fill_buf()?, b.fill_buf()?);
+        let n = left.len().min(right.len());
+        if n == 0 {
+            return Ok(left.len() == right.len());
+        }
+        if left[..n] != right[..n] {
+            return Ok(false);
+        }
+        a.consume(n);
+        b.consume(n);
+    }
 }
 
 #[cfg(test)]
@@ -340,6 +360,20 @@ mod tests {
         t.file("data");
         assert!(move_away(&t.root(), &t.game(), 0).is_err());
         assert!(copies.iter().all(|p| p.is_file()), "{copies:?}");
+    }
+
+    #[test]
+    fn only_a_copy_that_reads_back_the_same_counts() {
+        let t = Made::new("same");
+        let a = t.file("a");
+        assert!(same(&a, &a).unwrap());
+        for other in ["", "b", "a longer one"] {
+            let b = t.0.join("b");
+            std::fs::write(&b, other).unwrap();
+            assert!(!same(&a, &b).unwrap(), "{other:?}");
+        }
+        assert!(keep(&a, &t.0.join("b")).is_err(), "never over a file");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "a");
     }
 
     #[test]
