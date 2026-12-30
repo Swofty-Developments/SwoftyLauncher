@@ -495,6 +495,7 @@ impl Identity {
                 sha
             }
         };
+        super::builds::seen(data, &exe, &sha)?;
         Ok(Self {
             build_id: build_id.map_or_else(|| format!("exe-{}", &sha[..12]), |b| b.to_string()),
             exe_sha256: sha,
@@ -693,13 +694,16 @@ pub struct Dropped {
 
 /// Deletes the originals backed up for other game builds that `id`'s record replaces with its own backup of
 /// the same file, which a game update leaves behind. The rest stay for [`older_originals`]: a file `id` has no
-/// backup of, anything another record or an open journal names, and every original of a game that is still
-/// installed in another folder. Nothing goes while a record can't be read or is being rebuilt. The caller
-/// holds the session lock.
+/// backup of, anything another record or an open journal names, and every original of a build a copy of the
+/// game may still have (see [`builds`](super::builds)). Nothing goes while that or a record can't be read or
+/// a record is being rebuilt. The caller holds the session lock.
 pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
     let root = data.join("baseline");
     let objects = Objects {
         root: root.join("objects"),
+    };
+    let Some(builds) = super::builds::Builds::read(data)? else {
+        return Ok(Dropped::default());
     };
     let current = Baseline::path(data, id);
     let mut records: Vec<(PathBuf, Baseline)> = Vec::new();
@@ -723,14 +727,13 @@ pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
     else {
         return Ok(Dropped::default());
     };
-    let installed: BTreeSet<String> = ExeHashes::read(&data.join(EXE_HASHES_FILE))
-        .into_iter()
-        .filter(|(exe, _)| Path::new(exe).is_file())
-        .map(|(_, (_, sha))| sha)
-        .chain([id.exe_sha256.clone()])
+    let unused: BTreeSet<String> = records
+        .iter()
+        .map(|(_, b)| b.exe_sha256.clone())
+        .filter(|sha| *sha != id.exe_sha256 && builds.unused(sha))
         .collect();
     let replaced = |b: &Baseline, rel: &str| {
-        !installed.contains(&b.exe_sha256)
+        unused.contains(&b.exe_sha256)
             && own
                 .files
                 .get(rel)
@@ -924,6 +927,8 @@ mod tests {
             b.save(&data).unwrap();
             age(&Baseline::path(&data, id), 1000 * (records.len() - n) as u64);
         }
+        let used: BTreeMap<&str, [&str; 0]> = records.iter().map(|(id, _)| (&*id.exe_sha256, [])).collect();
+        crate::write_json(&data.join(crate::game_folder::builds::FILE), &used).unwrap();
         (data, objects)
     }
 
@@ -985,14 +990,26 @@ mod tests {
             }
             std::fs::remove_dir_all(&data).ok();
         };
+        let used = crate::game_folder::builds::FILE;
         case("installed", &|data, _| {
-            let exe = data.join("other.exe");
-            std::fs::write(&exe, "").unwrap();
-            let known = BTreeMap::from([(
-                exe.display().to_string(),
-                ("stamp".to_owned(), one.exe_sha256.clone()),
-            )]);
-            crate::write_json(&data.join(EXE_HASHES_FILE), &known).unwrap();
+            let game = data.join("other");
+            std::fs::create_dir_all(&game).unwrap();
+            let exe = game.join(crate::GAME_EXE).display().to_string();
+            crate::write_json(&data.join(used), &BTreeMap::from([(&one.exe_sha256, [exe])])).unwrap();
+        });
+        case("unplugged", &|data, _| {
+            let exe = data.join("drive/library/game").join(crate::GAME_EXE);
+            let exe = exe.display().to_string();
+            crate::write_json(&data.join(used), &BTreeMap::from([(&one.exe_sha256, [exe])])).unwrap();
+        });
+        case("builds not followed", &|data, _| {
+            std::fs::write(data.join(used), "{}").unwrap();
+        });
+        case("builds missing", &|data, _| {
+            std::fs::remove_file(data.join(used)).unwrap();
+        });
+        case("builds damaged", &|data, _| {
+            std::fs::write(data.join(used), "{").unwrap();
         });
         case("journal", &|data, _| {
             let mut j = crate::game_folder::journal::Journal::create(data, "p", "1", true).unwrap();
