@@ -9,5 +9,5 @@ jobs:
     name: Release binaries
     uses: ./.github/workflows/release-binaries.yml
     with:
-      ref: cecf3b475b022c81ce64135d5899f19804d931c5
+      ref: 5258c452b84e57a30be98587ecdb6dc7b8fcdc10
       retention-days: 3
