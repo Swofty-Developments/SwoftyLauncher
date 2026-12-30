@@ -594,7 +594,7 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
     };
     let rel = |team: &str| format!("2025_asset_groups/f1_2026_vehicle_package/teams/{team}/wep/{team}.erp");
     let stock = ["800", "1", "1", "1", "0.8"];
-    for team in ["mclaren", "ferrari"] {
+    for team in ["mclaren", "ferrari", "williams"] {
         std::fs::create_dir_all(dir.join(rel(team)).parent().unwrap()).unwrap();
         std::fs::write(dir.join(rel(team)), handling(team, stock)).unwrap();
     }
@@ -651,7 +651,7 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
         ] })
     };
     let records = serde_json::json!({ "vehicle.handling": {
-        "mclaren": record("mclaren"), "ferrari": record("ferrari")
+        "mclaren": record("mclaren"), "ferrari": record("ferrari"), "williams": record("williams")
     } });
     std::fs::create_dir_all(root.join("src/t.tune/registry")).unwrap();
     install(
@@ -679,10 +679,29 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
             uri("mclaren")
         )
     };
+    let raw = {
+        let file = root.join("williams.erp");
+        std::fs::write(&file, handling("williams", ["800", "1.5", "1", "9", "0.5"])).unwrap();
+        let file = ErpFile::open(&file).unwrap();
+        let data = file.load(&file.erp.resources[0]).unwrap().fragments[0]
+            .data()
+            .unwrap();
+        let mut doc = Document::parse(&data).unwrap();
+        doc.root.children[0].children.retain(|c| c.name != b"Grip");
+        doc.to_bytes()
+    };
+    let replace_raw = format!(
+        r#"{{"op":"erp.replace-resource","erp":"{}","resource":"{}","fragment":0,"source":"w.vtf"}}"#,
+        rel("williams"),
+        uri("williams")
+    );
     install(
         "t.damage",
-        &format!("{},{}", replace(&rel("mclaren")), replace(season)),
-        &[("h.erp", handling("mclaren", ["800", "1.5", "7", "9", "0.5"]))],
+        &format!("{},{},{replace_raw}", replace(&rel("mclaren")), replace(season)),
+        &[
+            ("h.erp", handling("mclaren", ["800", "1.5", "7", "9", "0.5"])),
+            ("w.vtf", raw),
+        ],
     );
 
     let value = |archive: &Path, section: &str, key: &str| {
@@ -719,6 +738,14 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
         built.lines
     );
     assert_eq!(chassis(&built, "ferrari"), [700.0, 2.0, 5.0, 1.0]);
+    let raw = ["Mass", "Drag", "Damage"].map(|k| value(&built.plan.data[&rel("williams")], "Chassis", k));
+    assert_eq!(raw, [700.0, 3.0, 9.0], "{:?}", built.lines);
+    let warning = "handling: t.damage replaces williams.vtf without some of the fields t.tune changes, so those changes are missing there; the build log names them";
+    assert!(
+        built.warnings.contains(&warning.to_owned()),
+        "{:?}",
+        built.warnings
+    );
     let put = built
         .plan
         .data

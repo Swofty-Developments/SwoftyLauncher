@@ -874,17 +874,22 @@ pub fn edit_resource(res: &Resource, plan: &Plan, packer: &Packer) -> Result<Opt
     let Some((bytes, applied)) = edit_vtf_data(&data, plan)? else {
         return Ok(None);
     };
+    Ok(Some((store_vtf(res, &bytes, packer)?, applied)))
+}
+
+/// `res` with `bytes` as its document, and the string stats that go with them.
+fn store_vtf(res: &Resource, bytes: &[u8], packer: &Packer) -> Result<Resource> {
     let mut out = res.clone();
-    crate::activation::ers::set_data(packer, &mut out, 0, &bytes)?;
+    crate::activation::ers::set_data(packer, &mut out, 0, bytes)?;
     if let Some(stats) = out.fragments.get(1) {
         let old = stats.data()?;
         let version = old
             .get(4..8)
             .map_or(1, |b| u32::from_le_bytes(b.try_into().expect("4 bytes")));
-        let doc = Document::parse(&bytes)?;
+        let doc = Document::parse(bytes)?;
         crate::activation::ers::set_data(packer, &mut out, 1, &doc.string_stats(version))?;
     }
-    Ok(Some((out, applied)))
+    Ok(out)
 }
 
 #[derive(Debug, Clone, PartialEq)]

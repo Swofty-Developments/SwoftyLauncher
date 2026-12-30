@@ -474,7 +474,15 @@ impl Pipeline<'_, '_> {
             let at = |id: &str| run.order.iter().position(|o| o == id).unwrap_or(usize::MAX);
             at(a) > at(b)
         };
-        handling::reapply(erps, carried, &later, &mut built.lines, &packer)?;
+        handling::reapply(
+            erps,
+            carried,
+            &later,
+            &name,
+            &mut built.lines,
+            &mut built.warnings,
+            &packer,
+        )?;
         if !ers_maps.is_empty() {
             let edited = erps.edit_written(|rel, r| match ers::in_teams(rel) && r.kind() == "VTF" {
                 true => ers::edit_vtf(r, ers_maps, &packer),

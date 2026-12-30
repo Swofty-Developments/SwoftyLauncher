@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use swofty_formats::bxml::{Document, Element, Kind};
 use swofty_formats::erp::{ErpFile, Packer, Resource};
 
-use super::{AddonTargets, HandlingMap, Plan, Step, Target, edit_resource};
-use crate::Result;
+use super::{AddonTargets, HandlingMap, Plan, Step, Target, store_vtf};
 use crate::erp::{ErpBuild, addon_of};
+use crate::{Error, Result};
 
 /// The handling changes an archive carries before the ERP ops, and the copy of it they were made to: the
 /// game's own, or the one an addon puts.
@@ -57,19 +57,89 @@ pub fn carried<'a>(
     out
 }
 
+/// What the other addons' changes did to one replaced file.
+#[derive(Default)]
+struct PutBack<'a> {
+    resource: Option<Resource>,
+    lines: Vec<String>,
+    /// The addons with a change the file has no field for, though the game's file has it.
+    lacking: BTreeSet<&'a str>,
+}
+
+/// Applies `maps` in order to one copy of `res`, the file `origin` put there. `None` when it can't be read.
+fn put_back<'a>(
+    res: &Resource,
+    stock: &Document,
+    maps: &[&'a HandlingMap],
+    origin: &str,
+    later: &dyn Fn(&str, &str) -> bool,
+    packer: &Packer,
+) -> Result<Option<PutBack<'a>>> {
+    let data = res.fragments[0].data()?;
+    let Ok(file) = Document::parse(&data) else {
+        return Ok(None);
+    };
+    let vehicle = vehicle_of(&res.name);
+    let replacer = addon_of(origin);
+    let mut doc = file.clone();
+    let mut game = stock.root.clone();
+    let mut done = PutBack::default();
+    for &m in maps {
+        let (plan, left) = match later(replacer, owner(m)) {
+            true => yielding(&m.plan, &file.root, &stock.root),
+            false => (m.plan.clone(), 0),
+        };
+        if left > 0 {
+            done.lines.push(format!(
+                "handling {} {vehicle}: {left} change(s) left to {origin}, which loads later and sets the same value",
+                m.id
+            ));
+        }
+        let applied = plan.apply(&mut doc.root);
+        let on_game = plan.apply(&mut game);
+        if applied.notes.iter().any(|n| !on_game.notes.contains(n)) {
+            done.lacking.insert(owner(m));
+        }
+        if applied.changed {
+            done.lines.push(format!(
+                "handling {} -> {vehicle}: {} change(s) to the file {origin} replaced it with",
+                m.id,
+                applied.lines.len()
+            ));
+            done.lines
+                .extend(applied.lines.iter().map(|l| format!("handling {vehicle}: {l}")));
+        }
+        done.lines.extend(
+            applied
+                .notes
+                .iter()
+                .map(|l| format!("handling {} {vehicle}: {l}", m.id)),
+        );
+    }
+    let bytes = doc.to_bytes();
+    if bytes != data {
+        done.resource = Some(store_vtf(res, &bytes, packer)?);
+    }
+    Ok(Some(done))
+}
+
 /// Gives each handling file an addon replaced with a file of its own the changes other addons make to it,
-/// which that file does not have. `later` says whether the first addon loads after the second.
+/// which that file does not have. `later` says whether the first addon loads after the second, and `name` is
+/// an addon's display name for the warnings.
 pub fn reapply(
     erps: &mut ErpBuild,
     carried: &BTreeMap<String, Carried>,
     later: &dyn Fn(&str, &str) -> bool,
+    name: &dyn Fn(&str) -> String,
     lines: &mut Vec<String>,
+    warnings: &mut Vec<String>,
     packer: &Packer,
 ) -> Result<()> {
     if carried.is_empty() {
         return Ok(());
     }
     let mut references: BTreeMap<PathBuf, ErpFile> = BTreeMap::new();
+    let mut lacking: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
     erps.edit_replaced(|rel, origin, res| {
         let Some(at) = carried.get(rel).filter(|_| res.kind() == "VTF") else {
             return Ok(None);
@@ -89,6 +159,13 @@ pub fn reapply(
         if maps.is_empty() {
             return Ok(None);
         }
+        let vehicle = vehicle_of(&res.name);
+        let failed = |e: Error| {
+            Error::Resolve(format!(
+                "applying other addons' handling changes to {vehicle}, which {} replaces: {e}",
+                name(replacer)
+            ))
+        };
         if !references.contains_key(&at.reference) {
             references.insert(at.reference.clone(), ErpFile::open(&at.reference)?);
         }
@@ -96,41 +173,49 @@ pub fn reapply(
         let Some(stock) = reference.erp.resources.iter().find(|r| r.name == res.name) else {
             return Ok(None);
         };
-        let stock = reference.load(stock)?;
-        let vehicle = res.name.rsplit('/').next().unwrap_or(&res.name);
-        let (Ok(stock), Ok(file)) = (
-            Document::parse(&stock.fragments[0].data()?),
-            Document::parse(&res.fragments[0].data()?),
-        ) else {
-            lines.push(format!(
-                "handling {vehicle}: the file {origin} replaced it with can't be read; left as it is"
+        let stock = Document::parse(&reference.load(stock)?.fragments[0].data()?)?;
+        let Some(done) = put_back(res, &stock, &maps, origin, later, packer).map_err(failed)? else {
+            let owners: BTreeSet<String> = maps.iter().map(|m| name(owner(m))).collect();
+            warnings.push(format!(
+                "handling: the {vehicle} file {} puts in can't be read, so the changes of {} aren't in it",
+                name(replacer),
+                owners.into_iter().collect::<Vec<_>>().join(", ")
             ));
             return Ok(None);
         };
-        let mut out: Option<Resource> = None;
-        for m in maps {
-            let (plan, left) = match later(replacer, owner(m)) {
-                true => yielding(&m.plan, &file.root, &stock.root),
-                false => (m.plan.clone(), 0),
-            };
-            if left > 0 {
-                lines.push(format!(
-                    "handling {} {vehicle}: {left} change(s) left to {origin}, which loads later and sets the same value",
-                    m.id
-                ));
-            }
-            if let Some((new, applied)) = edit_resource(out.as_ref().unwrap_or(res), &plan, packer)? {
-                lines.push(format!(
-                    "handling {} -> {vehicle}: {} change(s) to the file {origin} replaced it with",
-                    m.id,
-                    applied.lines.len()
-                ));
-                lines.extend(applied.lines.iter().map(|l| format!("handling {vehicle}: {l}")));
-                out = Some(new);
-            }
+        lines.extend(done.lines);
+        for owner in done.lacking {
+            lacking
+                .entry((owner.to_owned(), replacer.to_owned()))
+                .or_default()
+                .insert(vehicle.to_owned());
         }
-        Ok(out)
-    })
+        Ok(done.resource)
+    })?;
+    for ((owner, replacer), vehicles) in lacking {
+        warnings.push(lacking_warning(&name(&owner), &name(&replacer), &vehicles));
+    }
+    Ok(())
+}
+
+fn lacking_warning(owner: &str, replacer: &str, vehicles: &BTreeSet<String>) -> String {
+    const NAMED: usize = 3;
+    let mut files = vehicles
+        .iter()
+        .take(NAMED)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if vehicles.len() > NAMED {
+        files.push_str(&format!(" and {} more", vehicles.len() - NAMED));
+    }
+    format!(
+        "handling: {replacer} replaces {files} without some of the fields {owner} changes, so those changes are missing there; the build log names them"
+    )
+}
+
+fn vehicle_of(resource: &str) -> &str {
+    resource.rsplit('/').next().unwrap_or(resource)
 }
 
 fn owner(map: &HandlingMap) -> &str {
@@ -140,29 +225,35 @@ fn owner(map: &HandlingMap) -> &str {
 /// `plan` without the changes that would set a value `file` already sets to something else than the game
 /// does, and how many those are. A scale or an addition builds on the file's value, so it stays.
 fn yielding(plan: &Plan, file: &Element, stock: &Element) -> (Plan, usize) {
-    let (mine, game) = (values(file), values(stock));
     let mut out = Plan::default();
     let mut left = 0;
     for step in &plan.steps {
-        let may_yield = matches!(step, Step::Leaf(_) | Step::Gears { .. } | Step::Upgrade { .. });
-        let taken = may_yield && {
+        let section = match step {
+            Step::Leaf(l) => Some(l.section),
+            Step::Gears { .. } => Some("GearBox"),
+            Step::Upgrade { .. } => Some("Upgrade"),
+            Step::Remove(_) | Step::OwnGears | Step::DrsHardware(_) => None,
+        };
+        let taken = section.is_some_and(|section| {
             let one = Plan {
                 steps: vec![step.clone()],
                 notes: Vec::new(),
             };
-            let after = |root: &Element| {
-                let mut root = root.clone();
-                one.apply(&mut root);
-                values(&root)
+            // Only the step's section is copied and walked, which is all the step can touch.
+            let after = |root: &mut Element| {
+                let before = values(root);
+                one.apply(root);
+                (before, values(root))
             };
-            let on_game = after(stock);
-            after(file).iter().any(|(at, new)| {
+            let (mine, on_file) = after(&mut part(file, section));
+            let (game, on_game) = after(&mut part(stock, section));
+            on_file.iter().any(|(at, new)| {
                 let (Some(own), Some(stock)) = (mine.get(at), game.get(at)) else {
                     return false;
                 };
                 !same(own, new) && !same(own, stock) && on_game.get(at).is_some_and(|v| same(v, new))
             })
-        };
+        });
         match taken {
             true => left += 1,
             false => out.steps.push(step.clone()),
@@ -171,12 +262,48 @@ fn yielding(plan: &Plan, file: &Element, stock: &Element) -> (Plan, usize) {
     (out, left)
 }
 
+/// A root holding only `section`'s elements.
+fn part(root: &Element, section: &str) -> Element {
+    Element {
+        kind: root.kind,
+        pad: 0,
+        name: Vec::new(),
+        attrs: Vec::new(),
+        children: root
+            .children
+            .iter()
+            .filter(|c| c.kind == Kind::Element && c.name == section.as_bytes())
+            .cloned()
+            .collect(),
+        end_pad: 0,
+    }
+}
+
 fn same(a: &[u8], b: &[u8]) -> bool {
     let number = |v: &[u8]| std::str::from_utf8(v).ok()?.trim().parse::<f64>().ok();
     a == b || number(a).is_some_and(|a| number(b) == Some(a))
 }
 
-/// Every `value` and `op` attribute under `root`, by where it is.
+/// The points of the curve `e` holds, as one value; `None` for an element that holds no curve.
+fn curve(e: &Element) -> Option<Vec<u8>> {
+    let mut out = String::new();
+    for v in e
+        .children
+        .iter()
+        .filter(|c| c.kind == Kind::Element && c.name == b"SplineElement")
+    {
+        for attr in [b"x".as_slice(), b"y"] {
+            let text = String::from_utf8_lossy(v.attr(attr).unwrap_or_default());
+            match text.trim().parse::<f64>() {
+                Ok(n) => out.push_str(&format!("{n},")),
+                Err(_) => out.push_str(&format!("{text},")),
+            }
+        }
+    }
+    (!out.is_empty()).then(|| out.into_bytes())
+}
+
+/// Every `value` and `op` attribute and every curve under `root`, by where it is.
 fn values(root: &Element) -> BTreeMap<String, Vec<u8>> {
     fn walk(e: &Element, at: &str, out: &mut BTreeMap<String, Vec<u8>>) {
         let mut seen: BTreeMap<(&[u8], &[u8]), usize> = BTreeMap::new();
@@ -194,7 +321,11 @@ fn values(root: &Element) -> BTreeMap<String, Vec<u8>> {
                     out.insert(format!("{path}@{attr}"), v.to_vec());
                 }
             }
-            walk(c, &path, out);
+            if let Some(points) = curve(c) {
+                out.insert(format!("{path}@curve"), points);
+            } else {
+                walk(c, &path, out);
+            }
         }
     }
     let mut out = BTreeMap::new();
@@ -205,6 +336,7 @@ fn values(root: &Element) -> BTreeMap<String, Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use swofty_formats::erp::{Fragment, STORED};
 
     fn el(name: &str, attrs: &[(&str, &str)], children: Vec<Element>) -> Element {
         Element {
@@ -242,5 +374,107 @@ mod tests {
         let (kept, left) = yielding(&plan, &car("800.0", "3"), &car("800", "1"));
         assert_eq!(left, 0);
         assert_eq!(kept.steps, plan.steps);
+    }
+
+    fn torque(points: &[(&str, &str)]) -> Element {
+        let points = points
+            .iter()
+            .map(|(x, y)| el("SplineElement", &[("x", x), ("y", y), ("op", "=")], Vec::new()))
+            .collect();
+        el(
+            "VTF",
+            &[],
+            vec![el(
+                "Engine",
+                &[],
+                vec![el("TorqueCurve", &[("numVertices", "2")], points)],
+            )],
+        )
+    }
+
+    #[test]
+    fn a_later_files_own_curve_stays_and_a_stock_curve_takes_the_records() {
+        let plan = Plan::from_record(&serde_json::json!({
+            "engine": { "torque_curve": [[0, 100], [9000, 700], [12000, 650]] }
+        }));
+        assert_eq!(plan.steps.len(), 1, "{:?}", plan.notes);
+        let stock = torque(&[("0", "90"), ("12000", "600")]);
+        let (kept, left) = yielding(&plan, &torque(&[("0", "95"), ("12000", "640")]), &stock);
+        assert_eq!((kept.steps.len(), left), (0, 1));
+        let (kept, left) = yielding(&plan, &torque(&[("0.0", "90"), ("12000", "600.0")]), &stock);
+        assert_eq!((kept.steps.len(), left), (1, 0));
+    }
+
+    fn data_len(res: &Resource) -> usize {
+        res.fragments[0].data().unwrap().len()
+    }
+
+    #[test]
+    fn ninety_four_files_and_twenty_records() {
+        let car = |shift: usize| Document {
+            root: el(
+                "VTF",
+                &[],
+                (0..20)
+                    .map(|s| {
+                        let leaves = (0..30)
+                            .map(|k| {
+                                let v = (k + shift).to_string();
+                                el(&format!("Key{k}"), &[("value", v.as_str())], Vec::new())
+                            })
+                            .collect();
+                        el(&format!("Section{s}"), &[], leaves)
+                    })
+                    .collect(),
+            ),
+            tail: Vec::new(),
+        };
+        const SECTIONS: [&str; 5] = ["Chassis", "Engine", "GearBox", "FuelTank", "FuelECU"];
+        let named = |shift: usize| {
+            let mut doc = car(shift);
+            for (s, section) in SECTIONS.iter().enumerate() {
+                doc.root.children[s].name = section.as_bytes().to_vec();
+            }
+            doc
+        };
+        let maps: Vec<HandlingMap> = (0..20)
+            .map(|i| HandlingMap {
+                id: format!("t.tune{i}/car"),
+                target: Target::Stock("car.erp".into()),
+                plan: Plan::from_record(&serde_json::json!({ "edits": (0..10)
+                    .map(|k| {
+                        let section = ["chassis", "engine", "gearbox", "fuel_tank", "fuel_ecu"][k % 5];
+                        serde_json::json!({ "path": format!("{section}.Key{}", (i + k) % 30), "value": i * 100 + k })
+                    })
+                    .collect::<Vec<_>>() })),
+                resources: None,
+                base: None,
+            })
+            .collect();
+        let maps: Vec<&HandlingMap> = maps.iter().collect();
+        let stock = named(0);
+        let data = named(1).to_bytes();
+        let res = Resource {
+            name: "eaid://p/teams/car/handling/car.vtf".into(),
+            kind: swofty_formats::erp::kind("VTF").unwrap(),
+            unk: vec![0; 4],
+            fragments: vec![Fragment::new(
+                *b"temp",
+                data.len() as u64,
+                0x10,
+                STORED,
+                data.clone(),
+            )],
+            hash: [0; 16],
+        };
+        let packer = Packer::default();
+        let began = std::time::Instant::now();
+        for _ in 0..94 {
+            let done = put_back(&res, &stock, &maps, "t.damage", &|_, _| true, &packer)
+                .unwrap()
+                .unwrap();
+            assert!(data_len(done.resource.as_ref().unwrap()) > 0);
+        }
+        println!("94 files, 20 records: {} ms", began.elapsed().as_millis());
     }
 }
