@@ -1,0 +1,13 @@
+name: Discover binaries
+
+on:
+  push:
+    branches: [ci/discover-shop-bin]
+
+jobs:
+  binaries:
+    name: Release binaries
+    uses: ./.github/workflows/release-binaries.yml
+    with:
+      ref: cecf3b475b022c81ce64135d5899f19804d931c5
+      retention-days: 3
