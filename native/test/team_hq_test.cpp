@@ -3,11 +3,12 @@
 // old scene, the HQ sub-task's unmet conditions, pending sub-tasks with what they wait for, all conditions met, unread
 // memory, unresolved patterns, the scene manager's parts (busy, idle, broken vectors, null pointers, an unproven build)
 // the long Entering lines, the front end cars (loading, not in the map, their request, their decals) and the game log
-// lines kept for the two reports, and the report kept back for waiting cars with its summary line. Built and run by native/test/run_tests.sh team_hq.
+// lines kept for the two reports, and the pending scene change: its own reports, its summary line and the line when it gets
+// through. Built and run by native/test/run_tests.sh team_hq.
 
 #include "core/diagnostics/load_stall_logic.hpp"
+#include "core/diagnostics/scene_change_logic.hpp"
 #include "core/diagnostics/team_hq_cars_logic.hpp"
-#include "core/diagnostics/team_hq_late_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
 #include "gamelog/recent.hpp"
 #include "gamelog/redact.hpp"
@@ -21,6 +22,7 @@
 namespace th = runtime::team_hq;
 namespace ms = runtime::menu_scene;
 namespace sl = runtime::session_loader;
+namespace sc = runtime::scene_change;
 
 static int g_fail;
 
@@ -334,14 +336,34 @@ static void front_end_car_decals()
     CHECK(!has(cars_report(m), "its decal service is"));
 }
 
-static th::Cars &look(Mem &m)
+static const sc::Copy kCopy{kImage, true, true, true, true};
+
+static const sc::Look &look(Mem &m, const sc::Copy &copy = kCopy)
 {
-    static th::Cars cars;
-    th::read_cars(m, kManager, true, kImage, cars);
-    return cars;
+    static sc::Look l;
+    sc::read_look(m, kManager, copy, l);
+    return l;
 }
 
-static void late_report_after_early_warnings()
+// A pending switch with a ready main scene and cars #0 and #1 spawning.
+static Mem switching()
+{
+    Mem m = with_cars();
+    m.put<uint64_t>(kManager + th::kMainPart, kBase + 0x57b8720);
+    part(m, kManager + th::kMainPart, 2, 2);
+    m.put<uint32_t>(kManager + ms::kChange, th::kPendingSwitch);
+    return m;
+}
+
+static void cars_ready(Mem &m)
+{
+    part(m, kCarVec, 2, 2);
+    part(m, kCarVec + th::kCarStride, 2, 2);
+}
+
+static sc::Result see(sc::Wait &w, Mem &m, uint64_t now) { return w.look(look(m), kCopy, "Team HQ", now); }
+
+static void scene_report_after_early_warnings()
 {
     namespace ls = runtime::load_stall;
     ls::Watch watch;
@@ -352,73 +374,108 @@ static void late_report_after_early_warnings()
     CHECK(watch.poll(17000 + ls::kFollowUpMs).report);
     CHECK(!watch.poll(17000 + 10 * ls::kFollowUpMs).report);
 
-    th::Late late;
-    Mem empty = game();
-    empty.map(kCarVec, th::kCarStride);
-    vector_bounds(empty, th::kCars, kCarVec, kCarVec);
-    CHECK(!late.due(look(empty), 20000));
-    Mem m = with_cars();
-    CHECK(!late.due(look(m), 90000));
-    CHECK(!late.due(look(m), 90000 + th::kCarWaitMs - 1));
-    CHECK(late.due(look(m), 90000 + th::kCarWaitMs));
-    CHECK(late.index() == 1);
-    CHECK(late.due(look(m), 90000 + th::kCarWaitMs + 1000));
-    late.taken(121000);
-    CHECK(!late.due(look(m), 500000));
-    m.put<uint8_t>(kRequest + 0, 3);
-    CHECK(late.due(look(m), 500000));
-    CHECK(late.index() == 2);
-    late.taken(500000);
-    part(m, kCarVec, 2, 2);
-    CHECK(!late.due(look(m), 600000));
-    late.restart();
-    CHECK(!late.due(look(m), 700000));
-}
-
-static void late_report_without_waiting_cars()
-{
-    th::Late late;
-    Mem m = with_cars();
-    CHECK(!late.due(look(m), 1000));
-    part(m, kCarVec, 2, 2);
-    part(m, kCarVec + th::kCarStride, 2, 2);
-    CHECK(!late.due(look(m), 20000));
-    CHECK(!late.due(look(m), 200000));
+    sc::Wait w;
+    Mem m = switching();
+    cars_ready(m);
+    part(m, kManager + th::kMainPart, 1, 0);
+    CHECK(see(w, m, 2000) == sc::Result::nothing);
+    CHECK(see(w, m, 2000 + sc::kPendingMs) == sc::Result::report);
+    CHECK(w.index() == 1);
+    w.taken(32000);
+    part(m, kManager + th::kMainPart, 2, 2);
     part(m, kCarVec, 1, 0);
-    CHECK(!late.due(look(m), 201000));
-    CHECK(late.longest(201000) == 0);
-
-    Mem none = game();
-    none.map(kCarVec, th::kCarStride);
-    vector_bounds(none, th::kCars, kCarVec, kCarVec);
-    CHECK(!late.due(look(none), 400000));
-    char line[512];
-    CHECK(!th::summary(look(none), th::Missing{}, 0, line, sizeof line));
-    CHECK(!line[0]);
+    CHECK(see(w, m, 90000) == sc::Result::nothing);
+    CHECK(see(w, m, 90000 + sc::kPendingMs - 1) == sc::Result::nothing);
+    CHECK(see(w, m, 90000 + sc::kPendingMs) == sc::Result::report);
+    CHECK(w.index() == 2);
+    w.taken(120000);
+    m.put<uint8_t>(kRequest, 3);
+    CHECK(see(w, m, 500000) == sc::Result::nothing);
 }
 
-static void late_report_with_unreadable_memory()
+static void scene_change_that_passes()
 {
-    th::Late late;
-    Mem m = with_cars();
-    CHECK(!late.due(look(m), 1000));
+    sc::Wait w;
+    Mem m = switching();
+    CHECK(see(w, m, 1000) == sc::Result::nothing);
+    cars_ready(m);
+    m.put<uint32_t>(kManager + ms::kChange, th::kIdle);
+    CHECK(see(w, m, 20000) == sc::Result::nothing);
+
+    m = switching();
+    CHECK(see(w, m, 30000) == sc::Result::nothing);
+    part(m, kCarVec, 2, 2);
+    CHECK(see(w, m, 70000) == sc::Result::report);
+    cars_ready(m);
+    m.put<uint32_t>(kManager + ms::kChange, th::kFadeOut);
+    see(w, m, 71000);
+    m.put<uint32_t>(kManager + ms::kChange, th::kIdle);
+    CHECK(see(w, m, 125000) == sc::Result::passed);
+    char line[sc::kLineMax];
+    w.passed_line(line, sizeof line);
+    CHECK(std::string(line) == "[stall] scene change got through after 95 s (Team HQ); last not ready: car #1 (id 0) of "
+                               "class F1_25.exe+0x57b87f0");
+    CHECK(see(w, m, 126000) == sc::Result::nothing);
+}
+
+static void scene_change_unreadable()
+{
+    sc::Wait w;
+    Mem m = switching();
+    CHECK(see(w, m, 1000) == sc::Result::nothing);
     Mem broken = game();
     broken.regions.erase(kManager);
-    CHECK(!late.due(look(broken), 20000));
-    CHECK(late.due(look(m), 1000 + th::kCarWaitMs));
+    CHECK(see(w, broken, 20000) == sc::Result::nothing);
+    Mem odd = switching();
+    odd.put<uint64_t>(kManager + th::kMainPart, 0x1234);
+    CHECK(!look(odd).read);
+    odd = switching();
+    odd.put<uint32_t>(kManager + ms::kChange, 9);
+    CHECK(!look(odd).read);
     m.regions.erase(kCarObject);
     m.regions.erase(kScene);
-    CHECK(late.due(look(m), 1000 + th::kCarWaitMs));
-    char line[512];
-    CHECK(th::summary(look(m), th::Missing{}, 30000, line, sizeof line));
-    CHECK(has(line, "Team HQ waits for car #0, 2 car(s) still loading after 30 s: what it waits for is not readable"));
+    CHECK(see(w, m, 1000 + sc::kPendingMs) == sc::Result::report);
+    char line[sc::kLineMax];
+    CHECK(sc::summary(look(m), "Team HQ", sc::Missing{}, 30000, line, sizeof line));
+    CHECK(has(line, "Team HQ waits for car #0 (id 0): state 1 spawning, wanted 0 unloaded (2 object(s) not ready) after 30 s"));
     m.regions.erase(kCarVec);
-    CHECK(!th::summary(look(m), th::Missing{}, 0, line, sizeof line));
+    CHECK(look(m).unread == 1);
+    CHECK(sc::summary(look(m), "Team HQ", sc::Missing{}, 0, line, sizeof line));
+    CHECK(has(line, "waits for something not readable: every object read is ready (change 3 ePendingSwitch)"));
 }
 
-static void late_summary_line()
+static void scene_change_bake()
 {
-    th::Missing missing;
+    constexpr uint64_t kService = 0x1020000, kList = 0x1030000, kComponent = 0x1050000, kPieces = 0x1051000;
+    Mem m = switching();
+    m.map(kService, 0x200);
+    m.map(kList, 0x100);
+    m.map(kComponent, 0x200);
+    m.map(kPieces, 0x80);
+    m.put<uint64_t>(kRequest + sl::kRequestService, kService);
+    m.put<uint8_t>(kService + sl::kServiceState, sc::kStateBake);
+    m.put<uint64_t>(kService + sl::kServiceDecalsBegin, kList);
+    m.put<uint64_t>(kService + sl::kServiceDecalsEnd, kList);
+    m.put<uint64_t>(kService + sc::kServiceComponent, kComponent);
+    m.put<uint8_t>(kComponent + sc::kComponentReady, 1);
+    m.put<uint64_t>(kComponent + sc::kPendingBegin, kPieces);
+    m.put<uint64_t>(kComponent + sc::kPendingBegin + 8, kPieces + 2 * sc::kPendingStride);
+    m.put<uint8_t>(kPieces + sc::kPieceFlag, 1);
+    char line[sc::kLineMax];
+    CHECK(sc::summary(look(m), "Team HQ", sc::Missing{}, 0, line, sizeof line));
+    CHECK(has(line, "its decal service is baking the stickers, 2 piece(s) still pending"));
+    std::vector<char> out(32768);
+    std::string r(out.data(), sc::text(look(m), kCopy, out.data(), out.size()));
+    CHECK(has(r, "ready +0x1a9 1, changed +0x1a8 0, pending +0x190: 2"));
+    CHECK(has(r, "piece #0: flag +0x18 1, object 0x0"));
+    m.regions.erase(kComponent);
+    CHECK(sc::summary(look(m), "Team HQ", sc::Missing{}, 0, line, sizeof line));
+    CHECK(has(line, "baking the stickers ("));
+}
+
+static void scene_change_text()
+{
+    sc::Missing missing;
     missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"asset_groups/a_p_da.assetgroup\").");
     missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"asset_groups/a_p_da.assetgroup\").");
     missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"\").");
@@ -428,15 +485,33 @@ static void late_summary_line()
     CHECK(missing.got == 2 && !missing.more);
     missing.line("[game] Asset group not found (requested-path=\"c\")");
     missing.line("[game] Asset group not found (requested-path=\"d\")");
-    CHECK(missing.got == th::kMissingPaths && missing.more);
+    CHECK(missing.got == sc::kMissingPaths && missing.more);
 
-    Mem m = with_cars();
-    char line[512];
-    CHECK(th::summary(look(m), missing, 0, line, sizeof line));
-    CHECK(has(line, "Team HQ waits for car #0 (vehicle 26), 2 car(s) still loading: its vehicle request is in state 4 "
-                    "Generating; asset groups not found: asset_groups/a_p_da.assetgroup, (an empty path), c and more"));
-    CHECK(th::summary(look(m), th::Missing{}, 0, line, sizeof line));
-    CHECK(has(line, "asset groups not found: none seen"));
+    Mem m = switching();
+    char line[sc::kLineMax];
+    CHECK(sc::summary(look(m), "Team HQ", missing, 0, line, sizeof line));
+    CHECK(has(line, "Team HQ waits for car #0 (id 0): its vehicle request is in state 4 Generating (2 object(s) not ready); "
+                    "asset groups not found: asset_groups/a_p_da.assetgroup, (an empty path), c and more"));
+
+    std::vector<char> out(32768);
+    constexpr uint64_t kName = 0x1040000;
+    m.text(kName, "podium_cam");
+    m.put<uint64_t>(kManager + sc::kCamera, kName);
+    std::string r(out.data(), sc::text(look(m), kCopy, out.data(), out.size()));
+    CHECK(has(r, "pending camera change +0x71b8: \"podium_cam\" (does not hold the change)"));
+    CHECK(has(r, "objects not ready: 2\n"));
+    CHECK(has(r, "    car #1 (id 0): "));
+    sc::Copy no_camera = kCopy;
+    no_camera.camera = false;
+    r.assign(out.data(), sc::text(look(m, no_camera), no_camera, out.data(), out.size()));
+    CHECK(has(r, "pending camera change +0x71b8: not available on this copy"));
+    const sc::Copy unproven{};
+    r.assign(out.data(), sc::text(look(m, unproven), unproven, out.data(), out.size()));
+    CHECK(has(r, "  not available on this copy\n"));
+    CHECK(!has(r, "car #"));
+    m.put<uint32_t>(kManager + ms::kChange, th::kIdle);
+    CHECK(!sc::summary(look(m), "Team HQ", missing, 0, line, sizeof line));
+    CHECK(!line[0]);
 }
 
 static void game_log_lines()
@@ -525,10 +600,11 @@ int main()
 {
     front_end_cars();
     front_end_car_decals();
-    late_report_after_early_warnings();
-    late_report_without_waiting_cars();
-    late_report_with_unreadable_memory();
-    late_summary_line();
+    scene_report_after_early_warnings();
+    scene_change_that_passes();
+    scene_change_unreadable();
+    scene_change_text();
+    scene_change_bake();
     game_log_lines();
     redacted_lines();
     {
