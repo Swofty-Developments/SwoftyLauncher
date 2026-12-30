@@ -664,10 +664,10 @@ static void look_walk()
     mem[ENTITY] = 0x643b08b0;
     expect(!walk(), "nor one that is not a game object");
     mem[ENTITY] = 0x140001000;
-    mem[ENTITY + 0x58] = RECORDS + 0x41;
+    mem[ENTITY + 0x58] = RECORDS + 0x48;
     expect(!walk(), "nor a list that is not whole records");
     mem[ENTITY + 0x58] = RECORDS + 0x40;
-    mem[RECORDS + 0x4] = 1;
+    mem[RECORDS + 0x4] = 1, mem[RECORDS + 0x8] = 0x00080000;
     expect(!walk(), "nor two human drivers");
 }
 
