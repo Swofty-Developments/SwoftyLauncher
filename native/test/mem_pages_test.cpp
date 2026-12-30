@@ -85,6 +85,7 @@ int main()
 
     auto *gone = static_cast<char *>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     gone[0x10] = 0x0a;
+    mem::invalidate(); // the address may be one refused just above
     uint8_t type = 0;
     expect(mem::readable(gone + 0x10, 1) && runtime::guarded_copy(uintptr_t(gone + 0x10), type) && type == 0x0a,
            "a guarded copy reads what is there");
