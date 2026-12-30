@@ -1,4 +1,9 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
 use super::database::{DbEdits, with_row_ids};
+use super::digests::times;
 use super::inputs::Inputs;
 use super::run::Run;
 use super::saved::Saved;
@@ -6,11 +11,12 @@ use super::setup::Setup;
 use super::tracks::track_files;
 use super::{
     ARCHIVE_AGE, ARCHIVE_BYTES, Built, FRAMES_AGE, OTHER_PROFILE_AGE, PACKED_AGE, PACKED_BYTES, PLAN_FILE,
-    Pipeline, SAVED_FILE, source_dir,
+    Pipeline, Plan, SAVED_FILE, source_dir,
 };
 use crate::addons::builtin::CORE_ID;
 use crate::asset::{Op, Source};
 use crate::online::multiplayer::fingerprint;
+use crate::parallel::{LOOKING, over_files};
 use crate::planner::{Target, waiting_lines};
 use crate::profile::conflicts::Report;
 use crate::{Result, io_err};
@@ -166,6 +172,8 @@ impl Pipeline<'_, '_> {
             let recorded = saved
                 .filter(|_| !row_ids_unsaved && broadcasts_ready)
                 .map_or(Ok(()), |saved| {
+                    // The record makes later builds reuse these files, so they are on the disk first.
+                    crate::durable::flush(&written(&store.root, &built.plan, run.started))?;
                     crate::write_json(&built.overlay.join(SAVED_FILE), &saved)
                 })
                 .and_then(|()| {
@@ -187,6 +195,33 @@ impl Pipeline<'_, '_> {
         }
         Ok(built)
     }
+}
+
+/// The files `plan` places from the folders builds write, the data folder's cache and the addons' data, that
+/// were written or linked since the build `started`.
+pub(super) fn written(root: &Path, plan: &Plan, started: SystemTime) -> Vec<PathBuf> {
+    // A file's time may come from a coarser clock than the one the start was read from.
+    let since = (started - Duration::from_secs(2))
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as i128);
+    let folders = [root.join("cache"), root.join("addon-data")];
+    let placed: Vec<&PathBuf> = [&plan.data, &plan.added, &plan.loader]
+        .into_iter()
+        .flat_map(|m| m.values())
+        .filter(|p| folders.iter().any(|dir| p.starts_with(dir)))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let new = over_files(&placed, LOOKING, |p| {
+        std::fs::metadata(p)
+            .is_ok_and(|m| m.is_file() && times(p, &m).is_none_or(|t| t.modified.max(t.changed) >= since))
+    });
+    placed
+        .into_iter()
+        .zip(new)
+        .filter(|(_, new)| *new)
+        .map(|(p, _)| p.clone())
+        .collect()
 }
 
 /// Records what the build made of each addon and writes the track files; a check records neither.

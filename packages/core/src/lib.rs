@@ -14,6 +14,7 @@ pub mod cache;
 pub mod catalog;
 pub mod data;
 pub mod diagnostics;
+mod durable;
 pub mod game_folder;
 pub mod games;
 pub mod home;

@@ -1596,14 +1596,15 @@ pub fn build_liveries(
         };
         let out = dir.join(&l.archive);
         let log = dir.join(".log");
-        if log.is_file() {
+        if log.is_file() && crate::durable::damaged(&out).is_none() {
             cached += 1;
         } else {
             edited += 1;
+            std::fs::remove_file(&log).ok();
             let mut lines = Vec::new();
             let written = edit_archive(&src, &group, &out, &mut lines, packer).and_then(|_| {
                 std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
-                std::fs::write(&log, lines.join("\n")).map_err(io_err(&log))
+                crate::durable::mark(&dir, &log, lines.join("\n").as_bytes())
             });
             if let Err(e) = written {
                 std::fs::remove_dir_all(&dir).ok();

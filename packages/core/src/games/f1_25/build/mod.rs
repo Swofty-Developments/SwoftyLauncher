@@ -339,6 +339,7 @@ fn build_pass(
     } = Start::read(store, profile, &addons, &shipped)?;
     let packer = swofty_formats::erp::Packer::cached(setup::packed_dir(store)).deferring(true);
     let run = Run {
+        started: std::time::SystemTime::now(),
         store,
         game,
         profile,
@@ -404,6 +405,8 @@ fn build_pass(
         return Ok(ControlFlow::Break(None));
     }
     run.cancel()?;
+    // The record goes first: a removal or a build that stops part way must not leave it beside other files.
+    std::fs::remove_file(pipeline.built.overlay.join(SAVED_FILE)).ok();
     std::fs::remove_dir_all(&pipeline.built.overlay).ok();
     pipeline.planner.leave_out_db(&left_out_db);
     for l in &pipeline.built.report.left_out_db {

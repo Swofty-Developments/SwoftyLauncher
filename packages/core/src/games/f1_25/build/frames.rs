@@ -158,6 +158,7 @@ fn contents(src: &Path, cache: &Path, archives: &Path, name: &str, read: &mut u6
     if let Some(key) = &seen
         && let Ok(digest) = std::fs::read_to_string(record(archives, key))
         && digest.len() == 64
+        && digest.bytes().all(|b| b.is_ascii_hexdigit())
     {
         crate::cache::mark_used(ArchiveEntry::at(archives, key).path());
         mark(archives, key);

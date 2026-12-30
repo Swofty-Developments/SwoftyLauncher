@@ -516,14 +516,16 @@ pub fn build_ers(
     let out = cache.join(stamp(maps, &archives, original)?);
     build.dir = Some(out.clone());
     let done = out.join(".done");
-    if !done.is_file() {
+    let damaged = |rel: &String| crate::durable::damaged(&out.join(rel)).is_some();
+    if !done.is_file() || archives.iter().any(damaged) {
+        std::fs::remove_file(&done).ok();
         let mut count = 0;
         for rel in &archives {
             cancel()?;
             count += edit_archive(&original(rel), maps, &out.join(rel), packer)?;
         }
         std::fs::create_dir_all(&out).map_err(io_err(&out))?;
-        std::fs::write(&done, count.to_string()).map_err(io_err(&done))?;
+        crate::durable::mark(&out, &done, count.to_string().as_bytes())?;
     }
     for rel in &archives {
         let dst = out.join(rel);

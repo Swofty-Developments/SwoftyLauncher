@@ -411,7 +411,11 @@ pub fn stamp(maps: &[MapUi], original: &dyn Fn(&str) -> PathBuf) -> Result<Strin
 }
 
 fn entry_complete(out: &Path, done: &Path, targets: &[String]) -> bool {
-    done.is_file() && targets.iter().all(|rel| out.join(rel).is_file())
+    done.is_file()
+        && targets.iter().all(|rel| {
+            let target = out.join(rel);
+            target.is_file() && crate::durable::damaged(&target).is_none()
+        })
 }
 
 pub type Lists = BTreeMap<String, BTreeSet<String>>;
@@ -558,6 +562,7 @@ pub fn build_ui(
     targets.dedup();
     let done = out.join(".done");
     if !entry_complete(&out, &done, &targets) {
+        std::fs::remove_file(&done).ok();
         let loaded: Vec<Map> = maps.iter().map(Map::load).collect::<Result<_>>()?;
         let mut edits: BTreeMap<String, HashMap<String, Resource>> = BTreeMap::new();
 
@@ -750,7 +755,7 @@ pub fn build_ui(
         let dir = dst.parent().expect("has parent");
         std::fs::create_dir_all(dir).map_err(io_err(dir))?;
         file.write(entries, &dst)?;
-        std::fs::write(&done, pads.join("\n")).map_err(io_err(&done))?;
+        crate::durable::mark(&out, &done, pads.join("\n").as_bytes())?;
     }
     let pads = std::fs::read_to_string(&done).map_err(io_err(&done))?;
     build.notes.extend(pads.lines().map(str::to_owned));
@@ -777,6 +782,9 @@ mod tests {
         assert!(!entry_complete(&out, &done, &targets));
         std::fs::write(out.join(ui_file("flow_car_monitor.erp")), b"x").unwrap();
         assert!(entry_complete(&out, &done, &targets));
+        std::fs::write(out.join(ui_file("databases.erp")), [0; 64]).unwrap();
+        assert!(!entry_complete(&out, &done, &targets), "a zeroed target");
+        std::fs::write(out.join(ui_file("databases.erp")), b"x").unwrap();
         std::fs::remove_file(&done).unwrap();
         assert!(!entry_complete(&out, &done, &targets));
         let _ = std::fs::remove_dir_all(&out);
