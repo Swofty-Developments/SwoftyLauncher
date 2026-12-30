@@ -441,8 +441,18 @@ std::string image_path(HANDLE process)
     return QueryFullProcessImageNameW(process, 0, path, &size) ? narrow(path, size) : std::string();
 }
 
+bool launched_on()
+{
+    char v[8] = {};
+    DWORD n = GetEnvironmentVariableA("SWOFTY_PERF_MEMORY", v, sizeof v);
+    return !(n && n < sizeof v && v[0] == '0');
+}
+
 void launched(const std::vector<memory::Process> &all, Minute &m)
 {
+    static const bool on = launched_on();
+    if (!on)
+        return;
     std::unordered_map<uint32_t, const memory::Process *> by_pid;
     for (const memory::Process &p : all)
         by_pid.emplace(p.pid, &p);
