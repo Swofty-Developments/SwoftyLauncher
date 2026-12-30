@@ -8,6 +8,7 @@
 
 namespace rg = career::resume_gate;
 namespace cs = career::saves;
+namespace rl = career::resume_list;
 
 static int fails;
 
@@ -128,7 +129,6 @@ static cs::SlotRead slot(uint64_t id, uint64_t guid, const char *name, uint8_t f
 
 static void list_rows()
 {
-    namespace rl = career::resume_list;
     auto es = rl::parse(R"({"resume_list":[
         {"index":0,"mode":"driver","key":"67cdf241e227f68c","ready":false,"status":"Missing: Beta"},
         {"index":1,"mode":"my_team","key":"7","ready":true,"status":"Ready"},
