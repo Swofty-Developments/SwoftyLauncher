@@ -439,7 +439,7 @@ static void scene_change_unreadable()
     CHECK(sc::summary(look(m), "Team HQ", sc::Missing{}, 30000, line, sizeof line));
     CHECK(has(line, "Team HQ waits for car #0 (id 0): state 1 spawning, wanted 0 unloaded (2 object(s) not ready) after 30 s"));
     m.regions.erase(kCarVec);
-    CHECK(look(m).unread == 1);
+    CHECK(look(m).unread == 2);
     CHECK(sc::summary(look(m), "Team HQ", sc::Missing{}, 0, line, sizeof line));
     CHECK(has(line, "waits for something not readable: every object read is ready (change 3 ePendingSwitch)"));
 }

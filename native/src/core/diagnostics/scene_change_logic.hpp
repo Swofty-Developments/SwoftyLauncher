@@ -436,6 +436,7 @@ public:
         std::snprintf(scene_, sizeof scene_, "%s", scene);
         Seen next[kItems];
         uint64_t signature = l.change;
+        bool settled = false;
         stall_order::Out names(l.got ? last_ : nullptr, sizeof last_);
         for (size_t i = 0; i < l.got; i++) {
             const Item &item = l.item[i];
@@ -446,6 +447,7 @@ public:
                 if (seen_[k].key == s.key)
                     s.since = seen_[k].since;
             if (now - s.since >= kPendingMs) {
+                settled = true;
                 const th::Car *c = item.car >= 0 ? &l.cars[item.car] : nullptr;
                 const Bake *b = item.car >= 0 ? &l.bake[item.car] : nullptr;
                 for (uint64_t v :
@@ -469,7 +471,7 @@ public:
         now_signature_ = signature;
         if (now - since_ < kPendingMs || reports_ >= kReportsPerChange || total_ >= kMaxReports)
             return Result::nothing;
-        if (!reports_ || (signature != signature_ && now - taken_at_ >= kGapMs))
+        if (!reports_ || (settled && signature != signature_ && now - taken_at_ >= kGapMs))
             return Result::report;
         return Result::nothing;
     }
