@@ -628,11 +628,7 @@ static void calendar_walk()
 // source.
 static void saving_reads_no_calendar()
 {
-    // __FILE__ is as the build named it: the unit graph gives a path, run_career_list_test.sh the bare name from test/.
-    std::string dir = __FILE__;
-    size_t slash = dir.find_last_of("/\\");
-    dir.resize(slash == std::string::npos ? 0 : slash + 1);
-    std::ifstream file(dir + "../src/core/career/career_saves.cpp");
+    std::ifstream file("../src/core/career/career_saves.cpp");
     std::string source{std::istreambuf_iterator<char>(file), {}};
     auto body = [&](const char *head) {
         size_t from = source.find(head);
