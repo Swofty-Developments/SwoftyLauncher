@@ -693,12 +693,12 @@ pub struct Dropped {
 }
 
 /// Deletes the originals backed up for other game builds that `id`'s record replaces with its own backup of
-/// the same file, which a game update leaves behind. That backup must be Steam's file and whole: one recorded at
-/// first sight may hold changes, and [`older_originals`] then has the clean copy. The rest stay as well: a file
-/// `id` has no such backup of, anything another record or an open journal names, and every original of a build a copy of the
-/// game may still have (see [`builds`](super::builds)). Nothing goes while that or a record can't be read or
-/// a record is being rebuilt, nor next to a damaged journal, whose originals nobody knows. The caller holds the
-/// session lock.
+/// the same file. A game update leaves them behind, and so does going back to an older build. That backup must
+/// be Steam's file and whole: one recorded at first sight may hold changes, and [`older_originals`] then has the
+/// clean copy. The rest stay as well: a file `id` has no such backup of, anything another record or an open
+/// journal names, and every original of a build a copy of the game may still have (see
+/// [`builds`](super::builds)). Nothing goes while that or a record can't be read, while a record is being
+/// rebuilt, or next to a damaged journal, whose originals nobody knows. The caller holds the session lock.
 pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
     drop_superseded_with(data, id, remove_object)
 }
@@ -1065,6 +1065,30 @@ mod tests {
             drop_superseded(&data, &two).unwrap(),
             Dropped { files: 1, bytes: 5 }
         );
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn going_back_to_an_older_build_drops_the_newer_ones_originals() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up(
+            "downgrade",
+            &[(&one, &[("a", "a one")]), (&two, &[("a", "a two")])],
+        );
+        let game = data.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        let exe = game.join(crate::GAME_EXE);
+        for id in [&one, &two] {
+            crate::game_folder::builds::seen(&data, &exe, &id.exe_sha256).unwrap();
+        }
+        assert!(objects.has(&sha256_bytes(b"a two")));
+        crate::game_folder::builds::seen(&data, &exe, &one.exe_sha256).unwrap();
+        assert_eq!(
+            drop_superseded(&data, &one).unwrap(),
+            Dropped { files: 1, bytes: 5 }
+        );
+        assert!(objects.has(&sha256_bytes(b"a one")) && !objects.has(&sha256_bytes(b"a two")));
+        assert_eq!(drop_superseded(&data, &two).unwrap(), Dropped::default());
         std::fs::remove_dir_all(&data).ok();
     }
 

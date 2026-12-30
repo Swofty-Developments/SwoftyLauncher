@@ -428,19 +428,19 @@ pub(crate) struct Session<'a> {
 const PLAYED: Duration = Duration::from_secs(300);
 
 impl Session<'_> {
-    /// Deletes the originals an older game build left behind, once a session with this build went well.
-    fn drop_old_originals(&self) {
+    /// Deletes the originals another game build left behind, once a session with this build went well.
+    fn drop_other_originals(&self) {
         if !self.played {
             return;
         }
         match swofty_core::game_folder::baseline::drop_superseded(&self.store.root, &self.game.identity) {
             Ok(d) if d.files > 0 => info(&format!(
-                "deleted {} original game file(s) of older F1 25 versions, {} MB; this version has its own",
+                "deleted {} original game file(s) of other F1 25 versions, {} MB; this version has its own",
                 d.files,
                 d.bytes / 1_000_000
             )),
             Ok(_) => {}
-            Err(e) => info(&format!("kept the originals of older F1 25 versions: {e:#}")),
+            Err(e) => info(&format!("kept the originals of other F1 25 versions: {e:#}")),
         }
     }
 }
@@ -479,7 +479,7 @@ impl Drop for Session<'_> {
             match inst.retain_install(id, hash) {
                 Ok(true) => {
                     info("Mods remain applied for the next Play");
-                    self.drop_old_originals();
+                    self.drop_other_originals();
                     crate::commands::build::print_phases();
                     return;
                 }
@@ -504,7 +504,7 @@ impl Drop for Session<'_> {
                         swofty_core::addons::storage::dir(&self.store.root).display()
                     ));
                 }
-                self.drop_old_originals();
+                self.drop_other_originals();
             }
             Err(e) => info(&format!(
                 "rollback failed{}; the next swofty run or launcher start retries it, or run swofty restore: {e:#}",
