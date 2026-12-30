@@ -28,7 +28,8 @@ int main()
     expect(proton.mib == 500 && proton.working_set, "the working set where Wine leaves private bytes at 0");
     expect(!loader_memory(0, 300 * mib, 500 * mib).mib && !loader_memory(1, 0, 0).mib, "nothing where neither can be read");
 
-    std::string said = line(proton, loader_memory(1, 0, 510 * mib), loader_memory(1, 0, 900 * mib), loader_memory(1, 0, 905 * mib));
+    std::string said =
+        line(proton, loader_memory(1, 0, 510 * mib), loader_memory(1, 0, 900 * mib), loader_memory(1, 0, 905 * mib));
     expect(said.find("memory: working set 500 MiB before the addons; core +10, addons +390, mixin commit +5") == 0, said);
     said = line(windows, windows, windows, windows);
     expect(said.find("memory: private 300 MiB") == 0, said);
