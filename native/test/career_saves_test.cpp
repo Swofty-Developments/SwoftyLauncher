@@ -634,6 +634,18 @@ static void calendar_walk()
 
 // The crash of report 11440 was a calendar read on a save worker. The handler needs the game to run, so this reads its
 // source.
+static void sponsor_codes()
+{
+    cs::Index ix;
+    auto held = [&] { return swofty::json::dump((*ix.find("m:1"))["sponsors"]); };
+    ix.sponsors("m:1", {"stock", "acme"}, {"stock", "acme"});
+    expect(held() == R"(["acme","stock"])", "the team's sponsors are listed");
+    ix.sponsors("m:1", {"stock"}, {"stock"});
+    expect(held() == R"(["acme","stock"])", "one the game no longer defines stays: it drops the record while loading");
+    ix.sponsors("m:1", {"stock"}, {"stock", "acme"});
+    expect(held() == R"(["stock"])", "one it defines and the team lacks goes");
+}
+
 static void saving_reads_no_calendar()
 {
     std::ifstream file("../src/core/career/career_saves.cpp");
@@ -660,6 +672,7 @@ int main()
     calendar_needs();
     calendar_walk();
     saving_reads_no_calendar();
+    sponsor_codes();
     printf("career saves: %d failed\n", fails);
     return fails ? 1 : 0;
 }

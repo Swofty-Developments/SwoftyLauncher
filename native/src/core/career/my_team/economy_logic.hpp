@@ -518,6 +518,56 @@ inline bool read_sponsors(const Mem &m, uint64_t comp, uint32_t team, std::vecto
     return false;
 }
 
+constexpr size_t SPONSOR_DEFS = 0x500, DEF_CODE = 0x10, MAX_SPONSOR_DEFS = 4096, MAX_SPONSOR_CODES = 512;
+
+struct SponsorCodes {
+    // The sponsors the team has a record for, and every sponsor the game has a definition for.
+    std::vector<std::string> recorded, defined;
+};
+
+// Nothing when any of it does not read: part of a list would forget a sponsor the game still knows.
+inline bool read_sponsor_codes(const Mem &m, uint64_t comp, uint32_t team, SponsorCodes &out)
+{
+    out = {};
+    uint64_t db = 0, tb = 0;
+    size_t dn = 0, tn = 0;
+    if (!array(m, comp + SPONSOR_DEFS, 8, MAX_SPONSOR_DEFS, db, dn) || !dn ||
+        !array(m, comp + SPONSOR_TEAMS, SPONSOR_TEAM_SIZE, MAX_SPONSOR_TEAMS, tb, tn))
+        return false;
+    auto code = [&](uint64_t at, std::vector<std::string> &to) {
+        uint64_t name = 0;
+        if (!m.get(at, name))
+            return false;
+        std::string s = c_string(m, name);
+        if (s.empty())
+            return false;
+        to.push_back(std::move(s));
+        return true;
+    };
+    for (size_t i = 0; i < dn; ++i) {
+        uint64_t def = 0;
+        if (!m.get(db + i * 8, def) || !def || !code(def + DEF_CODE, out.defined))
+            return false;
+    }
+    for (size_t t = 0; t < tn; ++t) {
+        uint64_t rec = tb + t * SPONSOR_TEAM_SIZE;
+        uint32_t key = 0;
+        if (!m.get(rec + SPONSOR_TEAM_KEY, key))
+            return false;
+        if (!same_key(key, team))
+            continue;
+        uint64_t sb = 0;
+        size_t sn = 0;
+        if (!array(m, rec + SPONSOR_LIST, SPONSOR_SIZE, MAX_SPONSOR_CODES, sb, sn))
+            return false;
+        for (size_t i = 0; i < sn; ++i)
+            if (!code(sb + i * SPONSOR_SIZE + SPONSOR_NAME, out.recorded))
+                return false;
+        return true;
+    }
+    return false;
+}
+
 inline const Sponsor *primary_sponsor(const std::vector<Sponsor> &v)
 {
     for (auto &s : v)

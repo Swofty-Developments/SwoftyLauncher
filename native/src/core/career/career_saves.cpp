@@ -20,6 +20,7 @@
 #include "core/career/calendar_needs_logic.hpp"
 #include "core/career/career_entity.hpp"
 #include "core/career/career_saves_logic.hpp"
+#include "core/career/my_team/my_team.hpp"
 #include "core/hooks/core_events.hpp"
 #include "core/hooks/hooks.hpp"
 #include "core/registry/table.hpp"
@@ -316,11 +317,15 @@ int on_loaded(void *, SwoftyHookCall *)
     if (!f || !f->career || f->career->id.empty())
         return 0;
     CalendarOwners owners = calendar_owners();
+    std::vector<std::string> recorded, defined;
+    const bool sponsors = career::my_team::sponsor_codes(recorded, defined);
     std::lock_guard<std::mutex> g(mu);
     if (current_id != f->career->id)
         name_locked(f->career->id);
     refresh_locked(*f);
     calendar_needs_locked(owners);
+    if (sponsors)
+        index_.sponsors(current_id, recorded, defined);
     if (flush_locked())
         swofty::log("[saves] career %s is in the career index (%zu career(s))", current_id.c_str(), index_.size());
     return 0;

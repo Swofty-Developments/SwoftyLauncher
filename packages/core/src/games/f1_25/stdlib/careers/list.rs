@@ -57,6 +57,11 @@ pub struct ResumeRow {
     pub played: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addons: Vec<RowAddon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sponsors: Vec<super::MissingSponsor>,
+    /// The missing sponsors are all that keeps the row from being ready.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sponsors_only: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +92,15 @@ fn wanted_from(value: Option<&str>) -> bool {
     value != Some("0")
 }
 
+fn only_sponsors(n: &CareerNeeds) -> bool {
+    !n.sponsors.is_empty()
+        && pill(&CareerNeeds {
+            sponsors: Vec::new(),
+            ..n.clone()
+        })
+        .1 == READY
+}
+
 fn pill(n: &CareerNeeds) -> (String, &'static str) {
     let mut parts: Vec<String> = Vec::new();
     let mut severity = READY;
@@ -114,6 +128,13 @@ fn pill(n: &CareerNeeds) -> (String, &'static str) {
     }
     if let Some(m) = &n.missing_rows {
         parts.push(m.text());
+        if severity == READY {
+            severity = VERSION;
+        }
+    }
+    if !n.sponsors.is_empty() {
+        let names: Vec<&str> = n.sponsors.iter().map(|s| s.name.as_str()).collect();
+        parts.push(format!("Missing sponsor: {}", names.join(", ")));
         if severity == READY {
             severity = VERSION;
         }
@@ -487,6 +508,8 @@ pub fn resume_rows(
                 race: c.slot.round.map(|r| i64::from(r) + 1),
                 played: Some(c.slot.last_played),
                 addons,
+                sponsors: n.map(|n| n.sponsors.clone()).unwrap_or_default(),
+                sponsors_only: n.is_some_and(only_sponsors),
             }
         })
         .collect();
@@ -657,6 +680,7 @@ pub fn kept_modes(m: &Manifest) -> BTreeSet<String> {
 /// The needs and rows of the list for the profile `order` loads: the careers of `saved`, named from the database the
 /// build wrote in `build` with its id `aliases`, and what each needs from the career index in the data folder.
 /// `None` when that database cannot be read.
+#[allow(clippy::too_many_arguments)]
 pub fn resume_list_for(
     store: &crate::store::Store,
     game: &crate::install::Game,
@@ -665,6 +689,7 @@ pub fn resume_list_for(
     order: &[&crate::manifest::AddonManifest],
     aliases: crate::row_ids::IdAliases,
     pending: Option<&swofty_formats::lng::Lng>,
+    added_sponsors: &BTreeMap<String, String>,
 ) -> Option<(Vec<CareerNeeds>, Vec<ResumeRow>)> {
     let on: Vec<String> = order.iter().map(|m| m.id.clone()).collect();
     let registry = crate::row_ids::registry_rows(&store.root, Some(&game.dir), &on);
@@ -686,6 +711,9 @@ pub fn resume_list_for(
         .map(|c| (key_of(&c.slot), c.mode.clone()))
         .collect();
     super::mark_unowned_modes(&mut needs, &kept, &installed, &super::mode_owners(&index));
+    super::sponsors::record(&store.root, added_sponsors, names.sponsors());
+    let owners = super::sponsors::read(&store.root);
+    super::sponsors::mark_missing_sponsors(&mut needs, &careers, names.sponsors(), &owners, &on, &installed);
     let mut rows = resume_rows(&saved.careers, &saved.created, &needs, &names);
     let season_teams = super::season_teams::SeasonTeams::of(store, order);
     super::season_teams::rename(&mut rows, &saved.careers, &careers, &season_teams);
@@ -778,6 +806,7 @@ mod tests {
             missing_rows: rows,
             missing_mode: None,
             unowned: false,
+            sponsors: Vec::new(),
         }
     }
 

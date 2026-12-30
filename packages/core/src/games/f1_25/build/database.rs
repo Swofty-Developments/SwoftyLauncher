@@ -632,6 +632,7 @@ impl Pipeline<'_, '_> {
             .warnings
             .extend(season_limits(&db.db, &db.shipped_db, &copies, planner, run));
         built.row_ids = added_row_ids(&db.db, &copies);
+        built.sponsors = added_sponsors(&db.db, &copies);
         for (addon, n) in inputs
             .lent_ids
             .iter()
@@ -798,6 +799,18 @@ fn season_limits(
     out.extend(track_layers(db, &owner, &name));
     out.extend(body_types(db, &owner, &name));
     out
+}
+
+// The code of each sponsor an addon adds, with that addon.
+fn added_sponsors(db: &Gvdb, copies: &[crate::dbedit::deps::Copy]) -> BTreeMap<String, String> {
+    copies
+        .iter()
+        .filter(|c| c.addon != CORE_ID && c.row.starts_with("sponsors.sponsors.sponsor_"))
+        .filter_map(|c| {
+            let code = db.get_text(&format!("{}._metadata_", c.row))?;
+            Some((code, c.addon.clone()))
+        })
+        .collect()
 }
 
 // Each addon's added rows of top-level tables with a stat id, as `<table>.<row>/<label>` to its id.

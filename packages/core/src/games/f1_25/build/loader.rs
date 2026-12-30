@@ -270,6 +270,7 @@ impl Pipeline<'_, '_> {
                         order.as_slice(),
                         aliases,
                         pending.as_ref(),
+                        &built.sponsors,
                     ) {
                         Some((needs, rows)) => {
                             built.lines.push(format!(
