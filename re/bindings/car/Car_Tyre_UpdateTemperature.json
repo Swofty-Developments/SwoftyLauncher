@@ -7,9 +7,9 @@
   "addr": "0x1446b7b70",
   "level": "L2",
   "subsystem": "car",
-  "proto": "-",
+  "proto": "void Car_Tyre_UpdateTemperature(void *tyre_state, void *wheel, float dt)",
   "evidence": "decomp:re/decomp/1446b7b70.c;xref:0x1409d54b4,0x1446b5914",
-  "notes": "Per-step (dt=param_3) thermal update of a tyre: heat input from load/slip terms, cooling incl. constants 273.15, 393.15, 423.15 and 2257.0 (water evaporation term), clamps by tyre-config ranges at cfg+0x690..0x6c4; writes float at this+0x64/0x68 and (if param_1[1]+0x9f40 > 0xc) a 0..1 value at this+0x8c. 0x1409d54b4 is an xor-obfuscated pointer store."
+  "notes": "Per-step (dt=param_3) thermal update of a tyre: heat input from load/slip terms, cooling incl. constants 273.15, 393.15, 423.15 and 2257.0 (water evaporation term), clamps by tyre-config ranges at cfg+0x690..0x6c4; writes float at this+0x64/0x68 and (if param_1[1]+0x9f40 > 0xc) a 0..1 value at this+0x8c. 0x1409d54b4 is an xor-obfuscated pointer store. | proto: rcx = wheel object + 8 (as Car_Tyre_UpdateWear), rdx the wheel object, xmm2 step seconds; return unused by its call at 0x1446b5914."
  },
  "signature": {
   "id": "car.tyre_update_temperature",

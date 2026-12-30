@@ -1,15 +1,15 @@
 {
  "schema": 1,
- "name": "Game_SessionResultsContainerViewModel_SetupNextState",
+ "name": "Game_SessionResultsContainerViewModel_HandleCommand",
  "table": "functions",
  "author": "kb-import",
  "row": {
   "addr": "0x141d92230",
   "level": "L2",
   "subsystem": "game",
-  "proto": "-",
+  "proto": "uint64_t Game_SessionResultsContainerViewModel_HandleCommand(void *vm, uint32_t **cmd, void *data)",
   "evidence": "decomp:re/decomp/141d92230.c;str:s_SessionResultsContainerViewModel_SetupNextState;xref:0x14574bb00",
-  "notes": "Vtable cell 0x14574bb00. Switch on hashed event id **param_2: 0xf3b9a5b = inlined setupNextState (log '...setupNextState' '%s setting to %s', sets '#session.post_race_next_state'), 0x6370e070 'instant_race_setup', 0x2062deb7 'close', 0x4d1424c3 'current_tab' (tail jmp 0x14431f6b0); others fire 'to_score_screen','to_standings','close_container','no_panel_shown'. setupNextState is one case -> renamed. (lane owner review requested) Better name: Game_SessionResultsContainerViewModel_HandleEvent (bound record keeps its name)."
+  "notes": "Vtable cell 0x14574bb00. Switch on hashed event id **param_2: 0xf3b9a5b = inlined setupNextState (log '...setupNextState' '%s setting to %s', sets '#session.post_race_next_state'), 0x6370e070 'instant_race_setup', 0x2062deb7 'close', 0x4d1424c3 'current_tab' (tail jmp 0x14431f6b0); others fire 'to_score_screen','to_standings','close_container','no_panel_shown'. setupNextState is one case -> renamed. (lane owner review requested) Better name: Game_SessionResultsContainerViewModel_HandleEvent (bound record keeps its name). | renamed from ..._SetupNextState: setupNextState is one inlined case; vtable slot 16 (cell 0x14574bb00), *cmd points at the command hash (null is ignored), r8 is read on one path; command 0x505aa8b2 saves the replay."
  },
  "signature": {
   "id": "game.session_results_container_view_model_setup_next_state",
@@ -23,7 +23,7 @@
   "target": "0x141d92230",
   "kind": "func_start",
   "names": [
-   "Game_SessionResultsContainerViewModel_SetupNextState"
+   "Game_SessionResultsContainerViewModel_HandleCommand"
   ],
   "verified": [
    {

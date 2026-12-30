@@ -6,10 +6,10 @@
  "row": {
   "addr": "0x146ca5500",
   "type": "void*",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "vm",
   "evidence": "decomp:re/decomp/144284af0.c;xref:0x144284b09,0x144285103,0x1442851ce+1278",
-  "notes": "UI system singleton; (*g)->vt[0x68]() returns the binding manager (map at +0xe0..+0x134, message queue at +0x38)"
+  "notes": "UI system singleton; (*g)->vt[0x68]() returns the binding manager (map at +0xe0..+0x134, message queue at +0x38) | L2: read as a pointer to the object, then its vtable called (mov rcx,[g]; mov rax,[rcx]; call [rax+0x48] at 0x1406a73bd)."
  },
  "signature": {
   "id": "vm.ui_system",

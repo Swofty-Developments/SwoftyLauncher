@@ -1518,6 +1518,8 @@ inline constexpr address<"Game_UI_BroadcastGridRundownViewModel"> Game_UI_Broadc
 inline constexpr address<"Game_UI_BroadcastGridRundownViewModel_2"> Game_UI_BroadcastGridRundownViewModel_2{}; // L2 experimental
 inline constexpr address<"Game_UiMessageScreen_Destructor"> Game_UiMessageScreen_Destructor{}; // L2 experimental
 inline constexpr address<"Game_UiMessage_Close_Thunk"> Game_UiMessage_Close_Thunk{}; // L2 experimental
+using Game_UiMessage_DisplayMessage_t = void *(void *system, void *out_handle, void *message_id, void *callback, const char *arg5, uint64_t arg6);
+inline constexpr fn<"Game_UiMessage_DisplayMessage", Game_UiMessage_DisplayMessage_t> Game_UiMessage_DisplayMessage{}; // L2 experimental
 using Game_Update_WeatherTimelineScalar_t = void(void *weather_owner);
 inline constexpr fn<"Game_Update_WeatherTimelineScalar", Game_Update_WeatherTimelineScalar_t> Game_Update_WeatherTimelineScalar{}; // L2 experimental
 inline constexpr address<"Game_VehicleAntiStallSystem_GetStateByPlayerId"> Game_VehicleAntiStallSystem_GetStateByPlayerId{}; // L2 experimental

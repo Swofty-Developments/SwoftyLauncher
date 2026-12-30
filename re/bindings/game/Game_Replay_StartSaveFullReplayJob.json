@@ -1,0 +1,40 @@
+{
+ "schema": 1,
+ "name": "Game_Replay_StartSaveFullReplayJob",
+ "table": "functions",
+ "author": "kb-import",
+ "row": {
+  "addr": "0x142c46880",
+  "level": "L2",
+  "subsystem": "game",
+  "proto": "bool Game_Replay_StartSaveFullReplayJob(void *self, const uint16_t *name)",
+  "evidence": "decomp:re/decomp/142c46880.c;xref:0x141d2db24,0x141d2eb19,0x141d922ae;decomp:re/decomp/142c46880.c;xref:0x141d2db24,0x141d2eb19,0x141d922ae",
+  "notes": "Returns 0 unless byte self+0x6e1 and ptr self+0x150 are set. Enters CS self+0x118, reads int +0x48 of the object at self+0x150 under its own CS (+0x18); if non-zero returns 0. Else clears self+0x479, copies up to 255 UTF-16 chars of name (NULL -> empty) to a stack buffer, memcpy 0x200 bytes to self+0x498, self+0x490 = that buffer, self+0x488 = 0x100, then calls thunk 0x14391da30(self+0x150, 0x142c46a00, self) and returns result==0. Worker 0x142c46a00 logs \"saveFullReplay(%S) took %f seconds (%.2f ms)\"."
+ },
+ "signature": {
+  "id": "game.replay_start_save_full_replay_job",
+  "section": ".xtls",
+  "pattern": "41 56 56 57 53 48 81 EC 38 02 00 00 80 B9 E1 06 00 00 00",
+  "match": "0x142c46880",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142c46880",
+  "kind": "func_start",
+  "names": [
+   "Game_Replay_StartSaveFullReplayJob"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "bindings-0d14",
+    "how": "static"
+   }
+  ],
+  "used_by": []
+ },
+ "verify": [],
+ "proofs": []
+}

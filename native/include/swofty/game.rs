@@ -5312,6 +5312,14 @@ pub type Game_UITrack_Apply_DevContractTrack_t = unsafe extern "C" fn(self_: *mu
 pub type Game_UITrack_FindTrackInfoWithFallback_t =
     unsafe extern "C" fn(contract: *mut c_void, track_name: *const c_char);
 pub type Game_UITrack_Select_DefaultTrack_t = unsafe extern "C" fn(self_: *mut c_void, cfg: *mut c_void);
+pub type Game_UiMessage_DisplayMessage_t = unsafe extern "C" fn(
+    system: *mut c_void,
+    out_handle: *mut c_void,
+    message_id: *mut c_void,
+    callback: *mut c_void,
+    arg5: *const c_char,
+    arg6: u64,
+) -> *mut c_void;
 pub type Game_Update_WeatherTimelineScalar_t = unsafe extern "C" fn(weather_owner: *mut c_void);
 pub type Game_VehiclePlacementSystem_Connect_t =
     unsafe extern "C" fn(self_: *mut c_void, owner: *mut c_void, registry: *mut c_void) -> u32;
@@ -15280,6 +15288,11 @@ pub mod bindings {
     };
     pub const Game_UiMessage_Close_Thunk: Binding = Binding {
         id: "Game_UiMessage_Close_Thunk",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_UiMessage_DisplayMessage: Binding = Binding {
+        id: "Game_UiMessage_DisplayMessage",
         kind: "func",
         status: Status::Experimental,
     };
