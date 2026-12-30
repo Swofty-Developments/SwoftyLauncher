@@ -324,7 +324,7 @@ impl Carousel {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Duration, drags, eased, glide_time, paged, rest, speed};
 
     #[test]
     fn a_press_that_stays_put_is_a_click_and_one_that_travels_is_a_drag() {

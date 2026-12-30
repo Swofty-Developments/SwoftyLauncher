@@ -469,7 +469,7 @@ impl Shell {
                         Head::Tiles(row) => this.tile_row(row, width, p, cx),
                         Head::Strip(strip) => this.landing_strip(strip, width, p, cx),
                         Head::All => this.all_heading(count.clone(), width, p).into_any_element(),
-                        Head::Title => this.list_heading(&query, count.clone(), width, p, cx),
+                        Head::Title => this.discover_heading(&query, count.clone(), width, p, cx),
                     });
                 }
                 let start = (row - header_rows) * columns;
@@ -502,7 +502,7 @@ impl Shell {
 
     /// The heading over a list: the landing row it came from, the player's own it is filtered to or its category,
     /// then the creators a search found.
-    fn list_heading(
+    fn discover_heading(
         &self,
         query: &Query,
         count: String,

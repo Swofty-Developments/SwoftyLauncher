@@ -552,7 +552,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Card, Duration, Featured, REFRESH, RETRY, cards, countdown, due};
 
     #[test]
     fn the_countdown_reads_days_then_two_digit_hours_minutes_and_seconds() {

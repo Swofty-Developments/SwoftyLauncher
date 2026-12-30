@@ -250,7 +250,7 @@ fn side_row(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Addon, Tally, tally};
 
     fn addon(id: &str, category: &str) -> Addon {
         serde_json::from_value(serde_json::json!({ "id": id, "name": id, "category": category })).unwrap()
