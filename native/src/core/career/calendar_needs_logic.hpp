@@ -88,6 +88,10 @@ template <class Read> std::optional<std::set<uint16_t>> weekend_ids(uintptr_t co
     return out;
 }
 
+// Whether a calendar with `weekends` race weekends is whole enough to say an addon owns none of it. A partly built one
+// has fewer than the championship has rounds; with no rounds read there is nothing to hold it against.
+inline bool may_remove(size_t weekends, size_t rounds) { return rounds && weekends >= rounds; }
+
 struct Session {
     std::string profile;
     std::set<std::string> active;

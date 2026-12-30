@@ -87,11 +87,12 @@ int main()
     gone[0x10] = 0x0a;
     mem::invalidate(); // the address may be one refused just above
     uint8_t type = 0;
-    expect(mem::readable(gone + 0x10, 1) && runtime::guarded_copy(uintptr_t(gone + 0x10), type) && type == 0x0a,
-           "a guarded copy reads what is there");
+    expect(mem::readable(gone + 0x10, 1), "the page to be freed is readable");
+    expect(runtime::guarded_copy(uintptr_t(gone + 0x10), type), "a guarded copy of it succeeds");
+    expect(type == 0x0a, "and reads what is there");
     VirtualFree(gone, 0, MEM_RELEASE);
-    expect(mem::readable(gone + 0x10, 1) && !runtime::guarded_copy(uintptr_t(gone + 0x10), type),
-           "a page freed after it was last checked still answers readable, and a guarded copy of it fails without a fault");
+    expect(mem::readable(gone + 0x10, 1), "a page freed after it was last checked still answers readable");
+    expect(!runtime::guarded_copy(uintptr_t(gone + 0x10), type), "and a guarded copy of it fails without a fault");
 
     auto *fresh = static_cast<char *>(VirtualAlloc(nullptr, 0x4000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     expect(mem::readable(fresh + 0x2000, 8), "a committed page never touched (not resident) is readable");

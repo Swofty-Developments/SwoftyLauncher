@@ -224,7 +224,7 @@ CalendarOwners calendar_owners()
     std::string row_ids = moments::registry_file("row-ids.json");
     out.active = session.active;
     if (auto owners = cn::row_owners(row_ids, session.profile, cn::ACTIVITY_ROWS); owners && !weekends.empty()) {
-        out.activities_read = true;
+        out.activities_read = cn::may_remove(weekends.size(), rounds.size());
         for (uint16_t id : weekends)
             cn::add_owners(out.activities, *owners, id, session.active);
     }

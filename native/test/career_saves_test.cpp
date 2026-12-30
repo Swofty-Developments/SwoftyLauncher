@@ -620,20 +620,25 @@ static void calendar_walk()
     mem[0x8000 + 0x110] = 0x0c;
     expect(ids() == std::set<uint16_t>{201}, "a season break is not a race date");
     expect(cn::weekend_ids(0, read) == std::set<uint16_t>{}, "no schedule component, nothing");
+    expect(cn::may_remove(10, 10) && cn::may_remove(11, 10), "a calendar with a weekend for every round may end a need");
+    expect(!cn::may_remove(9, 10) && !cn::may_remove(1, 0), "a partly built one, or unknown rounds, may only add");
 }
 
 // The crash of report 11440 was a calendar read on a save worker. The handler needs the game to run, so this reads its
 // source.
 static void saving_reads_no_calendar()
 {
-    std::string path = __FILE__;
-    path.replace(path.rfind("test"), std::string::npos, "src/core/career/career_saves.cpp");
-    std::ifstream file(path);
+    // __FILE__ is as the build named it: the unit graph gives a path, run_career_list_test.sh the bare name from test/.
+    std::string dir = __FILE__;
+    size_t slash = dir.find_last_of("/\\");
+    dir.resize(slash == std::string::npos ? 0 : slash + 1);
+    std::ifstream file(dir + "../src/core/career/career_saves.cpp");
     std::string source{std::istreambuf_iterator<char>(file), {}};
     auto body = [&](const char *head) {
         size_t from = source.find(head);
         return from == std::string::npos ? std::string() : source.substr(from, source.find("\n}\n", from) - from);
     };
+    expect(!source.empty(), "career_saves.cpp is there to read");
     std::string saving = body("void career_saves_saving()"), loaded = body("int on_loaded(");
     expect(loaded.find("calendar_owners()") != std::string::npos, "a career's calendar is read when it loads");
     expect(!saving.empty() && saving.find("calendar_") == std::string::npos, "and not while it saves");
