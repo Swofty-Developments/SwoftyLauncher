@@ -11,7 +11,7 @@ use gpui_kit::*;
 use swofty_core::catalog::publishers;
 use swofty_core::catalog::search::Query;
 use swofty_core::game::GameId;
-use swofty_core::manifest::Category;
+use swofty_core::manifest::{Category, Subcategory};
 use swofty_i18n::tr;
 
 use super::*;
@@ -36,6 +36,10 @@ pub(super) const KEYS: &[Key] = &[
     Key {
         name: "category",
         aliases: &["cat"],
+    },
+    Key {
+        name: "sub",
+        aliases: &["subcategory"],
     },
     Key {
         name: "tag",
@@ -68,6 +72,8 @@ const WORD_SUGGESTED: usize = 3;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Choice {
     Tab(Tab),
+    /// A part of Cars, which picking it also chooses.
+    Sub(Subcategory),
     Facet(Facet),
     NoCode,
     Sort(Sort),
@@ -148,6 +154,7 @@ impl Choice {
     pub(super) fn token(&self) -> Token {
         match self {
             Self::Tab(tab) => Token::new("category", tab_slug(*tab)),
+            Self::Sub(s) => Token::new("sub", s.id()),
             Self::Facet(Facet::Author { name, .. }) => Token::new("author", name.clone()),
             Self::Facet(Facet::Type(t)) => Token::new("tag", type_slug(*t)),
             Self::Facet(Facet::State(w)) => Token::new("is", want_slug(*w)),
@@ -163,6 +170,7 @@ impl Choice {
     pub(super) fn label(&self) -> String {
         match self {
             Self::Tab(tab) => tab_label(*tab).to_owned(),
+            Self::Sub(s) => sub_label(*s).to_owned(),
             Self::Facet(f) => f.label(),
             Self::NoCode => tr("Runs no code").to_owned(),
             Self::Sort(s) => s.short().to_owned(),
@@ -173,6 +181,7 @@ impl Choice {
     fn tint(&self, p: Palette) -> Hsla {
         match self {
             Self::Tab(tab) => super::sidebar::shelf_tint(*tab, p),
+            Self::Sub(_) => super::sidebar::shelf_tint(CARS, p),
             Self::Facet(Facet::Author { .. }) => p.accent,
             Self::Facet(Facet::Type(_)) => p.tab_discover,
             Self::Facet(Facet::Platform(_)) => p.tab_library,
@@ -200,6 +209,7 @@ pub(super) fn search_query(text: &str) -> Query {
         match t.key.as_str() {
             "author" => query.author = Some(t.value.to_lowercase()),
             "category" => query.category = Some(t.value.to_lowercase()),
+            "sub" => query.sub = Some(t.value.to_lowercase()),
             _ => {}
         }
     }
@@ -210,6 +220,7 @@ fn key_hint(key: &'static str) -> (&'static str, IconName) {
     match key {
         "author" => (tr("a creator's name"), IconName::UserRound),
         "category" => (tr("Seasons, Tracks, Cars…"), IconName::LayoutGrid),
+        "sub" => (tr("Liveries, Team packs…"), IconName::LayoutList),
         "tag" => (tr("Database, Files, Code…"), IconName::Tag),
         "is" => (tr("installed, starred, updates"), IconName::CircleCheck),
         "platform" => (tr("Steam, EA"), IconName::Gamepad2),
@@ -268,6 +279,7 @@ impl Shell {
             .map(|k| k.name)
             .filter(|k| match *k {
                 "category" | "tag" => typed,
+                "sub" => typed && self.browser.addons.iter().any(|a| !a.subcategories().is_empty()),
                 "platform" => typed && self.browser.has_platforms(),
                 "game" => games,
                 _ => true,
@@ -300,6 +312,14 @@ impl Shell {
                         Choice::Tab(tab),
                         cache.and_then(|c| c.categories.iter().find(|(t, _)| *t == tab).map(|(_, n)| *n)),
                     )
+                })
+                .collect(),
+            "sub" => sub_counts(&b.addons)
+                .into_iter()
+                .map(|(sub, _)| {
+                    let n =
+                        cache.and_then(|c| c.subcategories.iter().find(|(s, _)| *s == sub).map(|(_, n)| *n));
+                    (Choice::Sub(sub), n)
                 })
                 .collect(),
             "tag" => cache
@@ -358,6 +378,7 @@ impl Shell {
     pub(super) fn chosen(&self, searching: bool) -> Vec<Choice> {
         let b = &self.browser;
         let mut out: Vec<Choice> = b.tab.map(|tab| Choice::Tab(Some(tab))).into_iter().collect();
+        out.extend(b.sub.map(Choice::Sub));
         out.extend(b.facets.iter().cloned().map(Choice::Facet));
         if b.hide_code {
             out.push(Choice::NoCode);
@@ -372,6 +393,7 @@ impl Shell {
     pub(super) fn choose(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
         match choice {
             Choice::Tab(tab) => self.shelve(tab, cx),
+            Choice::Sub(sub) => self.shelve_sub(Some(sub), cx),
             Choice::Facet(f) => {
                 self.browser.facets.insert(f);
             }
@@ -386,6 +408,7 @@ impl Shell {
     pub(super) fn unchoose(&mut self, choice: &Choice, cx: &mut Context<Self>) {
         match choice {
             Choice::Tab(_) => self.shelve(None, cx),
+            Choice::Sub(_) => self.browser.sub = None,
             Choice::Facet(f) => {
                 self.browser.facets.remove(f);
             }
@@ -656,6 +679,10 @@ impl Shell {
                         tr("Categories"),
                         self.value_rows("category", word, WORD_SUGGESTED, false, p),
                     );
+                    menu.section(
+                        tr("Subcategories"),
+                        self.value_rows("sub", word, WORD_SUGGESTED, false, p),
+                    );
                 }
                 (menu, false)
             }
@@ -663,6 +690,7 @@ impl Shell {
                 let title = match *key {
                     "author" => tr("Creators"),
                     "category" => tr("Categories"),
+                    "sub" => tr("Subcategories"),
                     "tag" => tr("Tags"),
                     "platform" => tr("Platforms"),
                     "sort" => tr("Sort by"),

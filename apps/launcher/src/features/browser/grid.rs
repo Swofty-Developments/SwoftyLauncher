@@ -20,6 +20,7 @@ use crate::ui::scale::{font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{back_button, tile};
+use swofty_core::manifest::Subcategory;
 
 fn heading_note(text: String, p: Palette) -> AnyElement {
     div()
@@ -79,6 +80,7 @@ pub(super) struct Content {
     text: String,
     sort: Sort,
     tab: Tab,
+    sub: Option<Subcategory>,
     facets: BTreeSet<Facet>,
     hide_code: bool,
     landing: bool,
@@ -91,7 +93,14 @@ fn starts_over(last: Option<&Content>, now: &Content) -> bool {
     last.is_some_and(|last| last != now)
 }
 
-pub(super) type GridKey = (String, Sort, Tab, BTreeSet<Facet>, bool, u64);
+pub(super) type GridKey = (
+    String,
+    Sort,
+    (Tab, Option<Subcategory>),
+    BTreeSet<Facet>,
+    bool,
+    u64,
+);
 
 pub(super) struct GridCache {
     pub(super) key: GridKey,
@@ -100,6 +109,7 @@ pub(super) struct GridCache {
     pub(super) shown: Arc<[usize]>,
     pub(super) types: Vec<Facet>,
     pub(super) categories: Vec<(Tab, usize)>,
+    pub(super) subcategories: Vec<(Subcategory, usize)>,
 }
 
 impl Shell {
@@ -160,6 +170,22 @@ impl Shell {
                 (tab, n)
             })
             .collect();
+        let subcategories = sub_counts(&self.browser.addons)
+            .into_iter()
+            .map(|(sub, _)| {
+                let n = self
+                    .browser
+                    .addons
+                    .iter()
+                    .zip(&scores)
+                    .filter(|(a, score)| {
+                        self.catalog_passes(a, score.is_some(), Some(Group::Subcategory))
+                            && a.subcategories().contains(&sub)
+                    })
+                    .count();
+                (sub, n)
+            })
+            .collect();
         self.browser.grid_cache = Some(GridCache {
             key,
             query: query.clone(),
@@ -167,6 +193,7 @@ impl Shell {
             shown: shown.into(),
             types,
             categories,
+            subcategories,
         });
         self.browser.facet_counts.borrow_mut().clear();
     }
@@ -191,6 +218,7 @@ impl Shell {
             text: text.clone(),
             sort,
             tab: self.browser.tab,
+            sub: self.browser.sub,
             facets: self.browser.facets.clone(),
             hide_code: self.browser.hide_code,
             landing: self.browser.on_landing(!query.is_empty()),
@@ -205,7 +233,7 @@ impl Shell {
         let key = (
             text.clone(),
             sort,
-            self.browser.tab,
+            (self.browser.tab, self.browser.sub),
             self.browser.facets.clone(),
             self.browser.hide_code,
             self.browser.catalog_revision,
@@ -265,7 +293,7 @@ impl Shell {
             )
             .into_any_element()
         } else if shown.is_empty() && bare && !self.browser.addons.is_empty() && self.browser.tab.is_some() {
-            self.empty_shelf(self.browser.tab, p, cx)
+            self.empty_shelf(self.browser.tab, self.browser.sub, p, cx)
         } else if shown.is_empty() {
             self.grid_empty(p, cx)
         } else {
@@ -393,7 +421,14 @@ impl Shell {
             .into_any_element()
     }
 
-    pub(super) fn empty_shelf(&self, tab: Tab, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn empty_shelf(
+        &self,
+        tab: Tab,
+        sub: Option<Subcategory>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = sub.map_or_else(|| tab_label(tab), sub_label);
         v_flex()
             .flex_1()
             .items_center()
@@ -406,7 +441,7 @@ impl Shell {
                     .pt(px(8.))
                     .text_size(font_px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(trf!("Nothing in {category} yet", category = tab_label(tab))),
+                    .child(trf!("Nothing in {category} yet", category = name)),
             )
             .child(
                 div()
@@ -558,6 +593,10 @@ impl Shell {
             (None, None, Some(tab)) => tab_label(Some(tab)),
             (None, None, None) => tr("All addons"),
         };
+        let title = match b.sub.filter(|_| section.is_none() && own.is_none()) {
+            Some(sub) => SharedString::from(format!("{title} · {}", sub_label(sub))),
+            None => SharedString::from(title),
+        };
         let back = section.map(|_| {
             back_button("browser-section-back")
                 .on_click(cx.listener(|this, _, _, cx| this.shelve(None, cx)))
@@ -566,12 +605,15 @@ impl Shell {
         // With the search in the tab bar nothing else says how many it found.
         let title = match query.is_empty() {
             true => Some(title),
-            false => self.discover_search_room().then(|| tr("Search results")),
+            false => self
+                .discover_search_room()
+                .then(|| SharedString::from(tr("Search results"))),
         };
         let head = title.map(|title| section_head(title, back, Some(heading_note(count, p))));
         v_flex()
             .w(px(width - 1.))
             .children(head)
+            .children(self.sub_row(p, cx))
             .children(self.creators_found(query, p, cx))
             .into_any_element()
     }
@@ -594,6 +636,7 @@ mod tests {
             text: String::new(),
             sort: Sort::Stars,
             tab: None,
+            sub: None,
             facets: BTreeSet::new(),
             hide_code: false,
             landing: true,

@@ -24,7 +24,7 @@ use semver::VersionReq;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::manifest::{AddonManifest, Category, Platform, Requirement};
+use crate::manifest::{AddonManifest, Category, Platform, Requirement, Subcategory};
 use crate::store::Store;
 use crate::updates::transfer;
 use crate::{Error, Result, io_err};
@@ -67,6 +67,14 @@ pub struct Addon {
     pub description: String,
     #[serde(default)]
     pub category: Option<String>,
+    /// The ids of the parts of `cars` it is listed in, as the registry sends them ([`Addon::subcategories`]).
+    /// A server without the field, or a value the launcher can't read, lists none.
+    #[serde(
+        default,
+        deserialize_with = "listed_ids",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub subcategories: Vec<String>,
     #[serde(default)]
     pub kind: Vec<String>,
     #[serde(default)]
@@ -181,6 +189,17 @@ fn listed_count<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<u32, D::
         .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
 }
 
+fn listed_ids<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+    let raw = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .as_ref()
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect())
+}
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -253,6 +272,14 @@ impl Addon {
     pub fn category(&self) -> Option<Category> {
         let raw = self.category.as_deref()?.trim();
         serde_json::from_value(serde_json::Value::String(raw.to_owned())).ok()
+    }
+
+    /// The parts of `cars` it is listed in; none for any other category.
+    pub fn subcategories(&self) -> Vec<Subcategory> {
+        match self.category() {
+            Some(Category::Cars) => Subcategory::of(&self.subcategories),
+            _ => Vec::new(),
+        }
     }
 
     pub fn category_label(&self) -> Option<String> {
@@ -1294,6 +1321,7 @@ mod tests {
             summary: String::new(),
             description: String::new(),
             category: None,
+            subcategories: Vec::new(),
             kind: Vec::new(),
             homepage: None,
             repository: None,
@@ -1804,6 +1832,25 @@ mod tests {
         assert_eq!(e, Trouble::Failed(format!("{url}: HTTP 404")));
         assert_eq!(missing.requests.lock().unwrap().len(), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn subcategories_are_read_for_cars_and_nothing_breaks_without_them() {
+        let text = r#"{"addons":[
+            {"id":"a.both","name":"Both","category":"cars",
+             "subcategories":["my-team","liveries","liveries","wheels",7]},
+            {"id":"a.old","name":"Old","category":"liveries","subcategories":["liveries"]},
+            {"id":"a.none","name":"None","category":"cars"},
+            {"id":"a.null","name":"Null","category":"cars","subcategories":null},
+            {"id":"a.odd","name":"Odd","category":"cars","subcategories":"liveries"},
+            {"id":"a.track","name":"Track","category":"tracks","subcategories":["liveries"]}]}"#;
+        let addons = parse(text).unwrap();
+        let parts: Vec<_> = addons.iter().map(Addon::subcategories).collect();
+        assert_eq!(parts[0], [Subcategory::Liveries, Subcategory::MyTeam]);
+        assert_eq!(parts[1], [Subcategory::Liveries]);
+        assert!(parts[2..].iter().all(Vec::is_empty));
+        let saved = serde_json::to_string(&addons[2]).unwrap();
+        assert!(!saved.contains("subcategories"));
     }
 
     #[test]

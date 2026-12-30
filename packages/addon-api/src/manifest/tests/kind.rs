@@ -113,3 +113,37 @@ fn experimental_features_name_the_core_engines_an_addon_turns_on() {
     let f = m.experimental_features[0];
     assert_eq!((f.name(), f.label()), ("shaders", "Shaders"));
 }
+
+#[test]
+fn subcategories_are_optional_and_unknown_ids_are_left_out() {
+    let bare = AddonManifest::parse(GRID24).unwrap();
+    assert!(bare.subcategories.is_empty());
+    assert!(
+        serde_json::to_value(&bare)
+            .unwrap()
+            .get("subcategories")
+            .is_none()
+    );
+    let with = |extra: &str| {
+        GRID24.replace(
+            r#""author": "swofty","#,
+            &format!(r#""author": "swofty", {extra},"#),
+        )
+    };
+    let m = AddonManifest::parse(&with(
+        r#""category": "cars", "subcategories": ["my-team", "wheels", "liveries", "my-team"]"#,
+    ))
+    .unwrap();
+    assert_eq!(
+        Subcategory::of(&m.subcategories),
+        [Subcategory::Liveries, Subcategory::MyTeam]
+    );
+    assert_eq!(
+        AddonManifest::parse(&serde_json::to_string(&m).unwrap()).unwrap(),
+        m
+    );
+    // Why a launcher without the field needs a `compat.launcher` minimum: it refuses a field it doesn't know.
+    assert!(AddonManifest::parse(&with(r#""a_later_field": ["liveries"]"#)).is_err());
+    let labels: Vec<_> = Subcategory::ALL.iter().map(|s| s.label()).collect();
+    assert_eq!(labels.len(), 7);
+}

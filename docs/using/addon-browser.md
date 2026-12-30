@@ -11,6 +11,8 @@ description: Finding, installing and starring community addons in the launcher's
 
 A sidebar lists **Storefront**, **All addons**, each category with its count, and your **Installed**, **Not installed** and **Starred** addons. A narrow window shows category tiles instead.
 
+Select **Cars** for its subcategories, listed under it with their counts: **All**, then **Liveries**, **Team packs**, **Driver packs**, **My Team**, **Handling, physics and sounds**, **Car models and parts** and **Misc**. One that lists no addon isn't shown. An addon can be in several. In a narrow window they show in a line under the heading. The search and the filters stay when you pick one, and the choice stays while you look at an addon and go back. Selecting another category closes them.
+
 The page opens on **Storefront**:
 
 - **Featured:** this week's mod packs and addons, with a countdown to the next picks. Select a mod pack to see it on **Mod Packs**.
@@ -20,7 +22,7 @@ The page opens on **Storefront**:
 
 Drag a row sideways with the mouse, cards included, or use its arrows, a sideways wheel or a trackpad swipe. A drag never opens a card. **See all** opens a row as a grid.
 
-- **Search:** in the tab bar, or above the page in a narrow window. **Ctrl K** puts the cursor in it. It matches names, ids, creators, categories, types and descriptions, and tolerates one typo in longer words. `author:<name>` and `category:<name>` narrow it down. Creators that match show above the addons. Typing on **Mod Packs** starts a new search of the addons.
+- **Search:** in the tab bar, or above the page in a narrow window. **Ctrl K** puts the cursor in it. It matches names, ids, creators, categories, types and descriptions, and tolerates one typo in longer words. `author:<name>`, `category:<name>` and `sub:<name>` (such as `sub:liveries`) narrow it down. Creators that match show above the addons. Typing on **Mod Packs** starts a new search of the addons.
 - **Sort:** Most stars, Most downloads, Trending (downloads in the last 30 days), Recently updated, Newest and Name. While you search, the order is Best match.
 - **Filters:** type, platform, update available, and **Hide addons that run code**. They show above a list of addons, not on **Storefront**, unless code is hidden. Steam, EA and Not tested can be ticked together.
 

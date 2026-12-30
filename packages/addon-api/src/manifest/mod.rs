@@ -26,7 +26,7 @@ pub use hud::{
     MFD_ROW_LABEL_MAX, MFD_ROW_VALUE_MAX, MFD_ROW_VALUES_MAX, MFD_ROWS_MAX, MFD_STOCK_PAGE_ROWS_MAX,
     MFD_TEXT_MAX, MfdRowIcon, MfdRowPage,
 };
-pub use kind::{Category, ExperimentalFeature, Kind, Multiplayer, Origin, TimeTrial};
+pub use kind::{Category, ExperimentalFeature, Kind, Multiplayer, Origin, Subcategory, TimeTrial};
 pub use launcher::{
     CAREER_SETUP_BACK, CAREER_SETUP_MY_TEAM_ENTRY, CAREER_SETUP_MY_TEAM_MESSAGE, CAREER_SETUP_NEXT,
     CAREER_SETUP_ROUTE_LEN, CareerSetup, HUB_TAB_OPTIONS, HubTab, Launcher, Saves,
@@ -91,6 +91,10 @@ pub struct AddonManifest {
         skip_serializing_if = "Option::is_none"
     )]
     pub category: Option<Category>,
+    /// The parts of `cars` the addon belongs to, as ids ([`Subcategory`]). Read only for `cars`; an unknown id
+    /// is ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subcategories: Vec<String>,
     /// The tool that generated the addon and the file it came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
