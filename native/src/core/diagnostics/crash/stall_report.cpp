@@ -2,6 +2,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+
+#include <swofty/mixin.hpp>
 #include <tlhelp32.h>
 
 #include <algorithm>
@@ -557,6 +559,9 @@ void stall_trail_text()
         t.put("  none\n");
 }
 
+// Whether this build has the ring wait: 0 not scanned, 1 found, 2 not.
+constinit std::atomic<int> ring_state{0};
+
 bool copy_memory(uint64_t at, void *out, size_t n)
 {
     SIZE_T got = 0;
@@ -632,24 +637,22 @@ bool stall_samples_text(int n)
     t.put("\n== %d thread(s) not in a wait, sampled %d times %u ms apart\n", k, sp::kSamples, sp::kSampleMs);
     for (int j = 0; j < k; j++)
         rings[j][0] = 0;
-    for (int round = 0; round < sp::kSamples; round++) {
-        if (round)
-            Sleep(sp::kSampleMs);
-        for (int j = 0; j < k && !report_writer.claimed; j++) {
-            const DWORD tid = stall_threads[picked[j]].tid;
-            uint64_t rip = 0, rdi = 0;
+    if (ring_state.load() == 2)
+        t.put("ring wait: not available on this build\n");
+    sp::sample_rounds(
+        k,
+        [&](int j, uint64_t &rip, uint64_t &rdi) {
             hold_guard.watch(true);
             capture.stall_tid = GetCurrentThreadId();
-            const bool got = sample_thread(tid, rip, rdi);
+            const bool got = sample_thread(stall_threads[picked[j]].tid, rip, rdi);
             capture.stall_tid = 0;
             hold_guard.watch(false);
-            if (!got) {
-                t.put("thread %lu sample %d: not read\n", (unsigned long)tid, round + 1);
-                continue;
-            }
-            sample_text(tid, round, rip);
+            return got;
+        },
+        [&](int j, int round, uint64_t rip, uint64_t rdi) {
+            sample_text(stall_threads[picked[j]].tid, round, rip);
             if (!sp::in_loop(copy_memory, rip))
-                continue;
+                return;
             sp::read_ring(copy_memory, rdi, seen);
             sp::ring_text(seen, ring, sizeof ring);
             if (strcmp(ring, rings[j])) {
@@ -657,8 +660,11 @@ bool stall_samples_text(int n)
                 strcpy(rings[j], ring);
             } else
                 t.put("    in the ring wait, its ring unchanged\n");
-        }
-    }
+        },
+        [&](int j, int round) {
+            t.put("thread %lu sample %d: not read\n", (unsigned long)stall_threads[picked[j]].tid, round + 1);
+        },
+        [] { Sleep(sp::kSampleMs); }, [] { return bool(report_writer.claimed); });
     return true;
 }
 
@@ -684,6 +690,15 @@ bool create_stall(const std::wstring &dir, const char *stamp, wchar_t *path, HAN
 namespace runtime {
 
 void stall_report_arm() { crash::hold_guard.arm(); }
+
+void stall_ring_setup()
+{
+    uintptr_t at = 0;
+    const bool found = swofty::api->scan(".xtls", stall_spin::kLoopPattern, &at) >= 1 && at;
+    if (!found)
+        swofty::log("[stall] ring wait: not available on this build");
+    crash::ring_state.store(found ? 1 : 2);
+}
 
 bool stall_report(int index, int max, const char *why, const char *state)
 {

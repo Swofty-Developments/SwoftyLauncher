@@ -183,11 +183,12 @@ int main()
         CHECK(has(r, "0x200000: not readable"));
     }
     {
-        th::MemoryNow now{true, 1000ull << 20, 40ull << 20, 32000ull << 20, 3000ull << 20, true, 6000ull << 20, 3200ull << 20};
+        th::MemoryNow now{true,          1000ull << 20, 40ull << 20, 32000ull << 20, 3000ull << 20, true,
+                          6000ull << 20, 3200ull << 20, 12};
         char out[512] = {};
         th::memory_text(now, out, sizeof out);
-        CHECK(has(out, "commit 960 of 1000 MiB, free RAM 3000 of 32000 MiB, video memory 6000 MiB used of a 3200 MiB budget. "
-                       "Memory is nearly full"));
+        CHECK(has(out, "commit 960 of 1000 MiB, free RAM 3000 of 32000 MiB, video memory 6000 MiB used of a 3200 MiB budget"));
+        CHECK(has(out, "(sampled 12 s before). Memory is nearly full"));
         now.commit_free = 100ull << 20;
         th::memory_text(now, out, sizeof out);
         CHECK(!has(out, "nearly full"));

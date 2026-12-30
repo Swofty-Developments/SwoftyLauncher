@@ -164,6 +164,26 @@ static void picks()
 
 int main()
 {
+    {
+        // A thread that ends after the first round is told as not read, and the other goes on being sampled.
+        int round = 0, shown[2] = {}, gone[2] = {}, pauses = 0;
+        runtime::stall_spin::sample_rounds(
+            2,
+            [&](int j, uint64_t &rip, uint64_t &rdi) {
+                rip = rdi = 1;
+                return j == 0 || round == 0;
+            },
+            [&](int j, int, uint64_t, uint64_t) { shown[j]++; }, [&](int j, int) { gone[j]++; },
+            [&] {
+                round++;
+                pauses++;
+            },
+            [] { return false; });
+        if (shown[0] != 3 || shown[1] != 1 || gone[0] != 0 || gone[1] != 2 || pauses != 2) {
+            std::printf("FAIL sample_rounds with a thread that ends\n");
+            return 1;
+        }
+    }
     bad_pointers();
     cycle();
     sizes();

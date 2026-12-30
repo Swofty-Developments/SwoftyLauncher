@@ -426,6 +426,8 @@ void physics_ops_tick();
 void boot_route_setup();
 // The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq.cpp).
 void team_hq_setup();
+// Says whether this build has the ring wait the load-stall report's thread samples print (stall_report.cpp).
+void stall_ring_setup();
 void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state);
 void team_hq_poll();
 size_t team_hq_report(char *out, size_t cap);

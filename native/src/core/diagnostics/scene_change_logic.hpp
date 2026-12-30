@@ -64,7 +64,7 @@ inline constexpr th::Pattern kJobPatterns[] = {
 };
 
 // The bake's start (Steam 1.0.145 0x143c796a0): it sets the job's state 2, counts the submission at +0x3c and may make a
-// completion object with a manual reset event at +0x8, which the component keeps at +0x1b0. Each matched once on Steam
+// completion object with an event at +0x8, which the component keeps at +0x1b0. Each matched once on Steam
 // 1.0.141 and 1.0.145. Who then sets the job's end flag has not been read.
 inline constexpr th::Pattern kTicketPatterns[] = {
     {"the decal bake's start state", "B0 02 86 41 38 84 C0 74"},
@@ -173,7 +173,7 @@ struct Look {
 // What of the reading this copy of the game has proven.
 struct Copy {
     th::Image image;
-    bool camera = false, cars = false, decals = false, bake = false, job = false, ticket = false;
+    bool camera = false, cars = false, decals = false, bake = false, job = false, ticket = false, ticket_unmatched = false;
 };
 
 template <class Read> void read_ticket(Read &read, uint64_t component, Job &j)
@@ -343,7 +343,10 @@ template <class Count> void add_counts(Look &l, Count &&count)
     }
 }
 
-// `signalled(handle)` is 1 or 0 for a manual reset event that is or is not set, anything else where it cannot say.
+constexpr int event_code(bool auto_reset, bool signalled) { return (auto_reset ? 2 : 0) + (signalled ? 1 : 0); }
+
+// `signalled(handle)` is the event_code of the event, or -1 where it cannot say or the handle is no event. It must not
+// wait: a wait takes an auto reset event's signal from whoever it was meant for.
 template <class Signalled> void add_events(Look &l, Signalled &&signalled)
 {
     for (size_t i = 0; i < l.cars_got; i++) {
@@ -376,8 +379,10 @@ inline void ticket_detail(stall_order::Out &o, const Job &j, const th::Image &im
         o.put("none");
     else
         o.put("0x%llx, event 0x%llx %s, +0x10 0x%llx, +0x30 %u", (unsigned long long)j.fence, (unsigned long long)j.event,
-              j.signalled == 1   ? "signalled"
-              : j.signalled == 0 ? "not signalled (the step it waits on has not finished)"
+              j.signalled == 0   ? "(manual reset) not signalled: the step it waits on has not finished"
+              : j.signalled == 1 ? "(manual reset) signalled"
+              : j.signalled == 2 ? "(auto reset) not signalled"
+              : j.signalled == 3 ? "(auto reset) signalled"
                                  : "state not known",
               (unsigned long long)j.queued, j.word);
 }
@@ -583,6 +588,8 @@ inline size_t text(const Look &l, const Copy &copy, char *out, size_t cap)
     }
     if (l.got < l.busy)
         o.put("    (%zu more not ready)\n", l.busy - l.got);
+    if (copy.ticket_unmatched)
+        o.put("    bake job owner and completion: not available on this build\n");
     return o.size();
 }
 

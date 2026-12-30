@@ -97,19 +97,40 @@ bool matches_once(const th::Pattern &p)
     return hits == 1 && at;
 }
 
+// Only calls that take no lock a stalled thread may hold: no DXGI or loader call, and video memory as last sampled.
 th::MemoryNow memory_now()
 {
-    const perf::logic::MemoryMinute s = perf::sysmem::sample(0);
     th::MemoryNow m;
-    m.system = s.system_known;
-    m.commit_limit = s.commit_limit, m.commit_free = s.commit_free;
-    m.ram_total = s.ram_total, m.ram_free = s.ram_free;
-    for (const auto &g : s.gpus)
-        if (g.known && g.local_used >= m.video_used) {
-            m.video = true;
-            m.video_used = g.local_used, m.video_budget = g.local_budget;
-        }
+    MEMORYSTATUSEX s{};
+    s.dwLength = sizeof s;
+    if (GlobalMemoryStatusEx(&s)) {
+        m.system = true;
+        m.commit_limit = s.ullTotalPageFile, m.commit_free = s.ullAvailPageFile;
+        m.ram_total = s.ullTotalPhys, m.ram_free = s.ullAvailPhys;
+    }
+    perf::sysmem::Video v;
+    if (perf::sysmem::last_video(v)) {
+        m.video = true;
+        m.video_used = v.used, m.video_budget = v.budget;
+        m.video_age_s = (GetTickCount64() - v.at_ms) / 1000;
+    }
     return m;
+}
+
+// NtQueryEvent reads an event's type and state and takes nothing; it fails on a handle that names something else.
+using QueryEventFn = LONG(WINAPI *)(HANDLE, int, void *, ULONG, ULONG *);
+constinit std::atomic<QueryEventFn> query_event{nullptr};
+
+int event_state(uint64_t handle)
+{
+    struct {
+        ULONG type;
+        LONG state;
+    } info{};
+    const QueryEventFn query = query_event.load();
+    if (!query || query(reinterpret_cast<HANDLE>(uintptr_t(handle)), 0, &info, sizeof info, nullptr) < 0)
+        return -1;
+    return sc::event_code(info.type == 1, info.state != 0);
 }
 
 // The front end's scene manager, which the start page's and Team HQ's states hold; kept once seen.
@@ -179,12 +200,22 @@ void team_hq_setup()
         bool job = true;
         for (const th::Pattern &p : sc::kJobPatterns)
             job = matches_once(p) && job;
-        bool ticket = job && !env_off("SWOFTY_STALL_HQ_CARS");
+        const bool wanted = job && !env_off("SWOFTY_STALL_HQ_CARS");
+        bool ticket = wanted;
         if (ticket)
             for (const th::Pattern &p : sc::kTicketPatterns)
                 ticket = matches_once(p) && ticket;
-        scene_copy = {game_image(), matches_once(sc::kCameraPattern), all, decals_on.load(), matches_once(sc::kBakePattern), job,
-                      ticket};
+        scene_copy = {game_image(),
+                      matches_once(sc::kCameraPattern),
+                      all,
+                      decals_on.load(),
+                      matches_once(sc::kBakePattern),
+                      job,
+                      ticket,
+                      wanted && !ticket};
+        if (ticket)
+            if (HMODULE nt = GetModuleHandleW(L"ntdll.dll"))
+                query_event.store(reinterpret_cast<QueryEventFn>(reinterpret_cast<void *>(GetProcAddress(nt, "NtQueryEvent"))));
         scene_on.store(true);
         swofty::log("[stall] scene change: a report when one stays pending %llu s, and a line when it then gets through",
                     (unsigned long long)(sc::kPendingMs / 1000));
@@ -314,11 +345,7 @@ size_t team_hq_report(char *out, size_t cap)
         sc::add_counts(report_look, [bakes](uint32_t vehicle, uint32_t &skipped, uint32_t &errors) {
             return bakes(vehicle, &skipped, &errors) != 0;
         });
-    // A wait of no time on a manual reset event changes nothing.
-    sc::add_events(report_look, [](uint64_t handle) {
-        const DWORD r = WaitForSingleObject(reinterpret_cast<HANDLE>(uintptr_t(handle)), 0);
-        return r == WAIT_OBJECT_0 ? 1 : r == WAIT_TIMEOUT ? 0 : -1;
-    });
+    sc::add_events(report_look, event_state);
     char line[sc::kLineMax];
     if (scene_on.load() && sc::summary(report_look, scene_name(), missing_now(), 0, line, sizeof line)) {
         int put = std::snprintf(out, cap, "\n%s\n", line);

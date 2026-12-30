@@ -72,19 +72,25 @@ int main()
         CHECK(!t.wants_name(0x1000, cw::kNameMs - 1000));
         poll_for(t, 0x1000, cw::kNameMs - 1000, cw::kNameMs);
         CHECK(t.wants_name(0x1000, cw::kNameMs));
-        t.name(0x1000, 0x2000, 5, "asset_groups/a.assetgroup");
         CHECK(!t.wants_name(0x1000, cw::kNameMs));
+        t.name(0x1000, 5, "asset_groups/a\x01.assetgroup");
         size_t seen = 0;
-        t.waiting([&](const cw::Waited &w) {
+        t.waiting(cw::kNameMs, [&](const cw::Waited &w) {
             seen++;
-            const std::string line = cw::waited_line(w, cw::State{}, cw::kNameMs);
-            CHECK(line.find("waited on for 10 s") != std::string::npos);
-            CHECK(line.find("asset_groups/a.assetgroup (5 group(s))") != std::string::npos);
+            char line[768];
+            CHECK(cw::waited_line(line, sizeof line, w, cw::State{}, cw::kNameMs) > 0);
+            CHECK(std::strstr(line, "waited on for 10 s"));
+            CHECK(std::strstr(line, "asset_groups/a?.assetgroup (5 group(s))"));
         });
         CHECK(seen == 1);
         t.poll(0x1000, true, cw::kNameMs);
-        t.waiting([&](const cw::Waited &) { seen++; });
+        t.waiting(cw::kNameMs, [&](const cw::Waited &) { seen++; });
         CHECK(seen == 1);
+        // Four sets a run are named; a later one is listed without its names.
+        for (uintptr_t set = 1; set <= size_t(cw::kReports); set++) {
+            poll_for(t, set * 0x2000, 20000, 20000 + cw::kNameMs);
+            CHECK(t.wants_name(set * 0x2000, 20000 + cw::kNameMs) == (set < size_t(cw::kReports)));
+        }
     }
     scenes();
     {

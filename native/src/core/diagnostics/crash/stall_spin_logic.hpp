@@ -28,6 +28,28 @@ constexpr int kLoop[] = {0x8b, 0x43, 0x20, 0x48, 0x89, 0xd9, 0x83, 0xf8, 0x01, 0
 // With the release of the entry left behind and the jump after it.
 constexpr size_t kLoopSize = std::size(kLoop) + 8;
 
+// kLoop as a pattern for the scan that says whether this build has the loop.
+inline constexpr const char *kLoopPattern =
+    "8B 43 20 48 89 D9 83 F8 01 0F 8E ?? ?? ?? ?? F3 90 48 8B 47 28 4A 8B 1C F0 F0 FF 43 20 F0 FF 49 20 75 DD";
+
+// kSamples rounds over `k` threads. `sample(j, rip, rdi)` is false for a thread that could not be read, one that has
+// ended among them: `gone` takes it and the others go on.
+template <class Sample, class Shown, class Gone, class Pause, class Stop>
+void sample_rounds(int k, Sample &&sample, Shown &&shown, Gone &&gone, Pause &&pause, Stop &&stop)
+{
+    for (int round = 0; round < kSamples; round++) {
+        if (round)
+            pause();
+        for (int j = 0; j < k && !stop(); j++) {
+            uint64_t rip = 0, rdi = 0;
+            if (sample(j, rip, rdi))
+                shown(j, round, rip, rdi);
+            else
+                gone(j, round);
+        }
+    }
+}
+
 // `read(at, out, n)` copies n bytes or says no.
 template <class Read> bool in_loop(Read &&read, uint64_t ip)
 {

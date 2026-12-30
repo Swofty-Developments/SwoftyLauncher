@@ -246,7 +246,7 @@ struct MemoryNow {
     bool system = false;
     uint64_t commit_limit = 0, commit_free = 0, ram_total = 0, ram_free = 0;
     bool video = false;
-    uint64_t video_used = 0, video_budget = 0;
+    uint64_t video_used = 0, video_budget = 0, video_age_s = 0;
 };
 
 inline size_t memory_text(const MemoryNow &m, char *out, size_t cap)
@@ -261,10 +261,11 @@ inline size_t memory_text(const MemoryNow &m, char *out, size_t cap)
     else
         o.put("commit and RAM not available");
     if (m.video)
-        o.put(", video memory %llu MiB used of a %llu MiB budget", (unsigned long long)(m.video_used >> 20),
-              (unsigned long long)(m.video_budget >> 20));
+        o.put(", video memory %llu MiB used of a %llu MiB budget (sampled %llu s before)",
+              (unsigned long long)(m.video_used >> 20), (unsigned long long)(m.video_budget >> 20),
+              (unsigned long long)m.video_age_s);
     else
-        o.put(", video memory not available");
+        o.put(", video memory not sampled");
     o.put("%s\n", m.system && m.commit_limit && used > m.commit_limit / 100 * 95 ? ". Memory is nearly full" : "");
     return o.size();
 }
