@@ -227,7 +227,9 @@ std::string older_addon(const void *from);
 // session's car count follows the pressed box.
 void era_press(const char *entrant_list);
 // The player chose a route on the home screen: a replay read earlier does not name the next session.
-void era_home_route();
+void era_home_route(bool theatre);
+// A recorded state of a replay is about to be applied (replay_load_note.hpp). Cheap after the first of a session.
+void era_replay_read(bool no_cars);
 void era_session_load();
 // Logs why and closes the game at a session load it would crash on (exit code era::CONTINUE_STOP_EXIT).
 [[noreturn]] void era_stop_session_load(const std::string &why);

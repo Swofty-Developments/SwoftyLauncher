@@ -2,6 +2,7 @@
 // the box order, the Time Trial list and car limit, the press guard, the addon row's handle links, the DRS
 // group swap and the restore stack of list cuts. native/test/run_tests.sh era_logic builds and runs it.
 #include "core/apply/content/slices.hpp"
+#include "core/boxes/era/replay_load_note.hpp"
 #include "core/boxes/era_logic.hpp"
 
 #include <cstdio>
@@ -1864,6 +1865,35 @@ static void replay_then_grand_prix()
     expect(!hold.release(0x4000, 0x2000, before), "another mode's setup is left alone");
 }
 
+static void replay_load_note_tests()
+{
+    era::ReplayLoadNote n;
+    expect(era::replay_file_name("C:\\Users\\someone\\replays/race.frr") == "race.frr", "a replay's folder is not logged");
+    n.session(3, 2, {10, 11});
+    expect(!n.read_start(2, false), "an instant replay of an ordinary session writes no line");
+    n.route(true);
+    n.loaded("a\\menu.frr", false, 0);
+    n.session(62, 2, {529, 533});
+    expect(n.read_start(0, false) ==
+               "[replay] load: file menu.frr (header read, result 0), full-load hook not passed, result -, track stat id 62, "
+               "cars 2, teams 529,533, session vehicles 0",
+           "a Theatre load that passed no full load");
+    expect(!n.read_start(0, true), "one line per load");
+    n.route(false);
+    expect(!n.loaded("b/race.frr", true, 0), "a full load that was read waits for its session");
+    n.session(-1, 1, {529});
+    expect(n.read_start(-1, false) == "[replay] load: file race.frr, full-load hook passed, result 0, track stat id -, cars 1, "
+                                      "teams 529, session vehicles -",
+           "a full load");
+    expect(
+        n.loaded("b/bad.frr", true, 7) ==
+            "[replay] load: file bad.frr, full-load hook passed, result 7, track stat id -, cars -, teams -, session vehicles -",
+        "a failed full load is written at once");
+    n.session(3, 0, {});
+    expect(!n.read_start(0, false), "a failed load is not written again");
+    expect(n.read_start(0, true).has_value(), "car records in a session with no cars are a load worth a line");
+}
+
 int main()
 {
     replay_load_lists();
@@ -2425,6 +2455,7 @@ int main()
     grid_limit_tests();
     cut_restore_tests();
     front_end_leak_tests();
+    replay_load_note_tests();
 
     printf("%s\n", fails ? "era_logic_test: FAILED" : "era_logic_test: all passed");
     return fails ? 1 : 0;
