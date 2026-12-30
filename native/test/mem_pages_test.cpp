@@ -3,6 +3,7 @@
 // freed, reserved, no-access, guard and never-touched pages; no exception is ever raised and guard pages stay
 // armed; 8 threads agree; and the cost of a cached check, a working set miss and a VirtualQuery on a large
 // committed region.
+#include "core/runtime/guarded_copy.hpp"
 #include "core/runtime/pages.hpp"
 
 #include <swofty/mem.hpp>
@@ -81,6 +82,15 @@ int main()
     VirtualFree(later, 0, MEM_RELEASE);
     Sleep(mem::ttl_ms + 100);
     expect(!mem::readable(later, 8), "a freed region is refused once the answer expires");
+
+    auto *gone = static_cast<char *>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    gone[0x10] = 0x0a;
+    uint8_t type = 0;
+    expect(mem::readable(gone + 0x10, 1) && runtime::guarded_copy(uintptr_t(gone + 0x10), type) && type == 0x0a,
+           "a guarded copy reads what is there");
+    VirtualFree(gone, 0, MEM_RELEASE);
+    expect(mem::readable(gone + 0x10, 1) && !runtime::guarded_copy(uintptr_t(gone + 0x10), type),
+           "a page freed after it was last checked still answers readable, and a guarded copy of it fails without a fault");
 
     auto *fresh = static_cast<char *>(VirtualAlloc(nullptr, 0x4000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     expect(mem::readable(fresh + 0x2000, 8), "a committed page never touched (not resident) is readable");

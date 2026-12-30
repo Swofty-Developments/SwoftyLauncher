@@ -7,6 +7,8 @@
 
 #include <cstdio>
 #include <cstring>
+#include <iterator>
+#include <fstream>
 #include <map>
 #include <set>
 #include <vector>
@@ -605,10 +607,36 @@ static void calendar_walk()
     };
     calendar(0x3000, 0x5000, 201, 0x0a, 0x6000);
     calendar(0x4000, 0x7000, 210, 0x0a, 0x8000);
-    expect(cn::weekend_ids(0x1000, read) == std::set<uint16_t>{201, 210}, "driver and team calendars give their weekends");
+    auto ids = [&] { return cn::weekend_ids(0x1000, read); };
+    expect(ids() == std::set<uint16_t>{201, 210}, "driver and team calendars give their weekends");
+    mem[0x8000 + 0x10] = 0x9000;
+    expect(!ids(), "a Def that does not read gives no calendar at all, not the rest of it");
+    mem[0x8000 + 0x10] = 0x643b08b6, mem[0x643b08b6 + 0x10] = 0x0a, mem[0x643b08b6 + 0x8] = 7;
+    expect(!ids(), "nor does a misaligned one that reads");
+    mem[0x8000 + 0x10] = 0x8100;
+    mem[0x2000 + 0x68] = 0x40d9;
+    expect(!ids(), "nor does a list that is not whole records");
+    mem[0x2000 + 0x68] = 0x40d8;
     mem[0x8000 + 0x110] = 0x0c;
-    expect(cn::weekend_ids(0x1000, read) == std::set<uint16_t>{201}, "a season break is not a race date");
-    expect(cn::weekend_ids(0, read).empty(), "no schedule component, nothing");
+    expect(ids() == std::set<uint16_t>{201}, "a season break is not a race date");
+    expect(cn::weekend_ids(0, read) == std::set<uint16_t>{}, "no schedule component, nothing");
+}
+
+// The crash of report 11440 was a calendar read on a save worker. The handler needs the game to run, so this reads its
+// source.
+static void saving_reads_no_calendar()
+{
+    std::string path = __FILE__;
+    path.replace(path.rfind("test"), std::string::npos, "src/core/career/career_saves.cpp");
+    std::ifstream file(path);
+    std::string source{std::istreambuf_iterator<char>(file), {}};
+    auto body = [&](const char *head) {
+        size_t from = source.find(head);
+        return from == std::string::npos ? std::string() : source.substr(from, source.find("\n}\n", from) - from);
+    };
+    std::string saving = body("void career_saves_saving()"), loaded = body("int on_loaded(");
+    expect(loaded.find("calendar_owners()") != std::string::npos, "a career's calendar is read when it loads");
+    expect(!saving.empty() && saving.find("calendar_") == std::string::npos, "and not while it saves");
 }
 
 int main()
@@ -622,6 +650,7 @@ int main()
     sdk_over_fake();
     calendar_needs();
     calendar_walk();
+    saving_reads_no_calendar();
     printf("career saves: %d failed\n", fails);
     return fails ? 1 : 0;
 }
