@@ -269,7 +269,7 @@ void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state)
     bool say;
     {
         std::lock_guard<std::mutex> g(lock);
-        say = waits.flow(hash, to, name, runtime::load_stall::status_name(to), now, line, sizeof line);
+        say = waits.flow(hash, to, name, runtime::load_stall::status_name(to), now, runtime::game_closing(), line, sizeof line);
     }
     if (say)
         swofty::log("%s", line);
@@ -298,7 +298,7 @@ bool scene_change_due(bool in_session, char *why, size_t cap, int &index, int &m
     const sc::Result result = scene_wait.look(poll_look, scene_copy, scene_name(), now);
     if (result == sc::Result::passed) {
         char line[sc::kLineMax];
-        scene_wait.passed_line(line, sizeof line);
+        scene_wait.passed_line(line, sizeof line, runtime::game_closing());
         swofty::log("%s", line);
     }
     if (poll_look.read && !poll_look.change) {
