@@ -1867,31 +1867,48 @@ static void replay_then_grand_prix()
 
 static void replay_load_note_tests()
 {
+    expect(era::replay_file_shape("C:\\Users\\someone\\replays/Jane Doe.FRR") == "(extension .frr, 12 characters)",
+           "a replay's folder and name are not logged");
+    expect(era::replay_file_shape("x/race.JaneDoe") == "(extension other, 12 characters)" &&
+               era::replay_file_shape("x/Zo\xc3\xab") == "(extension none, 3 characters)" &&
+               era::replay_file_shape("") == "unknown",
+           "an unknown extension may be part of a name");
+
     era::ReplayLoadNote n;
-    expect(era::replay_file_name("C:\\Users\\someone\\replays/race.frr") == "race.frr", "a replay's folder is not logged");
     n.session(3, 2, {10, 11});
     expect(!n.read_start(2, false), "an instant replay of an ordinary session writes no line");
+    n.started(2);
+    expect(!n.pending, "an ordinary session that started is not asked again");
     n.route(true);
     n.loaded("a\\menu.frr", false, 0);
     n.session(62, 2, {529, 533});
-    expect(n.read_start(0, false) ==
-               "[replay] load: file menu.frr (header read, result 0), full-load hook not passed, result -, track stat id 62, "
-               "cars 2, teams 529,533, session vehicles 0",
+    n.started(0);
+    expect(n.pending, "a Theatre load stays until its first recorded state");
+    expect(n.read_start(0, false) == "[replay] load: file unknown (last header read: (extension .frr, 8 characters), result 0), "
+                                     "full-load hook not passed, result -, track stat id -, cars 2, teams 529,533, session "
+                                     "vehicles 0",
            "a Theatre load that passed no full load");
     expect(!n.read_start(0, true), "one line per load");
     n.route(false);
     expect(!n.loaded("b/race.frr", true, 0), "a full load that was read waits for its session");
-    n.session(-1, 1, {529});
-    expect(n.read_start(-1, false) == "[replay] load: file race.frr, full-load hook passed, result 0, track stat id -, cars 1, "
-                                      "teams 529, session vehicles -",
+    n.session(3, 1, {529});
+    n.started(1);
+    expect(n.read_start(-1, false) == "[replay] load: file (extension .frr, 8 characters), full-load hook passed, result 0, "
+                                      "track stat id -, cars 1, teams 529, session vehicles -",
            "a full load");
-    expect(
-        n.loaded("b/bad.frr", true, 7) ==
-            "[replay] load: file bad.frr, full-load hook passed, result 7, track stat id -, cars -, teams -, session vehicles -",
-        "a failed full load is written at once");
+    n.route(true);
+    const int cancelled = int(era::REPLAY_LOAD_CANCELLED);
+    expect(n.loaded("b/bad.frr", true, cancelled) ==
+               "[replay] load: file (extension .frr, 7 characters), full-load hook passed, result " + std::to_string(cancelled) +
+                   ", track stat id -, cars -, teams -, session vehicles -",
+           "a cancelled load is written at once as cancelled");
+    n.route(false);
     n.session(3, 0, {});
-    expect(!n.read_start(0, false), "a failed load is not written again");
-    expect(n.read_start(0, true).has_value(), "car records in a session with no cars are a load worth a line");
+    expect(!n.read_start(0, false), "a cancelled load leaves nothing for a later session's line");
+    n.started(0);
+    expect(n.read_start(0, true) == "[replay] load: file unknown, full-load hook not passed, result -, track stat id 3, cars 0, "
+                                    "teams -, session vehicles 0",
+           "car records in a session with no cars are a load worth a line");
 }
 
 int main()

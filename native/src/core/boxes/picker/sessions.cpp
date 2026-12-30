@@ -1004,13 +1004,13 @@ uint64_t replay_load_entry(void *manager, void *path, uint64_t keep_slot, uint64
         result = replay_guard.orig(manager, path, keep_slot, deserialise, header, info, progress);
     }
     read.reading -= full;
+    if (full && replay_guard.refused && !int(result))
+        result = logic::REPLAY_LOAD_CANCELLED;
     {
         std::lock_guard<std::mutex> g(replay_guard.note_lock);
         if (auto line = replay_guard.note.loaded(utf8_path(path), full, int(result)))
             swofty::log("%s", line->c_str());
     }
-    if (full && replay_guard.refused && !int(result))
-        result = logic::REPLAY_LOAD_CANCELLED;
     const int64_t now = int64_t(GetTickCount64());
     if (full && !int(result))
         read.read_ms = now;
@@ -1072,6 +1072,11 @@ void era_session_trace(const char *state, int to)
         return;
     if (!std::strcmp(state, "StateLoadSession") && to == 1)
         note_replay_session();
+    if (!std::strcmp(state, "StateSession") && to == 2) {
+        std::lock_guard<std::mutex> g(replay_guard.note_lock);
+        replay_guard.note.started(replay_grid::session_vehicles.load());
+        replay_guard.note_pending = replay_guard.note.pending;
+    }
     session_trace(std::string(state) + " " + STEP[to & 3], -1);
 }
 
