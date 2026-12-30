@@ -11,6 +11,8 @@ import { PACK_GAME, loadModPacks } from "./modpacksApi.js";
 import { askSignIn, session } from "../site/account";
 import { ACCOUNT_API } from "../site/api";
 import { useLinks } from "../links";
+import { categoryOf, SUBCATEGORIES } from "../addons/data";
+import Subcategories from "./Subcategories.vue";
 import { addonGame, DEFAULT_GAME, GAME_KEY, GAMES, gameName, knownGame, MARKDOWN as markdown, manifestGame, startGame } from "./games.js";
 import { ApiError, BIO_MAX, HOST_NAMES, Icon, LABEL_MAX, LINKS_MAX, MEDIA_LIMITS, Markdown, NAME_MAX, NAME_MIN, SERVER_READ_MAX, Spark, Trend, UPLOAD_MAX, URL_MAX, VERSIONS_SHOWN, chars, count, dayFormat, hostOf, hueOf, mediaType, monthYear, plural, posterOf } from "./parts.js";
 import { readAddon } from "./zipread.js";
@@ -637,6 +639,48 @@ const phase = ref("idle");
 const publishError = ref("");
 const changelog = ref("");
 const rights = ref(false);
+const subPicked = ref([]);
+const subOpen = ref(false);
+const subError = ref("");
+const subCounted = computed(() => preview.value?.subcategories ?? []);
+const subAsk = computed(() => Boolean(preview.value?.subcategories_missing) || subOpen.value);
+const subFromFile = computed(() => Boolean(fileInfo.value?.subcategories?.length));
+const subNames = (ids) => SUBCATEGORIES.filter((s) => ids.includes(s.id)).map((s) => s.name).join(", ");
+
+const subDraft = reactive({});
+const subSaving = reactive({});
+const subSaved = reactive({});
+const subErrors = reactive({});
+const subStored = (addon) => me.value?.subcategories?.[addon.id] ?? addon.subcategories ?? [];
+const subChoice = (addon) => subDraft[addon.id] ?? subStored(addon);
+const subDirty = (addon) => subChoice(addon).join() !== subStored(addon).join();
+const hasSubcategories = (addon) => Array.isArray(addon.subcategories) && categoryOf(addon) === "cars";
+
+function pickSubcategories(addon, ids) {
+  subDraft[addon.id] = ids;
+  subSaved[addon.id] = false;
+  subErrors[addon.id] = "";
+}
+
+async function saveSubcategories(addon) {
+  subSaving[addon.id] = true;
+  subErrors[addon.id] = "";
+  try {
+    const out = await call(`/v1/addons/${encodeURIComponent(addon.id)}`, {
+      method: "PATCH",
+      ...json({ subcategories: subChoice(addon) }),
+    });
+    if (me.value?.subcategories) me.value.subcategories[addon.id] = out.subcategories;
+    upsert(out);
+    delete subDraft[addon.id];
+    subSaved[addon.id] = true;
+  } catch (e) {
+    subErrors[addon.id] = message(e);
+  } finally {
+    subSaving[addon.id] = false;
+  }
+}
+
 const dragging = ref(false);
 const published = ref(null);
 const uploaded = ref(0);
@@ -653,6 +697,9 @@ function resetPublish() {
   publishError.value = "";
   changelog.value = "";
   rights.value = false;
+  subPicked.value = [];
+  subOpen.value = false;
+  subError.value = "";
   if (input.value) input.value.value = "";
 }
 
@@ -675,7 +722,12 @@ async function choose(chosen) {
     const out = await check(chosen, mine);
     if (mine !== ticket) return;
     preview.value = out;
-    fileInfo.value = { name: out.manifest.name, game: manifestGame(out.manifest) };
+    subPicked.value = [...(out.subcategories ?? [])];
+    fileInfo.value = {
+      name: out.manifest.name,
+      game: manifestGame(out.manifest),
+      subcategories: out.manifest.subcategories ?? fileInfo.value?.subcategories,
+    };
     phase.value = "preview";
   } catch (e) {
     if (mine !== ticket) return;
@@ -687,7 +739,8 @@ async function choose(chosen) {
 function localInfo(text, fallback) {
   try {
     const m = JSON.parse(text);
-    return { name: typeof m?.name === "string" && m.name.trim() ? m.name.trim() : fallback, game: manifestGame(m) };
+    const name = typeof m?.name === "string" && m.name.trim() ? m.name.trim() : fallback;
+    return { name, game: manifestGame(m), subcategories: Array.isArray(m?.subcategories) ? m.subcategories : undefined };
   } catch {
     return null;
   }
@@ -739,7 +792,9 @@ function send(path, form, progress) {
         return;
       }
       if (xhr.status === 401) state.value = "signed-out";
-      reject(new ApiError(xhr.status, body?.error ?? `The registry answered ${xhr.status} ${xhr.statusText}`.trim()));
+      const error = new ApiError(xhr.status, body?.error ?? `The registry answered ${xhr.status} ${xhr.statusText}`.trim());
+      error.body = body;
+      reject(error);
     };
     xhr.send(form);
   });
@@ -768,14 +823,16 @@ function onDrop(event) {
 }
 
 async function publish() {
-  if (!file.value || !preview.value || !rights.value) return;
+  if (!file.value || !preview.value || !rights.value || (subAsk.value && !subPicked.value.length)) return;
   const mine = ticket;
   phase.value = "publishing";
   publishError.value = "";
+  subError.value = "";
   uploaded.value = 0;
   const form = new FormData();
   form.append("changelog", changelog.value.trim());
   form.append("rights", rightsText.value);
+  if (subAsk.value) form.append("subcategories", JSON.stringify(subPicked.value));
   form.append("file", file.value);
   try {
     const out = await send("/v1/publish", form, (done) => {
@@ -789,7 +846,12 @@ async function publish() {
     refresh(out.addon.id).catch(() => {});
   } catch (e) {
     if (mine !== ticket) return;
-    publishError.value = message(e);
+    if (e.body?.code === "subcategories") {
+      subError.value = message(e);
+      subOpen.value = true;
+    } else {
+      publishError.value = message(e);
+    }
     phase.value = "preview";
   }
 }
@@ -1591,6 +1653,24 @@ const versionsShown = VERSIONS_SHOWN;
                         </button>
                       </section>
 
+                      <section v-if="hasSubcategories(addon)" class="pub-card">
+                        <h2 class="dash-card-title">Subcategories</h2>
+                        <p class="dash-card-sub">Where players find it under Cars. One to three; Misc goes on its own.</p>
+                        <Subcategories :model-value="subChoice(addon)" :disabled="subSaving[addon.id]" @update:model-value="pickSubcategories(addon, $event)" />
+                        <p v-if="subErrors[addon.id]" class="pub-error" role="alert"><Icon name="alert" /><span>{{ subErrors[addon.id] }}</span></p>
+                        <div class="pub-actions">
+                          <button
+                            type="button"
+                            class="pub-btn pub-btn--small"
+                            :disabled="subSaving[addon.id] || !subDirty(addon) || !subChoice(addon).length"
+                            @click="saveSubcategories(addon)"
+                          >
+                            <span>{{ subSaving[addon.id] ? "Saving..." : "Save" }}</span>
+                          </button>
+                          <span v-if="subSaved[addon.id]" class="pub-quiet" role="status">Saved.</span>
+                        </div>
+                      </section>
+
                       <section v-if="addon.latest" class="pub-card">
                         <div class="dash-card-head">
                           <h2 class="dash-card-title">Live version</h2>
@@ -1999,6 +2079,14 @@ const versionsShown = VERSIONS_SHOWN;
                         <dt>Category</dt>
                         <dd>{{ manifest.category }}</dd>
                       </div>
+                      <div v-if="!subAsk && subCounted.length" class="pub-facts-wide">
+                        <dt>Subcategories</dt>
+                        <dd>
+                          {{ subNames(subCounted) }}
+                          <span v-if="subFromFile" class="pub-quiet"> (from swofty.json)</span>
+                          <button v-else type="button" class="pub-text-btn pub-subs-change" :disabled="phase === 'publishing'" @click="subOpen = true">Change</button>
+                        </dd>
+                      </div>
                       <div v-if="preview.namespace" class="pub-facts-wide">
                         <dt>Namespace</dt>
                         <dd>
@@ -2035,6 +2123,13 @@ const versionsShown = VERSIONS_SHOWN;
                       </p>
                     </div>
 
+                    <template v-if="subAsk">
+                      <p class="pub-label">Subcategories</p>
+                      <p class="pub-hint">Where players find it under Cars. Pick one to three. Misc goes on its own.</p>
+                      <p v-if="subError" class="pub-error" role="alert"><Icon name="alert" /><span>{{ subError }}</span></p>
+                      <Subcategories v-model="subPicked" :disabled="phase === 'publishing'" />
+                    </template>
+
                     <label class="pub-label" for="pub-changelog">Changelog</label>
                     <p class="pub-hint">
                       <a :href="markdown">Markdown</a>. Players see it when the launcher offers them this version.
@@ -2057,7 +2152,7 @@ const versionsShown = VERSIONS_SHOWN;
                       <button
                         type="button"
                         class="pub-btn pub-btn--primary"
-                        :disabled="phase === 'publishing' || !rights"
+                        :disabled="phase === 'publishing' || !rights || (subAsk && !subPicked.length)"
                         @click="publish"
                       >
                         <Icon name="upload" />

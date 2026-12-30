@@ -3423,3 +3423,46 @@
   align-items: baseline;
   gap: 0.5rem 1.25rem;
 }
+
+.pub-page .pub-subs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.6rem 1.5rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pub-page .pub-subs li {
+  margin: 0;
+}
+
+.pub-page .pub-subs label {
+  display: flex;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.pub-page .pub-subs input {
+  margin-top: 0.3rem;
+}
+
+.pub-page .pub-subs label:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pub-page .pub-subs strong,
+.pub-page .pub-subs small {
+  display: block;
+}
+
+.pub-page .pub-subs small {
+  color: var(--faint);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.pub-page .pub-subs-change {
+  margin-left: 0.75rem;
+}
