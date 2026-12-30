@@ -313,10 +313,7 @@ impl Shell {
                         });
                         s.week = Some(week);
                     }
-                    Err(e) => catalog::log(
-                        &shell.store.root,
-                        &format!("failed to fetch the featured picks: {e}"),
-                    ),
+                    Err(e) => catalog::log(&shell.store.root, &format!("featured picks failed: {e}")),
                 }
                 cx.notify();
             })

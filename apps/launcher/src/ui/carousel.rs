@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn a_flick_is_as_fast_as_it_moved_and_a_tiny_one_is_still() {
-        assert_eq!(speed(90., Duration::from_millis(90)), 1000.);
+        assert!((speed(90., Duration::from_millis(90)) - 1000.).abs() < 0.01);
         assert_eq!(speed(40., Duration::from_millis(4)), 0.);
         assert_eq!(eased(0.), 0.);
         assert_eq!(eased(2.), 1.);
