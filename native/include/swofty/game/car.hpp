@@ -670,6 +670,8 @@ inline constexpr site<"site_Car_TerminalDamage_MessageCheck"> site_Car_TerminalD
 inline constexpr site<"site_Car_TerminalDamage_RecordAppend"> site_Car_TerminalDamage_RecordAppend{}; // L2 experimental
 inline constexpr site<"site_Car_TerminalDamage_SystemReady"> site_Car_TerminalDamage_SystemReady{}; // L2 experimental
 inline constexpr site<"site_Car_TerminalDamage_SystemSize"> site_Car_TerminalDamage_SystemSize{}; // L2 experimental
+inline constexpr site<"site_Car_TyreTemp64_AiClampBranch"> site_Car_TyreTemp64_AiClampBranch{}; // L2 experimental
+inline constexpr site<"site_Car_TyreTemp68_AiClampBranch"> site_Car_TyreTemp68_AiClampBranch{}; // L2 experimental
 inline constexpr site<"site_Car_UpgradeSectionApplyCall"> site_Car_UpgradeSectionApplyCall{}; // L2 experimental
 inline constexpr site<"site_Car_VehicleTableRemove"> site_Car_VehicleTableRemove{}; // L3 stable
 inline constexpr vtable<"vt_Car_SystemsContainer", 1> vt_Car_SystemsContainer{}; // L2 experimental

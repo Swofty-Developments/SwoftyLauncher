@@ -24739,6 +24739,16 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Car_TyreTemp64_AiClampBranch: Binding = Binding {
+        id: "site_Car_TyreTemp64_AiClampBranch",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Car_TyreTemp68_AiClampBranch: Binding = Binding {
+        id: "site_Car_TyreTemp68_AiClampBranch",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Car_UpgradeSectionApplyCall: Binding = Binding {
         id: "site_Car_UpgradeSectionApplyCall",
         kind: "site",
