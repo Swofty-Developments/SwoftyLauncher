@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <psapi.h>
 #include <sddl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -291,6 +292,16 @@ static void finish_init(const wchar_t *name, const char *symbol, int r)
     slog("addon %ls: %s returned %d (%s)", name, symbol, r, r ? "ok" : "FAILED");
     if (r)
         addons_ready++;
+}
+
+/* This process's private memory in MiB, 0 where it cannot be read. */
+static long private_mib(void)
+{
+    PROCESS_MEMORY_COUNTERS_EX m = {0};
+    m.cb = sizeof m;
+    if (!K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m, sizeof m))
+        return 0;
+    return (long)(m.PrivateUsage >> 20);
 }
 
 static void load_addon(const wchar_t *dir, const wchar_t *name, int core_dir)
@@ -1334,11 +1345,17 @@ static void load_addons_once(const char *why, LPCWSTR detail, int stage)
     unhook_iat(loaded_early ? STAGE_EARLY : STAGE_LATE);
     if (loaded_early)
         arm_filled_iat();
+    long start = private_mib();
     load_dir(L"core", 1, PICK_ALL);
+    long core = private_mib();
     register_pass(core_module);
     load_plugins(loaded_early ? PICK_EARLY : PICK_ALL);
     load_dir(L"", 0, loaded_early ? PICK_EARLY : PICK_ALL);
+    long addons = private_mib();
     finish_batch(0);
+    slog("memory: private %ld MiB before the addons; core %+ld, addons %+ld, mixin commit %+ld (the game's own threads "
+         "run meanwhile)",
+         start, core - start, addons - core, private_mib() - addons);
     if (!loaded_early)
         unhook_iat(0);
     InterlockedExchange(&load_state, 2);
