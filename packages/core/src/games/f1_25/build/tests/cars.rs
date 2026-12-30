@@ -653,24 +653,24 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
     let records = serde_json::json!({ "vehicle.handling": {
         "mclaren": record("mclaren"), "ferrari": record("ferrari")
     } });
-    std::fs::create_dir_all(root.join("src/t.tune/data")).unwrap();
+    std::fs::create_dir_all(root.join("src/t.tune/registry")).unwrap();
     install(
         "t.tune",
         "",
-        &[("data/tune.json", records.to_string().into_bytes())],
+        &[("registry/tune.json", records.to_string().into_bytes())],
     );
     // A season car the addon puts whole, with handling of its own for it.
     let season = "2025_asset_groups/cs_2019_vehicle_package/teams/mclaren/wep/mclaren.erp";
     let mut car = record("mclaren");
     car["vtf"] = serde_json::json!({ "erp": "cs.erp", "resources": [uri("mclaren")] });
     let records = serde_json::json!({ "vehicle.handling": { "car": car } });
-    std::fs::create_dir_all(root.join("src/t.season/data")).unwrap();
+    std::fs::create_dir_all(root.join("src/t.season/registry")).unwrap();
     install(
         "t.season",
         &format!(r#"{{"op":"file.put","source":"cs.erp","target":"{season}"}}"#),
         &[
             ("cs.erp", handling("mclaren", stock)),
-            ("data/season.json", records.to_string().into_bytes()),
+            ("registry/season.json", records.to_string().into_bytes()),
         ],
     );
     let replace = |target: &str| {
