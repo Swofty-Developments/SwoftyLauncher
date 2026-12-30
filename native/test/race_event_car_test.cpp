@@ -29,7 +29,7 @@ template <class V> static void put(uintptr_t at, const V &value)
         memory[at + i] = bytes[i];
 }
 
-static const auto read = [](uintptr_t from, auto &to) {
+static const auto peek = [](uintptr_t from, auto &to) {
     uint8_t bytes[sizeof to];
     for (size_t i = 0; i < sizeof to; i++) {
         const auto found = memory.find(from + i);
@@ -57,20 +57,20 @@ static void decisions()
 
     for (unsigned type = 0; type < 0x100; type++) {
         const bool grid = type >= 0x39 && type <= 0x3b;
-        const auto decide = [&](uint8_t vehicle) { return re::decide(list, vehicle, uint8_t(type), read); };
+        const auto decide = [&](uint8_t vehicle) { return re::decide(list, vehicle, uint8_t(type), peek); };
         expect(decide(re::NO_CAR) == (grid ? re::Act::skip : re::Act::log_no_car), "only a grid penalty with no car is skipped");
         expect(decide(3) == re::Act::leave, "an event for a listed car is the game's");
         expect(decide(7) == re::Act::log_unlisted, "a real id the list does not hold is never skipped");
     }
-    expect(re::decide(list, 0xff, 0x11, read) == re::Act::log_no_car, "type 0x11 with no car is not dropped");
-    expect(re::decide(list, 0xff, 0x39, read) == re::Act::skip, "a grid penalty with no car is dropped");
-    expect(re::decide(list, 3, 0x39, read) == re::Act::leave, "a grid penalty for a car is untouched");
+    expect(re::decide(list, 0xff, 0x11, peek) == re::Act::log_no_car, "type 0x11 with no car is not dropped");
+    expect(re::decide(list, 0xff, 0x39, peek) == re::Act::skip, "a grid penalty with no car is dropped");
+    expect(re::decide(list, 3, 0x39, peek) == re::Act::leave, "a grid penalty for a car is untouched");
 
     put(list + re::CACHE + 0xff * sizeof(uintptr_t), uintptr_t(0x1234));
-    expect(re::decide(list, 0xff, 0x39, read) == re::Act::skip, "whatever the slot past the cache holds");
+    expect(re::decide(list, 0xff, 0x39, peek) == re::Act::skip, "whatever the slot past the cache holds");
     put(list + re::CACHE + 7 * sizeof(uintptr_t), entry);
-    expect(re::decide(list, 7, 0x39, read) == re::Act::leave, "a cached car is the game's");
-    expect(re::decide(0x9000, 7, 0x39, read) == re::Act::leave, "a cache that does not read is left alone");
+    expect(re::decide(list, 7, 0x39, peek) == re::Act::leave, "a cached car is the game's");
+    expect(re::decide(0x9000, 7, 0x39, peek) == re::Act::leave, "a cache that does not read is left alone");
 }
 
 int main()
