@@ -453,7 +453,7 @@ mod tests {
             .collect();
         let maps: Vec<&HandlingMap> = maps.iter().collect();
         let stock = named(0);
-        let data = named(1).to_bytes();
+        let data = named(0).to_bytes();
         let res = Resource {
             name: "eaid://p/teams/car/handling/car.vtf".into(),
             kind: swofty_formats::erp::kind("VTF").unwrap(),
