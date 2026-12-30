@@ -442,9 +442,28 @@ fn track_ers_settings_survive_an_addon_that_writes_the_handling_file() {
         &[("cs.erp", handling("0.6"))],
     );
 
+    // Season cars put whole that an ERP op changes too: one has its handling file replaced, one gets another.
+    let replaced = "2025_asset_groups/cs_2019_vehicle_package/teams/ferrari/wep/ferrari.erp";
+    let added = "2025_asset_groups/cs_2019_vehicle_package/teams/williams/wep/williams.erp";
+    install(
+        "t.season2",
+        &format!(
+            r#"{{"op":"file.put","source":"cs.erp","target":"{replaced}"}},{{"op":"file.put","source":"cs.erp","target":"{added}"}}"#
+        ),
+        &[("cs.erp", handling("0.6"))],
+    );
+    install(
+        "t.edit",
+        &format!(
+            r#"{{"op":"erp.put-resource","erp":"{replaced}","resource":"{uri}","source":"h.erp"}},{{"op":"erp.put-resource","erp":"{added}","resource":"{uri}","source":"h.erp","rename":"eaid://p/teams/other.vtf"}}"#
+        ),
+        &[("h.erp", handling("0.7"))],
+    );
+
     let built = build(&store, "default", &game).unwrap();
     for line in [
-        "ers: 1 handling file(s) other addons change get the tracks' settings too",
+        "ers: 3 handling file(s) other addons change get the tracks' settings too",
+        "ers: 2 handling file(s) in car archives addons put and change get the tracks' settings",
         "ers: 1 handling file(s) in car archives addons put get the tracks' settings",
     ] {
         assert!(built.lines.contains(&line.to_owned()), "{:?}", built.lines);
@@ -489,6 +508,19 @@ fn track_ers_settings_survive_an_addon_that_writes_the_handling_file() {
         value(car, "testring", "OverrideActivationLapProgress").as_deref(),
         Some("0.95")
     );
+    for (rel, deploy) in [(replaced, "0.7"), (added, "0.6")] {
+        let car = built.plan.added.get(rel).unwrap_or_else(|| &built.plan.data[rel]);
+        assert_eq!(
+            value(car, "testring", "MediumDeployFactor").as_deref(),
+            Some(deploy),
+            "{rel}"
+        );
+        assert_eq!(
+            value(car, "testring", "OverrideActivationLapProgress").as_deref(),
+            Some("0.95"),
+            "{rel}"
+        );
+    }
     assert_eq!(std::fs::read(&double).unwrap(), [0, 5, 0x16, 7]);
     std::fs::remove_dir_all(&root).ok();
 }

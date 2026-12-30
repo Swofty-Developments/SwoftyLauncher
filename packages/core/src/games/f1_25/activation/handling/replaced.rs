@@ -140,6 +140,7 @@ pub fn reapply(
     }
     let mut references: BTreeMap<PathBuf, ErpFile> = BTreeMap::new();
     let mut lacking: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    let mut unreadable: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
     erps.edit_replaced(|rel, origin, res| {
         let Some(at) = carried.get(rel).filter(|_| res.kind() == "VTF") else {
             return Ok(None);
@@ -166,21 +167,24 @@ pub fn reapply(
                 name(replacer)
             ))
         };
-        if !references.contains_key(&at.reference) {
-            references.insert(at.reference.clone(), ErpFile::open(&at.reference)?);
-        }
-        let reference = &references[&at.reference];
-        let Some(stock) = reference.erp.resources.iter().find(|r| r.name == res.name) else {
-            return Ok(None);
+        let stock = match stock_document(&mut references, &at.reference, &res.name) {
+            Ok(Some(stock)) => stock,
+            Ok(None) => return Ok(None),
+            Err(e) => {
+                lines.push(format!(
+                    "handling {vehicle}: the file to compare the one {} puts in with can't be read, so it is left as it is: {e}",
+                    name(replacer)
+                ));
+                return Ok(None);
+            }
         };
-        let stock = Document::parse(&reference.load(stock)?.fragments[0].data()?)?;
         let Some(done) = put_back(res, &stock, &maps, origin, later, packer).map_err(failed)? else {
-            let owners: BTreeSet<String> = maps.iter().map(|m| name(owner(m))).collect();
-            warnings.push(format!(
-                "handling: the {vehicle} file {} puts in can't be read, so the changes of {} aren't in it",
-                name(replacer),
-                owners.into_iter().collect::<Vec<_>>().join(", ")
-            ));
+            for m in &maps {
+                unreadable
+                    .entry((owner(m).to_owned(), replacer.to_owned()))
+                    .or_default()
+                    .insert(vehicle.to_owned());
+            }
             return Ok(None);
         };
         lines.extend(done.lines);
@@ -192,13 +196,47 @@ pub fn reapply(
         }
         Ok(done.resource)
     })?;
+    for ((owner, replacer), vehicles) in unreadable {
+        warnings.push(format!(
+            "handling: {} puts in {} as files that can't be read, so the changes of {} aren't in them",
+            name(&replacer),
+            listed(&vehicles),
+            name(&owner)
+        ));
+    }
     for ((owner, replacer), vehicles) in lacking {
         warnings.push(lacking_warning(&name(&owner), &name(&replacer), &vehicles));
     }
     Ok(())
 }
 
+/// The document of `resource` in the archive at `path`, or `None` when the archive has no such resource.
+fn stock_document(
+    references: &mut BTreeMap<PathBuf, ErpFile>,
+    path: &PathBuf,
+    resource: &str,
+) -> Result<Option<Document>> {
+    if !references.contains_key(path) {
+        references.insert(path.clone(), ErpFile::open(path)?);
+    }
+    let reference = &references[path];
+    let Some(stock) = reference.erp.resources.iter().find(|r| r.name == resource) else {
+        return Ok(None);
+    };
+    Ok(Some(Document::parse(
+        &reference.load(stock)?.fragments[0].data()?,
+    )?))
+}
+
 fn lacking_warning(owner: &str, replacer: &str, vehicles: &BTreeSet<String>) -> String {
+    format!(
+        "handling: {replacer} replaces {} without some of the fields {owner} changes, so those changes are missing there; the build log names them",
+        listed(vehicles)
+    )
+}
+
+/// The first three of `vehicles`, and how many more there are.
+fn listed(vehicles: &BTreeSet<String>) -> String {
     const NAMED: usize = 3;
     let mut files = vehicles
         .iter()
@@ -209,9 +247,7 @@ fn lacking_warning(owner: &str, replacer: &str, vehicles: &BTreeSet<String>) -> 
     if vehicles.len() > NAMED {
         files.push_str(&format!(" and {} more", vehicles.len() - NAMED));
     }
-    format!(
-        "handling: {replacer} replaces {files} without some of the fields {owner} changes, so those changes are missing there; the build log names them"
-    )
+    files
 }
 
 fn vehicle_of(resource: &str) -> &str {

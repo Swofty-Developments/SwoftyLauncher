@@ -126,6 +126,28 @@ impl Pipeline<'_, '_> {
                 }
             }
         }
+        // Nor does the file stage give such a put the tracks' ERS settings, so compose over a copy that has them.
+        if !ers_maps.is_empty() && !puts.is_empty() {
+            let edited = puts::edited_archives(&erp_ops);
+            let packer = run.eager_packer();
+            let mut given = 0;
+            for (rel, put) in &mut puts {
+                if !ers::is_car_archive(rel) || !relative_inside(rel) || !edited.contains(rel.as_str()) {
+                    continue;
+                }
+                let out = self.built.overlay.join("ers-base").join(rel);
+                let n = ers::edit_archive(&put.path, ers_maps, &out, &packer)?;
+                if n > 0 {
+                    given += n;
+                    put.path = out;
+                }
+            }
+            if given > 0 {
+                self.built.lines.push(format!(
+                    "ers: {given} handling file(s) in car archives addons put and change get the tracks' settings"
+                ));
+            }
+        }
         for (id, folder, n) in stray_asset_groups(&run.game.dir, &file_ops) {
             self.built
                 .warnings
@@ -485,7 +507,8 @@ impl Pipeline<'_, '_> {
             &packer,
         )?;
         if !ers_maps.is_empty() {
-            let edited = erps.edit_written(|rel, r| match ers::in_teams(rel) && r.kind() == "VTF" {
+            let car = |rel: &str| ers::in_teams(rel) || (puts.contains_key(rel) && ers::is_car_archive(rel));
+            let edited = erps.edit_written(|rel, r| match car(rel) && r.kind() == "VTF" {
                 true => ers::edit_vtf(r, ers_maps, &packer),
                 false => Ok(None),
             })?;
