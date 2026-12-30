@@ -332,7 +332,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
   <p v-if="missing.length && draft" class="mp-missing">
     <span>Needed: {{ missing.map(addonName).join(", ") }}.</span>
     <button type="button" class="pub-text-btn" @click="addMissing">
-      <Icon name="plus" /><span>Add {{ missing.length === 1 ? "it" : "them" }}</span>
+      Add {{ missing.length === 1 ? "it" : "them" }}
     </button>
   </p>
 
