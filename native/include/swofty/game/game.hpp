@@ -1296,8 +1296,6 @@ inline constexpr address<"Game_ReplaySystem_SaveMidSessionData"> Game_ReplaySyst
 inline constexpr address<"Game_Replay_LoadFullReplay"> Game_Replay_LoadFullReplay{}; // L2 experimental
 inline constexpr address<"Game_Replay_LoadSavedReplayJob"> Game_Replay_LoadSavedReplayJob{}; // L2 experimental
 inline constexpr address<"Game_Replay_RestoreMainModuleBuffers"> Game_Replay_RestoreMainModuleBuffers{}; // L2 experimental
-using Game_Replay_StartSaveFullReplayJob_t = bool(void *self, const uint16_t *name);
-inline constexpr fn<"Game_Replay_StartSaveFullReplayJob", Game_Replay_StartSaveFullReplayJob_t> Game_Replay_StartSaveFullReplayJob{}; // L2 experimental
 inline constexpr address<"Game_ResultsContainerVM_OnActivate"> Game_ResultsContainerVM_OnActivate{}; // L2 experimental
 inline constexpr address<"Game_ResultsContainerVM_OnDeactivate"> Game_ResultsContainerVM_OnDeactivate{}; // L2 experimental
 inline constexpr address<"Game_RetrieveConsumableEntitlementsTask_Ctor"> Game_RetrieveConsumableEntitlementsTask_Ctor{}; // L2 experimental
