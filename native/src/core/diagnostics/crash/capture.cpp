@@ -570,3 +570,9 @@ LONG NTAPI hooked_nt_terminate(HANDLE process, LONG status)
 }
 
 }
+
+// The loader's own crash handler asks it too (loader_veh in src/loader/version.c).
+extern "C" __declspec(dllexport) int SwoftyCoreExpectedFault(unsigned long code)
+{
+    return swofty_core::hooks::guard::expected_fault(code);
+}
