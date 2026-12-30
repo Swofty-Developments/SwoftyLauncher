@@ -477,7 +477,16 @@ fn a_saves_career_type_comes_from_its_marker_then_the_index_then_stock_and_is_ca
         )
     );
     assert_eq!(season.addon.as_deref(), Some("s.season"));
-    assert!(root.join(career_type::DIR).join("marker-cache.json").is_file());
+    let cache = root.join(career_type::DIR).join("marker-cache.json");
+    let kept = || -> usize {
+        let kept: BTreeMap<String, serde_json::Value> = crate::read_json(&cache).unwrap();
+        kept.len()
+    };
+    assert_eq!(kept(), 3);
+    // A look at one save says nothing about the others, which would all be read again.
+    career_type::of(&root, &dir.join("stock.sav")).unwrap();
+    career_type::newest_career(&root, &dir).unwrap();
+    assert_eq!(kept(), 3);
 
     std::fs::remove_file(dir.join("season.sav")).unwrap();
     std::fs::write(
@@ -508,6 +517,41 @@ fn a_saves_career_type_comes_from_its_marker_then_the_index_then_stock_and_is_ca
         ("s.season/2020", "2020")
     );
     assert_eq!(indexed.from, career_type::Origin::Index);
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn the_games_create_a_team_flag_types_a_save_without_the_launchers() {
+    let t = temp("career-own-team");
+    let dir = t.join("SaveGames");
+    let root = t.join("data");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, flag, marker) in [("normal", 0, true), ("own", 1, true), ("stockown", 1, false)] {
+        let file = format!("{name}.db");
+        sqlite(&t, &file, marker);
+        let conn = rusqlite::Connection::open(t.join(&file)).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE Player (TeamID INTEGER, CustomTeamEnabled INTEGER); INSERT INTO Player VALUES (1, {flag});"
+        ))
+        .unwrap();
+        drop(conn);
+        let db = std::fs::read(t.join(&file)).unwrap();
+        std::fs::write(dir.join(format!("{name}.sav")), career_file([&db, &db, &db])).unwrap();
+    }
+    let expected = [("normal", false), ("own", true), ("stockown", true)];
+    for _ in ["read", "cached"] {
+        let got: BTreeMap<_, _> = career_type::typed(&root, list(&dir))
+            .into_iter()
+            .map(|l| (l.name, l.career.unwrap().custom_team))
+            .collect();
+        for (name, own) in expected {
+            assert_eq!(got[name], own, "{name}");
+        }
+    }
+    for (name, own) in expected {
+        let read = career_type::read_type(&root, &dir.join(format!("{name}.sav"))).unwrap();
+        assert_eq!(read.custom_team, own, "{name}");
+    }
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -714,6 +758,25 @@ fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_typ
     .unwrap();
     let on = career_type::careers_in(&root, Some(&dir));
     assert!(on.warnings.is_empty() && !on.unread);
+    std::fs::create_dir_all(addon.join("ui")).unwrap();
+    let said = || career_type::seasons_to_hint(&root, &dir);
+    assert!(said().is_empty(), "it has a career");
+    let career = std::fs::read(dir.join("a.sav")).unwrap();
+    std::fs::remove_file(dir.join("a.sav")).unwrap();
+    assert_eq!(
+        said(),
+        [career_type::NoCareer {
+            season: "SWOFTY 2021".to_owned(),
+            restart: false
+        }]
+    );
+    assert!(said().is_empty(), "said once");
+    std::fs::write(dir.join("a.sav"), &career).unwrap();
+    assert!(said().is_empty());
+    std::fs::remove_file(dir.join("a.sav")).unwrap();
+    assert_eq!(said().len(), 1, "said again once it has no career again");
+    assert!(career_type::seasons_to_hint(&root, &dir.join("gone")).is_empty());
+    std::fs::write(dir.join("a.sav"), &career).unwrap();
     for unreadable in [dir.join("gone"), dir.join("a.sav")] {
         let none = career_type::careers_in(&root, Some(&unreadable));
         assert!(none.warnings.is_empty() && none.unread);

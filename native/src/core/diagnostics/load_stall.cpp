@@ -4,12 +4,14 @@
 #include "core/diagnostics/crash/stall_report.hpp"
 #include "core/diagnostics/frozen_notice.hpp"
 #include "core/diagnostics/graphics_heap.hpp"
+#include "core/diagnostics/loader_lock_watch.hpp"
 #include "core/diagnostics/session_freeze.hpp"
 #include "core/diagnostics/session_freeze_logic.hpp"
 #include "core/diagnostics/start_watch_logic.hpp"
 #include "core/diagnostics/window_watch_logic.hpp"
 #include "core/frontend/view_state.hpp"
 #include "core/render/d3d12_hooks.hpp"
+#include "core/diagnostics/race_watch.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
@@ -35,12 +37,16 @@
 // crash.cpp's log tap on the thread that logs it, and the boot watchdog grace holding the game's kill, on the game's
 // watchdog thread. Those threads only store the time in an atomic and set an event; the report runs here.
 //
-// The same thread writes one report per boot when StateFrontendWorld has been entered for 60 s without StateIntro
-// (FrontendStall in load_stall_logic.hpp; SWOFTY_FRONTEND_STALL_MS shortens it for tests).
+// The same thread writes a report per boot when StateFrontendWorld has been entered for 60 s without StateIntro
+// and a second one 30 s later (FrontendStall in load_stall_logic.hpp; SWOFTY_FRONTEND_STALL_MS shortens the 60 s for
+// tests). SWOFTY_STALL_SAMPLES=0 leaves out the second one and every report's later thread samples.
 //
 // It also reports a session that froze (session_freeze_logic.hpp): no frame, or a physics update that has not come back,
 // for 6 s while StateSession runs. SWOFTY_SESSION_FREEZE=0 turns that off, SWOFTY_SESSION_FREEZE_MS sets the 6 s, and
 // the test-only SWOFTY_TEST_SESSION_FREEZE=<seconds> holds the frame tick that long, once, 20 s into a session.
+//
+// A front end scene change that stays pending has reports of its own (scene_change_logic.hpp): the game's warnings can
+// spend both of the stall's reports before the object it waits for exists.
 //
 // Between its reports it also decides when the player is told that the game has frozen (frozen_notice.cpp).
 //
@@ -48,6 +54,9 @@
 //
 // While the game starts it logs a window that has stopped answering Windows, and writes swofty\not_responding.json for
 // the launcher while that lasts (start_watch_logic.hpp). SWOFTY_START_WATCH=0 turns that off.
+//
+// A second thread watches the loader lock and asks for the same report when one thread keeps it
+// (loader_lock_watch_logic.hpp).
 //
 // SWOFTY_LOAD_STALL=0 turns it all off; SWOFTY_LOAD_STALL_MS sets the loading-screen threshold (tests). The test-only
 // SWOFTY_TEST_LOAD_STALL=<seconds> holds the first game thread that moves a flow to Exiting on a loading screen other
@@ -117,6 +126,13 @@ DWORD front_process()
     return pid;
 }
 
+// The watch's lines and the loading screen view models'. Call with `lock` held.
+size_t describe(char *out, size_t cap, uint64_t now)
+{
+    size_t n = watch.describe(out, cap, now);
+    return n + 1 < cap ? n + runtime::loading_view_report(out + n, cap - n) : n;
+}
+
 sf::Look look_at_session()
 {
     DWORD front = front_process();
@@ -136,12 +152,16 @@ bool session_frozen(char *why, size_t why_cap, char *state, size_t state_cap, in
     std::lock_guard<std::mutex> g(lock);
     l.loading = watch.in_loading_screen();
     sf::Due d = freeze.poll(l);
+    if (d.held_back)
+        swofty::log("[stall] session freeze watch: no frame or physics update for %.1f s and no report, the game's window "
+                    "was not in front when they stopped",
+                    double(d.silent_ms) / 1000);
     if (!d.what)
         return false;
     index = d.index;
     sf::headline(d, why, why_cap);
     size_t n = freeze.describe(l, state, state_cap);
-    watch.describe(state + n, state_cap - n, l.now);
+    describe(state + n, state_cap - n, l.now);
     return true;
 }
 
@@ -272,8 +292,9 @@ DWORD WINAPI loop(void *)
     if (test_report_done) {
         {
             std::lock_guard<std::mutex> g(lock);
-            watch.describe(state, sizeof state, GetTickCount64());
+            describe(state, sizeof state, GetTickCount64());
         }
+        runtime::team_hq_poll();
         runtime::stall_report(1, 1, "test: SWOFTY_TEST_LOAD_STALL_REPORT asked for this report", state);
         SetEvent(test_report_done);
     }
@@ -281,20 +302,26 @@ DWORD WINAPI loop(void *)
         wait_for_next();
         look_at_window();
         look_at_start();
+        runtime::team_hq_poll();
         runtime::graphics_heap_poll();
         runtime::spare_heap_poll();
         ls::Due d;
-        bool front = false;
+        int front = 0, front_max = 0;
+        uint64_t front_for = 0;
         {
             std::lock_guard<std::mutex> g(lock);
-            front = boot_front.due(GetTickCount64(), frontend_ms);
+            if (const uint64_t at = GetTickCount64(); boot_front.due(at, frontend_ms)) {
+                front = boot_front.reports;
+                front_max = boot_front.max;
+                front_for = at - boot_front.since;
+            }
             for (uint32_t k = 0; k < ls::kTriggers; k++)
                 if (uint64_t at = signal_at[k].exchange(0))
                     watch.game(k, at, signal_ms[k].load());
             uint64_t now = GetTickCount64();
             d = watch.poll(now);
             if (d.report) {
-                size_t n = watch.describe(state, sizeof state, now);
+                size_t n = describe(state, sizeof state, now);
                 if (DWORD t = test_thread.load())
                     std::snprintf(state + n, sizeof state - n,
                                   "test: SWOFTY_TEST_LOAD_STALL is holding thread %lu in load_stall_test_hold\n",
@@ -306,19 +333,35 @@ DWORD WINAPI loop(void *)
             runtime::stall_report(d.index, ls::kReportsPerStall, why, state);
         if (front) {
             swofty::log("[stall] the front end has been in StateFrontendWorld for %.1f s without the title (StateIntro)",
-                        double(frontend_ms) / 1000);
+                        double(front_for) / 1000);
             std::snprintf(why, sizeof why,
                           "the front end has been in StateFrontendWorld for %.1f s and StateIntro (the title) has not followed",
-                          double(frontend_ms) / 1000);
+                          double(front_for) / 1000);
             std::snprintf(state, sizeof state, "frontend: StateFrontendWorld entered, no StateIntro after %llu ms\n",
-                          (unsigned long long)frontend_ms);
-            runtime::stall_report(1, 1, why, state);
+                          (unsigned long long)front_for);
+            runtime::stall_report(front, front_max, why, state);
+        }
+        int late_index = 0, late_max = 0;
+        bool in_session;
+        {
+            std::lock_guard<std::mutex> g(lock);
+            in_session = freeze.running() || watch.session_flow();
+        }
+        bool late = runtime::scene_change_due(in_session, why, sizeof why, late_index, late_max);
+        if (late) {
+            {
+                std::lock_guard<std::mutex> g(lock);
+                describe(state, sizeof state, GetTickCount64());
+            }
+            late = runtime::stall_report(late_index, late_max, why, state);
+            if (late)
+                runtime::scene_change_taken();
         }
         int index = 0;
         bool froze = freeze_on && session_frozen(why, sizeof why, state, sizeof state, index);
         if (froze)
             runtime::stall_report(index, sf::kMaxReports, why, state);
-        tell_frozen(d.report || front || froze);
+        tell_frozen(d.report || front || late || froze);
     }
 }
 
@@ -353,12 +396,26 @@ void load_stall_signal(uint32_t trigger, uint64_t detail_ms)
 
 void load_stall_game_line(const char *line)
 {
+    race_watch_game_line(line);
     if (ls::game_deadlock_line(line))
         load_stall_signal(ls::GameDeadlock, 0);
+    else
+        team_hq_game_line(line);
+}
+
+void load_stall_describe(char *out, size_t cap)
+{
+    if (!armed.load(std::memory_order_relaxed)) {
+        std::snprintf(out, cap, "flows and newest screen: not recorded (the load-stall watch is not running)\n");
+        return;
+    }
+    std::lock_guard<std::mutex> g(lock);
+    watch.describe(out, cap, GetTickCount64());
 }
 
 void load_stall_flow(uint32_t hash, uint32_t to, const char *name)
 {
+    race_watch_flow(hash, to, name);
     if (!armed.load(std::memory_order_relaxed))
         return;
     bool hold = false;
@@ -390,6 +447,7 @@ void load_stall_flow(uint32_t hash, uint32_t to, const char *name)
 
 void load_stall_screen(const char *name)
 {
+    race_watch_screen(name);
     if (!armed.load(std::memory_order_relaxed))
         return;
     if (name && runtime::start_watch::start_over(name))
@@ -412,6 +470,7 @@ void load_stall_setup()
         std::lock_guard<std::mutex> g(lock);
         watch.loading_ms = std::max<uint64_t>(1000, env_number("SWOFTY_LOAD_STALL_MS", ls::kLoadingMs));
         frontend_ms = std::max<uint64_t>(1000, env_number("SWOFTY_FRONTEND_STALL_MS", ls::kFrontendMs));
+        boot_front.max = env_number("SWOFTY_STALL_SAMPLES", 1) ? 2 : 1;
     }
     test_hold_ms = env_number("SWOFTY_TEST_LOAD_STALL", 0) * 1000;
     freeze_hold_ms = env_number("SWOFTY_TEST_SESSION_FREEZE", 0) * 1000;
@@ -439,6 +498,7 @@ void load_stall_setup()
     ResumeThread(t);
     CloseHandle(t);
     armed.store(true);
+    runtime::loader_lock_watch_start(started);
     if (test_report_done && WaitForSingleObject(test_report_done, 20000) != WAIT_OBJECT_0)
         swofty::log("[stall] test: the SWOFTY_TEST_LOAD_STALL_REPORT report did not finish in 20 s");
     swofty::log(

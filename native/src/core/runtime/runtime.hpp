@@ -43,6 +43,8 @@ namespace runtime {
 
 // The text of swofty/settings.json as the launcher wrote it (empty when absent).
 const std::string &settings_json_text();
+// The game's language code (`ger`, `eng`); empty when it is not known.
+std::string game_language();
 
 namespace myteam_heal {
 struct Load;
@@ -225,12 +227,14 @@ std::string older_addon(const void *from);
 // session's car count follows the pressed box.
 void era_press(const char *entrant_list);
 // The player chose a route on the home screen: a replay read earlier does not name the next session.
-void era_home_route();
+void era_home_route(bool theatre);
+// A recorded state of a replay is about to be applied (replay_load_note.hpp). Cheap after the first of a session.
+void era_replay_read(bool no_cars);
 void era_session_load();
 // Logs why and closes the game at a session load it would crash on (exit code era::CONTINUE_STOP_EXIT).
 [[noreturn]] void era_stop_session_load(const std::string &why);
-// A session load begins in this game mode: the co-op list guard (guards/career/coop_list_guard.cpp) acts in a Co-op
-// career only.
+// A session load begins in this game mode, which the co-op list guard (guards/career/coop_list_guard.cpp) words its
+// stop by.
 void coop_list_load(const std::string &game_mode);
 // Whether the Time Trial session being loaded holds a list no box names (its name in `list`): its laps get no board.
 bool era_session_unlisted(std::string &list);
@@ -355,7 +359,7 @@ bool online_career_guest(); // in a room, and not known to be its host
 bool online_career_room_set(std::set<std::string> &out);
 void myteam_vehicle_heal_entrants(const myteam_heal::Load &load);
 bool myteam_keep_forced(const std::string &label);
-bool myteam_keep_substitute(SwoftyContext *c, uint32_t stat, const std::string &label);
+bool myteam_keep_substitute(SwoftyContext *c, uint32_t stat, const std::string &label, bool skips, const char *&why);
 void watchdog_flow(uint32_t hash, uint32_t to, const char *name);
 // A flow state changed (career.cpp): the crash handler takes the game's root state exiting as its quit (crash.cpp).
 void crash_flow(uint32_t hash, uint32_t to);
@@ -364,6 +368,12 @@ void watchdog_screen(const char *name);
 void hub_calendar_flow(uint32_t hash, uint32_t to);
 void hub_calendar_team_hq();
 void hub_calendar_tick();
+// The career day from the game's clock; false without a career or when it does not read.
+bool hub_calendar_day(unsigned &day);
+// The stopped time advance log (time_advance.cpp): the flow and screen feeds, and the frame's look.
+void time_advance_flow(uint32_t to, const char *name);
+void time_advance_screen(const char *name);
+void time_advance_tick();
 void hub_calendar_load_loop();
 std::string hub_calendar_now();
 std::string standings_place();
@@ -372,7 +382,14 @@ void session_load_without_weekend(const std::string &mode);
 void hub_calendar_added(void *calendar, const void *activity, uint32_t day);
 void load_stall_flow(uint32_t hash, uint32_t to, const char *name);
 void session_job_probe_flow(uint32_t to, const char *name);
+// The tyre effect list guard (tyre_vfx_guard.cpp), run from the entry probe's hook. tyre_vfx_entry gives the address to
+// continue at when the call is to be skipped, else 0.
+bool tyre_vfx_wanted();
+void tyre_vfx_placed(const char *failure);
+uintptr_t tyre_vfx_entry(uint32_t vehicle, uint32_t wheel, uint64_t visual, uint64_t stack);
 void load_stall_screen(const char *name);
+// The flows out of None and the newest screen, as a load-stall report gives them; "not recorded" while the watch is off.
+void load_stall_describe(char *out, size_t cap);
 // A UI screen opened (ui.cpp), named in the blank UI element log (blank_element_guard.cpp).
 void blank_element_screen(const char *name);
 void load_stall_signal(uint32_t trigger, uint64_t detail_ms);
@@ -409,6 +426,23 @@ void physics_ops_flow(uint32_t to, const char *name);
 void physics_ops_tick();
 // Finds the route record behind the load-stall report's front end boot route section (boot_route.cpp).
 void boot_route_setup();
+// The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq.cpp).
+void team_hq_setup();
+// Says whether this build has the ring wait the load-stall report's thread samples print (stall_report.cpp).
+void stall_ring_setup();
+void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state);
+void team_hq_poll();
+size_t team_hq_report(char *out, size_t cap);
+// The asset group sets cutscenes still wait for, with their age (cutscene_wait.cpp).
+size_t cutscene_sets_report(char *out, size_t cap);
+// A game log line, kept where it names an asset group not found. Any thread.
+void team_hq_game_line(const char *line);
+// The load-stall watchdog's thread only: a front end scene change pending too long (scene_change_logic.hpp). due logs
+// the line when one gets through, and says why a report is due, which of how many; taken spends it once written.
+bool scene_change_due(bool in_session, char *why, size_t cap, int &index, int &max);
+void scene_change_taken();
+// The game log's last decal and vehicle state changes, for the crash report.
+size_t decal_steps_text(char *out, size_t cap);
 // Finds the resource module behind the load-stall report's asset loader section (asset_loader.cpp).
 void asset_loader_setup();
 void tyre_models_tick();
@@ -437,6 +471,8 @@ void telemetry_setup();
 void telemetry_tick();
 void telemetry_session_enter();
 void telemetry_session_end();
+// Logs what the physics non-finite repair did in the session that ended (guards/engine/phys_nonfinite_guard.cpp).
+void phys_nonfinite_session_end();
 bool telemetry_wants_udp();
 void telemetry_udp(const uint8_t *buf, size_t len);
 struct LiveEvent {

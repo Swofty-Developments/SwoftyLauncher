@@ -46,6 +46,7 @@ fn listed(id: &str, name: &str, versions: Vec<catalog::Version>) -> Addon {
         downloads_30d: 0,
         comments: 0,
         coop_only: false,
+        subcategories: Vec::new(),
         stars: 0,
         level_content: false,
         trend: None,
@@ -356,11 +357,11 @@ fn an_install_the_addon_browser_no_longer_lists_or_lists_another_copy_of_fails_b
     latest[1].versions = vec![version("2.0.0", &sha('x'), 30)];
     latest[1].latest = latest[1].versions.first().cloned();
     let err = install_all(&plan, &latest, &launcher, &fake, &|_| {}).unwrap_err();
-    assert_eq!(err, "the Addon Browser's B 2.0.0 is no longer the host's copy");
+    assert_eq!(err, "Discover's B 2.0.0 is no longer the host's copy");
     assert_eq!(*downloads.borrow(), 1, "A went in before B failed");
     latest.remove(1);
     let err = install_all(&plan, &latest, &launcher, &fake, &|_| {}).unwrap_err();
-    assert_eq!(err, "the Addon Browser no longer lists B 2.0.0");
+    assert_eq!(err, "Discover no longer lists B 2.0.0");
 }
 
 #[test]
@@ -869,12 +870,12 @@ fn only_the_addon_browsers_listed_download_of_the_installed_version_counts_as_li
     let older = manifest("t.hud", "1.1.0", &[], false);
     assert!(
         !is_listed(&catalog, &older, Some(&sha('a'))),
-        "a version the Addon Browser doesn't list"
+        "a version Discover doesn't list"
     );
     let other = manifest("league.steward", "1.0.0", &[], false);
     assert!(
         !is_listed(&catalog, &other, Some(&sha('a'))),
-        "an addon the Addon Browser doesn't list"
+        "an addon Discover doesn't list"
     );
 }
 
@@ -1078,7 +1079,7 @@ fn a_careers_set_is_made_from_the_career_and_its_seasons_alone() {
             (MY_TEAM_EXISTING_ADDON, Some(4)),
             (COOP_EDITOR_ADDON, Some(5)),
         ],
-        "a Real Liveries companion the Addon Browser doesn't offer is left out"
+        "a Real Liveries companion Discover doesn't offer is left out"
     );
     assert!(
         set.iter().all(|c| c.options.is_none() && !c.cosmetic),
@@ -1120,7 +1121,7 @@ fn a_kinds_addon_is_a_candidate_from_the_installed_copy_or_the_newest_listed_one
             .unwrap()
             .version,
         "1.1.0",
-        "a copy that isn't the Addon Browser's isn't the one the set names"
+        "a copy that isn't Discover's isn't the one the set names"
     );
     assert_eq!(needed_candidate("x.gone", &none, &catalog, &launcher), None);
     let merged = with_room_addons(
@@ -1344,11 +1345,7 @@ fn a_joiner_plays_the_hosts_cosmetic_addons_as_the_host_does_and_leaves_their_ow
     assert_eq!(why(&left_off), [("x.extra", Barred::NotListed)]);
 
     let (p, left_off) = join(None);
-    assert_eq!(
-        on(&p),
-        ["x.file"],
-        "the host's list is enough without the Addon Browser"
-    );
+    assert_eq!(on(&p), ["x.file"], "the host's list is enough without Discover");
     assert_eq!(p.compared, ["x.file"]);
     assert_eq!(
         why(&left_off),
@@ -1499,4 +1496,81 @@ fn the_addon_the_launcher_keeps_goes_by_its_version_alone() {
     };
     let mine = Fingerprint::new(game, None, vec![print], BTreeMap::new(), None);
     assert_eq!(compare_copies(&[theirs], &mine), Compared::default());
+}
+
+#[test]
+fn a_recent_listing_checks_the_installed_addons_unless_one_is_newer_than_it() {
+    let at = |path: &std::path::Path, ago: u64| {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(ago);
+        file.set_modified(then).unwrap();
+    };
+    let mut rig = Rig::new("recent");
+    rig.add("x.listed", true, true);
+    rig.add("x.file", true, false);
+    assert!(recent_for_installed(&rig.store).is_none(), "nothing saved");
+    let saved = catalog::cache_path(&rig.store.root);
+    std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
+    std::fs::write(&saved, json!({ "addons": &rig.listing }).to_string()).unwrap();
+    at(&saved, 30);
+    assert_eq!(recent_for_installed(&rig.store).as_ref(), Some(&rig.listing));
+
+    rig.add("x.new", true, true);
+    let noted = rig.store.registry_install_path("x.new");
+    assert!(
+        recent_for_installed(&rig.store).is_none(),
+        "installed after the listing was saved"
+    );
+    at(&noted, 40);
+    assert!(
+        recent_for_installed(&rig.store).is_some(),
+        "installed before it, so it was taken off the Addon Browser"
+    );
+    at(&saved, 400);
+    assert!(recent_for_installed(&rig.store).is_none(), "too old");
+}
+
+#[test]
+fn a_newer_listing_may_have_the_hosts_copy_unless_this_player_has_that_download() {
+    let (theirs, mine) = (sha('a'), sha('b'));
+    let host = |v: &str, registry: Option<&str>| [host("x.k", "K", v, registry, None)];
+    let with = |mine: Option<Have>, listed_sha: &str| {
+        let have: Vec<(&str, Have)> = mine.into_iter().map(|h| ("x.k", h)).collect();
+        own(
+            &have,
+            vec![listed("x.k", "K", vec![version("1.0.0", listed_sha, 1)])],
+        )
+    };
+    let new = host("1.1.0", Some(&theirs));
+    for (from, why) in [
+        (None, "not installed"),
+        (Some(have("1.0.0", Some(&mine))), "an older version"),
+        (
+            Some(have("1.1.0", Some(&mine))),
+            "another download of that version",
+        ),
+        (Some(have("1.1.0", None)), "that version from a file"),
+    ] {
+        assert!(may_be_listed_since(&new, &with(from, &mine)), "{why}");
+    }
+    let had = with(Some(have("1.1.0", Some(&theirs.to_uppercase()))), &mine);
+    assert!(!may_be_listed_since(&new, &had), "the host's own download");
+    let listed_already = with(Some(have("1.0.0", Some(&mine))), &theirs);
+    assert!(!may_be_listed_since(
+        &host("1.0.0", Some(&theirs)),
+        &listed_already
+    ));
+    assert!(
+        may_be_listed_since(&host("1.0.0", Some(&theirs)), &with(None, &mine)),
+        "listed with other files"
+    );
+    assert!(
+        !may_be_listed_since(&host("1.1.0", None), &with(None, &mine)),
+        "the host's copy isn't from the Addon Browser"
+    );
+    let builtin = HostAddon {
+        builtin: true,
+        ..new[0].clone()
+    };
+    assert!(!may_be_listed_since(&[builtin], &with(None, &mine)));
 }

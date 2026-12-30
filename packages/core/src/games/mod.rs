@@ -30,7 +30,7 @@ pub fn is_apple_double(name: &str) -> bool {
 }
 
 /// A texture of an addon's file whose data does not match its header.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShortTexture {
     pub addon: String,
     /// The file that holds it, inside one of the addon's folders.
@@ -88,12 +88,22 @@ pub trait Build: Sync {
 
     /// The textures of the files of `addons` whose data does not match their headers. Reads the files not
     /// read before, which can take minutes: nothing may wait for it.
-    fn short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
+    fn short_textures(
+        &self,
+        _store: &crate::store::Store,
+        _profile: &str,
+        _addons: &[String],
+    ) -> Vec<ShortTexture> {
         Vec::new()
     }
 
     /// Those of [`Build::short_textures`] already found, without reading the files.
-    fn known_short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
+    fn known_short_textures(
+        &self,
+        _store: &crate::store::Store,
+        _profile: &str,
+        _addons: &[String],
+    ) -> Vec<ShortTexture> {
         Vec::new()
     }
 
@@ -311,14 +321,25 @@ pub trait Launch: Sync {
         Vec::new()
     }
 
+    /// Old copies of the launcher's own files in the game folder of `game_dir`, which the game loads over the current
+    /// ones; the launcher asks about them before it starts the game.
+    fn old_copies(&self, _root: &Path, _game_dir: &Path) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    /// Moves every one of [`Launch::old_copies`] out of the game folder, or none, and gives where they went.
+    fn move_old_copies(&self, _root: &Path, _game_dir: &Path) -> crate::Result<Option<PathBuf>> {
+        Ok(None)
+    }
+
     /// The newest career save of the copy in `game_dir` when it names tracks this copy can't load, which crashes the game at start; the F1 Manager page offers to move it aside.
     fn career_unloadable(&self, _root: &Path, _game_dir: &Path) -> Option<UnloadableCareer> {
         None
     }
 
-    /// While the game runs: the name of the newest career's type when the look the game mounted at launch is not
-    /// its, so the game has to restart to show it.
-    fn stale_look(&self, _root: &Path, _game_dir: &Path) -> Option<String> {
+    /// While the game runs: the newest career's look when the one the game mounted at launch is not its, so the
+    /// game has to restart to show it.
+    fn stale_look(&self, _root: &Path, _game_dir: &Path) -> Option<StaleLook> {
         None
     }
 
@@ -796,6 +817,15 @@ pub fn needs_files_warning(careers: usize) -> String {
         1 => "1 career save uses add-on tracks and will crash the game without Swofty's files.".to_owned(),
         n => format!("{n} career saves use add-on tracks and will crash the game without Swofty's files."),
     }
+}
+
+/// A look the running game has to restart for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaleLook {
+    /// The newest career's type, by name.
+    pub career: String,
+    /// The career was made with Create a Team, and the game loaded cars for one that wasn't.
+    pub own_team: bool,
 }
 
 /// A career save naming tracks the copy can't load.

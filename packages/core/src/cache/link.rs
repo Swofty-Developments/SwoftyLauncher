@@ -4,6 +4,8 @@
 //! copy is kept between sessions and brought up to date before each install.
 
 use std::collections::BTreeMap;
+use std::io::Write;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -40,6 +42,8 @@ pub struct Synced {
     pub copied: usize,
     pub reused: usize,
     pub removed: usize,
+    /// The bytes of the files copied.
+    pub bytes: u64,
     pub files: BTreeMap<String, PathBuf>,
 }
 
@@ -103,7 +107,10 @@ fn save(game: &Path, index: &BTreeMap<String, Kept>) -> std::io::Result<()> {
     let path = index_path(game);
     std::fs::create_dir_all(dir(game))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec(index).unwrap_or_default())?;
+    std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(&serde_json::to_vec(index).unwrap_or_default())?;
+        f.sync_all()
+    })?;
     std::fs::rename(&tmp, &path)
 }
 
@@ -236,7 +243,8 @@ fn copiers(game: &Path, todo: &[Todo<'_>]) -> usize {
     if todo.len() < FEW && todo.iter().map(|t| t.now.len).sum::<u64>() < LITTLE {
         return 1;
     }
-    readers(std::iter::once(game).chain(todo.iter().map(|t| t.src)))
+    let sources = todo.iter().filter_map(|t| t.src.parent());
+    readers(std::iter::once(root(game).as_path()).chain(sources))
 }
 
 /// Whether two of `todo` differ only in case. Windows takes them for one file, so they must not be copied at the
@@ -268,20 +276,21 @@ fn copy_one(cache: &Path, todo: &Todo<'_>) -> Result<Kept, String> {
     })
 }
 
-/// Copies `todo` into the cache at `cache` on up to `threads` threads, which start the files in their order. `took` is
+/// Has `copy` copy each of `todo` into the cache on up to `threads` threads, which start the files in their order. `took` is
 /// handed each finished copy on the caller's thread and says whether to go on. Once it says no, or a copy fails, no
 /// other file is started, but the ones being copied are finished and handed over too. Fails with [`STOPPED`] or
-/// the error of the first file that failed, in the order of `todo`.
+/// the error of the first file that failed, in the order of `todo`. A panic in `copy` ends it the same way, and is then
+/// the caller's.
 fn copy_all(
-    cache: &Path,
     todo: &[Todo<'_>],
     threads: usize,
+    copy: &(dyn Fn(&Todo<'_>) -> Result<Kept, String> + Sync),
     took: &mut dyn FnMut(&Todo<'_>, Kept) -> bool,
 ) -> Result<(), String> {
     let threads = threads.min(todo.len());
     if threads < 2 || clash(todo) {
         for item in todo {
-            if !took(item, copy_one(cache, item)?) {
+            if !took(item, copy(item)?) {
                 return Err(STOPPED.to_owned());
             }
         }
@@ -301,7 +310,10 @@ fn copy_all(
                 loop {
                     let n = next.fetch_add(1, Ordering::Relaxed);
                     let Some(item) = todo.get(n) else { return };
-                    let made = copy_one(cache, item);
+                    let made = catch_unwind(AssertUnwindSafe(|| copy(item))).unwrap_or_else(|why| {
+                        end();
+                        resume_unwind(why)
+                    });
                     if made.is_err() {
                         end();
                     }
@@ -376,16 +388,19 @@ fn sync_on(
     index.retain(|k, _| wanted.contains_key(k.as_str()));
     let mut todo = Vec::new();
     let files: Vec<_> = wanted.iter().collect();
-    let stamps = over_files(&files, LOOKING, |(k, (src, _))| {
-        (stamp(src), stamp(&cache.join(k)))
+    let looked = over_files(&files, LOOKING, |(k, (src, _))| {
+        let at = cache.join(k);
+        let whole = index.contains_key(**k) && crate::durable::damaged(&at).is_none();
+        (stamp(src), stamp(&at), whole)
     });
-    for ((k, (src, sha)), (now, copy)) in files.into_iter().zip(stamps) {
+    for ((k, (src, sha)), (now, copy, whole)) in files.into_iter().zip(looked) {
         let now = now.ok_or_else(|| format!("cannot read {}", src.display()))?;
         let at = cache.join(k);
         match index
             .get_mut(*k)
             .filter(|i| keeps(i, copy, src, now, || sha.map(str::to_owned)))
             .filter(|_| !data_file(k) || sha.is_none_or(|want| holds(&at, want)))
+            .filter(|_| whole)
         {
             Some(i) => {
                 i.from = src.to_path_buf();
@@ -417,10 +432,12 @@ fn sync_on(
         ));
     }
     let mut going = true;
-    let copied = copy_all(&cache, &todo, threads(&todo), &mut |item, kept| {
+    let copy = |item: &Todo<'_>| copy_one(&cache, item);
+    let copied = copy_all(&todo, threads(&todo), &copy, &mut |item, kept| {
         index.insert(item.key.to_owned(), kept);
         out.files.insert(item.key.to_owned(), cache.join(item.key));
         out.copied += 1;
+        out.bytes += item.now.len;
         going = going && progress(out.copied, todo.len());
         going
     });
@@ -457,9 +474,8 @@ fn copy_checked(src: &Path, at: &Path, sha: Option<&str>) -> std::io::Result<()>
     };
     for _ in 0..2 {
         crate::install::copy_replacing(src, at)?;
-        if data_file(at) {
-            crate::sync_file(at).map_err(std::io::Error::other)?;
-        }
+        // The index says this copy is whole, and no later sync reads it through again.
+        crate::sync_file(at).map_err(std::io::Error::other)?;
         if intact() {
             return Ok(());
         }
@@ -638,8 +654,9 @@ mod tests {
         put(&built.join("sub/b.bin"), "two");
         let first = run(&built, &game, &["a.bin", "sub/b.bin"]).unwrap();
         assert_eq!((first.copied, first.reused, first.removed), (2, 0, 0));
+        assert!(first.bytes > 0);
         let again = run(&built, &game, &["a.bin", "sub/b.bin"]).unwrap();
-        assert_eq!((again.copied, again.reused), (0, 2));
+        assert_eq!((again.copied, again.reused, again.bytes), (0, 2, 0));
         let at = &again.files["sub/b.bin"];
         assert_eq!(at, &root_of(&game).join("sub/b.bin"));
         assert_eq!(std::fs::read_to_string(at).unwrap(), "two");
@@ -732,6 +749,20 @@ mod tests {
         std::fs::remove_file(root_of(&game).join("a.bin")).unwrap();
         let s = run(&built, &game, &["a.bin"]).unwrap();
         assert_eq!((s.copied, s.reused), (1, 0));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_zeroed_archive_with_its_size_and_write_time_is_copied_again() {
+        let root = tmp("zeroed");
+        let (built, game) = (root.join("built"), root.join("game"));
+        put(&built.join("a.erp"), "archive bytes");
+        run(&built, &game, &["a.erp"]).unwrap();
+        let at = root_of(&game).join("a.erp");
+        crate::durable::tests::zero_in_place(&at, 0);
+        let s = run(&built, &game, &["a.erp"]).unwrap();
+        assert_eq!((s.copied, s.reused), (1, 0));
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), "archive bytes");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -1231,6 +1262,85 @@ mod tests {
         assert_eq!(copiers(&game, &todo(FEW, 1000)), allowed);
         assert_eq!(copiers(&game, &todo(3, LITTLE)), allowed);
         assert_eq!(copiers(Path::new(""), &todo(3, LITTLE)), 1);
+    }
+
+    /// Shut until it is dropped, which a thread does to what it keeps in [`ON_EXIT`] as it ends.
+    #[derive(Clone, Default)]
+    struct Gate(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+
+    impl Gate {
+        fn wait(&self) {
+            let (open, opened) = &*self.0;
+            let shut = open.lock().unwrap();
+            let long = std::time::Duration::from_secs(60);
+            let (open, _) = opened.wait_timeout_while(shut, long, |open| !*open).unwrap();
+            assert!(*open, "the thread that panicked never ended");
+        }
+    }
+
+    struct OpensOnDrop(Gate);
+
+    impl Drop for OpensOnDrop {
+        fn drop(&mut self) {
+            let (open, opened) = &*self.0.0;
+            *open.lock().unwrap() = true;
+            opened.notify_all();
+        }
+    }
+
+    thread_local! {
+        static ON_EXIT: std::cell::RefCell<Option<OpensOnDrop>> = const { std::cell::RefCell::new(None) };
+    }
+
+    #[test]
+    fn a_panic_while_copying_starts_no_more_files_and_hands_over_the_finished_ones() {
+        let now = Stamp { len: 1, modified: 0 };
+        let keys: Vec<String> = (0..400).map(|n| format!("{n:04}.bin")).collect();
+        let todo: Vec<Todo> = keys
+            .iter()
+            .map(|key| Todo {
+                key,
+                src: Path::new("a"),
+                sha: None,
+                now,
+            })
+            .collect();
+        let gate = Gate::default();
+        let started = std::sync::Mutex::new(Vec::new());
+        // The files after the one that panics are held until its thread has ended, by when it has told the others to
+        // stop. So each of the other three threads has at most one of them, however long any of this takes.
+        let copy = |item: &Todo<'_>| {
+            started.lock().unwrap().push(item.key.to_owned());
+            if item.key == "0007.bin" {
+                ON_EXIT.set(Some(OpensOnDrop(gate.clone())));
+                resume_unwind(Box::new("0007.bin cannot be copied"));
+            }
+            if item.key > "0007.bin" {
+                gate.wait();
+            }
+            Ok(Kept {
+                from: item.src.to_path_buf(),
+                source: now,
+                copy: now,
+                sha256: None,
+            })
+        };
+        let mut handed = Vec::new();
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            copy_all(&todo, 4, &copy, &mut |item, _| {
+                handed.push(item.key.to_owned());
+                true
+            })
+        }));
+        assert!(ended.is_err());
+        let mut started = started.into_inner().unwrap();
+        started.sort();
+        assert!(started.len() <= 11, "{started:?}");
+        assert_eq!(started, keys[..started.len()]);
+        started.retain(|key| key != "0007.bin");
+        handed.sort();
+        assert_eq!(handed, started);
+        assert!(handed.len() >= 7, "{handed:?}");
     }
 
     /// Copies archives named with their digests, so each copy is read back and checked as in an install. The sources

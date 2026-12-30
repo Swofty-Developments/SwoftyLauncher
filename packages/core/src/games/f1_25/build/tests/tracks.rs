@@ -2822,6 +2822,7 @@ fn career_of(rounds: &[(&str, i64)]) -> crate::stdlib::careers::ListSave {
                     number: i + 1,
                     weekend: (*weekend).into(),
                     track: *track,
+                    current: i == 0,
                 })
                 .collect(),
         }],
@@ -3087,7 +3088,7 @@ fn a_career_round_past_the_limit_in_force_is_missing_at_64_tracks_and_at_254() {
 }
 
 /// A game and a store of its own for a build whose added tracks load in asset groups of their own.
-fn tracks_in_groups(name: &str) -> (PathBuf, crate::addons::builtin::LoaderPin, Game, Store) {
+pub(super) fn tracks_in_groups(name: &str) -> (PathBuf, crate::addons::builtin::LoaderPin, Game, Store) {
     let root = std::env::temp_dir().join(format!("swofty-build-{name}-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let pin = crate::addons::builtin::LoaderPin::none();
@@ -3109,7 +3110,7 @@ fn stock_ai(code: &str, team: &str) -> (String, String) {
 }
 
 /// Adds a track with AI data for `teams`, and `more` other files so that it takes longer to place.
-fn add_track(store: &Store, root: &Path, code: &str, teams: &[&str], more: usize) {
+pub(super) fn add_track(store: &Store, root: &Path, code: &str, teams: &[&str], more: usize) {
     // An addon's id is lower case, and two codes can differ in their case alone.
     let id = match code.to_ascii_lowercase() {
         lower if lower == code => format!("mod.{code}"),
@@ -3213,6 +3214,89 @@ fn of_several_tracks_that_cant_be_placed_the_first_gives_the_error() {
     let one = error(1);
     assert!(one.contains("bring.erp has no "), "{one}");
     assert_eq!(error(4), one);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Builds with four tracks placed at once and `starts` called as each starts, keeping what is cached.
+fn placed_with(
+    store: &Store,
+    game: &Game,
+    starts: impl Fn(&str) + Send + Sync + 'static,
+) -> std::thread::Result<crate::Result<Built>> {
+    use crate::games::f1_25::build::tracks::{AT_ONCE, STARTS};
+    AT_ONCE.set(Some(4));
+    STARTS.set(Some(Arc::new(starts)));
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build(store, "default", game)));
+    AT_ONCE.set(None);
+    STARTS.set(None);
+    built
+}
+
+const EIGHT: [&str; 8] = [
+    "aring", "bring", "cring", "dring", "ering", "fring", "gring", "hring",
+];
+
+#[test]
+fn a_cancel_while_tracks_are_placed_starts_no_more_and_the_next_build_is_whole() {
+    let (root, _pin, game, store) = tracks_in_groups("at-once-cancel");
+    for code in EIGHT {
+        add_track(&store, &root, code, &["mclaren"], 0);
+    }
+    let whole = placed_at_once(&store, &game, 1).unwrap();
+    let files = files_of(&whole);
+    std::fs::remove_dir_all(store.root.join("cache")).unwrap();
+
+    let started = Arc::new(std::sync::Mutex::new(BTreeSet::new()));
+    let (seen, data) = (Arc::clone(&started), store.root.clone());
+    // The player cancels once the first four are all on their way, and none goes on before that. A cancel any earlier
+    // could stop one of them before it starts, and the others would wait for it forever.
+    let together = std::sync::Barrier::new(4);
+    let cancelled = placed_with(&store, &game, move |code| {
+        seen.lock().unwrap().insert(code.to_owned());
+        if EIGHT[..4].contains(&code) {
+            together.wait();
+            if code == "bring" {
+                crate::game_folder::busy::request_cancel(&data).unwrap();
+            }
+            together.wait();
+        }
+    })
+    .unwrap();
+    assert!(
+        matches!(cancelled, Err(Error::Cancelled)),
+        "{:?}",
+        cancelled.err()
+    );
+    let first: BTreeSet<String> = EIGHT[..4].iter().map(|code| code.to_string()).collect();
+    assert_eq!(*started.lock().unwrap(), first);
+
+    crate::game_folder::busy::clear_cancel(&store.root);
+    let next = placed_with(&store, &game, |_| {}).unwrap().unwrap();
+    assert_eq!(next.lines, whole.lines);
+    assert_eq!(next.warnings, whole.warnings);
+    assert!(files_of(&next) == files);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_panic_while_tracks_are_placed_ends_the_build_and_the_next_one_is_whole() {
+    let (root, _pin, game, store) = tracks_in_groups("at-once-panic");
+    for code in EIGHT {
+        add_track(&store, &root, code, &["mclaren"], 0);
+    }
+    let whole = placed_at_once(&store, &game, 1).unwrap();
+    let files = files_of(&whole);
+    std::fs::remove_dir_all(store.root.join("cache")).unwrap();
+
+    let why = placed_with(&store, &game, |code| assert_ne!(code, "bring", "a broken track"))
+        .map(|_| ())
+        .unwrap_err();
+    let why = why.downcast_ref::<String>().unwrap();
+    assert!(why.contains("a broken track"), "{why}");
+
+    let next = placed_with(&store, &game, |_| {}).unwrap().unwrap();
+    assert_eq!(next.lines, whole.lines);
+    assert!(files_of(&next) == files);
     std::fs::remove_dir_all(&root).ok();
 }
 

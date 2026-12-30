@@ -816,6 +816,10 @@ fn stamp(input: &PlaceInput) -> Result<String> {
             input.cars
         ),
     );
+    // The archive in the other folder may have its frames packed again.
+    if crate::build::frames::off() {
+        sha2::Digest::update(&mut h, "|frames as they are");
+    }
     for w in input.worlds {
         sha2::Digest::update(&mut h, format!("|{}|{}", w.group, w.eri));
     }
@@ -1121,6 +1125,11 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         None => track_file(code),
     };
     let done = out.join(".done");
+    // Findings that were refused may not be of the archive beside them, so it is placed again.
+    if out.join(KEPT_FILE).exists() {
+        unmark(&out).map_err(io_err(&done))?;
+        std::fs::remove_file(out.join(KEPT_FILE)).map_err(io_err(&out))?;
+    }
     let mut owned = Vec::new();
     for (v, fallbacks) in WORLD_FALLBACKS {
         if present.contains(v) {
@@ -1338,7 +1347,14 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             .map(|folder| (folder.to_owned(), ai_file(code, folder)))
             .collect();
     }
-    if !done.is_file() {
+    let none = BTreeMap::new();
+    let files = match input.split_ai {
+        true => &placement.ai_files,
+        false => &none,
+    };
+    let damaged = |rel: &String| crate::durable::damaged(&out.join(rel)).is_some();
+    if !done.is_file() || std::iter::once(&archive).chain(files.values()).any(damaged) {
+        unmark(&out).map_err(io_err(&done))?;
         let own: BTreeSet<&str> = file.erp.resources.iter().map(|r| r.name.as_str()).collect();
         let mut entries = Vec::new();
         if let Some((_, original)) = input.slot {
@@ -1360,13 +1376,12 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             });
         }
         entries.extend(owned.into_iter().map(Entry::Owned));
-        let none = BTreeMap::new();
-        let files = match input.split_ai {
-            true => &placement.ai_files,
-            false => &none,
-        };
+        // The record of a refit that stood in for an archive is not of the one written now.
+        for rel in std::iter::once(&archive).chain(files.values()) {
+            std::fs::remove_file(out.join(rel).with_extension("sum")).ok();
+        }
         write_split(&file, entries, code, files, &out, &archive)?;
-        std::fs::write(&done, b"").map_err(io_err(&done))?;
+        crate::durable::mark(&out, &done, b"");
     }
     if let Some(at) = read_as.filter(|at| erp_stamp(&erp_path) == Some(*at) && settled(at)) {
         let Placement {
@@ -1562,6 +1577,13 @@ fn kept(
         Some((slot, _)) => slot_file(slot),
         None => track_file(&input.pkg.track_code),
     };
+    let split = input.split_ai.then_some(&placement.ai_files);
+    let damaged = std::iter::once(&archive)
+        .chain(split.into_iter().flat_map(|files| files.values()))
+        .any(|rel| crate::durable::damaged(&placement.dir.join(rel)).is_some());
+    if damaged {
+        return None;
+    }
     finish(placement, input, &archive, &shipped, &keep.used)
 }
 
@@ -1599,6 +1621,21 @@ fn finish(
         ));
     }
     Some(placement)
+}
+
+/// Removes the mark that a placed folder is whole.
+fn unmark(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(dir.join(".done")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Removes the folder of a placed track, its mark first: a removal that stops part way leaves a folder that the
+/// next build places again.
+pub(crate) fn remove_placed(dir: &Path) -> std::io::Result<()> {
+    unmark(dir)?;
+    std::fs::remove_dir_all(dir)
 }
 
 fn world_layers(file: &ErpFile, eaid: &str) -> Result<Vec<String>> {
@@ -2472,6 +2509,78 @@ mod tests {
             2,
             "unreadable kept findings place the track again"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn refused_findings_or_a_lost_mark_place_the_archive_again() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-refused-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = testring(&dir, |_| (-4.1, 3.0));
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &[],
+            season_ai: &[],
+            split_ai: false,
+            shared_ai: &BTreeSet::new(),
+            mend_tiles: true,
+            cancel: &|| Ok(()),
+        };
+        let placed = || place(&input, &dir.join("cache"), &Packer::default()).unwrap();
+        let first = placed();
+        let archive = first.dir.join(&first.archive);
+        let good = std::fs::read(&archive).unwrap();
+        let spoil = || {
+            std::fs::write(&archive, b"another placement's").unwrap();
+            std::fs::write(archive.with_extension("sum"), b"its record").unwrap();
+        };
+        let healed = || {
+            assert_eq!(placed(), first);
+            assert!(std::fs::read(&archive).unwrap() == good);
+            assert!(!archive.with_extension("sum").exists());
+            assert!(first.dir.join(".done").is_file());
+        };
+
+        spoil();
+        std::fs::write(first.dir.join(KEPT_FILE), b"{ not json").unwrap();
+        healed();
+
+        spoil();
+        std::fs::remove_file(first.dir.join(".done")).unwrap();
+        healed();
+
+        crate::durable::tests::zero_in_place(&archive, 0);
+        healed();
+
+        let file = std::fs::File::options().write(true).open(&archive).unwrap();
+        file.set_len(good.len() as u64 / 2).unwrap();
+        drop(file);
+        healed();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_removal_that_stops_part_way_has_taken_the_mark() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("swofty-place-remove-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let held = dir.join("held");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("track.erp"), b"x").unwrap();
+        std::fs::write(dir.join(".done"), b"").unwrap();
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // Root removes it anyway.
+        remove_placed(&dir).ok();
+        assert!(!dir.join(".done").exists());
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o700)).ok();
         std::fs::remove_dir_all(&dir).ok();
     }
 

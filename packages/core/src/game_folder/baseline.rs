@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::parallel::{LOOKING, over_files, readers, try_in_parallel};
+use crate::parallel::{LOOKING, in_parallel, over_files, readers, try_in_parallel};
 use crate::{Error, Result, io_err};
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -72,6 +72,16 @@ pub(super) struct Stamp {
     ino: u64,
     #[serde(default = "one")]
     links: u64,
+    /// The volume and the two halves of the number of the file, the same for all its hard links, where they were
+    /// looked up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<Id>,
+}
+
+type Id = [u64; 3];
+
+fn file_id(path: &Path) -> Option<Id> {
+    crate::platform::disk::file_id(path).map(|(volume, id)| [volume, (id >> 64) as u64, id as u64])
 }
 
 fn one() -> u64 {
@@ -111,6 +121,7 @@ impl Stamp {
             changed,
             ino,
             links,
+            id: None,
         })
     }
 
@@ -133,7 +144,9 @@ impl Stamp {
 /// SHA-256 digests of files the launcher reads on every launch, kept with the
 /// size, times and inode they had when hashed. A file whose metadata still
 /// matches is not read again; any write, rename or copy over it changes the
-/// metadata, so its next lookup hashes it afresh.
+/// metadata, so its next lookup hashes it afresh. [`Hashes::sha256_all`] knows
+/// a file by its other hard links too: every build links the archives it takes
+/// from the cache into a folder of its own.
 #[derive(Debug, Default)]
 pub struct Hashes {
     path: PathBuf,
@@ -166,7 +179,8 @@ impl Hashes {
         Ok(sha)
     }
 
-    /// [`Hashes::sha256`] of each of `files`, in their order, on several threads.
+    /// [`Hashes::sha256`] of each of `files`, in their order, on several threads. A file hashed under another of its
+    /// hard links, even one that is gone since, isn't read while its size and times are the ones it had then.
     pub fn sha256_all(&mut self, files: &[&Path]) -> Result<Vec<String>> {
         let known = over_files(files, LOOKING, |path| self.known(path));
         let new: BTreeSet<&Path> = files
@@ -176,13 +190,44 @@ impl Hashes {
             .map(|(path, _)| *path)
             .collect();
         let new: Vec<&Path> = new.into_iter().collect();
-        let read = try_in_parallel(&new, readers(new.iter().copied()), |path| {
-            let before = Stamp::of(path);
-            let sha = sha256_file(path)?;
-            Ok::<_, Error>((before.filter(|b| b.still(path)), sha))
-        })?;
+        let stamps = over_files(&new, LOOKING, |path| {
+            Stamp::of(path).map(|stamp| Stamp {
+                id: file_id(path),
+                ..stamp
+            })
+        });
+        let linked: BTreeMap<Id, &(Stamp, String)> = match new.is_empty() {
+            true => BTreeMap::new(),
+            false => (self.files.values())
+                .filter_map(|kept| Some((kept.0.id?, kept)))
+                .collect(),
+        };
+        let (mut found, mut unread) = (Vec::new(), Vec::new());
+        for (path, stamp) in new.into_iter().zip(stamps) {
+            let kept = stamp.and_then(|now| {
+                let (was, sha) = linked.get(&now.id?)?;
+                // FAT32 and exFAT on Linux make their file numbers up and can give one to another file later, with a
+                // change time that follows the write time. They have no hard links, so a file without one is read.
+                // `links` isn't looked up on Windows.
+                let numbered = cfg!(windows) || now.links > 1;
+                (numbered && now.same(was)).then(|| (Some(now), sha.clone()))
+            });
+            match kept {
+                Some(kept) => found.push((path, kept)),
+                None => unread.push((path, stamp)),
+            }
+        }
+        let read = try_in_parallel(
+            &unread,
+            readers(unread.iter().filter_map(|(path, _)| path.parent())),
+            |(path, before)| {
+                let sha = sha256_file(path)?;
+                Ok::<_, Error>((before.filter(|b| b.still(path)), sha))
+            },
+        )?;
+        let read = unread.into_iter().map(|(path, _)| path).zip(read);
         let mut digests = BTreeMap::new();
-        for (path, (stamp, sha)) in new.into_iter().zip(read) {
+        for (path, (stamp, sha)) in found.into_iter().chain(read) {
             if let Some(stamp) = stamp {
                 self.files.insert(path.to_path_buf(), (stamp, sha.clone()));
                 self.dirty = true;
@@ -229,7 +274,11 @@ impl Hashes {
     /// Record the digest of bytes the caller just wrote to `path`.
     pub fn wrote(&mut self, path: &Path, sha: &str) {
         match Stamp::of(path) {
-            Some(stamp) => self.files.insert(path.to_path_buf(), (stamp, sha.to_owned())),
+            Some(now) => {
+                let id = (self.files.get(path)).and_then(|(was, _)| was.id.filter(|_| now.same(was)));
+                let stamp = Stamp { id, ..now };
+                self.files.insert(path.to_path_buf(), (stamp, sha.to_owned()))
+            }
             None => self.files.remove(path),
         };
         self.dirty = true;
@@ -446,6 +495,13 @@ impl Identity {
                 sha
             }
         };
+        if let Err(e) = super::builds::seen(data, &exe, &sha) {
+            eprintln!(
+                "swofty: warning: could not note which F1 25 version is in {}, so the original files of other \
+                 versions stay: {e}",
+                game_dir.display()
+            );
+        }
         Ok(Self {
             build_id: build_id.map_or_else(|| format!("exe-{}", &sha[..12]), |b| b.to_string()),
             exe_sha256: sha,
@@ -635,6 +691,170 @@ pub fn older_originals(data: &Path, id: &Identity, rel: &str) -> Vec<(String, Fi
     found.into_iter().map(|(_, build, rec)| (build, rec)).collect()
 }
 
+/// What [`drop_superseded`] deleted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dropped {
+    pub files: usize,
+    pub bytes: u64,
+}
+
+/// Deletes the originals backed up for other game builds that `id`'s record replaces with its own backup of
+/// the same file. A game update leaves them behind, and so does going back to an older build. That backup must
+/// be Steam's file and whole: one recorded at first sight may hold changes, and [`older_originals`] then has the
+/// clean copy. The rest stay as well: a file `id` has no such backup of, anything another record or an open
+/// journal names, and every original of a build a copy of the game may still have (see
+/// [`builds`](super::builds)). Nothing goes while that or a record can't be read, while a record is being
+/// rebuilt, or next to a damaged journal, whose originals nobody knows. The caller holds the session lock.
+///
+/// Notes first that the game in `game_dir` has the build `id`: [`Identity::detect_cached`] goes on when it can't,
+/// and the list may then still count this copy to another build.
+pub fn drop_superseded(data: &Path, game_dir: &Path, id: &Identity) -> Result<Dropped> {
+    super::builds::seen(data, &game_dir.join(crate::GAME_EXE), &id.exe_sha256)?;
+    drop_superseded_with(data, id, remove_object)
+}
+
+fn drop_superseded_with(
+    data: &Path,
+    id: &Identity,
+    mut delete: impl FnMut(&Path) -> std::io::Result<u64>,
+) -> Result<Dropped> {
+    let root = data.join("baseline");
+    let objects = Objects {
+        root: root.join("objects"),
+    };
+    let Some(builds) = super::builds::Builds::read(data)? else {
+        return Ok(Dropped::default());
+    };
+    let current = Baseline::path(data, id);
+    let mut records: Vec<(PathBuf, Baseline)> = Vec::new();
+    for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let path = e.path().join("baseline.json");
+        if damaged_copy(&path).is_some() {
+            return Ok(Dropped::default());
+        }
+        if path.is_file() {
+            let record: Baseline = crate::read_json(&path)?;
+            if record.rebuild.is_some() {
+                return Ok(Dropped::default());
+            }
+            records.push((path, record));
+        }
+    }
+    let journals = super::journal::Journal::open(data)?;
+    if super::journal::Journal::any_damaged(data)? {
+        return Ok(Dropped::default());
+    }
+    let Some(own) = records
+        .iter()
+        .find(|(p, _)| *p == current)
+        .map(|(_, b)| b.clone())
+    else {
+        return Ok(Dropped::default());
+    };
+    let unused: BTreeSet<String> = records
+        .iter()
+        .map(|(_, b)| b.exe_sha256.clone())
+        .filter(|sha| *sha != id.exe_sha256 && builds.unused(sha))
+        .collect();
+    let superseded: BTreeSet<&str> = records
+        .iter()
+        .filter(|(_, b)| unused.contains(&b.exe_sha256))
+        .flat_map(|(_, b)| &b.files)
+        .filter(|(rel, rec)| own.files.get(*rel).is_some_and(|r| r.sha256 != rec.sha256))
+        .map(|(rel, _)| rel.as_str())
+        .collect();
+    let backups: Vec<(&str, &FileRecord)> = superseded
+        .into_iter()
+        .map(|rel| (rel, &own.files[rel]))
+        .filter(|(_, r)| r.source == Source::Depot)
+        .collect();
+    let whole = in_parallel(&backups, readers([objects.root.as_path()]), |(_, r)| {
+        sha256_file(&objects.path(&r.sha256)).is_ok_and(|sha| sha == r.sha256)
+    });
+    let clean: BTreeSet<&str> = backups
+        .iter()
+        .zip(whole)
+        .filter(|(_, whole)| *whole)
+        .map(|((rel, _), _)| *rel)
+        .collect();
+    let replaced = |b: &Baseline, rel: &str| unused.contains(&b.exe_sha256) && clean.contains(rel);
+    let mut needed: BTreeSet<String> = records
+        .iter()
+        .flat_map(|(_, b)| b.files.iter().filter(|(rel, _)| !replaced(b, rel)))
+        .map(|(_, rec)| rec.sha256.clone())
+        .collect();
+    for j in journals {
+        needed.extend(j.entries.into_iter().flat_map(|e| [e.before, e.after]).flatten());
+    }
+    let doomed: BTreeSet<String> = records
+        .iter()
+        .flat_map(|(_, b)| b.files.iter().filter(|(rel, _)| replaced(b, rel)))
+        .map(|(_, rec)| rec.sha256.clone())
+        .filter(|sha| !needed.contains(sha))
+        .collect();
+    // The records go first: one that names a missing backup sends a player who goes back to that build through the
+    // setup, while a backup no record names only takes space.
+    write_without(&records, &doomed, &doomed)?;
+    let mut dropped = Dropped::default();
+    let mut gone = BTreeSet::new();
+    for sha in &doomed {
+        if let Ok(bytes) = delete(&objects.path(sha)) {
+            dropped.files += usize::from(bytes > 0);
+            dropped.bytes += bytes;
+            gone.insert(sha.clone());
+        }
+    }
+    if gone.len() < doomed.len() {
+        write_without(&records, &doomed, &gone)?;
+    }
+    Ok(dropped)
+}
+
+/// Saves each of `records` that names one of `doomed`, without its entries for `gone`.
+fn write_without(
+    records: &[(PathBuf, Baseline)],
+    doomed: &BTreeSet<String>,
+    gone: &BTreeSet<String>,
+) -> Result<()> {
+    for (path, record) in records {
+        if !record.files.values().any(|rec| doomed.contains(&rec.sha256)) {
+            continue;
+        }
+        let mut left = record.clone();
+        left.files.retain(|_, rec| !gone.contains(&rec.sha256));
+        // `older_originals` takes the newest record first, so rewriting one must not make it newer.
+        let at = std::fs::metadata(path).and_then(|m| m.modified());
+        crate::write_json(path, &left)?;
+        if let Ok(at) = at {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .and_then(|f| f.set_modified(at))
+                .ok();
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the backup at `path` and answers its size; 0 when it is gone already.
+fn remove_object(path: &Path) -> std::io::Result<u64> {
+    let size = match std::fs::metadata(path) {
+        Ok(m) => m.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && crate::clear_readonly(path) => {
+            std::fs::remove_file(path)?;
+        }
+        r => r?,
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::remove_dir(dir).ok();
+    }
+    Ok(size)
+}
+
 fn damaged_copy(path: &Path) -> Option<String> {
     let name = format!("{}{}", path.file_name()?.to_string_lossy(), crate::DAMAGED_SUFFIX);
     std::fs::read_dir(path.parent()?)
@@ -737,6 +957,280 @@ mod tests {
             .unwrap();
     }
 
+    /// A data folder with the backups `records` names: build, exe digest, and each file with its original's text.
+    fn backed_up(name: &str, records: &[(&Identity, &[(&str, &str)])]) -> (PathBuf, Objects) {
+        let data = std::env::temp_dir().join(format!("swofty-superseded-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(data.join("state")).unwrap();
+        let objects = Objects {
+            root: data.join("baseline/objects"),
+        };
+        let src = data.join("src");
+        for (n, (id, files)) in records.iter().enumerate() {
+            let mut b = Baseline::new(id);
+            for (rel, text) in *files {
+                std::fs::write(&src, text).unwrap();
+                let rec = FileRecord {
+                    size: text.len() as u64,
+                    sha256: objects.put_file(&src).unwrap(),
+                    source: Source::Depot,
+                };
+                b.files.insert((*rel).to_owned(), rec);
+            }
+            b.save(&data).unwrap();
+            age(&Baseline::path(&data, id), 1000 * (records.len() - n) as u64);
+        }
+        let used: BTreeMap<&str, [&str; 0]> = records.iter().map(|(id, _)| (&*id.exe_sha256, [])).collect();
+        crate::write_json(&data.join(crate::game_folder::builds::FILE), &used).unwrap();
+        (data, objects)
+    }
+
+    fn build(n: u8) -> Identity {
+        Identity {
+            build_id: n.to_string(),
+            exe_sha256: n.to_string().repeat(64),
+        }
+    }
+
+    #[test]
+    fn originals_of_an_older_build_go_once_the_new_build_has_its_own() {
+        let (one, two, three) = (build(1), build(2), build(3));
+        let (data, objects) = backed_up(
+            "drop",
+            &[
+                (&one, &[("a", "a one"), ("only", "only one"), ("same", "same")]),
+                (&two, &[("a", "a two"), ("only", "only two"), ("other", "a one")]),
+                (&three, &[("a", "a three"), ("same", "same")]),
+            ],
+        );
+        let has = |text: &str| objects.has(&sha256_bytes(text.as_bytes()));
+        assert_eq!(
+            drop_superseded(&data, &data.join("game"), &three).unwrap(),
+            Dropped { files: 1, bytes: 5 }
+        );
+        assert!(!has("a two"));
+        for kept in ["a one", "a three", "same", "only one", "only two"] {
+            assert!(has(kept), "{kept}");
+        }
+        for id in [&one, &two, &three] {
+            for (rel, rec) in Baseline::load_or_new(&data, id).unwrap().files {
+                assert!(
+                    objects.has(&rec.sha256),
+                    "build {} names a missing {rel}",
+                    id.build_id
+                );
+            }
+        }
+        let older = older_originals(&data, &three, "only");
+        let builds: Vec<&str> = older.iter().map(|(b, _)| b.as_str()).collect();
+        assert_eq!(builds, ["2", "1"], "the newest record still comes first");
+        assert_eq!(
+            drop_superseded(&data, &data.join("game"), &three).unwrap(),
+            Dropped::default()
+        );
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn an_interrupted_delete_leaves_no_record_naming_a_missing_backup() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up(
+            "interrupted",
+            &[
+                (&one, &[("a", "a one"), ("b", "b one")]),
+                (&two, &[("a", "a two"), ("b", "b two")]),
+            ],
+        );
+        let named = || -> BTreeSet<String> {
+            [&one, &two]
+                .into_iter()
+                .flat_map(|id| Baseline::load_or_new(&data, id).unwrap().files.into_values())
+                .map(|rec| rec.sha256)
+                .collect()
+        };
+        let all = named();
+        let stuck = |_: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
+        assert_eq!(
+            drop_superseded_with(&data, &two, stuck).unwrap(),
+            Dropped::default()
+        );
+        assert_eq!(named(), all, "nothing was deleted, so every entry is back");
+        let mut tries = 0;
+        let dropped = drop_superseded_with(&data, &two, |path| {
+            let sha = path.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(!named().contains(&sha), "deleted before the record let go of it");
+            tries += 1;
+            if tries == 1 {
+                remove_object(path)
+            } else {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            }
+        })
+        .unwrap();
+        assert_eq!((tries, dropped), (2, Dropped { files: 1, bytes: 5 }));
+        assert_eq!(
+            named().len(),
+            3,
+            "the one that could not be deleted is named again"
+        );
+        assert!(named().iter().all(|sha| objects.has(sha)));
+        assert_eq!(
+            drop_superseded(&data, &data.join("game"), &two).unwrap(),
+            Dropped { files: 1, bytes: 5 }
+        );
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn going_back_to_an_older_build_drops_the_newer_ones_originals() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up(
+            "downgrade",
+            &[(&one, &[("a", "a one")]), (&two, &[("a", "a two")])],
+        );
+        let game = data.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        let exe = game.join(crate::GAME_EXE);
+        for id in [&one, &two] {
+            crate::game_folder::builds::seen(&data, &exe, &id.exe_sha256).unwrap();
+        }
+        assert!(objects.has(&sha256_bytes(b"a two")));
+        crate::game_folder::builds::seen(&data, &exe, &one.exe_sha256).unwrap();
+        assert_eq!(
+            drop_superseded(&data, &data.join("game"), &one).unwrap(),
+            Dropped { files: 1, bytes: 5 }
+        );
+        assert!(objects.has(&sha256_bytes(b"a one")) && !objects.has(&sha256_bytes(b"a two")));
+        assert_eq!(
+            drop_superseded(&data, &data.join("game"), &two).unwrap(),
+            Dropped::default()
+        );
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_build_list_that_cant_be_read_stops_the_cleanup_and_not_the_game() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up("list", &[(&one, &[("a", "a one")]), (&two, &[("a", "a two")])]);
+        let game = data.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join(crate::GAME_EXE), b"MZ").unwrap();
+        let list = data.join(crate::game_folder::builds::FILE);
+        std::fs::remove_file(&list).unwrap();
+        std::fs::create_dir_all(&list).unwrap();
+        let hash = |_: &Path| Ok(two.exe_sha256.clone());
+        let id = Identity::detect_cached_with(&data, &game, Some(2), hash).unwrap();
+        assert_eq!(id, two);
+        assert!(drop_superseded(&data, &game, &id).is_err());
+        assert!(objects.has(&sha256_bytes(b"a one")));
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_copy_the_list_lost_track_of_keeps_its_builds_originals() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up("behind", &[(&one, &[("a", "a one")]), (&two, &[("a", "a two")])]);
+        let (game, other) = (data.join("game"), data.join("other"));
+        for dir in [&game, &other] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let exe = |dir: &Path| dir.join(crate::GAME_EXE);
+        for dir in [&game, &other] {
+            crate::game_folder::builds::seen(&data, &exe(dir), &two.exe_sha256).unwrap();
+        }
+        // `game` went back to the first build, and the list could not be written then.
+        assert_eq!(drop_superseded(&data, &game, &one).unwrap(), Dropped::default());
+        assert_eq!(drop_superseded(&data, &other, &two).unwrap(), Dropped::default());
+        assert!(objects.has(&sha256_bytes(b"a one")) && objects.has(&sha256_bytes(b"a two")));
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn an_older_original_stays_while_something_may_need_it() {
+        let (one, two) = (build(1), build(2));
+        let files: [(&Identity, &[(&str, &str)]); 2] = [(&one, &[("a", "old")]), (&two, &[("a", "new")])];
+        let old = sha256_bytes(b"old");
+        let case = |name: &str, change: &dyn Fn(&Path, &Objects)| {
+            let (data, objects) = backed_up(name, &files);
+            change(&data, &objects);
+            let dropped = drop_superseded(&data, &data.join("game"), &two);
+            assert!(objects.has(&old), "{name}");
+            if let Ok(d) = dropped {
+                assert_eq!(d, Dropped::default(), "{name}");
+            }
+            std::fs::remove_dir_all(&data).ok();
+        };
+        let used = crate::game_folder::builds::FILE;
+        case("installed", &|data, _| {
+            let game = data.join("other");
+            std::fs::create_dir_all(&game).unwrap();
+            let exe = game.join(crate::GAME_EXE).display().to_string();
+            crate::write_json(&data.join(used), &BTreeMap::from([(&one.exe_sha256, [exe])])).unwrap();
+        });
+        case("unplugged", &|data, _| {
+            let exe = data.join("drive/library/game").join(crate::GAME_EXE);
+            let exe = exe.display().to_string();
+            crate::write_json(&data.join(used), &BTreeMap::from([(&one.exe_sha256, [exe])])).unwrap();
+        });
+        case("builds not followed", &|data, _| {
+            std::fs::write(data.join(used), "{}").unwrap();
+        });
+        case("builds missing", &|data, _| {
+            std::fs::remove_file(data.join(used)).unwrap();
+        });
+        case("builds damaged", &|data, _| {
+            std::fs::write(data.join(used), "{").unwrap();
+        });
+        case("journal", &|data, _| {
+            let mut j = crate::game_folder::journal::Journal::create(data, "p", "1", true).unwrap();
+            j.entries.push(crate::game_folder::journal::Entry {
+                seq: 0,
+                op: crate::game_folder::journal::Op::ReplaceFile,
+                path: "a".into(),
+                before: Some(old.clone()),
+                after: None,
+                state: crate::game_folder::journal::State::Done,
+            });
+            j.save().unwrap();
+        });
+        case("journal damaged now", &|data, _| {
+            let dir = crate::game_folder::journal::Journal::dir(data);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("1.json"), "{").unwrap();
+        });
+        case("journal damaged before", &|data, _| {
+            let dir = crate::game_folder::journal::Journal::dir(data);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("1.json.corrupt-1700000000"), "").unwrap();
+        });
+        case("no backup", &|_, objects| {
+            std::fs::remove_file(objects.path(&sha256_bytes(b"new"))).unwrap();
+        });
+        case("cut short", &|_, objects| {
+            std::fs::write(objects.path(&sha256_bytes(b"new")), "n").unwrap();
+        });
+        case("other bytes", &|_, objects| {
+            std::fs::write(objects.path(&sha256_bytes(b"new")), "NEW").unwrap();
+        });
+        case("recorded at first sight", &|data, _| {
+            let mut b = Baseline::load_or_new(data, &two).unwrap();
+            b.files.get_mut("a").unwrap().source = Source::FirstSight;
+            b.save(data).unwrap();
+        });
+        case("unreadable", &|data, _| {
+            let other = data.join("baseline/3-333333333333");
+            std::fs::create_dir_all(&other).unwrap();
+            std::fs::write(other.join("baseline.json"), "{").unwrap();
+        });
+        case("rebuilding", &|data, _| {
+            std::fs::write(Baseline::path(data, &two), "{").unwrap();
+            Baseline::load_or_new(data, &two).unwrap();
+        });
+        case("no record", &|data, _| {
+            std::fs::remove_file(Baseline::path(data, &two)).unwrap();
+        });
+    }
+
     #[test]
     fn a_cached_digest_holds_until_the_file_is_written_again() {
         let data = std::env::temp_dir().join(format!("swofty-hashes-{}", std::process::id()));
@@ -802,6 +1296,90 @@ mod tests {
         std::fs::remove_file(&files[90]).unwrap();
         let err = Hashes::default().sha256_all(&asked).unwrap_err().to_string();
         assert!(err.contains("0020.bin"), "{err}");
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    /// A build's folder with a link to the file `kept` in the cache, as each build makes one of its own.
+    fn linked_by_build(data: &Path, kept: &Path, build: usize) -> PathBuf {
+        let placed = data.join(format!("build{build}")).join("ring.erp");
+        std::fs::create_dir_all(placed.parent().unwrap()).unwrap();
+        std::fs::hard_link(kept, &placed).unwrap();
+        placed
+    }
+
+    #[test]
+    fn a_file_the_next_build_links_again_is_not_read_again() {
+        let data = std::env::temp_dir().join(format!("swofty-hashes-links-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(&data).unwrap();
+        let kept = data.join("kept.erp");
+        std::fs::write(&kept, "one").unwrap();
+        age(&kept, 3600);
+
+        let first = linked_by_build(&data, &kept, 1);
+        let mut hashes = Hashes::load(&data);
+        assert_eq!(hashes.sha256_all(&[&first]).unwrap(), [sha256_bytes(b"one")]);
+        // The install records the file it linked into the game folder and the one it linked from.
+        hashes.wrote(&first, "known");
+        hashes.save();
+
+        // The next build takes the first one's folder away.
+        std::fs::remove_file(&first).unwrap();
+        let second = linked_by_build(&data, &kept, 2);
+        let mut hashes = Hashes::load(&data);
+        assert_eq!(hashes.sha256_all(&[&second]).unwrap(), ["known"]);
+        hashes.save();
+        let mut hashes = Hashes::load(&data);
+        assert_eq!(hashes.files.keys().collect::<Vec<_>>(), [&second]);
+
+        // A copy with the same size and times is another file, and so is one written since.
+        let copied = data.join("copied.erp");
+        std::fs::write(&copied, "two").unwrap();
+        let at = std::fs::metadata(&kept).unwrap().modified().unwrap();
+        let file = std::fs::File::options().write(true).open(&copied).unwrap();
+        file.set_modified(at).unwrap();
+        assert_eq!(hashes.sha256_all(&[&copied]).unwrap(), [sha256_bytes(b"two")]);
+        std::fs::remove_file(&second).unwrap();
+        std::fs::write(&kept, "three").unwrap();
+        let third = linked_by_build(&data, &kept, 3);
+        assert_eq!(hashes.sha256_all(&[&third]).unwrap(), [sha256_bytes(b"three")]);
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_file_with_one_link_is_known_by_its_number_only_on_windows() {
+        let data = std::env::temp_dir().join(format!("swofty-hashes-single-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(&data).unwrap();
+        let (file, moved) = (data.join("f.bin"), data.join("moved.bin"));
+        std::fs::write(&file, "one").unwrap();
+        age(&file, 3600);
+        let mut hashes = Hashes::load(&data);
+        hashes.sha256_all(&[&file]).unwrap();
+        hashes.wrote(&file, "known");
+        std::fs::rename(&file, &moved).unwrap();
+        let want = match cfg!(windows) {
+            true => "known".to_owned(),
+            false => sha256_bytes(b"one"),
+        };
+        assert_eq!(hashes.sha256_all(&[&moved]).unwrap(), [want]);
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn digests_kept_without_a_file_number_still_count() {
+        let data = std::env::temp_dir().join(format!("swofty-hashes-older-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(&data).unwrap();
+        let file = data.join("f.bin");
+        std::fs::write(&file, "one").unwrap();
+        age(&file, 3600);
+        let mut hashes = Hashes::load(&data);
+        hashes.wrote(&file, "known");
+        hashes.save();
+        let written = std::fs::read_to_string(data.join(HASHES_FILE)).unwrap();
+        assert!(!written.contains("\"id\""), "{written}");
+        assert_eq!(Hashes::load(&data).sha256_all(&[&file]).unwrap(), ["known"]);
         std::fs::remove_dir_all(&data).ok();
     }
 

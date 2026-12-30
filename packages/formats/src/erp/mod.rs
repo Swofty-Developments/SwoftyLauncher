@@ -1,3 +1,4 @@
+mod decoders;
 mod encoders;
 mod file;
 mod fragment;
@@ -72,6 +73,11 @@ impl Erp {
             }
         }
         Ok(erp)
+    }
+
+    /// The archive that starts with `index`, its bytes up to where the data starts, without that data.
+    pub fn from_index(index: &[u8]) -> Result<Self> {
+        Self::parse_index(index, true).map(|(erp, ..)| erp)
     }
 
     pub fn read_matching(path: &Path, want: impl Fn(&str) -> bool) -> Result<Vec<Resource>> {

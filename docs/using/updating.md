@@ -58,11 +58,11 @@ These rules are for Team Simplified, who publish the addon at [TeamSimplified/si
 
 ## Addon updates
 
-The launcher compares your installed addons with the [Addon Browser](/using/addon-browser) when it opens, then every 30 minutes. When an addon that is on in your active profile has a newer version that works with your launcher, **Play** becomes **Update addons** with the number of updates, and a strip across the top of the page lists them. Each addon with an update also has its own **Update** button in the **Library**. Updates for addons that are off do not change **Play**; they show as an update on the Addons page and in the Addon Browser, and become part of **Update addons** when you turn the addon on. With **Update turned-off addons** on in [Settings](/using/settings#general), **Update addons** also updates the installed addons that are off, in every profile including Vanilla.
+The launcher compares your installed addons with what [Discover](/using/addon-browser) lists when it opens, then every 30 minutes. When an addon that is on in your active profile has a newer version that works with your launcher, **Play** becomes **Update addons** with the number of updates, and a strip across the top of the page lists them. Each addon with an update also has its own **Update** button in the **Library**. Updates for addons that are off do not change **Play**; they show as an update on the Addons page and in Discover, and become part of **Update addons** when you turn the addon on. With **Update turned-off addons** on in [Settings](/using/settings#general), **Update addons** also updates the installed addons that are off, in every profile including Vanilla.
 
-**Update addons** covers every installed addon that the Addon Browser has a newer version of, including an addon you installed from a file. A mod or track you imported keeps its own files even when an Addon Browser addon has the same id; its row on the **Addons** page shows **Kept separate**.
+**Update addons** covers every installed addon that Discover has a newer version of, including an addon you installed from a file. A mod or track you imported keeps its own files even when an addon in Discover has the same id; its row on the **Addons** page shows **Kept separate**.
 
-To keep the versions you have, select **Skip this version** (**Skip these versions**) in the strip across the top of the page. **Play** comes back, and the next version of each addon is offered again. A skipped version installs from the addon's Addon Browser page.
+To keep the versions you have, select **Skip this version** (**Skip these versions**) in the strip across the top of the page. **Play** comes back, and the next version of each addon is offered again. A skipped version installs from the addon's page in Discover.
 
 In F1 Manager 2024, **Update addons** replaces **Play** while an enabled addon has a compatible update. Install these updates before playing your profile or creating a multiplayer career. An established multiplayer room uses the versions the host set for that room.
 
@@ -76,8 +76,8 @@ An addon that fails to update keeps its installed version. Retry it from **Downl
 
 | To update | Do |
 |---|---|
-| An addon from the Addon Browser | Select **Update addons**, as in [Addon updates](#addon-updates). |
-| An addon you installed from a file | Select **Update addons** when the Addon Browser has a newer version of it, or [install](/using/addons#install-an-addon) the new version. Either replaces the addon with the same id and keeps its switch and settings in every profile. |
+| An addon from Discover | Select **Update addons**, as in [Addon updates](#addon-updates). |
+| An addon you installed from a file | Select **Update addons** when Discover has a newer version of it, or [install](/using/addons#install-an-addon) the new version. Either replaces the addon with the same id and keeps its switch and settings in every profile. |
 | A mod or track | [Import](/using/mods#import-a-mod-or-track) the new version. It keeps its place and switch in every profile. |
 
 ## After a game update

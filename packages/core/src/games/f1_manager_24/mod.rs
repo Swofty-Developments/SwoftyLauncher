@@ -19,6 +19,7 @@ pub mod modules;
 pub mod movies;
 pub mod multiplayer;
 pub mod native;
+pub mod old_copies;
 pub mod pak_import;
 pub mod play;
 pub mod saves;
@@ -36,7 +37,7 @@ use std::path::{Path, PathBuf};
 
 use super::detect::ByStores;
 use super::store::Shelf;
-use super::{Build, GameDef, How, Launch, Loader, Note, Setup, Started};
+use super::{Build, GameDef, How, Launch, Loader, Note, Setup, StaleLook, Started};
 use crate::Result;
 use crate::manifest::Category;
 
@@ -314,6 +315,14 @@ impl Launch for Play {
         }
     }
 
+    fn old_copies(&self, root: &Path, game_dir: &Path) -> Vec<PathBuf> {
+        old_copies::find(&addons::Store::new(root), game_dir)
+    }
+
+    fn move_old_copies(&self, root: &Path, game_dir: &Path) -> crate::Result<Option<PathBuf>> {
+        old_copies::move_away(root, game_dir, crate::catalog::now_secs())
+    }
+
     fn career_unloadable(&self, root: &Path, game_dir: &Path) -> Option<crate::games::UnloadableCareer> {
         tracks::careers::unloadable(
             root,
@@ -419,7 +428,7 @@ impl Launch for Play {
         Ok(format!("put back {}", back.join(" and ")))
     }
 
-    fn stale_look(&self, root: &Path, game_dir: &Path) -> Option<String> {
+    fn stale_look(&self, root: &Path, game_dir: &Path) -> Option<StaleLook> {
         play::stale_look(root, game_dir)
     }
 

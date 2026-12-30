@@ -14,12 +14,13 @@ use serde::{Deserialize, Serialize};
 use super::addons::{self, Store};
 use super::applied::{self, Applied, Wanted};
 use super::native;
+use super::saves::look::Look;
 use super::{bridge, build, tracks};
 use crate::diagnostics::long_work;
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
 use crate::games::detect::{EpicApp, epic_app_in, epic_dirs};
 use crate::games::heroic::{self, HeroicApp};
-use crate::games::{Followed, How, Note, Process, Relaunch, Serving, Setup, Started};
+use crate::games::{Followed, How, Note, Process, Relaunch, Serving, Setup, StaleLook, Started};
 use crate::platform::ClientNote;
 use crate::platform::steam::{self, GameInstall, client};
 use crate::{Error, Result, io_err};
@@ -865,11 +866,30 @@ pub fn start_with(
         note(ClientNote::Log(line));
     }
     drop(held);
+    if let Some(saves) = host.saves() {
+        use super::saves::look::{Basis, current};
+        // A room plays its own career, and a season start under way is about to make one.
+        if !matches!(current(root, &saves).basis, Basis::Room | Basis::Pending) {
+            for s in super::saves::career_type::seasons_to_hint(root, &saves) {
+                note(ClientNote::SeasonWithoutCareer {
+                    season: s.season,
+                    restart: s.restart,
+                });
+            }
+        }
+    }
     if !Store::new(root).vanilla_active() {
         let built = build::saved(&build::build_dir(root)).unwrap_or_default();
         for line in built.left_out {
             note(ClientNote::Warn(line));
         }
+    }
+    let copies = super::old_copies::find(&Store::new(root), game_dir);
+    if !copies.is_empty() {
+        note(ClientNote::GameFiles(format!(
+            "The game folder has an old copy of the launcher's files ({} in F1Manager24/Content/Paks), which the game loads over the current ones, so addons turned on since may not show.",
+            copies.len()
+        )));
     }
     let ours = applied::Applied::read(&Store::new(root));
     let players = applied::players_paks(game_dir, ours.as_ref());
@@ -1366,15 +1386,23 @@ pub fn waits_with(
         && (!running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs()))
 }
 
-/// While F1 Manager 2024 runs: the name of the newest career's type when its look is not the one the build mounted
-/// at launch, so the game has to restart to load it.
-pub fn stale_look(root: &Path, game_dir: &Path) -> Option<String> {
+/// While F1 Manager 2024 runs: the newest career's look when it is not the one the build mounted at launch, so the
+/// game has to restart to load it.
+pub fn stale_look(root: &Path, game_dir: &Path) -> Option<StaleLook> {
     if running_or_starting().is_empty() {
         return None;
     }
-    let mounted = super::build::saved(&super::build::build_dir(root))?.look?;
+    let built = super::build::saved(&super::build::build_dir(root))?;
     let want = super::saves::look::current(root, &super::saves::folder_for(Some(game_dir))?);
-    (want.id_or_stock() != mounted).then_some(want.name)
+    outdated(&built.look?, built.look_custom_team, want)
+}
+
+fn outdated(mounted: &str, mounted_own_team: Option<bool>, want: Look) -> Option<StaleLook> {
+    let own_team = mounted_own_team.is_some_and(|m| m != want.custom_team);
+    (own_team || want.id_or_stock() != mounted).then_some(StaleLook {
+        own_team: own_team && want.custom_team,
+        career: want.name,
+    })
 }
 
 /// Takes every file the launcher placed back out of the copy it placed them in, once no F1 Manager 2024 runs;
@@ -1503,4 +1531,37 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
         Err(e) => format!("can't start it: {e}"),
     });
     Ok(lines)
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+    use crate::games::f1_manager_24::saves::look::Basis;
+
+    const SEASON: &str = "swofty.f1m-seasons-2026/2026";
+
+    fn want(id: &str, custom_team: bool) -> Look {
+        Look {
+            id: Some(id.to_owned()),
+            name: "2026".to_owned(),
+            basis: Basis::Newest,
+            why: String::new(),
+            custom_team,
+        }
+    }
+
+    fn own_team(mounted_own_team: Option<bool>, want: Look) -> Option<bool> {
+        outdated(SEASON, mounted_own_team, want).map(|s| s.own_team)
+    }
+
+    #[test]
+    fn a_running_game_is_outdated_when_the_career_is_made_another_way_and_that_changes_its_cars() {
+        assert_eq!(own_team(Some(false), want(SEASON, false)), None);
+        assert_eq!(own_team(Some(true), want(SEASON, true)), None);
+        assert_eq!(own_team(Some(false), want(SEASON, true)), Some(true));
+        assert_eq!(own_team(Some(true), want(SEASON, false)), Some(false));
+        assert_eq!(own_team(Some(false), want("stock", true)), Some(true));
+        assert_eq!(own_team(Some(false), want("stock", false)), Some(false));
+        assert_eq!(own_team(None, want(SEASON, true)), None);
+    }
 }

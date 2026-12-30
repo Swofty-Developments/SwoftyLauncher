@@ -7,6 +7,7 @@
 #include "core/diagnostics/crash/crash_log.hpp"
 #include "core/diagnostics/crash/constants.hpp"
 #include "core/diagnostics/crash/process.hpp"
+#include "core/diagnostics/crash/stall_frames.hpp"
 #include "core/runtime/loader/introspection.hpp"
 
 namespace crash {
@@ -211,12 +212,14 @@ const Mod *ModuleMap::at(uintptr_t a) const
     return a - m->base < m->size ? m : nullptr;
 }
 
-void where_into(char *outb, size_t cap, uintptr_t a, bool owners)
+void where_into(char *outb, size_t cap, uintptr_t a, bool owners, bool tables)
 {
     const Mod *m = modules.at(a);
     if (!m) {
-        std::string owner = owners ? core_code_owner(a) : std::string();
-        snprintf(outb, cap, "0x%llx (%s)", (unsigned long long)a, owner.empty() ? "no module" : owner.c_str());
+        char owner[256] = {};
+        if (owners)
+            core_code_owner_into(a, owner, sizeof owner);
+        snprintf(outb, cap, "0x%llx (%s)", (unsigned long long)a, owner[0] ? owner : "no module");
         return;
     }
     char sec[9];
@@ -225,7 +228,7 @@ void where_into(char *outb, size_t cap, uintptr_t a, bool owners)
     if (k < 0 || size_t(k) >= cap)
         return;
     DWORD64 ib = 0;
-    auto f = RtlLookupFunctionEntry(a, &ib, nullptr);
+    auto f = tables ? stall_lookup(a, &ib) : RtlLookupFunctionEntry(a, &ib, nullptr);
     if (!f)
         return;
     f = primary(f, ib);
@@ -238,9 +241,11 @@ void where_into(char *outb, size_t cap, uintptr_t a, bool owners)
             snprintf(outb + k, cap - k, " fn base+0x%x+0x%x", start, off);
         return;
     }
-    std::string owner = owners ? core_code_owner(ib + start) : std::string();
-    if (!owner.empty())
-        snprintf(outb + k, cap - k, " (%s+0x%x)", owner.c_str(), off);
+    char owner[256] = {};
+    if (owners)
+        core_code_owner_into(ib + start, owner, sizeof owner);
+    if (owner[0])
+        snprintf(outb + k, cap - k, " (%s+0x%x)", owner, off);
     else
         snprintf(outb + k, cap - k, " fn +0x%x+0x%x", start, off);
 }

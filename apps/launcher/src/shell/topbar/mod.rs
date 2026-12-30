@@ -15,6 +15,7 @@ use swofty_i18n::tr;
 use crate::features::browser::{updates_game, updates_line};
 use crate::shell::tabs::{ACTIONS, Action, Cursor, Key, Row, Step, Tab, online_pages};
 use crate::shell::{Page, Shell};
+pub(crate) use fit::{StatusSpot, letters};
 pub(crate) use overflow::Link;
 
 pub(crate) use popovers::panel_shadow;
@@ -292,7 +293,8 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
-        if self.navigation.page == Page::Browser && self.discover_key(ev, window, cx) {
+        if matches!(self.navigation.page, Page::Browser | Page::Modpacks) && self.discover_key(ev, window, cx)
+        {
             cx.stop_propagation();
             return;
         }

@@ -17,6 +17,8 @@ use crate::{Error, Result, io_err};
 pub const DIR: &str = "games/f1_manager_24/careers";
 const INDEX: &str = "index.json";
 const CACHE: &str = "marker-cache.json";
+/// How many saves are read at once. Each is unpacked in memory, and its databases are far larger than its file.
+const READING: usize = 4;
 /// The id of the stock career type.
 pub const STOCK: &str = "stock";
 /// What the launcher calls the stock career type.
@@ -156,6 +158,9 @@ struct Cached {
     /// Whether the career is a room's; None when a launcher that didn't look for it wrote the entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     room: Option<bool>,
+    /// The game's own Create a Team flag; None when a launcher that didn't look for it wrote the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_team: Option<bool>,
 }
 
 fn temp_db(bytes: &[u8]) -> Result<PathBuf> {
@@ -166,6 +171,16 @@ fn temp_db(bytes: &[u8]) -> Result<PathBuf> {
     ));
     std::fs::write(&path, bytes).map_err(io_err(&path))?;
     Ok(path)
+}
+
+/// Whether the game made the career database `db` with Create a Team.
+fn is_own_team(db: &[u8]) -> Result<bool> {
+    let path = temp_db(db)?;
+    let found = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| Error::Other(format!("the save's database: {e}")))
+        .and_then(|conn| crate::games::f1_manager_24::seasons::custom_team::is_custom(&conn));
+    std::fs::remove_file(&path).ok();
+    found
 }
 
 /// The rows of the marker table of the SQLite database `db`; none when it has no marker.
@@ -254,10 +269,26 @@ pub fn newest_career(root: &Path, saves: &Path) -> Option<CareerType> {
     Some(typed.career.unwrap_or_else(CareerType::stock))
 }
 
-/// What reading one save's marker found, and whether its career is a room's, when that could be told.
+/// What the game's database says of a career beside the marker, where that could be told.
+#[derive(Debug, Clone, Copy, Default)]
+struct Flags {
+    /// It is a room's.
+    room: Option<bool>,
+    /// The game made it with Create a Team.
+    own_team: Option<bool>,
+}
+
+fn flags(db: &[u8]) -> Flags {
+    Flags {
+        room: is_rooms(db).ok(),
+        own_team: is_own_team(db).ok(),
+    }
+}
+
+/// What reading one save's marker found.
 enum Read {
-    Marker(BTreeMap<String, String>, Option<bool>),
-    Unmarked(Option<bool>),
+    Marker(BTreeMap<String, String>, Flags),
+    Unmarked(Flags),
     Unreadable(String),
 }
 
@@ -265,8 +296,8 @@ fn read_marker(path: &Path) -> Read {
     match super::read(path) {
         Err(e) => Read::Unreadable(e.to_string()),
         Ok(s) => match marker_of(&s.db) {
-            Ok(Some(m)) => Read::Marker(m, is_rooms(&s.db).ok()),
-            Ok(None) => Read::Unmarked(is_rooms(&s.db).ok()),
+            Ok(Some(m)) => Read::Marker(m, flags(&s.db)),
+            Ok(None) => Read::Unmarked(flags(&s.db)),
             Err(e) => Read::Unreadable(format!("{}: {e}", path.display())),
         },
     }
@@ -281,14 +312,36 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
     let mut changed = false;
     let mut seen = Vec::new();
     let mut out = Vec::new();
-    for mut l in listed {
+    let stats: Vec<_> = listed.iter().map(|l| modified(&l.path)).collect();
+    let known = |l: &Listed, (size, at): (u64, i64)| {
+        cache
+            .get(&l.path.display().to_string())
+            .filter(|c| c.size == size && c.modified == at && c.room.is_some() && c.own_team.is_some())
+    };
+    let unread: Vec<Option<&Path>> = listed
+        .iter()
+        .zip(&stats)
+        .map(|(l, stat)| stat.filter(|s| known(l, *s).is_none()).map(|_| l.path.as_path()))
+        .collect();
+    let threads = match unread.iter().flatten().count() {
+        0 | 1 => 1,
+        _ => crate::parallel::readers(unread.iter().flatten().find_map(|p| p.parent())).min(READING),
+    };
+    let read = crate::parallel::in_parallel(&unread, threads, |path| path.map(read_marker));
+    for ((mut l, stat), read) in listed.into_iter().zip(stats).zip(read) {
         let key = l.path.display().to_string();
         seen.push(key.clone());
-        let (marker, room) = match (cache.get(&key), modified(&l.path)) {
-            (Some(c), Some((size, at))) if c.size == size && c.modified == at && c.room.is_some() => {
-                (c.marker.clone(), c.room)
+        let (marker, Flags { room, own_team }) = match (cache.get(&key), stat) {
+            (Some(c), Some((size, at)))
+                if c.size == size && c.modified == at && c.room.is_some() && c.own_team.is_some() =>
+            {
+                let flags = Flags {
+                    room: c.room,
+                    own_team: c.own_team,
+                };
+                (c.marker.clone(), flags)
             }
-            (_, Some((size, at))) => match read_marker(&l.path) {
+            (_, Some((size, at))) => match read.unwrap_or_else(|| read_marker(&l.path)) {
                 Read::Unreadable(why) => {
                     cache.remove(&key);
                     changed = true;
@@ -296,13 +349,13 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
                         "career type: save {} can't be read ({why}); typed from the careers index, else stock",
                         l.name
                     ));
-                    (None, None)
+                    (None, Flags::default())
                 }
                 read => {
-                    let (marker, room) = match read {
-                        Read::Marker(m, room) => (Some(m), room),
-                        Read::Unmarked(room) => (None, room),
-                        Read::Unreadable(_) => (None, None),
+                    let (marker, flags) = match read {
+                        Read::Marker(m, flags) => (Some(m), flags),
+                        Read::Unmarked(flags) => (None, flags),
+                        Read::Unreadable(_) => (None, Flags::default()),
                     };
                     cache.insert(
                         key,
@@ -310,14 +363,15 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
                             size,
                             modified: at,
                             marker: marker.clone(),
-                            room,
+                            room: flags.room,
+                            own_team: flags.own_team,
                         },
                     );
                     changed = true;
-                    (marker, room)
+                    (marker, flags)
                 }
             },
-            _ => (None, None),
+            _ => (None, Flags::default()),
         };
         l.room = room == Some(true);
         let id = l
@@ -325,17 +379,18 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
             .as_ref()
             .map(|m| m.career_id.clone())
             .filter(|c| !c.is_empty());
-        l.career = Some(
-            marker
-                .as_ref()
-                .and_then(CareerType::of_marker)
-                .or_else(|| index.careers.get(id.as_deref()?).map(Indexed::career_type))
-                .unwrap_or_else(CareerType::stock),
-        );
+        let mut career = marker
+            .as_ref()
+            .and_then(CareerType::of_marker)
+            .or_else(|| index.careers.get(id.as_deref()?).map(Indexed::career_type))
+            .unwrap_or_else(CareerType::stock);
+        career.custom_team |= own_team == Some(true);
+        l.career = Some(career);
         out.push(l);
     }
     let before = cache.len();
-    cache.retain(|k, _| seen.contains(k));
+    // `listed` may be one save of many: only those that are gone are forgotten.
+    cache.retain(|k, _| seen.contains(k) || Path::new(k).is_file());
     if (changed || cache.len() != before)
         && let Some(parent) = cache_path.parent()
         && std::fs::create_dir_all(parent).is_ok()
@@ -347,16 +402,18 @@ pub fn typed(root: &Path, listed: Vec<Listed>) -> Vec<Listed> {
 
 /// The career type of the one save at `path`, or why it can't be told.
 pub fn read_type(root: &Path, path: &Path) -> std::result::Result<CareerType, String> {
-    let marker = match read_marker(path) {
-        Read::Marker(rows, _) => CareerType::of_marker(&rows),
-        Read::Unmarked(_) => None,
+    let (marker, flags) = match read_marker(path) {
+        Read::Marker(rows, flags) => (CareerType::of_marker(&rows), flags),
+        Read::Unmarked(flags) => (None, flags),
         Read::Unreadable(why) => return Err(why),
     };
     let indexed = || {
         let id = super::peek_meta(path).ok()??.career_id;
         read_index(root).careers.get(&id).map(Indexed::career_type)
     };
-    Ok(marker.or_else(indexed).unwrap_or_else(CareerType::stock))
+    let mut career = marker.or_else(indexed).unwrap_or_else(CareerType::stock);
+    career.custom_team |= flags.own_team == Some(true);
+    Ok(career)
 }
 
 /// The career type of the one save at `path`.
@@ -485,6 +542,58 @@ pub fn careers_in(root: &Path, saves: Option<&Path>) -> crate::games::Careers {
 pub(crate) fn season_on(root: &Path) -> bool {
     let store = crate::games::f1_manager_24::addons::Store::new(root);
     !store.vanilla_active() && store.on().iter().any(|a| !records(&a.dir).is_empty())
+}
+
+/// The season addons already said to have no career, in the game's data folder.
+const HINTED: &str = "season-hints.json";
+
+/// A season addon that is on with no career of the player's in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoCareer {
+    pub season: String,
+    /// Some of its pak sets are mounted only for its careers, so its cars load in a start made after one is saved.
+    pub restart: bool,
+}
+
+/// The season addons that are on with no career in `saves` and weren't said to before: each once, until it gets a
+/// career or is turned off. None while the saves can't be read.
+pub(crate) fn seasons_to_hint(root: &Path, saves: &Path) -> Vec<NoCareer> {
+    let careers = careers_in(root, Some(saves));
+    if careers.unread {
+        return Vec::new();
+    }
+    let store = crate::games::f1_manager_24::addons::Store::new(root);
+    let on = match store.vanilla_active() {
+        true => Vec::new(),
+        false => store.on(),
+    };
+    let without: Vec<_> = on
+        .iter()
+        .filter(|a| {
+            careers
+                .of_addon
+                .get(&a.manifest.id)
+                .is_some_and(|types| types.iter().all(|t| t.saves.is_empty()))
+        })
+        .collect();
+    let path = store.dir.join(HINTED);
+    let said: Vec<String> = crate::read_json(&path).unwrap_or_default();
+    let ids: Vec<String> = without.iter().map(|a| a.manifest.id.clone()).collect();
+    if ids != said
+        && let Ok(json) = serde_json::to_vec(&ids)
+    {
+        std::fs::create_dir_all(&store.dir)
+            .and_then(|()| std::fs::write(&path, json))
+            .ok();
+    }
+    without
+        .into_iter()
+        .filter(|a| !said.contains(&a.manifest.id))
+        .map(|a| NoCareer {
+            season: a.manifest.name.clone(),
+            restart: a.manifest.paks.iter().any(|p| p.when.contains_key("career")),
+        })
+        .collect()
 }
 
 /// The `career` records of the addon in `dir`: key, name and year.

@@ -110,7 +110,7 @@ pub(super) fn room_local(
     addons: &[HostAddon],
     watch: &ReadWatch,
 ) -> Result<Local, String> {
-    let listing = || matching::listing_now(&store.root);
+    let listing = || matching::listing_for_installed(store);
     matching::write_room_profile(store, addons, &Default::default(), profile, listing, watch)
         .map_err(|e| e.to_string())?;
     read_local(store, ROOM_PROFILE, dir, watch)
@@ -588,7 +588,7 @@ impl Multiplayer {
             Fit::Unknown if self.demo => {
                 let tiles = self.tiles(room);
                 match tiles.iter().find(|t| t.mark == Some(Mark::Lacks)) {
-                    Some(t) => Fit::Blocked(trf!("{name} isn't on the Addon Browser", name = t.name)),
+                    Some(t) => Fit::Blocked(trf!("{name} isn't on Discover", name = t.name)),
                     None => Fit::Joins {
                         installs: tiles.iter().filter(|t| t.mark == Some(Mark::Installs)).count(),
                         replaces: Vec::new(),

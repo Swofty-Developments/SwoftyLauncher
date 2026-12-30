@@ -3,8 +3,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex};
 
-use crate::erp::encoders::encode;
-use crate::erp::file::{ErpFile, open, replace};
+use crate::erp::decoders::unpacked;
+use crate::erp::encoders::encode_checked;
+use crate::erp::file::{ErpFile, Temp, open, replace};
 use crate::erp::fragment::{Fragment, Payload};
 use crate::erp::packer::{parallelism, worked};
 use crate::erp::resource::Resource;
@@ -64,20 +65,10 @@ pub(super) fn reach(head: &[u8]) -> Option<u64> {
 
 /// The data of `f`, packed again within the window the game's own archives keep to; an error says why it can't be.
 fn fitted(raw: &[u8], size: u64) -> Result<Vec<u8>> {
-    let mut data = Vec::new();
-    zstd::stream::read::Decoder::new(raw)?
-        .take(size.saturating_add(1))
-        .read_to_end(&mut data)?;
-    if data.len() as u64 != size {
-        return Err(Error::Format(format!(
-            "it does not decode to the {size} byte(s) the index declares"
-        )));
-    }
-    let new = encode(&data, REFIT_LEVEL)?;
-    match zstd::decode_all(new.as_slice())? == data {
-        true => Ok(new),
-        false => Err(Error::Format("packed again, it decodes to other data".into())),
-    }
+    let data = unpacked(raw, size)?;
+    encode_checked(&data, REFIT_LEVEL, |new| {
+        unpacked(new, size).is_ok_and(|back| back == data)
+    })
 }
 
 static ENCODING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
@@ -169,17 +160,13 @@ impl ErpFile {
         if !oversized.contains(&true) {
             return Ok(Refit::default());
         }
-        let tmp = dst.with_extension("erp.tmp");
-        let done = self.write_refit(&oversized, &tmp, go_on).and_then(|done| {
+        let temp = Temp::beside(dst);
+        self.write_refit(&oversized, temp.path(), go_on).and_then(|done| {
             if done.fitted > 0 {
-                replace(&tmp, dst).map_err(crate::io_at(dst))?;
+                replace(temp.path(), dst).map_err(crate::io_at(dst))?;
             }
             Ok(done)
-        });
-        if !matches!(&done, Ok(d) if d.fitted > 0) {
-            std::fs::remove_file(&tmp).ok();
-        }
-        done
+        })
     }
 
     /// Writes the archive to `tmp` with the `oversized` fragments packed again: the data first, a batch at a

@@ -25,6 +25,7 @@ jobs:
       rust: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.rust == 'true' }}
       installer: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.installer == 'true' }}
       native: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.native == 'true' }}
+      f1m-sanitizers: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.f1m-sanitizers == 'true' }}
       swofty-ui: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.swofty-ui == 'true' }}
       docs: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.docs == 'true' }}
       std: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.std == 'true' }}
@@ -84,7 +85,7 @@ jobs:
               - addons/swoftymod/**
               - re/db/function_names.tsv
               - tools/gamedb/catalog/**
-            # The installer crate, its path dependencies (swofty-core, -addon, -formats, -sdk) and what they embed.
+            # The installer crate, its path dependencies (swofty-core, -addon, -formats, -line-thinning, -sdk) and what they embed.
             installer:
               - *always
               - Cargo.toml
@@ -94,6 +95,7 @@ jobs:
               - packages/core/**
               - packages/addon-api/**
               - packages/formats/**
+              - packages/line-thinning/**
               - packages/sdk/**
               - tools/gamedb/catalog/**
               - templates/addon/native/include/**
@@ -110,6 +112,21 @@ jobs:
               - templates/std/**
               - tools/std/templates.py
               - .github/runners/apt-install.sh
+            # What the F1 Manager 2024 sanitizer tests (group f1m_san in native/test/manifest.py) are built from and run by.
+            # They take over half of the host tests' time and include nothing else of the native code.
+            # manifest.py is not here, since every new native test changes it; a push to main runs them whatever changed.
+            f1m-sanitizers:
+              - *always
+              - native/f1m/**
+              - native/include/**
+              - native/src/loader/**
+              - native/test/f1m/**
+              - native/test/lib/**
+              - native/test/run_*tests.sh
+              - native/test/run_f1m_san_test.sh
+              - native/tools/test_graph.py
+              - packages/sdk/include/swofty/json.hpp
+              - packages/sdk/include/swofty_f1m_api.h
             # build.py puts tools/ on the module path; the app imports erp, pkg and idf from there.
             swofty-ui:
               - *always
@@ -241,6 +258,19 @@ jobs:
       # the compile and the run apart in the timings.
       - name: Build the tests
         run: cargo nextest run --workspace --profile ci --no-run
+
+      # The swofty CLI must not link a webview: GTK and WebKitGTK are for swofty-ads alone (packages/render-host).
+      # This build has every binary's features merged, as the release build has. swofty-ads must show WebKitGTK,
+      # or the check is not seeing what it should.
+      - name: The CLI links no GTK or WebKit
+        if: runner.os == 'Linux'
+        run: |
+          readelf -d target/debug/swofty-ads | grep NEEDED | grep -qE 'libwebkit2gtk|libgtk-3' \
+            || { echo "::error::swofty-ads shows no WebKitGTK; the check is broken"; exit 1; }
+          if readelf -d target/debug/swofty | grep NEEDED | grep -E 'gtk|gdk|webkit|javascriptcore|soup'; then
+            echo "::error::the swofty CLI links GTK or WebKit"
+            exit 1
+          fi
 
       # rust-cache saves at the end of a job that succeeded, or of any job once CACHE_ON_FAILURE is true. Set
       # here, a failing or cancelled test run still saves the finished build; a build that failed or was
@@ -447,7 +477,8 @@ jobs:
         shell: bash
         run: bash games/overcooked_2/build.sh
 
-  # The release upload script against stubbed curl, aws and sleep.
+  # The release upload script against stubbed curl, aws and sleep, and the build checker and the addon packer on
+  # made-up files.
   release-tools:
     name: Release script tests
     runs-on: ubuntu-latest
@@ -455,6 +486,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m unittest discover -s tools/tests -p 'test_cdn_publish.py'
+      - run: python3 -m unittest discover -s tools/tests -p 'test_map_check.py'
+      - run: python3 -m unittest discover -s tools/tests -p 'test_pack_addon.py'
 
   # The binding generator, capture and verifier tests use only the standard library. A job of their own reports
   # them apart from the native build and tests.
@@ -467,7 +500,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m pip install capstone==5.0.5
-      - run: python3 -m unittest discover -s re/tools/tests
+      # The tests call rustfmt from several processes. The first call installs the toolchain of rust-toolchain.toml.
+      - run: rustfmt --version
+      # The tests of re/tools/tests with a process per CPU.
+      - run: python3 re/tools/run_tests.py
 
   # Two jobs split the native tests on 4-core hosted runners, one
   # for the host tests and one for the Wine tests, each with its own CPUs. Both build the loader themselves:
@@ -626,8 +662,28 @@ jobs:
           touch "$RUNNER_TEMP/ccache.mark"
           native/build.sh
 
-      # The release packs these two into native/f1_manager_24/ (release.yml); one part builds and checks them here
-      # so a change that breaks them shows before a tag.
+      # A tag on this commit takes these from here instead of building them again (release.yml). They are uploaded
+      # before the tests, which write into native/ as well.
+      - name: Upload the loader and the core
+        if: matrix.part == 'host'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native
+          path: native/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the core's patch list
+        if: matrix.part == 'host'
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-patches
+          path: native/release/
+          if-no-files-found: error
+          retention-days: 7
+
+      # The release packs these two into native/f1_manager_24/ and takes them from here too; the check shows a
+      # change that breaks them before a tag.
       - name: Build and check F1 Manager 2024 native
         if: matrix.part == 'host'
         run: |
@@ -705,6 +761,7 @@ jobs:
           PART: ${{ matrix.part }}
           CORE_NAMES_CONTRIBUTION: ${{ needs.changes.outputs.contribution }}
           NATIVE_WINE_JOBS: ${{ matrix.part == 'wine' && '4' || '' }}
+          NATIVE_TEST_SKIP: ${{ needs.changes.outputs.f1m-sanitizers == 'false' && 'f1m_san' || '' }}
         run: |
           df -h / "$RUNNER_TEMP"
           trap 'df -h / "$RUNNER_TEMP"' EXIT

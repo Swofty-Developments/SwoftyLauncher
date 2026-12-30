@@ -71,7 +71,7 @@ pub fn prune(cache: &Path, profile: &str, used: &[PathBuf], other_age: std::time
             (None, _) => {}
         }
     }
-    let maps = cache.join("maps");
+    let maps = cache.join(MAPS_DIR);
     stamps.extend(children(&overlays.join(profile)));
     stamps.extend(children(&cache.join("menus")));
     stamps.extend(children(&cache.join("ers")));
@@ -81,7 +81,7 @@ pub fn prune(cache: &Path, profile: &str, used: &[PathBuf], other_age: std::time
     }
     let mut removed = 0;
     for stamp in stamps {
-        if !used.iter().any(|u| u.starts_with(&stamp)) && std::fs::remove_dir_all(&stamp).is_ok() {
+        if !used.iter().any(|u| lies_in(u, &stamp)) && std::fs::remove_dir_all(&stamp).is_ok() {
             removed += 1;
         }
     }
@@ -91,10 +91,47 @@ pub fn prune(cache: &Path, profile: &str, used: &[PathBuf], other_age: std::time
     removed
 }
 
+/// Whether `path` is `dir` or lies in it, without regard to letter case. Windows takes folders whose names differ
+/// only in case as one, so a build's `maps/Cring` is the `maps/cring` listed here; elsewhere the answer keeps a folder
+/// more than it has to.
+fn lies_in(path: &Path, dir: &Path) -> bool {
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    lower(path).starts_with(lower(dir))
+}
+
 pub const PACKED_DIR: &str = "zstd";
+
+/// The added tracks as builds place them, `<code>/<placement>/`.
+pub const MAPS_DIR: &str = "maps";
 
 /// The answers of the stock archive check kept between builds; see `stock_holders_cached`.
 pub const STOCK_HOLDERS_DIR: &str = "stock-holders";
+
+/// The reports of the UI check kept between builds; see `ErpBuild::check_ui`.
+pub const UI_CHECKS_DIR: &str = "ui-checks";
+
+/// The answer kept in `dir` under `key`, else the one `make` gives, which is kept when `keep` says so. The answers
+/// used last stay, up to `max_bytes`.
+pub(crate) fn kept_answer<T: serde::Serialize + serde::de::DeserializeOwned, E>(
+    dir: &Path,
+    key: &str,
+    max_bytes: u64,
+    keep: impl FnOnce(&T) -> bool,
+    make: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let path = dir.join(format!("{key}.json"));
+    if let Ok(found) = crate::read_json::<T>(&path) {
+        if let Ok(f) = std::fs::File::options().write(true).open(&path) {
+            f.set_modified(std::time::SystemTime::now()).ok();
+        }
+        return Ok(found);
+    }
+    let found = make()?;
+    if keep(&found) && std::fs::create_dir_all(dir).is_ok() && crate::write_json(&path, &found).is_ok() {
+        prune_files(dir, max_bytes);
+    }
+    Ok(found)
+}
 
 /// Livery archives with the handling of the car that wears them, one folder per archive and handling.
 pub const LIVERIES_DIR: &str = "liveries";
@@ -127,7 +164,8 @@ const FRAMES_MARK: &str = "frames";
 /// Prunes the archive cache in `dir` to the entries used within `max_age`, or within `frames_age` when
 /// [`mark_frames`] marked them, most recently used first up to `max_bytes`. An entry is the files under one
 /// key, its archive and the records and marks beside it, last used when the newest of them was written or
-/// marked; the entries removed.
+/// marked; the entries removed. One with an archive an overlay still links, or with none, stays past
+/// `max_bytes`: removing it frees nothing, and the next build would make it again.
 pub fn prune_archives(
     dir: &Path,
     max_age: std::time::Duration,
@@ -165,7 +203,7 @@ pub fn prune_archives(
             .any(|f| f.extension().is_some_and(|x| x == FRAMES_MARK));
         let kept_for = if frames { frames_age } else { max_age };
         let stale = at.elapsed().is_ok_and(|age| age > kept_for);
-        if stale || kept + len > max_bytes {
+        if stale || (kept + len > max_bytes && loose(&files)) {
             let gone = files.iter().filter(|f| std::fs::remove_file(f).is_ok()).count();
             removed += usize::from(gone > 0);
         } else {
@@ -173,6 +211,14 @@ pub fn prune_archives(
         }
     }
     removed
+}
+
+/// Whether an entry's `files` hold an archive with no other link, such as an overlay's: removing it frees its bytes.
+fn loose(files: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .filter(|f| f.extension().is_some_and(|x| x == "erp"))
+        .any(|f| crate::platform::disk::links(f).is_none_or(|n| n < 2))
 }
 
 /// Drop the oldest files directly in `dir` until the rest fit in `max_bytes`.
@@ -319,6 +365,45 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn an_archive_an_overlay_links_stays_past_the_cap_until_the_overlay_goes() {
+        let dir = std::env::temp_dir().join(format!("swofty-prune-linked-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let archives = dir.join("archives");
+        std::fs::create_dir_all(archives.join("ab")).unwrap();
+        let hour = std::time::Duration::from_secs(3600);
+        let entry = |key: &str, hours: u32| {
+            let path = archives.join("ab").join(format!("{key}.erp"));
+            std::fs::write(&path, [0; 10]).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(std::time::SystemTime::now() - hour * hours)
+                .unwrap();
+            path
+        };
+        let (placed, loose) = (entry("ab01", 2), entry("ab02", 1));
+        let overlay = dir.join("overlay.erp");
+        std::fs::hard_link(&placed, &overlay).unwrap();
+        let nothing_to_pack = archives.join("ab/ab00.json");
+        std::fs::write(&nothing_to_pack, b"[0,[]]").unwrap();
+        assert_eq!(prune_archives(&archives, hour * 9, hour * 9, 5), 1);
+        assert_eq!((placed.is_file(), loose.is_file()), (true, false));
+        assert!(nothing_to_pack.is_file(), "a record alone takes no room");
+
+        std::fs::remove_file(&overlay).unwrap();
+        assert_eq!(prune_archives(&archives, hour * 9, hour * 9, 5), 1);
+        assert!(!placed.exists());
+
+        let old = entry("ab03", 10);
+        std::fs::hard_link(&old, &overlay).unwrap();
+        assert_eq!(
+            prune_archives(&archives, hour * 9, hour * 9, 100),
+            1,
+            "its age ends it"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn prune_files_keeps_the_newest_that_fit() {
         let dir = std::env::temp_dir().join(format!("swofty-cache-files-{}", std::process::id()));
@@ -413,6 +498,21 @@ mod tests {
         assert_eq!(prune_packed(&dir, month, 25), 2);
         assert!(new.exists() && mid.exists() && !old.exists() && !stale.exists());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn keeps_a_used_folder_spelled_in_another_case_than_the_one_on_disk() {
+        let cache = std::env::temp_dir().join(format!("swofty-cache-prune-case-{}", std::process::id()));
+        std::fs::remove_dir_all(&cache).ok();
+        let kept = stamp(&cache.join("maps/cring/h1"));
+        let gone = stamp(&cache.join("maps/cring/h2"));
+        let used = [cache.join("maps/Cring/h1/2025_asset_groups/t.erp")];
+        assert_eq!(
+            prune(&cache, "default", &used, std::time::Duration::from_secs(3600)),
+            1
+        );
+        assert!(kept.exists() && !gone.exists());
+        std::fs::remove_dir_all(&cache).ok();
     }
 
     #[test]

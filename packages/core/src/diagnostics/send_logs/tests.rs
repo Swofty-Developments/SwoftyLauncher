@@ -1307,7 +1307,7 @@ fn bundles_the_running_games_logs_first_with_its_performance_summary() {
     let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-091501");
     let summary = summary_of(&bundle);
     assert!(
-        summary.contains("        Helper 1.2.3 (t.helper), installed, withdrawn from the Addon Browser\n"),
+        summary.contains("        Helper 1.2.3 (t.helper), installed, withdrawn from Discover\n"),
         "{summary}"
     );
     std::fs::remove_dir_all(&root).ok();
@@ -2783,6 +2783,29 @@ fn a_cut_loader_log_keeps_the_known_problem_lines_of_the_part_it_leaves_out() {
         .unwrap();
     assert!(gap < block && block < text.find(&lines[900]).unwrap());
     assert!(text.ends_with(lines.last().unwrap()));
+}
+
+#[test]
+fn physics_lines_have_a_limit_of_their_own_and_keep_their_first_and_last() {
+    let dir = tmp("loader-physics");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..2000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    for (i, line) in lines.iter_mut().enumerate().skip(400).take(300) {
+        *line =
+            format!("2026-12-30 13:19:00.000 [22268] [phys] step {i:04}: linear velocity was not finite\n");
+    }
+    lines[900] = TYRE_LINE.to_owned();
+    put(&path, lines.concat());
+    let cap = 8000;
+    let (data, _) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(kept_for_known_problems(&text), [lines[900].as_str()]);
+    assert!(text.contains(&lines[400]) && text.contains(&lines[699]));
+    assert!(!text.contains(&lines[550]));
+    assert!(text.contains("physics line(s) between these left out]\n"));
 }
 
 #[test]

@@ -86,6 +86,14 @@ zip -r ../yourname.my-addon.swoftyaddon .
 
 A `.swoftyaddon` whose only entry is one folder holding `swofty.json` installs too.
 
+For an addon with a large `.erp`, such as a track, store that file without compressing it again:
+
+```sh
+zip -r -n .erp ../yourname.my-addon.swoftyaddon .
+```
+
+An update then downloads only the parts of a stored `.erp` that changed. A compressed one is downloaded whole each time. Archives of 4 MB and more are updated this way.
+
 Players drop the file on the launcher, or install and enable it from the command line:
 
 ```sh
@@ -102,7 +110,7 @@ swofty: my-addons.zip holds 3 addons; drop it on the launcher to install them al
 Before you zip:
 
 1. Set `id`, `name`, `version`, `author` and `description` in [`swofty.json`](./manifest). If your source code is public, set `repository` too, so players can find it.
-2. Set `compat.game_builds` and `compat.seasons` to the builds and seasons your addon was made for. Set `compat.platforms` to `["steam"]`, `["ea"]` or both for the game copies you tested on; the [Addon Browser](/using/addon-browser) shows **Not tested** without it.
+2. Set `compat.game_builds` and `compat.seasons` to the builds and seasons your addon was made for. Set `compat.platforms` to `["steam"]`, `["ea"]` or both for the game copies you tested on; [Discover](/using/addon-browser) shows **Not tested** without it.
 3. Remove every file that none of your operations name. Leave out build folders such as `target/`.
 4. Ship your compiled binaries: the engine plugin DLL and one launcher plugin binary per OS in `launcher.program`.
 5. Include a README crediting each author whose files you ship, and get their permission to redistribute those files. Never include the game's own archives, database or executable.
@@ -114,7 +122,7 @@ Before you zip:
 3. Credit every author whose files you include.
 4. Attach the `.swoftyaddon` to your release.
 
-To list the addon in the [Addon Browser](/using/addon-browser), publish the addons it [requires](./manifest#requires-conflicts-load-after) there first.
+To list the addon in [Discover](/using/addon-browser), publish the addons it [requires](./manifest#requires-conflicts-load-after) there first.
 
 ### On the Publish page
 
