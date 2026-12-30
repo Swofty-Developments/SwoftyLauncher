@@ -687,7 +687,7 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
             .data()
             .unwrap();
         let mut doc = Document::parse(&data).unwrap();
-        doc.root.children[0].children.retain(|c| c.name != b"Grip");
+        doc.root.children[0].children.retain(|c| c.name != b"Drag");
         doc.to_bytes()
     };
     let replace_raw = format!(
@@ -738,8 +738,8 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
         built.lines
     );
     assert_eq!(chassis(&built, "ferrari"), [700.0, 2.0, 5.0, 1.0]);
-    let raw = ["Mass", "Drag", "Damage"].map(|k| value(&built.plan.data[&rel("williams")], "Chassis", k));
-    assert_eq!(raw, [700.0, 3.0, 9.0], "{:?}", built.lines);
+    let raw = ["Mass", "Grip", "Damage"].map(|k| value(&built.plan.data[&rel("williams")], "Chassis", k));
+    assert_eq!(raw, [700.0, 5.0, 9.0], "{:?}", built.lines);
     let warning = "handling: t.damage replaces williams.vtf without some of the fields t.tune changes, so those changes are missing there; the build log names them";
     assert!(
         built.warnings.contains(&warning.to_owned()),
