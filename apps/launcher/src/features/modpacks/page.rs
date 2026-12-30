@@ -56,8 +56,7 @@ fn listed(total: usize, open: bool) -> usize {
 pub(crate) struct PackFigures {
     pub(crate) have: usize,
     pub(crate) pending: usize,
-    /// The bytes of all its addons, and of those not installed.
-    pub(crate) all: u64,
+    /// The bytes of the addons not installed.
     pub(crate) download: u64,
 }
 
@@ -73,7 +72,6 @@ impl Shell {
         PackFigures {
             have: m.addons.iter().filter(|a| installed.contains(*a)).count(),
             pending: m.addons.iter().filter(|a| self.browser.pending(a)).count(),
-            all: m.addons.iter().filter_map(|id| size_of(id)).sum(),
             download: m.missing(installed).iter().filter_map(|id| size_of(id)).sum(),
         }
     }
