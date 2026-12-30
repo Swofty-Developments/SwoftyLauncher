@@ -624,6 +624,8 @@ inline constexpr address<"Car_Tyre_MagicFormula"> Car_Tyre_MagicFormula{}; // L2
 using Car_Tyre_SetWearFactor_t = void(void *tyre_component, bool apply_set, uint16_t force);
 inline constexpr fn<"Car_Tyre_SetWearFactor", Car_Tyre_SetWearFactor_t> Car_Tyre_SetWearFactor{}; // L2 experimental
 inline constexpr address<"Car_Tyre_Step"> Car_Tyre_Step{}; // L2 experimental
+using Car_Tyre_UpdateTemperature_t = void(void *tyre_state, void *wheel, float dt);
+inline constexpr fn<"Car_Tyre_UpdateTemperature", Car_Tyre_UpdateTemperature_t> Car_Tyre_UpdateTemperature{}; // L2 experimental
 inline constexpr address<"Car_Tyre_UpdateWear"> Car_Tyre_UpdateWear{}; // L2 experimental
 inline constexpr address<"Car_TyresPitstopComplete_ForCarPair"> Car_TyresPitstopComplete_ForCarPair{}; // L2 experimental
 inline constexpr address<"Car_Tyres_ApplySetToCar"> Car_Tyres_ApplySetToCar{}; // L2 experimental

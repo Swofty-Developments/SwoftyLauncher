@@ -45,7 +45,37 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/141d92230.c;xref:0x14093222c",
    "notes": "V5211 name/cxx or log string and body match; body size consistent with name"
+  },
+  {
+   "date": "2026-12-31",
+   "verifier": "open-bindings-blind",
+   "kind": "func",
+   "item": "Game_SessionResultsContainerViewModel_HandleCommand",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x141d92230;xref:0x14574bb00",
+   "notes": "gh:open-bindings-blind derived blind: rdx points at the command hash (null ignored), r8 data read on the 0x0f3b9a5b path; rax is only meaningful through the two tail jumps, so a wrap forwards it"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "open-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141d92230",
+    "target": "0x141d92230"
+   },
+   "sigcheck": "passed",
+   "digest": "4710d4e9326098cac276884edbaae9baa5e45fed8d28a44b7262c5dac9c40622"
+  }
+ ]
 }

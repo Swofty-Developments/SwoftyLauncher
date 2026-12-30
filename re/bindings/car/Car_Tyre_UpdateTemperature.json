@@ -65,7 +65,37 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/1446b7b70.c;xref:0x1409d54b6",
    "notes": "V6820 Temperature/wetness model and blister gate consistent with decomp (param1=wheel+8)."
+  },
+  {
+   "date": "2026-12-31",
+   "verifier": "open-bindings-blind",
+   "kind": "func",
+   "item": "Car_Tyre_UpdateTemperature",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x1446b7b70-0x1446b8205;xref:0x1446b5914",
+   "notes": "gh:open-bindings-blind derived blind: (tyre state, wheel, dt in xmm2), no return value; writes +0x68 and +0x64, and +0x8c when car+0x9f40 is at least 13"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "open-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1446b7b70",
+    "target": "0x1446b7b70"
+   },
+   "sigcheck": "passed",
+   "digest": "8acf44cd837358f26f8e28c1886ad8690cc958fcb45a5c268981d341d81f2d31"
+  }
+ ]
 }

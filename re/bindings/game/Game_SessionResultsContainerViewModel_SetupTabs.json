@@ -55,7 +55,37 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/141d8f9f0.c",
    "notes": "V7261 name fits; finding facts hold; vtable/indirect (no direct call)"
+  },
+  {
+   "date": "2026-12-31",
+   "verifier": "open-bindings-blind",
+   "kind": "func",
+   "item": "Game_SessionResultsContainerViewModel_SetupTabs",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x141d8f9f0;xref:0x14574bae8",
+   "notes": "gh:open-bindings-blind derived blind: reads rcx only, no return value; adds the session results tabs (twelve add-tab calls, CE tab inlined); same vtable as the handler that holds setupNextState"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "open-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141d8f9f0",
+    "target": "0x141d8f9f0"
+   },
+   "sigcheck": "passed",
+   "digest": "bc80fb0068a1eae670014ae4d08839541214b9eca22ecd335461db14149a63ac"
+  }
+ ]
 }

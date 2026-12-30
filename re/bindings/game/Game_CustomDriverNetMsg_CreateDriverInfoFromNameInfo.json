@@ -45,7 +45,37 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/14312fd30.c;xref:0x14310b43d",
    "notes": "V4178 Log string is createNewDriverInfo(const game::DriverNameInfo &, const game::DriverInfo &) on NETWORK-ENTRANTS, default initials lng_name_initials_default (the lead '(PlayerDescription)' is superseded by the d6 correction); many callers in CustomDriverNetworkMessageHandler / NetworkEntrants"
+  },
+  {
+   "date": "2026-12-31",
+   "verifier": "open-bindings-blind",
+   "kind": "func",
+   "item": "Game_CustomDriverNetMsg_CreateDriverInfoFromNameInfo",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x14312fd30-0x14313027f;xref:0x14310b43d,0x14312f7f0,0x14313087a,0x143139c9b,0x1431bfc70",
+   "notes": "gh:open-bindings-blind derived blind: assert string names createNewDriverInfo(DriverNameInfo, DriverInfo); rcx handler, rdx returned DriverInfo, r8 name info (strings), r9 base DriverInfo (head and +0x2a8 block); initials replaced with lng_name_initials_default"
   }
  ],
- "proofs": []
+ "proofs": [
+  {
+   "by": "open-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14312fd30",
+    "target": "0x14312fd30"
+   },
+   "sigcheck": "passed",
+   "digest": "966564c7d9ee0ad5255e9d40820b6dc8dc43c2fda7d096589c39cda2b3933079"
+  }
+ ]
 }

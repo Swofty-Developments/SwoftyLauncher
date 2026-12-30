@@ -35,6 +35,37 @@
   ],
   "used_by": []
  },
- "verify": [],
- "proofs": []
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "open-bindings-blind",
+   "kind": "func",
+   "item": "Game_Replay_StartSaveFullReplayJob",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x142c46880-0x142c469ff and worker 0x142c46a00;xref:0x141d2db24,0x141d2eb19,0x141d922ae",
+   "notes": "gh:open-bindings-blind derived blind: (replay object, UTF-16 name) returns bool; queues the worker that logs saveFullReplay, false when not ready or a job is running"
+  }
+ ],
+ "proofs": [
+  {
+   "by": "open-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142c46880",
+    "target": "0x142c46880"
+   },
+   "sigcheck": "passed",
+   "digest": "eb19c56b5fef0bf4bbbee43211d27d54e5e2606287fc96fa77b1c023eee9e097"
+  }
+ ]
 }
