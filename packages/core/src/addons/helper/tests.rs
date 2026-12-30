@@ -278,7 +278,7 @@ while read -r l; do n=$((n+1)); echo "{\"id\":$n,\"result\":{\"subtitle\":\"s\",
     h.try_tick(&cx, "items").unwrap().unwrap();
     assert!(h.running());
     assert_eq!(store.helpers().rest(None), 0);
-    store.helpers().pause();
+    store.helpers().stop_all();
     std::fs::remove_dir_all(&root).ok();
 }
 
