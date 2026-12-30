@@ -455,7 +455,7 @@ fn track_ers_settings_survive_an_addon_that_writes_the_handling_file() {
     install(
         "t.edit",
         &format!(
-            r#"{{"op":"erp.put-resource","erp":"{replaced}","resource":"{uri}","source":"h.erp"}},{{"op":"erp.put-resource","erp":"{added}","resource":"{uri}","source":"h.erp","rename":"eaid://p/teams/other.vtf"}}"#
+            r#"{{"op":"erp.put-resource","erp":"{replaced}","resource":"{uri}","source":"h.erp"}},{{"op":"erp.put-resource","erp":"{added}","resource":"{uri}","source":"h.erp","as":"eaid://p/teams/other.vtf"}}"#
         ),
         &[("h.erp", handling("0.7"))],
     );
