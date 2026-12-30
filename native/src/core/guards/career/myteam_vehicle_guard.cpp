@@ -26,10 +26,12 @@
 // site_Game_MyTeamVehicleBases_AiConfigLoad is the AI config call's argument setup (r12 = the row). When the row's
 // index is -1 the guard restores the loop's index and container from the frame and continues at
 // site_Game_MyTeamVehicleBases_NextBase, the loop step after the game stores a base. That base is not stored and the
-// rest of the save loads. It acts for any file_name the game database has no row for, whichever addon added it; a base
-// whose row exists, or any base while the database or its name can't be read, runs the game's code unchanged. Each
-// missing row is logged once with the base and the row's name, and with the addon's name for a row prefix a known addon
-// uses (myteam_mes_ is More Engine Suppliers), so Send Logs names the addon to turn back on.
+// rest of the save loads. The keep (myteam_vehicle_keep.cpp) holds such a car as a stock placeholder instead; when it
+// can't, only a known addon's car is skipped and any other is left to the game. It acts for any file_name the game
+// database has no row for, whichever addon added it; a base whose row exists, or any base while the database or its
+// name can't be read, runs the game's code unchanged. Each missing row is logged once with the base and the row's name,
+// and with the addon's name for a row prefix a known addon uses (myteam_mes_ is More Engine Suppliers), so Send Logs
+// names the addon to turn back on.
 //
 // SWOFTY_MYTEAM_VEHICLE_GUARD=0 turns it off.
 
@@ -46,6 +48,7 @@ constexpr const char *NEXT = "site_Game_MyTeamVehicleBases_NextBase";
 uintptr_t next_base = 0;
 guards::FirstKeys<std::string, mv::LOG_LABELS> logged{"vehicles"};
 guards::FirstKeys<std::string, mv::LOG_LABELS> left_logged;
+guards::FirstKeys<std::string, mv::LOG_LABELS> unkept_logged;
 
 struct Game {
     bool u64(uint64_t a, uint64_t &out) { return mem::read(static_cast<uintptr_t>(a), out); }
@@ -108,8 +111,19 @@ void ai_config_load(SwoftyContext *c)
             say_left(skip);
         return;
     }
-    if (runtime::myteam_keep_substitute(c, skip.stat_id, skip.label))
+    bool droppable = mv::addon_for(skip.label) || runtime::myteam_keep_forced(skip.label);
+    const char *why = "";
+    mv::Outcome outcome =
+        mv::settle(droppable, [&] { return runtime::myteam_keep_substitute(c, skip.stat_id, skip.label, droppable, why); });
+    if (outcome == mv::Outcome::kept)
         return;
+    if (outcome == mv::Outcome::left) {
+        if (unkept_logged.note(why))
+            swofty::log("[myteam] save: a saved My Team car has no vehicle row and no stock placeholder can be made (%s); "
+                        "the game's own load runs for it, which crashes and leaves the save unchanged",
+                        why);
+        return;
+    }
     c->rdi = skip.container;
     c->r12 = skip.index;
     c->rip = next_base;

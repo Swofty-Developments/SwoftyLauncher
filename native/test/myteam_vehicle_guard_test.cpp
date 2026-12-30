@@ -176,6 +176,17 @@ int main()
     found_stock.s[LABEL] = "myteam_mercedes";
     expect(!mv::skip_base(found_stock, RSP, ROW, skip) && !skip.left, "a found stock row is not reported as left");
 
+    Fake unkept = frame(0xffffffffu, 0, 0x4000);
+    unkept.s[LABEL] = "f06mt_mmm";
+    const Fake before = unkept;
+    bool handled = mv::skip_base(unkept, RSP, ROW, skip);
+    mv::Outcome outcome = mv::settle(mv::addon_for(skip.label) != nullptr, [] { return false; });
+    expect(handled && outcome == mv::Outcome::left && unkept.q == before.q && unkept.d == before.d && unkept.s == before.s,
+           "with no placeholder possible, a car of an unknown prefix is handed to the game with its entry untouched");
+    expect(mv::settle(mv::addon_for("myteam_mes_bmw") != nullptr, [] { return false; }) == mv::Outcome::skipped,
+           "and a More Engine Suppliers car is skipped, as before");
+    expect(mv::settle(false, [] { return true; }) == mv::Outcome::kept, "a car the keep takes is kept");
+
     const mv::KnownAddon *mes = mv::addon_for("myteam_mes_porsche_2026");
     expect(mes && !std::strcmp(mes->name, "More Engine Suppliers") && !std::strcmp(mes->id, "mildtdesign.more-engine-suppliers"),
            "a myteam_mes_ vehicle is named as More Engine Suppliers");

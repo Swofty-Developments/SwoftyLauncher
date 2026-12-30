@@ -47,6 +47,17 @@ struct Skip {
     bool left = false;
 };
 
+enum class Outcome { kept, skipped, left };
+
+// A car no stock placeholder can be made for is skipped only when core skipped it before the keep took any prefix
+// (`droppable`); any other is left to the game, which faults on it and leaves the save as it is.
+template <class Keep> Outcome settle(bool droppable, Keep keep)
+{
+    if (keep())
+        return Outcome::kept;
+    return droppable ? Outcome::skipped : Outcome::left;
+}
+
 template <class Mem> bool skip_base(Mem &mem, uint64_t rsp, uint64_t row, Skip &out)
 {
     out.left = false;

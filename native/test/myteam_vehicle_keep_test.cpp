@@ -127,6 +127,20 @@ int main()
     expect(written && written->bytes == std::vector<uint8_t>(saved.begin(), saved.begin() + mk::SAVED_BYTES),
            "the save writes back the saved entry byte for byte, not the placeholder, so the car is whole when its row is back");
 
+    std::string only = "myteam_ferrari";
+    auto find = [&only](const char *label, mk::Stock &out) {
+        if (only != label)
+            return false;
+        out.label = label;
+        return true;
+    };
+    mk::Stock named;
+    expect(mk::pick_named("f06mt_mmm", find, named) && named.label == "myteam_ferrari",
+           "with none loaded, the placeholder is a stock car the database has a row for");
+    only = "myteam_mercedes_2026";
+    expect(mk::pick_named("f06mt_mmm", find, named) && named.label == only, "from the other season's cars when it must");
+    expect(!mk::pick_named(only, find, named), "never the lost car itself");
+
     mk::Stock ts;
     expect(mk::parse_stock("myteam_mercedes_2026:0x02160000:2:412", ts) && ts.label == "myteam_mercedes_2026" &&
                ts.handle == 0x02160000u && ts.engine == 2 && ts.row_index == 412,
