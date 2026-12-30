@@ -64,23 +64,20 @@ const rows = computed(() =>
 
 function stateOf(pack) {
   if (pack.hidden_by === "team") return "Hidden by the Swofty team.";
-  const hidden = pack.listed === false && pack.hidden_by === "you";
-  if (pack.pending) {
-    if (!pack.live) return "Waiting for review.";
-    return hidden ? "Hidden. Your update is waiting for review." : "Live. Your update is waiting for review.";
-  }
-  if (denial(pack)) {
-    if (!pack.live) return "Not accepted.";
-    return hidden ? "Hidden. Your last update was not accepted." : "Live. Your last update was not accepted.";
-  }
-  return hidden ? "Hidden from Discover." : "Live.";
+  if (!pack.live) return pack.pending ? "Waiting for review." : "Not accepted.";
+  const hidden = pack.hidden_by === "you";
+  const lead = hidden ? "Hidden." : pack.listed === false ? "Not in Discover for now." : "Live.";
+  if (pack.pending) return `${lead} Your update is waiting for review.`;
+  if (denial(pack)) return `${lead} Your last update was not accepted.`;
+  return hidden ? "Hidden from Discover." : lead;
 }
 
+const off = (id) => id !== "swofty.core" && catalogueReady.value && !byId.value.has(id);
+
 function unlistedNote(pack) {
-  if (!pack.live || !catalogueReady.value) return "";
-  const gone = pack.live.addons.filter((id) => !byId.value.has(id));
-  const short = pack.live.addons.length - gone.length < (limits.value.addons_min ?? 2);
+  const gone = (pack.live?.addons ?? []).filter(off);
   const out = gone.length ? `Not in Discover right now, so players don't get it: ${gone.join(", ")}.` : "";
+  const short = pack.live && pack.listed === false && !pack.hidden_by;
   return short ? `${out} The pack is not in Discover until it has two addons again.`.trim() : out;
 }
 
@@ -102,7 +99,7 @@ const chosen = computed(() =>
   (draft.value?.addons ?? []).map((id) => {
     const addon = byId.value.get(id);
     let note = "";
-    if (refused.value.includes(id) || (!addon && catalogueReady.value)) {
+    if (refused.value.includes(id) || off(id)) {
       note = "Not in Discover right now. Take it out to send the pack.";
     }
     return { id, addon, note };
@@ -126,8 +123,8 @@ const errors = computed(() => {
   if (d.addons.length < (l.addons_min ?? 1)) out.addons = `Add at least ${plural(l.addons_min ?? 1, "addon")}.`;
   else if (l.addons_max && d.addons.length > l.addons_max) out.addons = `A pack holds at most ${l.addons_max} addons.`;
   else if (chosen.value.some((c) => c.note)) out.addons = "Take out the addons marked above.";
-  if (length(d.reason) < (l.reason_min ?? 1)) {
-    out.reason = `Say why you picked these addons, in at least ${plural(l.reason_min ?? 1, "character")}.`;
+  if (length(d.reason) < (l.reason_min ?? 0)) {
+    out.reason = `Say why you picked these addons, in at least ${plural(l.reason_min, "character")}.`;
   } else if (over(d.reason, l.reason)) out.reason = over(d.reason, l.reason);
   return out;
 });
@@ -361,10 +358,10 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
               {{ row.pack.live ? "Take back update" : "Take back" }}
             </button>
             <template v-if="row.pack.live && row.pack.hidden_by !== 'team'">
-              <button v-if="row.pack.listed" type="button" class="pub-text-btn" :disabled="busy" @click="setListed(row, false)">
-                Hide
+              <button v-if="row.pack.hidden_by === 'you'" type="button" class="pub-text-btn" :disabled="busy" @click="setListed(row, true)">
+                Show
               </button>
-              <button v-else type="button" class="pub-text-btn" :disabled="busy" @click="setListed(row, true)">Show</button>
+              <button v-else type="button" class="pub-text-btn" :disabled="busy" @click="setListed(row, false)">Hide</button>
             </template>
             <button type="button" class="pub-text-btn" :disabled="busy" @click="remove(row)">Delete</button>
           </div>
