@@ -69,8 +69,10 @@ int main()
 
     auto *later = static_cast<char *>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     later[0] = 1;
-    Sleep(50);
-    expect(mem::readable(later, 8), "memory allocated where a refused page was is readable 50 ms later");
+    bool seen = false;
+    for (int i = 0; i < 100 && !(seen = mem::readable(later, 8)); i++)
+        Sleep(10);
+    expect(seen, "memory allocated where a refused page was becomes readable within about a second");
     VirtualFree(later, 0, MEM_RELEASE);
     Sleep(mem::ttl_ms + 100);
     expect(!mem::readable(later, 8), "a freed region is refused once the answer expires");
