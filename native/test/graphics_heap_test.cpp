@@ -79,7 +79,7 @@ int main()
             }
         }
         CHECK(lines == gh::LINES && last == gh::LINES);
-        CHECK(all.last().ms == 100 + gh::LINES + 9 && all.total() == gh::LINES + 10);
+        CHECK(all.latest().ms == 100 + gh::LINES + 9 && all.total() == gh::LINES + 10);
     }
     if (g_fail) {
         std::printf("graphics heap test: %d failure(s)\n", g_fail);
