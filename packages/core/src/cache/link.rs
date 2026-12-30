@@ -388,17 +388,19 @@ fn sync_on(
     index.retain(|k, _| wanted.contains_key(k.as_str()));
     let mut todo = Vec::new();
     let files: Vec<_> = wanted.iter().collect();
-    let stamps = over_files(&files, LOOKING, |(k, (src, _))| {
-        (stamp(src), stamp(&cache.join(k)))
+    let looked = over_files(&files, LOOKING, |(k, (src, _))| {
+        let at = cache.join(k);
+        let whole = index.contains_key(**k) && crate::durable::damaged(&at).is_none();
+        (stamp(src), stamp(&at), whole)
     });
-    for ((k, (src, sha)), (now, copy)) in files.into_iter().zip(stamps) {
+    for ((k, (src, sha)), (now, copy, whole)) in files.into_iter().zip(looked) {
         let now = now.ok_or_else(|| format!("cannot read {}", src.display()))?;
         let at = cache.join(k);
         match index
             .get_mut(*k)
             .filter(|i| keeps(i, copy, src, now, || sha.map(str::to_owned)))
             .filter(|_| !data_file(k) || sha.is_none_or(|want| holds(&at, want)))
-            .filter(|_| crate::durable::damaged(&at).is_none())
+            .filter(|_| whole)
         {
             Some(i) => {
                 i.from = src.to_path_buf();

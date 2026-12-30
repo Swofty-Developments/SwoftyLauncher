@@ -1381,7 +1381,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             std::fs::remove_file(out.join(rel).with_extension("sum")).ok();
         }
         write_split(&file, entries, code, files, &out, &archive)?;
-        crate::durable::mark(&out, &done, b"")?;
+        crate::durable::mark(&out, &done, b"");
     }
     if let Some(at) = read_as.filter(|at| erp_stamp(&erp_path) == Some(*at) && settled(at)) {
         let Placement {
@@ -2554,6 +2554,14 @@ mod tests {
 
         spoil();
         std::fs::remove_file(first.dir.join(".done")).unwrap();
+        healed();
+
+        crate::durable::tests::zero_in_place(&archive, 0);
+        healed();
+
+        let file = std::fs::File::options().write(true).open(&archive).unwrap();
+        file.set_len(good.len() as u64 / 2).unwrap();
+        drop(file);
         healed();
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -561,7 +561,9 @@ pub fn build_ui(
     targets.sort();
     targets.dedup();
     let done = out.join(".done");
-    if !entry_complete(&out, &done, &targets) {
+    let pads = if entry_complete(&out, &done, &targets) {
+        std::fs::read_to_string(&done).map_err(io_err(&done))?
+    } else {
         std::fs::remove_file(&done).ok();
         let loaded: Vec<Map> = maps.iter().map(Map::load).collect::<Result<_>>()?;
         let mut edits: BTreeMap<String, HashMap<String, Resource>> = BTreeMap::new();
@@ -755,9 +757,10 @@ pub fn build_ui(
         let dir = dst.parent().expect("has parent");
         std::fs::create_dir_all(dir).map_err(io_err(dir))?;
         file.write(entries, &dst)?;
-        crate::durable::mark(&out, &done, pads.join("\n").as_bytes())?;
-    }
-    let pads = std::fs::read_to_string(&done).map_err(io_err(&done))?;
+        let pads = pads.join("\n");
+        crate::durable::mark(&out, &done, pads.as_bytes());
+        pads
+    };
     build.notes.extend(pads.lines().map(str::to_owned));
     for rel in targets {
         build.replaced.insert(rel.clone(), out.join(&rel));

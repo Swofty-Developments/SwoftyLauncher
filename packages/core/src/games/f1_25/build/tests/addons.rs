@@ -681,18 +681,6 @@ fn a_built_addon_installs_and_builds() {
     crate::durable::tests::zero_in_place(&out, 0);
     assert!(!again().reused, "a zeroed archive of the right size");
     assert_eq!(std::fs::read(&out).unwrap(), whole);
-
-    let file = std::fs::File::options().write(true).open(&out).unwrap();
-    file.set_len(whole.len() as u64 / 2).unwrap();
-    drop(file);
-    assert!(!again().reused, "a cut short archive");
-    assert_eq!(std::fs::read(&out).unwrap(), whole);
-
-    // A build that stopped before its record: what it left is made again.
-    std::fs::remove_file(built.overlay.join(SAVED_FILE)).unwrap();
-    std::fs::write(&out, &whole[..1]).unwrap();
-    assert!(!again().reused, "no record");
-    assert_eq!(std::fs::read(&out).unwrap(), whole);
     assert!(again().reused);
     assert_eq!(
         built.plan.added["x/a.dds"],

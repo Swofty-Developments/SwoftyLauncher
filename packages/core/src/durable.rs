@@ -10,17 +10,29 @@ use swofty_formats::erp::{ErpFile, MAGIC, ZSTD};
 use crate::{Result, io_err};
 
 /// Flushes the data of each of `files`, several at a time where the drive reads from many places at no cost.
-pub(crate) fn flush(files: &[PathBuf]) -> Result<()> {
+/// `before` runs ahead of each file, and its error ends the flush.
+pub(crate) fn flush(files: &[PathBuf], before: &(dyn Fn() -> Result<()> + Sync)) -> Result<()> {
     let threads = crate::parallel::readers(files.first().and_then(|f| f.parent()));
-    crate::parallel::try_in_parallel(files, threads, |file| crate::sync_file(file)).map(|_| ())
+    crate::parallel::try_in_parallel(files, threads, |file| {
+        before()?;
+        crate::sync_file(file)
+    })
+    .map(|_| ())
 }
 
 /// Writes `body` to `marker`, the file that says the folder `dir` is whole, after every file in `dir` is on
-/// the disk.
-pub(crate) fn mark(dir: &Path, marker: &Path, body: &[u8]) -> Result<()> {
+/// the disk. Where that fails there is no marker, so the folder is made again the next time.
+pub(crate) fn mark(dir: &Path, marker: &Path, body: &[u8]) {
+    if let Err(e) = try_mark(dir, marker, body) {
+        std::fs::remove_file(marker).ok();
+        eprintln!("swofty-core: {} is made again next time: {e}", dir.display());
+    }
+}
+
+fn try_mark(dir: &Path, marker: &Path, body: &[u8]) -> Result<()> {
     let mut files = Vec::new();
     walk(dir, &mut files)?;
-    flush(&files)?;
+    flush(&files, &|| Ok(()))?;
     std::fs::write(marker, body).map_err(io_err(marker))?;
     crate::sync_file(marker)?;
     crate::sync_dir(marker.parent());
@@ -93,27 +105,32 @@ pub(crate) mod tests {
     use super::*;
     use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, Resource, STORED};
 
-    fn archive() -> Vec<u8> {
+    pub(crate) fn archive_of(resources: Vec<Resource>) -> Vec<u8> {
         let mut header = [0u8; HEADER_LEN];
         header[..4].copy_from_slice(MAGIC);
         header[4..8].copy_from_slice(&3u32.to_le_bytes());
-        let frame = [[0x28, 0xb5, 0x2f, 0xfd].as_slice(), &[7; 60]].concat();
         Erp {
             header,
             version: 3,
-            resources: [("eaid://t/a", STORED, vec![5; 64]), ("eaid://t/b", ZSTD, frame)]
-                .into_iter()
-                .map(|(name, compression, bytes)| Resource {
-                    name: name.into(),
-                    kind: swofty_formats::erp::kind("UILayout").unwrap(),
-                    unk: vec![0; 4],
-                    fragments: vec![Fragment::new(*b"temp", 64, 0x10, compression, bytes)],
-                    hash: [0; 16],
-                })
-                .collect(),
+            resources,
         }
         .to_bytes()
         .unwrap()
+    }
+
+    fn archive() -> Vec<u8> {
+        let frame = [[0x28, 0xb5, 0x2f, 0xfd].as_slice(), &[7; 60]].concat();
+        let resources = [("eaid://t/a", STORED, vec![5; 64]), ("eaid://t/b", ZSTD, frame)]
+            .into_iter()
+            .map(|(name, compression, bytes)| Resource {
+                name: name.into(),
+                kind: swofty_formats::erp::kind("UILayout").unwrap(),
+                unk: vec![0; 4],
+                fragments: vec![Fragment::new(*b"temp", 64, 0x10, compression, bytes)],
+                hash: [0; 16],
+            })
+            .collect();
+        archive_of(resources)
     }
 
     /// Fills `path` with zeros from `from` on, keeping its size and write time, as a crash can leave it.
@@ -162,8 +179,20 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/a.erp"), archive()).unwrap();
-        mark(&dir, &dir.join(".done"), b"2").unwrap();
+        mark(&dir, &dir.join(".done"), b"2");
         assert_eq!(std::fs::read(dir.join(".done")).unwrap(), b"2");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_file_that_cannot_be_flushed_is_not_marked() {
+        let dir = std::env::temp_dir().join(format!("swofty-durable-unflushed-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(dir.join("gone"), dir.join("a.erp")).unwrap();
+        mark(&dir, &dir.join(".done"), b"2");
+        assert!(!dir.join(".done").exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 }
