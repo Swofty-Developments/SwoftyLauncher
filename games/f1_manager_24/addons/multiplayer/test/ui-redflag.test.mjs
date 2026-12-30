@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { layer } from "./layer-module.mjs";
+import { layer, speedSign } from "./layer-module.mjs";
 import { nativeModule } from "./native-module.mjs";
 import { placeIn } from "./place-module.mjs";
 import { fileURLToPath } from "node:url";
@@ -420,7 +420,7 @@ test("no pit screen opens under one of the game's menus or questions", async () 
     a.layers.push(layer(10));
     await r.red();
     assert.deepEqual(a.went, []);
-    assert.deepEqual(a.traced, ["pit screen not opened: a menu, dialog or help page of the game is up"]);
+    assert.deepEqual(a.traced, ["pit screen not opened: a menu, dialog or help page of the game is up: layer with no class, priority 10"]);
     a.layers.pop();
     await r.run();
     assert.deepEqual(a.went, [[3, 1]]);
@@ -437,6 +437,30 @@ test("the tutorial's empty layer keeps no pit screen back, and one that speaks d
     a.layers = [layer(9)];
     await r.run();
     assert.deepEqual(a.went, [[3, 1]]);
+});
+
+test("the layer the sim speed sign leaves after a pause keeps no pit screen back", async () => {
+    const r = room("a");
+    await r.run();
+    const a = r.pages.a;
+    a.layers = [speedSign()];
+    await r.red();
+    assert.deepEqual(a.went, [[3, 1]]);
+    assert.deepEqual(a.traced, ["pit screen opened for car 4"]);
+});
+
+test("what blocks the pit screen is named in the trace once, past the speed sign", async () => {
+    const r = room("a");
+    await r.run();
+    const a = r.pages.a;
+    const own = (className) => ({ className });
+    const popup = { className: "Layer_root ", getAttribute: () => null, getElementsByClassName: () => [], children: [own("Layer_background "), own("DropDown_menu")] };
+    a.layers = [speedSign(), popup];
+    await r.red();
+    await r.run();
+    await r.run();
+    assert.deepEqual(a.went, []);
+    assert.deepEqual(a.traced, ["pit screen not opened: a menu, dialog or help page of the game is up: layer DropDown_menu, priority none"]);
 });
 
 test("a pit screen the game refuses is asked for again, and counts once it is there", async () => {

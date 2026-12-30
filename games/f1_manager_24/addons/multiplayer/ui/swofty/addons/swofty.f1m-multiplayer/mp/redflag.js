@@ -307,7 +307,8 @@ define(["./place", "./native"], function (Place, Native) {
                 return "the connection's line or the chat is up";
             if (document.querySelector(DIALOG))
                 return "the game's red flag dialog is up";
-            return Native.covered() ? "a menu, dialog or help page of the game is up" : null;
+            var layer = Native.cover();
+            return layer ? "a menu, dialog or help page of the game is up: " + Native.named(layer) : null;
         }
 
         function arrived() {
