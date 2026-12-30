@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::parallel::{LOOKING, over_files, readers, try_in_parallel};
+use crate::parallel::{LOOKING, in_parallel, over_files, readers, try_in_parallel};
 use crate::{Error, Result, io_err};
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -693,8 +693,9 @@ pub struct Dropped {
 }
 
 /// Deletes the originals backed up for other game builds that `id`'s record replaces with its own backup of
-/// the same file, which a game update leaves behind. The rest stay for [`older_originals`]: a file `id` has no
-/// backup of, anything another record or an open journal names, and every original of a build a copy of the
+/// the same file, which a game update leaves behind. That backup must be Steam's file and whole: one recorded at
+/// first sight may hold changes, and [`older_originals`] then has the clean copy. The rest stay as well: a file
+/// `id` has no such backup of, anything another record or an open journal names, and every original of a build a copy of the
 /// game may still have (see [`builds`](super::builds)). Nothing goes while that or a record can't be read or
 /// a record is being rebuilt. The caller holds the session lock.
 pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
@@ -732,13 +733,28 @@ pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
         .map(|(_, b)| b.exe_sha256.clone())
         .filter(|sha| *sha != id.exe_sha256 && builds.unused(sha))
         .collect();
-    let replaced = |b: &Baseline, rel: &str| {
-        unused.contains(&b.exe_sha256)
-            && own
-                .files
-                .get(rel)
-                .is_some_and(|r| std::fs::metadata(objects.path(&r.sha256)).is_ok_and(|m| m.len() == r.size))
-    };
+    let superseded: BTreeSet<&str> = records
+        .iter()
+        .filter(|(_, b)| unused.contains(&b.exe_sha256))
+        .flat_map(|(_, b)| &b.files)
+        .filter(|(rel, rec)| own.files.get(*rel).is_some_and(|r| r.sha256 != rec.sha256))
+        .map(|(rel, _)| rel.as_str())
+        .collect();
+    let backups: Vec<(&str, &FileRecord)> = superseded
+        .into_iter()
+        .map(|rel| (rel, &own.files[rel]))
+        .filter(|(_, r)| r.source == Source::Depot)
+        .collect();
+    let whole = in_parallel(&backups, readers([objects.root.as_path()]), |(_, r)| {
+        sha256_file(&objects.path(&r.sha256)).is_ok_and(|sha| sha == r.sha256)
+    });
+    let clean: BTreeSet<&str> = backups
+        .iter()
+        .zip(whole)
+        .filter(|(_, whole)| *whole)
+        .map(|((rel, _), _)| *rel)
+        .collect();
+    let replaced = |b: &Baseline, rel: &str| unused.contains(&b.exe_sha256) && clean.contains(rel);
     let mut needed: BTreeSet<String> = records
         .iter()
         .flat_map(|(_, b)| b.files.iter().filter(|(rel, _)| !replaced(b, rel)))
@@ -748,7 +764,7 @@ pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
         needed.extend(j.entries.into_iter().flat_map(|e| [e.before, e.after]).flatten());
     }
     let mut dropped = Dropped::default();
-    for (path, mut record) in records {
+    for (path, mut record) in records.clone() {
         let before = record.files.len();
         let gone: Vec<String> = record
             .files
@@ -920,7 +936,7 @@ mod tests {
                 let rec = FileRecord {
                     size: text.len() as u64,
                     sha256: objects.put_file(&src).unwrap(),
-                    source: Source::FirstSight,
+                    source: Source::Depot,
                 };
                 b.files.insert((*rel).to_owned(), rec);
             }
@@ -1028,6 +1044,14 @@ mod tests {
         });
         case("cut short", &|_, objects| {
             std::fs::write(objects.path(&sha256_bytes(b"new")), "n").unwrap();
+        });
+        case("other bytes", &|_, objects| {
+            std::fs::write(objects.path(&sha256_bytes(b"new")), "NEW").unwrap();
+        });
+        case("recorded at first sight", &|data, _| {
+            let mut b = Baseline::load_or_new(data, &two).unwrap();
+            b.files.get_mut("a").unwrap().source = Source::FirstSight;
+            b.save(data).unwrap();
         });
         case("unreadable", &|data, _| {
             let other = data.join("baseline/3-333333333333");
