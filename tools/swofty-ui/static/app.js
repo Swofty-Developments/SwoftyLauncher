@@ -1605,7 +1605,7 @@ function loadGhosts() {
     const erp = S.origin && S.origin.erp ? `&erp=${encodeURIComponent(S.origin.erp)}` : '';
     api(`/api/xref?eaid=${encodeURIComponent(target)}${erp}${S.opts.reveal ? '&reveal=1' : ''}`)
       .then((g) => { S.ghosts.set(gk, g); queueCompose(); })
-      .catch(() => S.ghosts.set(gk, { error: true }));
+      .catch(() => S.ghosts.delete(gk));
   }
 }
 
