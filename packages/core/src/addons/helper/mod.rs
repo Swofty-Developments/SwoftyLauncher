@@ -102,6 +102,9 @@ impl StartLog {
     }
 }
 
+/// How long a helper being rested has to exit once its stdin is closed.
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
+
 pub struct HelperAddon {
     manifest: AddonManifest,
     spec: Launcher,
@@ -214,26 +217,39 @@ impl HelperAddon {
         *self.lock() = Run::Idle;
     }
 
-    /// Stops a running, idle program that has only been asked for views and summaries, and says whether it did.
-    /// It never waits for a call in progress. The next call starts the program again.
-    pub fn rest(&self) -> bool {
-        if self.used.load(Ordering::SeqCst) {
+    /// Chooses a running, idle program that has only been asked for views and summaries to be stopped, and
+    /// says whether it did. It never waits, so the UI thread may call it; [`Self::finish_rest`] ends the program.
+    /// An add-on with `startup` set is never chosen: it may work between calls.
+    pub fn mark_rest(&self) -> bool {
+        if self.spec.startup || self.used.load(Ordering::SeqCst) {
             return false;
         }
-        let mut run = match self.run.try_lock() {
+        let run = match self.run.try_lock() {
             Ok(run) => run,
             Err(TryLockError::Poisoned(e)) => e.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        if !matches!(*run, Run::Live(_)) {
+        let live = matches!(*run, Run::Live(_));
+        if live {
+            self.rested.store(true, Ordering::SeqCst);
+        }
+        live
+    }
+
+    /// Ends a program [`Self::mark_rest`] chose, unless a call has reached it since: closes its stdin, waits
+    /// a short while for it to exit and kills it otherwise. Says whether it ended one.
+    pub fn finish_rest(&self) -> bool {
+        let mut run = self.lock();
+        if !self.rested() || !matches!(*run, Run::Live(_)) {
             return false;
         }
-        *run = Run::Idle;
-        self.rested.store(true, Ordering::SeqCst);
+        if let Run::Live(live) = std::mem::replace(&mut *run, Run::Idle) {
+            live.close(CLOSE_WAIT);
+        }
         true
     }
 
-    /// Whether [`Self::rest`] stopped the program and nothing has started it since.
+    /// Whether [`Self::mark_rest`] chose the program and no call has reached it since.
     pub fn rested(&self) -> bool {
         self.rested.load(Ordering::SeqCst)
     }
@@ -508,7 +524,7 @@ impl HelperAddon {
         });
         let mut live = Live {
             child,
-            stdin,
+            stdin: Some(stdin),
             lines,
             next: 0,
             profile: cx.profile.clone(),

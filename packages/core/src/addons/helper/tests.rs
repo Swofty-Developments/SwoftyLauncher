@@ -270,14 +270,21 @@ while read -r l; do n=$((n+1)); echo "{\"id\":$n,\"result\":{\"subtitle\":\"s\",
     let p = profile("default");
     let cx = Cx::new("t.helper", &p, &data, &cache, None, &state);
     h.view(&cx, "items").unwrap();
-    assert_eq!(store.helpers().rest(Some("t.helper")), 0);
-    assert_eq!(store.helpers().rest(None), 1);
+    assert!(store.helpers().mark_rest(Some("t.helper")).is_empty());
+    let chosen = store.helpers().mark_rest(None);
+    assert_eq!(chosen.len(), 1);
+    assert!(h.rested() && h.running());
+    assert!(chosen[0].finish_rest());
     assert!(h.rested() && !h.running());
+    assert!(h.failure().is_none());
     h.view(&cx, "items").unwrap();
     assert!(h.running() && !h.rested());
-    h.try_tick(&cx, "items").unwrap().unwrap();
+    let chosen = store.helpers().mark_rest(None);
+    h.view(&cx, "items").unwrap();
+    assert!(!chosen[0].finish_rest(), "a call since it was chosen keeps it");
     assert!(h.running());
-    assert_eq!(store.helpers().rest(None), 0);
+    h.try_tick(&cx, "items").unwrap().unwrap();
+    assert!(store.helpers().mark_rest(None).is_empty());
     store.helpers().stop_all();
     std::fs::remove_dir_all(&root).ok();
 }

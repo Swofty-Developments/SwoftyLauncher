@@ -26,6 +26,8 @@ use crate::ui::{badge, monogram};
 
 mod intake;
 mod page;
+#[cfg(all(test, unix))]
+mod rest_tests;
 
 #[derive(Default)]
 pub(crate) struct AddonViews {
@@ -168,8 +170,8 @@ pub(crate) struct ViewsNeeds<'a> {
     pub(crate) install: Option<Install>,
     /// The game folders are known, so helper sections can load before they open.
     pub(crate) detected: bool,
-    /// The game runs.
-    pub(crate) running: bool,
+    /// Whether the game runs, or None while a screen that waits for the player covers the pages.
+    pub(crate) running: Option<bool>,
     /// The section open on screen.
     pub(crate) open: Option<usize>,
 }
@@ -183,7 +185,7 @@ impl shell_host::Host<AddonViews> for Shell {
     fn split(&mut self) -> (&mut AddonViews, ViewsNeeds<'_>) {
         let open = self.open_section();
         let install = self.game.panel_install();
-        let running = crate::features::ads::release::Slots::game_runs(self) == Some(true);
+        let running = crate::features::ads::release::Slots::game_runs(self);
         (
             &mut self.addon_views,
             ViewsNeeds {
@@ -222,7 +224,7 @@ impl AddonViews {
         let prefetch = needs.detected;
         // A helper stopped for the game is started again only by its open page.
         let rested = |addon: &str| {
-            needs.running
+            needs.running == Some(true)
                 && registry
                     .get(addon)
                     .and_then(|e| e.plugin.as_ref())
@@ -292,35 +294,81 @@ impl AddonViews {
         let views = host.split().0;
         views.polls += 1;
         let ticks = views.polls.is_multiple_of(4);
-        Self::rest_helpers(host);
+        Self::rest_helpers(host, cx);
         Self::refresh_stale(host, cx);
         if ticks {
             Self::tick(host, cx);
         }
     }
 
-    fn rest_helpers<H: shell_host::Host<Self>>(host: &mut H) {
+    /// Stops the idle helpers once the game has run for [`REST_AFTER`], and loads every page again once it ends.
+    /// A stopped helper's views go at once, so opening its page loads it anew and nothing on the old view can be
+    /// pressed.
+    fn rest_helpers<H: shell_host::Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (views, needs) = host.split();
-        if !needs.running {
-            (views.game_since, views.rested) = (None, false);
-            return;
+        match needs.running {
+            None => return,
+            Some(false) => {
+                let rested = std::mem::take(&mut views.rested);
+                if views.game_since.take().is_some() && rested {
+                    Self::refresh(host, cx);
+                }
+                return;
+            }
+            Some(true) => {}
         }
         let since = *views.game_since.get_or_insert_with(Instant::now);
         if views.rested || since.elapsed() < REST_AFTER {
             return;
         }
         views.rested = true;
-        if std::env::var_os("SWOFTY_HELPERS_IN_GAME").is_some_and(|v| v == "1") {
+        let keep = "SWOFTY_HELPERS_IN_GAME";
+        if std::env::var_os(keep).is_some_and(|v| v == "1")
+            || needs
+                .store
+                .config()
+                .launch
+                .env
+                .get(keep)
+                .is_some_and(|v| v == "1")
+        {
             return;
         }
         let open = needs.open.and_then(|i| needs.library.sections.get(i));
-        let stopped = needs.store.helpers().rest(open.map(|s| s.addon.as_str()));
-        if stopped > 0 {
-            crate::app::app_log::note(&format!(
-                "stopped {stopped} idle add-on helpers after {} s of the game",
-                REST_AFTER.as_secs()
-            ));
+        let chosen = needs.store.helpers().mark_rest(open.map(|s| s.addon.as_str()));
+        if chosen.is_empty() {
+            return;
         }
+        views.generation += 1;
+        for s in &needs.library.sections {
+            let plugin = needs
+                .library
+                .registry
+                .get(&s.addon)
+                .and_then(|e| e.plugin.as_ref());
+            if plugin.is_some_and(|p| p.rested()) {
+                let key = section_key(s);
+                views.views.remove(&key);
+                views.generations.insert(key, views.generation);
+            }
+        }
+        cx.notify();
+        cx.background_executor()
+            .spawn(async move {
+                let stopped = chosen.iter().filter(|h| h.finish_rest()).count();
+                if stopped > 0 {
+                    crate::app::app_log::note(&format!(
+                        "stopped {stopped} idle add-on helpers after {} s of the game",
+                        REST_AFTER.as_secs()
+                    ));
+                }
+            })
+            .detach();
+    }
+
+    /// Whether the section's view is in; opening a page without one loads it.
+    pub(crate) fn loaded(&self, s: &SectionItem) -> bool {
+        self.views.contains_key(&section_key(s))
     }
 
     fn refresh_stale<H: shell_host::Host<Self>>(host: &mut H, cx: &mut Context<H>) {
