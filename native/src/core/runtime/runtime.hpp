@@ -427,6 +427,12 @@ void team_hq_setup();
 void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state);
 void team_hq_poll();
 size_t team_hq_report(char *out, size_t cap);
+// A game log line, kept where it names an asset group not found while Team HQ is Entering. Any thread.
+void team_hq_game_line(const char *line);
+// The load-stall watchdog's thread only: the report kept back for Team HQ's waiting cars. due says why, which report of
+// how many; taken spends it once the report is written.
+bool team_hq_late_due(char *why, size_t cap, int &index, int &max);
+void team_hq_late_taken();
 // The game log's last decal and vehicle state changes, for the crash report.
 size_t decal_steps_text(char *out, size_t cap);
 // Finds the resource module behind the load-stall report's asset loader section (asset_loader.cpp).

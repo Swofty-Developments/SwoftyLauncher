@@ -3,9 +3,11 @@
 // old scene, the HQ sub-task's unmet conditions, pending sub-tasks with what they wait for, all conditions met, unread
 // memory, unresolved patterns, the scene manager's parts (busy, idle, broken vectors, null pointers, an unproven build)
 // the long Entering lines, the front end cars (loading, not in the map, their request, their decals) and the game log
-// lines kept for the two reports. Built and run by native/test/run_tests.sh team_hq.
+// lines kept for the two reports, and the report kept back for waiting cars with its summary line. Built and run by native/test/run_tests.sh team_hq.
 
+#include "core/diagnostics/load_stall_logic.hpp"
 #include "core/diagnostics/team_hq_cars_logic.hpp"
+#include "core/diagnostics/team_hq_late_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
 #include "gamelog/recent.hpp"
 #include "gamelog/redact.hpp"
@@ -332,6 +334,111 @@ static void front_end_car_decals()
     CHECK(!has(cars_report(m), "its decal service is"));
 }
 
+static th::Cars &look(Mem &m)
+{
+    static th::Cars cars;
+    th::read_cars(m, kManager, true, kImage, cars);
+    return cars;
+}
+
+static void late_report_after_early_warnings()
+{
+    namespace ls = runtime::load_stall;
+    ls::Watch watch;
+    watch.screen("loading", 1000);
+    watch.flow(th::kState, ls::Entering, "StateCareerHQWorld", 2000);
+    watch.game(ls::GameDeadlock, 17000, 0);
+    CHECK(watch.poll(17000).report);
+    CHECK(watch.poll(17000 + ls::kFollowUpMs).report);
+    CHECK(!watch.poll(17000 + 10 * ls::kFollowUpMs).report);
+
+    th::Late late;
+    Mem empty = game();
+    empty.map(kCarVec, th::kCarStride);
+    vector_bounds(empty, th::kCars, kCarVec, kCarVec);
+    CHECK(!late.due(look(empty), 20000));
+    Mem m = with_cars();
+    CHECK(!late.due(look(m), 90000));
+    CHECK(!late.due(look(m), 90000 + th::kCarWaitMs - 1));
+    CHECK(late.due(look(m), 90000 + th::kCarWaitMs));
+    CHECK(late.index() == 1);
+    CHECK(late.due(look(m), 90000 + th::kCarWaitMs + 1000));
+    late.taken(121000);
+    CHECK(!late.due(look(m), 500000));
+    m.put<uint8_t>(kRequest + 0, 3);
+    CHECK(late.due(look(m), 500000));
+    CHECK(late.index() == 2);
+    late.taken(500000);
+    part(m, kCarVec, 2, 2);
+    CHECK(!late.due(look(m), 600000));
+    late.restart();
+    CHECK(!late.due(look(m), 700000));
+}
+
+static void late_report_without_waiting_cars()
+{
+    th::Late late;
+    Mem m = with_cars();
+    CHECK(!late.due(look(m), 1000));
+    part(m, kCarVec, 2, 2);
+    part(m, kCarVec + th::kCarStride, 2, 2);
+    CHECK(!late.due(look(m), 20000));
+    CHECK(!late.due(look(m), 200000));
+    part(m, kCarVec, 1, 0);
+    CHECK(!late.due(look(m), 201000));
+    CHECK(late.longest(201000) == 0);
+
+    Mem none = game();
+    none.map(kCarVec, th::kCarStride);
+    vector_bounds(none, th::kCars, kCarVec, kCarVec);
+    CHECK(!late.due(look(none), 400000));
+    char line[512];
+    CHECK(!th::summary(look(none), th::Missing{}, 0, line, sizeof line));
+    CHECK(!line[0]);
+}
+
+static void late_report_with_unreadable_memory()
+{
+    th::Late late;
+    Mem m = with_cars();
+    CHECK(!late.due(look(m), 1000));
+    Mem broken = game();
+    broken.regions.erase(kManager);
+    CHECK(!late.due(look(broken), 20000));
+    CHECK(late.due(look(m), 1000 + th::kCarWaitMs));
+    m.regions.erase(kCarObject);
+    m.regions.erase(kScene);
+    CHECK(late.due(look(m), 1000 + th::kCarWaitMs));
+    char line[512];
+    CHECK(th::summary(look(m), th::Missing{}, 30000, line, sizeof line));
+    CHECK(has(line, "Team HQ waits for car #0, 2 car(s) still loading after 30 s: what it waits for is not readable"));
+    m.regions.erase(kCarVec);
+    CHECK(!th::summary(look(m), th::Missing{}, 0, line, sizeof line));
+}
+
+static void late_summary_line()
+{
+    th::Missing missing;
+    missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"asset_groups/a_p_da.assetgroup\").");
+    missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"asset_groups/a_p_da.assetgroup\").");
+    missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"\").");
+    missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"C:\\Users\\Some One\").");
+    missing.line("[game] WARN (warn): Asset group not found NE_ENOENT. (requested-path=\"cut off");
+    missing.line("[loader] Asset group not found (requested-path=\"b\")");
+    CHECK(missing.got == 2 && !missing.more);
+    missing.line("[game] Asset group not found (requested-path=\"c\")");
+    missing.line("[game] Asset group not found (requested-path=\"d\")");
+    CHECK(missing.got == th::kMissingPaths && missing.more);
+
+    Mem m = with_cars();
+    char line[512];
+    CHECK(th::summary(look(m), missing, 0, line, sizeof line));
+    CHECK(has(line, "Team HQ waits for car #0 (vehicle 26), 2 car(s) still loading: its vehicle request is in state 4 "
+                    "Generating; asset groups not found: asset_groups/a_p_da.assetgroup, (an empty path), c and more"));
+    CHECK(th::summary(look(m), th::Missing{}, 0, line, sizeof line));
+    CHECK(has(line, "asset groups not found: none seen"));
+}
+
 static void game_log_lines()
 {
     namespace gr = gamelog::recent;
@@ -418,6 +525,10 @@ int main()
 {
     front_end_cars();
     front_end_car_decals();
+    late_report_after_early_warnings();
+    late_report_without_waiting_cars();
+    late_report_with_unreadable_memory();
+    late_summary_line();
     game_log_lines();
     redacted_lines();
     {

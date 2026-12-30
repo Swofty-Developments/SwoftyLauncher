@@ -1,22 +1,22 @@
 #include "core/diagnostics/load_stall_logic.hpp"
 #include "core/diagnostics/team_hq_cars_logic.hpp"
+#include "core/diagnostics/team_hq_late_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/guarded_copy.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
 
-#include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <atomic>
 #include <cstdio>
-#include <cstring>
 #include <mutex>
 
-// The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq_logic.hpp).
-// Nothing is hooked and nothing is written. The patterns are scanned once at the ready stage; where one does not match,
-// the section says which and reads nothing.
+// The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq_logic.hpp), and
+// the report kept back for Team HQ's cars (team_hq_late_logic.hpp). Nothing is hooked and nothing is written. The
+// patterns are scanned once at the ready stage; where one does not match, the section says which and reads nothing.
 
 namespace {
 
@@ -42,16 +42,28 @@ constinit std::atomic<bool> cars_on{false};
 constinit std::atomic<bool> decals_on{false};
 constinit th::Cars cars;
 
+constinit std::mutex missing_lock;
+constinit th::Missing missing{};
+
+// The watchdog thread's alone.
+constinit th::Cars late_cars;
+constinit th::Late late{};
+constinit uint64_t late_since = 0;
+char late_line[512];
+
 constinit std::mutex lock;
 constinit th::Waits waits{};
 constinit th::Snapshot snapshot{};
 
 bool read_game(uint64_t at, void *out, size_t n)
 {
-    if (!at || at + n < at || !swofty::mem::readable(uintptr_t(at), n))
-        return false;
-    std::memcpy(out, reinterpret_cast<const void *>(at), n);
-    return true;
+    return at && at + n >= at && runtime::guarded_copy_bytes(uintptr_t(at), out, n);
+}
+
+th::Missing missing_now()
+{
+    std::lock_guard<std::mutex> g(missing_lock);
+    return missing;
 }
 
 bool matches_once(const th::Pattern &p)
@@ -127,7 +139,10 @@ void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state)
             since.store(0, std::memory_order_relaxed);
         else {
             uint64_t none = 0;
-            since.compare_exchange_strong(none, now);
+            if (since.compare_exchange_strong(none, now)) {
+                std::lock_guard<std::mutex> g(missing_lock);
+                missing.clear();
+            }
         }
     }
     char line[192];
@@ -138,6 +153,45 @@ void team_hq_flow(uint32_t hash, uint32_t to, const char *name, uint64_t state)
     }
     if (say)
         swofty::log("%s", line);
+}
+
+void team_hq_game_line(const char *line)
+{
+    if (!node.load(std::memory_order_relaxed))
+        return;
+    std::lock_guard<std::mutex> g(missing_lock);
+    missing.line(line);
+}
+
+bool team_hq_late_due(char *why, size_t cap, int &index, int &max)
+{
+    uint64_t state = node.load(), at = since.load();
+    if (!state || !at || !resolved.load() || !cars_on.load())
+        return false;
+    if (at != late_since) {
+        late_since = at;
+        late.restart();
+    }
+    uint32_t hash = 0, status = 0;
+    uint64_t manager = 0;
+    if (!th::ms::fetch(read_game, state + th::kNodeHash, hash) || hash != th::kState ||
+        !th::ms::fetch(read_game, state + th::kStatus, status) || status != th::kEntering ||
+        !th::ms::fetch(read_game, state + th::kManager, manager))
+        return false;
+    th::read_cars(read_game, manager, decals_on.load(), image, late_cars);
+    uint64_t now = GetTickCount64();
+    if (!late.due(late_cars, now) || !th::summary(late_cars, missing_now(), late.longest(now), late_line, sizeof late_line))
+        return false;
+    std::snprintf(why, cap, "%s", late_line);
+    index = late.index();
+    max = th::kLateReports;
+    return true;
+}
+
+void team_hq_late_taken()
+{
+    late.taken(GetTickCount64());
+    swofty::log("[stall] team hq: %s", late_line);
 }
 
 size_t decal_steps_text(char *out, size_t cap)
@@ -178,7 +232,12 @@ size_t team_hq_report(char *out, size_t cap)
     uint64_t manager = 0;
     if (cars_on.load() && snapshot.read && n + 1 < cap && th::ms::fetch(read_game, state + th::kManager, manager)) {
         th::read_cars(read_game, manager, decals_on.load(), snapshot.image, cars);
-        if (cars.read || cars.got)
+        char line[512];
+        if (th::summary(cars, missing_now(), 0, line, sizeof line) && n + 1 < cap) {
+            int put = std::snprintf(out + n, cap - n, "  %s\n", line);
+            n = put < 0 ? n : n + size_t(put) >= cap ? cap - 1 : n + size_t(put);
+        }
+        if ((cars.read || cars.got) && n + 1 < cap)
             n += th::cars_text(cars, snapshot.image, out + n, cap - n);
     }
     if (n + 1 < cap)
