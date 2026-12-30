@@ -100,14 +100,20 @@ pub(super) fn clear_after_restore(
     let applied = || cleanup::applied(&store.root).map_err(|e| e.to_string());
     // A restore writes the originals over every file that differs, mods installed by hand too.
     let restored = match dir {
-        _ if !applied()? => None,
+        ref dir
+            if !applied()?
+                && !dir.as_deref().map_or(Ok(false), |dir| {
+                    recovery::moved_into(&store.root, dir).map_err(|e| e.to_string())
+                })? =>
+        {
+            None
+        }
         Some(dir) => {
             let done = restore_folder(store, dir.clone())
                 .map_err(|why| trf!("Nothing was cleared. {error}", error = why))?;
             if applied()?
-                && let Some(other) = recovery::left_open_elsewhere(&store.root, &dir)
-                    .map_err(|e| e.to_string())?
-                    .or_else(|| recovery::claimed_copy(&store.root, &dir))
+                && let Some(other) = recovery::claimed_copy(&store.root, &dir)
+                    .or(recovery::left_open_elsewhere(&store.root, &dir).map_err(|e| e.to_string())?)
             {
                 return Err(trf!(
                     "{restored} The build cache was not cleared: mods may still be applied to the copy of F1 25 \

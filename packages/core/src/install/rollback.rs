@@ -8,7 +8,7 @@ use super::files::drop_partial;
 use super::wine_override::remove_override;
 use super::{Drift, Game, Installer, RolledBack};
 use crate::diagnostics::phases;
-use crate::game_folder::baseline::{Hashes, sha256_opt};
+use crate::game_folder::baseline::Hashes;
 use crate::game_folder::copies::same_dir;
 use crate::game_folder::journal::{Journal, Op, State};
 use crate::game_folder::placed::{self, Placed};
@@ -159,16 +159,7 @@ impl<'a> Installer<'a> {
     /// that held it is there, and this folder holds no file it added, as it would after a move. `mine` are
     /// the paths this folder's own journals record.
     fn unreachable(&self, j: &Journal, mine: &BTreeSet<String>) -> bool {
-        let gone = j
-            .game
-            .as_deref()
-            .is_some_and(|was| !same_dir(was, &self.game.dir) && !was.parent().is_some_and(Path::is_dir));
-        gone && !j.entries.iter().any(|e| {
-            e.op == Op::CreateFile
-                && e.after.is_some()
-                && !mine.contains(&placed::key(&e.path))
-                && sha256_opt(&self.path(&e.path)).ok().flatten() == e.after
-        })
+        j.out_of_reach() && !j.added_files_in(&self.game.dir, mine)
     }
 
     /// Whether `j` is of another copy of the game, and so says nothing about this folder.
@@ -177,7 +168,7 @@ impl<'a> Installer<'a> {
     }
 
     /// The open journals that are about this game folder.
-    pub(super) fn own_journals(&self) -> Result<Vec<Journal>> {
+    pub(crate) fn own_journals(&self) -> Result<Vec<Journal>> {
         let mut open = Journal::open(self.data)?;
         open.retain(|j| !self.of_another_copy(j));
         Ok(open)
@@ -202,14 +193,18 @@ impl<'a> Installer<'a> {
         }
         phases::record("rollback.storage", started.elapsed());
         phases::time("rollback.careers", || {
-            careers::sync(self.data, Some(&self.game.dir), Some(&j.profile)).ok();
+            // Empty once the profile was deleted while this copy was gone.
+            let profile = Some(j.profile.as_str()).filter(|p| !p.is_empty());
+            careers::sync(self.data, Some(&self.game.dir), profile).ok();
             careers::keep(self.data, &self.game.dir).ok();
-            if j.session {
+            if j.session
+                && let Some(profile) = profile
+            {
                 let log = crate::diagnostics::known_problems::read_capped(
                     &self.game.dir.join(crate::session::LOADER_LOG),
                 )
                 .unwrap_or_default();
-                careers::record_session(self.data, &j.profile, &log, || {
+                careers::record_session(self.data, profile, &log, || {
                     crate::build::stock_max_ids(self.data, self.game)
                 })
                 .ok();

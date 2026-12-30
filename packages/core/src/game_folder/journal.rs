@@ -101,6 +101,40 @@ impl Journal {
         Ok(out)
     }
 
+    /// Whether the copy it was written for is gone for now, as on an unplugged or dead drive: not even the
+    /// folder that held it is there. Its journal stays, and blocks nothing.
+    pub fn out_of_reach(&self) -> bool {
+        self.game.as_deref().is_some_and(|was| {
+            !was.join(crate::GAME_EXE).is_file() && !was.parent().is_some_and(Path::is_dir)
+        })
+    }
+
+    /// Whether `dir` holds a file this journal added, other than at the paths in `but`: the game folder was moved
+    /// there with the mods in it.
+    pub fn added_files_in(&self, dir: &Path, but: &std::collections::BTreeSet<String>) -> bool {
+        self.entries.iter().any(|e| {
+            e.op == Op::CreateFile
+                && e.after.is_some()
+                && !but.contains(&crate::game_folder::placed::key(&e.path))
+                && crate::game_folder::baseline::sha256_opt(&dir.join(&e.path))
+                    .ok()
+                    .flatten()
+                    == e.after
+        })
+    }
+
+    /// Gives the journals of `from` that are [`out_of_reach`](Self::out_of_reach) the profile's new name, or none
+    /// when it was deleted, so their rollback later names no profile that isn't there.
+    pub fn follow_profile(data: &Path, from: &str, to: &str) -> Result<()> {
+        for mut j in Self::open(data)? {
+            if j.profile == from && j.out_of_reach() {
+                j.profile = to.to_owned();
+                j.save()?;
+            }
+        }
+        Ok(())
+    }
+
     /// Where [`Journal::retire_leftovers`] keeps what it takes out of [`Journal::dir`].
     pub fn retired_dir(data: &Path) -> PathBuf {
         data.join("state/journal-damaged")

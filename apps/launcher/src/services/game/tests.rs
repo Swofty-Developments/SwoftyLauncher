@@ -607,6 +607,32 @@ fn clear_cache_with_nothing_applied_leaves_the_game_folder_alone() {
 }
 
 #[test]
+fn a_journal_of_a_copy_that_is_gone_does_not_keep_the_cache() {
+    let (root, store, game) = cache_and_game("gone");
+    let changed = game.join("changed.bin");
+    std::fs::write(&changed, "a mod installed by hand").unwrap();
+    let mut journal = Journal::create(&store.root, "default", "test", true).unwrap();
+    journal.game = Some(root.join("drive/library/F1 25"));
+    journal.save().unwrap();
+    assert_eq!(clear_after_restore(&store, Some(game.clone())), Ok((10, None)));
+    assert_eq!(
+        std::fs::read_to_string(&changed).unwrap(),
+        "a mod installed by hand"
+    );
+    assert_eq!(Journal::open(&store.root).unwrap().len(), 1);
+
+    // A damaged journal is still answered for by a restore.
+    std::fs::create_dir_all(store.root.join("cache")).unwrap();
+    std::fs::write(store.root.join("cache/file"), [0; 10]).unwrap();
+    std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
+    let (freed, restored) = clear_after_restore(&store, Some(game)).unwrap();
+    assert_eq!((freed, restored.is_some()), (10, true));
+    assert!(!Journal::any_damaged(&store.root).unwrap());
+    assert_eq!(Journal::open(&store.root).unwrap().len(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn a_damaged_journal_stays_while_another_copy_still_has_mods() {
     let (root, store, game) = cache_and_game("copies");
     let other = root.join("other");

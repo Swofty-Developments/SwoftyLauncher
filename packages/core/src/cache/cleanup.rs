@@ -29,6 +29,8 @@ fn guard_file(data: &Path) -> Result<std::fs::File> {
 /// Whether mods may still be applied to the game folder: a journal is open, or a damaged or unreadable one was
 /// set aside and no restore has answered for it yet. The temporary file of a journal write that stopped says
 /// neither.
+/// A journal of a copy that is gone for now doesn't count: its rollback takes the originals from the backups,
+/// never from the cache.
 pub fn applied(data: &Path) -> Result<bool> {
     let journals = Journal::dir(data);
     if !journals.try_exists().map_err(io_err(&journals))? {
@@ -37,7 +39,9 @@ pub fn applied(data: &Path) -> Result<bool> {
     for entry in std::fs::read_dir(&journals).map_err(io_err(&journals))? {
         let path = entry.map_err(io_err(&journals))?.path();
         // What `Journal::open` reads.
-        if path.extension().is_some_and(|x| x == "json") {
+        if path.extension().is_some_and(|x| x == "json")
+            && !crate::read_json::<Journal>(&path).is_ok_and(|j| j.out_of_reach())
+        {
             return Ok(true);
         }
     }

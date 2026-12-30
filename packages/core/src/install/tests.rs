@@ -482,6 +482,38 @@ fn a_journal_of_a_copy_whose_drive_is_gone_stays_open() {
 }
 
 #[test]
+fn a_gone_copys_journal_blocks_nothing_and_is_rolled_back_when_it_returns() {
+    let f = Stranded::new("gone-drive", "1");
+    let other = second_copy(&f);
+    let drive = f.root.join("drive");
+    let there = drive.join("library/F1 25");
+    std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+    std::fs::rename(&other, &there).unwrap();
+    let mut j = Journal::open(&f.data).unwrap().remove(0);
+    j.game = Some(there.clone());
+    j.save().unwrap();
+    let unplugged = f.root.join("unplugged");
+    std::fs::rename(&drive, &unplugged).unwrap();
+
+    assert!(!crate::cache::cleanup::applied(&f.data).unwrap());
+    let store = crate::store::Store::new(f.data.clone());
+    store.create_profile("MODDED", None).unwrap();
+    store.create_profile("Spare", None).unwrap();
+    let profile = || Journal::open(&f.data).unwrap().remove(0).profile;
+    store.rename_profile("MODDED", "Renamed").unwrap();
+    assert_eq!(profile(), "Renamed");
+    store.delete_profile("Renamed").unwrap();
+    assert_eq!(profile(), "");
+
+    std::fs::rename(&unplugged, &drive).unwrap();
+    assert!(crate::cache::cleanup::applied(&f.data).unwrap());
+    let rolled = Installer::new(&f.data, &f.game).roll_back(false).unwrap();
+    assert_eq!(rolled[0].left_open, None);
+    assert_eq!(std::fs::read_to_string(there.join("a.erp")).unwrap(), "orig-a");
+    assert!(Journal::open(&f.data).unwrap().is_empty());
+}
+
+#[test]
 fn dir_prefixes() {
     assert_eq!(
         rel_parts("swofty/addons/core/x.dll"),

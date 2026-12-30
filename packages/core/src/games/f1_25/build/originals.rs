@@ -107,7 +107,9 @@ pub fn stock_max_ids(data: &Path, game: &Game) -> BTreeMap<String, i64> {
 /// game file differs from it, else the newest original backed up for another game build. None when no journal
 /// may be open, F1 25 runs or no clean copy is on record.
 pub fn heal_stale(data: &Path, game: &Game, rel: &str) -> Result<Option<String>> {
-    if !crate::game_folder::journal::Journal::open(data)?.is_empty()
+    if !crate::install::Installer::new(data, game)
+        .own_journals()?
+        .is_empty()
         || crate::platform::process::game_running_in(&game.dir)
     {
         return Ok(None);

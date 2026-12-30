@@ -117,12 +117,20 @@ pub fn claimed_copy(data: &Path, game: &Path) -> Option<PathBuf> {
         .find(|dir| !same_dir(dir, game) && owner(dir).is_some_and(|o| same_dir(&o, data)))
 }
 
-/// The game folder of an open journal that is not `game`.
+/// Whether an open journal of a folder that is gone added files `game` holds: the folder was moved there.
+pub fn moved_into(data: &Path, game: &Path) -> Result<bool> {
+    Ok(Journal::open(data)?
+        .iter()
+        .any(|j| j.out_of_reach() && j.added_files_in(game, &Default::default())))
+}
+
+/// The game folder of an open journal that is not `game`, one that can be reached before one that can't.
 pub fn left_open_elsewhere(data: &Path, game: &Path) -> Result<Option<PathBuf>> {
     Ok(Journal::open(data)?
         .into_iter()
-        .filter_map(|j| j.game)
-        .find(|dir| !same_dir(dir, game)))
+        .filter(|j| j.game.as_deref().is_some_and(|dir| !same_dir(dir, game)))
+        .min_by_key(Journal::out_of_reach)
+        .and_then(|j| j.game))
 }
 
 /// Refused while [`foreign_owner`] holds its session lock.
@@ -498,8 +506,12 @@ pub fn restore_locked_with(
             dir.display()
         ));
     }
+    // A copy that is gone for now doesn't keep the damaged journals: it may never come back.
+    let waited_for = Journal::open(data)?
+        .iter()
+        .any(|j| !j.out_of_reach() && j.game.as_deref().is_some_and(|dir| !same_dir(dir, &game.dir)));
     if left.is_empty()
-        && elsewhere.is_none()
+        && !waited_for
         && Journal::any_damaged(data)?
         && claimed_copy(data, &game.dir).is_none()
     {
