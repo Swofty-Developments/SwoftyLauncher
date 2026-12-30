@@ -42,7 +42,7 @@ bool own_fault(const Copy &c, const EXCEPTION_RECORD &r)
     uintptr_t at = r.ExceptionInformation[1];
     if (within(at, r.ExceptionInformation[0] ? c.out : c.from, c.n))
         return true;
-    return at == UINTPTR_MAX && (within(at, c.from, c.n) || within(at, c.out, c.n) || wild(c.from, c.n) || wild(c.out, c.n));
+    return at == UINTPTR_MAX && (wild(c.from, c.n) || wild(c.out, c.n));
 }
 
 // A second fault, from whatever recovering from the first one ran into, goes on to the crash handling.

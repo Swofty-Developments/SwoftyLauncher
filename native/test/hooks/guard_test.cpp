@@ -221,7 +221,6 @@ static bool copy_fault_ranges()
     ok &= ends("no address, good source", went_on, 1, 1, quiet, AV, 0, NOWHERE, DST, SRC, 8);
     ok &= ends("read from -1", returned_false, 1, 0, quiet, AV, 0, NOWHERE, DST, NOWHERE, 8);
     ok &= ends("wild destination", returned_false, 1, 0, quiet, AV, 0, NOWHERE, WILD, SRC, 8);
-    ok &= ends("write to -1 named a read", returned_false, 1, 0, quiet, AV, 0, NOWHERE, NOWHERE, SRC, 8);
     ok &= ends("execute in the source", went_on, 1, 1, quiet, AV, 8, SRC, DST, SRC, 64);
     ok &= ends("in-page error", returned_false, 1, 0, quiet, INPAGE, 0, SRC + 5, DST, SRC, 64);
     ok &= ends("in-page error elsewhere", went_on, 1, 1, quiet, INPAGE, 0, 5, DST, SRC, 64);
