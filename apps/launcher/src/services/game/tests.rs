@@ -1,12 +1,15 @@
 use std::path::Path;
 
 use swofty_core::diagnostics::launch;
+use swofty_core::game_folder::baseline::{Baseline, FileRecord, Objects, Source};
 use swofty_core::game_folder::journal::{Journal, Op};
+use swofty_core::game_folder::recovery;
+use swofty_core::install::Game;
 use swofty_core::platform::app_control::Block;
 use swofty_core::store::Store;
 
 use super::import_retry::{IMPORT_RETRY_SECS, RetryGate, should_retry_import};
-use super::restore::clear_after_restore;
+use super::restore::{clear_after_restore, restore};
 use super::run::{
     cause_first, crash, explain, failure_line, launch_failure, not_started, run_args, short_drives,
 };
@@ -523,7 +526,7 @@ fn tmp_leftovers_clear() {
     std::fs::create_dir_all(Journal::dir(&store.root)).unwrap();
     let leftover = Journal::dir(&store.root).join("18f06e2befb8e074-19412.json.tmp");
     std::fs::write(&leftover, "{ \"schema_version\": 1, ").unwrap();
-    assert_eq!(clear_after_restore(&store, Some(game)), Ok(10));
+    assert_eq!(clear_after_restore(&store, Some(game)), Ok((10, None)));
     assert!(!leftover.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -542,7 +545,8 @@ fn open_journal_restores_first_then_clears() {
             }
             _ => {}
         }
-        assert_eq!(clear_after_restore(&store, Some(game)), Ok(10), "{name}");
+        let (freed, restored) = clear_after_restore(&store, Some(game)).unwrap();
+        assert_eq!((freed, restored.is_some()), (10, name != "none"), "{name}");
         assert!(!store.root.join("cache/file").exists(), "{name}");
         assert!(!Journal::any_damaged(&store.root).unwrap(), "{name}");
         let retired = std::fs::read_dir(Journal::retired_dir(&store.root)).map_or(0, |files| files.count());
@@ -578,12 +582,63 @@ fn clear_cache_names_what_could_not_be_restored_and_clears_nothing() {
 }
 
 #[test]
+fn clear_cache_with_nothing_applied_leaves_the_game_folder_alone() {
+    let (root, store, game) = cache_and_game("vanilla");
+    let changed = game.join("changed.bin");
+    std::fs::write(&changed, "original").unwrap();
+    let identity = Game::locate(&store.root, game.clone()).unwrap().identity;
+    let objects = Objects {
+        root: store.root.join("baseline/objects"),
+    };
+    let mut baseline = Baseline::load_or_new(&store.root, &identity).unwrap();
+    let record = FileRecord {
+        size: 8,
+        sha256: objects.put_file(&changed).unwrap(),
+        source: Source::FirstSight,
+    };
+    baseline.files.insert("changed.bin".to_owned(), record);
+    baseline.save(&store.root).unwrap();
+    std::fs::write(&changed, "a mod installed by hand").unwrap();
+    assert_eq!(clear_after_restore(&store, Some(game)), Ok((10, None)));
+    assert_eq!(
+        std::fs::read_to_string(&changed).unwrap(),
+        "a mod installed by hand"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_damaged_journal_stays_while_another_copy_still_has_mods() {
+    let (root, store, game) = cache_and_game("copies");
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(swofty_core::GAME_EXE), "exe").unwrap();
+    let owner = serde_json::json!({ "data": store.root });
+    std::fs::write(other.join(recovery::OWNER_FILE), owner.to_string()).unwrap();
+    let mut config = store.config();
+    config.games.added = vec![other.clone()];
+    store.save_config(&config).unwrap();
+    std::fs::create_dir_all(Journal::dir(&store.root)).unwrap();
+    std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
+
+    let why = clear_after_restore(&store, Some(game.clone())).unwrap_err();
+    assert!(why.contains(&other.display().to_string()), "{why}");
+    assert!(store.root.join("cache/file").exists());
+    assert!(Journal::any_damaged(&store.root).unwrap());
+
+    restore(&store, other).unwrap();
+    assert!(!Journal::any_damaged(&store.root).unwrap());
+    assert_eq!(clear_after_restore(&store, Some(game)), Ok((10, None)));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn clear_cache_without_a_game_folder_keeps_the_cache_while_a_journal_is_left() {
     let (root, store, _) = cache_and_game("lost");
     let journal = Journal::create(&store.root, "default", "test", true).unwrap();
     assert!(clear_after_restore(&store, None).is_err());
     assert!(store.root.join("cache/file").exists());
     journal.close().unwrap();
-    assert_eq!(clear_after_restore(&store, None), Ok(10));
+    assert_eq!(clear_after_restore(&store, None), Ok((10, None)));
     std::fs::remove_dir_all(root).unwrap();
 }

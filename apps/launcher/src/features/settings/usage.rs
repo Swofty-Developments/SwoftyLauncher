@@ -157,13 +157,13 @@ impl Shell {
             this.update_in(cx, |s, window, cx| {
                 s.settings.clearing = false;
                 match result {
-                    Ok(bytes) => window.notify(
-                        Notification::success(trf!(
-                            "Cleared the build cache and freed {size}",
-                            size = size(bytes)
-                        )),
-                        cx,
-                    ),
+                    Ok((bytes, restored)) => {
+                        let mut said = trf!("Cleared the build cache and freed {size}", size = size(bytes));
+                        if let Some(restored) = restored {
+                            said = format!("{said}. {restored}");
+                        }
+                        window.notify(Notification::success(said), cx);
+                    }
                     Err(e) => {
                         crate::app::app_log::action("clear build cache").failed(&e);
                         window.notify(Notification::error(e), cx);

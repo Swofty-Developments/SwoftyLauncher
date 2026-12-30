@@ -108,6 +108,15 @@ pub(crate) fn foreign_owner(data: &Path, game: &Path) -> Option<PathBuf> {
     owner(game).filter(|o| !same_dir(o, data) && lock_path(o).is_file())
 }
 
+/// Another copy of F1 25 whose [`OWNER_FILE`] still names `data`: what was placed there was never rolled back.
+pub fn claimed_copy(data: &Path, game: &Path) -> Option<PathBuf> {
+    let config = crate::store::Store::new(data.to_path_buf()).config();
+    crate::games::f1_25::copies(&config)
+        .into_iter()
+        .map(|copy| copy.dir)
+        .find(|dir| !same_dir(dir, game) && owner(dir).is_some_and(|o| same_dir(&o, data)))
+}
+
 /// Refused while [`foreign_owner`] holds its session lock.
 pub fn refuse_foreign_session(data: &Path, game: &Path) -> Result<()> {
     match foreign_owner(data, game) {
@@ -469,7 +478,8 @@ pub fn restore_locked_with(
         Blocked::clear(data)?;
     }
     let (left, aside) = Installer::new(data, game).restore_setting_aside()?;
-    if left.is_empty() {
+    // A damaged journal names no game folder, so it stays while another copy may be the one it is of.
+    if left.is_empty() && Journal::any_damaged(data)? && claimed_copy(data, &game.dir).is_none() {
         Journal::retire_damaged(data)?;
     }
     out.left = left;
