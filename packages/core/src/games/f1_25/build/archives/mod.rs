@@ -96,6 +96,19 @@ impl Pipeline<'_, '_> {
                 put.path = merged.path.clone();
             }
         }
+        let carried = {
+            let put_paths: Vec<(&str, &Path)> = puts
+                .iter()
+                .map(|(rel, put)| (rel.as_str(), put.path.as_path()))
+                .collect();
+            handling::carried(
+                &inputs.handling_maps,
+                &put_paths,
+                &self.built.plan.data,
+                &|rel| run.original(rel),
+                &|id| run.store.addon_dir(id),
+            )
+        };
         // A later resource edit makes the composed ERP the final file. The file stage then skips
         // the original put, so start composition from the season's handling, including its base car.
         if !inputs.handling_maps.is_empty() && !puts.is_empty() {
@@ -174,6 +187,7 @@ impl Pipeline<'_, '_> {
                 menu_kept,
                 &applied.prebuilt,
                 &puts,
+                &carried,
             )
         })?;
         archives.mipmaps = erps.take_mipmaps();
@@ -433,9 +447,9 @@ impl Pipeline<'_, '_> {
         Ok(applied)
     }
 
-    /// The checks and repairs over the archives as the ops left them: wheel positions, the tracks' ERS
-    /// settings in other addons' handling files, the track menus kept, UI rules, texture arrays and
-    /// textures, and stale size headers, which fail the build when they cannot be fixed.
+    /// The checks and repairs over the archives as the ops left them: wheel positions, the handling changes
+    /// and the tracks' ERS settings in other addons' handling files, the track menus kept, UI rules, texture
+    /// arrays and textures, and stale size headers, which fail the build when they cannot be fixed.
     #[allow(clippy::too_many_arguments)]
     fn check_archives(
         &mut self,
@@ -446,6 +460,7 @@ impl Pipeline<'_, '_> {
         menu_kept: &Kept,
         prebuilt: &[Prebuilt],
         puts: &Puts,
+        carried: &BTreeMap<String, handling::Carried>,
     ) -> Result<()> {
         let run = self.run;
         let name = |origin: &str| run.origin_name(origin);
@@ -455,6 +470,11 @@ impl Pipeline<'_, '_> {
             "build.check.wheels",
             || erps.wheel_warnings(),
         ));
+        let later = |a: &str, b: &str| {
+            let at = |id: &str| run.order.iter().position(|o| o == id).unwrap_or(usize::MAX);
+            at(a) > at(b)
+        };
+        handling::reapply(erps, carried, &later, &mut built.lines, &packer)?;
         if !ers_maps.is_empty() {
             let edited = erps.edit_written(|rel, r| match ers::in_teams(rel) && r.kind() == "VTF" {
                 true => ers::edit_vtf(r, ers_maps, &packer),

@@ -61,6 +61,8 @@ pub struct ErpBuild<'a> {
     // and the origins in the order their ops came.
     writers: HashMap<(String, String), String>,
     origins: Vec<String>,
+    /// The resources an op last replaced with a file of its origin's own.
+    replaced: HashMap<(String, String), String>,
     appended: HashMap<(String, String), String>,
     sources: HashMap<SourceKey, Node>,
     archives: HashMap<PathBuf, ErpFile>,
@@ -103,6 +105,7 @@ impl<'a> ErpBuild<'a> {
             erps: BTreeMap::new(),
             writers: HashMap::new(),
             origins: Vec::new(),
+            replaced: HashMap::new(),
             appended: HashMap::new(),
             sources: HashMap::new(),
             archives: HashMap::new(),

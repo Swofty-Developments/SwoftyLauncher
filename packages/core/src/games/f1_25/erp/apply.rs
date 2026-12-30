@@ -198,6 +198,7 @@ impl ErpBuild<'_> {
             } => Some((erp, rename.as_deref().unwrap_or(resource))),
             ErpOp::RemoveResource { erp, resource } => {
                 self.writers.remove(&(erp.clone(), resource.clone()));
+                self.replaced.remove(&(erp.clone(), resource.clone()));
                 self.whole.remove(&(erp.clone(), resource.clone()));
                 None
             }
@@ -219,6 +220,17 @@ impl ErpBuild<'_> {
         }
         if let Some((erp, name)) = written {
             self.fit_ui(erp, name, origin)?;
+            let key = (erp.clone(), name.to_owned());
+            match op {
+                // A copy from another archive of the build reads what that archive already carries.
+                ErpOp::CopyResource { source: None, .. } => {
+                    self.replaced.remove(&key);
+                }
+                _ if whole_write(op).is_some() || matches!(op, ErpOp::AddResource { .. }) => {
+                    self.replaced.insert(key, origin.to_owned());
+                }
+                _ => {}
+            }
             self.writers
                 .insert((erp.clone(), name.to_owned()), origin.to_owned());
             if !self.origins.iter().any(|o| o == origin) {

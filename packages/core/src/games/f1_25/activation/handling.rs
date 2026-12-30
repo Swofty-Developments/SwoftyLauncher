@@ -9,6 +9,10 @@ use swofty_formats::pkg::{self, Node, Pkg, Val};
 use crate::activation::wheel_check;
 use crate::{Result, io_err};
 
+mod replaced;
+
+pub use replaced::{Carried, carried, reapply};
+
 pub const REGISTRY: &str = "vehicle.handling";
 const VEHICLES: &str = "vehicle";
 
