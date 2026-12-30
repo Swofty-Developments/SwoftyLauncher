@@ -194,11 +194,16 @@ impl Showcase {
     }
 }
 
-/// How many rows the `count` featured cards take in `room`, and whether they sit centred in it: one row while
-/// they all fit, two once they don't.
+/// How many rows the `count` featured cards take in `room`, and whether they sit centred in it. A second row
+/// shows only when it and the first are as long as the cards that fit across; until then one row scrolls.
 fn featured_rows(count: usize, card: f32, room: f32) -> (usize, bool) {
     let span = |n: usize| n as f32 * card + n.saturating_sub(1) as f32 * GAP;
-    let rows = if span(count) <= room { 1 } else { 2 };
+    let fit = (((room + GAP) / (card + GAP)).floor() as usize).max(1);
+    let rows = if count > 1 && count.div_ceil(2) >= fit {
+        2
+    } else {
+        1
+    };
     (rows, span(count.div_ceil(rows)) < room)
 }
 
@@ -607,10 +612,15 @@ mod tests {
     }
 
     #[test]
-    fn featured_cards_take_a_second_row_only_when_one_cannot_hold_them() {
-        assert_eq!(featured_rows(4, 300., 1900.), (1, true));
-        assert_eq!(featured_rows(4, 300., 700.), (2, true));
-        assert_eq!(featured_rows(12, 300., 1300.), (2, false));
+    fn featured_cards_take_a_second_row_only_when_it_fills_the_width() {
+        // Three cards fit across, then five.
+        assert_eq!(featured_rows(4, 300., 1000.), (1, false));
+        assert_eq!(featured_rows(5, 300., 1000.), (2, true));
+        assert_eq!(featured_rows(6, 300., 1000.), (2, true));
+        assert_eq!(featured_rows(4, 300., 1600.), (1, true));
+        assert_eq!(featured_rows(8, 300., 1600.), (1, false));
+        assert_eq!(featured_rows(9, 300., 1600.), (2, true));
+        assert_eq!(featured_rows(12, 300., 1600.), (2, false));
         assert_eq!(featured_rows(1, 300., 300.), (1, false));
     }
 }

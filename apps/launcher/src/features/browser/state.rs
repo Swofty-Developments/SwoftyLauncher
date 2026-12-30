@@ -40,6 +40,8 @@ pub(crate) struct Browser {
     pub(crate) toasts: Vec<Notification>,
     pub(super) icons: HashMap<String, Arc<Image>>,
     pub(super) finder: crate::ui::token_search::TokenSearch,
+    /// The search over Mod Packs, which starts a new one in the addons.
+    pub(super) pack_finder: crate::ui::token_search::TokenSearch,
     pub(crate) window: AnyWindowHandle,
     pub(super) trail: Trail,
     pub(crate) scroll: ScrollHandle,
@@ -122,6 +124,7 @@ impl Browser {
         cx: &mut Context<Shell>,
     ) -> Self {
         let finder = super::finder::new_search(window, cx);
+        let pack_finder = super::finder::new_pack_search(window, cx);
         let focus = cx.observe_window_activation(window, |shell: &mut Shell, window, cx| {
             if window.is_window_active() {
                 Browser::refresh_if_stale(shell, STALE, cx);
@@ -144,6 +147,7 @@ impl Browser {
             toasts: Vec::new(),
             icons: HashMap::new(),
             finder,
+            pack_finder,
             window: window.window_handle(),
             trail: Trail::default(),
             scroll: ScrollHandle::new(),
