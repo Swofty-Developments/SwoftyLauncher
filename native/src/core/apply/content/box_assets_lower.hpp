@@ -167,7 +167,7 @@ inline void lower_box(const std::string &id, BoxSpec s, const Lookup &lookup, co
         return refuse(s.entry.empty() ? "package " + s.package + " names no car"
                                       : "package " + s.package + " has no team entry " + s.entry + " with a car");
     for (auto &vid : g.vehicles) {
-        CarPaths car = car_paths(record_label(lookup, "vehicle", vid), read);
+        CarPaths car = writable_car_paths(record_label(lookup, "vehicle", vid), read, dropped);
         if (!car.ok()) {
             plan.lines.push_back(s.tag + " " + id + " on " + vid + ": no asset group: " + car.why);
             continue;
@@ -190,7 +190,8 @@ inline bool box_relative_path(const std::string &p)
            p.find("..") == std::string::npos;
 }
 
-inline void lower_box_assets(const std::string &id, const Value &rec, const Lookup &lookup, const Read &read, Plan &plan)
+inline void lower_box_assets(const std::string &id, const Value &rec, const Lookup &lookup, const Read &read, Plan &plan,
+                             const Dropped *dropped = nullptr)
 {
     BoxSpec s;
     s.tag = "content.box_assets";

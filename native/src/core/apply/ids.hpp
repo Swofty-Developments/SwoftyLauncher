@@ -104,6 +104,7 @@ private:
     bool db_locked(const std::string &registry, int64_t id, const std::string &label, std::string *row) const;
     bool taken_locked(const std::string &registry, int64_t id, const std::string &record) const;
     int64_t next_free_locked(const std::string &registry, const std::string &record) const;
+    int64_t reclaim_locked(const std::string &registry, const std::string &record);
     std::string moved_line(const std::string &registry, const std::string &record, const char *how, int64_t id,
                            const std::string &row, int64_t to) const;
     bool reserved_locked(const std::string &registry, int64_t id) const;

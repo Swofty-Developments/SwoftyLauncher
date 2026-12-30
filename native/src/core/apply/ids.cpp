@@ -376,6 +376,28 @@ int64_t Store::next_free_locked(const std::string &registry, const std::string &
     return -1;
 }
 
+// An id held only by records of addons that are off, taken from them as allocate does.
+int64_t Store::reclaim_locked(const std::string &registry, const std::string &record)
+{
+    auto pool = pools_.find(registry);
+    if (pool == pools_.end())
+        return -1;
+    auto &recs = ids_[registry];
+    for (auto &[lo, hi] : pool->second.ranges)
+        for (int64_t id = lo; id <= hi; id++) {
+            if (db_locked(registry, id, {}, nullptr) || reserved_locked(registry, id) || career_uses_locked(registry, id))
+                continue;
+            bool live = false;
+            for (auto &[rec, en] : recs)
+                live |= en.id == id && rec != record && (en.lent || live_locked(registry, rec));
+            if (live)
+                continue;
+            dirty_ = std::erase_if(recs, [&](const auto &r) { return r.second.id == id && r.first != record; }) || dirty_;
+            return id;
+        }
+    return -1;
+}
+
 std::string Store::moved_line(const std::string &registry, const std::string &record, const char *how, int64_t id,
                               const std::string &row, int64_t to) const
 {
@@ -566,6 +588,8 @@ Result Store::pin(const std::string &registry, const std::string &record, int64_
     if (!label.empty() && db_locked(registry, id, label, &row)) {
         int64_t to =
             was_moved && !taken_locked(registry, e->second.id, record) ? e->second.id : next_free_locked(registry, record);
+        if (to < 0 && never_shares(registry))
+            to = reclaim_locked(registry, record);
         r.line = moved_line(registry, record, "pinned", id, row, to);
         if (to >= 0) {
             if (!was_moved || e->second.id != to) {
