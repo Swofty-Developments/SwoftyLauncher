@@ -124,7 +124,7 @@ impl Shell {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let shell = shell.clone();
             alert.title(tr("Clear the build cache?"))
-                .description(tr("Your installed addons, profiles, saves and backups stay. Mods still applied to the game folder are removed first. The next Play will take longer while generated files are rebuilt."))
+                .description(tr("Your installed addons, profiles, saves and backups stay. If mods are applied, every changed game file is put back to the original, including ones you changed yourself. The next Play will take longer while generated files are rebuilt."))
                 .footer(Answers::new(tr("Clear cache")))
                 .on_ok(move |_, window, cx| {
                     shell.update(cx, |s, cx| s.clear_build_cache(window, cx)).ok();

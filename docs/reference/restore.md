@@ -154,7 +154,7 @@ A state file that is not JSON at all (empty, zero-filled or truncated) is moved 
 
 A damaged journal stays in `state/journal` until a restore that leaves nothing behind, which checks every original game file. That restore moves it to `state/journal-damaged/`. A damaged journal names no game folder, so it stays while the `swofty-session.json` of another copy of F1 25 still names this data folder; restoring that copy moves it. The temporary file of a journal write that stopped (`*.json.tmp`) records no change, as an install writes its journal before it changes a game file; it is deleted at the next launcher start, Play or restore.
 
-**Clear cache** (Settings > Storage) runs the same restore as **Restore game folder** first when a journal is left, and says what that restore moved. With no journal it leaves the game folder as it is. If something can't be restored, it names it and clears nothing.
+**Clear cache** (Settings > Storage) runs the same restore as **Restore game folder** first when a journal is left, and says what that restore moved. That restore puts every changed game file back to the original, including files you changed yourself. With no journal it leaves the game folder as it is. If something can't be restored, it names it and clears nothing.
 
 | File | When damaged |
 |---|---|

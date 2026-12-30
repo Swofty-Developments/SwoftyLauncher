@@ -95,7 +95,7 @@ pub(super) fn clear_after_restore(
             {
                 return Err(trf!(
                     "{restored} The build cache was not cleared: mods may still be applied to the copy of F1 25 \
-                     in {folder}. Switch to that copy, restore its game folder, then clear the cache again.",
+                     in {folder}. Switch to that copy, then clear the cache again.",
                     restored = done,
                     folder = other.display().to_string()
                 ));

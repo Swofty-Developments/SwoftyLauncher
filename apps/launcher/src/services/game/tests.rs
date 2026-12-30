@@ -9,7 +9,7 @@ use swofty_core::platform::app_control::Block;
 use swofty_core::store::Store;
 
 use super::import_retry::{IMPORT_RETRY_SECS, RetryGate, should_retry_import};
-use super::restore::{clear_after_restore, restore};
+use super::restore::clear_after_restore;
 use super::run::{
     cause_first, crash, explain, failure_line, launch_failure, not_started, run_args, short_drives,
 };
@@ -625,9 +625,9 @@ fn a_damaged_journal_stays_while_another_copy_still_has_mods() {
     assert!(store.root.join("cache/file").exists());
     assert!(Journal::any_damaged(&store.root).unwrap());
 
-    restore(&store, other).unwrap();
+    let (freed, restored) = clear_after_restore(&store, Some(other)).unwrap();
+    assert_eq!((freed, restored.is_some()), (10, true));
     assert!(!Journal::any_damaged(&store.root).unwrap());
-    assert_eq!(clear_after_restore(&store, Some(game)), Ok((10, None)));
     std::fs::remove_dir_all(root).unwrap();
 }
 
