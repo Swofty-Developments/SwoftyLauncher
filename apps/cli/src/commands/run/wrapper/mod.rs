@@ -433,7 +433,9 @@ impl Session<'_> {
         if !self.played {
             return;
         }
-        match swofty_core::game_folder::baseline::drop_superseded(&self.store.root, &self.game.identity) {
+        let game = &self.game;
+        match swofty_core::game_folder::baseline::drop_superseded(&self.store.root, &game.dir, &game.identity)
+        {
             Ok(d) if d.files > 0 => info(&format!(
                 "deleted {} original game file(s) of other F1 25 versions, {} MB; this version has its own",
                 d.files,

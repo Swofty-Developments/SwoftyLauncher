@@ -495,7 +495,13 @@ impl Identity {
                 sha
             }
         };
-        super::builds::seen(data, &exe, &sha)?;
+        if let Err(e) = super::builds::seen(data, &exe, &sha) {
+            eprintln!(
+                "swofty: warning: could not note which F1 25 version is in {}, so the original files of other \
+                 versions stay: {e}",
+                game_dir.display()
+            );
+        }
         Ok(Self {
             build_id: build_id.map_or_else(|| format!("exe-{}", &sha[..12]), |b| b.to_string()),
             exe_sha256: sha,
@@ -699,7 +705,11 @@ pub struct Dropped {
 /// journal names, and every original of a build a copy of the game may still have (see
 /// [`builds`](super::builds)). Nothing goes while that or a record can't be read, while a record is being
 /// rebuilt, or next to a damaged journal, whose originals nobody knows. The caller holds the session lock.
-pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
+///
+/// Notes first that the game in `game_dir` has the build `id`: [`Identity::detect_cached`] goes on when it can't,
+/// and the list may then still count this copy to another build.
+pub fn drop_superseded(data: &Path, game_dir: &Path, id: &Identity) -> Result<Dropped> {
+    super::builds::seen(data, &game_dir.join(crate::GAME_EXE), &id.exe_sha256)?;
     drop_superseded_with(data, id, remove_object)
 }
 
@@ -995,7 +1005,7 @@ mod tests {
         );
         let has = |text: &str| objects.has(&sha256_bytes(text.as_bytes()));
         assert_eq!(
-            drop_superseded(&data, &three).unwrap(),
+            drop_superseded(&data, &data.join("game"), &three).unwrap(),
             Dropped { files: 1, bytes: 5 }
         );
         assert!(!has("a two"));
@@ -1014,7 +1024,10 @@ mod tests {
         let older = older_originals(&data, &three, "only");
         let builds: Vec<&str> = older.iter().map(|(b, _)| b.as_str()).collect();
         assert_eq!(builds, ["2", "1"], "the newest record still comes first");
-        assert_eq!(drop_superseded(&data, &three).unwrap(), Dropped::default());
+        assert_eq!(
+            drop_superseded(&data, &data.join("game"), &three).unwrap(),
+            Dropped::default()
+        );
         std::fs::remove_dir_all(&data).ok();
     }
 
@@ -1062,7 +1075,7 @@ mod tests {
         );
         assert!(named().iter().all(|sha| objects.has(sha)));
         assert_eq!(
-            drop_superseded(&data, &two).unwrap(),
+            drop_superseded(&data, &data.join("game"), &two).unwrap(),
             Dropped { files: 1, bytes: 5 }
         );
         std::fs::remove_dir_all(&data).ok();
@@ -1084,11 +1097,51 @@ mod tests {
         assert!(objects.has(&sha256_bytes(b"a two")));
         crate::game_folder::builds::seen(&data, &exe, &one.exe_sha256).unwrap();
         assert_eq!(
-            drop_superseded(&data, &one).unwrap(),
+            drop_superseded(&data, &data.join("game"), &one).unwrap(),
             Dropped { files: 1, bytes: 5 }
         );
         assert!(objects.has(&sha256_bytes(b"a one")) && !objects.has(&sha256_bytes(b"a two")));
-        assert_eq!(drop_superseded(&data, &two).unwrap(), Dropped::default());
+        assert_eq!(
+            drop_superseded(&data, &data.join("game"), &two).unwrap(),
+            Dropped::default()
+        );
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_build_list_that_cant_be_read_stops_the_cleanup_and_not_the_game() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up("list", &[(&one, &[("a", "a one")]), (&two, &[("a", "a two")])]);
+        let game = data.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join(crate::GAME_EXE), b"MZ").unwrap();
+        let list = data.join(crate::game_folder::builds::FILE);
+        std::fs::remove_file(&list).unwrap();
+        std::fs::create_dir_all(&list).unwrap();
+        let hash = |_: &Path| Ok(two.exe_sha256.clone());
+        let id = Identity::detect_cached_with(&data, &game, Some(2), hash).unwrap();
+        assert_eq!(id, two);
+        assert!(drop_superseded(&data, &game, &id).is_err());
+        assert!(objects.has(&sha256_bytes(b"a one")));
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn a_copy_the_list_lost_track_of_keeps_its_builds_originals() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up("behind", &[(&one, &[("a", "a one")]), (&two, &[("a", "a two")])]);
+        let (game, other) = (data.join("game"), data.join("other"));
+        for dir in [&game, &other] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let exe = |dir: &Path| dir.join(crate::GAME_EXE);
+        for dir in [&game, &other] {
+            crate::game_folder::builds::seen(&data, &exe(dir), &two.exe_sha256).unwrap();
+        }
+        // `game` went back to the first build, and the list could not be written then.
+        assert_eq!(drop_superseded(&data, &game, &one).unwrap(), Dropped::default());
+        assert_eq!(drop_superseded(&data, &other, &two).unwrap(), Dropped::default());
+        assert!(objects.has(&sha256_bytes(b"a one")) && objects.has(&sha256_bytes(b"a two")));
         std::fs::remove_dir_all(&data).ok();
     }
 
@@ -1100,7 +1153,7 @@ mod tests {
         let case = |name: &str, change: &dyn Fn(&Path, &Objects)| {
             let (data, objects) = backed_up(name, &files);
             change(&data, &objects);
-            let dropped = drop_superseded(&data, &two);
+            let dropped = drop_superseded(&data, &data.join("game"), &two);
             assert!(objects.has(&old), "{name}");
             if let Ok(d) = dropped {
                 assert_eq!(d, Dropped::default(), "{name}");

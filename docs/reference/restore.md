@@ -144,7 +144,7 @@ Each game build has its own `baseline.json`, so after a game update the original
 
 The records let go of the originals before the files are deleted. An original that can't be deleted goes back in its record.
 
-Nothing is deleted while `state/game_builds.json` is missing or damaged, while a `baseline.json` can't be read or is in rebuild mode, or while `state/journal` holds a damaged journal.
+Nothing is deleted while `state/game_builds.json` is missing or damaged or can't be read or written, which doesn't keep Play or Restore from going on, while a `baseline.json` can't be read or is in rebuild mode, or while `state/journal` holds a damaged journal.
 
 ## Damaged state files
 
