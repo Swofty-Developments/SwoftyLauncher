@@ -234,6 +234,11 @@ unresolved [ai] corner marker guard off: needs Ai_TrackLine_FindSideMarkerInCorn
 armed [ai] corner marker guard armed: a car whose corner start line or its marker is missing gets no side marker inside that corner
 not_installed [ai] corner marker guard did not install (see the [core] lines)
 
+[hook race_event_car]
+off [session] race control car guard off (SWOFTY_RACE_CONTROL_NO_CAR_GUARD=%s)
+failed [session] race control car guard: the hook failed: %s
+armed [session] race control car guard armed: a grid penalty event with no car is skipped instead of walking off the car list
+
 [hook penalty_car]
 off [session] penalty car guard off (SWOFTY_PENALTY_CAR_GUARD=%s)
 failed [session] penalty car guard: the hook failed: %s
@@ -314,7 +319,7 @@ armed [replay] saved race log armed: a mid-race save and the race restored from 
 not_installed [replay] saved race log did not install (see the [core] lines)
 
 [save_pool]
-off [saves] temp pool guard off (SWOFTY_SAVE_POOL_FIT=1 turns it on)
+off [saves] temp pool guard off (SWOFTY_SAVE_POOL_FIT=%s)
 unresolved [saves] temp pool guard off: needs Ne_MemoryHeap_GetLargestFreeBlock, site_Game_SavePool_Ready, site_Game_LoadPool_ReadyA and site_Game_LoadPool_ReadyB, which this build does not resolve
 armed [saves] temp pool guard armed: when Windows is short of memory a save takes a smaller temp pool that fits
 not_installed [saves] temp pool guard did not install (see the [core] lines)
