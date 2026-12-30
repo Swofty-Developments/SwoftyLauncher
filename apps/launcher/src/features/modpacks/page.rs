@@ -280,6 +280,7 @@ impl Shell {
                 .min_w_0()
                 .gap(px(2.))
                 .child(div().display_bold(36.).line_clamp(2).child(m.name.clone()))
+                .children(m.author_name().map(|name| small(trf!("by {name}", name = name))))
                 .child(small(facts))
                 .children(updated.map(small))
                 .when_some(status, |d, (text, color, icon)| {
