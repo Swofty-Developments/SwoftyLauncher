@@ -12,6 +12,7 @@
 #include <swofty/mixin.hpp>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -114,6 +115,27 @@ std::string group_path(uint64_t record)
     return name.text ? std::string(name.text, strnlen(name.text, sizeof name.room)) : std::string();
 }
 
+// The set's first paths, read on the game's thread as report() reads them, for a later load-stall report.
+void name_set(uintptr_t manager, uintptr_t set)
+{
+    uint64_t begin = 0, end = 0;
+    size_t count = 0;
+    if (mem::read(set + SET_BEGIN, begin) && mem::read(set + SET_END, end) && end >= begin)
+        count = size_t((end - begin) / sizeof(uint64_t));
+    std::string names;
+    for (size_t i = 0; i < count && i < cw::kNamed; i++) {
+        uint64_t record = 0;
+        std::string path;
+        if (mem::read(uintptr_t(begin + i * sizeof(uint64_t)), record))
+            path = group_path(record);
+        names += (i ? ", " : "") + (path.empty() ? std::string("(unreadable)") : path);
+    }
+    if (names.empty())
+        names = "(no group readable)";
+    std::lock_guard<std::mutex> hold(lock);
+    tracker.name(set, manager, count, std::move(names));
+}
+
 void report(uintptr_t manager, uintptr_t set)
 {
     uint64_t begin = 0, end = 0;
@@ -141,11 +163,15 @@ uint64_t loaded_hook(void *manager, const uint64_t *set_ref)
     uint64_t set = 0;
     if (!mem::read(reinterpret_cast<uintptr_t>(set_ref), set) || !set)
         return answer;
-    bool due;
+    bool due, unnamed;
     {
         std::lock_guard<std::mutex> hold(lock);
-        due = tracker.poll(uintptr_t(set), (answer & 0xff) != 0, GetTickCount64());
+        const uint64_t now = GetTickCount64();
+        due = tracker.poll(uintptr_t(set), (answer & 0xff) != 0, now);
+        unnamed = tracker.wants_name(uintptr_t(set), now);
     }
+    if (unnamed)
+        name_set(reinterpret_cast<uintptr_t>(manager), uintptr_t(set));
     if (due)
         report(reinterpret_cast<uintptr_t>(manager), uintptr_t(set));
     return answer;
@@ -244,6 +270,36 @@ void setup()
         name_of = reinterpret_cast<NameFn>(at + NAME_CALL + 5 + rel);
     if (auto r = runtime::loader::install(hook, at, S_LOADED.what, reinterpret_cast<void *>(&loaded_hook)); !r)
         swofty::log("[cutscene-wait] not hooked: %s", r.why.c_str());
+}
+
+}
+
+namespace runtime {
+
+size_t cutscene_sets_report(char *out, size_t cap)
+{
+    if (!cap)
+        return 0;
+    // A report must not wait for a game thread.
+    std::unique_lock<std::mutex> hold(lock, std::try_to_lock);
+    std::string text = "  asset group sets cutscenes wait for, not finished:\n";
+    if (!hold.owns_lock() || !hook)
+        text += "    not available\n";
+    else {
+        const uint64_t now = GetTickCount64();
+        size_t shown = 0;
+        tracker.waiting([&](const cw::Waited &w) {
+            const cw::State state = state_of(w.manager, w.batch);
+            if (state.request != 2) {
+                text += cw::waited_line(w, state, now) + "\n";
+                shown++;
+            }
+        });
+        if (!shown)
+            text += "    none\n";
+    }
+    int n = std::snprintf(out, cap, "%s", text.c_str());
+    return n < 0 ? 0 : size_t(n) >= cap ? cap - 1 : size_t(n);
 }
 
 }

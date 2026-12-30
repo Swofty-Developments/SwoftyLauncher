@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <utility>
 
 // Pure logic of the cutscene asset wait log (cutscene_wait.cpp); unit-tested on its own.
 
@@ -14,6 +15,8 @@ constexpr uint64_t kWaitMs = 60000;
 constexpr uint64_t kGapMs = 5000;
 constexpr int kReports = 4;
 constexpr int kSlots = 16;
+constexpr uint64_t kNameMs = 10000;
+constexpr size_t kNamed = 3;
 constexpr size_t kGroups = 64;
 constexpr size_t kScenes = 32;
 constexpr size_t kSceneName = 96;
@@ -26,6 +29,14 @@ constexpr uint64_t kSceneNameSlot = 0x28;
 // poll() is true once per wait: the set of asset groups `batch` has answered "not loaded" on every poll for kWaitMs,
 // with no gap of kGapMs between two polls. A "loaded" answer ends the wait. kReports waits are reported per run. The
 // scene preparation wait uses a second tracker, keyed by the cutscene manager and mode, where "loaded" is "not busy".
+// A set still waited on: how long it has been asked for, and once named, what it holds.
+struct Waited {
+    uintptr_t batch = 0, manager = 0;
+    uint64_t since = 0, last = 0;
+    size_t groups = 0;
+    std::string names;
+};
+
 class Tracker {
 public:
     bool poll(uintptr_t batch, bool loaded, uint64_t now)
@@ -56,11 +67,40 @@ public:
         return true;
     }
 
+    // True once per wait, kNameMs in: the caller then reads the set's names and gives them to name().
+    bool wants_name(uintptr_t batch, uint64_t now) const
+    {
+        for (const Slot &s : slots_)
+            if (s.batch == batch)
+                return s.names.empty() && now - s.since >= kNameMs;
+        return false;
+    }
+
+    void name(uintptr_t batch, uintptr_t manager, size_t groups, std::string names)
+    {
+        for (Slot &s : slots_)
+            if (s.batch == batch) {
+                s.manager = manager;
+                s.groups = groups;
+                s.names = std::move(names);
+            }
+    }
+
+    template <class Each> void waiting(Each &&each) const
+    {
+        for (const Slot &s : slots_)
+            if (s.batch && !s.names.empty())
+                each(Waited{s.batch, s.manager, s.since, s.last, s.groups, s.names});
+    }
+
 private:
     struct Slot {
         uintptr_t batch = 0;
         uint64_t since = 0, last = 0;
         bool said = false;
+        uintptr_t manager = 0;
+        size_t groups = 0;
+        std::string names;
     };
     Slot slots_[kSlots];
     int reports_ = 0;
@@ -108,6 +148,13 @@ inline std::string head_line(const State &s, size_t groups)
     return "[cutscene-wait] a cutscene has waited " + std::to_string(kWaitMs / 1000) +
            " s for its assets. The set: " + state_text(s) + ". The game tracks its " + std::to_string(groups) +
            " asset group(s) as one and does not say which of them is unfinished:";
+}
+
+inline std::string waited_line(const Waited &w, const State &s, uint64_t now)
+{
+    return "    asset group set waited on for " + std::to_string((now - w.since) / 1000) + " s (last asked " +
+           std::to_string((now - w.last) / 1000) + " s ago): " + w.names + " (" + std::to_string(w.groups) + " group(s)); " +
+           state_text(s);
 }
 
 inline std::string group_line(size_t index, std::string_view path, std::string_view addon)

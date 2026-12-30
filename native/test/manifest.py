@@ -238,6 +238,7 @@ UNITS = [
     Unit('grid_portrait', 'Grid portrait timeout decision unit test'),
     Unit('boot_route', 'Load-stall report front end boot route section unit test'),
     Unit('team_hq', 'Load-stall report Team HQ scene section unit test'),
+    Unit('team_hq_waiting', 'Load-stall report waiting front end cars unit test'),
     Unit('asset_loader', 'Load-stall report asset loader and memory section unit test'),
     Unit('setup_vm', 'Setup screen car guard unit test'),
     Unit('srv_clamp', 'Shader resource view clamp unit test'),

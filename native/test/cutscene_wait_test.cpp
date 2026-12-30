@@ -66,6 +66,26 @@ static void scenes()
 
 int main()
 {
+    {
+        cw::Tracker t;
+        poll_for(t, 0x1000, 0, cw::kNameMs - 1000);
+        CHECK(!t.wants_name(0x1000, cw::kNameMs - 1000));
+        poll_for(t, 0x1000, cw::kNameMs - 1000, cw::kNameMs);
+        CHECK(t.wants_name(0x1000, cw::kNameMs));
+        t.name(0x1000, 0x2000, 5, "asset_groups/a.assetgroup");
+        CHECK(!t.wants_name(0x1000, cw::kNameMs));
+        size_t seen = 0;
+        t.waiting([&](const cw::Waited &w) {
+            seen++;
+            const std::string line = cw::waited_line(w, cw::State{}, cw::kNameMs);
+            CHECK(line.find("waited on for 10 s") != std::string::npos);
+            CHECK(line.find("asset_groups/a.assetgroup (5 group(s))") != std::string::npos);
+        });
+        CHECK(seen == 1);
+        t.poll(0x1000, true, cw::kNameMs);
+        t.waiting([&](const cw::Waited &) { seen++; });
+        CHECK(seen == 1);
+    }
     scenes();
     {
         cw::Tracker t;

@@ -1,7 +1,9 @@
 #include "core/diagnostics/load_stall_logic.hpp"
+#include "core/diagnostics/perf/sysmem.hpp"
 #include "core/diagnostics/scene_change_logic.hpp"
 #include "core/diagnostics/team_hq_cars_logic.hpp"
 #include "core/diagnostics/team_hq_logic.hpp"
+#include "core/diagnostics/team_hq_waiting_logic.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/guarded_copy.hpp"
 #include "core/runtime/runtime.hpp"
@@ -12,6 +14,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 // The load-stall report's Team HQ scene section and the career states' long Entering lines (team_hq_logic.hpp), and the
@@ -43,6 +46,10 @@ constinit th::Image image{};
 constinit std::atomic<bool> cars_on{false};
 constinit std::atomic<bool> decals_on{false};
 constinit th::Cars cars;
+constinit std::atomic<bool> waiting_on{false};
+constinit std::atomic<bool> waiting_off{false};
+// The report's alone, as `cars` is.
+th::Waiting waiting;
 
 constinit std::mutex missing_lock;
 constinit sc::Missing missing{};
@@ -80,6 +87,29 @@ bool matches_once(const th::Pattern &p)
     if (hits != 1 || !at)
         swofty::log("[stall] team hq: %s matched %d time(s) on this build", p.what, hits);
     return hits == 1 && at;
+}
+
+// SWOFTY_STALL_HQ_CARS=0 leaves out what waiting cars wait on, the waiting asset group sets and the memory line.
+bool env_off(const char *name)
+{
+    char v[8] = {};
+    DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
+    return n && n < sizeof v && (!strcmp(v, "0") || !strcmp(v, "off"));
+}
+
+th::MemoryNow memory_now()
+{
+    const perf::logic::MemoryMinute s = perf::sysmem::sample(0);
+    th::MemoryNow m;
+    m.system = s.system_known;
+    m.commit_limit = s.commit_limit, m.commit_free = s.commit_free;
+    m.ram_total = s.ram_total, m.ram_free = s.ram_free;
+    for (const auto &g : s.gpus)
+        if (g.known && g.local_used >= m.video_used) {
+            m.video = true;
+            m.video_used = g.local_used, m.video_budget = g.local_budget;
+        }
+    return m;
 }
 
 // The front end's scene manager, which the start page's and Team HQ's states hold; kept once seen.
@@ -136,6 +166,13 @@ void team_hq_setup()
         all = matches_once(p) && all;
     cars_on.store(all);
     decals_on.store(matches_once(th::kDecalPattern));
+    waiting_off.store(env_off("SWOFTY_STALL_HQ_CARS"));
+    if (!waiting_off.load()) {
+        bool wait = true;
+        for (const th::Pattern &p : th::kWaitPatterns)
+            wait = matches_once(p) && wait;
+        waiting_on.store(wait);
+    }
     bool scene = matches_once(sc::kUpdatePattern);
     scene = matches_once(sc::kStateTestPattern) && scene;
     if (scene) {
@@ -292,6 +329,14 @@ size_t team_hq_report(char *out, size_t cap)
         th::read_cars(read_game, manager, decals_on.load(), snapshot.image, cars);
         if (cars.read || cars.got)
             n += th::cars_text(cars, snapshot.image, out + n, cap - n);
+        if (!waiting_off.load() && n + 1 < cap)
+            n += th::waiting_report(read_game, cars, waiting_on.load(), waiting, out + n, cap - n);
+    }
+    if (!waiting_off.load()) {
+        if (n + 1 < cap)
+            n += runtime::cutscene_sets_report(out + n, cap - n);
+        if (n + 1 < cap)
+            n += th::memory_text(memory_now(), out + n, cap - n);
     }
     if (n + 1 < cap)
         n += game_log_text(out + n, cap - n);
