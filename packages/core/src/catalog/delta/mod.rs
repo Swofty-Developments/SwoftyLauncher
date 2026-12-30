@@ -5,9 +5,10 @@
 //! archives) and Central Directory, compares each entry's `(size, crc32)`
 //! against the currently installed addon on disk, reuses unchanged files
 //! locally (via hardlink or copy), and downloads only coalesced byte ranges
-//! for new or modified entries. Of a changed large `.erp` the package holds
-//! uncompressed, only the parts the installed one lacks (see [`parts`]). Any unsupported server, >75% delta, or CRC
-//! mismatch transparently falls back to the full `.swoftyaddon` download.
+//! for new or modified entries. Of a large changed `.erp` that the package
+//! holds uncompressed, it downloads only the parts the installed one lacks
+//! (see [`parts`]). Any unsupported server, >75% delta, or CRC mismatch
+//! transparently falls back to the full `.swoftyaddon` download.
 
 mod parts;
 mod zip_remote;
