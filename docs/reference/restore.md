@@ -131,6 +131,16 @@ The build then runs again, and the log starts with `stale: <file> in the game fo
 
 The menu build writes its tooltips, `ui_menu_data.swofty`, `settings.swofty_addons` and the F1 World flow entries `swofty_enter_time_trial`, `swofty_enter_grand_prix` and `swofty_enter_return` in place of the ones the archive it reads already holds. A menu build of `databases.erp` from its own output writes the same archive.
 
+## Originals of older game builds
+
+A game update starts a new `baseline.json`, and the originals of the build before it stay in `baseline/objects`. When a modded session ran for 5 minutes or longer and the player quit the game, `baseline::drop_superseded` deletes each older build's original of a file the current build has its own backup of, and takes it out of the older record. These stay:
+
+- An original of a file the current build has no backup of. [Play](#leftovers) can still put it back.
+- An original another record or an open journal names.
+- Every original of a build that is still installed in another folder, going by the exes in `state/exe_hash.json`.
+
+Nothing is deleted while a `baseline.json` can't be read or is in rebuild mode.
+
 ## Damaged state files
 
 State files are written to a temporary file, flushed to disk and renamed over the old one. Backups in `baseline/objects` and restored originals are flushed before they take their name.

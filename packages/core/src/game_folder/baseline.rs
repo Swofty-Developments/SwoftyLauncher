@@ -684,6 +684,121 @@ pub fn older_originals(data: &Path, id: &Identity, rel: &str) -> Vec<(String, Fi
     found.into_iter().map(|(_, build, rec)| (build, rec)).collect()
 }
 
+/// What [`drop_superseded`] deleted.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dropped {
+    pub files: usize,
+    pub bytes: u64,
+}
+
+/// Deletes the originals backed up for other game builds that `id`'s record replaces with its own backup of
+/// the same file, which a game update leaves behind. The rest stay for [`older_originals`]: a file `id` has no
+/// backup of, anything another record or an open journal names, and every original of a game that is still
+/// installed in another folder. Nothing goes while a record can't be read or is being rebuilt. The caller
+/// holds the session lock.
+pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
+    let root = data.join("baseline");
+    let objects = Objects {
+        root: root.join("objects"),
+    };
+    let current = Baseline::path(data, id);
+    let mut records: Vec<(PathBuf, Baseline)> = Vec::new();
+    for e in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let path = e.path().join("baseline.json");
+        if damaged_copy(&path).is_some() {
+            return Ok(Dropped::default());
+        }
+        if path.is_file() {
+            let record: Baseline = crate::read_json(&path)?;
+            if record.rebuild.is_some() {
+                return Ok(Dropped::default());
+            }
+            records.push((path, record));
+        }
+    }
+    let Some(own) = records
+        .iter()
+        .find(|(p, _)| *p == current)
+        .map(|(_, b)| b.clone())
+    else {
+        return Ok(Dropped::default());
+    };
+    let installed: BTreeSet<String> = ExeHashes::read(&data.join(EXE_HASHES_FILE))
+        .into_iter()
+        .filter(|(exe, _)| Path::new(exe).is_file())
+        .map(|(_, (_, sha))| sha)
+        .chain([id.exe_sha256.clone()])
+        .collect();
+    let replaced = |b: &Baseline, rel: &str| {
+        !installed.contains(&b.exe_sha256)
+            && own
+                .files
+                .get(rel)
+                .is_some_and(|r| std::fs::metadata(objects.path(&r.sha256)).is_ok_and(|m| m.len() == r.size))
+    };
+    let mut needed: BTreeSet<String> = records
+        .iter()
+        .flat_map(|(_, b)| b.files.iter().filter(|(rel, _)| !replaced(b, rel)))
+        .map(|(_, rec)| rec.sha256.clone())
+        .collect();
+    for j in super::journal::Journal::open(data)? {
+        needed.extend(j.entries.into_iter().flat_map(|e| [e.before, e.after]).flatten());
+    }
+    let mut dropped = Dropped::default();
+    for (path, mut record) in records {
+        let before = record.files.len();
+        let gone: Vec<String> = record
+            .files
+            .iter()
+            .filter(|(rel, rec)| replaced(&record, rel) && !needed.contains(&rec.sha256))
+            .filter(|(_, rec)| match remove_object(&objects.path(&rec.sha256)) {
+                Ok(0) => true,
+                Ok(bytes) => {
+                    dropped.files += 1;
+                    dropped.bytes += bytes;
+                    true
+                }
+                Err(_) => false,
+            })
+            .map(|(rel, _)| rel.clone())
+            .collect();
+        // A record that names a missing backup would send a player who goes back to that build through the setup.
+        record.files.retain(|rel, _| !gone.contains(rel));
+        if record.files.len() != before {
+            // `older_originals` takes the newest record first, so rewriting one must not make it newer.
+            let at = std::fs::metadata(&path).and_then(|m| m.modified());
+            crate::write_json(&path, &record)?;
+            if let Ok(at) = at {
+                std::fs::File::options()
+                    .write(true)
+                    .open(&path)
+                    .and_then(|f| f.set_modified(at))
+                    .ok();
+            }
+        }
+    }
+    Ok(dropped)
+}
+
+/// Deletes the backup at `path` and answers its size; 0 when it is gone already.
+fn remove_object(path: &Path) -> std::io::Result<u64> {
+    let size = match std::fs::metadata(path) {
+        Ok(m) => m.len(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && crate::clear_readonly(path) => {
+            std::fs::remove_file(path)?;
+        }
+        r => r?,
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::remove_dir(dir).ok();
+    }
+    Ok(size)
+}
+
 fn damaged_copy(path: &Path) -> Option<String> {
     let name = format!("{}{}", path.file_name()?.to_string_lossy(), crate::DAMAGED_SUFFIX);
     std::fs::read_dir(path.parent()?)
@@ -784,6 +899,131 @@ mod tests {
             .unwrap()
             .set_modified(at)
             .unwrap();
+    }
+
+    /// A data folder with the backups `records` names: build, exe digest, and each file with its original's text.
+    fn backed_up(name: &str, records: &[(&Identity, &[(&str, &str)])]) -> (PathBuf, Objects) {
+        let data = std::env::temp_dir().join(format!("swofty-superseded-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        std::fs::create_dir_all(data.join("state")).unwrap();
+        let objects = Objects {
+            root: data.join("baseline/objects"),
+        };
+        let src = data.join("src");
+        for (n, (id, files)) in records.iter().enumerate() {
+            let mut b = Baseline::new(id);
+            for (rel, text) in *files {
+                std::fs::write(&src, text).unwrap();
+                let rec = FileRecord {
+                    size: text.len() as u64,
+                    sha256: objects.put_file(&src).unwrap(),
+                    source: Source::FirstSight,
+                };
+                b.files.insert((*rel).to_owned(), rec);
+            }
+            b.save(&data).unwrap();
+            age(&Baseline::path(&data, id), 1000 * (records.len() - n) as u64);
+        }
+        (data, objects)
+    }
+
+    fn build(n: u8) -> Identity {
+        Identity {
+            build_id: n.to_string(),
+            exe_sha256: n.to_string().repeat(64),
+        }
+    }
+
+    #[test]
+    fn originals_of_an_older_build_go_once_the_new_build_has_its_own() {
+        let (one, two, three) = (build(1), build(2), build(3));
+        let (data, objects) = backed_up(
+            "drop",
+            &[
+                (&one, &[("a", "a one"), ("only", "only one"), ("same", "same")]),
+                (&two, &[("a", "a two"), ("only", "only two"), ("other", "a one")]),
+                (&three, &[("a", "a three"), ("same", "same")]),
+            ],
+        );
+        let has = |text: &str| objects.has(&sha256_bytes(text.as_bytes()));
+        assert_eq!(
+            drop_superseded(&data, &three).unwrap(),
+            Dropped { files: 1, bytes: 5 }
+        );
+        assert!(!has("a two"));
+        for kept in ["a one", "a three", "same", "only one", "only two"] {
+            assert!(has(kept), "{kept}");
+        }
+        for id in [&one, &two, &three] {
+            for (rel, rec) in Baseline::load_or_new(&data, id).unwrap().files {
+                assert!(
+                    objects.has(&rec.sha256),
+                    "build {} names a missing {rel}",
+                    id.build_id
+                );
+            }
+        }
+        let older = older_originals(&data, &three, "only");
+        let builds: Vec<&str> = older.iter().map(|(b, _)| b.as_str()).collect();
+        assert_eq!(builds, ["2", "1"], "the newest record still comes first");
+        assert_eq!(drop_superseded(&data, &three).unwrap(), Dropped::default());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn an_older_original_stays_while_something_may_need_it() {
+        let (one, two) = (build(1), build(2));
+        let files: [(&Identity, &[(&str, &str)]); 2] = [(&one, &[("a", "old")]), (&two, &[("a", "new")])];
+        let old = sha256_bytes(b"old");
+        let case = |name: &str, change: &dyn Fn(&Path, &Objects)| {
+            let (data, objects) = backed_up(name, &files);
+            change(&data, &objects);
+            let dropped = drop_superseded(&data, &two);
+            assert!(objects.has(&old), "{name}");
+            if let Ok(d) = dropped {
+                assert_eq!(d, Dropped::default(), "{name}");
+            }
+            std::fs::remove_dir_all(&data).ok();
+        };
+        case("installed", &|data, _| {
+            let exe = data.join("other.exe");
+            std::fs::write(&exe, "").unwrap();
+            let known = BTreeMap::from([(
+                exe.display().to_string(),
+                ("stamp".to_owned(), one.exe_sha256.clone()),
+            )]);
+            crate::write_json(&data.join(EXE_HASHES_FILE), &known).unwrap();
+        });
+        case("journal", &|data, _| {
+            let mut j = crate::game_folder::journal::Journal::create(data, "p", "1", true).unwrap();
+            j.entries.push(crate::game_folder::journal::Entry {
+                seq: 0,
+                op: crate::game_folder::journal::Op::ReplaceFile,
+                path: "a".into(),
+                before: Some(old.clone()),
+                after: None,
+                state: crate::game_folder::journal::State::Done,
+            });
+            j.save().unwrap();
+        });
+        case("no backup", &|_, objects| {
+            std::fs::remove_file(objects.path(&sha256_bytes(b"new"))).unwrap();
+        });
+        case("cut short", &|_, objects| {
+            std::fs::write(objects.path(&sha256_bytes(b"new")), "n").unwrap();
+        });
+        case("unreadable", &|data, _| {
+            let other = data.join("baseline/3-333333333333");
+            std::fs::create_dir_all(&other).unwrap();
+            std::fs::write(other.join("baseline.json"), "{").unwrap();
+        });
+        case("rebuilding", &|data, _| {
+            std::fs::write(Baseline::path(data, &two), "{").unwrap();
+            Baseline::load_or_new(data, &two).unwrap();
+        });
+        case("no record", &|data, _| {
+            std::fs::remove_file(Baseline::path(data, &two)).unwrap();
+        });
     }
 
     #[test]
