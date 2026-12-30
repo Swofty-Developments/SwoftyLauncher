@@ -1,10 +1,12 @@
 use std::path::Path;
 
 use swofty_core::diagnostics::launch;
+use swofty_core::game_folder::journal::{Journal, Op};
 use swofty_core::platform::app_control::Block;
 use swofty_core::store::Store;
 
 use super::import_retry::{IMPORT_RETRY_SECS, RetryGate, should_retry_import};
+use super::restore::clear_after_restore;
 use super::run::{
     cause_first, crash, explain, failure_line, launch_failure, not_started, run_args, short_drives,
 };
@@ -499,4 +501,70 @@ fn the_play_bar_says_an_empty_panic_whole() {
         "Swofty stopped before the game started, and there is little room left. Drive C has 1.2 GB free. Free up \
          space there, then press Play again. Settings > Storage shows what takes it"
     );
+}
+
+/// A data folder with something in its build cache, and a game folder to restore.
+fn cache_and_game(name: &str) -> (std::path::PathBuf, Store, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("swofty-launcher-clear-{name}-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join(swofty_core::GAME_EXE), "exe").unwrap();
+    let data = root.join("data");
+    std::fs::create_dir_all(data.join("cache")).unwrap();
+    std::fs::write(data.join("cache/file"), [0; 10]).unwrap();
+    let store = Store::new(data);
+    (root, store, game)
+}
+
+#[test]
+fn clear_cache_restores_an_open_or_damaged_journal_first() {
+    for name in ["none", "open", "damaged"] {
+        let (root, store, game) = cache_and_game(name);
+        match name {
+            "open" => {
+                Journal::create(&store.root, "default", "test", true).unwrap();
+            }
+            "damaged" => {
+                std::fs::create_dir_all(Journal::dir(&store.root)).unwrap();
+                std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
+            }
+            _ => {}
+        }
+        assert_eq!(clear_after_restore(&store, Some(game)), Ok(10), "{name}");
+        assert!(!store.root.join("cache/file").exists(), "{name}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn clear_cache_names_what_could_not_be_restored_and_clears_nothing() {
+    let (root, store, game) = cache_and_game("left");
+    std::fs::write(game.join("changed.bin"), "someone else's").unwrap();
+    let mut journal = Journal::create(&store.root, "default", "test", true).unwrap();
+    journal
+        .begin_all([(
+            Op::ReplaceFile,
+            "changed.bin".to_owned(),
+            Some("a".repeat(64)),
+            Some("b".repeat(64)),
+        )])
+        .unwrap();
+    journal.done(0).unwrap();
+    journal.commit().unwrap();
+    let why = clear_after_restore(&store, Some(game)).unwrap_err();
+    assert!(why.contains("changed.bin"), "{why}");
+    assert!(store.root.join("cache/file").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn clear_cache_without_a_game_folder_keeps_the_cache_while_a_journal_is_left() {
+    let (root, store, _) = cache_and_game("lost");
+    let journal = Journal::create(&store.root, "default", "test", true).unwrap();
+    assert!(clear_after_restore(&store, None).is_err());
+    assert!(store.root.join("cache/file").exists());
+    journal.close().unwrap();
+    assert_eq!(clear_after_restore(&store, None), Ok(10));
+    std::fs::remove_dir_all(root).unwrap();
 }

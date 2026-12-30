@@ -26,6 +26,23 @@ fn guard_file(data: &Path) -> Result<std::fs::File> {
         .map_err(io_err(&path))
 }
 
+/// Whether a journal says mods are still applied to the game folder. A journal is only `<id>.json`: a damaged
+/// one set aside and the temporary file of a write that stopped stay in the folder for good, and restoring the
+/// game folder, which checks every original game file, is what answers for those.
+pub fn applied(data: &Path) -> Result<bool> {
+    let journals = Journal::dir(data);
+    if !journals.try_exists().map_err(io_err(&journals))? {
+        return Ok(false);
+    }
+    for entry in std::fs::read_dir(&journals).map_err(io_err(&journals))? {
+        let path = entry.map_err(io_err(&journals))?.path();
+        if path.extension().is_some_and(|x| x == "json") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Clear generated files after the game folder has been restored. Backups,
 /// saves, installed addons and addon data all live outside this directory.
 pub fn clear(data: &Path) -> Result<u64> {
@@ -35,16 +52,7 @@ pub fn clear(data: &Path) -> Result<u64> {
     if !crate::platform::process::game_processes().is_empty() {
         return Err(Error::Other("Close F1 25 before clearing the cache".into()));
     }
-    let journals = Journal::dir(data);
-    let pending = if journals.try_exists().map_err(io_err(&journals))? {
-        std::fs::read_dir(&journals)
-            .map_err(io_err(&journals))?
-            .next()
-            .is_some()
-    } else {
-        false
-    };
-    if pending {
+    if applied(data)? {
         return Err(Error::Other(
             "Restore the game folder before clearing the cache: applied mods may still use these files"
                 .into(),
@@ -185,6 +193,21 @@ mod tests {
         );
         assert_eq!(std::fs::read(root.join("cache/file")).unwrap(), b"keep");
         journal.close().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_journal_set_aside_or_half_written_does_not_block() {
+        let root = scratch("leftover");
+        std::fs::create_dir_all(root.join("cache")).unwrap();
+        std::fs::write(root.join("cache/file"), [0; 10]).unwrap();
+        let journals = Journal::dir(&root);
+        std::fs::create_dir_all(&journals).unwrap();
+        for name in ["a.json.corrupt-1", "b.json.unreadable-1", "c.json.tmp"] {
+            std::fs::write(journals.join(name), b"").unwrap();
+        }
+        assert!(!applied(&root).unwrap());
+        assert_eq!(clear(&root).unwrap(), 10);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -124,7 +124,7 @@ impl Shell {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let shell = shell.clone();
             alert.title(tr("Clear the build cache?"))
-                .description(tr("Your installed addons, profiles, saves and backups stay. The next Play will take longer while generated files are rebuilt."))
+                .description(tr("Your installed addons, profiles, saves and backups stay. Mods still applied to the game folder are removed first. The next Play will take longer while generated files are rebuilt."))
                 .footer(Answers::new(tr("Clear cache")))
                 .on_ok(move |_, window, cx| {
                     shell.update(cx, |s, cx| s.clear_build_cache(window, cx)).ok();
@@ -152,10 +152,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move {
-                    let _helpers = store.helpers().pause();
-                    swofty_core::cache::cleanup::clear(&store.root)
-                })
+                .spawn(async move { crate::services::game::clear_build_cache(&store) })
                 .await;
             this.update_in(cx, |s, window, cx| {
                 s.settings.clearing = false;
@@ -169,7 +166,7 @@ impl Shell {
                     ),
                     Err(e) => {
                         crate::app::app_log::action("clear build cache").failed(&e);
-                        window.notify(Notification::error(e.to_string()), cx);
+                        window.notify(Notification::error(e), cx);
                     }
                 }
                 super::Settings::measure(s, cx);
