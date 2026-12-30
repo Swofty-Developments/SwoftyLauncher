@@ -114,16 +114,17 @@ void tell(uint64_t still, bool cars_read, const char *screens, uint32_t cars, ui
           uint32_t released, uint64_t now)
 {
     static char text[4096];
-    if (cars_read)
+    if (cars_read) {
         swofty::log("[race-watch] the race has not started moving: no car has moved and there has been no lap, pit or flag "
                     "change for %llu s with the HUD up",
                     (unsigned long long)(still / 1000));
-    else
-        swofty::log("[race-watch] the race has not started moving: no car has completed a lap for %llu s with the HUD up "
-                    "(the cars' movement and the flags are not read in this session)",
-                    (unsigned long long)(still / 1000));
-    swofty::log("[race-watch] a player waiting on the grid, in the garage or in the pause menu gives these lines too; "
-                "nothing is changed");
+        swofty::log("[race-watch] a player waiting on the grid, in the garage or in the pause menu gives these lines too; "
+                    "nothing is changed");
+    } else {
+        swofty::log("[race-watch] no lap completed for %llu s", (unsigned long long)(still / 1000));
+        swofty::log("[race-watch] a long lap is a normal reason, as is a player waiting on the grid, in the garage or in the "
+                    "pause menu (the cars' movement and the flags are not read in this session); nothing is changed");
+    }
     runtime::load_stall_describe(text, sizeof text);
     log_lines(text);
     log_lines(screens);

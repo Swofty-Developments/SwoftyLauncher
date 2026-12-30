@@ -171,10 +171,10 @@ int main()
         CHECK(!v.off(1, 500, ms));
         CHECK(v.on(1, 1000) && !v.on(1, 2000) && v.on(2, 3000));
         v.line("loading screen", text, sizeof text, 61000);
-        CHECK(!std::strcmp(text, "loading screen still open for 60 s\n"));
-        CHECK(v.off(1, 62000, ms) && ms == 61000);
+        CHECK(!std::strcmp(text, "loading screen switched on 59 s ago, no off seen\n"));
+        CHECK(v.off(1, 62000, ms) && ms == 60000); // timed from the repeated on
         v.line("loading screen", text, sizeof text, 63000);
-        CHECK(!std::strcmp(text, "loading screen still open for 60 s\n"));
+        CHECK(!std::strcmp(text, "loading screen switched on 60 s ago, no off seen\n"));
         CHECK(v.off(2, 64000, ms) && ms == 61000);
         v.line("loading screen", text, sizeof text, 70000);
         CHECK(!std::strcmp(text, "loading screen closed 6 s ago\n"));

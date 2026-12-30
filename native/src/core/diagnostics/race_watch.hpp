@@ -20,7 +20,7 @@ void race_watch_laps_read();
 void race_watch_cars(const swofty_core::live::Snapshot &published);
 // Once a frame.
 void race_watch_tick();
-// "loading screen still open for N s" and the like, or nothing when none has been on. Takes no lock.
+// "loading screen switched on N s ago, no off seen" and the like, or nothing when none has been on. Takes no lock.
 size_t loading_view_report(char *out, size_t cap);
 
 }

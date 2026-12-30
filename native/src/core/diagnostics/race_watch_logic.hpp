@@ -159,12 +159,14 @@ private:
 // stopped for good.
 class OpenViews {
 public:
-    // False when this one is already on, or there is no room for it.
+    // False when this one was already on, which refreshes its time, or there is no room for it.
     bool on(uintptr_t view, uint64_t now)
     {
-        for (const Slot &s : slots_)
-            if (s.view.load() == view)
+        for (Slot &s : slots_)
+            if (s.view.load() == view) {
+                s.since.store(now);
                 return false;
+            }
         for (Slot &s : slots_) {
             uintptr_t free = 0;
             if (s.view.compare_exchange_strong(free, view)) {
@@ -201,7 +203,7 @@ public:
         const uint64_t closed = closed_.load();
         int n = 0;
         if (oldest)
-            n = std::snprintf(out, cap, "%s still open for %llu s\n", what,
+            n = std::snprintf(out, cap, "%s switched on %llu s ago, no off seen\n", what,
                               (unsigned long long)(now > oldest ? (now - oldest) / 1000 : 0));
         else if (closed)
             n = std::snprintf(out, cap, "%s closed %llu s ago\n", what,

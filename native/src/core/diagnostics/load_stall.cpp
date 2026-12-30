@@ -12,7 +12,6 @@
 #include "core/frontend/view_state.hpp"
 #include "core/render/d3d12_hooks.hpp"
 #include "core/diagnostics/race_watch.hpp"
-#include "core/diagnostics/race_watch.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
@@ -406,6 +405,10 @@ void load_stall_game_line(const char *line)
 
 void load_stall_describe(char *out, size_t cap)
 {
+    if (!armed.load(std::memory_order_relaxed)) {
+        std::snprintf(out, cap, "flows and newest screen: not recorded (the load-stall watch is not running)\n");
+        return;
+    }
     std::lock_guard<std::mutex> g(lock);
     watch.describe(out, cap, GetTickCount64());
 }
