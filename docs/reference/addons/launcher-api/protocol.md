@@ -147,6 +147,7 @@ $DATA/cache/addons/<id>/helper.log      stderr, replaced each time the plugin st
 - On Windows the process gets no console window. On Linux and macOS the launcher sets the program's execute bit when it is missing.
 - It keeps running until the launcher exits or the addon is reinstalled. It should exit when stdin closes.
 - Play builds in a process of its own, and the helpers that process started are stopped before F1 25 starts. A helper the build starts must not leave work running for the game.
+- 30 seconds into a game the launcher stops the helpers it has only asked for views and summaries, besides the one whose page is open. Opening the page starts the helper again. `SWOFTY_HELPERS_IN_GAME=1` keeps them running.
 - The launcher asks for a section's `view` at start, when the section opens, after a change, and after an [`invalidate`](./live-pages). It keeps the last view and shows it at once while it asks for a new one. While another call is running, such as an `import` or a `build`, it shows the last view and asks again afterwards.
 - It asks for a `summary` only when the plugin is already running and idle; a summary never starts the plugin. While the plugin is busy, the profile card keeps its last summary.
 

@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
@@ -112,6 +112,10 @@ pub struct HelperAddon {
     stale: Arc<Mutex<Option<Stale>>>,
     paused: Arc<AtomicUsize>,
     settled: Duration,
+    /// A call other than a view or a summary was made, so the program may hold something to keep.
+    used: AtomicBool,
+    /// Stopped by [`Self::rest`] and not started since.
+    rested: AtomicBool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +170,8 @@ impl HelperAddon {
             stale: Arc::default(),
             paused: Arc::default(),
             settled: reads::SETTLED,
+            used: AtomicBool::new(false),
+            rested: AtomicBool::new(false),
         })
     }
 
@@ -206,6 +212,30 @@ impl HelperAddon {
 
     pub fn stop(&self) {
         *self.lock() = Run::Idle;
+    }
+
+    /// Stops a running, idle program that has only been asked for views and summaries, and says whether it did.
+    /// It never waits for a call in progress. The next call starts the program again.
+    pub fn rest(&self) -> bool {
+        if self.used.load(Ordering::SeqCst) {
+            return false;
+        }
+        let mut run = match self.run.try_lock() {
+            Ok(run) => run,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        if !matches!(*run, Run::Live(_)) {
+            return false;
+        }
+        *run = Run::Idle;
+        self.rested.store(true, Ordering::SeqCst);
+        true
+    }
+
+    /// Whether [`Self::rest`] stopped the program and nothing has started it since.
+    pub fn rested(&self) -> bool {
+        self.rested.load(Ordering::SeqCst)
     }
 
     fn paused(&self) -> bool {
@@ -326,6 +356,10 @@ impl HelperAddon {
         if let Run::Dead(e, _) = &*run {
             return Err(swofty_addon::Error::Other(e.clone()));
         }
+        if !matches!(call, Call::View { .. } | Call::Summary { .. }) {
+            self.used.store(true, Ordering::SeqCst);
+        }
+        self.rested.store(false, Ordering::SeqCst);
         if matches!(*run, Run::Idle) {
             if self.paused() {
                 return Err(swofty_addon::Error::Other(format!(

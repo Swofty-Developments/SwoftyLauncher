@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::shell::notices::{Notification, Notify};
 use crate::ui::scale::px;
@@ -38,7 +39,13 @@ pub(crate) struct AddonViews {
     ticking: bool,
     /// Live polls so far; every fourth one also ticks the open section.
     polls: u64,
+    /// When the running game was first seen, and whether idle helpers were stopped for it.
+    game_since: Option<Instant>,
+    rested: bool,
 }
+
+/// How long into the game the helpers nothing uses are stopped. `SWOFTY_HELPERS_IN_GAME=1` keeps them running.
+const REST_AFTER: Duration = Duration::from_secs(30);
 
 pub(crate) type Shared = Arc<Mutex<Option<(f32, String)>>>;
 
@@ -161,6 +168,8 @@ pub(crate) struct ViewsNeeds<'a> {
     pub(crate) install: Option<Install>,
     /// The game folders are known, so helper sections can load before they open.
     pub(crate) detected: bool,
+    /// The game runs.
+    pub(crate) running: bool,
     /// The section open on screen.
     pub(crate) open: Option<usize>,
 }
@@ -174,6 +183,7 @@ impl shell_host::Host<AddonViews> for Shell {
     fn split(&mut self) -> (&mut AddonViews, ViewsNeeds<'_>) {
         let open = self.open_section();
         let install = self.game.panel_install();
+        let running = crate::features::ads::release::Slots::game_runs(self) == Some(true);
         (
             &mut self.addon_views,
             ViewsNeeds {
@@ -181,6 +191,7 @@ impl shell_host::Host<AddonViews> for Shell {
                 library: &self.library,
                 install,
                 detected: self.game.detected,
+                running,
                 open,
             },
         )
@@ -209,13 +220,23 @@ impl AddonViews {
         }
         views.views.retain(|k, _| keys.contains(k));
         let prefetch = needs.detected;
+        // A helper stopped for the game is started again only by its open page.
+        let rested = |addon: &str| {
+            needs.running
+                && registry
+                    .get(addon)
+                    .and_then(|e| e.plugin.as_ref())
+                    .is_some_and(|p| p.rested())
+        };
         let sections: Vec<(String, String)> = library
             .sections
             .iter()
             .enumerate()
             .filter(|(i, _)| only.is_none_or(|o| o == *i))
             .filter(|(i, s)| {
-                open == Some(*i) || prefetch || !registry.get(&s.addon).is_some_and(|e| e.helper)
+                open == Some(*i)
+                    || (prefetch && !rested(&s.addon))
+                    || !registry.get(&s.addon).is_some_and(|e| e.helper)
             })
             .map(|(_, s)| (s.addon.clone(), s.spec.id.clone()))
             .collect();
@@ -271,9 +292,34 @@ impl AddonViews {
         let views = host.split().0;
         views.polls += 1;
         let ticks = views.polls.is_multiple_of(4);
+        Self::rest_helpers(host);
         Self::refresh_stale(host, cx);
         if ticks {
             Self::tick(host, cx);
+        }
+    }
+
+    fn rest_helpers<H: shell_host::Host<Self>>(host: &mut H) {
+        let (views, needs) = host.split();
+        if !needs.running {
+            (views.game_since, views.rested) = (None, false);
+            return;
+        }
+        let since = *views.game_since.get_or_insert_with(Instant::now);
+        if views.rested || since.elapsed() < REST_AFTER {
+            return;
+        }
+        views.rested = true;
+        if std::env::var_os("SWOFTY_HELPERS_IN_GAME").is_some_and(|v| v == "1") {
+            return;
+        }
+        let open = needs.open.and_then(|i| needs.library.sections.get(i));
+        let stopped = needs.store.helpers().rest(open.map(|s| s.addon.as_str()));
+        if stopped > 0 {
+            crate::app::app_log::note(&format!(
+                "stopped {stopped} idle add-on helpers after {} s of the game",
+                REST_AFTER.as_secs()
+            ));
         }
     }
 

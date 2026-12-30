@@ -44,6 +44,14 @@ impl Helpers {
         Some(helper)
     }
 
+    /// Stops the helper programs that [`HelperAddon::rest`] can, besides `open`'s, and says how many.
+    pub fn rest(&self, open: Option<&str>) -> usize {
+        let all: Vec<_> = self.all.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        all.iter()
+            .filter(|h| Some(h.manifest.id.as_str()) != open && h.rest())
+            .count()
+    }
+
     /// Stops every helper program and keeps them from starting until the
     /// returned guard drops: a helper holds folders the restore must remove.
     pub fn pause(&self) -> Pause {
