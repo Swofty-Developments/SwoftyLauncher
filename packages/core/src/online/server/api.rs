@@ -16,6 +16,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(4);
 /// A timing mark is only worth its stamp while it is fresh, so it does not wait long for an answer.
 const TICK_TIMEOUT: Duration = Duration::from_secs(2);
 const GAME_TIMEOUT: Duration = Duration::from_secs(5);
+/// The method [`Api::request`] takes for a `POST` that changes nothing on the server, see [`pool::post_that_reads`].
+const READING_POST: &str = "POST (reads)";
 const BOARD_TIMEOUT: Duration = Duration::from_secs(15);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const REPLAY_TIMEOUT: Duration = Duration::from_secs(600);
@@ -260,10 +262,12 @@ impl Api {
         Ok(answer.receipt)
     }
 
-    /// One in-game request of the bridge: `{status, body}` as the server built it for the game.
+    /// One in-game request of the bridge: `{status, body}` as the server built it for the game. The game asks four
+    /// times in a row while it loads a track, so the ones known to only read share a connection.
     pub fn game_f1os(&self, request: &Value) -> Result<Value, ApiError> {
-        let body = ("application/json".to_owned(), request.to_string().into_bytes());
-        self.send("POST", "/v1/tt/game/f1os", Some(body), GAME_TIMEOUT)
+        let (path, body) = ("/v1/tt/game/f1os", request.to_string().into_bytes());
+        let method = if only_reads(request) { READING_POST } else { "POST" };
+        self.request(method, path, &[], "application/json", &body, GAME_TIMEOUT)
     }
 
     /// What the server offers as the integrity module: its version, size, hash and signature. `timeout` is
@@ -562,6 +566,7 @@ impl Api {
             "PUT" => dress(ureq::put(&url), &all, timeout).send(bytes),
             "PATCH" => dress(ureq::patch(&url), &all, timeout).send(bytes),
             "DELETE" => dress(ureq::delete(&url).force_send_body(), &all, timeout).send(bytes),
+            READING_POST => pool::post_that_reads(&url, bytes, |post| dress(post, &all, timeout)),
             _ => dress(ureq::post(&url), &all, timeout).send(bytes),
         };
         let mut response =
@@ -604,6 +609,14 @@ impl Boards for Api {
     }
 }
 
+/// Whether an in-game request is one of those that change nothing on the server. One it doesn't know may.
+fn only_reads(request: &Value) -> bool {
+    matches!(
+        request["method"].as_str(),
+        Some("GetBinaryDataForUser" | "GetTTLeaderboard")
+    )
+}
+
 fn gzip(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     enc.write_all(bytes)?;
@@ -613,6 +626,14 @@ fn gzip(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
 #[cfg(test)]
 pub(in crate::online) mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_in_game_lookups_may_be_sent_twice() {
+        let reads = |method: &str| only_reads(&serde_json::json!({ "method": method }));
+        assert!(reads("GetTTLeaderboard") && reads("GetBinaryDataForUser"));
+        assert!(!reads("AddLeaderboardEntry") && !reads("GetSomethingNew"));
+        assert!(!only_reads(&serde_json::json!({})));
+    }
 
     #[test]
     fn no_way_to_the_server_is_told_from_a_slow_one() {
