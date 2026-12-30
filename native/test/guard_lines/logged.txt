@@ -118,7 +118,7 @@
 [log career/myteam_vehicle_guard.cpp]
 [myteam] save: My Team vehicle base %llu (stat id %u) uses vehicle '%s' from %s (%s), which is not in the game data (no entrants.vehicles row; the addon is off or gone); the base is skipped and the rest of the career loads. Turn %s back on, or if it is on, add that engine back in its settings, to bring this car back%s
 [myteam] save: My Team vehicle base %llu (stat id %u) uses vehicle '%s', which is not in the game data (no entrants.vehicles row; the addon that adds it is off or gone); the base is skipped and the rest of the career loads. Turn that addon back on to bring this car back%s
-[myteam] save: My Team vehicle base %llu (stat id %u) uses vehicle '%s', whose row index reads as missing; it is not a known addon's vehicle or its entrants.vehicles row is in the game data, so the game's own load runs for it
+[myteam] save: My Team vehicle base %llu (stat id %u) uses vehicle '%s', whose row index reads as missing; its entrants.vehicles row is in the game data, or the database or the car's name can't be read, so the game's own load runs for it
 
 [log career/myteam_vehicle_heal.cpp]
 [myteam] heal: the player's My Team car (custom vehicle %u) is missing from the save and no stock My Team car is loaded to rebuild it from (%s; entrants %p: stock table %p with %zu slots, My Team table %p with %zu slots); the career fails as before

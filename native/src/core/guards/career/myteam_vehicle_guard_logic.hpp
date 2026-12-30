@@ -62,9 +62,10 @@ template <class Mem> bool skip_base(Mem &mem, uint64_t rsp, uint64_t row, Skip &
     out.index = base;
     out.stat_id = stat_id(saved);
     out.label.clear();
-    if (!mem.u64(rsp + FRAME_LABEL, label) || !label || !mem.text(label, out.label) || out.label.empty())
+    bool named = mem.u64(rsp + FRAME_LABEL, label) && label && mem.text(label, out.label) && !out.label.empty();
+    if (!named)
         out.label = "(unreadable)";
-    if (!(addon_for(out.label) || mem.forced(out.label)) || mem.vehicle_row(out.label) != Row::missing) {
+    if (!named || mem.vehicle_row(out.label) != Row::missing) {
         out.left = true;
         return false;
     }
