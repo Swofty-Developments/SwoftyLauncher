@@ -120,6 +120,12 @@ pub fn heal_stale(data: &Path, game: &Game, rel: &str) -> Result<Option<String>>
     let mut baseline = Baseline::load_or_new(data, &game.identity)?;
     let path = game.dir.join(rel);
     let now = crate::game_folder::baseline::sha256_opt(&path)?;
+    if let Some(now) = &now
+        && crate::game_folder::placed::Placed::load(data)?.wrote(rel, now)
+    {
+        eprintln!("heal: {rel} is left as it is: the launcher wrote the game folder's copy itself");
+        return Ok(None);
+    }
     let recorded = baseline.files.get(rel).map(|r| r.sha256.clone());
     let Some(stale) = recorded.clone().or_else(|| now.clone()) else {
         return Ok(None);
