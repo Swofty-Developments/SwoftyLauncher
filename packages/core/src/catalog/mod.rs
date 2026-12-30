@@ -3,6 +3,7 @@
 //! downloads checked against the size and SHA-256 the registry lists.
 
 pub(crate) mod delta;
+pub mod featured;
 pub mod media;
 pub mod modpacks;
 pub mod pending;
