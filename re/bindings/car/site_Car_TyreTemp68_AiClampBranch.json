@@ -9,7 +9,7 @@
   "level": "L2",
   "subsystem": "car",
   "evidence": "decomp:own disasm of Car_Tyre_UpdateTemperature 0x1446b7b70-0x1446b8205;xref:0x1446b8031",
-  "notes": "jne (2 bytes, 75) after cmp [car+0x124],1 (1 = AI, CarTyreState.car): not taken for an AI car, which then clamps the new value of the tyre state float +0x68 unless car+0x134 bit 0x20 is set; writing EB sends AI cars the other cars' way"
+  "notes": "jne (2 bytes, 75) after cmp [car+0x124],1 (1 = AI, CarTyreState.car): not taken for an AI car, which then keeps the new +0x68 between min(old,+0xc0) and max(old,+0xc0); car+0x134 bit 0x20 lowers the floor to 0, the ceiling stays; writing EB sends AI cars the other cars' way"
  },
  "signature": {
   "id": "car.tyre_temp68_ai_clamp_branch",
