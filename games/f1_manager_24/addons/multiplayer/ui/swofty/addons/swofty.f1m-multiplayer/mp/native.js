@@ -335,6 +335,11 @@ define([], function () {
         return Class;
     }
 
+    // The tutorial's layer is up with nothing in it while the tutorial has nothing to say.
+    function speaks(layer) {
+        return TUTORIAL_SHOWS.some(function (name) { return layer.getElementsByClassName(name).length > 0; });
+    }
+
     function layerOpen(limit) {
         if (typeof document === "undefined" || !document.getElementsByClassName)
             return false;
@@ -342,7 +347,7 @@ define([], function () {
         var list = box ? box.children : [];
         for (var i = 0; i < list.length; i++) {
             var p = list[i].getAttribute("layerPriority");
-            if (p === null || p === "" || Number(p) <= limit)
+            if ((p === null || p === "" || Number(p) <= limit) && (Number(p) !== TUTORIAL_LAYER || speaks(list[i])))
                 return true;
         }
         return false;
@@ -354,7 +359,7 @@ define([], function () {
         return Array.prototype.some.call((box && box.children) || [], function (layer) {
             var p = Number(layer.getAttribute("layerPriority"));
             if (p === TUTORIAL_LAYER)
-                return TUTORIAL_SHOWS.some(function (name) { return layer.getElementsByClassName(name).length > 0; });
+                return speaks(layer);
             return p <= DIALOG_LAYER && p !== SAVING_LAYER;
         });
     }

@@ -177,6 +177,14 @@ test("the screen watcher names screens, survives its own error and lets go", asy
     assert.equal(heard.size, 0);
 });
 
+test("the tutorial's layer counts as open only while it says something", () => {
+    for (const [shows, open] of [[[], false], [["TutorialsModule_root"], false], [["TutorialComms_root"], true], [["HelpScreen_root"], true]]) {
+        const w = world();
+        w.layers.push({ getAttribute: () => "9", getElementsByClassName: (name) => (shows.includes(name) ? [{}] : []) });
+        assert.equal(w.n.dialogOpen(), open, String(shows));
+    }
+});
+
 test("a dialog layer counts as open, a toast layer does not", () => {
     const w = world();
     assert.equal(w.n.dialogOpen(), false);
