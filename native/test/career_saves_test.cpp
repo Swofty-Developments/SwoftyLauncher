@@ -573,6 +573,14 @@ static void calendar_needs()
     expect(ix.to_json().find("\"calendar\":") != std::string::npos, "a proven need notes that it is a calendar need too");
     ix.calendar_needs("m:3", why, true, {}, active);
     expect(ix.to_json().find("\"calendar\":") == std::string::npos, "the note goes with the calendar entry");
+    std::string track(cs::CALENDAR_TRACK_WHY);
+    ix.calendar_needs("m:4", track, true, {"x.cal"}, active);
+    ix.calendar_needs("m:4", why, true, {"x.cal"}, active);
+    change = ix.calendar_needs("m:4", track, true, {}, active);
+    expect(change.removed.empty() && why_of(ix, "m:4", "x.cal") == why,
+           "a track need that ends leaves the race dates need noted on it");
+    expect(ix.calendar_needs("m:4", why, true, {}, active).removed == std::vector<std::string>{"x.cal"},
+           "which goes when the dates do");
     ix.calendar_needs("m:2", why, true, {}, active);
     expect(ix.to_json().find("null") == std::string::npos, "a career with no calendar need gets no empty addons field");
 }

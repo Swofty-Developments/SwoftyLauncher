@@ -365,13 +365,22 @@ pub fn resume_needs(
                         dates: only_dates(a),
                     },
                 })
+                .collect::<Vec<_>>();
+            let missing_rows = missing_rows(c, rows, installed);
+            // A career that lacks rows too can break, not only lose its dates.
+            let addons = addons
+                .into_iter()
+                .map(|a| ResumeNeed {
+                    dates: a.dates && missing_rows.is_none(),
+                    ..a
+                })
                 .collect();
             Some(CareerNeeds {
                 key,
                 career: c.career.clone(),
                 mode_label: mode_label(c, installed),
                 addons,
-                missing_rows: missing_rows(c, rows, installed),
+                missing_rows,
                 missing_mode: None,
                 unowned: false,
             })

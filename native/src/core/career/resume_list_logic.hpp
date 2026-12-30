@@ -36,6 +36,7 @@ struct Entry {
     std::string group, game_mode;
     // The addons the career lacks, when all it lacks is addons that own its race dates.
     std::string dates_without;
+    size_t dates_count = 0;
 };
 
 struct Selection {
@@ -68,6 +69,7 @@ inline std::vector<Entry> parse(std::string_view text)
             only_dates =
                 only_dates && a["state"].str() == std::string("Off") && a["dates"].type == json::Value::Bool && a["dates"].b;
             r.dates_without += (r.dates_without.empty() ? "" : ", ") + std::string(a["name"].str());
+            r.dates_count++;
         }
         if (!only_dates)
             r.dates_without.clear();
@@ -162,7 +164,7 @@ inline Action press(const Entry &e)
 inline std::string dialog_text(const Entry &e, std::string_view language = {})
 {
     if (!e.dates_without.empty())
-        return dates_need::lose_text(e.dates_without, language);
+        return dates_need::lose_text(e.dates_without, e.dates_count, language);
     return "This career does not match this profile's add-ons (" + e.status + "). Loading it anyway can break it.";
 }
 
