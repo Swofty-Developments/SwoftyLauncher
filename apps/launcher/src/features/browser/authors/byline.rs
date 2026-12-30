@@ -102,7 +102,7 @@ impl Shell {
             })),
         };
         let credit = a.owner().zip(a.credit()).map(|(owner, credit)| {
-            let tip = credit_tip(&owner.name, &credit);
+            let tip = credit_tip(&owner.name, credit);
             div()
                 .id(SharedString::from(format!("{key}-credit")))
                 .flex_shrink_0()
@@ -153,7 +153,7 @@ impl Shell {
             }));
         };
         let credit = a.credit().map(|credit| {
-            let tip = credit_tip(&owner.name, &credit);
+            let tip = credit_tip(&owner.name, credit);
             div()
                 .id(SharedString::from(format!("{key}-credit")))
                 .min_w_0()
