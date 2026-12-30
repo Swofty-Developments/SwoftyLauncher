@@ -78,7 +78,7 @@ pub(super) fn build_saves_untimed(
     let plain = loc.as_ref().and_then(|l| build_plain(&root, &l.source, &given));
     let broken = loc
         .as_ref()
-        .filter(|_| own_store && !game_running)
+        .filter(|_| own_store && !game_running && team_carry::enabled())
         .map(|l| team_carry::broken(&root, &l.source, team_carry::enabled()))
         .unwrap_or_default();
     let snaps = vault.as_ref().and_then(|v| v.list().ok()).unwrap_or_default();
