@@ -354,7 +354,7 @@ impl Shell {
         let ordered = seasons_first(&m.addons, |id| {
             self.browser
                 .find(id)
-                .is_some_and(|a| a.category() == Category::Seasons)
+                .is_some_and(|a| a.category() == Some(Category::Seasons))
         });
         let cells: Vec<Stateful<Div>> = ordered
             .into_iter()

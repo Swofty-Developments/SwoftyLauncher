@@ -14,7 +14,6 @@ use swofty_core::game::GameId;
 use swofty_core::manifest::Category;
 use swofty_i18n::tr;
 
-use super::authors::View;
 use super::*;
 use crate::services::library::Type;
 use crate::shell::{Page, Shell};
