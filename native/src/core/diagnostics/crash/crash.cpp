@@ -234,6 +234,7 @@ void crash_attach(SwoftyApi *a, const std::wstring &dir)
             continue;
         prune(d, L"crash-*.txt", KEEP_REPORTS);
         prune(d, L"crash-*.dmp", KEEP_DUMPS);
+        prune(d, L"crash-*.dmp.part", 0);
         prune(d, L"jump-*.txt", KEEP_EARLY);
     }
     AddVectoredExceptionHandler(1, veh);
