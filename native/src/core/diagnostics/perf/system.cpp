@@ -464,7 +464,7 @@ void launched(const std::vector<memory::Process> &all, Minute &m)
             continue;
         memory::Process read = p;
         read_memory(h, read);
-        if (read.readable)
+        if (read.readable && read.private_bytes)
             memory::add(m.launched, memory::launched_as(p.name, image_path(h)), read.private_bytes);
         CloseHandle(h);
     }

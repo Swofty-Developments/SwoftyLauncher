@@ -114,10 +114,16 @@ pub(crate) fn play(
         watch.restart();
     }
     let via_ea = ea.is_some();
+    let memory_off = std::env::var("SWOFTY_PERF_MEMORY").is_ok_and(|v| v == "0")
+        || config
+            .launch
+            .env
+            .get("SWOFTY_PERF_MEMORY")
+            .is_some_and(|v| v == "0");
     let mut memory_said = Instant::now();
     let mut tick = || {
         watch.tick();
-        if memory_said.elapsed() >= Duration::from_secs(60) {
+        if !memory_off && memory_said.elapsed() >= Duration::from_secs(60) {
             memory_said = Instant::now();
             if let Some(line) = launcher_memory::line(&store.addons_dir()) {
                 say("memory", &line);

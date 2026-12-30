@@ -104,6 +104,7 @@ UNITS = [
     Unit('dred', 'GPU device removal report unit test'),
     Unit('report_text', 'Crash report section text unit test'),
     Unit('code_bytes', 'Crash report game code unit test'),
+    Unit('loader_memory', "Loader memory line unit test (private bytes, else the working set)"),
     Unit('lost_code', 'Crash at an address without code unit test'),
     Unit('hook_set', 'Core mixin set state unit test'),
     Unit('binding_policy', 'Binding drop policy unit test'),

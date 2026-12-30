@@ -197,6 +197,9 @@ inline std::string mib(uint64_t bytes) { return std::to_string(bytes / MIB); }
 
 inline std::string in_processes(unsigned n) { return n > 1 ? " in " + std::to_string(n) : std::string(); }
 
+// The log cuts a line at 2048 bytes, so the entries that do not fit are counted instead.
+constexpr size_t LINE_ROOM = 1800;
+
 // Empty when the game sees none of them, as under Wine.
 inline std::string launched_line(double secs, std::vector<Group> groups)
 {
@@ -207,9 +210,17 @@ inline std::string launched_line(double secs, std::vector<Group> groups)
     for (const Group &g : groups)
         total += g.bytes;
     std::string out =
-        "[perf] last " + pace::num("%.0f", secs) + " s: launcher processes, MiB private: " + mib(total) + " in all;";
-    for (size_t i = 0; i < groups.size(); i++)
-        out += (i ? ", " : " ") + groups[i].name + " " + mib(groups[i].bytes) + in_processes(groups[i].count);
+        "[perf] last " + pace::num("%.0f", secs) + " s: launcher processes, MiB private commit: " + mib(total) + " in all;";
+    for (size_t i = 0; i < groups.size(); i++) {
+        std::string entry = (i ? ", " : " ") + groups[i].name + " " + mib(groups[i].bytes) + in_processes(groups[i].count);
+        if (out.size() + entry.size() > LINE_ROOM) {
+            uint64_t rest = 0;
+            for (size_t j = i; j < groups.size(); j++)
+                rest += groups[j].bytes;
+            return out + ", and " + std::to_string(groups.size() - i) + " more not named (" + mib(rest) + ")";
+        }
+        out += entry;
+    }
     return out;
 }
 

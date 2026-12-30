@@ -310,7 +310,15 @@ static void memory_launched()
     CHECK(!mem::is_launchers(all[0], by_pid) && !mem::is_launchers(all[3], by_pid));
     CHECK(mem::launched_line(60, {}).empty());
     CHECK_EQ(mem::launched_line(60, {{"cli", 30 * MB, 1}, {"web views", 300 * MB, 11}}),
-             "[perf] last 60 s: launcher processes, MiB private: 330 in all; web views 300 in 11, cli 30");
+             "[perf] last 60 s: launcher processes, MiB private commit: 330 in all; web views 300 in 11, cli 30");
+    std::vector<mem::Group> many(100, mem::Group{"helper swofty.an-addon-with-a-long-id", 10 * MB, 1});
+    std::string cut = mem::launched_line(60, many);
+    size_t named = 0;
+    for (size_t at = cut.find("helper "); at != std::string::npos; at = cut.find("helper ", at + 1))
+        named++;
+    CHECK(cut.size() < 2000);
+    CHECK(cut.find(", and " + std::to_string(100 - named) + " more not named (" + std::to_string(10 * (100 - named)) + ")") !=
+          std::string::npos);
 }
 
 static void memory_watch()
