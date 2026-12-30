@@ -265,7 +265,7 @@ fn yielding(plan: &Plan, file: &Element, stock: &Element) -> (Plan, usize) {
 /// A root holding only `section`'s elements.
 fn part(root: &Element, section: &str) -> Element {
     Element {
-        kind: root.kind,
+        kind: Kind::Element,
         pad: 0,
         name: Vec::new(),
         attrs: Vec::new(),
