@@ -295,19 +295,22 @@ inline std::vector<Seed> venue_bases()
     return out;
 }
 
-// The records the core declares from the database: stock rows (a stock track an older track replaces is the older
-// one's, not a stock row; any other row one fills stays, offered nowhere, so that its slot resolves), data blocks of
-// stock rows, and the older tracks as <addon>/<code>. An older track's record names no base or slot that is not seeded:
-// such a name would make it invalid.
+// The records the core declares from the database: stock rows, data blocks of stock rows, and the older tracks as
+// <addon>/<code>. The database is the built one, so a row an older track holds is its, not a stock row: unless it is
+// dormant, or is one the game ships (the older track names it as its slot) and not a stock track, which stays, offered
+// nowhere, so that the slot resolves. An older track's record names no base or slot that is not seeded: such a name
+// would make it invalid.
 inline Seeds seeds(const Scan &s, const std::vector<Older> &older)
 {
     Seeds out;
-    std::set<std::string> older_codes;
-    for (auto &o : older)
+    std::set<std::string> older_codes, older_slots;
+    for (auto &o : older) {
         older_codes.insert(o.code);
+        older_slots.insert(o.slot);
+    }
     for (auto &r : s.rows) {
         bool filled = older_codes.count(r.code) > 0;
-        if (filled && is_stock_track(r.code))
+        if (filled && !is_dormant(r.code) && (is_stock_track(r.code) || !older_slots.count("game/" + r.code)))
             continue;
         std::vector<std::string> provides;
         const VenueSeed *v = stock_venue(r.code);

@@ -756,11 +756,14 @@ static void filled_slot_tests(const Fixture &f, const std::string &regs)
         {"addon":"mod.older","code":"monaco","name":"Monaco 1990","base":"game/monaco","slot":"game/monaco","stat_id":5},
         {"addon":"mod.older","code":"korea","name":"Korea","base":"game/monaco","slot":null,"stat_id":46}]})",
                                           "p");
+    // The core scans the built database, where track.add has put a row for a code the game does not ship.
+    s.rows.push_back({"korea", 46});
     declare_tracks(regs);
     auto &st = registry::store();
     tk::declare_venues(st);
     tk::declare_seeds(st, tk::seeds(s, older.tracks));
     st.end_register();
+    check(st.get("track", "game/korea").status != registry::Status::ok, "a row an imported track added is not a stock one");
     for (const char *code : {"suzuka24", "miami24"}) {
         registry::Record own = st.get("track", std::string("mod.older/") + code);
         check(own.status == registry::Status::ok, std::string("an imported track on the row ") + code + " is a valid record");
