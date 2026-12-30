@@ -810,6 +810,8 @@ The keys choose the series and season. Choose any valid source filename inside t
 | `f1_2026` | `videos/track_map/26/swofty/<addon id>/<code>.bk2` | `videos/track_select/26/<code>.bk2` |
 | `f2` | `videos/track_map/swofty/f2/<addon id>/<code>.bk2` | No F2 Time Trial |
 
+The game reads up to 63 bytes of a circuit intro path after `videos/`. If the 2026 or F2 path would exceed that limit, Swofty uses the same short filename for all three intros in their respective folders. It replaces `<addon id>/<code>` with the first 32 hex digits of the SHA-256 digest of the plain F1 path after `videos/`. The addon ID, track code and Time Trial filenames stay the same.
+
 - A string `video` supplies both F1 seasons. Either F1 key can stand in for the other. The F1 World opening uses the plain F1 file. F2 always requires an explicit `video.f2` for its map. An F2-only video leaves the track's F1 `TrackVideo` row alone.
 - `time_trial_video` accepts a string or the two F1 keys. The 2026 background can fall back to `f1`. A background supplied only for 2026 stays in that box. The track must offer Time Trial.
 - Each video must be inside the addon, end in `.bk2`, start with `KB2` and fit in 256 MiB. A map also needs a readable frame count and frame rate. The installed 1920×1080 maps run for about 16 seconds. Most run at 30 fps and some F2 maps at 50 fps. Render the map, corner numbers and DRS zones before [encoding it as Bink 2](/make/startup-video#_3-encode-bink-2).
