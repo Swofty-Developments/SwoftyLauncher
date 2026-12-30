@@ -342,12 +342,26 @@ fn a_journal_for_a_folder_that_is_gone_leaves_a_newer_build_alone_and_closes() {
     assert!(Journal::open(&f.data).unwrap().is_empty());
 }
 
+/// Puts the fixture's modded files in the journal's own folder, a second copy of the game, and leaves the current
+/// one with a file of the same name that no journal of its own names.
+fn second_copy(f: &Stranded) -> PathBuf {
+    let other = f.root.join("old/F1 25");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::rename(&f.game.dir, &other).unwrap();
+    std::fs::create_dir_all(&f.game.dir).unwrap();
+    std::fs::write(f.game.dir.join(crate::GAME_EXE), "another exe").unwrap();
+    std::fs::write(f.game.dir.join("a.erp"), "mod-a").unwrap();
+    let mut j = Journal::open(&f.data).unwrap().remove(0);
+    j.build_id = Game::locate(&f.data, other.clone()).unwrap().identity.build_id;
+    j.save().unwrap();
+    other
+}
+
 #[test]
-fn a_journal_whose_folder_still_has_the_game_treats_pending_files_as_its_own() {
-    let f = Stranded::new("still-there", "1");
-    let old = f.root.join("old/F1 25");
-    std::fs::create_dir_all(&old).unwrap();
-    std::fs::write(old.join(crate::GAME_EXE), "exe").unwrap();
+fn a_journal_of_another_copy_is_rolled_back_in_that_copy() {
+    let f = Stranded::new("two-copies", "1");
+    let other = second_copy(&f);
+    crate::game_folder::recovery::claim_owner(&f.data, &other);
     let rolled = Installer::new(&f.data, &f.game).roll_back(true).unwrap();
     let mut drift = rolled[0].drift.clone();
     drift.sort_by_key(|d| d.to_string());
@@ -358,8 +372,39 @@ fn a_journal_whose_folder_still_has_the_game_treats_pending_files_as_its_own() {
             Drift::LeftInPlace("swofty/d.dll".into()),
         ]
     );
-    assert_eq!(f.read("e.erp").as_deref(), Some("orig-e"));
+    let there = |rel: &str| std::fs::read_to_string(other.join(rel)).ok();
+    assert_eq!(there("a.erp").as_deref(), Some("orig-a"));
+    assert_eq!(
+        there("e.erp").as_deref(),
+        Some("orig-e"),
+        "a pending step is its own"
+    );
+    assert_eq!(there("swofty/c.dll"), None);
+    assert!(!other.join(crate::game_folder::recovery::OWNER_FILE).exists());
+    assert_eq!(
+        f.read("a.erp").as_deref(),
+        Some("mod-a"),
+        "this copy is not touched"
+    );
     assert!(Journal::open(&f.data).unwrap().is_empty());
+}
+
+#[test]
+fn another_copys_retained_install_stays_until_everything_is_rolled_back() {
+    let f = Stranded::new("two-retained", "1");
+    let other = second_copy(&f);
+    let mut j = Journal::open(&f.data).unwrap().remove(0);
+    for i in 0..j.entries.len() {
+        j.done(i).unwrap();
+    }
+    j.retained_build = Some("build".into());
+    j.commit().unwrap();
+    let inst = Installer::new(&f.data, &f.game);
+    assert!(inst.roll_back_preserving(true, true).unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(other.join("a.erp")).unwrap(), "mod-a");
+    assert_eq!(inst.roll_back(false).unwrap().len(), 1);
+    assert_eq!(std::fs::read_to_string(other.join("a.erp")).unwrap(), "orig-a");
+    assert_eq!(f.read("a.erp").as_deref(), Some("mod-a"));
 }
 
 #[test]

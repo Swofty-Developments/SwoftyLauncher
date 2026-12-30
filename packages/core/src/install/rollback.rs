@@ -6,11 +6,13 @@ use std::path::{Path, PathBuf};
 
 use super::files::drop_partial;
 use super::wine_override::remove_override;
-use super::{Drift, Installer, RolledBack};
+use super::{Drift, Game, Installer, RolledBack};
 use crate::diagnostics::phases;
 use crate::game_folder::baseline::Hashes;
+use crate::game_folder::copies::same_dir;
 use crate::game_folder::journal::{Journal, Op, State};
 use crate::game_folder::placed::{self, Placed};
+use crate::game_folder::recovery;
 use crate::parallel::{DELETING, over_files};
 use crate::stdlib::careers;
 use crate::{Result, addons::storage as addon_storage, io_err, with_retry};
@@ -62,15 +64,26 @@ impl<'a> Installer<'a> {
         hashes: &mut Hashes,
     ) -> Result<Vec<RolledBack>> {
         let mut out = Vec::new();
+        let mut visited = Vec::new();
         for j in Journal::open(self.data)? {
-            if (sessions_only && !j.session)
-                || (keep_retained && j.retained_build.is_some() && self.owns_session(&j))
-            {
+            if sessions_only && !j.session {
+                continue;
+            }
+            let other = match self.other_copy(&j) {
+                // Its files are left to the data folder playing there, and its journal stays open.
+                Some(dir) if recovery::refuse_foreign_session(self.data, dir).is_err() => continue,
+                Some(dir) => Some(Game::locate(self.data, dir.to_path_buf())?),
+                None => None,
+            };
+            let there = other.as_ref().map(|game| Installer::new(self.data, game));
+            let home = there.as_ref().unwrap_or(self);
+            if keep_retained && j.retained_build.is_some() && home.owns_session(&j) {
                 continue;
             }
             let (id, profile, session) = (j.id.clone(), j.profile.clone(), j.session);
             let changes = j.entries.len();
-            let (drift, kept) = self.rollback(j, hashes)?;
+            let (drift, kept) = home.rollback(j, hashes)?;
+            visited.extend(other.as_ref().map(|game| game.dir.clone()));
             out.push(RolledBack {
                 id,
                 profile,
@@ -80,10 +93,24 @@ impl<'a> Installer<'a> {
                 kept,
             });
         }
-        if Journal::open(self.data)?.is_empty() {
-            crate::game_folder::recovery::release_owner(self.data, &self.game.dir)?;
+        let left = Journal::open(self.data)?;
+        for dir in std::iter::once(&self.game.dir).chain(&visited) {
+            let open = left
+                .iter()
+                .any(|j| same_dir(j.game.as_deref().unwrap_or(&self.game.dir), dir));
+            if !open {
+                recovery::release_owner(self.data, dir)?;
+            }
         }
         Ok(out)
+    }
+
+    /// The game folder `j` was written for, when that is not this one and still has the game. Its journal is
+    /// rolled back there: this folder never got those files.
+    fn other_copy<'j>(&self, j: &'j Journal) -> Option<&'j Path> {
+        j.game
+            .as_deref()
+            .filter(|was| was.join(crate::GAME_EXE).is_file() && !same_dir(was, &self.game.dir))
     }
 
     /// A journal written for a game folder that no longer has the game, as
@@ -91,9 +118,9 @@ impl<'a> Installer<'a> {
     /// Only the files here that still hold exactly what it wrote are its to
     /// roll back; the rest stay and are reported.
     pub(super) fn stranded(&self, j: &Journal) -> bool {
-        j.game.as_deref().is_some_and(|was| {
-            !was.join(crate::GAME_EXE).is_file() && !crate::game_folder::copies::same_dir(was, &self.game.dir)
-        })
+        j.game
+            .as_deref()
+            .is_some_and(|was| !was.join(crate::GAME_EXE).is_file() && !same_dir(was, &self.game.dir))
     }
 
     pub(super) fn save_session_changes(&self, j: &Journal) -> Result<Vec<String>> {
