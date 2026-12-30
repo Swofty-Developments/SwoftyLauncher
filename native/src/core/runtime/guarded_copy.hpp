@@ -1,4 +1,6 @@
 #pragma once
+#include "core/runtime/pages.hpp"
+
 #include <windows.h>
 
 #include <cstdint>
@@ -14,9 +16,12 @@ template <class T> bool guarded_copy(uintptr_t at, T &out)
            got == sizeof(T);
 }
 
-// The same for a write to the game's heap.
+// The same for a write to the game's heap, only where the page is writable as it is: WriteProcessMemory would otherwise
+// make a protected page writable for the moment of the write.
 template <class T> bool guarded_store(uintptr_t at, const T &value)
 {
+    if (!pages::read_write_span(at, sizeof(T)))
+        return false;
     SIZE_T put = 0;
     BOOL ok = WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(at), &value, sizeof(T), &put);
     return ok != 0 && put == sizeof(T);

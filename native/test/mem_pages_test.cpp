@@ -94,6 +94,24 @@ int main()
     expect(mem::readable(gone + 0x10, 1), "a page freed after it was last checked still answers readable");
     expect(!runtime::guarded_copy(uintptr_t(gone + 0x10), type), "and a guarded copy of it fails without a fault");
 
+    auto *stored = static_cast<char *>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    auto *word = reinterpret_cast<uint32_t *>(stored);
+    DWORD protection = 0;
+    auto protection_of = [](const void *p) {
+        MEMORY_BASIC_INFORMATION info{};
+        return VirtualQuery(p, &info, sizeof info) == sizeof info ? info.Protect : 0;
+    };
+    mem::invalidate();
+    expect(runtime::guarded_store(uintptr_t(word), 7u) && *word == 7, "a guarded store writes a writable page");
+    VirtualProtect(stored, 0x1000, PAGE_READONLY, &protection);
+    expect(!runtime::guarded_store(uintptr_t(word), 8u) && *word == 7 && protection_of(word) == PAGE_READONLY,
+           "and refuses a read-only page, which stays read-only");
+    VirtualProtect(stored, 0x1000, PAGE_EXECUTE_READ, &protection);
+    expect(!runtime::guarded_store(uintptr_t(word), 8u) && *word == 7 && protection_of(word) == PAGE_EXECUTE_READ,
+           "and an executable page, whose protection is not lifted");
+    VirtualFree(stored, 0, MEM_RELEASE);
+    expect(!runtime::guarded_store(uintptr_t(word), 8u), "and a freed page, without a fault");
+
     auto *fresh = static_cast<char *>(VirtualAlloc(nullptr, 0x4000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     expect(mem::readable(fresh + 0x2000, 8), "a committed page never touched (not resident) is readable");
 

@@ -159,6 +159,7 @@ struct Write {
     Identity who{};
     uintptr_t session = 0;
     uint32_t session_id = 0;
+    bool torn = false; // one of the two values is written and the other is not, by a write of the core's that failed
 };
 
 struct Plan {
@@ -194,7 +195,8 @@ inline Plan plan(const std::vector<Target> &targets, const std::vector<Entrant> 
     for (const Entrant &e : entrants) {
         bool held = false;
         for (const Write &w : kept)
-            if (w.at == e.at && w.vehicle_after == e.vehicle_ref && w.livery_after == e.customisation) {
+            if (w.at == e.at && ((w.vehicle_after == e.vehicle_ref && w.livery_after == e.customisation) ||
+                                 (w.torn && (w.vehicle_after == e.vehicle_ref || w.livery_after == e.customisation)))) {
                 held = true;
                 break;
             }
@@ -275,15 +277,25 @@ template <class Read, class Store> Move move_write(Write &w, bool back, Read &&r
     w.at = at;
     uint32_t from_vehicle = back ? w.vehicle_after : w.vehicle_before, to_vehicle = back ? w.vehicle_before : w.vehicle_after;
     uint32_t from_livery = back ? w.livery_after : w.livery_before, to_livery = back ? w.livery_before : w.livery_after;
-    if (vehicle == to_vehicle && livery == to_livery)
+    if (vehicle == to_vehicle && livery == to_livery) {
+        w.torn = false;
         return Move::there;
-    if (vehicle != from_vehicle || livery != from_livery)
+    }
+    bool ours = w.torn ? (vehicle == from_vehicle || vehicle == to_vehicle) && (livery == from_livery || livery == to_livery)
+                       : vehicle == from_vehicle && livery == from_livery;
+    if (!ours)
         return Move::changed;
+    Move failed = w.torn ? Move::torn : Move::refused;
     if (!store(at + VEHICLE_REF, to_vehicle))
-        return Move::refused;
-    if (store(at + CUSTOMISATION, to_livery))
+        return failed;
+    if (store(at + CUSTOMISATION, to_livery)) {
+        w.torn = false;
         return Move::done;
-    return store(at + VEHICLE_REF, from_vehicle) ? Move::refused : Move::torn;
+    }
+    if (store(at + VEHICLE_REF, vehicle))
+        return failed;
+    w.torn = true;
+    return Move::torn;
 }
 
 // The writes in the game's memory now, and those put back for a save that are written again after it.
@@ -305,7 +317,7 @@ inline std::string skip_line(const Write &w, Move move, bool back)
     if (move == Move::changed)
         return who + "holds something else since; left as it is";
     if (move == Move::torn)
-        return who + "was left with one of its two values written";
+        return who + "was left with one of its two values written; the next put back tries both again";
     return who + (back ? "could not be written; it keeps the override's car, in a save too"
                        : "could not be written; it keeps the team's car");
 }
@@ -345,8 +357,11 @@ template <class Read, class Store> Moved write_again(Writes &s, Read &&read, Sto
         if (m == Move::done || m == Move::there) {
             out.done += m == Move::done;
             s.kept.push_back(w);
-        } else
-            out.skipped.push_back(skip_line(w, m, false));
+            continue;
+        }
+        out.skipped.push_back(skip_line(w, m, false));
+        if (m == Move::torn)
+            s.kept.push_back(w);
     }
     s.taken.clear();
     return out;

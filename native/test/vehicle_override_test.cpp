@@ -179,6 +179,7 @@ struct Game {
     static constexpr uintptr_t SESSION = 0x10000, LIST = 0x20000, MOVED = 0x30000;
     std::map<uintptr_t, uint64_t> mem;
     std::set<uintptr_t> locked;
+    int stores_left = -1; // below zero: no limit
 
     void record(uintptr_t at, uint16_t driver, uint16_t seat, uint32_t vehicle, uint32_t livery)
     {
@@ -208,8 +209,9 @@ struct Game {
     auto store()
     {
         return [this](uintptr_t at, uint32_t v) {
-            if (locked.count(at))
+            if (locked.count(at) || !stores_left)
                 return false;
+            stores_left -= stores_left > 0;
             mem[at] = v;
             return true;
         };
@@ -304,6 +306,31 @@ static void put_back_tests()
         vo::Moved m = vo::write_again(s, g.read(), g.store());
         expect(m.done == 0 && m.skipped.size() == 2 && own(g, A) && own(g, B) && s.kept.empty() && s.taken.empty(),
                "a write that cannot be made again leaves the team's car, never half of the override");
+    }
+    {
+        Game g;
+        vo::Writes s = written();
+        g.stores_left = 1;
+        vo::Moved m = vo::take_back(s, g.read(), g.store());
+        expect(m.done == 0 && g.vehicle(B) == vo::ref_of(300) && g.livery(B) == vo::NO_KEY && s.kept.size() == 2,
+               "a put back that cannot undo its first value leaves the record torn and kept");
+        vo::Plan p = vo::plan({target("x", 0, 300, 301)}, {entrant(B, 300, 1, vo::NO_KEY)}, s.kept);
+        expect(p.writes.empty() && p.kept == 1, "a fill does not take a torn record for a new one");
+        g.stores_left = -1;
+        m = vo::take_back(s, g.read(), g.store());
+        expect(m.done == 2 && own(g, A) && own(g, B) && s.kept.empty(), "the next put back finishes it");
+    }
+    {
+        Game g;
+        vo::Writes s = written();
+        vo::take_back(s, g.read(), g.store());
+        g.stores_left = 1;
+        vo::Moved m = vo::write_again(s, g.read(), g.store());
+        expect(m.done == 0 && g.vehicle(B) == vo::ref_of(301) && g.livery(B) == 0x00070000u && own(g, A) && s.kept.size() == 1,
+               "a write again that cannot undo its first value keeps the torn record");
+        g.stores_left = -1;
+        m = vo::take_back(s, g.read(), g.store());
+        expect(m.done == 1 && own(g, B) && s.kept.empty(), "and the next put back gives it the team's car");
     }
 }
 

@@ -42,9 +42,10 @@
 // the session's end, and before every career save (career.saving, fired by the save splice), then written again after
 // it (career.saved), so a save does not hold an override's vehicle ref. Saves run on worker threads, so records are
 // read and written through copies that fail instead of faulting. Each record is found again by its session, driver, team
-// and seat before it is written, and keeps both values or neither; one that is skipped is logged, and a save holds
-// whatever that record holds. Refused in Time Trial (its own fill), online modes and shared sessions (a local car would
-// desync the other players), and in a career while the save splice is not armed.
+// and seat before it is written, and gets both values or neither (one left half written is kept for the next put back);
+// one that is skipped is logged, and a save holds whatever that record holds. Refused in Time Trial (its own fill),
+// online modes and shared sessions (a local car would desync the other players), and in a career while the save splice
+// is not armed.
 //
 // SWOFTY_VEHICLE_OVERRIDE=1 turns it on (off by default: the swap is static-only so far). `[vehicle-override]` lines.
 
@@ -231,6 +232,8 @@ void write_locked(const char *when)
         vo::Move m = vo::move_write(w, false, read_game, write_game);
         if (m != vo::Move::done && m != vo::Move::there) {
             skipped.push_back(vo::skip_line(w, m, false));
+            if (m == vo::Move::torn)
+                writes.kept.push_back(w);
             continue;
         }
         writes.kept.push_back(w);
