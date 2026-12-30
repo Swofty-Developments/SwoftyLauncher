@@ -104,6 +104,36 @@ fn the_complete_copy_under_a_short_one_is_used() {
 }
 
 #[test]
+fn pixels_swapped_under_another_addons_larger_header_give_way_to_its_copy() {
+    let root = std::env::temp_dir().join(format!("swofty-erpshort-swap-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.erp"), archive(vec![paint(64, 1, 4096)])).unwrap();
+    std::fs::write(root.join("fix.erp"), archive(vec![paint(128, 1, 16_384)])).unwrap();
+    std::fs::write(root.join("pixels.bin"), [7u8; 1000]).unwrap();
+    let original = |rel: &str| root.join(rel);
+    let mut b = ErpBuild::new(&original);
+    for (addon, op) in [
+        ("fix", r#""op":"put-resource","source":"fix.erp""#),
+        (
+            "livery",
+            r#""op":"replace-resource","source":"pixels.bin","fragment":1"#,
+        ),
+    ] {
+        let ops = erp_ops(&format!(
+            r#"{{"schema_version":1,"ops":[{{{op},"erp":"a.erp","resource":"{PAINT}"}}]}}"#
+        ));
+        b.apply_for(&ops[0], addon, &|s: &Source| Ok(s.resolve(&root)?))
+            .unwrap();
+    }
+    let left = b.drop_short_textures().unwrap();
+    std::fs::remove_dir_all(&root).ok();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].origin, "livery");
+    assert_eq!(left[0].instead.as_deref(), Some("fix"));
+}
+
+#[test]
 fn two_short_copies_give_way_to_the_games_own() {
     let (pixels, left, _) = built(
         "both",
