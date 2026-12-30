@@ -330,30 +330,33 @@ pub fn lonely_bases(
         let Some(base) = installed.get(*id) else {
             continue;
         };
-        if has_own_pages(base) {
+        if has_own_pages(base) || base.requires.iter().any(|r| r.id != CORE_ID) {
             continue;
         }
-        let category = catalog
-            .iter()
-            .find(|a| a.id == *id)
-            .and_then(|a| a.category.as_deref());
+        let listed = catalog.iter().find(|a| a.id == *id);
+        let category = listed.and_then(|a| a.category.as_deref());
         let needs = |a: &&crate::catalog::Addon| {
             a.id != *id
                 && a.newest()
                     .and_then(|v| v.requires.as_ref())
                     .is_some_and(|rs| rs.iter().any(|r| r.id == *id))
         };
-        let family: Vec<&crate::catalog::Addon> = catalog
+        let on_it: Vec<&crate::catalog::Addon> = catalog
             .iter()
             .filter(needs)
             .filter(|a| category.is_none() || a.category.as_deref() == category)
+            .collect();
+        let family: Vec<&crate::catalog::Addon> = on_it
+            .iter()
+            .copied()
+            .filter(|a| listed.is_none_or(|own| same_publisher(own, a)))
             .collect();
         if family.len() < 2 {
             continue;
         }
         let used = enabled.iter().filter_map(|e| installed.get(*e)).any(|m| {
             m.requires.iter().any(|r| r.id == *id)
-                && (family.iter().any(|a| a.id == m.id) || !catalog.iter().any(|a| a.id == m.id))
+                && (on_it.iter().any(|a| a.id == m.id) || !catalog.iter().any(|a| a.id == m.id))
         });
         if !used {
             let mut names: Vec<String> = family.iter().map(|a| a.name.clone()).collect();
@@ -362,6 +365,21 @@ pub fn lonely_bases(
         }
     }
     out
+}
+
+fn same_publisher(a: &crate::catalog::Addon, b: &crate::catalog::Addon) -> bool {
+    let ids = |x: &crate::catalog::Addon| -> Vec<String> {
+        x.publisher
+            .iter()
+            .chain(&x.publishers)
+            .map(|p| p.id.clone())
+            .collect()
+    };
+    let (ours, theirs) = (ids(a), ids(b));
+    if ours.is_empty() || theirs.is_empty() {
+        return a.author.trim().eq_ignore_ascii_case(b.author.trim());
+    }
+    ours.iter().any(|id| theirs.contains(id))
 }
 
 fn has_own_pages(m: &AddonManifest) -> bool {
@@ -764,6 +782,45 @@ mod tests {
             .is_empty()
         );
         assert!(lonely_bases(&profile(&["cs.base", "a.local"]), &installed, &catalog).is_empty());
+    }
+
+    #[test]
+    fn other_publishers_addons_do_not_make_a_base_shared() {
+        let catalog: Vec<crate::catalog::Addon> = serde_json::from_value(serde_json::json!([
+            {"id": "s.real", "name": "Real Liveries", "author": "Swofty", "category": "cars",
+             "publisher": {"id": "1", "name": "swofty"},
+             "versions": [{"version": "1.0.0", "size": 1, "sha256": "x", "url": "u"}]},
+            {"id": "a.specials", "name": "F10 Specials", "author": "Swofty", "category": "cars",
+             "publisher": {"id": "2", "name": "a"},
+             "versions": [{"version": "1.0.0", "size": 1, "sha256": "x", "url": "u", "requires": [{"id": "s.real"}]}]},
+            {"id": "b.barcode", "name": "F10 Barcode", "author": "b", "category": "cars",
+             "publisher": {"id": "3", "name": "b"},
+             "versions": [{"version": "1.0.0", "size": 1, "sha256": "x", "url": "u", "requires": [{"id": "s.real"}]}]}
+        ]))
+        .unwrap();
+        let installed = BTreeMap::from([m(CORE_ID, ""), m("s.real", "")]);
+        assert!(lonely_bases(&profile(&["s.real"]), &installed, &catalog).is_empty());
+
+        let mut own = catalog.clone();
+        for a in &mut own[1..] {
+            a.author = "another spelling".into();
+            a.publishers = own_publishers(&catalog[0]);
+        }
+        assert_eq!(lonely_bases(&profile(&["s.real"]), &installed, &own).len(), 1);
+
+        let part = BTreeMap::from([
+            m(CORE_ID, ""),
+            m("s.season", ""),
+            m(
+                "s.real",
+                r#","requires":[{"id":"swofty.core"},{"id":"s.season"}]"#,
+            ),
+        ]);
+        assert!(lonely_bases(&profile(&["s.real"]), &part, &own).is_empty());
+    }
+
+    fn own_publishers(a: &crate::catalog::Addon) -> Vec<crate::catalog::Publisher> {
+        a.publisher.iter().cloned().collect()
     }
 
     #[test]
