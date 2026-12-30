@@ -3431,6 +3431,16 @@
   border: 0;
 }
 
+.pub-page .pub-subs-set legend.pub-label {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+
+.pub-page .pub-subs-set legend.pub-label + * {
+  clear: left;
+}
+
 .pub-page .pub-subs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -3446,12 +3456,16 @@
 
 .pub-page .pub-subs label {
   display: flex;
+  align-items: flex-start;
   gap: 0.6rem;
   cursor: pointer;
 }
 
 .pub-page .pub-subs input {
-  margin-top: 0.3rem;
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin: 0.25rem 0 0;
 }
 
 .pub-page .pub-subs label:has(input:disabled) {
@@ -3462,6 +3476,10 @@
 .pub-page .pub-subs strong,
 .pub-page .pub-subs small {
   display: block;
+}
+
+.pub-page .pub-subs strong {
+  line-height: 1.4rem;
 }
 
 .pub-page .pub-subs small {
