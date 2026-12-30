@@ -30,7 +30,7 @@ pub fn is_apple_double(name: &str) -> bool {
 }
 
 /// A texture of an addon's file whose data does not match its header.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShortTexture {
     pub addon: String,
     /// The file that holds it, inside one of the addon's folders.

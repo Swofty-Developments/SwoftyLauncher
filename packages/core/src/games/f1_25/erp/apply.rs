@@ -120,6 +120,7 @@ impl ErpBuild<'_> {
                 "{erp}: {resource} was already written by {earlier}; the add-resource from {origin} replaces it"
             ));
         }
+        self.keep_earlier(op, origin)?;
         let whole = whole_write(op).filter(|(_, r)| crate::ui::merge::Kind::of(r).is_some());
         let before = match whole {
             Some((erp, resource)) if self.merge_ui => self.earlier_whole(erp, resource, origin)?,

@@ -30,6 +30,32 @@ pub(in crate::games::f1_25::build) fn missing_resource(
     )
 }
 
+/// An addon's texture that was left out, with the car it belongs to when its path names one.
+pub(in crate::games::f1_25::build) fn incomplete_texture(
+    name: &str,
+    left: &crate::erp::LeftOut,
+    instead: Option<&str>,
+) -> String {
+    let mut parts = left.resource.trim_start_matches("eaid://").split('/');
+    let package = parts.next().unwrap_or_default();
+    let team = parts.clone().skip_while(|p| *p != "teams").nth(1);
+    let file = left.resource.rsplit('/').next().unwrap_or(&left.resource);
+    let file = file.split('.').next().unwrap_or(file);
+    let which = match team {
+        Some(team) => format!(
+            "{file}, on the {} car ({})",
+            team.replace('_', " "),
+            package.trim_end_matches("_vehicle_package").replace('_', " ")
+        ),
+        None => format!("{file}, in {}", left.erp),
+    };
+    let shown = instead.map_or_else(|| "the game's own".to_owned(), |other| format!("{other}'s"));
+    format!(
+        "{name}: left out one incomplete texture, {which}, which would crash the game. You see {shown} instead; \
+         the rest of {name} is in"
+    )
+}
+
 /// The refusal for two addons that add the same entry.
 pub(in crate::games::f1_25::build) fn duplicate_entry(
     later: &str,

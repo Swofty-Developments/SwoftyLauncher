@@ -14,6 +14,7 @@ mod index;
 mod ops;
 pub(crate) mod pack;
 mod place;
+mod short;
 mod slices;
 mod stats;
 mod templates;
@@ -34,6 +35,7 @@ pub use self::index::{
     overlay_names, served_at_runtime,
 };
 pub use self::ops::{addon_of, contested_ui, reads, unsupported, writes};
+pub use self::short::LeftOut;
 pub use self::slices::SliceMerge;
 pub(crate) use self::slices::view_mismatch;
 pub use self::stats::{
@@ -68,6 +70,7 @@ pub struct ErpBuild<'a> {
     notes: Vec<String>,
     kept: HashSet<(String, String)>,
     held: Vec<Held>,
+    earlier: HashMap<(String, String), Vec<short::Earlier>>,
     baseline: Option<&'a dyn Fn(&str) -> PathBuf>,
     merge_ui: bool,
     whole: HashMap<(String, String), Vec<(String, Pkg)>>,
@@ -107,6 +110,7 @@ impl<'a> ErpBuild<'a> {
             notes: Vec::new(),
             kept: HashSet::new(),
             held: Vec::new(),
+            earlier: HashMap::new(),
             baseline: None,
             merge_ui: true,
             whole: HashMap::new(),
