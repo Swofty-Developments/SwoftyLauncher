@@ -50,6 +50,8 @@ pub(crate) fn play(
         return Err(already_running(store, pid, "close it before launching it again"));
     }
     g.check_start_space()?;
+    // The build's addon helpers would otherwise hold their memory for as long as F1 25 runs.
+    store.helpers().stop_all();
     let session = SessionDir::open(store, game, request, args)?;
     let dir = session.dir.as_path();
     let cmd = parse_steam_command(&args.steam_command);

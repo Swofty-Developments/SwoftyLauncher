@@ -56,11 +56,20 @@ impl Helpers {
     pub fn pause_besides(&self, caller: Option<&str>) -> Pause {
         self.paused.fetch_add(1, Ordering::SeqCst);
         let pause = Pause(self.paused.clone());
+        self.stop_besides(caller);
+        pause
+    }
+
+    /// Stops every helper program. The next call to one starts it again.
+    pub fn stop_all(&self) {
+        self.stop_besides(None);
+    }
+
+    fn stop_besides(&self, caller: Option<&str>) {
         let all: Vec<_> = self.all.lock().unwrap_or_else(|e| e.into_inner()).clone();
         for h in all.iter().filter(|h| Some(h.manifest.id.as_str()) != caller) {
             h.stop();
         }
-        pause
     }
 
     pub fn forget(&self, id: &str) {
