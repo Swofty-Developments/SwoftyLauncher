@@ -900,7 +900,7 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
             else if (r == "team.garage")
                 lower_garage(id, *rec, lookup, read, plan, &dropped);
             else if (r == "track.sponsors")
-                lower_sponsors(id, *rec, lookup, read, plan);
+                lower_sponsors(id, *rec, lookup, read, plan, &dropped);
             else if (r == "content.box_assets")
                 lower_box_assets(id, *rec, lookup, read, plan, &dropped);
             else if (r == "rules.drs")
