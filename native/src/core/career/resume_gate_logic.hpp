@@ -165,7 +165,7 @@ inline std::string needs_text(const Entry &e)
 inline std::string prompt_text(const Entry &e, std::string_view language = {})
 {
     if (only_dates(e))
-        return dates_need::lose_text(join(missing(e)), language) + " " + dates_need::words(language).again;
+        return dates_need::lose_text(join(missing(e)), missing(e).size(), language) + " " + dates_need::words(language).again;
     return needs_text(e) + " Loading it can break it. Press the career again to load it anyway, or press Back.";
 }
 
@@ -175,7 +175,7 @@ constexpr const char *STOCK_TITLE_KEY = "lng_homescreen_driver_career";
 inline std::string dialog_text(const Entry &e, std::string_view language = {})
 {
     if (only_dates(e))
-        return dates_need::lose_text(join(missing(e)), language);
+        return dates_need::lose_text(join(missing(e)), missing(e).size(), language);
     return needs_text(e) + " Loading it anyway can break it.";
 }
 

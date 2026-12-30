@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <psapi.h>
 #include <sddl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 #include "data_folder.h"
 #include "alog.h"
 #include "stack_room.h"
+#include "loader_memory.h"
 #include "supported_builds.h"
 #include "build_gate.h"
 #include "pe_imports.h"
@@ -258,6 +260,8 @@ static SwoftyCoreCommitFn core_commit;
 static SwoftyCoreStageFn core_stage;
 typedef int (*PostfxInitLegacyFn)(SwoftyAddonInitFn, const SwoftyApi *);
 static PostfxInitLegacyFn core_postfx_init_legacy;
+typedef int (*SwoftyCoreExpectedFaultFn)(DWORD code);
+static SwoftyCoreExpectedFaultFn core_expected_fault;
 static HMODULE core_module;
 static struct {
     wchar_t name[MAX_PATH];
@@ -291,6 +295,14 @@ static void finish_init(const wchar_t *name, const char *symbol, int r)
         addons_ready++;
 }
 
+static LoaderMemory memory_now(void)
+{
+    PROCESS_MEMORY_COUNTERS_EX m = {0};
+    m.cb = sizeof m;
+    int read = K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&m, sizeof m) != 0;
+    return loader_memory(read, m.PrivateUsage, m.WorkingSetSize);
+}
+
 static void load_addon(const wchar_t *dir, const wchar_t *name, int core_dir)
 {
     wchar_t path[MAX_PATH * 2];
@@ -312,6 +324,7 @@ static void load_addon(const wchar_t *dir, const wchar_t *name, int core_dir)
             core_commit = cc;
             /* v1 plugins scan through the core as well, so on a packed build they are refused encrypted code. */
             api_v1.scan = api.scan;
+            core_expected_fault = (SwoftyCoreExpectedFaultFn)(void *)GetProcAddress(m, "SwoftyCoreExpectedFault");
             core_stage = (SwoftyCoreStageFn)(void *)GetProcAddress(m, "SwoftyCoreStage");
             core_postfx_init_legacy = (PostfxInitLegacyFn)(void *)GetProcAddress(m, "SwoftyCorePostfxInitLegacy");
             slog("addon %ls: provides the mixin API v%u%s", name, api.version, core_stage ? ", stage handlers" : "");
@@ -1253,7 +1266,12 @@ static __attribute__((noinline)) void crash_hand_off(const char *when, EXCEPTION
 static LONG CALLBACK loader_veh(EXCEPTION_POINTERS *e)
 {
     DWORD code = e->ExceptionRecord->ExceptionCode;
-    if (!ea_diag || !exc_fatal(code) || InterlockedIncrement(&diag_crash_reports) > 8)
+    if (!ea_diag || !exc_fatal(code))
+        return EXCEPTION_CONTINUE_SEARCH;
+    /* A read of the core's that catches its own fault is no crash and takes none of the 8 reports. */
+    if (core_expected_fault && core_expected_fault(code))
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (InterlockedIncrement(&diag_crash_reports) > 8)
         return EXCEPTION_CONTINUE_SEARCH;
     size_t left;
     if (crash_low_stack(code, &left))
@@ -1326,11 +1344,17 @@ static void load_addons_once(const char *why, LPCWSTR detail, int stage)
     unhook_iat(loaded_early ? STAGE_EARLY : STAGE_LATE);
     if (loaded_early)
         arm_filled_iat();
+    LoaderMemory start = memory_now();
     load_dir(L"core", 1, PICK_ALL);
+    LoaderMemory core = memory_now();
     register_pass(core_module);
     load_plugins(loaded_early ? PICK_EARLY : PICK_ALL);
     load_dir(L"", 0, loaded_early ? PICK_EARLY : PICK_ALL);
+    LoaderMemory addons = memory_now();
     finish_batch(0);
+    char memory[256];
+    loader_memory_line(memory, sizeof memory, start, core, addons, memory_now());
+    slog("%s", memory);
     if (!loaded_early)
         unhook_iat(0);
     InterlockedExchange(&load_state, 2);

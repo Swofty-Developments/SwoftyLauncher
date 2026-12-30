@@ -1625,6 +1625,20 @@ fn a_career_that_only_lacks_its_race_dates_is_not_said_to_fail() {
     );
     assert!(play_line(&list[1..2], &[], &installed).is_none());
 
+    let lacking = ids(&[1], &[2], &[3]);
+    let needs = resume_needs(&list, &[], &installed, Some(&lacking));
+    assert!(
+        needs
+            .iter()
+            .filter(|n| n.missing_rows.is_some())
+            .all(|n| n.addons.iter().all(|a| !a.dates))
+    );
+    assert!(
+        needs
+            .iter()
+            .any(|n| n.missing_rows.is_some() && !n.addons.is_empty())
+    );
+
     list[1].addons[0].calendar = Some(CALENDAR_TRACK_WHY.into());
     assert!(dates_line(&list, &[], &installed).is_none());
     assert!(play_line(&list[1..2], &[], &installed).is_some());

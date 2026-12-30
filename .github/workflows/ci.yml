@@ -477,7 +477,8 @@ jobs:
         shell: bash
         run: bash games/overcooked_2/build.sh
 
-  # The release upload script against stubbed curl, aws and sleep.
+  # The release upload script against stubbed curl, aws and sleep, and the build checker and the addon packer on
+  # made-up files.
   release-tools:
     name: Release script tests
     runs-on: ubuntu-latest
@@ -485,6 +486,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 -m unittest discover -s tools/tests -p 'test_cdn_publish.py'
+      - run: python3 -m unittest discover -s tools/tests -p 'test_map_check.py'
+      - run: python3 -m unittest discover -s tools/tests -p 'test_pack_addon.py'
 
   # The binding generator, capture and verifier tests use only the standard library. A job of their own reports
   # them apart from the native build and tests.
@@ -659,8 +662,28 @@ jobs:
           touch "$RUNNER_TEMP/ccache.mark"
           native/build.sh
 
-      # The release packs these two into native/f1_manager_24/ (release.yml); one part builds and checks them here
-      # so a change that breaks them shows before a tag.
+      # A tag on this commit takes these from here instead of building them again (release.yml). They are uploaded
+      # before the tests, which write into native/ as well.
+      - name: Upload the loader and the core
+        if: matrix.part == 'host'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native
+          path: native/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the core's patch list
+        if: matrix.part == 'host'
+        uses: actions/upload-artifact@v7
+        with:
+          name: core-patches
+          path: native/release/
+          if-no-files-found: error
+          retention-days: 7
+
+      # The release packs these two into native/f1_manager_24/ and takes them from here too; the check shows a
+      # change that breaks them before a tag.
       - name: Build and check F1 Manager 2024 native
         if: matrix.part == 'host'
         run: |

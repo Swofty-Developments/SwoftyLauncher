@@ -72,6 +72,7 @@ src/core/frontend/main_menu/tiles.cpp
 src/core/hud/toast.cpp
 src/core/frontend/player_name.cpp
 src/core/frontend/player_name/copies.cpp
+src/core/guards/session/race_event_car_guard.cpp
 src/core/guards/session/splitscreen_finish_guard.cpp
 src/core/guards/engine/phys_island_guard.cpp
 src/core/guards/session/audio_zone_guard.cpp
@@ -199,6 +200,7 @@ src/core/career/my_team/identity.cpp
 src/core/career/my_team/switch.cpp
 src/core/guards/engine/watchdog_grace.cpp
 src/core/diagnostics/load_stall.cpp
+src/core/diagnostics/race_watch.cpp
 src/core/guards/cars/tyre_slots.cpp
 src/core/diagnostics/tyre_models.cpp
 src/core/career/hub_tab.cpp

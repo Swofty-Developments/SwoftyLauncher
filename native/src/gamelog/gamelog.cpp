@@ -111,6 +111,7 @@ PerfLeave perf_leave;
 uint32_t log_probe;
 
 gamelog::recent::Ring recent_lines;
+gamelog::recent::BakeCounts bake_counts;
 SRWLOCK recent_lock = SRWLOCK_INIT;
 
 struct Span {
@@ -322,11 +323,23 @@ __attribute__((noinline)) void redact_line(char *out, const char *fmt, va_list a
     gamelog::redact::line(out, gamelog::recent::TEXT, fmt, next, shown_text);
 }
 
+__attribute__((noinline)) void count_bake(int channel, const char *fmt, va_list ap)
+{
+    const gamelog::recent::BakeLine line = gamelog::recent::bake_line(channel, fmt);
+    if (line == gamelog::recent::BakeLine::none)
+        return;
+    va_list args;
+    va_copy(args, ap);
+    bake_counts.note(line, va_arg(args, int));
+    va_end(args);
+}
+
 void keep_recent(int channel, const char *fmt, va_list ap)
 {
     AcquireSRWLockExclusive(&recent_lock);
     char *out = nullptr;
     __try {
+        count_bake(channel, fmt, ap);
         out = recent_lines.add(channel, fmt, GetTickCount64());
         if (out)
             redact_line(out, fmt, ap);
@@ -519,7 +532,8 @@ void open_gates(const std::wstring &dir)
             if (b == std::string::npos)
                 b = names.size();
             std::string n = names.substr(a, b - a);
-            hit = n != "-" && (channel_threshold(n.c_str()) != L_OFF || gamelog::recent::channel(n.c_str()) >= 0);
+            hit = n != "-" && (channel_threshold(n.c_str()) != L_OFF || gamelog::recent::channel(n.c_str()) >= 0 ||
+                               n == gamelog::table::SAVE_CHANNEL);
             a = b + 1;
         }
         if (hit && h)
@@ -608,6 +622,11 @@ extern "C" __declspec(dllexport) size_t SwoftyGameLogRecent(char *out, size_t ca
     return n;
 }
 
+extern "C" __declspec(dllexport) int SwoftyGameLogBakes(uint32_t vehicle, uint32_t *skipped, uint32_t *errors)
+{
+    return active && bake_counts.get(vehicle, *skipped, *errors);
+}
+
 // For the crash report: it waits a bounded time for the lock and takes nothing else.
 extern "C" __declspec(dllexport) size_t SwoftyGameLogSteps(char *out, size_t cap)
 {
@@ -643,7 +662,8 @@ SWOFTY_OVERWRITE(0, Ne_Log_Thunk, void, const char *channel, const char *fmt, ..
         if (cs)
             cs->value.store(threshold, std::memory_order_release);
     }
-    if (threshold == L_OFF)
+    const bool save_pool = gamelog::table::save_pool_line(channel, fmt);
+    if (threshold == L_OFF && !save_pool)
         return;
     perf_calls.fetch_add(1, std::memory_order_relaxed);
     Slot *fs = log_formats.find(reinterpret_cast<uintptr_t>(fmt));
@@ -653,7 +673,7 @@ SWOFTY_OVERWRITE(0, Ne_Log_Thunk, void, const char *channel, const char *fmt, ..
         if (fs)
             fs->value.store(level, std::memory_order_release);
     }
-    if (level < threshold || !admit(fs, fmt))
+    if ((level < threshold && !save_pool) || !admit(fs, fmt))
         return;
     char text[LINE];
     va_list ap;

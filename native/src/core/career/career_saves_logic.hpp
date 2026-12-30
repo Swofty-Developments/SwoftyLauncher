@@ -331,8 +331,8 @@ public:
 
     // Lists the owners of the calendar's entries. An addon the career already needs for something stronger keeps that
     // `why` and notes this one in `calendar`, so it stays a calendar need when the other ends. With `complete`, a need
-    // or note of this `why` goes when its addon is on and owns none any more; with the addon off the game has dropped
-    // the entries, so it stays.
+    // or note of this `why` goes when its addon is on and owns none any more, and an entry with another calendar reason
+    // noted falls back to that one; with the addon off the game has dropped the entries, so it stays.
     NeedChange calendar_needs(std::string_view id, std::string_view why, bool complete, const std::set<std::string> &owners,
                               const std::set<std::string> &active)
     {
@@ -347,13 +347,17 @@ public:
             for (const Value &a : *list) {
                 std::string addon(a["id"].as_string());
                 bool gone = active.count(addon) && !owners.count(addon);
-                if (gone && a["why"].as_string() == why) {
+                if (gone && a["why"].as_string() == why && (!a.contains("calendar") || a["calendar"].as_string() == why)) {
                     out.removed.push_back(addon);
                     changed = true;
                     continue;
                 }
                 Value entry = a;
-                if (gone && a["calendar"].as_string() == why) {
+                if (gone && a["why"].as_string() == why) {
+                    entry["why"] = Value(std::string(a["calendar"].as_string()));
+                    entry.erase("calendar");
+                    changed = true;
+                } else if (gone && a["calendar"].as_string() == why) {
                     entry.erase("calendar");
                     changed = true;
                 }
@@ -723,6 +727,20 @@ private:
 
     std::vector<Value> careers_;
 };
+
+struct Who {
+    std::string driver, team;
+};
+
+// A career record's driver and team: what an add-on described, else the player's team. The player's driver is a record
+// id and no name, and the launcher titles the career with what is stored, so it is never taken.
+template <class Player> Who who_of(const std::string &driver, const std::string &team, const Player *player)
+{
+    Who who{driver, team};
+    if (who.team.empty() && player)
+        who.team = player->team;
+    return who;
+}
 
 inline std::string label_of(std::string_view content, std::string_view driver, std::string_view team, int season)
 {
