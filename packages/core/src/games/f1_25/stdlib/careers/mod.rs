@@ -59,6 +59,16 @@ pub const CAR_WHY: &str = "the career's My Team car";
 /// The `why` of an addon a career needs only for the look its own driver wears, which the core writes as `look_raw`.
 pub const LOOK_WHY: &str = "the look of the career's driver";
 
+/// The `why` the core gives the addon that owns a race date of the career's calendar.
+pub const CALENDAR_WHY: &str = "the career's race calendar";
+
+/// The `why` the core gives the addon that owns a track in the career's calendar.
+pub const CALENDAR_TRACK_WHY: &str = "a track in the career's calendar";
+
+fn only_calendar(a: &CareerAddon) -> bool {
+    matches!(a.why.as_deref(), Some(CALENDAR_WHY | CALENDAR_TRACK_WHY))
+}
+
 fn is_guess(a: &CareerAddon) -> bool {
     matches!(a.why.as_deref(), Some(ROWS_WHY | TRACK_WHY))
 }

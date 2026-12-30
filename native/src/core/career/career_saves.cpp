@@ -11,14 +11,19 @@
 #include <string>
 #include <vector>
 
+#include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include "core/apply/content/vehicle_override.hpp"
+#include "core/apply/moments.hpp"
+#include "core/apply/tracks/base.hpp"
+#include "core/career/calendar_needs_logic.hpp"
 #include "core/career/career_entity.hpp"
 #include "core/career/career_saves_logic.hpp"
 #include "core/hooks/core_events.hpp"
 #include "core/hooks/hooks.hpp"
 #include "core/registry/table.hpp"
+#include "core/runtime/build.hpp"
 #include "core/runtime/os_error_logic.hpp"
 
 // Career saves (since 1.7.0): the career index and the per-career addon data.
@@ -170,6 +175,63 @@ std::string content_of(const std::string &data_group, std::vector<cs::Need> &nee
     return {};
 }
 
+struct CalendarOwners {
+    bool activities_read = false, tracks_read = false;
+    std::set<std::string> activities, tracks, active;
+};
+
+CalendarOwners calendar_owners()
+{
+    namespace cn = career::calendar_needs;
+    namespace moments = swofty_core::apply::moments;
+    namespace tracks = swofty_core::apply::tracks;
+    CalendarOwners out;
+    const SwoftyCareer *api = runtime::career_table();
+    uintptr_t schedule = api && api->component ? reinterpret_cast<uintptr_t>(api->component("ScheduleComponent")) : 0;
+    swofty::mem::Trust trust(runtime::HEAP_TRUST_MS);
+    std::set<uint16_t> weekends = cn::weekend_ids(schedule, [](uintptr_t at, auto &v) { return swofty::mem::read(at, v); });
+    std::vector<int> rounds = moments::career_round_tracks();
+    if (weekends.empty() && rounds.empty())
+        return out;
+    cn::Session session = cn::session_of(runtime::settings_json_text());
+    std::string row_ids = moments::registry_file("row-ids.json");
+    out.active = session.active;
+    if (!weekends.empty()) {
+        out.activities_read = true;
+        cn::Owners owners = cn::row_owners(row_ids, session.profile, cn::ACTIVITY_ROWS);
+        for (uint16_t id : weekends)
+            cn::add_owners(out.activities, owners, id, session.active);
+    }
+    const tracks::Base &base = tracks::base();
+    if (base.ready && !rounds.empty()) {
+        out.tracks_read = true;
+        cn::Owners owners = cn::row_owners(row_ids, session.profile, cn::TRACK_ROWS);
+        for (int id : rounds) {
+            const tracks::BaseTrack *t = base.by_stat_id(id);
+            if (t && t->kind != tracks::Kind::stock && cn::addon_owner(t->addon))
+                out.tracks.insert(t->addon);
+            else
+                cn::add_owners(out.tracks, owners, id, session.active);
+        }
+    }
+    return out;
+}
+
+void calendar_needs_locked(const CalendarOwners &c)
+{
+    if (current_id.empty())
+        return;
+    for (bool track : {false, true}) {
+        std::string_view why = track ? cs::CALENDAR_TRACK_WHY : cs::CALENDAR_WHY;
+        cs::NeedChange change = index_.calendar_needs(current_id, why, track ? c.tracks_read : c.activities_read,
+                                                      track ? c.tracks : c.activities, c.active);
+        for (const std::string &a : change.added)
+            swofty::log("[saves] career %s needs %s: %s", current_id.c_str(), a.c_str(), why.data());
+        for (const std::string &a : change.removed)
+            swofty::log("[saves] career %s no longer needs %s: %s", current_id.c_str(), a.c_str(), why.data());
+    }
+}
+
 void refresh_locked(const hk::Facts &f)
 {
     if (current_id.empty())
@@ -226,10 +288,12 @@ int on_loaded(void *, SwoftyHookCall *)
     auto f = facts_now();
     if (!f || !f->career || f->career->id.empty())
         return 0;
+    CalendarOwners owners = calendar_owners();
     std::lock_guard<std::mutex> g(mu);
     if (current_id != f->career->id)
         name_locked(f->career->id);
     refresh_locked(*f);
+    calendar_needs_locked(owners);
     if (flush_locked())
         swofty::log("[saves] career %s is in the career index (%zu career(s))", current_id.c_str(), index_.size());
     return 0;
@@ -513,12 +577,14 @@ void career_saves_saving()
 {
     swofty_core::apply::content::vehicle_override_saving();
     hk::events::career_saving();
+    CalendarOwners owners = calendar_owners();
     std::lock_guard<std::mutex> g(mu);
     if (current_id.empty())
         return;
     read_index_locked();
     if (auto f = facts_now())
         refresh_locked(*f);
+    calendar_needs_locked(owners);
     flush_locked();
 }
 

@@ -199,6 +199,20 @@ struct Need {
     std::string id, range, why;
 };
 
+inline constexpr std::string_view CALENDAR_WHY = "the career's race calendar";
+inline constexpr std::string_view CALENDAR_TRACK_WHY = "a track in the career's calendar";
+
+// The whys a calendar need may take over: an addon listed only because it was on, or only for the driver's look.
+inline bool weak_why(std::string_view why)
+{
+    return why.empty() || why == "database rows in the save" || why == "a track its sessions loaded" ||
+           why == "the look of the career's driver";
+}
+
+struct NeedChange {
+    std::vector<std::string> added, removed;
+};
+
 class Index {
 public:
     bool load(const std::string &text)
@@ -313,6 +327,44 @@ public:
         if (!n.why.empty())
             a["why"] = Value(n.why);
         list.push_back(std::move(a));
+    }
+
+    // Lists the owners of the calendar's entries. A need listed before for this `why` goes when its addon is on and
+    // owns none any more; with the addon off the game has dropped the entries, so the need stays. An empty `owners`
+    // with `read` false changes nothing.
+    NeedChange calendar_needs(std::string_view id, std::string_view why, bool read, const std::set<std::string> &owners,
+                              const std::set<std::string> &active)
+    {
+        NeedChange out;
+        if (!read)
+            return out;
+        Value &c = touch(id);
+        const Value &record = c;
+        if (const swofty::json::Array *list = record["addons"].if_array()) {
+            Value kept = Value::array();
+            for (const Value &a : *list) {
+                std::string addon(a["id"].as_string());
+                if (a["why"].as_string() == why && active.count(addon) && !owners.count(addon))
+                    out.removed.push_back(addon);
+                else
+                    kept.push_back(a);
+            }
+            if (!out.removed.empty())
+                c["addons"] = std::move(kept);
+        }
+        for (const std::string &addon : owners) {
+            std::string had;
+            bool listed = false;
+            if (const swofty::json::Array *list = record["addons"].if_array())
+                for (const Value &a : *list)
+                    if (a["id"].as_string() == addon)
+                        listed = true, had = std::string(a["why"].as_string());
+            if (listed && !weak_why(had))
+                continue;
+            need(id, {addon, "", std::string(why)});
+            out.added.push_back(addon);
+        }
+        return out;
     }
 
     std::set<std::string> found_in(const std::set<std::string> &keys) const

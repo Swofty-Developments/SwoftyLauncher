@@ -1560,3 +1560,38 @@ fn a_career_is_known_by_its_save_slot_guid_across_ids() {
     assert_eq!(guid_of("driver_career:0000000000000000"), None);
     assert_eq!(guid_of("dc-00320000"), None);
 }
+
+#[test]
+fn a_calendar_need_is_warned_about_and_gives_way_to_a_proven_one() {
+    let installed = installed_of(&["x.season", "x.cal"]);
+    let mut list = old_careers();
+    for (id, why) in [("x.season", CALENDAR_WHY), ("x.cal", CALENDAR_TRACK_WHY)] {
+        list[1].addons.push(CareerAddon {
+            id: id.to_owned(),
+            version: None,
+            need: None,
+            why: Some(why.to_owned()),
+            look: false,
+        });
+    }
+    assert_eq!(missing(&list[1], &[], &installed).len(), 2);
+    assert!(record::version_calendar_needs(&mut list, &installed));
+    assert!(list[1].addons.iter().all(|a| a.version.is_some()));
+    assert!(!record::version_calendar_needs(&mut list, &installed));
+    assert!(settle_rows(
+        &mut list,
+        &id_owners(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    let why = |id: &str| {
+        list[1]
+            .addons
+            .iter()
+            .find(|a| a.id == id)
+            .and_then(|a| a.why.clone())
+    };
+    assert_eq!(why("x.season").as_deref(), Some(OWN_WHY));
+    assert_eq!(why("x.cal").as_deref(), Some(CALENDAR_TRACK_WHY));
+}

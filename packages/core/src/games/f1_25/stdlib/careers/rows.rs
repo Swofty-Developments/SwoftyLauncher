@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::record::prove;
-use super::{Career, LOOK_WHY, OWN_WHY, is_guess, only_look};
+use super::{Career, LOOK_WHY, OWN_WHY, is_guess, only_calendar, only_look};
 use crate::manifest::AddonManifest;
 use crate::row_ids::{IdOwners, LOOKS};
 
@@ -130,7 +130,7 @@ pub fn settle_rows(
         for addon in &found {
             match c.addons.iter_mut().find(|a| &a.id == addon) {
                 Some(a) if a.why.as_deref() == Some(OWN_WHY) => {}
-                Some(a) if is_guess(a) || only_look(a) => {
+                Some(a) if is_guess(a) || only_look(a) || only_calendar(a) => {
                     a.why = Some(OWN_WHY.to_owned());
                     changed = true;
                 }
