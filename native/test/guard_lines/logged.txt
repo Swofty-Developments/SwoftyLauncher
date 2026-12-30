@@ -367,10 +367,14 @@
 [log engine/phys_nonfinite_guard.cpp]
 %s
 %s
+[phys] non-finite repair off in this session: %s
 [phys] non-finite log: g_Sess_VehicleTable or g_Sess_VehicleCount does not resolve on this build, so its lines do not name the car a body belongs to
+[phys] non-finite repair armed: a car whose velocity is not finite and whose position is gets its velocities set to zero before the step (not in rooms or online game modes)
+[phys] non-finite repair off: the car table is not proven on this build
 [phys] non-finite step start check armed: each car whose velocity is not finite is logged once, saying whether it already was when the step began
 [phys] non-finite step start check off (SWOFTY_PHYS_PRESTEP_LOG=%s)
-[phys] non-finite step start check off: Ne_PhysUpdateStage_RunSubsteps is not resolved on this build
+[phys] non-finite repair off (SWOFTY_PHYS_NONFINITE_REPAIR=%s)
+[phys] non-finite step start check and repair off: Ne_PhysUpdateStage_RunSubsteps is not resolved on this build
 
 [log engine/placed_record.cpp]
 [gfx] placed records: heap %u reached %d of %d this frame (buffer '%s', flags 0x%llx, %llu bytes)

@@ -463,6 +463,8 @@ void telemetry_setup();
 void telemetry_tick();
 void telemetry_session_enter();
 void telemetry_session_end();
+// Logs what the physics non-finite repair did in the session that ended (guards/engine/phys_nonfinite_guard.cpp).
+void phys_nonfinite_session_end();
 bool telemetry_wants_udp();
 void telemetry_udp(const uint8_t *buf, size_t len);
 struct LiveEvent {
