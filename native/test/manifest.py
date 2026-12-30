@@ -257,6 +257,7 @@ UNITS = [
     Unit('asset_template', 'Asset group template archives unit test'),
     Unit('fs_snapshot', 'Asset manifest file system snapshot unit test'),
     Unit('font_upload', 'Overlay font atlas upload unit test'),
+    Unit('text_box', 'Text entry box request unit test'),
     Unit('texture_check', 'Overlay texture readback check unit test'),
     Unit('overlay_fonts', 'Overlay loaded fonts, glyph atlas and concave fill unit test',
          args=['../../apps/launcher/assets/fonts/DejaVuSans.ttf', 'fonts/swofty-test-cff.otf'],

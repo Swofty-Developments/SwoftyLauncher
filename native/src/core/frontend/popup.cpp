@@ -573,6 +573,7 @@ void popup_tick()
     frontend::popup::messages.toast_test_tick();
     hud::race_hud::state.tick();
     frontend::popup::messages.tick();
+    frontend::popup::text_box_tick();
     career::my_team::switch_tick();
 }
 
