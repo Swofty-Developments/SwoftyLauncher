@@ -7,7 +7,7 @@ const send = (method, body) => ({ method, headers: { "Content-Type": "applicatio
 export const features = (text) =>
   String(text ?? "")
     .split("\n")
-    .map((line) => line.trim().replace(/^[•*-]+\s*/, ""))
+    .map((line) => line.trim().replace(/^(?:•\s*|[*-]\s+)+/, ""))
     .filter(Boolean);
 
 function body(draft) {

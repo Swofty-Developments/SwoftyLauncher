@@ -3412,6 +3412,11 @@
   }
 }
 
+.pub-page .mp-problem {
+  display: grid;
+  gap: 0.5rem;
+}
+
 .pub-page .mp-missing {
   display: flex;
   flex-wrap: wrap;

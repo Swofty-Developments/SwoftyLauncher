@@ -1,9 +1,12 @@
 <script>
-const kept = new Map();
+import { reactive } from "vue";
+
+const sessions = reactive(new Map());
+const fresh = () => ({ draft: null, busy: false, problem: "", done: "", refused: [], missing: [] });
 </script>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs } from "vue";
 import { read } from "../site/api";
 import { Icon, chars, plural } from "./parts.js";
 import {
@@ -23,14 +26,12 @@ const props = defineProps({
   reload: { type: Function, required: true },
 });
 
-const held = kept.get(props.me.user.id);
-const draft = ref(held ?? null);
+const uid = props.me.user.id;
+if (!sessions.has(uid)) sessions.set(uid, fresh());
+const { draft, busy, problem, done, refused, missing } = toRefs(sessions.get(uid));
 const tried = ref(false);
-const busy = ref(false);
-const problem = ref("");
-const refused = ref([]);
-const missing = ref([]);
-const done = ref("");
+const form = ref(null);
+const alert = ref(null);
 const query = ref("");
 const iconError = ref("");
 const catalogue = ref([]);
@@ -38,13 +39,11 @@ const catalogueError = ref("");
 const catalogueReady = ref(false);
 const heading = ref(null);
 
-watch(draft, (value) => (value ? kept.set(props.me.user.id, value) : kept.delete(props.me.user.id)), { deep: true });
-
 const limits = computed(() => props.mine.limits);
 const byId = computed(() => new Map(catalogue.value.map((a) => [a.id, a])));
 const addonName = (id) => byId.value.get(id)?.name ?? id;
 const author = (a) => a.publisher?.name ?? a.author ?? "";
-const full = computed(() => props.mine.packs.length >= (limits.value.packs ?? Infinity));
+const full = computed(() => !props.me.admin && props.mine.packs.length >= (limits.value.packs ?? Infinity));
 const denial = (pack) => (!pack.pending && pack.last?.state === "denied" ? pack.last : null);
 
 const rows = computed(() =>
@@ -123,7 +122,7 @@ const errors = computed(() => {
   if (d.addons.length < (l.addons_min ?? 1)) out.addons = `Add at least ${plural(l.addons_min ?? 1, "addon")}.`;
   else if (l.addons_max && d.addons.length > l.addons_max) out.addons = `A pack holds at most ${l.addons_max} addons.`;
   else if (chosen.value.some((c) => c.note)) out.addons = "Take out the addons marked above.";
-  if (length(d.reason) < (l.reason_min ?? 0)) {
+  if (!props.me.admin && length(d.reason) < (l.reason_min ?? 0)) {
     out.reason = `Say why you picked these addons, in at least ${plural(l.reason_min, "character")}.`;
   } else if (over(d.reason, l.reason)) out.reason = over(d.reason, l.reason);
   return out;
@@ -158,7 +157,8 @@ async function open(pack) {
     features: features(from?.description).join("\n"),
     addons: [...(from?.addons ?? [])],
     reason: from?.reason ?? "",
-    icon: from?.icon ?? "",
+    icon: (pack?.pending ?? pack?.live ?? from)?.icon ?? "",
+    lostIcon: Boolean(pack?.live && denial(pack)?.icon && denial(pack).icon !== pack.live.icon),
     iconData: "",
     changed: false,
   };
@@ -197,11 +197,20 @@ function move(i, step) {
   const [id] = list.splice(i, 1);
   list.splice(i + step, 0, id);
   touched();
+  nextTick(() => {
+    const row = form.value.querySelectorAll(".mp-chosen li")[i + step];
+    const same = row.querySelector(`[data-act="${step < 0 ? "up" : "down"}"]`);
+    (same.disabled ? row.querySelector(`[data-act="${step < 0 ? "down" : "up"}"]`) : same).focus();
+  });
 }
 
 function drop(i) {
   draft.value.addons.splice(i, 1);
   touched();
+  nextTick(() => {
+    const rows = form.value.querySelectorAll(".mp-chosen li");
+    (rows[Math.min(i, rows.length - 1)]?.querySelector("[data-act=out]") ?? form.value.querySelector("#mp-search")).focus();
+  });
 }
 
 async function pickIcon(event) {
@@ -237,6 +246,7 @@ async function pickIcon(event) {
   touched();
 }
 
+const FIELDS = { name: "name", icon: "icon-file", summary: "summary", features: "features", addons: "search", reason: "why" };
 const megabytes = (bytes) => `${Math.round(bytes / (1024 * 1024))} MB`;
 
 async function act(run, said) {
@@ -249,9 +259,11 @@ async function act(run, said) {
     done.value = typeof said === "function" ? said(out) : said;
     return true;
   } catch (e) {
-    problem.value = e.message;
+    problem.value = e.status === 401 ? "" : e.message;
     if (e.body?.code === "addons") refused.value = e.body.addons ?? [];
     if (e.body?.code === "requires") missing.value = e.body.addons ?? [];
+    await nextTick();
+    alert.value?.focus();
     return false;
   } finally {
     busy.value = false;
@@ -271,10 +283,14 @@ function sentText(out) {
 
 async function submit() {
   tried.value = true;
-  if (Object.keys(errors.value).length) return;
+  const wrong = Object.keys(errors.value)[0];
+  if (wrong) return void form.value.querySelector(`#mp-${FIELDS[wrong]}`)?.focus();
   const d = draft.value;
   const sent = await act(() => (d.id ? changeModPack(props.call, d) : createModPack(props.call, d)), sentText);
-  if (sent) draft.value = null;
+  if (!sent || draft.value !== d) return;
+  draft.value = null;
+  await nextTick();
+  heading.value?.focus();
 }
 
 function withdraw({ pack }) {
@@ -301,7 +317,15 @@ onMounted(() => {
   window.addEventListener("beforeunload", hold);
   loadCatalogue();
 });
-onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", hold);
+  if (!busy.value) clear();
+});
+
+const linked = (key) => ({
+  "aria-invalid": error(key) ? "true" : undefined,
+  "aria-describedby": error(key) ? `mp-${FIELDS[key]}-error` : undefined,
+});
 </script>
 
 <template>
@@ -319,22 +343,16 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
         }}
       </p>
     </div>
-    <button v-if="!draft && mine.may" type="button" class="pub-btn pub-btn--primary" :disabled="full" @click="open(null)">
+    <button v-if="!draft && mine.may" type="button" class="pub-btn pub-btn--primary" :disabled="full || busy" @click="open(null)">
       <Icon name="plus" /><span>New mod pack</span>
     </button>
-    <button v-else-if="draft" type="button" class="pub-text-btn" @click="close">
+    <button v-else-if="draft" type="button" class="pub-text-btn" :disabled="busy" @click="close">
       <Icon name="left" /><span>Your mod packs</span>
     </button>
   </header>
 
   <p v-if="done" class="pub-ok" role="status"><Icon name="check" />{{ done }}</p>
-  <p v-if="problem" class="pub-field-error" role="alert"><Icon name="alert" /><span>{{ problem }}</span></p>
-  <p v-if="missing.length && draft" class="mp-missing">
-    <span>Needed: {{ missing.map(addonName).join(", ") }}.</span>
-    <button type="button" class="pub-text-btn" @click="addMissing">
-      Add {{ missing.length === 1 ? "it" : "them" }}
-    </button>
-  </p>
+  <p v-if="problem && !draft" class="pub-field-error" role="alert"><Icon name="alert" /><span>{{ problem }}</span></p>
 
   <template v-if="!draft">
     <p v-if="!mine.may && mine.why" class="pub-quiet">{{ mine.why }}</p>
@@ -368,16 +386,16 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
         </div>
       </li>
     </ul>
-    <p v-if="rows.length" class="pub-hint">Packs are featured in Backstage with /feature, like addons.</p>
+    <p v-if="rows.length" class="pub-hint">Packs are featured with /feature, like addons.</p>
   </template>
 
-  <form v-else class="mp-form" novalidate @submit.prevent="submit" @input="touched">
+  <form v-else ref="form" class="mp-form" novalidate @submit.prevent="submit" @input="touched">
     <p v-if="draft.live" class="pub-hint">The live pack stays as it is until we accept this update.</p>
 
     <section class="mp-field">
       <label class="pub-label" for="mp-name">Name</label>
-      <input id="mp-name" v-model="draft.name" class="pub-input" type="text" :maxlength="limits.name" />
-      <p v-if="error('name')" class="pub-field-error"><Icon name="alert" /><span>{{ error("name") }}</span></p>
+      <input id="mp-name" v-bind="linked('name')" v-model="draft.name" class="pub-input" type="text" :maxlength="limits.name" />
+      <p v-if="error('name')" id="mp-name-error" class="pub-field-error"><Icon name="alert" /><span>{{ error("name") }}</span></p>
     </section>
 
     <section class="mp-field">
@@ -387,10 +405,13 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
         <img v-if="draft.icon" class="mp-icon" :src="draft.icon" alt="" width="56" height="56" />
         <label class="pub-text-btn mp-file">
           {{ draft.icon ? "Choose another" : "Choose a picture" }}
-          <input type="file" accept="image/png" class="pub-sr" @change="pickIcon" />
+          <input id="mp-icon-file" v-bind="linked('icon')" type="file" accept="image/png" class="pub-sr" @change="pickIcon" />
         </label>
       </div>
-      <p v-if="iconError || error('icon')" class="pub-field-error" role="alert">
+      <p v-if="draft.lostIcon && !draft.iconData" class="pub-hint">
+        The picture from the update we didn't accept isn't kept. This one stays unless you choose it again.
+      </p>
+      <p v-if="iconError || error('icon')" id="mp-icon-file-error" class="pub-field-error" role="alert">
         <Icon name="alert" /><span>{{ iconError || error("icon") }}</span>
       </p>
     </section>
@@ -398,15 +419,15 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
     <section class="mp-field">
       <label class="pub-label" for="mp-summary">Summary</label>
       <p class="pub-hint">One short line.</p>
-      <input id="mp-summary" v-model="draft.summary" class="pub-input" type="text" :maxlength="limits.summary" />
-      <p v-if="error('summary')" class="pub-field-error"><Icon name="alert" /><span>{{ error("summary") }}</span></p>
+      <input id="mp-summary" v-bind="linked('summary')" v-model="draft.summary" class="pub-input" type="text" :maxlength="limits.summary" />
+      <p v-if="error('summary')" id="mp-summary-error" class="pub-field-error"><Icon name="alert" /><span>{{ error("summary") }}</span></p>
     </section>
 
     <section class="mp-field">
       <label class="pub-label" for="mp-features">Features</label>
       <p class="pub-hint">One per line. Say what the pack does, not the names of the addons in it.</p>
-      <textarea id="mp-features" v-model="draft.features" class="pub-textarea pub-textarea--plain" rows="5"></textarea>
-      <p v-if="error('features')" class="pub-field-error"><Icon name="alert" /><span>{{ error("features") }}</span></p>
+      <textarea id="mp-features" v-bind="linked('features')" v-model="draft.features" class="pub-textarea pub-textarea--plain" rows="5"></textarea>
+      <p v-if="error('features')" id="mp-features-error" class="pub-field-error"><Icon name="alert" /><span>{{ error("features") }}</span></p>
     </section>
 
     <section class="mp-field">
@@ -422,15 +443,16 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
             <span v-if="c.addon" class="pub-quiet">{{ author(c.addon) }}</span>
             <span v-if="c.note" class="mp-reason">{{ c.note }}</span>
           </span>
-          <button type="button" class="pub-text-btn" :disabled="i === 0" @click="move(i, -1)">Up</button>
-          <button type="button" class="pub-text-btn" :disabled="i === chosen.length - 1" @click="move(i, 1)">Down</button>
-          <button type="button" class="pub-text-btn" :aria-label="'Take out ' + (c.addon?.name ?? c.id)" @click="drop(i)">
+          <button type="button" class="pub-text-btn" data-act="up" :aria-label="'Move ' + (c.addon?.name ?? c.id) + ' up'" :disabled="i === 0" @click="move(i, -1)">Up</button>
+          <button type="button" class="pub-text-btn" data-act="down" :aria-label="'Move ' + (c.addon?.name ?? c.id) + ' down'" :disabled="i === chosen.length - 1" @click="move(i, 1)">Down</button>
+          <button type="button" class="pub-text-btn" data-act="out" :aria-label="'Take out ' + (c.addon?.name ?? c.id)" @click="drop(i)">
             Take out
           </button>
         </li>
       </ol>
       <input
         id="mp-search"
+        v-bind="linked('addons')"
         v-model="query"
         class="pub-input"
         type="search"
@@ -452,15 +474,25 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", hold));
         </li>
       </ul>
       <p v-else-if="query.trim() && catalogueReady" class="pub-quiet">Nothing in Discover matches.</p>
-      <p v-if="error('addons')" class="pub-field-error"><Icon name="alert" /><span>{{ error("addons") }}</span></p>
+      <p v-if="error('addons')" id="mp-search-error" class="pub-field-error"><Icon name="alert" /><span>{{ error("addons") }}</span></p>
     </section>
 
     <section class="mp-field">
       <label class="pub-label" for="mp-why">Why these addons?</label>
-      <p class="pub-hint">Only the people reviewing the pack read this.</p>
-      <textarea id="mp-why" v-model="draft.reason" class="pub-textarea pub-textarea--plain" rows="5"></textarea>
-      <p v-if="error('reason')" class="pub-field-error"><Icon name="alert" /><span>{{ error("reason") }}</span></p>
+      <p class="pub-hint">Only the people reviewing the pack read this.<template v-if="me.admin"> You can leave it empty.</template></p>
+      <textarea id="mp-why" v-bind="linked('reason')" v-model="draft.reason" class="pub-textarea pub-textarea--plain" rows="5"></textarea>
+      <p v-if="error('reason')" id="mp-why-error" class="pub-field-error"><Icon name="alert" /><span>{{ error("reason") }}</span></p>
     </section>
+
+    <div v-if="problem" ref="alert" class="mp-problem" role="alert" tabindex="-1">
+      <p class="pub-field-error"><Icon name="alert" /><span>{{ problem }}</span></p>
+      <p v-if="missing.length" class="mp-missing">
+        <span>Needed: {{ missing.map(addonName).join(", ") }}.</span>
+        <button type="button" class="pub-text-btn" @click="addMissing">
+          Add {{ missing.length === 1 ? "it" : "them" }}
+        </button>
+      </p>
+    </div>
 
     <div class="mp-actions">
       <button type="submit" class="pub-btn pub-btn--primary" :disabled="busy">
