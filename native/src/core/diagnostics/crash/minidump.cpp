@@ -74,17 +74,31 @@ void minidump(Request &r)
     MINIDUMP_EXCEPTION_INFORMATION ex{tid, &ptrs, FALSE};
     MINIDUMP_USER_STREAM comment{CommentStreamA, ULONG(report_writer.out.kept ? report_writer.out.n : 0), report_writer.out.b};
     MINIDUMP_USER_STREAM_INFORMATION streams{comment.BufferSize ? 1ul : 0ul, &comment};
-    DumpBudget budget{tid, 0, report_writer.dump_mode == DUMP_FULL ? 0 : DUMP_STACKS, 0};
+    DumpBudget budget{};
     MINIDUMP_CALLBACK_INFORMATION cb{dump_callback, &budget};
-    auto type = MINIDUMP_TYPE(MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData | MiniDumpWithUnloadedModules |
-                              MiniDumpWithFullMemoryInfo |
-                              (report_writer.dump_mode == DUMP_FULL ? MiniDumpWithFullMemory | MiniDumpWithHandleData
-                                                                    : MiniDumpWithIndirectlyReferencedMemory));
+    bool full = report_writer.dump_mode == DUMP_FULL;
     DWORD t0 = GetTickCount();
-    BOOL ok = report_writer.write_dump(GetCurrentProcess(), GetCurrentProcessId(), f, type, &ex, &streams, &cb);
-    DWORD err = ok ? 0 : GetLastError();
+    BOOL ok = FALSE;
+    DWORD err = 0;
     LARGE_INTEGER size{};
-    GetFileSizeEx(f, &size);
+    // A dump too big to send is written again smaller: first without the memory the stacks and registers point at, then
+    // with the reporting thread's stack alone. A full dump is asked for by hand and stays whole.
+    int step = 0;
+    for (;; step++) {
+        budget = {tid, 0, full ? 0 : step < 2 ? DUMP_STACKS : 1, 0};
+        auto type = MINIDUMP_TYPE(MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData | MiniDumpWithUnloadedModules |
+                                  MiniDumpWithFullMemoryInfo |
+                                  (full        ? MiniDumpWithFullMemory | MiniDumpWithHandleData
+                                   : step == 0 ? MiniDumpWithIndirectlyReferencedMemory
+                                               : MiniDumpNormal));
+        SetFilePointer(f, 0, nullptr, FILE_BEGIN);
+        SetEndOfFile(f);
+        ok = report_writer.write_dump(GetCurrentProcess(), GetCurrentProcessId(), f, type, &ex, &streams, &cb);
+        err = ok ? 0 : GetLastError();
+        GetFileSizeEx(f, &size);
+        if (!ok || full || step == 2 || uint64_t(size.QuadPart) <= DUMP_SEND_LIMIT)
+            break;
+    }
     CloseHandle(f);
     report_writer.dump_file = INVALID_HANDLE_VALUE;
     if (!ok) {
@@ -94,14 +108,16 @@ void minidump(Request &r)
     }
     char name[64];
     WideCharToMultiByte(CP_UTF8, 0, wcsrchr(report_writer.dump_path, L'\\') + 1, -1, name, sizeof name, nullptr, nullptr);
+    const char *what = full        ? "all memory"
+                       : step == 0 ? "thread stacks and registers"
+                       : step == 1 ? "thread stacks and registers, without the memory they point at to stay sendable"
+                                   : "the reporting thread's stack alone to stay sendable";
     snprintf(report_writer.dump_note, sizeof report_writer.dump_note, "%s, %.1f MB, %s, written in %.1f s%s", name,
-             double(size.QuadPart) / (1 << 20),
-             report_writer.dump_mode == DUMP_FULL ? "all memory" : "thread stacks and registers",
-             double(GetTickCount() - t0) / 1000,
-             budget.dropped ? fmt("; %d thread stack(s) left out past the %llu MB budget", budget.dropped,
-                                  (unsigned long long)(DUMP_STACKS >> 20))
-                                  .c_str()
-                            : "");
+             double(size.QuadPart) / (1 << 20), what, double(GetTickCount() - t0) / 1000,
+             budget.dropped && step < 2 ? fmt("; %d thread stack(s) left out past the %llu MB budget", budget.dropped,
+                                              (unsigned long long)(DUMP_STACKS >> 20))
+                                              .c_str()
+                                        : "");
 }
 
 }

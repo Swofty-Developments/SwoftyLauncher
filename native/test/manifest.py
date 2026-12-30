@@ -69,6 +69,7 @@ UNITS = [
     Unit('f1m_abi_layout', 'F1 Manager 2024 plugin ABI layout unit test'),
     Unit('activity_resume', 'Activity resume guard unit test'),
     Unit('grid_reveal', 'Grid reveal team guard unit test'),
+    Unit('outer_frames', 'Stack overflow outer frames unit test'),
     Unit('track_probe', 'Track probe set guard unit test'),
     Unit('blank_element', 'Blank UI element guard unit test'),
     Unit('reflect_delay', 'Reflection delay guard unit test'),
