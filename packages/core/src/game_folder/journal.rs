@@ -101,6 +101,31 @@ impl Journal {
         Ok(out)
     }
 
+    /// Where [`Journal::retire_leftovers`] keeps what it takes out of [`Journal::dir`].
+    pub fn retired_dir(data: &Path) -> PathBuf {
+        data.join("state/journal-damaged")
+    }
+
+    /// Moves what is in the journal folder and is no journal, damaged and unreadable copies and the temporary
+    /// files of writes that stopped, to [`Journal::retired_dir`]. Only for after a restore that left nothing:
+    /// until then such a copy says that something may still be applied, and keeps old backups from going.
+    pub fn retire_leftovers(data: &Path) -> Result<()> {
+        let dir = Self::dir(data);
+        let entries = match std::fs::read_dir(&dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            r => r.map_err(io_err(&dir))?,
+        };
+        let to = Self::retired_dir(data);
+        for entry in entries {
+            let path = entry.map_err(io_err(&dir))?.path();
+            if path.is_file() && path.extension().is_none_or(|x| x != "json") {
+                std::fs::create_dir_all(&to).map_err(io_err(&to))?;
+                crate::move_file(&path, &to.join(path.file_name().expect("a listed file")))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Whether a journal was damaged or unreadable and set aside, now or in an earlier start.
     pub fn any_damaged(data: &Path) -> Result<bool> {
         let dir = Self::dir(data);

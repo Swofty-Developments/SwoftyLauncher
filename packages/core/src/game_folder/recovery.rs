@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::game_folder::baseline::{Baseline, DepotHashes, FileRecord, Objects};
+use crate::game_folder::journal::Journal;
 use crate::install::{Conflict, Drift, Game, Installer, RolledBack};
 use crate::{Error, Result, io_err, read_json, write_json};
 
@@ -466,6 +467,9 @@ pub fn restore_locked_with(
         Blocked::clear(data)?;
     }
     let (left, aside) = Installer::new(data, game).restore_setting_aside()?;
+    if left.is_empty() {
+        Journal::retire_leftovers(data)?;
+    }
     out.left = left;
     out.set_aside.extend(aside);
     Ok(out)

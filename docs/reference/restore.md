@@ -144,13 +144,17 @@ Each game build has its own `baseline.json`, so after a game update the original
 
 The records let go of the originals before the files are deleted. An original that can't be deleted goes back in its record.
 
-Nothing is deleted while `state/game_builds.json` is missing or damaged or can't be read or written, which doesn't keep Play or Restore from going on, while a `baseline.json` can't be read or is in rebuild mode, or while `state/journal` holds a damaged journal.
+Nothing is deleted while `state/game_builds.json` is missing or damaged or can't be read or written, which doesn't keep Play or Restore from going on, while a `baseline.json` can't be read or is in rebuild mode, or while `state/journal` holds a damaged journal (a restore that leaves nothing moves it out).
 
 ## Damaged state files
 
 State files are written to a temporary file, flushed to disk and renamed over the old one. Backups in `baseline/objects` and restored originals are flushed before they take their name.
 
 A state file that is not JSON at all (empty, zero-filled or truncated) is moved to `<name>.corrupt-<unix time>` and never deleted. Valid JSON in a shape the launcher cannot read is left in place and reported as an error.
+
+A damaged journal stays in `state/journal` until a restore that leaves nothing behind, which checks every original game file. That restore moves it, and any temporary file of a write that stopped, to `state/journal-damaged/`.
+
+**Clear cache** (Settings > Storage) runs the same restore as **Restore game folder** first. If something can't be restored, it names it and clears nothing.
 
 | File | When damaged |
 |---|---|

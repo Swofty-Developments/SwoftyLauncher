@@ -533,6 +533,9 @@ fn clear_cache_restores_an_open_or_damaged_journal_first() {
         }
         assert_eq!(clear_after_restore(&store, Some(game)), Ok(10), "{name}");
         assert!(!store.root.join("cache/file").exists(), "{name}");
+        assert!(!Journal::any_damaged(&store.root).unwrap(), "{name}");
+        let retired = std::fs::read_dir(Journal::retired_dir(&store.root)).map_or(0, |files| files.count());
+        assert_eq!(retired, usize::from(name == "damaged"), "{name}");
         std::fs::remove_dir_all(root).unwrap();
     }
 }
@@ -552,9 +555,14 @@ fn clear_cache_names_what_could_not_be_restored_and_clears_nothing() {
         .unwrap();
     journal.done(0).unwrap();
     journal.commit().unwrap();
+    std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
     let why = clear_after_restore(&store, Some(game)).unwrap_err();
     assert!(why.contains("changed.bin"), "{why}");
     assert!(store.root.join("cache/file").exists());
+    assert!(
+        Journal::any_damaged(&store.root).unwrap(),
+        "the damaged journal stays where it was"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
