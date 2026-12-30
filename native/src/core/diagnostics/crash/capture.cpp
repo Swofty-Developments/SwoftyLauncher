@@ -10,6 +10,7 @@
 #include "core/diagnostics/crash/report_writer.hpp"
 #include "core/diagnostics/crash/symbolizer.hpp"
 #include "core/diagnostics/perf.hpp"
+#include "core/hooks/guard.hpp"
 #include "loader/stack_room.h"
 
 namespace runtime {
@@ -408,6 +409,8 @@ LONG CALLBACK veh(EXCEPTION_POINTERS *e)
     if (writer_fault(e, false))
         return EXCEPTION_CONTINUE_EXECUTION;
     if (!fatal(code))
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (swofty_core::hooks::guard::expected_fault(code))
         return EXCEPTION_CONTINUE_SEARCH;
     keep_fatal(e);
     bool abort = deliberate_abort(e->ExceptionRecord, e->ContextRecord);
