@@ -3,18 +3,20 @@
 #include "core/hooks/guard.hpp"
 
 namespace swofty_core::hooks::guard {
-namespace {
 
 // A function of the core's own: it has unwind data, which the toolchain's memcpy does not, so the frame of the __try
 // above it is worked out right when the copy faults. One instruction, not a loop the compiler would turn into memcpy.
-__attribute__((noinline)) void copy_forward(void *out, const void *from, size_t n)
+// Exported so that tools/unwind_check.py finds it in the stripped DLL.
+extern "C" __declspec(dllexport) __attribute__((noinline)) void SwoftyCoreGuardedCopy(void *out, const void *from, size_t n)
 {
     asm volatile("rep movsb" : "+D"(out), "+S"(from), "+c"(n) : : "memory");
 }
 
+namespace {
+
 // Called through a volatile pointer: the compiler takes a call it can see into for one that cannot fault and drops the
 // __try around it.
-CopyFn *volatile copy_bytes = copy_forward;
+CopyFn *volatile copy_bytes = SwoftyCoreGuardedCopy;
 
 // The copy this thread is in. armed: its one fault has not been taken yet.
 struct Copy {
@@ -27,24 +29,20 @@ thread_local Copy *volatile current;
 
 bool canonical(uintptr_t a) { return uintptr_t(intptr_t(a << 16) >> 16) == a; }
 
-bool within(uintptr_t at, uintptr_t start, size_t n)
-{
-    if (!n)
-        return false;
-    // Windows names no address for a pointer that is not canonical.
-    if (at == UINTPTR_MAX)
-        return !canonical(start) || !canonical(start + n - 1);
-    return at - start < n;
-}
+bool within(uintptr_t at, uintptr_t start, size_t n) { return at - start < n; }
 
-// A read in the copy's source or a write in its destination. An in-page error counts wherever it says it was.
+bool wild(uintptr_t start, size_t n) { return n && (!canonical(start) || !canonical(start + n - 1)); }
+
+// A read in the copy's source or a write in its destination. Windows reports an access through a pointer that is not
+// canonical as a read of -1, whichever side it was.
 bool own_fault(const Copy &c, const EXCEPTION_RECORD &r)
 {
-    if (r.ExceptionCode == EXCEPTION_IN_PAGE_ERROR)
-        return true;
     if (r.NumberParameters < 2 || r.ExceptionInformation[0] > 1)
         return false;
-    return within(r.ExceptionInformation[1], r.ExceptionInformation[0] ? c.out : c.from, c.n);
+    uintptr_t at = r.ExceptionInformation[1];
+    if (within(at, r.ExceptionInformation[0] ? c.out : c.from, c.n))
+        return true;
+    return at == UINTPTR_MAX && (within(at, c.from, c.n) || within(at, c.out, c.n) || wild(c.from, c.n) || wild(c.out, c.n));
 }
 
 // A second fault, from whatever recovering from the first one ran into, goes on to the crash handling.

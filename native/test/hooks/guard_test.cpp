@@ -219,7 +219,12 @@ static bool copy_fault_ranges()
     ok &= ends("range that wraps", returned_false, 1, 0, quiet, AV, 0, 3, DST, UINTPTR_MAX - 7, 16);
     ok &= ends("no address, wild source", returned_false, 1, 0, quiet, AV, 0, NOWHERE, DST, WILD, 8);
     ok &= ends("no address, good source", went_on, 1, 1, quiet, AV, 0, NOWHERE, DST, SRC, 8);
-    ok &= ends("in-page error", returned_false, 1, 0, quiet, INPAGE, 0, 5, DST, SRC, 64);
+    ok &= ends("read from -1", returned_false, 1, 0, quiet, AV, 0, NOWHERE, DST, NOWHERE, 8);
+    ok &= ends("wild destination", returned_false, 1, 0, quiet, AV, 0, NOWHERE, WILD, SRC, 8);
+    ok &= ends("write to -1 named a read", returned_false, 1, 0, quiet, AV, 0, NOWHERE, NOWHERE, SRC, 8);
+    ok &= ends("execute in the source", went_on, 1, 1, quiet, AV, 8, SRC, DST, SRC, 64);
+    ok &= ends("in-page error", returned_false, 1, 0, quiet, INPAGE, 0, SRC + 5, DST, SRC, 64);
+    ok &= ends("in-page error elsewhere", went_on, 1, 1, quiet, INPAGE, 0, 5, DST, SRC, 64);
     ok &= ends("second fault", went_on, 2, 1, quiet, AV, 0, SRC, DST, SRC, 64, true);
     ok &= ends("second in-page error", went_on, 2, 1, quiet, INPAGE, 0, SRC, DST, SRC, 64, true);
     ok &= ends("the next copy", returned_false, 1, 0, quiet, AV, 0, SRC, DST, SRC, 64);
@@ -228,11 +233,49 @@ static bool copy_fault_ranges()
     ok &= ends("plain copy, second fault", went_on, 2, 2, plain, AV, 0, SRC, DST, SRC, 64, true);
     ok &= ends("plain copy, in-page error", went_on, 1, 1, plain, INPAGE, 0, SRC, DST, SRC, 64);
     swap_copy_routine(real);
-    char out[8];
-    for (auto copy : {quiet, plain}) {
-        raised = reported = 0;
-        ok &= !copy(out, reinterpret_cast<const void *>(WILD), sizeof out) && raised == 1;
-    }
+    RemoveVectoredExceptionHandler(handler);
+    return ok;
+}
+
+static ULONG_PTR seen_access, seen_at;
+
+static LONG CALLBACK note_fault(EXCEPTION_POINTERS *e)
+{
+    seen_access = e->ExceptionRecord->ExceptionInformation[0];
+    seen_at = e->ExceptionRecord->ExceptionInformation[1];
+    return like_the_crash_handler(e);
+}
+
+// Faults the processor raises, with the address and access Windows names for each: every one is the copy's own.
+static bool copy_fault_real()
+{
+    constexpr uintptr_t WILD = 0xdead000000000000ull, KERNEL = 0xffff800000000000ull, TOP = 0x00007ffffffffff8ull;
+    static char good[64];
+    const uintptr_t fine = reinterpret_cast<uintptr_t>(good);
+    const struct {
+        const char *what;
+        uintptr_t out, from;
+    } cases[] = {
+        {"read null", fine, 0},           {"write null", 0, fine},
+        {"read -1", fine, UINTPTR_MAX},   {"write -1", UINTPTR_MAX, fine},
+        {"read wild", fine, WILD},        {"write wild", WILD, fine},
+        {"read kernel", fine, KERNEL},    {"write kernel", KERNEL, fine},
+        {"read past the top", fine, TOP}, {"write past the top", TOP, fine},
+    };
+    void *handler = AddVectoredExceptionHandler(1, note_fault);
+    bool ok = true;
+    for (const auto &c : cases)
+        for (auto copy : {copy_expecting_fault, copy_memory}) {
+            bool quiet = copy == copy_expecting_fault;
+            seen_access = seen_at = 0;
+            Ending got = faulted_copy(copy, reinterpret_cast<void *>(c.out), reinterpret_cast<const void *>(c.from), 16);
+            printf("      %s, %s: access %llu at %llx\n", c.what, quiet ? "expecting" : "plain", (unsigned long long)seen_access,
+                   (unsigned long long)seen_at);
+            if (got != returned_false || raised != 1 || reported != !quiet) {
+                printf("      ended %d, %d fault(s) raised, %d to report\n", got, raised, reported);
+                ok = false;
+            }
+        }
     RemoveVectoredExceptionHandler(handler);
     return ok;
 }
@@ -448,6 +491,9 @@ int main(int argc, char **argv)
         ok = copy_fault_ranges();
         say(ok, "copy_fault_ranges: a copy takes one fault inside its own ranges; any other fault, or a second one, goes on "
                 "to the crash handling");
+    } else if (!strcmp(k, "copy_fault_real")) {
+        ok = copy_fault_real();
+        say(ok, "copy_fault_real: null, -1, wild and kernel pointers, read and written, are each the copy's own fault");
     } else if (!strcmp(k, "copy_unwind")) {
         ok = copy_has_unwind_data();
         say(ok, "copy_unwind: the copy routine has a .pdata entry");
@@ -471,7 +517,8 @@ int main(int argc, char **argv)
         say(ok, "leave_throw: a Present that throws is over and the exception passes on");
     } else {
         printf("usage: guard_test.exe fine|av_plain|av_locals|throw_plain|throw_locals|msvc_code|sdk_av|sdk_throw|"
-               "sdk_service_throw|sdk_blamed|blamed|copy_fault|copy_fault_sizes|copy_fault_ranges|copy_unwind|step_fine|step_av|"
+               "sdk_service_throw|sdk_blamed|blamed|copy_fault|copy_fault_sizes|copy_fault_ranges|copy_fault_real|copy_unwind|"
+               "step_fine|step_av|"
                "step_throw|leave_fine|leave_av|"
                "leave_throw\n");
         return 2;
