@@ -23,6 +23,11 @@
 // the game goes on to eReady (Steam 1.0.145, the service update's state 4 case). What a piece is is not known: only its
 // flag (+0x18), its object (+0x10) and that object's class are printed.
 //
+// The component's bake job is printed with it: its update turns the request byte (+0x1d4) into a new bake and sets the
+// changed flag, which it clears itself once the job ([[+0xe8]+8]) has done +0x20 of +0x3c pieces, its state +0x38 is not
+// 2 and +0x18 is 1. These are read only where every one of kJobPatterns matches once, so a second report of a wait held
+// by a bake is taken even when nothing the change waits on has moved: two samples show whether the job does.
+//
 // The objects are read only where the manager's update and its state test match once in the running game, and the camera
 // string only where its test does too; a manager whose change, main scene states or main scene class are not what they
 // can be is not read at all.
@@ -44,6 +49,20 @@ inline constexpr th::Pattern kBakePattern = {
     "48 8B 4E 08 48 85 C9 0F 84 ?? ?? ?? ?? 80 B9 A9 01 00 00 00 0F 84 ?? ?? ?? ?? 48 8B 81 90 01 00 00 48 3B 81 98 01 00 "
     "00 0F 85 ?? ?? ?? ?? 80 B9 A8 01 00 00 00 0F 85"};
 
+// The decal component's update (Steam 1.0.145 0x142a980b0), in the parts that name each field printed below.
+inline constexpr th::Pattern kJobPatterns[] = {
+    {"the decal component's bake request", "41 80 BC 24 D4 01 00 00 00 0F 84 ?? ?? ?? ?? 48 83 78 08 00 74"},
+    {"the decal component's bake flags", "41 C6 84 24 A8 01 00 00 01 41 F6 84 24 D0 01 00 00 04"},
+    {"the decal component's applied byte", "41 C6 84 24 A8 01 00 00 00 41 C6 84 24 D5 01 00 00 00 80 3D ?? ?? ?? ?? 01"},
+    {"the decal component's vehicle",
+     "45 0F B6 84 24 81 00 00 00 48 8D 0D ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 C6 84 24 D4 01 00 00 00 41 80 "
+     "BC 24 A8 01 00 00 00"},
+    {"the decal bake job's progress",
+     "49 8B 84 24 E8 00 00 00 48 8B 40 08 48 8B 48 20 8B 50 3C 48 39 D1 75 ?? 0F B6 48 38 80 F9 02 74 ?? 8B 78 1C F7 C7 EF "
+     "FF FF FF"},
+    {"the decal bake job's end", "0F B6 48 38 80 F9 02 74 ?? 80 78 18 01 75 ?? 41 C6 84 24 A8 01 00 00 00"},
+};
+
 constexpr uint64_t kCamera = 0x71b8;
 constexpr uint8_t kStateBake = 4;
 constexpr uint64_t kServiceComponent = 0x8;
@@ -53,6 +72,17 @@ constexpr uint64_t kPendingBegin = 0x190;
 constexpr uint64_t kPendingStride = 0x40;
 constexpr uint64_t kPieceObject = 0x10;
 constexpr uint64_t kPieceFlag = 0x18;
+constexpr uint64_t kComponentVehicle = 0x81;
+constexpr uint64_t kComponentFlags = 0x1d0;
+constexpr uint64_t kComponentRequest = 0x1d4;
+constexpr uint64_t kComponentApplied = 0x1d5;
+constexpr uint64_t kComponentBaker = 0xe8;
+constexpr uint64_t kBakerJob = 0x8;
+constexpr uint64_t kJobFlag = 0x18;
+constexpr uint64_t kJobError = 0x1c;
+constexpr uint64_t kJobDone = 0x20;
+constexpr uint64_t kJobState = 0x38;
+constexpr uint64_t kJobTotal = 0x3c;
 constexpr size_t kMaxPending = 256;
 constexpr size_t kShownPieces = 3;
 constexpr uint64_t kPendingMs = 30000;
@@ -81,7 +111,17 @@ struct Piece {
     uint64_t object = 0, vtable = 0;
 };
 
+struct Job {
+    bool wanted = false, fields = false, linked = false, read = false;
+    uint8_t vehicle = 0, request = 0, applied = 0, state = 0, flag = 0;
+    uint32_t flags = 0, total = 0, error = 0;
+    uint64_t at = 0, done = 0;
+};
+
+// The game log's count of one vehicle's bake lines, or -1 where it is not known.
 struct Bake {
+    Job job;
+    int64_t skipped = -1, errors = -1;
     bool read = false;
     uint64_t component = 0;
     uint8_t ready = 0, changed = 0;
@@ -108,10 +148,23 @@ struct Look {
 // What of the reading this copy of the game has proven.
 struct Copy {
     th::Image image;
-    bool camera = false, cars = false, decals = false, bake = false;
+    bool camera = false, cars = false, decals = false, bake = false, job = false;
 };
 
-template <class Read> void read_bake(Read &read, uint64_t service, Bake &b)
+template <class Read> void read_job(Read &read, uint64_t component, Job &j)
+{
+    j.wanted = true;
+    j.fields =
+        ms::fetch(read, component + kComponentVehicle, j.vehicle) && ms::fetch(read, component + kComponentFlags, j.flags) &&
+        ms::fetch(read, component + kComponentRequest, j.request) && ms::fetch(read, component + kComponentApplied, j.applied);
+    uint64_t baker = 0;
+    j.linked = ms::fetch(read, component + kComponentBaker, baker) && (!baker || ms::fetch(read, baker + kBakerJob, j.at));
+    j.read = j.linked && j.at && ms::fetch(read, j.at + kJobDone, j.done) && ms::fetch(read, j.at + kJobTotal, j.total) &&
+             ms::fetch(read, j.at + kJobState, j.state) && ms::fetch(read, j.at + kJobFlag, j.flag) &&
+             ms::fetch(read, j.at + kJobError, j.error);
+}
+
+template <class Read> void read_bake(Read &read, uint64_t service, bool job, Bake &b)
 {
     b = Bake{};
     uint64_t begin = 0, end = 0;
@@ -122,6 +175,8 @@ template <class Read> void read_bake(Read &read, uint64_t service, Bake &b)
         (end - begin) / kPendingStride > kMaxPending)
         return;
     b.read = true;
+    if (job)
+        read_job(read, b.component, b.job);
     b.pending = size_t((end - begin) / kPendingStride);
     for (size_t i = 0; i < b.pending && i < kShownPieces; i++) {
         Piece &p = b.piece[i];
@@ -152,7 +207,7 @@ void add_item(Read &read, const Copy &copy, Kind kind, bool single, size_t index
     Bake &b = l.bake[l.cars_got];
     b = Bake{};
     if (copy.bake && c.decal.service_read && c.decal.state == kStateBake)
-        read_bake(read, c.decal.service, b);
+        read_bake(read, c.decal.service, copy.job, b);
     item.car = int(l.cars_got++);
 }
 
@@ -231,6 +286,43 @@ template <class Read> void read_look(Read &&read, uint64_t manager, const Copy &
     add_list(read, copy, Kind::car, manager + th::kCars, th::kCarStride, l);
     add_single(read, copy, Kind::driver, manager + th::kDriverPart, l);
     add_list(read, copy, Kind::driver, manager + th::kDrivers, th::kDriverStride, l);
+}
+
+// `count(vehicle, skipped, errors)` answers from the game log, false where it has no count.
+template <class Count> void add_counts(Look &l, Count &&count)
+{
+    for (size_t i = 0; i < l.cars_got; i++) {
+        Bake &b = l.bake[i];
+        uint32_t skipped = 0, errors = 0;
+        if (b.read && b.job.wanted && b.job.fields && count(uint32_t(b.job.vehicle), skipped, errors)) {
+            b.skipped = skipped;
+            b.errors = errors;
+        }
+    }
+}
+
+inline void job_detail(stall_order::Out &o, const Bake &b)
+{
+    const Job &j = b.job;
+    if (!j.wanted)
+        return;
+    if (j.fields)
+        o.put(", vehicle +0x81 %u, request +0x1d4 %u, +0x1d5 %u, +0x1d0 0x%x", unsigned(j.vehicle), unsigned(j.request),
+              unsigned(j.applied), unsigned(j.flags));
+    else
+        o.put(", request fields not readable");
+    if (!j.linked)
+        o.put(", job [[+0xe8]+8] not readable");
+    else if (!j.at)
+        o.put(", job [[+0xe8]+8] none");
+    else if (!j.read)
+        o.put(", job [[+0xe8]+8] 0x%llx not readable", (unsigned long long)j.at);
+    else
+        o.put(", job [[+0xe8]+8] 0x%llx: +0x20 %llu, +0x3c %u, +0x38 %u, +0x18 %u, +0x1c 0x%x", (unsigned long long)j.at,
+              (unsigned long long)j.done, j.total, unsigned(j.state), unsigned(j.flag), j.error);
+    if (b.skipped >= 0)
+        o.put(", log lines since the game started: Bake skipped %lld, getLastError %lld", (long long)b.skipped,
+              (long long)b.errors);
 }
 
 inline void item_name(stall_order::Out &o, const Item &item)
@@ -391,8 +483,10 @@ inline size_t text(const Look &l, const Copy &copy, char *out, size_t cap)
         const Bake *b = item.car >= 0 ? &l.bake[item.car] : nullptr;
         if (!b || !b->read)
             continue;
-        o.put("      decal component 0x%llx: ready +0x1a9 %u, changed +0x1a8 %u, pending +0x190: %zu\n",
+        o.put("      decal component 0x%llx: ready +0x1a9 %u, changed +0x1a8 %u, pending +0x190: %zu",
               (unsigned long long)b->component, unsigned(b->ready), unsigned(b->changed), b->pending);
+        job_detail(o, *b);
+        o.put("\n");
         for (size_t k = 0; k < b->pending && k < kShownPieces; k++) {
             const Piece &p = b->piece[k];
             if (!p.read) {
@@ -436,7 +530,7 @@ public:
         std::snprintf(scene_, sizeof scene_, "%s", scene);
         Seen next[kItems];
         uint64_t signature = l.change;
-        bool settled = false;
+        bool settled = false, baking = false;
         stall_order::Out names(l.got ? last_ : nullptr, sizeof last_);
         for (size_t i = 0; i < l.got; i++) {
             const Item &item = l.item[i];
@@ -450,6 +544,7 @@ public:
                 settled = true;
                 const th::Car *c = item.car >= 0 ? &l.cars[item.car] : nullptr;
                 const Bake *b = item.car >= 0 ? &l.bake[item.car] : nullptr;
+                baking = baking || (b && b->read && b->job.wanted && b->ready && b->changed);
                 for (uint64_t v :
                      {s.key, uint64_t(b && b->read ? b->pending : 0), uint64_t(b && b->read ? b->changed : 0),
                       uint64_t(item.part.state), uint64_t(item.part.wanted), uint64_t(c && c->object_read ? c->load : 0xff),
@@ -471,7 +566,7 @@ public:
         now_signature_ = signature;
         if (now - since_ < kPendingMs || reports_ >= kReportsPerChange || total_ >= kMaxReports)
             return Result::nothing;
-        if (!reports_ || (settled && signature != signature_ && now - taken_at_ >= kGapMs))
+        if (!reports_ || (now - taken_at_ >= kGapMs && (baking || (settled && signature != signature_))))
             return Result::report;
         return Result::nothing;
     }

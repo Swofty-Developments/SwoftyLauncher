@@ -514,6 +514,83 @@ static void scene_change_text()
     CHECK(!line[0]);
 }
 
+static void scene_change_bake_job()
+{
+    constexpr uint64_t kService = 0x1020000, kList = 0x1030000, kComponent = 0x1050000, kBaker = 0x1052000, kJob = 0x1053000;
+    static const sc::Copy copy{kImage, true, true, true, true, true};
+    Mem m = switching();
+    m.map(kService, 0x200);
+    m.map(kList, 0x100);
+    m.map(kComponent, 0x200);
+    m.map(kBaker, 0x40);
+    m.map(kJob, 0x40);
+    m.put<uint64_t>(kRequest + sl::kRequestService, kService);
+    m.put<uint8_t>(kService + sl::kServiceState, sc::kStateBake);
+    m.put<uint64_t>(kService + sl::kServiceDecalsBegin, kList);
+    m.put<uint64_t>(kService + sl::kServiceDecalsEnd, kList);
+    m.put<uint64_t>(kService + sc::kServiceComponent, kComponent);
+    m.put<uint8_t>(kComponent + sc::kComponentReady, 1);
+    m.put<uint8_t>(kComponent + sc::kComponentChanged, 1);
+    m.put<uint8_t>(kComponent + sc::kComponentVehicle, 34);
+    m.put<uint32_t>(kComponent + sc::kComponentFlags, 4);
+    m.put<uint64_t>(kComponent + sc::kComponentBaker, kBaker);
+    m.put<uint64_t>(kBaker + sc::kBakerJob, kJob);
+    m.put<uint64_t>(kJob + sc::kJobDone, 2);
+    m.put<uint32_t>(kJob + sc::kJobTotal, 5);
+    m.put<uint8_t>(kJob + sc::kJobState, 1);
+    m.put<uint32_t>(kJob + sc::kJobError, 0x10);
+    static sc::Look l;
+    sc::read_look(m, kManager, copy, l);
+    sc::add_counts(l, [](uint32_t vehicle, uint32_t &skipped, uint32_t &errors) {
+        skipped = vehicle == 34 ? 3 : 0;
+        errors = 1;
+        return true;
+    });
+    std::vector<char> out(32768);
+    std::string r(out.data(), sc::text(l, copy, out.data(), out.size()));
+    CHECK(has(r, "pending +0x190: 0, vehicle +0x81 34, request +0x1d4 0, +0x1d5 0, +0x1d0 0x4, job [[+0xe8]+8] 0x1053000: "
+                 "+0x20 2, +0x3c 5, +0x38 1, +0x18 0, +0x1c 0x10, log lines since the game started: Bake skipped 3, "
+                 "getLastError 1\n"));
+    r.assign(out.data(), sc::text(look(m), kCopy, out.data(), out.size()));
+    CHECK(has(r, "pending +0x190: 0\n"));
+
+    sc::Wait w;
+    auto at = [&](uint64_t now) {
+        sc::read_look(m, kManager, copy, l);
+        return w.look(l, copy, "Team HQ", now);
+    };
+    CHECK(at(1000) == sc::Result::nothing);
+    CHECK(at(1000 + sc::kPendingMs) == sc::Result::report);
+    w.taken(1000 + sc::kPendingMs);
+    CHECK(at(1000 + sc::kPendingMs + sc::kGapMs - 1) == sc::Result::nothing);
+    CHECK(at(1000 + sc::kPendingMs + sc::kGapMs) == sc::Result::report);
+    w.taken(1000 + sc::kPendingMs + sc::kGapMs);
+    CHECK(at(1000 + sc::kPendingMs + 3 * sc::kGapMs) == sc::Result::nothing);
+
+    m.put<uint64_t>(kBaker + sc::kBakerJob, 0);
+    sc::read_look(m, kManager, copy, l);
+    r.assign(out.data(), sc::text(l, copy, out.data(), out.size()));
+    CHECK(has(r, "job [[+0xe8]+8] none\n"));
+    m.put<uint64_t>(kBaker + sc::kBakerJob, 0x9999000);
+    sc::read_look(m, kManager, copy, l);
+    r.assign(out.data(), sc::text(l, copy, out.data(), out.size()));
+    CHECK(has(r, "job [[+0xe8]+8] 0x9999000 not readable\n"));
+
+    namespace gr = gamelog::recent;
+    CHECK(gr::bake_line(0, "vehicle %d: - Bake skipped - No baking resources") == gr::BakeLine::skipped);
+    CHECK(gr::bake_line(0, "Vehicle %d: vehicle decal bake - getLastError() is %s") == gr::BakeLine::error);
+    CHECK(gr::bake_line(1, "vehicle %d: - Bake skipped - No baking resources") == gr::BakeLine::none);
+    CHECK(gr::bake_line(0, "Bake skipped") == gr::BakeLine::none);
+    static gr::BakeCounts counts;
+    counts.note(gr::BakeLine::skipped, 34);
+    counts.note(gr::BakeLine::skipped, 34);
+    counts.note(gr::BakeLine::error, 34);
+    counts.note(gr::BakeLine::error, -1);
+    uint32_t skipped = 0, errors = 0;
+    CHECK(counts.get(34, skipped, errors) && skipped == 2 && errors == 1);
+    CHECK(!counts.get(256, skipped, errors));
+}
+
 static void game_log_lines()
 {
     namespace gr = gamelog::recent;
@@ -605,6 +682,7 @@ int main()
     scene_change_unreadable();
     scene_change_text();
     scene_change_bake();
+    scene_change_bake_job();
     game_log_lines();
     redacted_lines();
     {

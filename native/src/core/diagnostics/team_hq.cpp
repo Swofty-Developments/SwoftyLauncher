@@ -103,6 +103,9 @@ using GameLogText = size_t (*)(char *, size_t);
 constinit std::atomic<GameLogText> game_log_steps{nullptr};
 constinit std::atomic<GameLogText> game_log_recent{nullptr};
 
+using GameLogBakes = int (*)(uint32_t, uint32_t *, uint32_t *);
+constinit std::atomic<GameLogBakes> game_log_bakes{nullptr};
+
 // The game log's kept lines, from swofty_gamelog.dll.
 size_t game_log_text(char *out, size_t cap)
 {
@@ -136,7 +139,10 @@ void team_hq_setup()
     bool scene = matches_once(sc::kUpdatePattern);
     scene = matches_once(sc::kStateTestPattern) && scene;
     if (scene) {
-        scene_copy = {game_image(), matches_once(sc::kCameraPattern), all, decals_on.load(), matches_once(sc::kBakePattern)};
+        bool job = true;
+        for (const th::Pattern &p : sc::kJobPatterns)
+            job = matches_once(p) && job;
+        scene_copy = {game_image(), matches_once(sc::kCameraPattern), all, decals_on.load(), matches_once(sc::kBakePattern), job};
         scene_on.store(true);
         swofty::log("[stall] scene change: a report when one stays pending %llu s, and a line when it then gets through",
                     (unsigned long long)(sc::kPendingMs / 1000));
@@ -244,6 +250,8 @@ void team_hq_poll()
                 reinterpret_cast<GameLogText>(reinterpret_cast<void *>(GetProcAddress(module, "SwoftyGameLogRecent"))));
             game_log_steps.store(
                 reinterpret_cast<GameLogText>(reinterpret_cast<void *>(GetProcAddress(module, "SwoftyGameLogSteps"))));
+            game_log_bakes.store(
+                reinterpret_cast<GameLogBakes>(reinterpret_cast<void *>(GetProcAddress(module, "SwoftyGameLogBakes"))));
         }
     char line[192];
     bool say;
@@ -260,6 +268,10 @@ size_t team_hq_report(char *out, size_t cap)
     size_t n = 0;
     if (scene_on.load())
         sc::read_look(read_game, find_manager(), scene_copy, report_look);
+    if (GameLogBakes bakes = game_log_bakes.load(); bakes && scene_on.load())
+        sc::add_counts(report_look, [bakes](uint32_t vehicle, uint32_t &skipped, uint32_t &errors) {
+            return bakes(vehicle, &skipped, &errors) != 0;
+        });
     char line[sc::kLineMax];
     if (scene_on.load() && sc::summary(report_look, scene_name(), missing_now(), 0, line, sizeof line)) {
         int put = std::snprintf(out, cap, "\n%s\n", line);
