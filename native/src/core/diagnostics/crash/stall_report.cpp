@@ -22,6 +22,7 @@
 #include "core/diagnostics/crash/stall_locks_logic.hpp"
 #include "core/diagnostics/crash/stall_order_logic.hpp"
 #include "core/diagnostics/crash/stall_report.hpp"
+#include "core/diagnostics/crash/stall_spin_logic.hpp"
 #include "core/diagnostics/crash/stall_walk.hpp"
 #include "core/diagnostics/crash/stall_present_logic.hpp"
 #include "core/diagnostics/crash/stall_wheel_logic.hpp"
@@ -556,6 +557,111 @@ void stall_trail_text()
         t.put("  none\n");
 }
 
+bool copy_memory(uint64_t at, void *out, size_t n)
+{
+    SIZE_T got = 0;
+    return at && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(at), out, n, &got) && got == n;
+}
+
+bool samples_on()
+{
+    char v[8] = {};
+    DWORD n = GetEnvironmentVariableA("SWOFTY_STALL_SAMPLES", v, sizeof v);
+    return !(n && n < sizeof v && !strcmp(v, "0"));
+}
+
+// Nothing between the suspension and the resume allocates, logs or takes a lock.
+bool sample_thread(DWORD tid, uint64_t &rip, uint64_t &rdi)
+{
+    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
+    if (!h)
+        return false;
+    if (SuspendThread(h) == DWORD(-1)) {
+        CloseHandle(h);
+        return false;
+    }
+    hold_guard.hold.take(h, GetTickCount64());
+    alignas(16) CONTEXT ctx{};
+    ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    const bool got = GetThreadContext(h, &ctx);
+    hold_guard.hold.let_go([] { Sleep(0); });
+    CloseHandle(h);
+    rip = ctx.Rip;
+    rdi = ctx.Rdi;
+    return got;
+}
+
+void sample_text(DWORD tid, int round, uint64_t rip)
+{
+    Text &t = stall_text;
+    char w[512];
+    stall_frame(w, sizeof w, rip);
+    t.put("thread %lu sample %d: %s", (unsigned long)tid, round + 1, w);
+    if (const Mod *m = modules.at(rip)) {
+        t.put(", rva 0x%llx", (unsigned long long)(rip - m->base));
+        DWORD64 base = 0;
+        if (PRUNTIME_FUNCTION f = stall_lookup(rip, &base))
+            t.put(", function starts at rva 0x%lx", (unsigned long)primary(f, base)->BeginAddress);
+    }
+    t.put("\n");
+}
+
+// Puts the section in stall_text, which the report's text has left. False when there is no thread to sample.
+bool stall_samples_text(int n)
+{
+    namespace sp = runtime::stall_spin;
+    static runtime::stall_order::Thread order[STALL_THREADS];
+    static bool looping[STALL_THREADS];
+    static char rings[sp::kThreads][4096];
+    static char ring[4096];
+    static sp::Ring seen;
+    char kind[64];
+    for (int i = 0; i < n; i++) {
+        const Sampled &s = stall_threads[i];
+        order[i].read = s.walked && !s.self_thread && !s.writer_thread;
+        order[i].waiting = order[i].read && wait_kind(s, kind, sizeof kind);
+        order[i].game = order[i].read && s.kept.frame >= 0;
+        looping[i] = order[i].read && s.frames > 0 && sp::in_loop(copy_memory, s.rip[0]);
+    }
+    int picked[sp::kThreads];
+    const int k = sp::pick(order, looping, n, picked);
+    if (!k)
+        return false;
+    Text &t = stall_text;
+    t.n = 0;
+    t.put("\n== %d thread(s) not in a wait, sampled %d times %u ms apart\n", k, sp::kSamples, sp::kSampleMs);
+    for (int j = 0; j < k; j++)
+        rings[j][0] = 0;
+    for (int round = 0; round < sp::kSamples; round++) {
+        if (round)
+            Sleep(sp::kSampleMs);
+        for (int j = 0; j < k && !report_writer.claimed; j++) {
+            const DWORD tid = stall_threads[picked[j]].tid;
+            uint64_t rip = 0, rdi = 0;
+            hold_guard.watch(true);
+            capture.stall_tid = GetCurrentThreadId();
+            const bool got = sample_thread(tid, rip, rdi);
+            capture.stall_tid = 0;
+            hold_guard.watch(false);
+            if (!got) {
+                t.put("thread %lu sample %d: not read\n", (unsigned long)tid, round + 1);
+                continue;
+            }
+            sample_text(tid, round, rip);
+            if (!sp::in_loop(copy_memory, rip))
+                continue;
+            sp::read_ring(copy_memory, rdi, seen);
+            sp::ring_text(seen, ring, sizeof ring);
+            if (strcmp(ring, rings[j])) {
+                t.put("    in the ring wait\n%s", ring);
+                strcpy(rings[j], ring);
+            } else
+                t.put("    in the ring wait, its ring unchanged\n");
+        }
+    }
+    return true;
+}
+
 bool create_stall(const std::wstring &dir, const char *stamp, wchar_t *path, HANDLE &f)
 {
     for (int i = 0; i < 100; i++) {
@@ -674,10 +780,9 @@ bool stall_report(int index, int max, const char *why, const char *state)
         }
     }
     std::string where = "not written";
+    DWORD wrote = 0;
     if (f != INVALID_HANDLE_VALUE) {
-        DWORD wrote = 0;
         WriteFile(f, t.b, DWORD(t.n), &wrote, nullptr);
-        CloseHandle(f);
         std::string name = narrow(wcsrchr(path, L'\\') ? wcsrchr(path, L'\\') + 1 : path);
         where = crash_dir::logged(narrow(dir), narrow(process.swofty_dir), name);
         if (index == 1)
@@ -685,7 +790,16 @@ bool stall_report(int index, int max, const char *why, const char *state)
     }
     cl("[stall] load-stall report %d of at most %d: %s; %d thread(s) read in %llu ms%s; written to %s", index, max, why, n - cut,
        (unsigned long long)took, cut ? " (cut)" : "", where.c_str());
-    report_text::each_line(t.b, [](const char *line, size_t len) { cl("[stall] %.*s", int(std::min<size_t>(len, 1000)), line); });
+    auto log_line = [](const char *line, size_t len) { cl("[stall] %.*s", int(std::min<size_t>(len, 1000)), line); };
+    report_text::each_line(t.b, log_line);
+    // After the report is on disk: the samples take seconds, and Windows may end a frozen game meanwhile.
+    if (samples_on() && n > 0 && stall_samples_text(n)) {
+        if (f != INVALID_HANDLE_VALUE)
+            WriteFile(f, t.b, DWORD(t.n), &wrote, nullptr);
+        report_text::each_line(t.b, log_line);
+    }
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
     cl("[stall] end of load-stall report %d", index);
     InterlockedExchange(&stall_busy, 0);
     return true;

@@ -36,8 +36,9 @@
 // crash.cpp's log tap on the thread that logs it, and the boot watchdog grace holding the game's kill, on the game's
 // watchdog thread. Those threads only store the time in an atomic and set an event; the report runs here.
 //
-// The same thread writes one report per boot when StateFrontendWorld has been entered for 60 s without StateIntro
-// (FrontendStall in load_stall_logic.hpp; SWOFTY_FRONTEND_STALL_MS shortens it for tests).
+// The same thread writes a report per boot when StateFrontendWorld has been entered for 60 s without StateIntro
+// and a second one 30 s later (FrontendStall in load_stall_logic.hpp; SWOFTY_FRONTEND_STALL_MS shortens the 60 s for
+// tests). SWOFTY_STALL_SAMPLES=0 leaves out the second one and every report's later thread samples.
 //
 // It also reports a session that froze (session_freeze_logic.hpp): no frame, or a physics update that has not come back,
 // for 6 s while StateSession runs. SWOFTY_SESSION_FREEZE=0 turns that off, SWOFTY_SESSION_FREEZE_MS sets the 6 s, and
@@ -297,10 +298,15 @@ DWORD WINAPI loop(void *)
         runtime::graphics_heap_poll();
         runtime::spare_heap_poll();
         ls::Due d;
-        bool front = false;
+        int front = 0, front_max = 0;
+        uint64_t front_for = 0;
         {
             std::lock_guard<std::mutex> g(lock);
-            front = boot_front.due(GetTickCount64(), frontend_ms);
+            if (const uint64_t at = GetTickCount64(); boot_front.due(at, frontend_ms)) {
+                front = boot_front.reports;
+                front_max = boot_front.max;
+                front_for = at - boot_front.since;
+            }
             for (uint32_t k = 0; k < ls::kTriggers; k++)
                 if (uint64_t at = signal_at[k].exchange(0))
                     watch.game(k, at, signal_ms[k].load());
@@ -319,13 +325,13 @@ DWORD WINAPI loop(void *)
             runtime::stall_report(d.index, ls::kReportsPerStall, why, state);
         if (front) {
             swofty::log("[stall] the front end has been in StateFrontendWorld for %.1f s without the title (StateIntro)",
-                        double(frontend_ms) / 1000);
+                        double(front_for) / 1000);
             std::snprintf(why, sizeof why,
                           "the front end has been in StateFrontendWorld for %.1f s and StateIntro (the title) has not followed",
-                          double(frontend_ms) / 1000);
+                          double(front_for) / 1000);
             std::snprintf(state, sizeof state, "frontend: StateFrontendWorld entered, no StateIntro after %llu ms\n",
-                          (unsigned long long)frontend_ms);
-            runtime::stall_report(1, 1, why, state);
+                          (unsigned long long)front_for);
+            runtime::stall_report(front, front_max, why, state);
         }
         int late_index = 0, late_max = 0;
         bool in_session;
@@ -443,6 +449,7 @@ void load_stall_setup()
         std::lock_guard<std::mutex> g(lock);
         watch.loading_ms = std::max<uint64_t>(1000, env_number("SWOFTY_LOAD_STALL_MS", ls::kLoadingMs));
         frontend_ms = std::max<uint64_t>(1000, env_number("SWOFTY_FRONTEND_STALL_MS", ls::kFrontendMs));
+        boot_front.max = env_number("SWOFTY_STALL_SAMPLES", 1) ? 2 : 1;
     }
     test_hold_ms = env_number("SWOFTY_TEST_LOAD_STALL", 0) * 1000;
     freeze_hold_ms = env_number("SWOFTY_TEST_SESSION_FREEZE", 0) * 1000;
