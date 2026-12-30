@@ -623,6 +623,12 @@
 [session] pit stop route: the finish line lies inside it, so %.0f m to the pit entry and %.0f m from the pit exit became %.0f m and %.0f m%s
 [session] pit stop route guard off: needs %s, which this build does not resolve
 
+[log session/race_event_car_guard.cpp]
+[session] race control: skipped event type 0x%02x for vehicle %u, which is no car in the session%s%s
+[session] race control car guard off: this build does not resolve the event's car walk
+[session] race control car guard off: the handler's next event is not where it was proven to be
+[session] race control car guard: a skipped grid penalty is logged without its driver id on this build
+
 [log session/tyre_vfx_guard.cpp]
 [session] tyre effect guard off (SWOFTY_TYRE_VFX_GUARD=%s)
 [session] tyre effect guard off: %s

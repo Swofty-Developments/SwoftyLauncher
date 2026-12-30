@@ -246,6 +246,8 @@ core/guards/engine/phys_island_guard.cpp: if (!armed(runtime::loader::install(h_
 core/guards/engine/phys_island_guard.cpp: if (!armed(runtime::loader::install(h_contact_rows, b, S_CONTACT_ROWS.what, contact_rows))) { => mid sig S_CONTACT_ROWS
 core/guards/session/splitscreen_finish_guard.cpp: const runtime::loader::Installed r = runtime::loader::install(hook, at, sig.what, fn); => mid sig S_NO_ENTRANT S_NO_DRIVER S_ANIMATION
 core/guards/session/splitscreen_finish_guard.cpp: const runtime::loader::Installed r = runtime::loader::install(h_gesture, at, S_GESTURE.what, gesture); => mid sig S_GESTURE
+core/guards/session/race_event_car_guard.cpp: const swofty_core::guards::MidHookSpec filed_spec{ => mid sig S_FILED
+core/guards/session/race_event_car_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WALK
 core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_lookup, at, S_HEAD_LOOKUP.what, head_lookup); => mid sig S_HEAD_LOOKUP
 core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_group, at, S_HEAD_GROUP.what, menu_group); => mid sig S_HEAD_GROUP
 core/guards/career/team_move_sort_guard.cpp: runtime::loader::Installed f = runtime::loader::install(h_first_key, first, S_FIRST_KEY.what, first_lookup); => mid sig S_FIRST_KEY
