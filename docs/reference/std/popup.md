@@ -128,7 +128,7 @@ bool asked = swofty::ask_text({"Team name", "Type the name of your team.", g_nam
 
 | Rule | What happens |
 |---|---|
-| `false` | Nothing opens and `callback` is never called: an on-track session (its pause menu too), another box waiting or open, an older core, or a build where the core did not find the game's functions |
+| `false` | Nothing opens and `callback` is never called: an on-track session (its pause menu too), another box waiting or open, an older core, a build where the core did not find the game's functions, or, for the rest of the game run, after a box was not shown because the game has no message for it |
 | `true` | `callback` runs exactly once |
 | Text | UTF-8 without control characters, at most `max_chars` characters. `max_chars` of 0 or more than 64 means 64. `initial` is cleaned and cut the same way |
 | `nullptr` | The player cancelled, a session started, the game closed the box, or the box could not be shown (the launcher's UI build has no `swofty_text_entry` message) |
@@ -142,6 +142,7 @@ Nothing is paused or sent to other players. The typed text is not written to the
 A controller player gets an on-screen keyboard only where the game's own text boxes get one: the game asks Steam for it, and Steam shows it in Big Picture and on the Steam Deck. Elsewhere typing needs a keyboard, and the box can only be cancelled with the controller.
 
 - **Header:** `swofty/popup.hpp`
+- **Rust:** there is no Rust wrapper for `ask_text`
 - **Table:** `SwoftyTextEntry`, from the core export `SwoftyCoreTextEntry`, table version 1
 - **Feature:** `popup`
 - **Thread:** `ask_text` from any thread; the callback on the flow thread

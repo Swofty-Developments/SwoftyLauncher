@@ -44,6 +44,8 @@ constinit std::atomic<bool> busy{false};
 // The game lists a message's handles by address, so the open box's handle stays here until it is over.
 constinit Handle box{};
 constinit uintptr_t read_node = 0;
+// The game built no message for the box, so it has none by that name: nothing later in this run can change that.
+constinit std::atomic<bool> no_message{false};
 
 void on_answer(void *serial, void **answer)
 {
@@ -64,8 +66,11 @@ bool open_box(void *system)
     if (!ui_vm_set_path(OUTPUT, 0, ask.initial.c_str()) || !ui_vm_set_path(LIMIT, 2, &max))
         return false;
     Callback cb{reinterpret_cast<void *>(&on_answer), reinterpret_cast<void *>(ask.serial)};
-    return messages.open(system, box, MESSAGE, &cb) && messages.set(box, "title", ask.title) &&
-           messages.set(box, "message", ask.message);
+    if (!messages.open(system, box, MESSAGE, &cb)) {
+        no_message = true;
+        return false;
+    }
+    return messages.set(box, "title", ask.title) && messages.set(box, "message", ask.message);
 }
 
 void close_box()
@@ -91,6 +96,8 @@ int api_ask(const SwoftyTextRequest *r, SwoftyTextFn fn, void *ctx)
         return refused(by, "only the menus and the lobby take text");
     if (!messages.system())
         return refused(by, "the game has no message system yet");
+    if (no_message)
+        return refused(by, "the game has no message for the box");
     std::lock_guard<std::mutex> g(ask_lock);
     if (ask.phase != text_box::Phase::idle)
         return refused(by, "another text box is waiting or open");

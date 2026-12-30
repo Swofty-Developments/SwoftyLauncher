@@ -4,9 +4,6 @@
 #include <string_view>
 #include <swofty/mixin.hpp>
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -70,8 +67,9 @@ struct TextPrompt {
 };
 
 // The game's own text entry box. false when it cannot open: in a session, while another box waits or is open, on an
-// older core or a build without the functions. Otherwise callback(text, ctx) runs exactly once on the game's flow
-// thread, with the typed UTF-8 text, or nullptr when the player cancelled or the box was not shown or was closed.
+// older core or a build without the functions, and for the rest of the game run once the game turned out to have no
+// message for the box. Otherwise callback(text, ctx) runs exactly once on the game's flow thread, with the typed UTF-8
+// text, or nullptr when the player cancelled or the box was not shown or was closed.
 // Copy the text before returning. The box opens when the game has focus. Never ask for a password with it.
 inline bool ask_text(const TextPrompt &prompt, SwoftyTextFn callback, void *ctx = nullptr)
 {

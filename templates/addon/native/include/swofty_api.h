@@ -565,7 +565,8 @@ typedef struct SwoftyPopup {
    SwoftyCoreTextEntry export, so an addon built against this header also loads on an older core. ask shows the
    game's own text entry box with the request's title and message, initial as the text in it and at most max_chars
    characters (0 or more than 64: 64). It returns 0 when it cannot: in a session, while another request waits or is
-   open, or where the core lacks the game's functions. Otherwise it returns 1 and calls fn exactly once, on the game's
+   open, where the core lacks the game's functions, or after a box was not shown because the game has no message for
+   it. Otherwise it returns 1 and calls fn exactly once, on the game's
    flow thread: with the text as UTF-8 without control characters, or with NULL when the box was cancelled, closed by
    the game or never shown. text is valid only during the call. size is sizeof(SwoftyTextRequest). Any thread. Never
    ask for a password: the box shows what is typed. */
