@@ -1159,7 +1159,8 @@ fn registry(
         Err(_) => return Verdict::Go,
     };
     let report = timings.time("deps check", || {
-        deps::for_order(&profile.name, &plan.order, installed, all)
+        let discover = swofty_core::profile::resolver::Discover::saved(&store.root);
+        deps::for_order(&profile.name, &plan.order, installed, all, &discover)
     });
     let findings = report.findings.iter().map(finding_note).collect();
     assemble(findings, report.stop_text(), notes)

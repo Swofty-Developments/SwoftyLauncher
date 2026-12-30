@@ -49,7 +49,7 @@ use crate::install::{Game, Plan};
 use crate::launcher::ProfileTracks;
 use crate::planner::{Conflict, Planner};
 use crate::profile::conflicts::Report;
-use crate::profile::resolver::resolve;
+use crate::profile::resolver::{Discover, resolve_with};
 use crate::store::Store;
 use crate::{Error, Result};
 
@@ -197,7 +197,8 @@ pub fn track_limit(
     let started = std::time::Instant::now();
     let addons = store.registry()?.manifests();
     let AsBuilt { profile: p, .. } = start::as_built(store, profile, &addons)?;
-    let order = resolve(&p, &addons)?.order;
+    let discover = Discover::saved(&store.root);
+    let order = resolve_with(&p, &addons, &discover)?.order;
     let mut check = TrackLimitCheck {
         added: crate::tracks::added_count(store, &order, &addons),
         room: crate::tracks::TrackRoom::for_build(store, profile, &game.dir, in_room).0,
@@ -208,7 +209,8 @@ pub fn track_limit(
         return Ok(check);
     }
     let fitting = std::time::Instant::now();
-    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16).stop_text() {
+    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16, &discover).stop_text()
+    {
         return Err(Error::Dependencies(stop));
     }
     let mut on = OnAddons::new(order.iter().filter_map(|id| addons.get(id)));

@@ -154,8 +154,10 @@ pub fn career_tracks(
     }
     let addons = store.registry()?.manifests();
     let AsBuilt { profile: p, .. } = start::as_built(store, profile, &addons)?;
-    let order = resolve(&p, &addons)?.order;
-    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16).stop_text() {
+    let discover = Discover::saved(&store.root);
+    let order = resolve_with(&p, &addons, &discover)?.order;
+    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16, &discover).stop_text()
+    {
         return Err(Error::Dependencies(stop));
     }
     let mut on = OnAddons::new(order.iter().filter_map(|id| addons.get(id)));
