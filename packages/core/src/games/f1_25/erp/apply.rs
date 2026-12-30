@@ -209,6 +209,14 @@ impl ErpBuild<'_> {
             // Appending replaces nothing an earlier addon wrote.
             ErpOp::AddMipmaps { .. } | ErpOp::Overlay { .. } | ErpOp::AppendSlices { .. } => None,
         };
+        if matches!(op, ErpOp::AddMipmaps { .. }) {
+            for (target, path) in &self.mipmaps {
+                let layers = self.mipmap_layers.entry(target.clone()).or_default();
+                if layers.last().is_none_or(|(_, last)| last != path) {
+                    layers.push((origin.to_owned(), path.clone()));
+                }
+            }
+        }
         if let Some((erp, name)) = written {
             self.fit_ui(erp, name, origin)?;
             self.writers

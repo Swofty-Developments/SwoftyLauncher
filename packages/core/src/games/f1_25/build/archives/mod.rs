@@ -173,6 +173,7 @@ impl Pipeline<'_, '_> {
                 ers_maps,
                 menu_kept,
                 &applied.prebuilt,
+                &puts,
             )
         })?;
         archives.mipmaps = erps.take_mipmaps();
@@ -435,6 +436,7 @@ impl Pipeline<'_, '_> {
     /// The checks and repairs over the archives as the ops left them: wheel positions, the tracks' ERS
     /// settings in other addons' handling files, the track menus kept, UI rules, texture arrays and
     /// textures, and stale size headers, which fail the build when they cannot be fixed.
+    #[allow(clippy::too_many_arguments)]
     fn check_archives(
         &mut self,
         erps: &mut ErpBuild,
@@ -443,6 +445,7 @@ impl Pipeline<'_, '_> {
         ers_maps: &[ErsMap],
         menu_kept: &Kept,
         prebuilt: &[Prebuilt],
+        puts: &Puts,
     ) -> Result<()> {
         let run = self.run;
         let name = |origin: &str| run.origin_name(origin);
@@ -495,18 +498,22 @@ impl Pipeline<'_, '_> {
         let left_out = erps.drop_short_textures()?;
         for left in &left_out {
             let instead = match &left.instead {
-                Some(origin) => Some(origin.as_str()),
-                None => prebuilt_with(prebuilt, &left.erp, &left.resource)?,
+                Some(origin) => Some(name(origin)),
+                None => match prebuilt_with(prebuilt, &left.erp, &left.resource)? {
+                    Some(origin) => Some(name(origin)),
+                    None => puts.get(&left.erp).map(|p| name(&p.origin.to_string())),
+                },
             };
-            let who = name(&left.origin);
-            let file = left.resource.rsplit('/').next().unwrap_or(&left.resource);
-            let scanned = format!("incomplete texture: {who}: {file} in ");
-            built.warnings.retain(|w| !w.starts_with(&scanned));
             built
                 .warnings
-                .push(incomplete_texture(&who, left, instead.map(&name).as_deref()));
+                .push(incomplete_texture(&name(&left.origin), left, instead.as_deref()));
         }
-        crate::content::texture_scan::save_built(run.store, &left_out, erps.short_written());
+        crate::content::texture_scan::save_built(
+            &built.overlay,
+            &left_out,
+            &|id| run.name(id),
+            erps.short_written(),
+        );
         for (severity, w) in
             crate::diagnostics::phases::time_part("build.check.textures", || erps.check_textures(&blamed))
         {

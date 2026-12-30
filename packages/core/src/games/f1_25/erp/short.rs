@@ -1,3 +1,6 @@
+use swofty_formats::erp::Resource;
+use swofty_formats::texture::SideFile;
+
 use super::{ErpBuild, Slot};
 use crate::Result;
 use crate::content::texture_check::{shortfall, unfit_surface};
@@ -40,6 +43,19 @@ fn target(op: &ErpOp) -> Option<(&str, &str)> {
         } => Some((erp, rename.as_deref().unwrap_or(resource))),
         _ => None,
     }
+}
+
+/// The mipmap file a surface's stream descriptor names.
+fn mip_file(res: &Resource) -> Option<String> {
+    let descriptor = res.fragments.get(2)?.data().ok()?;
+    Some(SideFile::parse(&descriptor).ok()?.path)
+}
+
+/// Whether two paths name one file, when one may start at a folder above the other's.
+fn same_file(a: &str, b: &str) -> bool {
+    let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    let within = |long: &str, short: &str| long.strip_suffix(short).is_some_and(|rest| rest.ends_with('/'));
+    a == b || within(&a, &b) || within(&b, &a)
 }
 
 impl ErpBuild<'_> {
@@ -95,6 +111,7 @@ impl ErpBuild<'_> {
             if unfit_surface(now).is_none() {
                 continue;
             }
+            let mut mip_files: Vec<String> = mip_file(now).into_iter().collect();
             let mut left = vec![self.writers.get(&key).cloned()];
             let whole = loop {
                 let Some(earlier) = history.pop() else {
@@ -114,12 +131,20 @@ impl ErpBuild<'_> {
             let Some(Earlier { writer, copy }) = whole else {
                 continue;
             };
+            match &copy {
+                Slot::Owned(r) => mip_files.extend(mip_file(r)),
+                Slot::Stock(j) => {
+                    mip_files.extend(mip_file(&archive.file.load(&archive.file.erp.resources[*j])?));
+                }
+            }
             archive.slots[i] = copy;
             match &writer {
                 Some(w) => self.writers.insert(key.clone(), w.clone()),
                 None => self.writers.remove(&key),
             };
-            out.extend(left.into_iter().flatten().map(|origin| LeftOut {
+            let left: Vec<String> = left.into_iter().flatten().collect();
+            self.leave_out_mips(&mip_files, &left);
+            out.extend(left.into_iter().map(|origin| LeftOut {
                 erp: erp.clone(),
                 resource: name.clone(),
                 origin,
@@ -127,6 +152,21 @@ impl ErpBuild<'_> {
             }));
         }
         Ok(out)
+    }
+
+    /// Takes back the mipmap files `origins` put where one of `files`, the streams of a texture's copies, is
+    /// read from: the copy that stays must not read the data of one left out.
+    fn leave_out_mips(&mut self, files: &[String], origins: &[String]) {
+        for (target, layers) in &mut self.mipmap_layers {
+            if !files.iter().any(|f| same_file(f, target)) {
+                continue;
+            }
+            layers.retain(|(origin, _)| !origins.contains(origin));
+            match layers.last() {
+                Some((_, path)) => self.mipmaps.insert(target.clone(), path.clone()),
+                None => self.mipmaps.remove(target),
+            };
+        }
     }
 
     /// The textures the ops wrote that are still short of bytes, arrays among them, each under the addon that

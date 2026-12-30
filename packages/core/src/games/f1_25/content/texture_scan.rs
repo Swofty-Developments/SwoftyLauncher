@@ -15,41 +15,72 @@ const CACHE: &str = "texture-sizes.json";
 const RULE: u32 = 2;
 const BUILT: &str = "built-textures.json";
 
-/// What the last build found, kept in `cache`.
+/// What a build found about its textures, kept in its overlay folder: it holds for that profile's build alone.
 #[derive(Default, Serialize, Deserialize)]
 struct Made {
     /// The addon and texture of each copy the build left out.
     left_out: Vec<(String, String)>,
+    /// How the warning about an addon's own file starts for each of those.
+    warned: Vec<String>,
     /// The short textures the archives the build made still hold.
     short: Vec<ShortTexture>,
 }
 
-pub fn save_built(store: &Store, left_out: &[LeftOut], short: Vec<ShortTexture>) {
-    let at = store.root.join("cache").join(BUILT);
-    let left_out: Vec<(String, String)> = left_out
-        .iter()
-        .map(|l| {
-            let addon = l.origin.split(" (").next().unwrap_or(&l.origin);
-            (addon.to_owned(), l.resource.clone())
-        })
-        .collect();
-    if left_out.is_empty() && short.is_empty() {
+pub fn save_built(
+    overlay: &Path,
+    left_out: &[LeftOut],
+    name: &dyn Fn(&str) -> String,
+    short: Vec<ShortTexture>,
+) {
+    let mut made = Made {
+        short,
+        ..Made::default()
+    };
+    for l in left_out {
+        let addon = l.origin.split(" (").next().unwrap_or(&l.origin);
+        let file = l.resource.rsplit('/').next().unwrap_or(&l.resource);
+        made.warned
+            .push(format!("incomplete texture: {}: {file} in ", name(addon)));
+        made.left_out.push((addon.to_owned(), l.resource.clone()));
+    }
+    let at = overlay.join(BUILT);
+    if made.left_out.is_empty() && made.short.is_empty() {
         std::fs::remove_file(&at).ok();
-    } else if let Some(dir) = at.parent()
-        && std::fs::create_dir_all(dir).is_ok()
-        && let Ok(bytes) = serde_json::to_vec(&Made { left_out, short })
+    } else if std::fs::create_dir_all(overlay).is_ok()
+        && let Ok(bytes) = serde_json::to_vec(&made)
     {
         std::fs::write(&at, bytes).ok();
     }
 }
 
-/// `scanned`, the short textures of the addons' files, as the last build left them: without those it left out
-/// and with those of the archives it made.
-pub fn with_built(store: &Store, addons: &[String], mut scanned: Vec<ShortTexture>) -> Vec<ShortTexture> {
-    let made: Made = std::fs::read(store.root.join("cache").join(BUILT))
+fn made(overlay: &Path) -> Made {
+    std::fs::read(overlay.join(BUILT))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// Takes out of `warnings` those about addons' files whose texture the build in `overlay` left out.
+pub fn drop_left_out_warnings(overlay: &Path, warnings: &mut Vec<String>) {
+    if overlay.as_os_str().is_empty() {
+        return;
+    }
+    let warned = made(overlay).warned;
+    warnings.retain(|w| !warned.iter().any(|start| w.starts_with(start)));
+}
+
+/// `scanned`, the short textures of the addons' files, as the last build of `profile` left them: without those it
+/// left out and with those of the archives it made.
+pub fn with_built(
+    store: &Store,
+    profile: &str,
+    addons: &[String],
+    mut scanned: Vec<ShortTexture>,
+) -> Vec<ShortTexture> {
+    let Some(plan) = crate::cache::latest_plan(&store.overlays_dir(profile)) else {
+        return scanned;
+    };
+    let made = plan.parent().map(made).unwrap_or_default();
     let same = |addon: &str, texture: &str, t: &ShortTexture| t.addon == addon && t.texture == texture;
     scanned.retain(|t| !made.left_out.iter().any(|(a, x)| same(a, x, t)));
     for short in made.short {

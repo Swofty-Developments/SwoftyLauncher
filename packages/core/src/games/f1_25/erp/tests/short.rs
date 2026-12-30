@@ -142,3 +142,59 @@ fn two_short_copies_give_way_to_the_games_own() {
     assert_eq!(pixels, 4096);
     assert_eq!(left, [out("livery", None), out("fix", None)]);
 }
+
+fn descriptor(path: &str) -> Vec<u8> {
+    let mut out = vec![path.len() as u8];
+    out.extend_from_slice(path.as_bytes());
+    out.push(0);
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out
+}
+
+#[test]
+fn the_left_out_addons_mipmap_file_goes_with_its_texture() {
+    let root = std::env::temp_dir().join(format!("swofty-erpshort-mips-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    for dir in ["fix", "livery"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("paint.mipmaps"), dir).unwrap();
+    }
+    std::fs::write(root.join("livery/other.mipmaps"), "other").unwrap();
+    std::fs::write(root.join("a.erp"), archive(vec![paint(64, 1, 4096)])).unwrap();
+    let mut streamed = paint(8096, 1, 1000);
+    let data = descriptor("cars/textures/paint.mipmaps");
+    streamed
+        .fragments
+        .push(Fragment::new(*b"temp", data.len() as u64, 0x10, STORED, data));
+    streamed.hash = streamed.content_hash().unwrap();
+    std::fs::write(root.join("livery.erp"), archive(vec![streamed])).unwrap();
+    let original = |rel: &str| root.join(rel);
+    let mut b = ErpBuild::new(&original);
+    let put = format!(r#"{{"op":"put-resource","source":"livery.erp","erp":"a.erp","resource":"{PAINT}"}}"#);
+    for (addon, op) in [
+        (
+            "fix",
+            r#"{"op":"add-mipmaps","source":"fix","target":"cars/textures"}"#,
+        ),
+        (
+            "livery",
+            r#"{"op":"add-mipmaps","source":"livery","target":"cars/textures"}"#,
+        ),
+        ("livery", put.as_str()),
+    ] {
+        let ops = erp_ops(&format!(r#"{{"schema_version":1,"ops":[{op}]}}"#));
+        b.apply_for(&ops[0], addon, &|s: &Source| Ok(s.resolve(&root)?))
+            .unwrap();
+    }
+    b.drop_short_textures().unwrap();
+    let mips = b.take_mipmaps();
+    assert_eq!(
+        mips["cars/textures/paint.mipmaps"],
+        root.join("fix/paint.mipmaps")
+    );
+    assert_eq!(
+        mips["cars/textures/other.mipmaps"],
+        root.join("livery/other.mipmaps")
+    );
+    std::fs::remove_dir_all(&root).ok();
+}

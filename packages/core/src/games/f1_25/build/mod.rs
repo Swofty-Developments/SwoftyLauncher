@@ -304,7 +304,12 @@ fn build_inner(
     let mut again = None;
     loop {
         match build_pass(store, profile, game, checking, cached_only, again.take())? {
-            ControlFlow::Break(built) => return Ok(built),
+            ControlFlow::Break(mut built) => {
+                if let Some(built) = &mut built {
+                    crate::content::texture_scan::drop_left_out_warnings(&built.overlay, &mut built.warnings);
+                }
+                return Ok(built);
+            }
             ControlFlow::Continue(next) => again = Some(next),
         }
     }
@@ -370,7 +375,7 @@ fn build_pass(
         let place = short.place();
         match short.fault {
             TextureFault::Short => built.warnings.push(format!(
-                "incomplete texture: {name}: {place}: {} byte(s) where its header needs {}",
+                "incomplete texture: {name}: {place}: {} byte(s) where its header needs {}; it was not left out",
                 short.have, short.need
             )),
             TextureFault::StaleStream => built

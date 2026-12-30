@@ -65,6 +65,8 @@ pub struct ErpBuild<'a> {
     sources: HashMap<SourceKey, Node>,
     archives: HashMap<PathBuf, ErpFile>,
     mipmaps: BTreeMap<String, PathBuf>,
+    /// The mipmap files each origin put at a path, in the order they were.
+    mipmap_layers: BTreeMap<String, Vec<(String, PathBuf)>>,
     stock: HashMap<String, Option<Resource>>,
     merges: Vec<SliceMerge>,
     notes: Vec<String>,
@@ -105,6 +107,7 @@ impl<'a> ErpBuild<'a> {
             sources: HashMap::new(),
             archives: HashMap::new(),
             mipmaps: BTreeMap::new(),
+            mipmap_layers: BTreeMap::new(),
             stock: HashMap::new(),
             merges: Vec::new(),
             notes: Vec::new(),
