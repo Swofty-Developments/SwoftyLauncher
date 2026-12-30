@@ -309,6 +309,10 @@ pub(super) fn read_cut_within(
     ))
 }
 
+/// The physics lines (bodies and cars that are not finite), kept with the known problems' lines: they come long before
+/// the crash they lead to.
+const PHYSICS_LINES: &str = "] [phys] ";
+
 /// Bytes of kept lines, of each kind. The kinds have a limit each, so the lines of many session loads never take the
 /// place of a known problem's.
 #[derive(Debug, Clone, Copy, Default)]
@@ -381,7 +385,11 @@ impl Evidence {
         if from >= to || (self.problems_capped && self.loads_capped && also_done) {
             return Ok(());
         }
-        let problems: Vec<Finder> = known_problems::log_needles().iter().map(Finder::new).collect();
+        let problems: Vec<Finder> = known_problems::log_needles()
+            .iter()
+            .chain(&[PHYSICS_LINES])
+            .map(Finder::new)
+            .collect();
         let loads = SESSION_LOAD.map(Finder::new);
         let resent = RESENT.map(Finder::new);
         let also: Vec<Vec<Finder>> = self

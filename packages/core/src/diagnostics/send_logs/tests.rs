@@ -2766,6 +2766,7 @@ fn a_cut_loader_log_keeps_the_known_problem_lines_of_the_part_it_leaves_out() {
         .collect();
     lines[900] = TYRE_LINE.to_owned();
     lines[901] = TYRE_LINE.replace("car 24", "car 25");
+    lines[902] = "2026-12-30 13:19:00.000 [22268] [phys] step 9: linear velocity was not finite\n".to_owned();
     let log = lines.concat();
     put(&path, &log);
     let cap = 6000;
@@ -2775,11 +2776,11 @@ fn a_cut_loader_log_keeps_the_known_problem_lines_of_the_part_it_leaves_out() {
     let text = String::from_utf8(data).unwrap();
     assert_eq!(
         kept_for_known_problems(&text),
-        [lines[900].as_str(), lines[901].as_str()]
+        [lines[900].as_str(), lines[901].as_str(), lines[902].as_str()]
     );
     let gap = text.find("[swofty: left out ").unwrap();
     let block = text
-        .find("[swofty: 2 line(s) from the part left out, kept for known problems]\n")
+        .find("[swofty: 3 line(s) from the part left out, kept for known problems]\n")
         .unwrap();
     assert!(gap < block && block < text.find(&lines[900]).unwrap());
     assert!(text.ends_with(lines.last().unwrap()));
