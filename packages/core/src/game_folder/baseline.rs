@@ -697,7 +697,8 @@ pub struct Dropped {
 /// first sight may hold changes, and [`older_originals`] then has the clean copy. The rest stay as well: a file
 /// `id` has no such backup of, anything another record or an open journal names, and every original of a build a copy of the
 /// game may still have (see [`builds`](super::builds)). Nothing goes while that or a record can't be read or
-/// a record is being rebuilt. The caller holds the session lock.
+/// a record is being rebuilt, nor next to a damaged journal, whose originals nobody knows. The caller holds the
+/// session lock.
 pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
     drop_superseded_with(data, id, remove_object)
 }
@@ -728,6 +729,10 @@ fn drop_superseded_with(
             }
             records.push((path, record));
         }
+    }
+    let journals = super::journal::Journal::open(data)?;
+    if super::journal::Journal::any_damaged(data)? {
+        return Ok(Dropped::default());
     }
     let Some(own) = records
         .iter()
@@ -768,7 +773,7 @@ fn drop_superseded_with(
         .flat_map(|(_, b)| b.files.iter().filter(|(rel, _)| !replaced(b, rel)))
         .map(|(_, rec)| rec.sha256.clone())
         .collect();
-    for j in super::journal::Journal::open(data)? {
+    for j in journals {
         needed.extend(j.entries.into_iter().flat_map(|e| [e.before, e.after]).flatten());
     }
     let doomed: BTreeSet<String> = records
@@ -1110,6 +1115,16 @@ mod tests {
                 state: crate::game_folder::journal::State::Done,
             });
             j.save().unwrap();
+        });
+        case("journal damaged now", &|data, _| {
+            let dir = crate::game_folder::journal::Journal::dir(data);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("1.json"), "{").unwrap();
+        });
+        case("journal damaged before", &|data, _| {
+            let dir = crate::game_folder::journal::Journal::dir(data);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("1.json.corrupt-1700000000"), "").unwrap();
         });
         case("no backup", &|_, objects| {
             std::fs::remove_file(objects.path(&sha256_bytes(b"new"))).unwrap();
