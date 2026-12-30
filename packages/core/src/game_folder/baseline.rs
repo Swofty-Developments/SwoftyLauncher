@@ -699,6 +699,14 @@ pub struct Dropped {
 /// game may still have (see [`builds`](super::builds)). Nothing goes while that or a record can't be read or
 /// a record is being rebuilt. The caller holds the session lock.
 pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
+    drop_superseded_with(data, id, remove_object)
+}
+
+fn drop_superseded_with(
+    data: &Path,
+    id: &Identity,
+    mut delete: impl FnMut(&Path) -> std::io::Result<u64>,
+) -> Result<Dropped> {
     let root = data.join("baseline");
     let objects = Objects {
         root: root.join("objects"),
@@ -763,40 +771,54 @@ pub fn drop_superseded(data: &Path, id: &Identity) -> Result<Dropped> {
     for j in super::journal::Journal::open(data)? {
         needed.extend(j.entries.into_iter().flat_map(|e| [e.before, e.after]).flatten());
     }
+    let doomed: BTreeSet<String> = records
+        .iter()
+        .flat_map(|(_, b)| b.files.iter().filter(|(rel, _)| replaced(b, rel)))
+        .map(|(_, rec)| rec.sha256.clone())
+        .filter(|sha| !needed.contains(sha))
+        .collect();
+    // The records go first: one that names a missing backup sends a player who goes back to that build through the
+    // setup, while a backup no record names only takes space.
+    write_without(&records, &doomed, &doomed)?;
     let mut dropped = Dropped::default();
-    for (path, mut record) in records.clone() {
-        let before = record.files.len();
-        let gone: Vec<String> = record
-            .files
-            .iter()
-            .filter(|(rel, rec)| replaced(&record, rel) && !needed.contains(&rec.sha256))
-            .filter(|(_, rec)| match remove_object(&objects.path(&rec.sha256)) {
-                Ok(0) => true,
-                Ok(bytes) => {
-                    dropped.files += 1;
-                    dropped.bytes += bytes;
-                    true
-                }
-                Err(_) => false,
-            })
-            .map(|(rel, _)| rel.clone())
-            .collect();
-        // A record that names a missing backup would send a player who goes back to that build through the setup.
-        record.files.retain(|rel, _| !gone.contains(rel));
-        if record.files.len() != before {
-            // `older_originals` takes the newest record first, so rewriting one must not make it newer.
-            let at = std::fs::metadata(&path).and_then(|m| m.modified());
-            crate::write_json(&path, &record)?;
-            if let Ok(at) = at {
-                std::fs::File::options()
-                    .write(true)
-                    .open(&path)
-                    .and_then(|f| f.set_modified(at))
-                    .ok();
-            }
+    let mut gone = BTreeSet::new();
+    for sha in &doomed {
+        if let Ok(bytes) = delete(&objects.path(sha)) {
+            dropped.files += usize::from(bytes > 0);
+            dropped.bytes += bytes;
+            gone.insert(sha.clone());
         }
     }
+    if gone.len() < doomed.len() {
+        write_without(&records, &doomed, &gone)?;
+    }
     Ok(dropped)
+}
+
+/// Saves each of `records` that names one of `doomed`, without its entries for `gone`.
+fn write_without(
+    records: &[(PathBuf, Baseline)],
+    doomed: &BTreeSet<String>,
+    gone: &BTreeSet<String>,
+) -> Result<()> {
+    for (path, record) in records {
+        if !record.files.values().any(|rec| doomed.contains(&rec.sha256)) {
+            continue;
+        }
+        let mut left = record.clone();
+        left.files.retain(|_, rec| !gone.contains(&rec.sha256));
+        // `older_originals` takes the newest record first, so rewriting one must not make it newer.
+        let at = std::fs::metadata(path).and_then(|m| m.modified());
+        crate::write_json(path, &left)?;
+        if let Ok(at) = at {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .and_then(|f| f.set_modified(at))
+                .ok();
+        }
+    }
+    Ok(())
 }
 
 /// Deletes the backup at `path` and answers its size; 0 when it is gone already.
@@ -988,6 +1010,56 @@ mod tests {
         let builds: Vec<&str> = older.iter().map(|(b, _)| b.as_str()).collect();
         assert_eq!(builds, ["2", "1"], "the newest record still comes first");
         assert_eq!(drop_superseded(&data, &three).unwrap(), Dropped::default());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn an_interrupted_delete_leaves_no_record_naming_a_missing_backup() {
+        let (one, two) = (build(1), build(2));
+        let (data, objects) = backed_up(
+            "interrupted",
+            &[
+                (&one, &[("a", "a one"), ("b", "b one")]),
+                (&two, &[("a", "a two"), ("b", "b two")]),
+            ],
+        );
+        let named = || -> BTreeSet<String> {
+            [&one, &two]
+                .into_iter()
+                .flat_map(|id| Baseline::load_or_new(&data, id).unwrap().files.into_values())
+                .map(|rec| rec.sha256)
+                .collect()
+        };
+        let all = named();
+        let stuck = |_: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
+        assert_eq!(
+            drop_superseded_with(&data, &two, stuck).unwrap(),
+            Dropped::default()
+        );
+        assert_eq!(named(), all, "nothing was deleted, so every entry is back");
+        let mut tries = 0;
+        let dropped = drop_superseded_with(&data, &two, |path| {
+            let sha = path.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(!named().contains(&sha), "deleted before the record let go of it");
+            tries += 1;
+            if tries == 1 {
+                remove_object(path)
+            } else {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            }
+        })
+        .unwrap();
+        assert_eq!((tries, dropped), (2, Dropped { files: 1, bytes: 5 }));
+        assert_eq!(
+            named().len(),
+            3,
+            "the one that could not be deleted is named again"
+        );
+        assert!(named().iter().all(|sha| objects.has(sha)));
+        assert_eq!(
+            drop_superseded(&data, &two).unwrap(),
+            Dropped { files: 1, bytes: 5 }
+        );
         std::fs::remove_dir_all(&data).ok();
     }
 
