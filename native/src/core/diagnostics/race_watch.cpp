@@ -59,42 +59,38 @@ const runtime::Sig S_TRANSITION_OFF{
     "?? 45 31 C9 E8",
     0x1ca2990};
 
-struct View {
-    const char *what;
-    const runtime::Sig &on, &off;
-    rw::OpenViews open;
-    safetyhook::MidHook on_hook, off_hook;
-};
-
-View views[2] = {{"loading screen", S_LOADING_ON, S_LOADING_OFF},
-                 {"loading transition screen", S_TRANSITION_ON, S_TRANSITION_OFF}};
+constexpr size_t kViews = 2;
+constexpr const char *WHAT[kViews] = {"loading screen", "loading transition screen"};
+const runtime::Sig *const ON[kViews] = {&S_LOADING_ON, &S_TRANSITION_ON};
+const runtime::Sig *const OFF[kViews] = {&S_LOADING_OFF, &S_TRANSITION_OFF};
+constinit rw::OpenViews open_views[kViews];
+safetyhook::MidHook on_hooks[kViews], off_hooks[kViews];
 
 template <size_t I> void view_on(safetyhook::Context &ctx)
 {
-    if (views[I].open.on(ctx.rcx, GetTickCount64()))
-        swofty::log("[screen] %s on", views[I].what);
+    if (open_views[I].on(ctx.rcx, GetTickCount64()))
+        swofty::log("[screen] %s on", WHAT[I]);
 }
 
 template <size_t I> void view_off(safetyhook::Context &ctx)
 {
     uint64_t ms = 0;
-    if (views[I].open.off(ctx.rcx, GetTickCount64(), ms))
-        swofty::log("[screen] %s off after %.1f s", views[I].what, double(ms) / 1000);
+    if (open_views[I].off(ctx.rcx, GetTickCount64(), ms))
+        swofty::log("[screen] %s off after %.1f s", WHAT[I], double(ms) / 1000);
 }
 
 // Both or neither: an on without its off would read as a screen that never closes.
 template <size_t I> void hook_view()
 {
-    View &v = views[I];
-    const uintptr_t on = runtime::find(v.on, "screen", "screen"), off = runtime::find(v.off, "screen", "screen");
+    const uintptr_t on = runtime::find(*ON[I], "screen", "screen"), off = runtime::find(*OFF[I], "screen", "screen");
     if (!on || !off)
         return;
-    if (auto r = runtime::loader::install(v.off_hook, off, v.off.what, view_off<I>); !r) {
-        swofty::log("[screen] %s not watched: %s", v.what, r.why.c_str());
+    if (auto r = runtime::loader::install(off_hooks[I], off, OFF[I]->what, view_off<I>); !r) {
+        swofty::log("[screen] %s not watched: %s", WHAT[I], r.why.c_str());
         return;
     }
-    if (auto r = runtime::loader::install(v.on_hook, on, v.on.what, view_on<I>); !r)
-        swofty::log("[screen] %s not watched: %s", v.what, r.why.c_str());
+    if (auto r = runtime::loader::install(on_hooks[I], on, ON[I]->what, view_on<I>); !r)
+        swofty::log("[screen] %s not watched: %s", WHAT[I], r.why.c_str());
 }
 
 bool env_off(const char *name)
@@ -281,9 +277,9 @@ size_t loading_view_report(char *out, size_t cap)
     out[0] = 0;
     const uint64_t now = GetTickCount64();
     size_t n = 0;
-    for (const View &v : views)
+    for (size_t i = 0; i < kViews; i++)
         if (n + 1 < cap)
-            n += v.open.line(v.what, out + n, cap - n, now);
+            n += open_views[i].line(WHAT[i], out + n, cap - n, now);
     return n;
 }
 
