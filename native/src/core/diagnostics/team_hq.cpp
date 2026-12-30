@@ -80,6 +80,14 @@ sc::Missing missing_now()
     return missing;
 }
 
+// SWOFTY_STALL_HQ_CARS=0 leaves out what waiting cars wait on, the waiting asset group sets and the memory line.
+bool env_off(const char *name)
+{
+    char v[8] = {};
+    DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
+    return n && n < sizeof v && (!strcmp(v, "0") || !strcmp(v, "off"));
+}
+
 bool matches_once(const th::Pattern &p)
 {
     uintptr_t at = 0;
@@ -87,14 +95,6 @@ bool matches_once(const th::Pattern &p)
     if (hits != 1 || !at)
         swofty::log("[stall] team hq: %s matched %d time(s) on this build", p.what, hits);
     return hits == 1 && at;
-}
-
-// SWOFTY_STALL_HQ_CARS=0 leaves out what waiting cars wait on, the waiting asset group sets and the memory line.
-bool env_off(const char *name)
-{
-    char v[8] = {};
-    DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
-    return n && n < sizeof v && (!strcmp(v, "0") || !strcmp(v, "off"));
 }
 
 th::MemoryNow memory_now()
@@ -179,7 +179,12 @@ void team_hq_setup()
         bool job = true;
         for (const th::Pattern &p : sc::kJobPatterns)
             job = matches_once(p) && job;
-        scene_copy = {game_image(), matches_once(sc::kCameraPattern), all, decals_on.load(), matches_once(sc::kBakePattern), job};
+        bool ticket = job && !env_off("SWOFTY_STALL_HQ_CARS");
+        if (ticket)
+            for (const th::Pattern &p : sc::kTicketPatterns)
+                ticket = matches_once(p) && ticket;
+        scene_copy = {game_image(), matches_once(sc::kCameraPattern), all, decals_on.load(), matches_once(sc::kBakePattern), job,
+                      ticket};
         scene_on.store(true);
         swofty::log("[stall] scene change: a report when one stays pending %llu s, and a line when it then gets through",
                     (unsigned long long)(sc::kPendingMs / 1000));
@@ -309,6 +314,11 @@ size_t team_hq_report(char *out, size_t cap)
         sc::add_counts(report_look, [bakes](uint32_t vehicle, uint32_t &skipped, uint32_t &errors) {
             return bakes(vehicle, &skipped, &errors) != 0;
         });
+    // A wait of no time on a manual reset event changes nothing.
+    sc::add_events(report_look, [](uint64_t handle) {
+        const DWORD r = WaitForSingleObject(reinterpret_cast<HANDLE>(uintptr_t(handle)), 0);
+        return r == WAIT_OBJECT_0 ? 1 : r == WAIT_TIMEOUT ? 0 : -1;
+    });
     char line[sc::kLineMax];
     if (scene_on.load() && sc::summary(report_look, scene_name(), missing_now(), 0, line, sizeof line)) {
         int put = std::snprintf(out, cap, "\n%s\n", line);

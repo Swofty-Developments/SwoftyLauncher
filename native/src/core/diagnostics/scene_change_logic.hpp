@@ -63,6 +63,24 @@ inline constexpr th::Pattern kJobPatterns[] = {
     {"the decal bake job's end", "0F B6 48 38 80 F9 02 74 ?? 80 78 18 01 75 ?? 41 C6 84 24 A8 01 00 00 00"},
 };
 
+// The bake's start (Steam 1.0.145 0x143c796a0): it sets the job's state 2, counts the submission at +0x3c and may make a
+// completion object with a manual reset event at +0x8, which the component keeps at +0x1b0. Each matched once on Steam
+// 1.0.141 and 1.0.145. Who then sets the job's end flag has not been read.
+inline constexpr th::Pattern kTicketPatterns[] = {
+    {"the decal bake's start state", "B0 02 86 41 38 84 C0 74"},
+    {"the decal bake's submission count", "B8 01 00 00 00 F0 0F C1 43 3C FF C0"},
+    {"the decal bake's completion event",
+     "BA 38 00 00 00 41 B8 08 00 00 00 4C 89 E1 FF 50 18 49 89 C6 48 85 C0 74 ?? 48 8D 05 ?? ?? ?? ?? 49 89 06 31 C9 BA 01 00 "
+     "00 00 45 31 C0 45 31 C9 FF 15 ?? ?? ?? ?? 49 89 46 08"},
+    {"the decal component's completion object", "49 8B BC 24 B8 01 00 00 C4 C1 78 29 84 24 B0 01 00 00"},
+};
+
+constexpr uint64_t kComponentFence = 0x1b0;
+constexpr uint64_t kFenceEvent = 0x8;
+constexpr uint64_t kFenceQueued = 0x10;
+constexpr uint64_t kFenceWord = 0x30;
+constexpr size_t kJobWords = 8;
+
 constexpr uint64_t kCamera = 0x71b8;
 constexpr uint8_t kStateBake = 4;
 constexpr uint64_t kServiceComponent = 0x8;
@@ -116,6 +134,13 @@ struct Job {
     uint8_t vehicle = 0, request = 0, applied = 0, state = 0, flag = 0;
     uint32_t flags = 0, total = 0, error = 0;
     uint64_t at = 0, done = 0;
+    // The job's and its baker's first words, for its owner and listeners, and the completion object.
+    bool extra = false, words_read = false, fence_read = false;
+    uint64_t baker = 0, words[kJobWords] = {}, vtables[kJobWords] = {};
+    bool pointer[kJobWords] = {};
+    uint64_t fence = 0, event = 0, queued = 0;
+    uint32_t word = 0;
+    int signalled = -1;
 };
 
 // The game log's count of one vehicle's bake lines, or -1 where it is not known.
@@ -148,8 +173,22 @@ struct Look {
 // What of the reading this copy of the game has proven.
 struct Copy {
     th::Image image;
-    bool camera = false, cars = false, decals = false, bake = false, job = false;
+    bool camera = false, cars = false, decals = false, bake = false, job = false, ticket = false;
 };
+
+template <class Read> void read_ticket(Read &read, uint64_t component, Job &j)
+{
+    j.extra = true;
+    j.words_read = j.at && ms::fetch(read, j.at, j.words);
+    for (size_t i = 0; j.words_read && i < kJobWords; i++) {
+        const uint64_t v = j.words[i];
+        j.pointer[i] = v >= 0x10000 && v < 0x800000000000 && !(v % 8) && ms::fetch(read, v, j.vtables[i]);
+    }
+    j.fence_read =
+        ms::fetch(read, component + kComponentFence, j.fence) &&
+        (!j.fence || (ms::fetch(read, j.fence + kFenceEvent, j.event) && ms::fetch(read, j.fence + kFenceQueued, j.queued) &&
+                      ms::fetch(read, j.fence + kFenceWord, j.word)));
+}
 
 template <class Read> void read_job(Read &read, uint64_t component, Job &j)
 {
@@ -159,12 +198,13 @@ template <class Read> void read_job(Read &read, uint64_t component, Job &j)
         ms::fetch(read, component + kComponentRequest, j.request) && ms::fetch(read, component + kComponentApplied, j.applied);
     uint64_t baker = 0;
     j.linked = ms::fetch(read, component + kComponentBaker, baker) && (!baker || ms::fetch(read, baker + kBakerJob, j.at));
+    j.baker = baker;
     j.read = j.linked && j.at && ms::fetch(read, j.at + kJobDone, j.done) && ms::fetch(read, j.at + kJobTotal, j.total) &&
              ms::fetch(read, j.at + kJobState, j.state) && ms::fetch(read, j.at + kJobFlag, j.flag) &&
              ms::fetch(read, j.at + kJobError, j.error);
 }
 
-template <class Read> void read_bake(Read &read, uint64_t service, bool job, Bake &b)
+template <class Read> void read_bake(Read &read, uint64_t service, bool job, Bake &b, bool ticket = false)
 {
     b = Bake{};
     uint64_t begin = 0, end = 0;
@@ -177,6 +217,8 @@ template <class Read> void read_bake(Read &read, uint64_t service, bool job, Bak
     b.read = true;
     if (job)
         read_job(read, b.component, b.job);
+    if (job && ticket)
+        read_ticket(read, b.component, b.job);
     b.pending = size_t((end - begin) / kPendingStride);
     for (size_t i = 0; i < b.pending && i < kShownPieces; i++) {
         Piece &p = b.piece[i];
@@ -207,7 +249,7 @@ void add_item(Read &read, const Copy &copy, Kind kind, bool single, size_t index
     Bake &b = l.bake[l.cars_got];
     b = Bake{};
     if (copy.bake && c.decal.service_read && c.decal.state == kStateBake)
-        read_bake(read, c.decal.service, copy.job, b);
+        read_bake(read, c.decal.service, copy.job, b, copy.ticket);
     item.car = int(l.cars_got++);
 }
 
@@ -299,6 +341,45 @@ template <class Count> void add_counts(Look &l, Count &&count)
             b.errors = errors;
         }
     }
+}
+
+// `signalled(handle)` is 1 or 0 for a manual reset event that is or is not set, anything else where it cannot say.
+template <class Signalled> void add_events(Look &l, Signalled &&signalled)
+{
+    for (size_t i = 0; i < l.cars_got; i++) {
+        Job &j = l.bake[i].job;
+        if (l.bake[i].read && j.extra && j.fence_read && j.fence && j.event)
+            j.signalled = signalled(j.event);
+    }
+}
+
+// The job's first words name its owner and listeners by their classes; no other bytes are shown.
+inline void ticket_detail(stall_order::Out &o, const Job &j, const th::Image &image)
+{
+    if (!j.extra)
+        return;
+    o.put("\n        bake job owner: baker 0x%llx", (unsigned long long)j.baker);
+    if (!j.words_read)
+        o.put(", job words not readable");
+    else
+        for (size_t i = 0; i < kJobWords; i++) {
+            o.put(", +0x%zx", i * 8);
+            th::parameter_text(o, j.words[i], j.pointer[i]);
+            const uint64_t vtable = j.vtables[i];
+            if (j.pointer[i] && vtable >= image.base && vtable - image.base < image.size)
+                o.put(" (F1_25.exe+0x%llx)", (unsigned long long)(vtable - image.base));
+        }
+    o.put("\n        bake completion [component+0x1b0]: ");
+    if (!j.fence_read)
+        o.put("not readable");
+    else if (!j.fence)
+        o.put("none");
+    else
+        o.put("0x%llx, event 0x%llx %s, +0x10 0x%llx, +0x30 %u", (unsigned long long)j.fence, (unsigned long long)j.event,
+              j.signalled == 1   ? "signalled"
+              : j.signalled == 0 ? "not signalled (the step it waits on has not finished)"
+                                 : "state not known",
+              (unsigned long long)j.queued, j.word);
 }
 
 inline void job_detail(stall_order::Out &o, const Bake &b)
@@ -486,6 +567,7 @@ inline size_t text(const Look &l, const Copy &copy, char *out, size_t cap)
         o.put("      decal component 0x%llx: ready +0x1a9 %u, changed +0x1a8 %u, pending +0x190: %zu",
               (unsigned long long)b->component, unsigned(b->ready), unsigned(b->changed), b->pending);
         job_detail(o, *b);
+        ticket_detail(o, b->job, copy.image);
         o.put("\n");
         for (size_t k = 0; k < b->pending && k < kShownPieces; k++) {
             const Piece &p = b->piece[k];

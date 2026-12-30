@@ -554,6 +554,26 @@ static void scene_change_bake_job()
     r.assign(out.data(), sc::text(look(m), kCopy, out.data(), out.size()));
     CHECK(has(r, "pending +0x190: 0\n"));
 
+    {
+        constexpr uint64_t kFence = 0x1054000;
+        sc::Copy ticket = copy;
+        ticket.ticket = true;
+        m.map(kFence, 0x40);
+        m.put<uint64_t>(kJob, kFence);
+        m.put<uint64_t>(kFence, kImage.base + 0x100);
+        m.put<uint64_t>(kComponent + sc::kComponentFence, kFence);
+        m.put<uint64_t>(kFence + sc::kFenceEvent, 0x44);
+        sc::read_look(m, kManager, ticket, l);
+        sc::add_events(l, [](uint64_t handle) { return handle == 0x44 ? 0 : -1; });
+        r.assign(out.data(), sc::text(l, ticket, out.data(), out.size()));
+        CHECK(has(r, "bake job owner: baker 0x1052000, +0x0 pointer 0x1054000 (F1_25.exe+0x100)"));
+        CHECK(has(r, "bake completion [component+0x1b0]: 0x1054000, event 0x44 not signalled"));
+        m.put<uint64_t>(kComponent + sc::kComponentFence, 0xdead0000);
+        sc::read_look(m, kManager, ticket, l);
+        r.assign(out.data(), sc::text(l, ticket, out.data(), out.size()));
+        CHECK(has(r, "bake completion [component+0x1b0]: not readable"));
+    }
+
     sc::Wait w;
     auto at = [&](uint64_t now) {
         sc::read_look(m, kManager, copy, l);
