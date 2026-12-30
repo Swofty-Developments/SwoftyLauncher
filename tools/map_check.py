@@ -26,6 +26,18 @@ MENU_RESOURCES = frozenset(f'eaid://ui_package/{n}' for n in '''
     art/screens/vehicle_type/vehicle_type.idf art/osd/components/dial/mfd_car_settings_row.idf
     art/osd/components/pit_stop/pit_lane_open.idf art/osd/components/pit_stop/pit_lane_time.idf
 '''.split())
+LIST_SCENES = 'art/components/leaderboards/custom_track_select/swofty_'
+# What the launcher's menus add under a name of its own; anything else they add is a copy of a game resource.
+LAUNCHER_RESOURCES = frozenset(f'eaid://ui_package/{n}' for n in [
+    'art/components/options/options_spawned/swofty_o_row.idf',
+    'art/components/options/options_spawned/swofty_o_career_row.idf',
+    f'{LIST_SCENES}gp_track_stack.idf', f'{LIST_SCENES}gp_track_pill.idf',
+    f'{LIST_SCENES}tt_track_stack.idf', f'{LIST_SCENES}tt_track_pill.idf', f'{LIST_SCENES}tt_track_header.idf',
+    'art/screens/lobby/swofty_gp_track_select.idf', 'art/screens/team_select/swofty_team_select.idf',
+    'art/textures/swofty/era_rows/row_fade.tif', 'art/textures/swofty/era_rows/row_fade.tif.image',
+    'art/texture_arrays/overrides.uidb/overrides.settings.swofty_addons.texarray',
+    'art/texture_arrays/overrides.uidb/overrides.settings.swofty_addons.texarray.image',
+])
 
 try:
     import zstandard
@@ -68,6 +80,7 @@ class Archive:
 class Report:
     def __init__(self):
         self.fails = 0
+        self.not_judged = set()
 
     def check(self, ok, msg):
         print(('ok   ' if ok else 'FAIL ') + msg)
@@ -207,7 +220,8 @@ def check_ui(rep, label, original, mine, game_ui):
     rep.check(b.names()[:len(names)] == names, f'{label}: keeps the {len(names)} resources of the game in their order')
     changed = [n for n in names if n in b.by and a.packed(n) != b.packed(n)]
     added = [n for n in b.names() if n not in a.by]
-    own = [n for n in added if 'swofty' in n.split('?')[0]]
+    own = [n for n in added if n in LAUNCHER_RESOURCES]
+    rep.not_judged.update(n for n in changed if n in MENU_RESOURCES)
     bad = [n for n in changed + own if not b.md5_ok(b.by[n])]
     rep.check(not bad, f'{label}: {len(changed)} rewritten and {len(added)} added resource(s), MD5 correct {bad[:3]}')
     stray = [n for n in changed if not (n.endswith(TEXTURE_RESOURCES) or n in MENU_RESOURCES)]
@@ -335,6 +349,9 @@ def main():
             rep.check(set(stock.names()) <= set(mine.names()), f'{rel}: keeps its stock pictures and adds {len(mine.names()) - len(stock.names())}')
     for rel, src in sorted(plan['add'].items()):
         rep.check(os.path.isfile(src), f'{rel}: source exists')
+    if rep.not_judged:
+        names = ', '.join(sorted(n.removeprefix('eaid://ui_package/') for n in rep.not_judged))
+        print(f'not judged: {len(rep.not_judged)} screens the launcher rewrites: {names}')
     print('failures', rep.fails)
     sys.exit(1 if rep.fails else 0)
 

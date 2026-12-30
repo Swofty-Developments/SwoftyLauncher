@@ -16,6 +16,8 @@ SLOT = '2025_asset_groups/ui_package/texture_arrays/invitational_events/event_im
 WORLD = 'eaid://environment_package/tracks/testring/wep/testring_common.wep'
 AI_LINES = 'eaid://environment_package/tracks/testring/ai/f1_2025_vehicle_package/haas/haas.lines'
 
+OUR_ROW = UI + 'art/components/options/options_spawned/swofty_o_row.idf'
+
 STOCK = {UI + 'flows.ui': b'flows', UI + 'screens/other.ui': b'other'}
 
 
@@ -36,7 +38,7 @@ class Build:
         self.game, self.overlay, self.maps = (os.path.join(root, n) for n in ('game', 'overlay', 'maps'))
         self.menu = dict(STOCK)
         self.menu[UI + 'flows.ui'] = b'flows with the menus'
-        self.menu[UI + 'art/swofty_row.idf'] = b'our row'
+        self.menu[OUR_ROW] = b'our row'
         self.menu[UI + 'art/toggle.idf'] = b'the game toggle'
         self.other = {**STOCK, UI + 'art/toggle.idf': b'the game toggle'}
         self.package = {WORLD: b'world', AI_LINES: b'lines'}
@@ -109,6 +111,7 @@ class MapCheck(unittest.TestCase):
         fails, out = self.build.check()
         self.assertEqual(fails, [], out)
         self.assertIn('testring -> its own path', out)
+        self.assertIn('not judged: 1 screens the launcher rewrites: flows.ui\n', out)
 
     def test_a_track_in_an_event_slot_still_passes(self):
         self.build.slot = True
@@ -123,6 +126,10 @@ class MapCheck(unittest.TestCase):
 
     def test_a_resource_of_neither_the_game_nor_the_launcher_may_not_be_added(self):
         self.build.other[UI + 'art/stranger.idf'] = b'stranger'
+        self.fails('copies of the game')
+
+    def test_a_swofty_name_the_launcher_does_not_add_may_not_be_added(self):
+        self.build.other[UI + 'art/swofty_hud.idf'] = b'an addon'
         self.fails('copies of the game')
 
     def test_a_changed_copy_of_a_game_resource_may_not_be_added(self):
