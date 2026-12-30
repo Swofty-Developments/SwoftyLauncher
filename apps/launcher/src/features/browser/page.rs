@@ -21,6 +21,7 @@ impl Shell {
         if self.browser.follow_rooms(rooms) || self.browser.stale() {
             Browser::fetch_catalog(self, cx);
         }
+        self.follow_featured(cx);
         if !self.coop_shown() {
             self.browser.facets.remove(&super::Facet::Coop);
         }
@@ -40,20 +41,24 @@ impl Shell {
             ),
         };
         let controls = grid.then(|| self.discover_controls(p, cx));
+        let side = (grid && self.discover_side_shown()).then(|| self.discover_side(p, cx));
         v_flex()
             .size_full()
             .children(band)
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .children(controls)
-                    .children(back)
-                    .child(content)
-                    .when(self.browser.activity_open, |d| {
-                        d.child(self.activity_panel(p, cx))
-                    }),
+                h_flex().flex_1().min_h_0().items_stretch().children(side).child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .relative()
+                        .children(controls)
+                        .children(back)
+                        .child(content)
+                        .when(self.browser.activity_open, |d| {
+                            d.child(self.activity_panel(p, cx))
+                        }),
+                ),
             )
             .into_any_element()
     }

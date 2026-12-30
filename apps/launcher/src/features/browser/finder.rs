@@ -749,7 +749,7 @@ impl Shell {
         let idle = !self.browser.finder.focused()
             && self.browser.finder.text(cx).is_empty()
             && self.chosen(false).is_empty();
-        if !idle || self.layout.content_width < 1080. || self.browser.addons.is_empty() {
+        if !idle || self.discover_width() < 1080. || self.browser.addons.is_empty() {
             return None;
         }
         let top = self.browser.all_creators().into_iter().next().map(|c| c.name);

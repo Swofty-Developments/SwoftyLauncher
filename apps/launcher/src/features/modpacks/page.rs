@@ -27,7 +27,32 @@ const ART: f32 = 64.;
 const STRIP: f32 = 26.;
 const STRIP_GAP: f32 = 5.;
 
+/// What a mod pack's card says in numbers.
+pub(crate) struct PackFigures {
+    pub(crate) have: usize,
+    pub(crate) pending: usize,
+    /// The bytes of all its addons, and of those not installed.
+    pub(crate) all: u64,
+    pub(crate) download: u64,
+}
+
 impl Shell {
+    pub(crate) fn pack_figures(&self, m: &Modpack, installed: &BTreeSet<String>) -> PackFigures {
+        let launcher = current_version();
+        let size_of = |id: &str| {
+            self.browser
+                .find(id)
+                .and_then(|a| a.offered(&launcher))
+                .map(|v| v.size)
+        };
+        PackFigures {
+            have: m.addons.iter().filter(|a| installed.contains(*a)).count(),
+            pending: m.addons.iter().filter(|a| self.browser.pending(a)).count(),
+            all: m.addons.iter().filter_map(|id| size_of(id)).sum(),
+            download: m.missing(installed).iter().filter_map(|id| size_of(id)).sum(),
+        }
+    }
+
     pub(crate) fn modpacks_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         self.debug_install_modpack(cx);
         let fetching = self.modpacks.fetching;
@@ -105,18 +130,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let standing = m.standing(&self.library.folders, installed);
-        let pending = m.addons.iter().filter(|a| self.browser.pending(a)).count();
-        let have = m.addons.iter().filter(|a| installed.contains(*a)).count();
         let total = m.addons.len();
-        let launcher = current_version();
-        let size_of = |id: &str| {
-            self.browser
-                .find(id)
-                .and_then(|a| a.offered(&launcher))
-                .map(|v| v.size)
-        };
-        let all: u64 = m.addons.iter().filter_map(|id| size_of(id)).sum();
-        let download: u64 = m.missing(installed).iter().filter_map(|id| size_of(id)).sum();
+        let PackFigures {
+            have,
+            pending,
+            all,
+            download,
+        } = self.pack_figures(m, installed);
         let mut facts = vec![trn(total, "{count} addon", "{count} addons")];
         match (have, download) {
             (0, _) if all > 0 => facts.push(format::size(all)),
@@ -339,7 +359,7 @@ impl Shell {
             .unwrap_or_else(|| id.to_owned())
     }
 
-    fn modpack_button(
+    pub(crate) fn modpack_button(
         &self,
         m: &Modpack,
         standing: &Standing,
@@ -355,7 +375,10 @@ impl Shell {
                 .look(Look::Calm)
                 .icon(IconName::Download)
                 .disabled(!ready)
-                .on_click(cx.listener(move |this, _, _, cx| this.install_modpack(&target, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.install_modpack(&target, cx)
+                }))
         };
         if pending > 0 {
             return Btn::new(
@@ -383,6 +406,7 @@ impl Shell {
                 )
                 .icon(IconName::FolderOpen)
                 .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
                     if this.library.folders.is_collapsed(&key) {
                         this.toggle_folder(&key, window, cx);
                     }

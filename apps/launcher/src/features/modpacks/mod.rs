@@ -97,6 +97,13 @@ impl Shell {
         }
     }
 
+    /// Fetches the mod packs when they are old, for the places off their page that show them.
+    pub(crate) fn follow_modpacks(&mut self, cx: &mut Context<Self>) {
+        if self.modpacks.stale() {
+            self.fetch_modpacks(cx);
+        }
+    }
+
     pub(crate) fn fetch_modpacks(&mut self, cx: &mut Context<Self>) {
         if self.modpacks.fetching {
             return;
@@ -189,7 +196,7 @@ impl Shell {
         self.modpacks.icons.get(url?).cloned()
     }
 
-    fn installed_ids(&self) -> BTreeSet<String> {
+    pub(crate) fn installed_ids(&self) -> BTreeSet<String> {
         self.library
             .addons
             .iter()

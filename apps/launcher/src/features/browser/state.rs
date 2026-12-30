@@ -50,7 +50,7 @@ pub(crate) struct Browser {
     pub(super) grid_changed: Option<Instant>,
     pub(super) facet_counts: RefCell<HashMap<Facet, usize>>,
     pub(super) needs_cache: RefCell<HashMap<String, AddonNeeds>>,
-    pub(super) grid_layout: (Arc<[usize]>, usize, bool, u32),
+    pub(super) grid_layout: (Arc<[usize]>, usize, Arc<[Head]>, u32),
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(super) details: HashMap<String, Addon>,
     pub(super) loading: BTreeSet<String>,
@@ -79,8 +79,9 @@ pub(crate) struct Browser {
     pub(crate) detail_tab: DetailTab,
     /// Whether the addon page's long description is shown in full.
     pub(super) about_open: bool,
-    /// The scroll of each of the landing's sideways rows.
-    pub(super) strips: [ScrollHandle; 3],
+    /// Where each of the landing's sideways rows is scrolled to; the featured row is `None`.
+    pub(super) rails: HashMap<Option<super::featured::Strip>, crate::ui::carousel::Carousel>,
+    pub(super) showcase: super::showcase::Showcase,
     /// The Comments tab's thread.
     pub(crate) comments: crate::features::comments::Comments,
     pub(super) creators: Vec<Creator>,
@@ -124,6 +125,7 @@ impl Browser {
                 Browser::refresh_if_stale(shell, STALE, cx);
             }
         });
+        let showcase = super::showcase::Showcase::new(root, game, window, cx);
         let source = feed_of(root, game);
         let cached = source.cached();
         let feed = Feed {
@@ -179,7 +181,8 @@ impl Browser {
             activity_open: false,
             detail_tab: DetailTab::Overview,
             about_open: false,
-            strips: Default::default(),
+            rails: HashMap::new(),
+            showcase,
             comments: crate::features::comments::Comments::new(window, cx),
             creators: publishers::cached(root).unwrap_or_default(),
             profiles: HashMap::new(),
@@ -225,6 +228,7 @@ impl Browser {
     /// Old responses must not land in another game or in a newer visit to this game.
     pub(crate) fn leave_game(&mut self) {
         self.feed.leave_game();
+        self.showcase.left_game();
         self.loading.clear();
         self.profile_loading.clear();
         self.asked.clear();
