@@ -22,9 +22,6 @@ int clear_adoption();
 void career_loaded();
 void career_unloaded();
 void hub_entered();
-// The codes of the sponsors the player's team has a record for and of those the game defines (economy.cpp). Flow thread;
-// false when the career is not My Team or any of it does not read.
-bool sponsor_codes(std::vector<std::string> &recorded, std::vector<std::string> &defined);
 // True when route opens one of a created team's livery, colour, badge or decal editors and the loaded career runs an
 // adopted team; the route is refused with a popup (career_start.cpp's route wrap).
 bool editor_route(const std::string &route);

@@ -35,6 +35,10 @@ pub struct MissingSponsor {
 pub struct Owner {
     pub addon: String,
     pub name: String,
+    /// The code has stood for two sponsors. An add-on makes a code from the sponsor's name and can give it to
+    /// another once that one is removed, and a career holds only the code, so nothing is said about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ambiguous: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -81,10 +85,19 @@ pub fn record(data: &Path, added: &BTreeMap<String, String>, names: &BTreeMap<St
             continue;
         }
         let name = names.get(code).map_or(code.as_str(), String::as_str);
-        let owner = Owner {
+        let mut owner = Owner {
             addon: addon.clone(),
             name: name.chars().take(MAX_TEXT).collect(),
+            ambiguous: false,
         };
+        if let Some(was) = owners.sponsors.get(code) {
+            // A name that did not read is the code, and says nothing about which sponsor it is.
+            if owner.name == *code {
+                owner.name.clone_from(&was.name);
+            }
+            owner.ambiguous =
+                was.ambiguous || was.addon != owner.addon || (was.name != *code && was.name != owner.name);
+        }
         if owners.sponsors.get(code) != Some(&owner) {
             owners.sponsors.insert(code.clone(), owner);
             changed = true;
@@ -117,7 +130,7 @@ fn missing(
         .flatten()
         .filter_map(serde_json::Value::as_str)
         .filter(|code| !present.contains_key(*code))
-        .filter_map(|code| owners.get(code))
+        .filter_map(|code| owners.get(code).filter(|o| !o.ambiguous))
         .map(|o| MissingSponsor {
             name: o.name.clone(),
             addon: installed
@@ -191,6 +204,30 @@ mod tests {
         assert!(missing(&career, &map(&[]), &owners, &[], &BTreeMap::new()).is_empty());
         let all = map(&[("stock", "Stock"), ("sponsor_1", "Acme")]);
         assert!(missing(&career, &all, &owners, &[], &BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn a_code_given_to_another_sponsor_says_nothing() {
+        let data = &scratch("reused");
+        let added = map(&[("new_sponsor", "a.sponsors")]);
+        record(data, &added, &map(&[]));
+        record(data, &added, &map(&[("new_sponsor", "Acme")]));
+        assert!(
+            !read(data)["new_sponsor"].ambiguous,
+            "a name that reads later is no other sponsor"
+        );
+        record(data, &added, &map(&[]));
+        assert_eq!(read(data)["new_sponsor"].name, "Acme");
+        record(data, &added, &map(&[("new_sponsor", "Globex")]));
+        record(data, &added, &map(&[("new_sponsor", "Globex")]));
+        let owners = read(data);
+        assert!(owners["new_sponsor"].ambiguous);
+        let career: Career = serde_json::from_value(serde_json::json!({
+            "career": "c", "sponsors": ["new_sponsor"]
+        }))
+        .unwrap();
+        let present = map(&[("stock", "Stock")]);
+        assert!(missing(&career, &present, &owners, &[], &BTreeMap::new()).is_empty());
     }
 
     #[test]

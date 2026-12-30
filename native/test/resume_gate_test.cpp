@@ -224,8 +224,8 @@ static void missing_sponsors()
     expect(only && rg::press(only, "1", state) == rg::Verdict::Block, "a missing sponsor alone holds the press");
     expect(only && rg::press(only, "1", state) == rg::Verdict::Load, "and the second press loads");
     expect(only && rg::dialog_text(*only, "eng") ==
-                       "This career has the sponsor Acme, which this profile does not have. It can get stuck loading, and if "
-                       "you save without it, the career loses this sponsor. Turn on: Logos.",
+                       "This career has had the sponsor Acme, which this profile does not have. It can get stuck loading. "
+                       "Saving it without the sponsor removes the sponsor from the career. Turn on: Logos.",
            "the question names the sponsor and the add-on to turn on");
     expect(only && rg::status_line(only) == "Missing sponsor: Acme", "the status names it");
     expect(both && rg::dialog_text(*both).find("Car") != std::string::npos &&

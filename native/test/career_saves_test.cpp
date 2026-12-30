@@ -2,6 +2,7 @@
 // over the in-memory fake table (fake_saves.hpp). native/test/run_tests.sh career_saves builds and runs it.
 #include "core/career/calendar_needs_logic.hpp"
 #include "core/career/career_saves_logic.hpp"
+#include "core/career/sponsor_codes_logic.hpp"
 
 #include <swofty/fake_saves.hpp>
 
@@ -632,9 +633,7 @@ static void calendar_walk()
     expect(!cn::may_remove(9, 10) && !cn::may_remove(1, 0), "a partly built one, or unknown rounds, may only add");
 }
 
-// The crash of report 11440 was a calendar read on a save worker. The handler needs the game to run, so this reads its
-// source.
-static void sponsor_codes()
+static void sponsor_list()
 {
     cs::Index ix;
     auto held = [&] { return swofty::json::dump((*ix.find("m:1"))["sponsors"]); };
@@ -646,6 +645,72 @@ static void sponsor_codes()
     expect(held() == R"(["stock"])", "one it defines and the team lacks goes");
 }
 
+static void sponsor_walk()
+{
+    namespace sc = career::sponsor_codes;
+    std::map<uintptr_t, uint8_t> mem;
+    auto put = [&](uintptr_t at, const auto &v) {
+        const uint8_t *p = reinterpret_cast<const uint8_t *>(&v);
+        for (size_t i = 0; i < sizeof v; ++i)
+            mem[at + i] = p[i];
+    };
+    auto text = [&](uintptr_t at, const std::string &s) {
+        for (size_t i = 0; i <= s.size(); ++i)
+            mem[at + i] = uint8_t(s.c_str()[i]);
+    };
+    int reads = 0, fail_at = 0;
+    auto read = [&](uintptr_t at, auto &v) {
+        if (++reads == fail_at)
+            return false;
+        uint8_t *p = reinterpret_cast<uint8_t *>(&v);
+        for (size_t i = 0; i < sizeof v; ++i) {
+            auto it = mem.find(at + i);
+            if (it == mem.end())
+                return false;
+            p[i] = it->second;
+        }
+        return true;
+    };
+    constexpr uintptr_t B = 0x100000, ENTITY = B, COMPONENT = B + 0x1000, ENTRANT = B + 0x2000, DEFS = B + 0x3000,
+                        DEF = B + 0x4000, TEAM = B + 0x5000, RECORD = B + 0x6000, NAME = B + 0x7000, OTHER = B + 0x7100;
+    const sc::Entrants layout{0x10, 0x18, 0x20, 0x4, 0x8};
+    const uint32_t mine = 476u << 16 | 1, human = sc::HUMAN_FLAG, computer = 0;
+    put(ENTITY + 0x10, uint64_t(ENTRANT)), put(ENTITY + 0x18, uint64_t(ENTRANT + 0x40));
+    put(ENTRANT + 0x4, computer), put(ENTRANT + 0x24, human), put(ENTRANT + 0x28, mine);
+    put(COMPONENT + sc::DEFS, uint64_t(DEFS)), put(COMPONENT + sc::DEFS + 8, uint64_t(DEFS + 16));
+    put(DEFS, uint64_t(DEF)), put(DEFS + 8, uint64_t(DEF + 0x100));
+    put(DEF + sc::DEF_CODE, uint64_t(NAME)), put(DEF + 0x100 + sc::DEF_CODE, uint64_t(OTHER));
+    text(NAME, "acme"), text(OTHER, "stock");
+    put(COMPONENT + sc::TEAMS, uint64_t(TEAM)), put(COMPONENT + sc::TEAMS + 8, uint64_t(TEAM + sc::TEAM_SIZE));
+    put(TEAM + sc::TEAM_KEY, mine);
+    put(TEAM + sc::RECORDS, uint64_t(RECORD)), put(TEAM + sc::RECORDS + 8, uint64_t(RECORD + sc::RECORD_SIZE));
+    put(RECORD + sc::RECORD_CODE, uint64_t(NAME));
+
+    sc::Codes codes;
+    auto walk = [&] {
+        reads = 0;
+        return sc::walk(ENTITY, COMPONENT, layout, read, codes);
+    };
+    expect(!walk() && codes.recorded == std::vector<std::string>{"acme"} &&
+               codes.defined == std::vector<std::string>({"acme", "stock"}),
+           "the player's sponsor codes and every defined one");
+    const int total = reads;
+    bool all = true;
+    for (fail_at = 1; fail_at <= total; ++fail_at)
+        all = all && walk() && codes.recorded.empty() && codes.defined.empty();
+    fail_at = 0;
+    expect(all, "a read that fails anywhere gives up the whole walk");
+    mem.erase(NAME + 4);
+    expect(walk() && codes.defined.empty(), "a code whose terminator does not read is not taken cut off");
+    text(NAME, std::string(sc::MAX_CODE, 'a'));
+    expect(walk() && codes.defined.empty(), "nor is one with no terminator in reach");
+    text(NAME, "acme");
+    expect(!walk(), "and it reads again");
+    expect(sc::walk(ENTITY, 0, layout, read, codes) != nullptr, "a career without the component says nothing");
+}
+
+// The crash of report 11440 was a calendar read on a save worker. The handler needs the game to run, so this reads its
+// source.
 static void saving_reads_no_calendar()
 {
     std::ifstream file("../src/core/career/career_saves.cpp");
@@ -658,6 +723,13 @@ static void saving_reads_no_calendar()
     std::string saving = body("void career_saves_saving()"), loaded = body("int on_loaded(");
     expect(loaded.find("calendar_owners()") != std::string::npos, "a career's calendar is read when it loads");
     expect(!saving.empty() && saving.find("calendar_") == std::string::npos, "and not while it saves");
+    std::string sponsors = body("bool loaded_sponsors(");
+    expect(loaded.find("loaded_sponsors(codes)") != std::string::npos &&
+               loaded.find("index_.sponsors(current_id, codes.recorded, codes.defined)") != std::string::npos,
+           "a career's sponsors are read and listed when it loads");
+    expect(saving.find("sponsor") == std::string::npos, "and not while it saves");
+    expect(sponsors.find("runtime::guarded_copy") != std::string::npos && sponsors.find("mem::read") == std::string::npos,
+           "they are read with guarded copies");
 }
 
 int main()
@@ -672,7 +744,8 @@ int main()
     calendar_needs();
     calendar_walk();
     saving_reads_no_calendar();
-    sponsor_codes();
+    sponsor_list();
+    sponsor_walk();
     printf("career saves: %d failed\n", fails);
     return fails ? 1 : 0;
 }

@@ -898,3 +898,33 @@ fn track_ui_lists(run: Run, fitted: &Tracks) -> Result<Lists> {
     }
     Ok(plan_lists(&ui_maps, &|rel: &str| run.original(rel))?.0)
 }
+
+#[cfg(test)]
+mod added_sponsor_tests {
+    use super::*;
+    use swofty_formats::gvdb::Record;
+
+    #[test]
+    fn the_sponsors_addons_add_are_named_by_code() {
+        let db = Gvdb::new(vec![
+            Record::new("sponsors.sponsors.sponsor_1._metadata_", 2, "stock"),
+            Record::new("sponsors.sponsors.sponsor_2._metadata_", 2, "acme"),
+            Record::new("sponsors.sponsors.sponsor_3._metadata_", 2, "own"),
+        ]);
+        let copy = |addon: &str, row: &str| crate::dbedit::deps::Copy {
+            addon: addon.into(),
+            row: row.into(),
+            ..Default::default()
+        };
+        let copies = [
+            copy("a.sponsors", "sponsors.sponsors.sponsor_2"),
+            copy(CORE_ID, "sponsors.sponsors.sponsor_3"),
+            copy("a.other", "entrants.teams.team_1"),
+            copy("a.gone", "sponsors.sponsors.sponsor_9"),
+        ];
+        assert_eq!(
+            added_sponsors(&db, &copies),
+            BTreeMap::from([("acme".to_owned(), "a.sponsors".to_owned())])
+        );
+    }
+}

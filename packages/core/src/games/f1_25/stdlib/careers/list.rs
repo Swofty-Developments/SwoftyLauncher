@@ -727,6 +727,66 @@ mod tests {
     use swofty_formats::gvdb::{Gvdb, Record};
 
     #[test]
+    fn a_career_holding_a_sponsor_the_build_lacks_asks_first() {
+        let root = std::env::temp_dir().join(format!("swofty-list-sponsor-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = crate::store::Store::new(&root);
+        let game = game_copy(&root, false);
+        let index = super::super::data_path(&root);
+        std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+        let careers = serde_json::json!({"careers": [{
+            "career": "my_team_career_26:00000000000000aa", "profile": "p", "slot": "00000000000000aa",
+            "sponsors": ["acme"]
+        }]});
+        std::fs::write(&index, careers.to_string()).unwrap();
+        let built = |name: &str, codes: &[&str]| {
+            let mut records = db().records;
+            let count = codes.len().to_string();
+            records.push(Record::new("sponsors.sponsors._sponsor_instancecount_", 0, count));
+            for (i, code) in codes.iter().enumerate() {
+                let path = format!("sponsors.sponsors.sponsor_{i}._metadata_");
+                records.push(Record::new(&path, 2, *code));
+            }
+            let dir = root.join(name);
+            let file = dir.join(crate::build::GVDB);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, Gvdb::new(records).to_bytes()).unwrap();
+            dir
+        };
+        let saved_list = ListSave {
+            profile: "p".into(),
+            careers: vec![saved(
+                "my_team_career_26",
+                slot(1, "0x00000000000000aa", 7, 61, 0, 0, 1_800_000_000),
+            )],
+            ..ListSave::default()
+        };
+        let list = |build: &std::path::Path, added: &BTreeMap<String, String>| {
+            resume_list_for(
+                &store,
+                &game,
+                &saved_list,
+                build,
+                &[],
+                Default::default(),
+                None,
+                added,
+            )
+            .unwrap()
+        };
+        let added = BTreeMap::from([("acme".to_owned(), "a.sponsors".to_owned())]);
+
+        let (needs, rows) = list(&built("with", &["stock", "acme"]), &added);
+        assert!(needs[0].sponsors.is_empty() && rows[0].sponsors.is_empty());
+
+        let (needs, rows) = list(&built("without", &["stock"]), &BTreeMap::new());
+        assert_eq!(needs[0].sponsors.len(), 1);
+        assert_eq!(rows[0].sponsors, needs[0].sponsors);
+        assert!(rows[0].status.contains("Missing sponsor: acme") && !rows[0].ready);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn the_list_screen_is_on_unless_the_variable_is_zero() {
         assert!(wanted_from(None));
         assert!(wanted_from(Some("1")));

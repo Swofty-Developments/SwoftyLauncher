@@ -935,21 +935,6 @@ void econ_test_arm()
     swofty::log("[my-team] test run: career.hub probe subscribed (result %d, token %u)", r, token);
 }
 
-bool sponsor_codes(std::vector<std::string> &recorded, std::vector<std::string> &defined)
-{
-    Player p;
-    Fail f;
-    if (!player(p, f))
-        return false;
-    uintptr_t comp = my_team_component(SPONSORS, "CareerSponsorsComponent", f);
-    SponsorCodes codes;
-    if (!comp || !read_sponsor_codes(M, comp, p.team, codes))
-        return false;
-    recorded = std::move(codes.recorded);
-    defined = std::move(codes.defined);
-    return true;
-}
-
 bool econ_test_read(const std::string &path, std::string &out, std::string &why)
 {
     std::string p = path.substr(std::string("my_team.").size());

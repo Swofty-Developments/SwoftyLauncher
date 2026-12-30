@@ -283,24 +283,6 @@ static void test_sponsors_renown_costcap()
           "the primary sponsor is the active slot 0 entry, with its loyalty level");
     CHECK(!read_sponsors(f.mem(), comp, key(5), s), "a team without a record");
 
-    uint64_t owner = f.alloc(SPONSOR_DEFS + 16), ptrs = f.alloc(16), one = f.alloc(SPONSOR_TEAM_SIZE);
-    f.span(owner + SPONSOR_TEAMS, one, one + SPONSOR_TEAM_SIZE);
-    f.put<uint32_t>(one + SPONSOR_TEAM_KEY, key(9, 1));
-    f.span(one + SPONSOR_LIST, p, p + SPONSOR_SIZE);
-    f.span(owner + SPONSOR_DEFS, ptrs, ptrs + 16);
-    for (int i = 0; i < 2; ++i) {
-        uint64_t def = f.alloc(0x30);
-        f.put<uint64_t>(def + DEF_CODE, f.cstr(i ? "acme" : "kompass"));
-        f.put<uint64_t>(ptrs + 8 * i, def);
-    }
-    SponsorCodes codes;
-    CHECK(read_sponsor_codes(f.mem(), owner, key(9, 1), codes) && codes.recorded == std::vector<std::string>{"kompass"} &&
-              codes.defined == std::vector<std::string>({"kompass", "acme"}),
-          "the player's sponsor codes and every defined one");
-    CHECK(!read_sponsor_codes(f.mem(), owner, key(5), codes), "a team without a record gives no codes");
-    f.span(one + SPONSOR_LIST, list, list + 2 * SPONSOR_SIZE);
-    CHECK(!read_sponsor_codes(f.mem(), owner, key(9, 1), codes), "a record without a code gives no codes");
-
     uint64_t data = f.alloc(0x140), cfg = f.alloc(0x18), tiers = f.alloc(16);
     f.put<float>(data + RENOWN_POINTS, 3500.0f);
     f.put<uint64_t>(data + RENOWN_CONFIG, cfg);

@@ -6,9 +6,9 @@
 
 #include "core/runtime/json.hpp"
 
-// The words for a career holding a sponsor an add-on adds that this profile's database lacks: the loading screen can get
-// stuck, and the game drops the sponsor's record while it loads, so a save makes that permanent. In the game's language,
-// English for every other one.
+// The words for a career that held a sponsor an add-on adds that this profile's database lacks: the loading screen can get
+// stuck, and the game drops the sponsor's record while it loads. They stay true after a save has made that permanent, since
+// the career keeps the code until it loads with the sponsor defined. In the game's language, English for every other one.
 
 namespace career::sponsor_need {
 
@@ -35,44 +35,43 @@ struct Words {
 
 inline constexpr Words WORDS[] = {
     {"ger",
-     "Diese Karriere hat den Sponsor {sponsors}, den dieses Profil nicht hat. Sie kann beim Laden hängen bleiben, und wenn "
-     "du ohne ihn speicherst, verliert die Karriere diesen Sponsor.",
-     "Diese Karriere hat Sponsoren, die dieses Profil nicht hat: {sponsors}. Sie kann beim Laden hängen bleiben, und wenn du "
-     "ohne sie speicherst, verliert die Karriere diese Sponsoren.",
+     "Diese Karriere hatte den Sponsor {sponsors}, den dieses Profil nicht hat. Sie kann beim Laden hängen bleiben. Wird sie "
+     "ohne ihn gespeichert, verschwindet der Sponsor aus der Karriere.",
+     "Diese Karriere hatte Sponsoren, die dieses Profil nicht hat: {sponsors}. Sie kann beim Laden hängen bleiben. Wird sie "
+     "ohne sie gespeichert, verschwinden diese Sponsoren aus der Karriere.",
      "Schalte ein: {addons}.", "Füge ihn wieder hinzu in: {addons}.", "Füge sie wieder hinzu in: {addons}."},
     {"spa mex",
-     "Esta carrera tiene el patrocinador {sponsors}, que este perfil no tiene. Puede quedarse atascada al cargar, y si "
-     "guardas sin él, la carrera pierde este patrocinador.",
-     "Esta carrera tiene patrocinadores que este perfil no tiene: {sponsors}. Puede quedarse atascada al cargar, y si "
-     "guardas sin ellos, la carrera pierde estos patrocinadores.",
+     "Esta carrera ha tenido el patrocinador {sponsors}, que este perfil no tiene. Puede quedarse atascada al cargar. "
+     "Guardarla sin él elimina el patrocinador de la carrera.",
+     "Esta carrera ha tenido patrocinadores que este perfil no tiene: {sponsors}. Puede quedarse atascada al cargar. "
+     "Guardarla sin ellos los elimina de la carrera.",
      "Activa: {addons}.", "Vuelve a añadirlo en: {addons}.", "Vuelve a añadirlos en: {addons}."},
     {"bra",
-     "Esta carreira tem o patrocinador {sponsors}, que este perfil não tem. Ela pode travar no carregamento, e se você salvar "
-     "sem ele, a carreira perde este patrocinador.",
-     "Esta carreira tem patrocinadores que este perfil não tem: {sponsors}. Ela pode travar no carregamento, e se você salvar "
-     "sem eles, a carreira perde estes patrocinadores.",
+     "Esta carreira já teve o patrocinador {sponsors}, que este perfil não tem. Ela pode travar no carregamento. Salvá-la sem "
+     "ele remove o patrocinador da carreira.",
+     "Esta carreira já teve patrocinadores que este perfil não tem: {sponsors}. Ela pode travar no carregamento. Salvá-la sem "
+     "eles os remove da carreira.",
      "Ative: {addons}.", "Adicione-o novamente em: {addons}.", "Adicione-os novamente em: {addons}."},
     {"kor",
-     "이 커리어에는 이 프로필에 없는 스폰서({sponsors})가 있습니다. 불러오는 중에 멈출 수 있으며, 이 상태로 저장하면 커리어에서 "
-     "이 스폰서가 사라집니다.",
-     "이 커리어에는 이 프로필에 없는 스폰서들({sponsors})이 있습니다. 불러오는 중에 멈출 수 있으며, 이 상태로 저장하면 "
-     "커리어에서 "
-     "이 스폰서들이 사라집니다.",
+     "이 커리어에는 이 프로필에 없는 스폰서({sponsors})가 있었습니다. 불러오는 중에 멈출 수 있습니다. 스폰서 없이 저장하면 "
+     "커리어에서 해당 스폰서가 제거됩니다.",
+     "이 커리어에는 이 프로필에 없는 스폰서들({sponsors})이 있었습니다. 불러오는 중에 멈출 수 있습니다. 스폰서 없이 저장하면 "
+     "커리어에서 해당 스폰서들이 제거됩니다.",
      "다음을 켜세요: {addons}.", "다음에서 다시 추가하세요: {addons}.", "다음에서 다시 추가하세요: {addons}."},
     {"rus",
-     "В этой карьере есть спонсор {sponsors}, которого нет в этом профиле. Она может зависнуть на загрузке, а если сохранить "
-     "без него, карьера потеряет этого спонсора.",
-     "В этой карьере есть спонсоры, которых нет в этом профиле: {sponsors}. Она может зависнуть на загрузке, а если "
-     "сохранить без них, карьера потеряет этих спонсоров.",
+     "В этой карьере был спонсор {sponsors}, которого нет в этом профиле. Она может зависнуть на загрузке. Если сохранить её "
+     "без него, спонсор будет удалён из карьеры.",
+     "В этой карьере были спонсоры, которых нет в этом профиле: {sponsors}. Она может зависнуть на загрузке. Если сохранить "
+     "её без них, эти спонсоры будут удалены из карьеры.",
      "Включите: {addons}.", "Добавьте его снова в: {addons}.", "Добавьте их снова в: {addons}."},
-    {"zhs", "此生涯包含本配置中没有的赞助商 {sponsors}。载入时可能会卡住；如果在缺少它的情况下存档，生涯将失去该赞助商。",
-     "此生涯包含本配置中没有的赞助商 {sponsors}。载入时可能会卡住；如果在缺少它们的情况下存档，生涯将失去这些赞助商。",
+    {"zhs", "此生涯曾有本配置中没有的赞助商 {sponsors}。载入时可能会卡住。在缺少该赞助商的情况下存档，会将其从生涯中移除。",
+     "此生涯曾有本配置中没有的赞助商 {sponsors}。载入时可能会卡住。在缺少这些赞助商的情况下存档，会将它们从生涯中移除。",
      "请启用：{addons}。", "请在以下插件中重新添加：{addons}。", "请在以下插件中重新添加：{addons}。"},
     {"",
-     "This career has the sponsor {sponsors}, which this profile does not have. It can get stuck loading, and if you save "
-     "without it, the career loses this sponsor.",
-     "This career has sponsors this profile does not have: {sponsors}. It can get stuck loading, and if you save without "
-     "them, the career loses these sponsors.",
+     "This career has had the sponsor {sponsors}, which this profile does not have. It can get stuck loading. Saving it "
+     "without the sponsor removes the sponsor from the career.",
+     "This career has had sponsors this profile does not have: {sponsors}. It can get stuck loading. Saving it without them "
+     "removes them from the career.",
      "Turn on: {addons}.", "Add it again in: {addons}.", "Add them again in: {addons}."},
 };
 
