@@ -740,7 +740,7 @@ mod tests {
         }]});
         std::fs::write(&index, careers.to_string()).unwrap();
         let built = |name: &str, codes: &[&str]| {
-            let mut records = db().records;
+            let mut records: Vec<Record> = db().records.iter().cloned().collect();
             let count = codes.len().to_string();
             records.push(Record::new("sponsors.sponsors._sponsor_instancecount_", 0, count));
             for (i, code) in codes.iter().enumerate() {
