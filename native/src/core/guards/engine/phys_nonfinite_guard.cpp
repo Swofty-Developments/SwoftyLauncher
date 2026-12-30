@@ -188,50 +188,63 @@ void finish_step(void *stage)
         report();
 }
 
-// Whether this session may be repaired, asked once per session and only when a car needs it. Physics thread only.
+// Whether this session may be repaired, asked only when a car needs it and kept for the session once the game mode is
+// known. Physics thread only.
 bool repair_here(uint64_t session)
 {
-    static uint64_t asked = ~uint64_t(0);
+    static uint64_t known = ~uint64_t(0), said = ~uint64_t(0);
     static bool allowed = false;
-    if (session == asked)
+    if (session == known)
         return allowed;
-    asked = session;
     const bool room = swofty_core::apply::moments::room_boot() || runtime::online_career_in_room();
     const std::string mode = swofty_core::apply::moments::current_mode("the physics non-finite repair");
     const char *shared = swofty_core::weather::shared_session(mode, room);
-    allowed = !*shared;
-    if (!allowed)
+    if (room || mode != "unknown") {
+        known = session;
+        allowed = !*shared;
+    }
+    if (*shared && said != session) {
+        said = session;
         swofty::log("[phys] non-finite repair off in this session: %s", shared);
-    return allowed;
+    }
+    return !*shared;
 }
 
 void repair_cars(uint64_t step, const pn::Chassis &cars)
 {
-    for (uintptr_t body : cars.body) {
+    const auto read = [](uintptr_t at, uintptr_t &out) { return mem::read(at, out); };
+    for (uint32_t slot = 0; slot < pn::MAX_CARS; slot++) {
+        const uintptr_t body = cars.body[slot];
         if (!body)
             continue;
-        const pr::Action what = pr::action(pn::fields(body));
+        const uint8_t bad = pn::fields(body);
+        const pr::Action what = pr::action(bad);
         if (what == pr::Action::none)
             continue;
         const uint64_t session = runtime::session_serial();
-        const pn::Owner o = owner_of(body);
-        const std::string name = pn::owner_text(o);
+        const auto name = [body] { return pn::owner_text(owner_of(body)); };
         if (what == pr::Action::position_bad) {
-            tally.position_bad(session, o.slot, step, name);
+            tally.position_bad(session, int(slot), step, name);
             continue;
         }
         if (!repair_here(session))
             continue;
-        pr::zero_velocities(body);
-        int wheels = 0;
-        uintptr_t car = o.slot < 0 ? 0 : ptr(vehicle_table, 8 * size_t(o.slot));
-        uintptr_t susp = wheel_fields ? ptr(car, CAR_SUSPENSION) : 0;
-        for (int w = 0; susp && w < 4; w++) {
-            uintptr_t wheel = ptr(susp, SUSPENSION_WHEELS + 8 * size_t(w));
-            if (wheel && mem::readable(wheel + pr::WHEEL_SPIN, pr::WHEEL_SLIP_RATIO + 4 - pr::WHEEL_SPIN))
-                wheels += pr::zero_wheel(wheel);
+        const uintptr_t car = ptr(vehicle_table, 8 * size_t(slot));
+        if (!pr::leads_back(body, car, read)) {
+            tally.not_the_car(session, int(slot), step, name);
+            continue;
         }
-        tally.repaired(session, o.slot, step, name, wheels);
+        tally.repaired(session, int(slot), step, bad, name, [body, bad, car] {
+            pr::zero_velocities(body, bad);
+            int wheels = 0;
+            const uintptr_t susp = wheel_fields ? ptr(car, CAR_SUSPENSION) : 0;
+            for (int w = 0; susp && w < 4; w++) {
+                uintptr_t wheel = ptr(susp, SUSPENSION_WHEELS + 8 * size_t(w));
+                if (wheel && mem::readable(wheel + pr::WHEEL_SPIN, pr::WHEEL_SLIP_RATIO + 4 - pr::WHEEL_SPIN))
+                    wheels += pr::zero_wheel(wheel);
+            }
+            return wheels;
+        });
     }
 }
 
@@ -263,7 +276,7 @@ void armed()
                     "its lines do not name the car a body belongs to");
     if (repair_on && car_table)
         swofty::log("[phys] non-finite repair armed: a car whose velocity is not finite and whose position is gets its "
-                    "velocities set to zero before the step (not in rooms or online game modes)");
+                    "velocity set to zero before the step (not in rooms or online game modes)");
     if (repair_on && !car_table)
         swofty::log("[phys] non-finite repair off: the car table is not proven on this build");
     if (start_check)

@@ -4,8 +4,9 @@
 
 #include <mutex>
 
-// The repair of a car whose velocity is not finite while its position is: before the update's steps both velocities and
-// every wheel value that is not finite are set to zero. It stops the value from spreading, not from being made.
+// The repair of a car whose velocity is not finite while its position is: before the update's steps the velocity that
+// is not finite and every wheel value that is not finite are set to zero. It keeps a non-finite car velocity from being
+// carried into the next step, not from being made.
 namespace runtime::phys_nonfinite::repair {
 
 constexpr uintptr_t WHEEL_SPIN = 0x188, WHEEL_SLIP_ANGLE = 0x3b0, WHEEL_SLIP_RATIO = 0x3b4;
@@ -23,10 +24,24 @@ inline Action action(uint8_t bad)
     return bad ? Action::repair : Action::none;
 }
 
-inline void zero_velocities(uintptr_t body)
+// Sets to zero the velocity of `bad` that is not finite; a finite one stays.
+inline void zero_velocities(uintptr_t body, uint8_t bad)
 {
-    std::memset(reinterpret_cast<void *>(body + BODY_LINEAR), 0, 3 * sizeof(float));
-    std::memset(reinterpret_cast<void *>(body + BODY_ANGULAR), 0, 3 * sizeof(float));
+    if (bad & linear)
+        std::memset(reinterpret_cast<void *>(body + BODY_LINEAR), 0, 3 * sizeof(float));
+    if (bad & angular)
+        std::memset(reinterpret_cast<void *>(body + BODY_ANGULAR), 0, 3 * sizeof(float));
+}
+
+constexpr uintptr_t HANDLE_OWNER = 0x8;
+
+// Whether the body's handle leads back to it and to `car` (re/db/structs/NePhysBody.h: handle +0x8 owner, the CarLive
+// of a car, +0x18 the body). `read` is false for an address it can't read.
+template <class Read> bool leads_back(uintptr_t body, uintptr_t car, Read &&read)
+{
+    uintptr_t handle = 0, back = 0, owner = 0;
+    return car && read(body + BODY_HANDLE, handle) && handle && read(handle + HANDLE_BODY, back) && back == body &&
+           read(handle + HANDLE_OWNER, owner) && owner == car;
 }
 
 // Sets the wheel's spin, slip angle and slip ratio to zero where they are not finite; how many it set.
@@ -44,38 +59,52 @@ inline int zero_wheel(uintptr_t wheel)
     return n;
 }
 
-// What each car of the session had done to it, by table slot: a line the first time, and at the session's end the count
-// with the first step.
+// What each car of the session had done to it, by table slot: a line the first time and at 10, 100 and 1000 repairs,
+// and at the session's end the count with the first step. `name` names the car and is only asked for a line that is
+// printed.
 class Tally {
 public:
     using Log = void (*)(const std::string &line);
 
     constexpr explicit Tally(Log log) : log_(log) {}
 
-    void repaired(uint64_t session, int slot, uint64_t step, const std::string &owner, int wheels)
+    // Counts one repair of the car's velocities `bad`, which `write` makes, returning the wheel values it set.
+    template <class Name, class Write>
+    void repaired(uint64_t session, int slot, uint64_t step, uint8_t bad, Name &&name, Write &&write)
     {
         std::lock_guard<std::mutex> hold(lock_);
         Car *car = of(session, slot);
-        if (!car || car->repairs++)
+        const uint64_t n = car ? ++car->repairs : 0;
+        if (n == 1)
+            car->first_step = step;
+        const bool print = (n == 1 || n == 10 || n == 100 || n == 1000) && lines_ < LOG_LINES;
+        const std::string who = print ? name() : std::string();
+        const int wheels = write();
+        if (!print)
             return;
-        car->first_step = step;
-        char head[64], tail[160];
+        char head[64], tail[200];
         std::snprintf(head, sizeof head, "[phys] repair: step %llu: ", (unsigned long long)step);
         std::snprintf(tail, sizeof tail,
-                      ": velocity not finite, position finite; both velocities and %d wheel value(s) set to zero", wheels);
-        say(head + owner + tail);
+                      ": %s not finite, position finite; set to zero with %d wheel value(s), %llu repair(s) this session",
+                      field_names(bad).c_str(), wheels, (unsigned long long)n);
+        say(head + who + tail);
     }
 
-    void position_bad(uint64_t session, int slot, uint64_t step, const std::string &owner)
+    template <class Name> void position_bad(uint64_t session, int slot, uint64_t step, Name &&name)
     {
         std::lock_guard<std::mutex> hold(lock_);
         Car *car = of(session, slot);
-        if (!car || car->position_said)
-            return;
-        car->position_said = true;
-        char head[64];
-        std::snprintf(head, sizeof head, "[phys] repair: step %llu: ", (unsigned long long)step);
-        say(head + owner + ": position not finite, so the car is left as it is");
+        if (car)
+            once(car->position_said, step, name, ": position not finite, so the car is left as it is");
+    }
+
+    template <class Name> void not_the_car(uint64_t session, int slot, uint64_t step, Name &&name)
+    {
+        std::lock_guard<std::mutex> hold(lock_);
+        Car *car = of(session, slot);
+        if (car)
+            once(car->stranger_said, step, name,
+                 ": velocity not finite, but the body does not lead back to this car, so nothing is written");
     }
 
     void end_session()
@@ -87,8 +116,18 @@ public:
 private:
     struct Car {
         uint64_t repairs = 0, first_step = 0;
-        bool position_said = false;
+        bool position_said = false, stranger_said = false;
     };
+
+    template <class Name> void once(bool &said, uint64_t step, Name &&name, const char *what)
+    {
+        if (said || lines_ >= LOG_LINES)
+            return;
+        said = true;
+        char head[64];
+        std::snprintf(head, sizeof head, "[phys] repair: step %llu: ", (unsigned long long)step);
+        say(head + name() + what);
+    }
 
     // The slot's record; a new session first closes the one before it.
     Car *of(uint64_t session, int slot)

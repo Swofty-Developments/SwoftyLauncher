@@ -301,11 +301,13 @@ int main()
                     Pool q(1);
                     q.set(0, off, lane, v);
                     one = one && pr::action(pn::fields(q.body(0))) == pr::Action::repair;
-                    pr::zero_velocities(q.body(0));
+                    pr::zero_velocities(q.body(0), pn::fields(q.body(0)));
                     pn::Body b = pn::read_body(q.body(0), 0);
-                    one = one && !b.bad && b.position[1] == 1.f && b.linear[0] == 0 && b.linear[2] == 0 && b.angular[1] == 0;
+                    const bool linear_bad = off == pn::BODY_LINEAR;
+                    one = one && !b.bad && b.position[1] == 1.f && b.linear[2] == (linear_bad ? 0.f : 72.f) &&
+                          b.angular[1] == (linear_bad ? 0.5f : 0.f);
                 }
-        expect(one, "one NaN or infinity in either velocity zeroes both and leaves the position");
+        expect(one, "one NaN or infinity zeroes its own velocity and leaves the other and the position");
 
         p.set(0, pn::BODY_LINEAR, 0, nan);
         p.set(0, pn::BODY_POSITION, 2, inf);
@@ -324,30 +326,63 @@ int main()
         expect(pr::zero_wheel(uintptr_t(wheel)) == 0, "a finite wheel is not touched again");
     }
     {
+        Pool p(1);
+        const uintptr_t car = 0x1000;
+        uintptr_t handle[4] = {0, car, 0, p.body(0)};
+        uintptr_t at = reinterpret_cast<uintptr_t>(handle);
+        std::memcpy(p.bodies[0] + pn::BODY_HANDLE, &at, sizeof at);
+        const auto read = [](uintptr_t from, uintptr_t &out) {
+            std::memcpy(&out, reinterpret_cast<const void *>(from), sizeof out);
+            return true;
+        };
+        expect(pr::leads_back(p.body(0), car, read), "a body whose handle names it and the car leads back");
+        expect(!pr::leads_back(p.body(0), car + 8, read) && !pr::leads_back(p.body(0), 0, read), "another car's body does not");
+        handle[3] = 0;
+        expect(!pr::leads_back(p.body(0), car, read), "nor a handle that does not name the body");
+    }
+    {
         lines.clear();
         pr::Tally tally{&sink};
-        for (int step = 10; step < 110; step++)
-            tally.repaired(1, 5, uint64_t(step), "vehicle 13", 2);
-        expect(lines.size() == 1 && count_with("step 10: vehicle 13") == 1, "repeated repairs of a car log one line");
-        tally.position_bad(1, 6, 20, "vehicle 4");
-        tally.position_bad(1, 6, 21, "vehicle 4");
-        expect(lines.size() == 2 && count_with("position not finite") == 1, "a bad position is logged once");
+        int named = 0, written = 0;
+        const auto name = [&named] {
+            named++;
+            return std::string("vehicle 13");
+        };
+        const auto write = [&written] {
+            written++;
+            return 2;
+        };
+        for (int step = 1; step <= 1500; step++)
+            tally.repaired(1, 5, uint64_t(step), pn::angular, name, write);
+        expect(written == 1500 && lines.size() == 4 && named == 4,
+               "every repair is made, and only the 1st, 10th, 100th and 1000th are named and logged");
+        expect(count_with("step 1: vehicle 13: angular velocity not finite") == 1 &&
+                   count_with("1000 repair(s) this session") == 1,
+               "a line gives what was not finite and the running count");
+        tally.position_bad(1, 6, 20, name);
+        tally.position_bad(1, 6, 21, name);
+        expect(lines.size() == 5 && count_with("position not finite") == 1 && named == 5, "a bad position is logged once");
+        tally.not_the_car(1, 7, 22, name);
+        tally.not_the_car(1, 7, 23, name);
+        expect(lines.size() == 6 && count_with("does not lead back") == 1, "a body that is not the car's is logged once");
         tally.end_session();
-        expect(lines.size() == 3 && count_with("slot 5 was repaired 100 time(s), first at step 10") == 1,
+        expect(lines.size() == 7 && count_with("slot 5 was repaired 1500 time(s), first at step 1") == 1,
                "the session's end gives the count and the first step");
         tally.end_session();
-        expect(lines.size() == 3, "an ended session says nothing more");
-        tally.repaired(2, 5, 500, "vehicle 13", 0);
-        tally.repaired(3, 5, 900, "vehicle 13", 0);
-        expect(lines.size() == 6 && count_with("first at step 500") == 1,
+        expect(lines.size() == 7, "an ended session says nothing more");
+        tally.repaired(2, 5, 500, pn::linear, name, write);
+        tally.repaired(3, 5, 900, pn::linear, name, write);
+        expect(lines.size() == 10 && count_with("first at step 500") == 1,
                "a new session closes the one before and logs the car anew");
-        tally.repaired(3, -1, 901, "no car's chassis", 0);
-        expect(lines.size() == 6, "a slot outside the table is not counted");
         for (uint64_t session = 4; session < 400; session++)
-            tally.repaired(session, 1, session, "vehicle 2", 0);
+            tally.repaired(session, 1, session, pn::linear, name, write);
         expect(lines.size() == size_t(pr::LOG_LINES) &&
                    lines.back().find("(further repair lines are not logged)") != std::string::npos,
                "repair lines stop at the launch's cap");
+        const int before = named;
+        tally.repaired(400, 2, 400, pn::linear, name, write);
+        tally.position_bad(400, 3, 400, name);
+        expect(named == before, "past the cap no car is named");
     }
     {
         Pool p(40);
