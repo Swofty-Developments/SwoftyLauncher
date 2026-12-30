@@ -11,7 +11,7 @@ import { PACK_GAME, loadModPacks } from "./modpacksApi.js";
 import { askSignIn, session } from "../site/account";
 import { ACCOUNT_API } from "../site/api";
 import { useLinks } from "../links";
-import { categoryOf, SUBCATEGORIES } from "../addons/data";
+import { categoryOf } from "../addons/data";
 import Subcategories from "./Subcategories.vue";
 import { addonGame, DEFAULT_GAME, GAME_KEY, GAMES, gameName, knownGame, MARKDOWN as markdown, manifestGame, startGame } from "./games.js";
 import { ApiError, BIO_MAX, HOST_NAMES, Icon, LABEL_MAX, LINKS_MAX, MEDIA_LIMITS, Markdown, NAME_MAX, NAME_MIN, SERVER_READ_MAX, Spark, Trend, UPLOAD_MAX, URL_MAX, VERSIONS_SHOWN, chars, count, dayFormat, hostOf, hueOf, mediaType, monthYear, plural, posterOf } from "./parts.js";
@@ -642,10 +642,9 @@ const rights = ref(false);
 const subPicked = ref([]);
 const subOpen = ref(false);
 const subError = ref("");
-const subCounted = computed(() => preview.value?.subcategories ?? []);
-const subAsk = computed(() => Boolean(preview.value?.subcategories_missing) || subOpen.value);
-const subFromFile = computed(() => Boolean(fileInfo.value?.subcategories?.length));
-const subNames = (ids) => SUBCATEGORIES.filter((s) => ids.includes(s.id)).map((s) => s.name).join(", ");
+const subAsk = computed(
+  () => subOpen.value || Boolean(preview.value?.subcategories_missing || preview.value?.subcategories?.length),
+);
 
 const subDraft = reactive({});
 const subSaving = reactive({});
@@ -723,11 +722,7 @@ async function choose(chosen) {
     if (mine !== ticket) return;
     preview.value = out;
     subPicked.value = [...(out.subcategories ?? [])];
-    fileInfo.value = {
-      name: out.manifest.name,
-      game: manifestGame(out.manifest),
-      subcategories: out.manifest.subcategories ?? fileInfo.value?.subcategories,
-    };
+    fileInfo.value = { name: out.manifest.name, game: manifestGame(out.manifest) };
     phase.value = "preview";
   } catch (e) {
     if (mine !== ticket) return;
@@ -739,8 +734,7 @@ async function choose(chosen) {
 function localInfo(text, fallback) {
   try {
     const m = JSON.parse(text);
-    const name = typeof m?.name === "string" && m.name.trim() ? m.name.trim() : fallback;
-    return { name, game: manifestGame(m), subcategories: Array.isArray(m?.subcategories) ? m.subcategories : undefined };
+    return { name: typeof m?.name === "string" && m.name.trim() ? m.name.trim() : fallback, game: manifestGame(m) };
   } catch {
     return null;
   }
@@ -2078,14 +2072,6 @@ const versionsShown = VERSIONS_SHOWN;
                       <div v-if="manifest.category">
                         <dt>Category</dt>
                         <dd>{{ manifest.category }}</dd>
-                      </div>
-                      <div v-if="!subAsk && subCounted.length" class="pub-facts-wide">
-                        <dt>Subcategories</dt>
-                        <dd>
-                          {{ subNames(subCounted) }}
-                          <span v-if="subFromFile" class="pub-quiet"> (from swofty.json)</span>
-                          <button v-else type="button" class="pub-text-btn pub-subs-change" :disabled="phase === 'publishing'" @click="subOpen = true">Change</button>
-                        </dd>
                       </div>
                       <div v-if="preview.namespace" class="pub-facts-wide">
                         <dt>Namespace</dt>
