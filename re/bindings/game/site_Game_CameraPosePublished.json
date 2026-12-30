@@ -1,0 +1,65 @@
+{
+ "schema": 1,
+ "name": "site_Game_CameraPosePublished",
+ "table": "globals",
+ "author": "WillsB3",
+ "row": {
+  "addr": "0x1443fb8fa",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1443fda90-0x1443fdfa7;xref:0x1443fddee,0x1443fde97,0x1443fdeaa,0x1443fdf71,0x1443fdf89",
+  "notes": "Camera pose publication after the first four aligned packet vectors have been copied to the camera object and before the later camera listener loop. On Steam 26566308, RSI is the camera object, RBX is the stack pose block at RSP+0x160, and the first four vectors have been copied to RSI+0x170 through +0x1a0. The later listener call receives the enclosing stack packet at RSP+0x20. At the site, the next instruction loads another packet vector before storing it into the object."
+ },
+ "signature": {
+  "id": "game.camera_pose_published",
+  "section": ".xtls",
+  "pattern": "C5 F8 28 43 50 C5 F8 29 86 C0 01 00 00",
+  "match": "0x1443fb8fa",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1443fb8fa",
+  "kind": "mid",
+  "expect": "C5 F8 28 43 50",
+  "names": [
+   "site_Game_CameraPosePublished"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-30",
+    "by": "WillsB3",
+    "how": "static"
+   }
+  ],
+  "used_by": [],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x1443fdeca",
+  "made_on_target": "0x1443fdeca",
+  "twin": "made on steam-26566308; the target 0x1443fdeca is KB 0x1443fb8fa: Game_AudioAutodetect_Initialise (0x43f1370) and Ne_TextRingBuffer_FlushPending (0x4414dd0) on either side both sit 0x25d0 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "WillsB3",
+   "date": "2026-12-30",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1443fdeca",
+    "target": "0x1443fdeca"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "ac1a014b1bcf8cfb0880ba06988b6a98281957d1fc6590c7b092a65669a28cc8"
+  }
+ ]
+}
