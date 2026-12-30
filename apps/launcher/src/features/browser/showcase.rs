@@ -194,6 +194,14 @@ impl Showcase {
     }
 }
 
+/// How many rows the `count` featured cards take in `room`, and whether they sit centred in it: one row while
+/// they all fit, two once they don't.
+fn featured_rows(count: usize, card: f32, room: f32) -> (usize, bool) {
+    let span = |n: usize| n as f32 * card + n.saturating_sub(1) as f32 * GAP;
+    let rows = if span(count) <= room { 1 } else { 2 };
+    (rows, span(count.div_ceil(rows)) < room)
+}
+
 /// `text` in the display face, filled from light to deep gold from its top to its foot.
 fn gold_text(text: &'static str, size: f32) -> Div {
     const BANDS: usize = 16;
@@ -344,18 +352,17 @@ impl Shell {
             .collect()
     }
 
-    /// The Featured section: the heading and the countdown, then the cards in two rows that scroll together.
+    /// The Featured section: the heading and the countdown, then the cards in one row, or two that scroll together.
     pub(super) fn featured_section(&mut self, width: f32, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let rail = self.browser.rails.entry(None).or_default().clone();
         let card_w = rail_card(width);
         let query = Query::default();
         let installed = self.installed_ids();
         let picks = self.featured_cards();
+        let (count, centred) = featured_rows(picks.len(), card_w, width - 1.);
         let row = |first: usize, cx: &mut Context<Self>| {
-            h_flex()
-                .items_stretch()
-                .gap(px(GAP))
-                .children(picks.iter().skip(first).step_by(2).filter_map(|card| {
+            h_flex().items_stretch().gap(px(GAP)).children(
+                picks.iter().skip(first).step_by(count).filter_map(|card| {
                     let card = match *card {
                         Card::Pack(id) => {
                             let m = self.modpacks.list.iter().find(|m| m.id == id)?;
@@ -367,9 +374,15 @@ impl Shell {
                         }
                     };
                     Some(div().flex_shrink_0().w(px(card_w)).flex().child(card))
-                }))
+                }),
+            )
         };
-        let rows = v_flex().gap(px(GAP)).child(row(0, cx)).child(row(1, cx));
+        let rows = v_flex()
+            .gap(px(GAP))
+            .children((0..count).map(|first| row(first, cx)));
+        let rows = h_flex()
+            .when(centred, |d| d.w(px(width - 1.)).justify_center())
+            .child(rows);
         let lines = (width >= 1000.).then_some((width * 0.16).min(247.));
         let glow: Hsla = rgb(GOLD_GLOW).into();
         let head = v_flex()
@@ -498,7 +511,8 @@ impl Shell {
             )
             .child(
                 div()
-                    .h(px(63.))
+                    .min_h(line_px(21.) * 3.)
+                    .flex_shrink_0()
                     .text_size(font_px(14.))
                     .line_height(line_px(21.))
                     .text_color(p.text_muted)
@@ -549,7 +563,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{Card, Duration, Featured, REFRESH, RETRY, cards, countdown, due};
+    use super::{Card, Duration, Featured, REFRESH, RETRY, cards, countdown, due, featured_rows};
 
     #[test]
     fn the_countdown_reads_days_then_two_digit_hours_minutes_and_seconds() {
@@ -590,5 +604,13 @@ mod tests {
                 Card::Addon("a.one"),
             ]
         );
+    }
+
+    #[test]
+    fn featured_cards_take_a_second_row_only_when_one_cannot_hold_them() {
+        assert_eq!(featured_rows(4, 300., 1900.), (1, true));
+        assert_eq!(featured_rows(4, 300., 700.), (2, true));
+        assert_eq!(featured_rows(12, 300., 1300.), (2, false));
+        assert_eq!(featured_rows(1, 300., 300.), (1, false));
     }
 }

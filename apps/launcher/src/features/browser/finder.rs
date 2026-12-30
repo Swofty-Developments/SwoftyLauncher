@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::*;
 use swofty_core::catalog::publishers;
@@ -16,12 +17,16 @@ use swofty_i18n::tr;
 use super::authors::View;
 use super::*;
 use crate::services::library::Type;
-use crate::shell::Shell;
+use crate::shell::{Page, Shell};
 use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::token_search::{
-    self, Act, ChipView, Key, OnAct, Parsed, Section, Suggestion, Token, TokenField, TokenSearch, Typing,
+    self, Act, ChipView, FIELD_H, Key, OnAct, Parsed, Section, Suggestion, Token, TokenField, TokenSearch,
+    Typing,
 };
+
+/// The search field's height in the tab bar.
+const BAR_FIELD_H: f32 = 40.;
 
 /// The qualifiers Discover's search knows, each with the other spellings it takes.
 pub(super) const KEYS: &[Key] = &[
@@ -677,7 +682,7 @@ impl Shell {
     }
 
     /// Discover's search field, its chips and its dropdown.
-    pub(super) fn discover_search(&mut self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn discover_search(&mut self, bar: bool, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let text = self.browser.finder.text(cx);
         let searching = !search_query(&text).is_empty();
         let chosen = self.chosen(searching);
@@ -718,7 +723,11 @@ impl Shell {
         let on: OnAct<Shell> = Rc::new(move |this, act, window, cx| match act {
             Act::Pick(i) => {
                 if let Some(pick) = picks.get(i).cloned() {
+                    let searches = !matches!(pick, Pick::Key(_));
                     this.search_pick(pick, typed.clone(), window, cx);
+                    if searches {
+                        this.show_results(cx);
+                    }
                 }
             }
             Act::Remove(i) => {
@@ -729,6 +738,7 @@ impl Shell {
             Act::Submit => {
                 this.remember_search(cx);
                 this.browser.finder.close();
+                this.show_results(cx);
                 cx.notify();
             }
             Act::Clear => this.clear_search_and_filters(window, cx),
@@ -740,8 +750,21 @@ impl Shell {
             pick_first,
             get: finder,
             on,
+            height: if bar { BAR_FIELD_H } else { FIELD_H },
+            placeholder: bar.then(|| tr("Search addons and creators")),
         }
         .render(&self.browser.finder, p, cx)
+    }
+
+    /// Goes to the addons a search made on Mod Packs finds.
+    fn show_results(&mut self, cx: &mut Context<Self>) {
+        if self.navigation.page != Page::Modpacks {
+            return;
+        }
+        self.browser.trail = Default::default();
+        self.open_page(Page::Browser, cx);
+        self.browser.scroll.set_offset(Point::default());
+        self.browser.grid_scroll.scroll_to(ListOffset::default());
     }
 
     /// The "Try" chips over the right of an empty search: tokens to click, each running that search.
@@ -814,12 +837,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let grid = match self.browser.trail.view() {
-            View::Creators | View::Author(_) => false,
-            View::Addon(id) => !self.browser.has(id),
-            _ => true,
+        let shown = if self.navigation.page == Page::Modpacks {
+            self.discover_search_room()
+        } else {
+            self.discover_grid()
         };
-        if !grid {
+        if !shown {
             return false;
         }
         let k = &ev.keystroke;
@@ -840,10 +863,17 @@ fn finder(shell: &mut Shell) -> &mut TokenSearch {
 
 /// The search state the browser keeps, for its constructor.
 pub(super) fn new_search(window: &mut Window, cx: &mut Context<Shell>) -> TokenSearch {
-    TokenSearch::new(
+    let search = TokenSearch::new(
         tr("Search addons, or try author: category: is:"),
         finder,
         window,
         cx,
-    )
+    );
+    cx.subscribe(&search.input, |shell, input, e: &InputEvent, cx| {
+        if matches!(e, InputEvent::Change) && !input.read(cx).value().trim().is_empty() {
+            shell.show_results(cx);
+        }
+    })
+    .detach();
+    search
 }

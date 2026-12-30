@@ -9,10 +9,13 @@ use swofty_core::catalog::Addon;
 use swofty_i18n::tr;
 
 use super::*;
+use crate::features::addons::view_width;
 use crate::shell::{Page, Shell};
 use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 
+/// The narrowest the search is put in the tab bar at.
+const SEARCH_MIN: f32 = 240.;
 const SIDE_W: f32 = 264.;
 /// The narrowest page that has room for the sidebar beside two cards.
 const SIDE_FROM: f32 = 960.;
@@ -70,6 +73,33 @@ impl Shell {
     pub(crate) fn discover_width(&self) -> f32 {
         let side = if self.discover_side_shown() { SIDE_W } else { 0. };
         self.layout.content_width - side
+    }
+
+    /// Whether Discover's Browser shows its addons, not an addon's page or a creator's.
+    pub(super) fn discover_grid(&self) -> bool {
+        match self.browser.trail.view() {
+            View::Creators | View::Author(_) => false,
+            View::Addon(id) => !self.browser.has(id),
+            _ => true,
+        }
+    }
+
+    /// Whether the search sits in the tab bar: beside the sidebar, where it fits left of the centred tabs.
+    pub(crate) fn discover_search_room(&self) -> bool {
+        let beside = match self.navigation.page {
+            Page::Modpacks => true,
+            Page::Browser => self.discover_grid(),
+            _ => false,
+        };
+        let Some(tabs) = self.sub_nav(self.layout.window_width) else {
+            return false;
+        };
+        let tabs: f32 = tabs
+            .links
+            .iter()
+            .map(|l| view_width(&l.label, l.count) + 4.)
+            .sum();
+        beside && self.discover_side_shown() && (self.layout.content_width - tabs - 40.) / 2. >= SEARCH_MIN
     }
 
     pub(crate) fn discover_side(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {

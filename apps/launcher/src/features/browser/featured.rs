@@ -91,6 +91,9 @@ pub(super) fn rail_card(width: f32) -> f32 {
 /// The arrows that page `rail`, the one of an end it is at greyed out.
 pub(super) fn arrows(id: &str, rail: &Carousel, p: Palette, cx: &mut Context<Shell>) -> Div {
     let (back, on) = rail.ends();
+    if !back && !on {
+        return h_flex().h(px(34.));
+    }
     let view = cx.entity_id();
     let arrow = |forward: bool, icon: IconName, live: bool| {
         let rail = rail.clone();
@@ -252,18 +255,31 @@ impl Shell {
             .children(image.clone().map(|image| {
                 div()
                     .absolute()
-                    .top(px(-30.))
-                    .left(px(-30.))
-                    .w(px(width + 60.))
-                    .h(px(296.))
+                    .top_0()
+                    .left_0()
+                    .w(px(width))
+                    .h(px(236.))
                     .opacity(0.5)
-                    .child(img(backdrop(image)).size_full().object_fit(ObjectFit::Cover))
+                    .child(
+                        img(backdrop(image))
+                            .size_full()
+                            .rounded(px(12.))
+                            .object_fit(ObjectFit::Cover),
+                    )
             }))
-            .child(div().absolute().top_0().left_0().size_full().bg(linear_gradient(
-                180.,
-                linear_color_stop(soft.opacity(0.2), 0.),
-                linear_color_stop(soft.opacity(0.95), 0.8),
-            )))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(px(12.))
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(soft.opacity(0.2), 0.),
+                        linear_color_stop(soft.opacity(0.95), 0.8),
+                    )),
+            )
             .child(
                 div()
                     .absolute()

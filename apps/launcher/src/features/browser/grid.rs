@@ -527,9 +527,12 @@ impl Shell {
                 .on_click(cx.listener(|this, _, _, cx| this.shelve(None, cx)))
                 .into_any_element()
         });
-        let head = query
-            .is_empty()
-            .then(|| section_head(title, back, Some(heading_note(count, p))));
+        // With the search in the tab bar nothing else says how many it found.
+        let title = match query.is_empty() {
+            true => Some(title),
+            false => self.discover_search_room().then(|| tr("Search results")),
+        };
+        let head = title.map(|title| section_head(title, back, Some(heading_note(count, p))));
         v_flex()
             .w(px(width - 1.))
             .children(head)

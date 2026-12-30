@@ -6,6 +6,7 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::catalog::modpacks::{Modpack, Standing};
+use swofty_core::manifest::Category;
 use swofty_core::profile::folders::Key;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
@@ -31,8 +32,16 @@ const SHARES: [f32; 3] = [1.05, 1., 1.5];
 const CELL_MIN: f32 = 186.;
 const CELL_GAP: f32 = 4.;
 const CELL_ICON: f32 = 32.;
+const CELL_PAD: f32 = 8.;
 /// A panel lists this many addons before it folds the rest under "and N more".
 const LISTED: usize = 18;
+
+/// A pack's addons with its seasons first, each group in the pack's own order.
+fn seasons_first(ids: &[String], season: impl Fn(&str) -> bool) -> Vec<&String> {
+    let mut ids: Vec<&String> = ids.iter().collect();
+    ids.sort_by_key(|id| !season(id));
+    ids
+}
 
 /// How many of a pack's `total` addons a panel lists while its list is folded.
 fn listed(total: usize, open: bool) -> usize {
@@ -143,14 +152,12 @@ impl Shell {
         let PackFigures {
             have,
             pending,
-            all,
             download,
+            ..
         } = self.pack_figures(m, installed);
         let mut facts = vec![trn(total, "{count} addon", "{count} addons")];
-        match (have, download) {
-            (0, _) if all > 0 => facts.push(format::size(all)),
-            (h, d) if h < total && d > 0 => facts.push(trf!("{size} to download", size = format::size(d))),
-            _ => {}
+        if download > 0 {
+            facts.push(trf!("{size} to download", size = format::size(download)));
         }
         let updated = swofty_core::catalog::epoch(&m.updated_at)
             .map(|when| trf!("Updated {when}", when = format::ago_since(when as f64)));
@@ -194,7 +201,13 @@ impl Shell {
         let features = self
             .modpack_features(m, p)
             .map(|list| list.w(px(features_w)).flex_shrink_0());
-        let addons = self.modpack_addons(m, installed, addons_w, p, cx);
+        // Stacked, the icons line up with the text above: each cell's padding hangs outside the column.
+        let addons = if wide {
+            self.modpack_addons(m, installed, addons_w, p, cx)
+        } else {
+            self.modpack_addons(m, installed, addons_w + 2. * CELL_PAD, p, cx)
+                .mx(px(-CELL_PAD))
+        };
         div()
             .id(SharedString::from(format!("modpack-{}", m.id)))
             .flex_shrink_0()
@@ -317,7 +330,7 @@ impl Shell {
                 .id(SharedString::from(format!("modpack-more-{}", m.id)))
                 .w(px(cell_w))
                 .h(px(42.))
-                .px(px(8.))
+                .px(px(CELL_PAD))
                 .flex()
                 .items_center()
                 .rounded(px(8.))
@@ -338,9 +351,13 @@ impl Shell {
                     cx.notify();
                 }))
         });
-        let cells: Vec<Stateful<Div>> = m
-            .addons
-            .iter()
+        let ordered = seasons_first(&m.addons, |id| {
+            self.browser
+                .find(id)
+                .is_some_and(|a| a.category() == Category::Seasons)
+        });
+        let cells: Vec<Stateful<Div>> = ordered
+            .into_iter()
             .take(shown)
             .map(|id| self.modpack_addon_cell(&m.id, id, installed, cell_w, p, cx))
             .collect();
@@ -390,7 +407,7 @@ impl Shell {
             .id(SharedString::from(format!("modpack-addon-{pack}-{id}")))
             .w(px(width))
             .h(px(42.))
-            .px(px(8.))
+            .px(px(CELL_PAD))
             .gap(px(10.))
             .items_center()
             .rounded(px(8.))
@@ -484,7 +501,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{LISTED, listed};
+    use super::{LISTED, listed, seasons_first};
 
     #[test]
     fn a_long_pack_folds_the_addons_past_the_first_ones() {
@@ -492,5 +509,19 @@ mod tests {
         assert_eq!(listed(LISTED, false), LISTED);
         assert_eq!(listed(35, false), 17);
         assert_eq!(listed(35, true), 35);
+    }
+
+    #[test]
+    fn a_packs_seasons_come_first_and_the_rest_keep_their_order() {
+        let ids = [
+            "2008".to_owned(),
+            "2008-real".to_owned(),
+            "2009".to_owned(),
+            "career".to_owned(),
+        ];
+        assert_eq!(
+            seasons_first(&ids, |id| id.len() == 4),
+            ["2008", "2009", "2008-real", "career"]
+        );
     }
 }
