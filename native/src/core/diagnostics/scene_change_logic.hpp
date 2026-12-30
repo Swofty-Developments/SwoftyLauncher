@@ -682,11 +682,13 @@ public:
 
     uint64_t pending(uint64_t now) const { return since_ ? now - since_ : 0; }
 
-    size_t passed_line(char *out, size_t cap) const
+    // closed: the game was closing, which ends a change that never got through.
+    size_t passed_line(char *out, size_t cap, bool closed) const
     {
         stall_order::Out o(out, cap);
-        o.put("[stall] scene change got through after %llu s (%s); last not ready: %s", (unsigned long long)(passed_ms_ / 1000),
-              scene_, last_[0] ? last_ : "no object was seen");
+        o.put("[stall] scene change %s after %llu s%s (%s); last not ready: %s", closed ? "still waiting" : "got through",
+              (unsigned long long)(passed_ms_ / 1000), closed ? " when the game was closed" : "", scene_,
+              last_[0] ? last_ : "no object was seen");
         return o.size();
     }
 
