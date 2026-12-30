@@ -14,4 +14,12 @@ template <class T> bool guarded_copy(uintptr_t at, T &out)
            got == sizeof(T);
 }
 
+// The same for a write to the game's heap.
+template <class T> bool guarded_store(uintptr_t at, const T &value)
+{
+    SIZE_T put = 0;
+    BOOL ok = WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(at), &value, sizeof(T), &put);
+    return ok != 0 && put == sizeof(T);
+}
+
 }
