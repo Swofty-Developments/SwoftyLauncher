@@ -14,7 +14,10 @@ const state = useLoad(() => listAddons(props.game), () => props.game);
 const search = ref(place.query.q ?? "");
 const shown = ref(40);
 const sort = computed(() => place.query.sort ?? "stars");
-const category = computed(() => CATEGORIES.find((c) => c.id === place.query.category));
+const category = computed(() => {
+  const id = place.query.category === "liveries" ? "cars" : place.query.category;
+  return CATEGORIES.find((c) => c.id === id);
+});
 const all = computed<any[]>(() => state.data ?? []);
 const cars = computed(() => (category.value?.id === "cars" ? all.value.filter((a) => categoryOf(a) === "cars") : []));
 const subs = computed(() =>

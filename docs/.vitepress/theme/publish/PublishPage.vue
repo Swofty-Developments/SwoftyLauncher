@@ -11,7 +11,6 @@ import { PACK_GAME, loadModPacks } from "./modpacksApi.js";
 import { askSignIn, session } from "../site/account";
 import { ACCOUNT_API } from "../site/api";
 import { useLinks } from "../links";
-import { categoryOf } from "../addons/data";
 import Subcategories from "./Subcategories.vue";
 import { addonGame, DEFAULT_GAME, GAME_KEY, GAMES, gameName, knownGame, MARKDOWN as markdown, manifestGame, startGame } from "./games.js";
 import { ApiError, BIO_MAX, HOST_NAMES, Icon, LABEL_MAX, LINKS_MAX, MEDIA_LIMITS, Markdown, NAME_MAX, NAME_MIN, SERVER_READ_MAX, Spark, Trend, UPLOAD_MAX, URL_MAX, VERSIONS_SHOWN, chars, count, dayFormat, hostOf, hueOf, mediaType, monthYear, plural, posterOf } from "./parts.js";
@@ -650,10 +649,15 @@ const subDraft = reactive({});
 const subSaving = reactive({});
 const subSaved = reactive({});
 const subErrors = reactive({});
-const subStored = (addon) => me.value?.subcategories?.[addon.id] ?? addon.subcategories ?? [];
+const subStored = (addon) => addon.subcategories ?? [];
 const subChoice = (addon) => subDraft[addon.id] ?? subStored(addon);
 const subDirty = (addon) => subChoice(addon).join() !== subStored(addon).join();
-const hasSubcategories = (addon) => Array.isArray(addon.subcategories) && categoryOf(addon) === "cars";
+const hasSubcategories = (addon) => Array.isArray(addon.subcategories) && ["cars", "liveries"].includes(addon.category);
+
+function pickUpload(ids) {
+  subPicked.value = ids;
+  subError.value = "";
+}
 
 function pickSubcategories(addon, ids) {
   subDraft[addon.id] = ids;
@@ -669,7 +673,6 @@ async function saveSubcategories(addon) {
       method: "PATCH",
       ...json({ subcategories: subChoice(addon) }),
     });
-    if (me.value?.subcategories) me.value.subcategories[addon.id] = out.subcategories;
     upsert(out);
     delete subDraft[addon.id];
     subSaved[addon.id] = true;
@@ -2109,12 +2112,10 @@ const versionsShown = VERSIONS_SHOWN;
                       </p>
                     </div>
 
-                    <template v-if="subAsk">
-                      <p class="pub-label">Subcategories</p>
+                    <Subcategories v-if="subAsk" titled :model-value="subPicked" :disabled="phase === 'publishing'" @update:model-value="pickUpload">
                       <p class="pub-hint">Where players find it under Cars. Pick one to three. Misc goes on its own.</p>
                       <p v-if="subError" class="pub-error" role="alert"><Icon name="alert" /><span>{{ subError }}</span></p>
-                      <Subcategories v-model="subPicked" :disabled="phase === 'publishing'" />
-                    </template>
+                    </Subcategories>
 
                     <label class="pub-label" for="pub-changelog">Changelog</label>
                     <p class="pub-hint">

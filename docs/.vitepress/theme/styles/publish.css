@@ -3424,6 +3424,13 @@
   gap: 0.5rem 1.25rem;
 }
 
+.pub-page .pub-subs-set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .pub-page .pub-subs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
