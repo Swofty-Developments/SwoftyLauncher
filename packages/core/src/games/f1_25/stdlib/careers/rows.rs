@@ -115,6 +115,18 @@ pub fn settle_rows(
             .cloned()
             .collect();
         let before = c.addons.len();
+        // A need that ends leaves the calendar need behind.
+        for a in c.addons.iter_mut().filter(|a| a.calendar.is_some()) {
+            let ended = match a.why.as_deref() {
+                Some(OWN_WHY) => rows_known && !found.contains(&a.id),
+                Some(LOOK_WHY) => !looks.contains(&a.id) && !found.contains(&a.id),
+                _ => false,
+            };
+            if ended {
+                a.why = a.calendar.take();
+                changed = true;
+            }
+        }
         for a in c.addons.iter_mut().filter(|a| looks.contains(&a.id)) {
             if a.why.as_deref() == Some(OWN_WHY) && rows_known && !found.contains(&a.id) {
                 a.why = Some(LOOK_WHY.to_owned());
@@ -131,6 +143,9 @@ pub fn settle_rows(
             match c.addons.iter_mut().find(|a| &a.id == addon) {
                 Some(a) if a.why.as_deref() == Some(OWN_WHY) => {}
                 Some(a) if is_guess(a) || only_look(a) || only_calendar(a) => {
+                    if only_calendar(a) {
+                        a.calendar = a.why.take();
+                    }
                     a.why = Some(OWN_WHY.to_owned());
                     changed = true;
                 }

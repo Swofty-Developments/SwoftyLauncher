@@ -526,12 +526,14 @@ static void calendar_needs()
         "x.track/tracks.Track/delhi":{"id":150},
         "x.cal/schedule.all_track_events.fixed_event/r1":{"id":202}},
         "profiles":{"p":{"rows":{"x.cal/schedule.activities.activity_race_weekend/r1":{"id":210}}}}})";
-    cn::Owners rows = cn::row_owners(ids, "p", cn::ACTIVITY_ROWS);
+    cn::Owners rows = *cn::row_owners(ids, "p", cn::ACTIVITY_ROWS);
     expect(rows.size() == 2 && rows.count(210) && rows.count(201) && !rows.count(200),
            "activity owners come from the race weekend rows, with the profile's ids");
-    expect(cn::row_owners(ids, "q", cn::ACTIVITY_ROWS).count(200) == 1, "another profile reads the install's ids");
-    expect(cn::row_owners(ids, "p", cn::TRACK_ROWS)[150] == std::set<std::string>{"x.track"}, "a track row names its addon");
-    expect(cn::row_owners("not json", "p", cn::ACTIVITY_ROWS).empty(), "an unreadable row-ids.json names nobody");
+    expect(cn::row_owners(ids, "q", cn::ACTIVITY_ROWS)->count(200) == 1, "another profile reads the install's ids");
+    expect((*cn::row_owners(ids, "p", cn::TRACK_ROWS))[150] == std::set<std::string>{"x.track"}, "a track row names its addon");
+    expect(!cn::row_owners("not json", "p", cn::ACTIVITY_ROWS) && !cn::row_owners("{}", "p", cn::ACTIVITY_ROWS) &&
+               !cn::row_owners("", "p", cn::ACTIVITY_ROWS),
+           "a row-ids.json that does not read is not read, so it removes nothing");
 
     std::set<std::string> out;
     cn::Owners two{{7, {"a.on", "b.off"}}, {8, {"swofty.core"}}, {9, {"c.unlisted"}}};
@@ -566,6 +568,11 @@ static void calendar_needs()
     expect(change.removed.size() == 2 && why_of(ix, "m:1", "x.cal") == "not listed" &&
                why_of(ix, "m:1", "own.car") != "not listed",
            "an addon that is on and owns no entry any more is no longer a calendar need");
+    ix.need("m:3", {"own.car", "", "the career's team, car or driver"});
+    ix.calendar_needs("m:3", why, true, {"own.car"}, active);
+    expect(ix.to_json().find("\"calendar\":") != std::string::npos, "a proven need notes that it is a calendar need too");
+    ix.calendar_needs("m:3", why, true, {}, active);
+    expect(ix.to_json().find("\"calendar\":") == std::string::npos, "the note goes with the calendar entry");
     ix.calendar_needs("m:2", why, true, {}, active);
     expect(ix.to_json().find("null") == std::string::npos, "a career with no calendar need gets no empty addons field");
 }

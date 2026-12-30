@@ -1572,6 +1572,7 @@ fn a_calendar_need_is_warned_about_and_gives_way_to_a_proven_one() {
             need: None,
             why: Some(why.to_owned()),
             look: false,
+            calendar: None,
         });
     }
     assert_eq!(missing(&list[1], &[], &installed).len(), 2);
@@ -1594,4 +1595,37 @@ fn a_calendar_need_is_warned_about_and_gives_way_to_a_proven_one() {
     };
     assert_eq!(why("x.season").as_deref(), Some(OWN_WHY));
     assert_eq!(why("x.cal").as_deref(), Some(CALENDAR_TRACK_WHY));
+    assert!(settle_rows(
+        &mut list,
+        &IdOwners::default(),
+        &stock_max(),
+        &installed,
+        None
+    ));
+    let left = |id: &str| list[1].addons.iter().find(|a| a.id == id).cloned().unwrap();
+    assert_eq!(left("x.season").why.as_deref(), Some(CALENDAR_WHY));
+    assert_eq!(left("x.season").calendar, None);
+}
+
+#[test]
+fn a_career_that_only_lacks_its_race_dates_is_not_said_to_fail() {
+    let installed = installed_of(&["x.cal"]);
+    let mut list = old_careers();
+    list[1].addons = vec![CareerAddon {
+        id: "x.cal".into(),
+        why: Some(CALENDAR_WHY.into()),
+        ..CareerAddon::default()
+    }];
+    let line = dates_line(&list, &[], &installed).unwrap();
+    assert!(line.contains("will lose its race dates without"), "{line}");
+    assert!(
+        resume_needs(&list, &[], &installed, None)
+            .iter()
+            .any(|n| n.addons.iter().any(|a| a.dates))
+    );
+    assert!(play_line(&list[1..2], &[], &installed).is_none());
+
+    list[1].addons[0].calendar = Some(CALENDAR_TRACK_WHY.into());
+    assert!(dates_line(&list, &[], &installed).is_none());
+    assert!(play_line(&list[1..2], &[], &installed).is_some());
 }

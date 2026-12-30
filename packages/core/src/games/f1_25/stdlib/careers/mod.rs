@@ -30,7 +30,9 @@ pub use list::{
     ListSave, READY as SEVERITY_READY, ResumeRow, RowAddon, UNOWNED_TEXT, VERSION as SEVERITY_VERSION,
     date_text, list_save, resume_list_for, resume_rows, save_file_careers, wanted as resume_list_wanted,
 };
-pub use play::{in_save_of, look_line, missing, missing_looks, needing, play_line, stop_line, unowned_line};
+pub use play::{
+    dates_line, in_save_of, look_line, missing, missing_looks, needing, play_line, stop_line, unowned_line,
+};
 pub use record::{lost_cars, record_cars, record_session, refresh_versions};
 pub use resume::{
     CareerNeeds, MissingRows, ResumeNeed, RowSet, given_suffixes, mark_missing_modes, mark_unowned_modes,
@@ -67,6 +69,11 @@ pub const CALENDAR_TRACK_WHY: &str = "a track in the career's calendar";
 
 fn only_calendar(a: &CareerAddon) -> bool {
     matches!(a.why.as_deref(), Some(CALENDAR_WHY | CALENDAR_TRACK_WHY))
+}
+
+/// Whether all the career needs the addon for is its race dates: the career loads without it, and the game drops them.
+fn only_dates(a: &CareerAddon) -> bool {
+    a.why.as_deref() == Some(CALENDAR_WHY) && a.calendar.is_none()
 }
 
 fn is_guess(a: &CareerAddon) -> bool {
@@ -109,6 +116,9 @@ pub struct CareerAddon {
     /// It owns the look the career's driver wears, whatever else the career needs it for.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub look: bool,
+    /// The calendar `why` of an addon the career also needs for something stronger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

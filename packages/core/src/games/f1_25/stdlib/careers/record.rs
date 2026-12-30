@@ -79,6 +79,9 @@ pub(super) fn prove(
 ) -> bool {
     match c.addons.iter_mut().find(|a| a.id == addon) {
         Some(a) if is_guess(a) || (only_calendar(a) && why != LOOK_WHY) => {
+            if only_calendar(a) {
+                a.calendar = a.why.take();
+            }
             a.why = Some(why.to_owned());
             true
         }
@@ -90,6 +93,7 @@ pub(super) fn prove(
                 need: None,
                 why: Some(why.to_owned()),
                 look: false,
+                calendar: None,
             });
             true
         }

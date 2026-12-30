@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -88,14 +89,14 @@ inline Session session_of(std::string_view settings)
 using Owners = std::map<int64_t, std::set<std::string>>;
 
 // The owners of each id of `table` in row-ids.json, keys "<addon>/<table>/<label>", with the profile's own ids in
-// place of the install's for the rows it moved.
-inline Owners row_owners(std::string_view row_ids, const std::string &profile, std::string_view table)
+// place of the install's for the rows it moved. Nothing when the file does not read.
+inline std::optional<Owners> row_owners(std::string_view row_ids, const std::string &profile, std::string_view table)
 {
     Owners out;
     swofty::json::Error e;
     const swofty::json::Value doc = swofty::json::parse(row_ids, &e);
-    if (!e.ok() || !doc.is_object())
-        return out;
+    if (!e.ok() || !doc.is_object() || !doc["rows"].is_object())
+        return std::nullopt;
     std::map<std::string, int64_t> rows;
     auto take = [&](const swofty::json::Value &from) {
         if (const swofty::json::Object *o = from.if_object())

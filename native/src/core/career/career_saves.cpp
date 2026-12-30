@@ -180,12 +180,32 @@ struct CalendarOwners {
     std::set<std::string> activities, tracks, active;
 };
 
+bool calendar_needs_off()
+{
+    static const bool off = [] {
+        char v[8] = {};
+        DWORD n = GetEnvironmentVariableA("SWOFTY_CAREER_CALENDAR_NEEDS", v, sizeof v);
+        return n == 1 && v[0] == '0';
+    }();
+    return off;
+}
+
+// A room's guest reads the game with the host's row ids, which this install's row-ids.json does not name.
+bool host_row_ids()
+{
+    namespace moments = swofty_core::apply::moments;
+    return runtime::online_career_guest() ||
+           (moments::room_boot() && !runtime::read_file(runtime::swofty_root() + L"room_stat_ids.json", size_t(4) << 20).empty());
+}
+
 CalendarOwners calendar_owners()
 {
     namespace cn = career::calendar_needs;
     namespace moments = swofty_core::apply::moments;
     namespace tracks = swofty_core::apply::tracks;
     CalendarOwners out;
+    if (calendar_needs_off() || host_row_ids())
+        return out;
     const SwoftyCareer *api = runtime::career_table();
     uintptr_t schedule = api && api->component ? reinterpret_cast<uintptr_t>(api->component("ScheduleComponent")) : 0;
     swofty::mem::Trust trust(runtime::HEAP_TRUST_MS);
@@ -196,16 +216,16 @@ CalendarOwners calendar_owners()
     cn::Session session = cn::session_of(runtime::settings_json_text());
     std::string row_ids = moments::registry_file("row-ids.json");
     out.active = session.active;
-    if (!weekends.empty()) {
+    if (auto owners = cn::row_owners(row_ids, session.profile, cn::ACTIVITY_ROWS); owners && !weekends.empty()) {
         out.activities_read = true;
-        cn::Owners owners = cn::row_owners(row_ids, session.profile, cn::ACTIVITY_ROWS);
         for (uint16_t id : weekends)
-            cn::add_owners(out.activities, owners, id, session.active);
+            cn::add_owners(out.activities, *owners, id, session.active);
     }
     const tracks::Base &base = tracks::base();
     if (base.ready && !rounds.empty()) {
-        out.tracks_read = true;
-        cn::Owners owners = cn::row_owners(row_ids, session.profile, cn::TRACK_ROWS);
+        auto read = cn::row_owners(row_ids, session.profile, cn::TRACK_ROWS);
+        out.tracks_read = read.has_value();
+        cn::Owners owners = read.value_or(cn::Owners{});
         for (int id : rounds) {
             const tracks::BaseTrack *t = base.by_stat_id(id);
             if (t && t->kind != tracks::Kind::stock && cn::addon_owner(t->addon))
@@ -565,6 +585,14 @@ const SwoftyCareerSaves table = {SWOFTY_CAREER_SAVES_VERSION,
 namespace runtime {
 
 void career_saves_start() { start(); }
+
+std::string game_language()
+{
+    const SwoftyLang *lang = lang_table();
+    char code[16] = {};
+    size_t n = 0;
+    return lang && lang->language && lang->language(code, sizeof code, &n) == SWOFTY_ASSET_OK ? code : "";
+}
 
 void career_saves_loaded(const std::string &id)
 {

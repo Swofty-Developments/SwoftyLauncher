@@ -186,6 +186,27 @@ static void list_rows()
            "a target expires after its life");
 }
 
+static void race_dates_only()
+{
+    rg::Table t = rg::parse(R"({"resume_needs":[
+        {"key":"1","addons":[{"id":"x.cal","name":"Dates","on":false,"at_version":false,"dates":true}]},
+        {"key":"2","addons":[{"id":"x.cal","name":"Dates","on":false,"dates":true},{"id":"a.car","name":"Car","on":false}]}]})");
+    const rg::Entry *dates = rg::find(t, "1"), *both = rg::find(t, "2");
+    expect(dates && rg::dialog_text(*dates, "eng") ==
+                        "This career will lose its race dates without Dates, and saving makes that permanent. Turn it on "
+                        "before you load the career.",
+           "a career that only lacks its race dates says it loses them");
+    expect(dates && rg::dialog_text(*dates, "ger").find("Ohne Dates ") == 0, "in the game's language");
+    expect(both && rg::dialog_text(*both).find("Loading it anyway can break it.") != std::string::npos,
+           "a career that lacks a car too keeps the usual text");
+    auto rows = rl::parse(R"({"resume_list":[
+        {"index":0,"key":"1","status":"Missing: Dates","addons":[{"name":"Dates","state":"Off","dates":true}]},
+        {"index":1,"key":"2","status":"Missing: Car","addons":[{"name":"Dates","state":"Off","dates":true},{"name":"Car","state":"Off"}]}]})");
+    expect(rows.size() == 2 && rl::dialog_text(rows[0]).find("lose its race dates without Dates") != std::string::npos &&
+               rl::dialog_text(rows[1]).find("Missing: Car") != std::string::npos,
+           "the list's question says the same");
+}
+
 int main()
 {
     table_and_status();
@@ -193,6 +214,7 @@ int main()
     key_join();
     dialog_and_title();
     list_rows();
+    race_dates_only();
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }
