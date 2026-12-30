@@ -38,6 +38,20 @@ const RESTORE_WAIT: recovery::Wait = recovery::Wait {
 /// The Restore game folder button: what `swofty restore` does, once a Play
 /// that still holds the game folder lets go of it.
 pub fn restore(store: &Store, dir: PathBuf) -> Result<String, String> {
+    let done = restore_folder(store, dir.clone())?;
+    Ok(
+        match recovery::left_open_elsewhere(&store.root, &dir).map_err(|e| e.to_string())? {
+            Some(other) => trf!(
+                "{restored} Mods may still be applied to the copy of F1 25 in {folder}.",
+                restored = done,
+                folder = other.display().to_string()
+            ),
+            None => done,
+        },
+    )
+}
+
+fn restore_folder(store: &Store, dir: PathBuf) -> Result<String, String> {
     let g = Game::locate(&store.root, dir).map_err(|e| e.to_string())?;
     let running = || game_running_in(&g.dir);
     let lock = recovery::wait_for_lock(&store.root, RESTORE_WAIT, &running).map_err(|e| e.to_string())?;
@@ -88,10 +102,12 @@ pub(super) fn clear_after_restore(
     let restored = match dir {
         _ if !applied()? => None,
         Some(dir) => {
-            let done = restore(store, dir.clone())
+            let done = restore_folder(store, dir.clone())
                 .map_err(|why| trf!("Nothing was cleared. {error}", error = why))?;
             if applied()?
-                && let Some(other) = recovery::claimed_copy(&store.root, &dir)
+                && let Some(other) = recovery::left_open_elsewhere(&store.root, &dir)
+                    .map_err(|e| e.to_string())?
+                    .or_else(|| recovery::claimed_copy(&store.root, &dir))
             {
                 return Err(trf!(
                     "{restored} The build cache was not cleared: mods may still be applied to the copy of F1 25 \

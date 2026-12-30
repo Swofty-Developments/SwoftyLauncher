@@ -407,6 +407,80 @@ fn another_copys_retained_install_stays_until_everything_is_rolled_back() {
     assert_eq!(f.read("a.erp").as_deref(), Some("mod-a"));
 }
 
+/// A second copy's journal, then one of the current folder's own: a committed session that added `x.dll`.
+fn two_journals(name: &str) -> (Stranded, PathBuf) {
+    let f = Stranded::new(name, "1");
+    let other = second_copy(&f);
+    own_journal(&f);
+    (f, other)
+}
+
+fn own_journal(f: &Stranded) {
+    std::fs::write(f.game.dir.join("x.dll"), "x").unwrap();
+    let mut j = Journal::create(&f.data, "MODDED", "1", true).unwrap();
+    j.game = Some(f.game.dir.clone());
+    j.begin_all([(Op::CreateFile, "x.dll".to_owned(), None, Some(sha256_bytes(b"x")))])
+        .unwrap();
+    j.done(0).unwrap();
+    j.commit().unwrap();
+}
+
+/// The current folder's own journal is rolled back, the other copy's stays open and counts against nothing here.
+fn assert_left_open(f: &Stranded, other: &std::path::Path, inst: &Installer<'_>) {
+    let rolled = inst.roll_back(false).unwrap();
+    assert_eq!(rolled.len(), 2);
+    let why = rolled[0].left_open.as_deref().unwrap();
+    assert!(why.contains(&other.display().to_string()), "{why}");
+    assert_eq!(rolled[1].left_open, None);
+    assert_eq!(f.read("x.dll"), None);
+    assert_eq!(Journal::open(&f.data).unwrap().len(), 1);
+    assert!(
+        !inst
+            .verify()
+            .unwrap()
+            .iter()
+            .any(|d| matches!(d, Drift::OpenJournal(_)))
+    );
+    own_journal(f);
+    assert!(inst.current_session().unwrap().is_some());
+}
+
+#[test]
+fn a_copy_that_cannot_be_restored_does_not_stop_this_ones_rollback() {
+    let (f, other) = two_journals("unrestorable");
+    let objects = Objects {
+        root: f.data.join("baseline/objects"),
+    };
+    std::fs::remove_file(objects.path(&sha256_bytes(b"orig-a"))).unwrap();
+    crate::game_folder::recovery::claim_owner(&f.data, &other);
+    assert_left_open(&f, &other, &Installer::new(&f.data, &f.game));
+    assert!(other.join(crate::game_folder::recovery::OWNER_FILE).exists());
+}
+
+#[test]
+fn a_copy_the_game_runs_from_is_left_alone() {
+    let (f, other) = two_journals("running");
+    let inst = Installer {
+        running: |_| true,
+        ..Installer::new(&f.data, &f.game)
+    };
+    assert_left_open(&f, &other, &inst);
+    assert_eq!(std::fs::read_to_string(other.join("a.erp")).unwrap(), "mod-a");
+}
+
+#[test]
+fn a_journal_of_a_copy_whose_drive_is_gone_stays_open() {
+    let f = Stranded::new("unplugged", "1");
+    let mut j = Journal::open(&f.data).unwrap().remove(0);
+    j.game = Some(f.root.join("drive/library/F1 25"));
+    j.save().unwrap();
+    std::fs::remove_file(f.game.dir.join("swofty/c.dll")).unwrap();
+    let rolled = Installer::new(&f.data, &f.game).roll_back(false).unwrap();
+    assert!(rolled[0].left_open.is_some());
+    assert_eq!(f.read("a.erp").as_deref(), Some("mod-a"));
+    assert_eq!(Journal::open(&f.data).unwrap().len(), 1);
+}
+
 #[test]
 fn dir_prefixes() {
     assert_eq!(

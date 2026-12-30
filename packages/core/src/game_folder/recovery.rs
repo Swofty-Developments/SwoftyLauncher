@@ -117,6 +117,14 @@ pub fn claimed_copy(data: &Path, game: &Path) -> Option<PathBuf> {
         .find(|dir| !same_dir(dir, game) && owner(dir).is_some_and(|o| same_dir(&o, data)))
 }
 
+/// The game folder of an open journal that is not `game`.
+pub fn left_open_elsewhere(data: &Path, game: &Path) -> Result<Option<PathBuf>> {
+    Ok(Journal::open(data)?
+        .into_iter()
+        .filter_map(|j| j.game)
+        .find(|dir| !same_dir(dir, game)))
+}
+
 /// Refused while [`foreign_owner`] holds its session lock.
 pub fn refuse_foreign_session(data: &Path, game: &Path) -> Result<()> {
     match foreign_owner(data, game) {
@@ -158,7 +166,7 @@ impl Recovered {
     /// Whether an unfinished session left anything that was put back.
     pub fn recovered(&self) -> bool {
         self.offline
-            || self.journals.iter().any(|j| j.session)
+            || self.journals.iter().any(|j| j.session && j.left_open.is_none())
             || !self.swept.is_empty()
             || !self.cleared.is_empty()
     }
@@ -178,6 +186,10 @@ impl Recovered {
         }
         out.extend(self.offline_notes.iter().cloned());
         for j in &self.journals {
+            if let Some(why) = &j.left_open {
+                out.push(format!("journal {} stays open: {why}", j.id));
+                continue;
+            }
             let what = if j.session {
                 "a session left open"
             } else {
@@ -479,7 +491,18 @@ pub fn restore_locked_with(
     }
     let (left, aside) = Installer::new(data, game).restore_setting_aside()?;
     // A damaged journal names no game folder, so it stays while another copy may be the one it is of.
-    if left.is_empty() && Journal::any_damaged(data)? && claimed_copy(data, &game.dir).is_none() {
+    let elsewhere = left_open_elsewhere(data, &game.dir)?;
+    if let Some(dir) = &elsewhere {
+        out.notes.push(format!(
+            "mods may still be applied to F1 25 in {}: its journal stays open",
+            dir.display()
+        ));
+    }
+    if left.is_empty()
+        && elsewhere.is_none()
+        && Journal::any_damaged(data)?
+        && claimed_copy(data, &game.dir).is_none()
+    {
         Journal::retire_damaged(data)?;
     }
     out.left = left;
