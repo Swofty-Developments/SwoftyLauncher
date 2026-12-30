@@ -7,7 +7,6 @@ use std::path::Path;
 
 #[cfg(any(target_os = "linux", test))]
 struct Proc {
-    pid: u32,
     parent: u32,
     args: Vec<String>,
 }
@@ -102,14 +101,14 @@ pub fn line(addons: &Path) -> Option<String> {
             .rsplit_once(')')
             .and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse().ok())
             .unwrap_or(0);
-        all.insert(pid, Proc { pid, parent, args });
+        all.insert(pid, Proc { parent, args });
     }
     let mut groups = BTreeMap::new();
-    for p in all.values() {
+    for (pid, p) in &all {
         let Some(name) = label(p, &all, addons) else {
             continue;
         };
-        let Ok(status) = std::fs::read_to_string(format!("/proc/{}/status", p.pid)) else {
+        let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
             continue;
         };
         let kb = |key: &str| {
@@ -141,7 +140,7 @@ mod tests {
 
     fn process(pid: u32, parent: u32, args: &[&str]) -> (u32, Proc) {
         let args = args.iter().map(|a| (*a).to_owned()).collect();
-        (pid, Proc { pid, parent, args })
+        (pid, Proc { parent, args })
     }
 
     #[test]
