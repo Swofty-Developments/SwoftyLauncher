@@ -22,7 +22,10 @@
 [ai] team curves guard: not hooked: %s%s
 
 [log ai/ai_behaviour_cell_guard.cpp]
-[ai] behaviour cell: a car's AI object has no cell record for its behaviour test block; the block takes its zero path for it
+[ai] behaviour cell: a car's AI object has no cell record for its behaviour test block; the block takes its zero path for it (first load)
+[ai] behaviour cell: a car's AI object has no cell record for its behaviour test block; the block takes its zero path for it (second load)
+[ai] behaviour cell guard, second load off: needs %s, which this build does not resolve
+[ai] behaviour cell guard, second load off: %s is not followed by the expected je
 [ai] behaviour cell guard off: needs %s, which this build does not resolve
 [ai] behaviour cell guard off: %s is not followed by the expected je
 
