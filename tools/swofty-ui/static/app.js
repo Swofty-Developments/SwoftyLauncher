@@ -1744,7 +1744,7 @@ window.addEventListener('keydown', (ev) => {
     if (!typing) select(null);
     return;
   }
-  if (typing || !$('#palette').hidden) return;
+  if (typing || !$('#palette').hidden || !$('#export-modal').hidden) return;
   if (mod && ev.key.toLowerCase() === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); return; }
   if (mod && ev.key.toLowerCase() === 'y') { ev.preventDefault(); redo(); return; }
   if (mod && ev.key.toLowerCase() === 'd') { ev.preventDefault(); doClone(); return; }
