@@ -198,6 +198,17 @@ A fast-fail ends the game with exit code `0xc0000409` and skips every exception 
 
 Codes the report names: `2` stack cookie check, `5` invalid argument, `7` fatal app exit (`abort()`). `RaiseFailFastException` ends with the code of the exception record it was given, or `0xc0000602` without one. A fast-fail the game's own code does inline, without these paths, still ends with no report; the launcher then names the exit code in the Send Logs summary.
 
+A race session that loaded and built its HUD but has not had a car complete a lap for 300 s gets one block of `[race-watch]` lines per session load. It lists the flows that are running, the screens opened, the view and pause state, grid portraits the core released, the texture generators and the video memory. Where the telemetry feature is on, the cars' speeds and pit and flag state count too, and any movement ends the watch. Waiting on the grid, in the garage or in the pause menu gives the same lines, so they name no fault and change nothing. Replays, photo mode, spectating, the formation lap, red flags and rooms don't count. `SWOFTY_RACE_WATCH=0` turns it off.
+
+The game's two loading screen view models are logged as they switch on and off, and load-stall reports say how long one has been open. That is the view model's state, not a picture of what is on top. `SWOFTY_LOADING_VIEW_LOG=0` turns it off.
+
+```text
+[screen] loading screen on
+[screen] loading screen off after 34.2 s
+[race-watch] the race has not started moving: no car has completed a lap for 300 s with the HUD up (the cars' movement and the flags are not read in this session)
+[race-watch] loading screen still open for 512 s
+```
+
 ## The game's own log
 
 `swofty_gamelog.dll` copies the engine's own messages into `loader.log`: warnings and errors from every channel by default. To configure that copy, edit `swofty/session.json`:

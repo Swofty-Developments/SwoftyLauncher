@@ -142,6 +142,7 @@ UNITS = [
     Unit('leaderboard_guard', 'Leaderboard guard unit test'),
     Unit('live_car', 'Live car signal mapping unit test'),
     Unit('load_stall', 'Load-stall watchdog trigger unit test'),
+    Unit('race_watch', 'Race that never gets going report unit test', 'zig'),
     Unit('loader_lock', 'Loader lock watch unit test'),
     Unit('log_csv', 'CSV recorder unit test'),
     Unit('main_menu', 'Main menu logic unit test'),
