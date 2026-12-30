@@ -6,6 +6,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::catalog::Addon;
 use swofty_core::catalog::search::Query;
+use swofty_core::game::GameId;
 use swofty_i18n::{tr, trf, trn};
 
 use super::featured::Strip;
@@ -69,6 +70,25 @@ pub(super) fn landing_heads(featured: bool, tiles: Option<usize>, shelves: &[Tab
     heads.extend(Strip::categories(shelves).map(Head::Strip));
     heads.push(Head::All);
     heads
+}
+
+/// What the grid lists, as the player chose it. A refreshed catalog and an install change neither.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Content {
+    game: GameId,
+    text: String,
+    sort: Sort,
+    tab: Tab,
+    facets: BTreeSet<Facet>,
+    hide_code: bool,
+    landing: bool,
+    section: Option<Strip>,
+}
+
+/// Whether the grid starts at its top again: it lists something other than the last time it was drawn. Coming
+/// back to what it listed keeps the place.
+fn starts_over(last: Option<&Content>, now: &Content) -> bool {
+    last.is_some_and(|last| last != now)
 }
 
 pub(super) type GridKey = (String, Sort, Tab, BTreeSet<Facet>, bool, u64);
@@ -166,6 +186,22 @@ impl Shell {
                 |cache| cache.query.clone(),
             );
         let sort = self.sort_now(&query);
+        let content = Content {
+            game: self.browser.game,
+            text: text.clone(),
+            sort,
+            tab: self.browser.tab,
+            facets: self.browser.facets.clone(),
+            hide_code: self.browser.hide_code,
+            landing: self.browser.on_landing(!query.is_empty()),
+            section: self.browser.section,
+        };
+        if starts_over(self.browser.content.as_ref(), &content) {
+            self.browser.smooth.cancel();
+            self.browser.scroll.set_offset(Point::default());
+            self.browser.grid_scroll.scroll_to(ListOffset::default());
+        }
+        self.browser.content = Some(content);
         let key = (
             text.clone(),
             sort,
@@ -544,5 +580,38 @@ impl Shell {
         self.browser
             .smooth
             .area("browser-scroll", body, &self.browser.scroll, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BTreeSet, Content, GameId, Sort, starts_over};
+
+    #[test]
+    fn the_grid_starts_over_only_when_it_lists_something_else() {
+        let storefront = Content {
+            game: GameId::F1_25,
+            text: String::new(),
+            sort: Sort::Stars,
+            tab: None,
+            facets: BTreeSet::new(),
+            hide_code: false,
+            landing: true,
+            section: None,
+        };
+        let searched = Content {
+            text: "monza".to_owned(),
+            landing: false,
+            ..storefront.clone()
+        };
+        let sorted = Content {
+            sort: Sort::Updated,
+            ..searched.clone()
+        };
+        assert!(!starts_over(None, &storefront));
+        assert!(!starts_over(Some(&storefront), &storefront.clone()));
+        assert!(starts_over(Some(&storefront), &searched));
+        assert!(starts_over(Some(&searched), &sorted));
+        assert!(starts_over(Some(&sorted), &storefront));
     }
 }

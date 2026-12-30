@@ -45,6 +45,8 @@ pub(crate) struct Browser {
     pub(crate) scroll: ScrollHandle,
     pub(super) grid_scroll: ListState,
     pub(super) grid_cache: Option<GridCache>,
+    /// What the grid listed when it was last drawn.
+    pub(super) content: Option<Content>,
     pub(super) catalog_revision: u64,
     pub(super) grid_epoch: u64,
     pub(super) grid_changed: Option<Instant>,
@@ -146,6 +148,7 @@ impl Browser {
             trail: Trail::default(),
             scroll: ScrollHandle::new(),
             grid_scroll: ListState::new(0, ListAlignment::Top, px(200.)),
+            content: None,
             grid_layout: Default::default(),
             grid_cache: None,
             catalog_revision: 0,
