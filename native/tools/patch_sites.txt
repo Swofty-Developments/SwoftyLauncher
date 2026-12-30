@@ -68,6 +68,7 @@ core/assets/lang_override.cpp: size_t s = install(gather(nullptr), nullptr); => 
 core/assets/lang_override.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(g_find_at), reinterpret_cast<void *>(&find_hook)); => inline sig S_SET_FIND
 core/assets/lang_override.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(&init_hook)); => inline sig S_MODULE_INIT
 core/assets/lang_override.cpp: bool install(bool late, const std::string &subscribers) override => none
+core/guards/garage/garage_crew.cpp: const runtime::loader::Installed r = runtime::loader::install(parked_car_hook, at, S_PARKED_CAR.what, parked_car); => mid sig S_PARKED_CAR
 core/hooks/mfd_pages_point.cpp: g_point = std::make_unique<GamePoint>(mfd_point::POINT, "Hud_MfdVm_RefreshPanelAvailability", => inline binding Hud_MfdVm_RefreshPanelAvailability
 core/hooks/track_select_point.cpp: bool install(bool late, const std::string &subscribers) override => none
 core/hooks/track_select_point.cpp: g_gp = std::make_unique<GamePoint>(ui_points::TRACK_SELECT_POINT, GP, reinterpret_cast<void *>(&d_gp), game_ops()); => inline binding Trk_GrandPrixTrackSelectVm_RefreshTrackList
@@ -79,6 +80,8 @@ core/assets/overlay.cpp: hook(h_lang, at, &load_lang_hook, "lang: Loc_Load_Langu
 core/assets/resources.cpp: auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at), site); => mid sig S_SITE
 core/audio/speech.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(&post_event_hook)); => inline sig AK_POST
 core/boxes/box_grid.cpp: auto result = runtime::loader::install(hook, at, SCORE_RECORD.what, score_record); => mid sig SCORE_RECORD
+core/guards/session/entrant_vehicle_guard.cpp: auto placed = runtime::loader::install(h_read, read, S_STAT_READ.what, stat_read); => mid sig S_STAT_READ
+core/guards/session/entrant_vehicle_guard.cpp: placed = runtime::loader::install(h_pack, pack, S_TRACK_CAR.what, reinterpret_cast<void *>(&pack_vehicle_ref)); => inline sig S_TRACK_CAR
 core/boxes/picker/time_trial.cpp: auto r = runtime::loader::install(entrant_cap.fill_participants, FILL_PARTICIPANTS, entrant_cap_mid); => mid sig SIG_FILL_PARTICIPANTS
 core/capacity/pit_lane.cpp: runtime::loader::Installed r = runtime::loader::install(h, at, what, detour); => inline binding CTOR CREW_READY RELEASE
 core/capacity/pit_stream_trace.cpp: runtime::loader::Installed r = runtime::loader::install(h, where, what, detour); => inline binding WRITE READ
@@ -115,6 +118,8 @@ core/diagnostics/crash/fatal_paths.cpp: auto h = safetyhook::MidHook::create(rei
 core/diagnostics/crash/fatal_paths.cpp: hook_fast_fail_path("__report_gsfailure", RVA_REPORT_GS_FAILURE, PATTERN_REPORT_GS_FAILURE, game_paths.gs_failure_fn, => mid prologue RVA_REPORT_GS_FAILURE PATTERN_REPORT_GS_FAILURE
 core/diagnostics/crash/fatal_paths.cpp: hook_fast_fail_path("the CRT invalid-parameter terminate path", RVA_FAST_FAIL_TERMINATE, PATTERN_FAST_FAIL_TERMINATE, => mid prologue RVA_FAST_FAIL_TERMINATE PATTERN_FAST_FAIL_TERMINATE
 core/diagnostics/crash/fatal_paths.cpp: hook_fast_fail_path("the CRT abort path", RVA_INVALID_PARAMETER_ABORT, PATTERN_INVALID_PARAMETER_ABORT, game_paths.abort_fn, => mid prologue RVA_INVALID_PARAMETER_ABORT PATTERN_INVALID_PARAMETER_ABORT
+core/diagnostics/race_watch.cpp: if (auto r = runtime::loader::install(off_hooks[I], off, OFF[I]->what, view_off<I>); !r) { => mid sig S_LOADING_OFF S_TRANSITION_OFF
+core/diagnostics/race_watch.cpp: if (auto r = runtime::loader::install(on_hooks[I], on, ON[I]->what, view_on<I>); !r) => mid sig S_LOADING_ON S_TRANSITION_ON
 core/diagnostics/cutscene_wait.cpp: if (auto r = runtime::loader::install(preparing_hook, at, PREPARING, reinterpret_cast<void *>(&preparing_busy)); !r) => inline binding PREPARING
 core/diagnostics/cutscene_wait.cpp: if (auto r = runtime::loader::install(hook, at, S_LOADED.what, reinterpret_cast<void *>(&loaded_hook)); !r) => inline sig S_LOADED
 core/diagnostics/graphics_heap.cpp: auto made = safetyhook::MidHook::create(reinterpret_cast<void *>(at), to); => mid sig BLOCK SINGLE
@@ -146,6 +151,7 @@ core/frontend/mfd.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<
 core/frontend/mfd_rows.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(&dispatch_hook)); => inline sig S_DISPATCH
 core/diagnostics/tyre_models.cpp: } else if (auto r = safetyhook::InlineHook::create(target, detour)) { => inline sig S_UPDATE_VEHICLE
 core/frontend/player_name.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(&lookup_hook)); => inline sig S_NAME
+core/runtime/guarded_copy.hpp: BOOL ok = WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(at), &value, sizeof(T), &put); => none
 core/frontend/player_name/copies.cpp: return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<void *>(at), data, n, &done) != 0 && done == n; => none
 core/frontend/popup.cpp: auto r = safetyhook::InlineHook::create(reinterpret_cast<void *>(a_construct), reinterpret_cast<void *>(&construct_hook)); => inline rel32 S_MOTD MOTD_CONSTRUCT
 core/frontend/ui_vm.cpp: auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(site), => mid sig S_PAUSE_ROWS
@@ -168,6 +174,7 @@ core/frontend/view_state.cpp: h_camera_setting = install(S_CAMERA, [](safetyhook
 core/frontend/view_state.cpp: auto hook = install(S_VIEWPORT_CAMERA, [](safetyhook::Context &ctx) { view_state.viewport_camera(ctx); }); => mid sig S_VIEWPORT_CAMERA
 core/frontend/view_state.cpp: h_pause = install(S_PAUSE, [](safetyhook::Context &ctx) { view_state.pause(ctx); }); => mid sig S_PAUSE
 core/guards/ai/ai_curves_guard.cpp: const guards::MidHookSpec spec{ => mid sig S_READ
+core/guards/ai/ai_behaviour_cell_guard.cpp: const swofty_core::guards::MidHookSpec second_spec{ => mid sig S_SECOND
 core/guards/ai/ai_behaviour_cell_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_LOAD
 core/guards/engine/ui_slots_guard.cpp: auto hooked = runtime::loader::install(h_child, at + slots::HOOK_AT, S_CHILDREN.what, next_child); => mid sig S_CHILDREN
 core/guards/engine/ui_walk_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ABORT
@@ -191,11 +198,16 @@ core/guards/career/leverage_event_guard.cpp: const swofty_core::guards::MidHookS
 core/guards/ai/ai_ers_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_READ
 core/guards/session/replay_page_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WRITE
 core/guards/ai/ai_speed_walk_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
-core/guards/ai/ai_speed_walk_guard.cpp: if (arm(h_start, start, S_START.what, walk_start) && arm(h_test, test, S_TEST.what, walk_test)) { => mid sig S_START S_TEST
+core/guards/ai/ai_speed_walk_guard.cpp: if (arm(h_start, at.start, S_START.what, walk_start) && arm(h_test, at.test, S_TEST.what, walk_test)) { => mid sig S_START S_TEST
+core/guards/ai/ai_speed_walk_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_end, join, S_JOIN.what, line_end); => mid sig S_JOIN
 core/guards/career/absent_team_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, address, s.what, fn); => via
 core/guards/career/absent_team_guard.cpp: int armed = arm(h_loop, S_LOOP, loop_at, loop_row); => mid sig S_LOOP
 core/guards/career/absent_team_guard.cpp: armed += arm(h_player, S_PLAYER, player_at, player_row); => mid sig S_PLAYER
 core/guards/career/absent_team_guard.cpp: armed += arm(h_panel, S_PANEL, panel_at, panel); => mid sig S_PANEL
+core/guards/career/absent_team_guard.cpp: int session = arm(h_garage, S_GARAGE, garage_at, garage_colours); => mid sig S_GARAGE
+core/guards/career/absent_team_guard.cpp: session += arm(h_livery, S_LIVERY, livery_at, livery_colours); => mid sig S_LIVERY
+core/guards/career/absent_team_guard.cpp: session += arm(h_clothes, S_CLOTHES, clothes_at, crew_clothes); => mid sig S_CLOTHES
+core/guards/career/absent_team_guard.cpp: session += arm(h_engineer, S_ENGINEER, engineer_at, lead_engineer); => mid sig S_ENGINEER
 core/guards/career/activity_resume_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, skip); => via
 core/guards/session/empty_stints_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_predict, entry, S_PREDICT.what, predict); => mid sig S_PREDICT
 core/guards/session/empty_stints_guard.cpp: runtime::loader::Installed r = runtime::loader::install(reader.hook, reader.load, sig.what, fn); => via
@@ -232,7 +244,14 @@ core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_me
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fold_a, at[1], S_FOLD_A.what, fold_a)); => mid sig S_FOLD_A
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fold_b, at[2], S_FOLD_B.what, fold_b)); => mid sig S_FOLD_B
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_world, at[3], S_WORLD.what, world)); => mid sig S_WORLD
+core/guards/engine/phys_island_guard.cpp: if (!armed(runtime::loader::install(h_step_bodies, a, S_STEP_BODIES.what, step_bodies))) => mid sig S_STEP_BODIES
+core/guards/engine/phys_island_guard.cpp: if (!armed(runtime::loader::install(h_contact_rows, b, S_CONTACT_ROWS.what, contact_rows))) { => mid sig S_CONTACT_ROWS
+core/guards/session/splitscreen_finish_guard.cpp: const runtime::loader::Installed r = runtime::loader::install(hook, at, sig.what, fn); => mid sig S_NO_ENTRANT S_NO_DRIVER S_ANIMATION
+core/guards/session/splitscreen_finish_guard.cpp: const runtime::loader::Installed r = runtime::loader::install(h_gesture, at, S_GESTURE.what, gesture); => mid sig S_GESTURE
+core/guards/session/race_event_car_guard.cpp: const swofty_core::guards::MidHookSpec filed_spec{ => mid sig S_FILED
+core/guards/session/race_event_car_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WALK
 core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_lookup, at, S_HEAD_LOOKUP.what, head_lookup); => mid sig S_HEAD_LOOKUP
+core/guards/career/driver_head_miss_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_group, at, S_HEAD_GROUP.what, menu_group); => mid sig S_HEAD_GROUP
 core/guards/career/team_move_sort_guard.cpp: runtime::loader::Installed f = runtime::loader::install(h_first_key, first, S_FIRST_KEY.what, first_lookup); => mid sig S_FIRST_KEY
 core/guards/career/team_move_sort_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_compare, compare_at, S_COMPARE.what, compare); => mid sig S_COMPARE
 core/guards/career/teamhq_track_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, fn); => via
@@ -254,6 +273,8 @@ core/guards/on_demand.hpp: virtual bool install() = 0; => none
 core/guards/session/race_retirement_guard.cpp: const guards::MidHookSpec spec{ => mid binding SITE
 core/guards/session/penalty_car_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WALK
 core/guards/career/career_steps_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid binding SITE
+core/guards/tracks/track_acclim_mode_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_MODE
+core/guards/session/audio_zone_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WRAP
 core/guards/tracks/track_limit_guard.cpp: auto placed = runtime::loader::install(h_list, list, S_VALUE_LIST.what, reinterpret_cast<void *>(&value_list)); => inline sig S_VALUE_LIST
 core/guards/tracks/track_limit_guard.cpp: placed = runtime::loader::install(h_index, index, S_INDEX.what, value_index); => mid sig S_INDEX
 core/guards/tracks/track_limit_guard.cpp: placed = runtime::loader::install(h_end, end, S_LIST_END.what, list_end); => mid sig S_LIST_END

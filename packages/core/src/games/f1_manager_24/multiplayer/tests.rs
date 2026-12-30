@@ -312,6 +312,7 @@ fn a_module_the_server_refuses_reads_as_no_access_and_none_on_the_server_as_unsu
         kind: Kind::Refused,
         status,
         broke_off: false,
+        fault: None,
     };
     assert_eq!(
         Refusal::of(&refused("needs the beta role", 0)).reason,
@@ -326,6 +327,7 @@ fn a_module_the_server_refuses_reads_as_no_access_and_none_on_the_server_as_unsu
         kind: Kind::Unreachable,
         status: 0,
         broke_off: false,
+        fault: None,
     };
     assert_eq!(Refusal::of(&away).reason, "");
 }
@@ -660,10 +662,12 @@ fn a_copy_the_registry_does_not_have_is_replaced_only_on_a_click() {
         .addons_dir()
         .join("a.track/ui/swofty/addons/a.track/main.js");
     std::fs::write(&main, b"mine").unwrap();
+    // Not the listed file, so a download fails at its first try.
+    let url = serve(b"not a zip".to_vec());
     let lists = |versions: &[&str]| -> Addon {
         let versions: Vec<Value> = versions
             .iter()
-            .map(|v| json!({ "version": v, "size": 9, "sha256": "00", "url": "http://127.0.0.1:1/a.zip" }))
+            .map(|v| json!({ "version": v, "size": 9, "sha256": "00", "url": url }))
             .collect();
         serde_json::from_value(json!({ "id": "a.track", "name": "A", "versions": versions })).unwrap()
     };
@@ -1299,12 +1303,14 @@ fn the_log_says_which_room_module_was_asked_for_and_what_came_back() {
         kind: Kind::Refused,
         status: 0,
         broke_off: false,
+        fault: None,
     };
     let busy = Unavailable {
         why: "too many requests".into(),
         kind: Kind::Unreachable,
         status: 429,
         broke_off: false,
+        fault: None,
     };
     let asked = "asked the server for room module mp-f1m-launcher number 7";
     assert_eq!(

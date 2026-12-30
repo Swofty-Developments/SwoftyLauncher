@@ -4,9 +4,10 @@ use super::select::Ticks;
 use crate::features::browser::Browser;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::Shell;
+use crate::ui::kit::calm_button;
 use crate::ui::motion::{self, Motion};
 use crate::ui::scale::{Hit, font_px, px};
-use crate::ui::theme::Palette;
+use crate::ui::theme::{Palette, palette};
 use crate::ui::{addon_icon, badge, logo, track_badge};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -233,10 +234,11 @@ impl Shell {
 }
 
 const BOX_W: f32 = 104.;
-const BOX_W_NARROW: f32 = 84.;
+const BOX_W_NARROW: f32 = 96.;
 const BOX_HIDE_BELOW: f32 = 480.;
 const BOX_NARROW_BELOW: f32 = 640.;
 
+/// The name of an addon's category in a box of its colour, left out where the list is too narrow for it.
 fn category_box(m: &AddonItem, list_w: f32, p: Palette) -> Div {
     if list_w < BOX_HIDE_BELOW {
         return div();
@@ -351,6 +353,7 @@ impl Shell {
         }
         let working = self.browser.installing(&id);
         let waits = self.playing_in_place();
+        let waiting = waits.is_some() || self.launching();
         let tip = match (waits, self.update_skipped(&id)) {
             (Some(game), _) => trf!(
                 "v{v} is available. Close {game} to update.",
@@ -364,23 +367,27 @@ impl Shell {
             (None, false) => trf!("v{v} is available", v = update.to.version),
         };
         Some(
-            Button::new(SharedString::from(format!("row-update-{id}")))
-                .primary()
-                .h(px(32.))
-                .px(px(12.))
-                .rounded(px(8.))
-                .text_size(font_px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .icon(Icon::new(IconName::CircleArrowUp).size(px(16.)))
-                .label(tr("Update"))
-                .tooltip(tip)
-                .loading(working)
-                .disabled(working || waits.is_some() || self.launching())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    Browser::install(this, &id, cx);
-                }))
-                .into_any_element(),
+            calm_button(
+                Button::new(SharedString::from(format!("row-update-{id}"))),
+                palette(cx),
+                cx,
+            )
+            .h(px(32.))
+            .px(px(12.))
+            .rounded(px(8.))
+            .text_size(font_px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .icon(Icon::new(IconName::CircleArrowUp).size(px(16.)))
+            .label(tr("Update"))
+            .tooltip(tip)
+            .loading(working)
+            .disabled(working || waiting)
+            .when(waiting && !working, |b| b.opacity(0.45))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                Browser::install(this, &id, cx);
+            }))
+            .into_any_element(),
         )
     }
 
@@ -435,7 +442,7 @@ impl Shell {
                         .tooltip(move |window, cx| {
                             Tooltip::new(match &to {
                                 Some(v) if skipped => trf!(
-                                    "{v} is available. You skipped it in the play bar; update it from its Addon Browser page.",
+                                    "{v} is available. You skipped it in the play bar; update it from its page on Discover.",
                                     v = v
                                 ),
                                 Some(v) => {

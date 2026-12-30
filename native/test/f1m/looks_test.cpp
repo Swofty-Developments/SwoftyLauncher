@@ -6,6 +6,7 @@
 // the stock bytes. The soft paths writes walk a pit crew item list laid out as the game's (structs, arrays, map values) and
 // put each stock material path they name back at the restore and the career unload.
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -332,6 +333,8 @@ bool World::call(uintptr_t fn, uintptr_t path, uintptr_t func, uintptr_t parms, 
 const char *CAR = "/Game/Swofty/Seasons/2021/Cars/DA_CarDataAsset.DA_CarDataAsset";
 const char *MAT = "/Game/Swofty/Seasons/2021/Cars/DA_CarTeamMaterial.DA_CarTeamMaterial";
 const char *WHEEL = "/Game/Swofty/Seasons/2021/Cars/DA_CarTeamMaterial_FrontRight.DA_CarTeamMaterial_FrontRight";
+
+std::chrono::steady_clock::time_point still_clock() { return {}; }
 
 struct Scene {
     World w;
@@ -1948,6 +1951,46 @@ void relay_reloads_an_unloaded_stock_asset()
     expect(m.season(again), "a stock data asset freed and loaded again before the car's setup has the season paths at setup");
 }
 
+void the_first_car_load_after_an_apply_is_traced()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out, j = set_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok(), "a following set applies: " + out);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    l.tick(1000);
+    expect(log.count("first car load") == 0, "a follow pass of the tick is not traced");
+    s.w.free_object(s.stock_mat);
+    s.w.assets.erase(s.STOCK_MAT);
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    l.repair_now(10000);
+    expect(log.count("first car load: car checks begin") == 0, "the car checks come with the relay's load");
+    expect(log.count("first car load: follow pass begins") == 1 && log.count("first car load: follow pass done") == 1,
+           "the follow pass before the first car load is traced");
+    expect(l.car_da_path(car + 0x100) != 0, "the relay serves the car");
+    expect(log.count("first car load: car checks begin") == 1 && log.count("first car load: car checks done") == 1,
+           "the car checks have a line before and after");
+    const std::string load = std::string("first car load: stock asset load of ") + s.STOCK_MAT;
+    expect(log.count(load + " begins") == 1 && log.count(load + " returned nothing") == 1,
+           "each stock asset load of the first car load has a line before and after");
+    size_t lines = log.count("first car load");
+    l.repair_now(20000);
+    l.car_da_path(car + 0x100);
+    expect(log.count("first car load") == lines, "no later car load is traced");
+    MapScene still;
+    Looks idle = still.s.make();
+    idle.set_setup_hooks(true, true, TRYLOAD);
+    Logged quiet;
+    expect(idle.apply(set_json(), &out).ok(), "a set that does not follow applies: " + out);
+    idle.on_log([&](const std::string &x) { quiet.lines.push_back(x); });
+    idle.repair_now(1000);
+    expect(quiet.count("first car load: follow pass not needed") == 1, "a follow pass that is not needed says so");
+}
+
 void env_dropstock_gives_the_maps_their_stock_paths_back()
 {
     MapScene m;
@@ -2560,6 +2603,29 @@ void soft_paths_go_with_the_car_look_and_the_career()
            "the career unloaded: the crew's stock paths are back with the car's");
 }
 
+// Passes that take 3 ms each run 250 ms apart, and the unload is still seen.
+void slow_passes_still_see_the_career_unloaded()
+{
+    CrewScene c;
+    bool career = false;
+    std::string out;
+    Looks l = c.s.make();
+    l.on_career([&] { return career; });
+    Looks::pass_clock = +[] {
+        static std::chrono::steady_clock::time_point at;
+        return at += std::chrono::milliseconds(3);
+    };
+    expect(l.apply(crew_json(), &out).ok(), "a following soft paths set applies: " + out);
+    l.tick(1000);
+    career = true;
+    l.tick(1300);
+    career = false;
+    for (int64_t at = 1600; at <= 1600 + looks::CAREER_GONE_MS + looks::FOLLOW_SLOW_MS; at += 100)
+        l.tick(at);
+    expect(!l.following() && !l.applied() && c.stock(c.refs), "with slow passes the unload is seen and the paths are back");
+    Looks::pass_clock = still_clock;
+}
+
 void soft_paths_refusals()
 {
     CrewScene c;
@@ -2673,6 +2739,8 @@ void soft_paths_restore_leaves_other_values()
 
 int main()
 {
+    // Every pass takes no time, however busy the machine is.
+    Looks::pass_clock = still_clock;
     writes_and_restore();
     stock_object_freed();
     same_name_is_not_alive();
@@ -2723,6 +2791,7 @@ int main()
     setup_gives_a_rebuilt_map_the_season_paths_again();
     setup_reloads_an_unloaded_stock_asset_nobody_has_loaded();
     relay_reloads_an_unloaded_stock_asset();
+    the_first_car_load_after_an_apply_is_traced();
     env_dropstock_gives_the_maps_their_stock_paths_back();
     setup_takes_materials_the_map_does_not();
     moved_maps_are_not_written();
@@ -2734,6 +2803,7 @@ int main()
     soft_refs_walk_structs_arrays_and_map_values();
     soft_paths_are_found_replaced_and_restored();
     soft_paths_go_with_the_car_look_and_the_career();
+    slow_passes_still_see_the_career_unloaded();
     soft_paths_refusals();
     soft_paths_left_out_leave_the_rest();
     soft_paths_follow_a_reloaded_object();

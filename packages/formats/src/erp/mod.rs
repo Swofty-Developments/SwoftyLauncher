@@ -1,3 +1,4 @@
+mod decoders;
 mod encoders;
 mod file;
 mod fragment;
@@ -16,7 +17,7 @@ pub use file::{Entry, ErpFile, replace};
 pub use fragment::Fragment;
 pub use frame_cache::{FrameStats, frame_stats};
 pub use packer::{Packer, compress, compress_at, compress_many, parallelism, work};
-pub use refit::{REFIT_LEVEL, Refit};
+pub use refit::{REFIT_BATCH, REFIT_LEVEL, REFIT_VERSION, Refit, refit_stamp};
 pub use resource::{Resource, check_name, kind};
 
 pub const MAGIC: &[u8; 4] = b"ERPK";
@@ -44,9 +45,19 @@ pub struct Erp {
     pub resources: Vec<Resource>,
 }
 
+/// An index entry whose stated length isn't the length of its fields. One byte too many isn't wrong here
+/// while the file goes on after the entry: some packing tools write that in every entry, and both the game and the
+/// in-game loader go on from where the fields end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrongLength {
+    pub entry: String,
+    pub stated: usize,
+    pub real: usize,
+}
+
 impl Erp {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let (mut erp, data_off) = Self::parse_index(data)?;
+        let (mut erp, data_off, _) = Self::parse_index(data, true)?;
         for res in &mut erp.resources {
             let from = std::sync::Arc::new(ReadFrom {
                 path: None,
@@ -64,6 +75,11 @@ impl Erp {
         Ok(erp)
     }
 
+    /// The archive that starts with `index`, its bytes up to where the data starts, without that data.
+    pub fn from_index(index: &[u8]) -> Result<Self> {
+        Self::parse_index(index, true).map(|(erp, ..)| erp)
+    }
+
     pub fn read_matching(path: &Path, want: impl Fn(&str) -> bool) -> Result<Vec<Resource>> {
         let file = ErpFile::open(path)?;
         file.erp
@@ -74,7 +90,9 @@ impl Erp {
             .collect()
     }
 
-    fn parse_index(data: &[u8]) -> Result<(Self, usize)> {
+    /// The archive without its data, where the data starts, and the first entry whose stated length is wrong.
+    /// `more` tells whether the file goes on after its index.
+    fn parse_index(data: &[u8], more: bool) -> Result<(Self, usize, Option<WrongLength>)> {
         let mut r = Reader::new(data, 0);
         let header: [u8; HEADER_LEN] = r.array()?;
         if &header[..4] != MAGIC {
@@ -89,8 +107,10 @@ impl Erp {
         let _fragments = r.u32()?;
         let fit = data.len().saturating_sub(r.pos) / MIN_ENTRY_LEN;
         let mut resources = Vec::with_capacity((count as usize).min(fit));
+        let mut wrong = None;
         for _ in 0..count {
-            let _entry_len = r.u32()?;
+            let stated = r.u32()? as usize;
+            let start = r.pos;
             let name_len = r.u16()? as usize;
             let name = String::from_utf8_lossy(r.take(name_len)?)
                 .trim_end_matches('\0')
@@ -120,6 +140,15 @@ impl Erp {
                 fragments,
                 hash: r.array()?,
             });
+            let real = r.pos - start;
+            let last = r.pos == data_off;
+            if stated != real && (stated != real + 1 || last && !more) {
+                wrong.get_or_insert_with(|| WrongLength {
+                    entry: resources.last().expect("just added").name.clone(),
+                    stated,
+                    real,
+                });
+            }
         }
         if r.pos != data_off {
             return Err(Error::Format(format!(
@@ -134,6 +163,7 @@ impl Erp {
                 resources,
             },
             data_off,
+            wrong,
         ))
     }
 

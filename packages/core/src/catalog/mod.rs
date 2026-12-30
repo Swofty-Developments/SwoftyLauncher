@@ -3,6 +3,7 @@
 //! downloads checked against the size and SHA-256 the registry lists.
 
 pub(crate) mod delta;
+pub mod featured;
 pub mod media;
 pub mod modpacks;
 pub mod pending;
@@ -12,12 +13,15 @@ pub mod search;
 pub mod shares;
 pub mod source;
 pub mod stars;
+mod subcategory;
 pub mod withdrawn;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub use subcategory::Subcategory;
 
 use semver::VersionReq;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -66,6 +70,14 @@ pub struct Addon {
     pub description: String,
     #[serde(default)]
     pub category: Option<String>,
+    /// The ids of the parts of `cars` it is listed in, as the registry sends them ([`Addon::subcategories`]).
+    /// A server without the field, or a value the launcher can't read, lists none.
+    #[serde(
+        default,
+        deserialize_with = "listed_ids",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub subcategories: Vec<String>,
     #[serde(default)]
     pub kind: Vec<String>,
     #[serde(default)]
@@ -180,6 +192,17 @@ fn listed_count<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<u32, D::
         .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
 }
 
+fn listed_ids<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+    let raw = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .as_ref()
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect())
+}
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -252,6 +275,14 @@ impl Addon {
     pub fn category(&self) -> Option<Category> {
         let raw = self.category.as_deref()?.trim();
         serde_json::from_value(serde_json::Value::String(raw.to_owned())).ok()
+    }
+
+    /// The parts of `cars` it is listed in; none for any other category.
+    pub fn subcategories(&self) -> Vec<Subcategory> {
+        match self.category() {
+            Some(Category::Cars) => Subcategory::of(&self.subcategories),
+            _ => Vec::new(),
+        }
     }
 
     pub fn category_label(&self) -> Option<String> {
@@ -483,6 +514,17 @@ pub fn cached(root: &Path) -> Option<Vec<Addon>> {
     Feed::f1_25(root).cached()
 }
 
+/// How long the saved catalog may stand in for a fetch. The open launcher fetches it again every five minutes, so a
+/// little longer than that; the registry's `Cache-Control: max-age` is a minute.
+pub const RECENT: Duration = Duration::from_secs(6 * 60);
+
+/// The saved catalog and when it was saved, while that is less than [`RECENT`] ago.
+pub fn recent(root: &Path) -> Option<(Vec<Addon>, SystemTime)> {
+    let saved = cached_at(root)?;
+    let age = saved.elapsed().ok()?;
+    (age < RECENT).then(|| cached(root)).flatten().map(|c| (c, saved))
+}
+
 /// Where one game's catalog is listed and where the launcher saves it for the next start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Feed {
@@ -664,6 +706,21 @@ fn fetch_from(root: &Path, url: &str, waits: Waits) -> std::result::Result<Vec<A
     fetch_into(root, url, &cache_path(root), waits)
 }
 
+/// Saves a catalog in one step, so that nothing reads half of one.
+fn save_listing(path: &Path, text: &str) -> std::io::Result<()> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("json.{}-{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, text)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| {
+            std::fs::remove_file(&tmp).ok();
+        })
+}
+
 fn fetch_into(root: &Path, url: &str, path: &Path, waits: Waits) -> std::result::Result<Vec<Addon>, Trouble> {
     let text = match read_catalog(url, waits) {
         Err(Trouble::Offline(_)) => read_catalog(url, waits)?,
@@ -671,10 +728,7 @@ fn fetch_into(root: &Path, url: &str, path: &Path, waits: Waits) -> std::result:
     };
     let addons = parse_noting(&text, &mut |line| log(root, line))
         .ok_or_else(|| Trouble::Failed(format!("{url}: not an addon catalog")))?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).ok();
-    }
-    if let Err(e) = std::fs::write(path, text) {
+    if let Err(e) = save_listing(path, &text) {
         eprintln!("swofty-core: could not save the addon catalog: {e}");
     }
     Ok(addons)
@@ -1136,6 +1190,59 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_catalog_is_recent_for_six_minutes() {
+        let dir = scratch("recent");
+        assert!(recent(&dir).is_none(), "nothing saved");
+        let v = listed_version("1.0.0", serde_json::Value::Null);
+        let text = serde_json::json!({ "addons": [listed_addon("a.b", v.clone(), vec![v])] }).to_string();
+        save_listing(&cache_path(&dir), &text).unwrap();
+        let saved = |at: SystemTime| {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(cache_path(&dir))
+                .unwrap();
+            file.set_modified(at).unwrap();
+        };
+        let now = SystemTime::now();
+        saved(now - Duration::from_secs(350));
+        assert_eq!(recent(&dir).unwrap().0[0].id, "a.b");
+        saved(now - Duration::from_secs(361));
+        assert!(recent(&dir).is_none(), "too old");
+        saved(now + Duration::from_secs(3600));
+        assert!(recent(&dir).is_none(), "the clock was set back");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_catalog_read_while_another_is_saved_is_whole() {
+        let dir = scratch("whole");
+        let of = |n: usize| {
+            let v = listed_version("1.0.0", serde_json::Value::Null);
+            let addons: Vec<_> = (0..n)
+                .map(|i| listed_addon(&format!("a.n{i}"), v.clone(), vec![v.clone()]))
+                .collect();
+            serde_json::json!({ "addons": addons }).to_string()
+        };
+        let path = cache_path(&dir);
+        save_listing(&path, &of(300)).unwrap();
+        std::thread::scope(|s| {
+            let saving = s.spawn(|| {
+                for n in [200, 300].into_iter().cycle().take(60) {
+                    save_listing(&path, &of(n)).ok();
+                }
+            });
+            while !saving.is_finished() {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    assert!([200, 300].contains(&parse(&text).expect("half a catalog").len()));
+                }
+            }
+        });
+        let left = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        assert_eq!(left, 1, "no temporary file stays");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn the_registry_log_names_a_version_left_out_of_the_fetched_catalog() {
         let good = listed_version("1.0.7", serde_json::json!(">=1.10.0"));
         let body = serde_json::json!({ "addons": [listed_addon("tom.bmw-2026-testing", good.clone(), vec![
@@ -1217,6 +1324,7 @@ mod tests {
             summary: String::new(),
             description: String::new(),
             category: None,
+            subcategories: Vec::new(),
             kind: Vec::new(),
             homepage: None,
             repository: None,
@@ -1727,6 +1835,25 @@ mod tests {
         assert_eq!(e, Trouble::Failed(format!("{url}: HTTP 404")));
         assert_eq!(missing.requests.lock().unwrap().len(), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn subcategories_are_read_for_cars_and_nothing_breaks_without_them() {
+        let text = r#"{"addons":[
+            {"id":"a.both","name":"Both","category":"cars",
+             "subcategories":["my-team","liveries","liveries","wheels",7]},
+            {"id":"a.old","name":"Old","category":"liveries","subcategories":["liveries"]},
+            {"id":"a.none","name":"None","category":"cars"},
+            {"id":"a.null","name":"Null","category":"cars","subcategories":null},
+            {"id":"a.odd","name":"Odd","category":"cars","subcategories":"liveries"},
+            {"id":"a.track","name":"Track","category":"tracks","subcategories":["liveries"]}]}"#;
+        let addons = parse(text).unwrap();
+        let parts: Vec<_> = addons.iter().map(Addon::subcategories).collect();
+        assert_eq!(parts[0], [Subcategory::Liveries, Subcategory::MyTeam]);
+        assert_eq!(parts[1], [Subcategory::Liveries]);
+        assert!(parts[2..].iter().all(Vec::is_empty));
+        let saved = serde_json::to_string(&addons[2]).unwrap();
+        assert!(!saved.contains("subcategories"));
     }
 
     #[test]

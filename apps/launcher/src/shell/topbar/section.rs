@@ -16,12 +16,12 @@ use crate::shell::{Page, Shell};
 
 fn view_icon(page: Page) -> IconName {
     match page {
-        Page::Addons => IconName::Puzzle,
+        Page::Addons | Page::Browser => IconName::Puzzle,
         Page::Shaders => IconName::Palette,
         Page::Careers => IconName::Save,
         Page::LibraryTools | Page::Tools => IconName::Wrench,
-        Page::Browser => IconName::Compass,
         Page::Modpacks => IconName::Package,
+        Page::Setups => IconName::SlidersHorizontal,
         Page::Multiplayer => IconName::Flag,
         Page::Moderation => IconName::ShieldCheck,
         _ => IconName::Circle,
@@ -54,7 +54,7 @@ impl Shell {
                 let (right, pins) = self.library_bar_right(p, views_width, cx).unzip();
                 (self.library_bar_left(p, cx), right, pins)
             }
-            Tab::Discover | Tab::Tools => (
+            Tab::Discover => (
                 self.discover_bar_left(p, cx),
                 self.discover_bar_right(p, cx),
                 None,

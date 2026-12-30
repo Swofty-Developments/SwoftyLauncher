@@ -84,6 +84,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/another compound/, "Another compound"],
         [/do not change during a race/, "Fixed during a race"],
         [/replace parts on your car/, "Host can't fit parts"],
+        // A car the set-up screen can still fuel says so; the rest only say what is wrong.
+        [/Set the car up first/, "Add fuel in set-up"],
         [/enough fuel left/, "Not enough fuel"],
         [/launcher 1\.13\.25 or newer/, "Both need 1.13.25"],
         [/session is switched off/, "Set-up is locked now"],
@@ -97,6 +99,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     // What the host's core says went wrong after the car had its set-up.
     var NOTES = [
         [/pit lane start/, "Pit start not checked"],
+        [/breaks parc ferme/, "Locked parts not taken"],
         [/run plan/, "Run plan not taken"]
     ];
     // The core keeps the confirm of a set-up in a guest's game unless the room says that the host's game can take one.

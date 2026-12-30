@@ -2,6 +2,7 @@
 // the box order, the Time Trial list and car limit, the press guard, the addon row's handle links, the DRS
 // group swap and the restore stack of list cuts. native/test/run_tests.sh era_logic builds and runs it.
 #include "core/apply/content/slices.hpp"
+#include "core/boxes/era/replay_load_note.hpp"
 #include "core/boxes/era_logic.hpp"
 
 #include <cstdio>
@@ -480,10 +481,10 @@ static void points_tests()
            "a sprint weekend's main race runs on the box's points");
     expect(*sprint == sprint_points, "and its sprint keeps the game's");
     expect(box.put_back() == 2 && *main_race == stock_ptr && *sprint == sprint_points, "put back restores the main race");
-    expect(era::race_sessions(ok, two.data(), false).size() == 1, "SWOFTY_SPRINT_WEEKEND_POINTS=0 leaves sprint weekends out");
-    expect(era::sprint_weekends_run(false, false) && !era::sprint_weekends_run(true, false),
-           "sprint weekends run on the box's points until the switch turns them off");
-    expect(!era::sprint_weekends_run(false, true), "a co-op career keeps the game's on both sides");
+    expect(era::race_sessions(ok, two.data(), false).size() == 1, "without the switch sprint weekends are left out");
+    expect(!era::sprint_weekends_run(false, false) && era::sprint_weekends_run(true, false),
+           "sprint weekends run on the box's points only with the switch on");
+    expect(!era::sprint_weekends_run(true, true), "a co-op career keeps the game's on both sides");
 
     era::PointsSwaps swaps;
     uint64_t ours = reinterpret_cast<uint64_t>(found);
@@ -706,18 +707,20 @@ static void coop_tests()
 {
     const uint64_t LIST = 0x3b7b786e0;
     era::CoopLoad load;
-    expect(!load.stops(0), "co-op list: nothing stops before a session loads");
+    expect(load.stops(0) == era::LIST_STOP, "co-op list: a read before any load is worded as no career's");
     load.begin("online_career");
-    expect(load.stops(0), "co-op list: a Co-op career without a list stops");
+    expect(load.stops(0) == era::COOP_STOP, "co-op list: a Co-op career without a list stops");
     expect(!load.stops(LIST), "co-op list: a Co-op career with a list goes on, also when the list came after the load began");
     for (const char *mode : {"driver_career", "my_team", "grand_prix", "online_custom", "time_trial", ""}) {
         era::CoopLoad other;
         other.begin(mode);
-        expect(!other.stops(0), std::string("co-op list: no other mode stops: ") + mode);
+        expect(other.stops(0) == era::LIST_STOP, std::string("co-op list: any other mode stops without a list: ") + mode);
+        expect(!other.stops(LIST), std::string("co-op list: a list goes on: ") + mode);
     }
     load.begin("driver_career");
-    expect(!load.stops(0), "co-op list: the load after a Co-op career's does not stop");
-    expect(std::string(era::COOP_STOP).find("Co-op career load stopped: ") == 0,
+    expect(load.stops(0) == era::LIST_STOP, "co-op list: the load after a Co-op career's is worded anew");
+    expect(std::string(era::COOP_STOP).find("Co-op career load stopped: ") == 0 &&
+               std::string(era::LIST_STOP).find("Entrant list load stopped: ") == 0,
            "co-op list: the launcher finds the stop by its first words");
 }
 
@@ -761,6 +764,7 @@ static void coop_rows_tests()
         }
     };
     auto line = [&] { return era::coop_rows_line("StateLoadSession Entering", era::coop_rows(read, MANAGER)); };
+    put(MANAGER + 0x2f8, 0, 1);
     put(MANAGER + 0xf78, SYSTEM, 8);
     put(SYSTEM + 0x2c8, TEAMS, 8);
     put(SYSTEM + 0x328, CARS, 8);
@@ -769,12 +773,13 @@ static void coop_rows_tests()
 
     grid({{476, 208}, {477, 209}, {659, 644}, {16383, 16383}});
     std::string l = line();
-    expect(l == "co-op rows StateLoadSession Entering: entrants 4, not loaded on this PC: 0 of 3 teams, 0 of 3 cars",
+    expect(l == "co-op rows StateLoadSession Entering: entrants 4, not loaded on this PC: 0 of 3 teams, 0 of 3 cars, list being "
+                "changed: no",
            "co-op rows: a career whose rows are all here counts none, and an empty seat is never counted: " + l);
     grid({{476, 893}, {477, 894}, {693, 904}, {693, 904}, {16383, 16383}});
     l = line();
     expect(l == "co-op rows StateLoadSession Entering: entrants 5, not loaded on this PC: 2 of 4 teams (693), 4 of 4 cars "
-                "(893,894,904)",
+                "(893,894,904), list being changed: no",
            "co-op rows: ids past the table's end are missing, counted per entrant and named once: " + l);
     grid({{478, 210}, {476, 208}});
     l = line();
@@ -797,17 +802,17 @@ static void coop_rows_tests()
            "co-op rows: a table that can't be read is not a missing car: " + l);
     put(MANAGER + 0x2e8, ENTRANTS + 1, 8);
     l = line();
-    expect(l == "co-op rows StateLoadSession Entering: not checked: no entrants found (list of 1 bytes)",
+    expect(l == "co-op rows StateLoadSession Entering: not checked: no entrants found (list of 1 bytes), list being changed: no",
            "co-op rows: a broken entrants vector is not walked and not called good: " + l);
     grid({});
     l = line();
-    expect(l == "co-op rows StateLoadSession Entering: not checked: no entrants found (list of 0 bytes)",
+    expect(l == "co-op rows StateLoadSession Entering: not checked: no entrants found (list of 0 bytes), list being changed: no",
            "co-op rows: an empty list is not a good result: " + l);
     put(SYSTEM + 0x328, CARS, 8);
     grid({{900, 900, 1, 1}, {16383, 16383}});
     l = line();
     expect(l == "co-op rows StateLoadSession Entering: entrants 2, not loaded on this PC: teams not checked (no entrant "
-                "names one), cars not checked (no entrant names one)",
+                "names one), cars not checked (no entrant names one), list being changed: no",
            "co-op rows: custom teams and empty seats alone are not a good result: " + l);
     many.assign(212, {476, 208});
     many[64] = {693, 208};
@@ -815,18 +820,41 @@ static void coop_rows_tests()
     grid(many);
     l = line();
     expect(l == "co-op rows StateLoadSession Entering: entrants 212, not loaded on this PC: 1 of 212 teams (693), 1 of 212 "
-                "cars (904)",
+                "cars (904), list being changed: no",
            "co-op rows: a career's whole list is checked, past a grid's 64 entrants: " + l);
     put(MANAGER + 0x2e8, ENTRANTS + 1024 * 0x88, 8);
     expect(era::coop_rows(read, MANAGER).entrants == 1024, "co-op rows: 1024 entrants are still a career's list");
     put(MANAGER + 0x2e8, ENTRANTS + 1025 * 0x88, 8);
     l = line();
-    expect(l == "co-op rows StateLoadSession Entering: not checked: no entrants found (list of 139400 bytes)",
-           "co-op rows: a list longer than any career's is not walked: " + l);
+    expect(
+        l ==
+            "co-op rows StateLoadSession Entering: not checked: no entrants found (list of 139400 bytes), list being changed: no",
+        "co-op rows: a list longer than any career's is not walked: " + l);
     bytes.erase(MANAGER + 0x2e8);
     l = line();
-    expect(l == "co-op rows StateLoadSession Entering: not checked: no entrants found (list of unknown size)",
-           "co-op rows: a list that can't be read is not a good result: " + l);
+    expect(
+        l ==
+            "co-op rows StateLoadSession Entering: not checked: no entrants found (list of unknown size), list being changed: no",
+        "co-op rows: a list that can't be read is not a good result: " + l);
+    grid({{476, 208}});
+    put(MANAGER + 0x2f8, 1, 1);
+    l = line();
+    expect(l == "co-op rows StateLoadSession Entering: entrants 1, not loaded on this PC: 0 of 1 teams, 0 of 1 cars, list "
+                "being changed: yes",
+           "co-op rows: a list the game is changing says so: " + l);
+    grid({});
+    l = line();
+    expect(l.find("(list of 0 bytes), list being changed: yes") != std::string::npos,
+           "co-op rows: an empty list the game is changing says so too: " + l);
+    put(MANAGER + 0x2f8, 7, 1);
+    l = line();
+    expect(l.find(", list being changed: unknown value 7") != std::string::npos,
+           "co-op rows: a value nobody has seen is not called yes: " + l);
+    bytes.erase(MANAGER + 0x2f8);
+    grid({{476, 208}});
+    l = line();
+    expect(l.find("0 of 1 teams, 0 of 1 cars, list being changed: not read") != std::string::npos,
+           "co-op rows: a byte that can't be read is not called no, and the rows are still counted: " + l);
 }
 
 static void continue_tests()
@@ -1837,6 +1865,63 @@ static void replay_then_grand_prix()
     expect(!hold.release(0x4000, 0x2000, before), "another mode's setup is left alone");
 }
 
+static void replay_load_note_tests()
+{
+    expect(era::replay_file_shape("C:\\Users\\someone\\replays/Jane Doe.FRR") == "(extension .frr, 12 characters)",
+           "a replay's folder and name are not logged");
+    expect(era::replay_file_shape("x/race.JaneDoe") == "(extension other, 12 characters)" &&
+               era::replay_file_shape("x/Zo\xc3\xab") == "(extension none, 3 characters)" &&
+               era::replay_file_shape("") == "unknown",
+           "an unknown extension may be part of a name");
+
+    using Step = era::NoteStep;
+    for (int to = 0; to <= 3; ++to) {
+        expect(era::note_step("StateSession", to) == (to == 2 ? Step::session_started : Step::none),
+               "a session has started when StateSession updates, step " + std::to_string(to));
+        expect(era::note_step("StateLoadSession", to) == (to == 1 ? Step::session_load : Step::none),
+               "the note reads the session as StateLoadSession is entered, step " + std::to_string(to));
+        expect(era::note_step("StateUnloadSession", to) == Step::none && era::note_step("StateFrontEnd", to) == Step::none,
+               "other states are nothing to the note, step " + std::to_string(to));
+    }
+    expect(!era::trace_flow("StateSession", 2), "the session trace does not take that step, so the note cannot sit behind it");
+
+    era::ReplayLoadNote n;
+    n.session(3, 2, {10, 11});
+    expect(!n.read_start(2, false), "an instant replay of an ordinary session writes no line");
+    n.started(2);
+    expect(!n.pending, "an ordinary session that started is not asked again");
+    n.route(true);
+    n.loaded("a\\menu.frr", false, 0);
+    n.session(62, 2, {529, 533});
+    n.started(0);
+    expect(n.pending, "a Theatre load stays until its first recorded state");
+    expect(n.read_start(0, false) == "[replay] load: file unknown (last header read: (extension .frr, 8 characters), result 0), "
+                                     "full-load hook not passed, result -, track stat id -, cars 2, teams 529,533, session "
+                                     "vehicles 0",
+           "a Theatre load that passed no full load");
+    expect(!n.read_start(0, true), "one line per load");
+    n.route(false);
+    expect(!n.loaded("b/race.frr", true, 0), "a full load that was read waits for its session");
+    n.session(3, 1, {529});
+    n.started(1);
+    expect(n.read_start(-1, false) == "[replay] load: file (extension .frr, 8 characters), full-load hook passed, result 0, "
+                                      "track stat id -, cars 1, teams 529, session vehicles -",
+           "a full load");
+    n.route(true);
+    const int cancelled = int(era::REPLAY_LOAD_CANCELLED);
+    expect(n.loaded("b/bad.frr", true, cancelled) ==
+               "[replay] load: file (extension .frr, 7 characters), full-load hook passed, result " + std::to_string(cancelled) +
+                   ", track stat id -, cars -, teams -, session vehicles -",
+           "a cancelled load is written at once as cancelled");
+    n.route(false);
+    n.session(3, 0, {});
+    expect(!n.read_start(0, false), "a cancelled load leaves nothing for a later session's line");
+    n.started(0);
+    expect(n.read_start(0, true) == "[replay] load: file unknown, full-load hook not passed, result -, track stat id 3, cars 0, "
+                                    "teams -, session vehicles 0",
+           "car records in a session with no cars are a load worth a line");
+}
+
 int main()
 {
     replay_load_lists();
@@ -2398,6 +2483,7 @@ int main()
     grid_limit_tests();
     cut_restore_tests();
     front_end_leak_tests();
+    replay_load_note_tests();
 
     printf("%s\n", fails ? "era_logic_test: FAILED" : "era_logic_test: all passed");
     return fails ? 1 : 0;

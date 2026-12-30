@@ -11,6 +11,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::Careers;
@@ -22,7 +23,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Client, Here, L
 use swofty_core::games::f1_manager_24::seasons::start;
 use swofty_i18n::{tr, trf};
 
-use super::manager::{Dialog, Work, sentence};
+use super::manager::{Ask, Dialog, Work, sentence};
 use super::room_dialog::dialog_card;
 use crate::app::app_log::note;
 use crate::shell::Shell;
@@ -97,27 +98,43 @@ fn level_names() -> [&'static str; 5] {
 pub(crate) struct Create {
     /// The season career type's id, or the stock career.
     pub(crate) career: Option<String>,
+    /// Whether the player picked the career type; with a season on, none is picked for them.
+    pub(crate) picked: bool,
     pub(crate) team: Option<i64>,
     pub(crate) guidance: bool,
     pub(crate) race_ai: u8,
     pub(crate) car_dev: u8,
     pub(crate) public: bool,
+    /// Create room was pressed and waits for the module. Closing the dialog drops it, and so the room.
+    pub(crate) awaits_module: bool,
 }
 
 impl Default for Create {
     fn default() -> Self {
         Self {
             career: None,
+            picked: false,
             team: None,
             guidance: false,
             race_ai: 2,
             car_dev: 2,
             public: false,
+            awaits_module: false,
         }
     }
 }
 
 impl Create {
+    /// Whether the career type is still to pick. Without a season on, the stock career is the only one.
+    fn kind_unpicked(&self, seasons: &[Season]) -> bool {
+        !self.picked && !seasons.is_empty()
+    }
+
+    /// Whether **Create room** has the choices it needs.
+    fn can_create(&self, seasons: &[Season]) -> bool {
+        self.team.is_some() && !self.kind_unpicked(seasons)
+    }
+
     /// What the game is told to do at its main menu, or what is missing.
     pub(crate) fn intent(&self, first: &str, last: &str) -> Result<LaunchIntent, String> {
         let team = self
@@ -280,6 +297,11 @@ impl Shell {
             cx.notify();
             return;
         }
+        if c.kind_unpicked(&self.manager_seasons()) {
+            self.manager.error = Some(tr("Pick the career type.").to_owned());
+            cx.notify();
+            return;
+        }
         let intent = match c.intent(&first, &last) {
             Ok(i) => i,
             Err(e) => {
@@ -288,9 +310,16 @@ impl Shell {
                 return;
             }
         };
-        if let Err(e) = self.manager_ask() {
-            self.manager.error = Some(e);
-            cx.notify();
+        let ask = match self.manager_ask() {
+            Ok(ask) => ask,
+            Err(e) => {
+                self.manager.error = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        if mp::loaded().is_none() {
+            self.manager_load_then_create(ask, window, cx);
             return;
         }
         self.manager.pending = Some(Pending {
@@ -304,6 +333,46 @@ impl Shell {
         self.manager.dialog = None;
         self.manager.error = None;
         self.play_side(window, cx);
+        cx.notify();
+    }
+
+    /// Loads the module the new room is made with and then makes it. Without the module the game is not started:
+    /// it would make the career and no room.
+    fn manager_load_then_create(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        if self.manager.working.is_some() {
+            return;
+        }
+        self.manager.working = Some(Work::Create);
+        self.manager.error = None;
+        if let Some(Dialog::Create(c)) = &mut self.manager.dialog {
+            c.awaits_module = true;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move { ask.ready().map(drop) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.manager.working = None;
+                if !take_awaited(&mut this.manager.dialog) {
+                    note("play: F1 Manager 2024: multiplayer: the room's dialog was closed; no room is made");
+                    cx.notify();
+                    return;
+                }
+                match loaded {
+                    Ok(()) => this.manager_create(window, cx),
+                    Err(e) => {
+                        note(&format!(
+                            "play: F1 Manager 2024: multiplayer: no room was made: {e}"
+                        ));
+                        this.manager.error = Some(e);
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -611,6 +680,8 @@ impl Shell {
         let working = self.manager.working;
         let full = self.manager_careers_full();
         let logos = &self.manager.shown.logos;
+        let seasons = self.manager_seasons();
+        let unpicked = c.kind_unpicked(&seasons);
         let create = Button::new("f1m-mp-create")
             .primary()
             .h(px(38.))
@@ -618,7 +689,7 @@ impl Shell {
             .icon(IconName::Plus)
             .label(tr("Create room"))
             .loading(working == Some(Work::Create))
-            .disabled(c.team.is_none() || working.is_some() || full.is_some())
+            .disabled(!c.can_create(&seasons) || working.is_some() || full.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.manager_create(window, cx)));
         let shell = cx.entity().downgrade();
         let set = move |change: fn(&mut Create, u8), value: u8| {
@@ -629,19 +700,30 @@ impl Shell {
                     .ok();
             }
         };
-        let seasons = self.manager_seasons();
         let kind_shell = cx.entity().downgrade();
         let kind = |career: Option<String>| {
             let shell = kind_shell.clone();
             move |_: &mut Window, cx: &mut App| {
                 let career = career.clone();
                 shell
-                    .update(cx, |s, cx| s.manager_set_new(|c| c.career = career, cx))
+                    .update(cx, |s, cx| {
+                        s.manager_set_new(
+                            |c| {
+                                c.career = career;
+                                c.picked = true;
+                            },
+                            cx,
+                        )
+                    })
                     .ok();
             }
         };
         let kinds = seasons.iter().fold(
-            Segmented::new("f1m-mp-kind", p).item(tr("Stock 2024"), c.career.is_none(), kind(None)),
+            Segmented::new("f1m-mp-kind", p).item(
+                tr("Stock 2024"),
+                c.career.is_none() && !unpicked,
+                kind(None),
+            ),
             |s, t| {
                 s.item(
                     t.name.clone(),
@@ -734,6 +816,15 @@ impl Shell {
             .gap(px(12.))
             .overflow_y_scroll()
             .child(Field::new(tr("Career type"), kinds))
+            .when(unpicked, |body| {
+                body.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(font_px(12.))
+                        .text_color(p.text_muted)
+                        .child(tr("Pick the career type.")),
+                )
+            })
             // The cards clip what doesn't fit, so in a low window they would shrink instead of the dialog scrolling.
             .child(div().flex_shrink_0().child(Field::new(
                 tr("Team"),
@@ -805,6 +896,14 @@ impl Shell {
     }
 }
 
+/// Whether `dialog` is still the one whose Create room waits for the module; it waits no longer.
+fn take_awaited(dialog: &mut Option<Dialog>) -> bool {
+    match dialog {
+        Some(Dialog::Create(c)) => std::mem::take(&mut c.awaits_module),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -816,6 +915,21 @@ mod tests {
             team: Some(3),
             ..Create::default()
         }
+    }
+
+    #[test]
+    fn a_dialog_closed_while_the_module_loads_makes_no_room() {
+        let asked = Create {
+            awaits_module: true,
+            ..ready()
+        };
+        let mut dialog = Some(Dialog::Create(asked));
+        assert!(take_awaited(&mut dialog));
+        assert!(!take_awaited(&mut dialog));
+        let mut closed = None;
+        assert!(!take_awaited(&mut closed));
+        let mut reopened = Some(Dialog::Create(Create::default()));
+        assert!(!take_awaited(&mut reopened));
     }
 
     #[test]
@@ -909,6 +1023,40 @@ mod tests {
         let ids: Vec<&str> = offered.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["b/2020", "a/2021", "a/2022"]);
         assert_eq!(offered[0].name, "2020 Season");
+    }
+
+    #[test]
+    fn with_a_season_on_no_career_type_is_picked_for_the_player() {
+        let seasons = [Season {
+            id: "a/2021".into(),
+            name: "2021 Season".into(),
+        }];
+        assert!(Create::default().kind_unpicked(&seasons));
+        assert!(
+            !Create::default().kind_unpicked(&[]),
+            "only the stock career is offered"
+        );
+        let picked = Create {
+            picked: true,
+            ..Create::default()
+        };
+        assert!(!picked.kind_unpicked(&seasons), "the stock career, picked");
+        let team = Some(3);
+        assert!(
+            !Create {
+                team,
+                ..Create::default()
+            }
+            .can_create(&seasons)
+        );
+        assert!(
+            Create {
+                team,
+                ..picked.clone()
+            }
+            .can_create(&seasons)
+        );
+        assert!(!picked.can_create(&seasons), "no team");
     }
 
     #[test]

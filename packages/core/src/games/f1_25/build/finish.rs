@@ -1,19 +1,28 @@
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, SystemTime};
+
+use serde::Serialize;
+
 use super::database::{DbEdits, with_row_ids};
+use super::digests::times;
 use super::inputs::Inputs;
 use super::run::Run;
 use super::saved::Saved;
 use super::setup::Setup;
 use super::tracks::track_files;
 use super::{
-    ARCHIVE_AGE, ARCHIVE_BYTES, Built, OTHER_PROFILE_AGE, PACKED_AGE, PACKED_BYTES, PLAN_FILE, Pipeline,
-    SAVED_FILE, source_dir,
+    ARCHIVE_AGE, ARCHIVE_BYTES, Built, FRAMES_AGE, OTHER_PROFILE_AGE, PACKED_AGE, PACKED_BYTES, PLAN_FILE,
+    Pipeline, Plan, SAVED_FILE, source_dir,
 };
 use crate::addons::builtin::CORE_ID;
 use crate::asset::{Op, Source};
 use crate::online::multiplayer::fingerprint;
+use crate::parallel::{LOOKING, over_files};
 use crate::planner::{Target, waiting_lines};
 use crate::profile::conflicts::Report;
-use crate::{Result, io_err};
+use crate::{Error, Result, io_err};
 
 impl Pipeline<'_, '_> {
     /// Hands the runtime its ops, reports the conflicts and what each addon changed, writes the plan and
@@ -34,6 +43,7 @@ impl Pipeline<'_, '_> {
         let DbEdits {
             stock_removals,
             kept_lists,
+            left_out_lists,
             waits,
             missing_entrants,
             row_ids_unsaved,
@@ -108,6 +118,7 @@ impl Pipeline<'_, '_> {
             order: built.report.order.clone(),
             stock_removals,
             kept_lists,
+            left_out_lists,
             left_out_db: std::mem::take(&mut built.report.left_out_db),
             waits,
             missing_entrants,
@@ -145,27 +156,104 @@ impl Pipeline<'_, '_> {
                 .into_iter()
                 .flat_map(|m| m.values().cloned()),
         );
-        let removed = crate::cache::prune(&store.root.join("cache"), profile, &caches, OTHER_PROFILE_AGE);
+        let cache = store.root.join("cache");
+        // What is removed is named by no build that is kept, this one included, so the records are made meanwhile.
+        let (removed, recorded) = std::thread::scope(|s| {
+            let cleaned = s.spawn(|| {
+                let removed = crate::cache::prune(&cache, profile, &caches, OTHER_PROFILE_AGE);
+                crate::cache::prune_packed(packed, PACKED_AGE, PACKED_BYTES);
+                crate::cache::prune_archives(
+                    &cache.join(crate::cache::ARCHIVES_DIR),
+                    ARCHIVE_AGE,
+                    FRAMES_AGE,
+                    ARCHIVE_BYTES,
+                );
+                removed
+            });
+            // A check keeps no row ids, so a build that reused this one would never keep them
+            // either, and a later build could give those rows other ids than a career holds.
+            let recorded = saved
+                .filter(|_| !row_ids_unsaved && broadcasts_ready)
+                .map_or(Ok(()), |saved| {
+                    let files = written(&store.root, &built.plan, run.started);
+                    let cancel = || match run.checking {
+                        true => Ok(()),
+                        false => crate::game_folder::busy::check(&store.root),
+                    };
+                    write_record(&files, &built.overlay.join(SAVED_FILE), &saved, &cancel)
+                })
+                .and_then(|()| {
+                    crate::write_json(&crate::profile::conflicts::path(store, profile), &built.report)
+                });
+            if recorded.is_ok() {
+                record_build(run, &mut built, &mut inputs);
+            }
+            let removed = cleaned
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (removed, recorded)
+        });
+        recorded?;
         if removed > 0 {
             built
                 .lines
                 .push(format!("cache: {removed} stale build folder(s) removed"));
         }
-        crate::cache::prune_packed(packed, PACKED_AGE, PACKED_BYTES);
-        crate::cache::prune_archives(
-            &store.root.join("cache").join(crate::cache::ARCHIVES_DIR),
-            ARCHIVE_AGE,
-            ARCHIVE_BYTES,
-        );
-        // A check keeps no row ids, so a build that reused this one would never keep them
-        // either, and a later build could give those rows other ids than a career holds.
-        if let Some(saved) = saved.filter(|_| !row_ids_unsaved && broadcasts_ready) {
-            crate::write_json(&built.overlay.join(SAVED_FILE), &saved)?;
-        }
-        crate::write_json(&crate::profile::conflicts::path(store, profile), &built.report)?;
-        record_build(run, &mut built, &mut inputs);
         Ok(built)
     }
+}
+
+/// Writes `record`, which makes later builds reuse `files`, to `to` once they are on the disk. A file that can't
+/// be flushed leaves no record, so the next build makes them again.
+pub(super) fn write_record<T: Serialize>(
+    files: &[PathBuf],
+    to: &Path,
+    record: &T,
+    cancel: &(dyn Fn() -> Result<()> + Sync),
+) -> Result<()> {
+    const STEP: &str = "saving the build's files to disk";
+    crate::now_doing(STEP);
+    let flushed = AtomicUsize::new(0);
+    let each = || {
+        cancel()?;
+        crate::now_counting(STEP, flushed.fetch_add(1, Relaxed) + 1, files.len());
+        Ok(())
+    };
+    match crate::durable::flush(files, &each) {
+        Ok(()) => crate::write_json(to, record),
+        Err(Error::Cancelled) => Err(Error::Cancelled),
+        Err(e) => {
+            eprintln!("swofty-core: the build is made again next time: {e}");
+            Ok(())
+        }
+    }
+}
+
+/// The files `plan` places from the folders builds write, the data folder's cache and the addons' data, that
+/// were written or linked since the build `started`.
+pub(super) fn written(root: &Path, plan: &Plan, started: SystemTime) -> Vec<PathBuf> {
+    // A file's time may come from a coarser clock than the one the start was read from.
+    let since = (started - Duration::from_secs(2))
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as i128);
+    let folders = [root.join("cache"), root.join("addon-data")];
+    let placed: Vec<&PathBuf> = [&plan.data, &plan.added, &plan.loader]
+        .into_iter()
+        .flat_map(|m| m.values())
+        .filter(|p| folders.iter().any(|dir| p.starts_with(dir)))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let new = over_files(&placed, LOOKING, |p| {
+        std::fs::metadata(p)
+            .is_ok_and(|m| m.is_file() && times(p, &m).is_none_or(|t| t.modified.max(t.changed) >= since))
+    });
+    placed
+        .into_iter()
+        .zip(new)
+        .filter(|(_, new)| *new)
+        .map(|(p, _)| p.clone())
+        .collect()
 }
 
 /// Records what the build made of each addon and writes the track files; a check records neither.
@@ -196,5 +284,27 @@ impl Pipeline<'_, '_> {
         )?;
         record_build(run, &mut self.built, &mut inputs);
         Ok(self.built)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_record_is_written_only_for_files_that_reached_the_disk() {
+        let dir = std::env::temp_dir().join(format!("swofty-finish-record-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, gone, to) = (dir.join("a.erp"), dir.join("gone.erp"), dir.join("record.json"));
+        std::fs::write(&file, b"x").unwrap();
+        write_record(&[file.clone(), gone], &to, &1, &|| Ok(())).unwrap();
+        assert!(!to.exists(), "a file could not be flushed");
+        let cancelled = write_record(std::slice::from_ref(&file), &to, &1, &|| Err(Error::Cancelled));
+        assert!(matches!(cancelled, Err(Error::Cancelled)));
+        assert!(!to.exists());
+        write_record(&[file], &to, &1, &|| Ok(())).unwrap();
+        assert!(to.is_file());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

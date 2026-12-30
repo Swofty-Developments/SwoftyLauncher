@@ -570,8 +570,9 @@ const CONTENT_CHARS: usize = 32;
 /// same copy ([`same_copy`] compares two). The manifest counts without its `origin`, which names the player's own
 /// download. Logs, notes and hidden files don't count: neither the build nor the game loads them, though a
 /// difference in one that an addon's own program reads goes unnoticed. A mod the Simplified Importer made leads
-/// with the file it was made from: `import:<start of its SHA-256>:<contents>`. `None`, with a log line, for a
-/// copy that can't be read.
+/// with the file it was made from: `import:<start of its SHA-256>:<contents>`. Any other addon with a helper
+/// program names no file, `import::<contents>`: the helper runs in the addon's folder and may write there, so
+/// other contents don't show another copy. `None`, with a log line, for a copy that can't be read.
 fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Files) -> Option<String> {
     if store.is_builtin(&m.id) {
         return None;
@@ -583,7 +584,12 @@ fn copy_content(store: &Store, m: &AddonManifest, hashes: &mut Files) -> Option<
         .ok()?;
     let sha = sha.get(..CONTENT_CHARS).unwrap_or(&sha);
     if !crate::addons::imported::is_import(m) {
-        return Some(sha.to_owned());
+        let helper = m.launcher.as_ref().is_some_and(|l| !l.program.is_empty());
+        return Some(if helper {
+            format!("{IMPORT}:{sha}")
+        } else {
+            sha.to_owned()
+        });
     }
     let from = m
         .origin
@@ -606,7 +612,8 @@ const IMPORT: &str = "import:";
 const IMPORT_CHARS: usize = 16;
 
 /// Whether two copies' [`AddonPrint::content`] are the same. `None` when that can't be told: two players who
-/// import one file may get other bytes, from another version of the importer for one.
+/// import one file may get other bytes, from another version of the importer for one, and an addon's helper may
+/// have written in its folder.
 pub fn same_copy(a: &str, b: &str) -> Option<bool> {
     let parts = |c: &str| match c.strip_prefix(IMPORT).and_then(|c| c.split_once(':')) {
         Some((from, sha)) => (Some(from.to_owned()), sha.to_owned()),
@@ -1195,6 +1202,63 @@ mod tests {
         assert_eq!(same_copy(&one, &other_zip), Some(false), "another mod file");
         assert_eq!(same_copy(&one, &print(Value::Null, "Sepang 2")), Some(false));
         std::fs::remove_dir_all(&store.root).ok();
+    }
+
+    #[test]
+    fn a_helpers_own_files_in_its_addons_folder_never_make_another_copy() {
+        use super::super::matching::{Compared, compare_copies};
+        use super::super::types::HostAddon;
+
+        let (host, guest) = (store("helper-host"), store("helper-guest"));
+        let p = profile(&["t.a"]);
+        let with_helper = |os: &str| {
+            let mut m = data("t.a");
+            m["launcher"] = json!({ "program": { os: "helper/run" } });
+            m
+        };
+        let print = |s: &Store, m: Value, files: &[(&str, &str)], download: Option<&str>| {
+            std::fs::remove_dir_all(s.addons_dir().join("t.a")).ok();
+            put(s, m, files);
+            let f = comparing(s, &p, &game(), None, &[], &ReadWatch::default()).unwrap();
+            let mut addons = f.addons.clone();
+            addons[1].registry = download.map(|d| d.repeat(64));
+            Fingerprint::new(game(), None, addons, f.options.clone(), None)
+        };
+        let compare = |m: &Value, theirs: &[(&str, &str)], download: Option<&str>| {
+            let installed = [("db/ops.json", "1"), ("helper/run", "x"), ("helper/a.pyc", "1")];
+            let host = print(&host, m.clone(), &installed, download);
+            let guest = print(&guest, m.clone(), theirs, download);
+            let a = &host.addons[1];
+            let listed: HostAddon = serde_json::from_value(json!({
+                "id": a.id, "name": a.name, "version": a.version,
+                "registry": a.registry, "content": a.content,
+            }))
+            .unwrap();
+            let Compared { differing, unsure } = compare_copies(&[listed], &guest);
+            (differing.len(), unsure.len())
+        };
+        let same = [("db/ops.json", "1"), ("helper/run", "x"), ("helper/a.pyc", "1")];
+        let more = [&same[..], &[("speech/park.json", "{}")]].concat();
+        let changed = [("db/ops.json", "1"), ("helper/run", "x"), ("helper/a.pyc", "2")];
+
+        for os in ["windows", "linux"] {
+            let m = with_helper(os);
+            for theirs in [&more[..], &changed[..]] {
+                assert_eq!(compare(&m, theirs, Some("a")), (0, 0), "one download, on {os}");
+                assert_eq!(compare(&m, theirs, None), (0, 1), "an unknown download, on {os}");
+            }
+            assert_eq!(compare(&m, &same, None), (0, 0), "the same files, on {os}");
+        }
+        for theirs in [&more[..], &changed[..]] {
+            assert_eq!(
+                compare(&data("t.a"), theirs, Some("a")),
+                (1, 0),
+                "no helper, no excuse"
+            );
+        }
+        for s in [host, guest] {
+            std::fs::remove_dir_all(&s.root).ok();
+        }
     }
 
     #[cfg(unix)]

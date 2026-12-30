@@ -37,6 +37,8 @@ init
   src/core/guards/ai/ai_vehicle_slots_guard.cpp
   src/core/frontend/showroom_tiles.cpp
   src/core/audio/radio.cpp
+  src/core/guards/session/pit_stint_guard.cpp
+  src/core/frontend/share_setup.cpp
   src/core/guards/engine/save_pool_guard.cpp
   src/core/guards/frontend/lobby_tab_guard.cpp
   src/core/guards/career/scene_head_guard.cpp
@@ -125,6 +127,7 @@ init
   src/core/career/hub_tab.cpp
   src/core/diagnostics/tyre_models.cpp
   src/core/guards/cars/tyre_slots.cpp
+  src/core/diagnostics/race_watch.cpp
   src/core/guards/engine/watchdog_grace.cpp
   src/core/career/my_team/switch.cpp
   src/core/career/my_team/identity.cpp
@@ -171,6 +174,7 @@ init
   src/core/runtime/sdk.cpp
   src/core/diagnostics/log_csv.cpp
   src/core/hud/race_hud.cpp
+  src/core/frontend/popup/text_box.cpp
   src/core/frontend/popup.cpp
   src/core/career/resume_list.cpp
   src/core/career/career_start.cpp
@@ -223,6 +227,11 @@ init
   src/core/guards/career/career_steps_guard.cpp
   src/core/guards/engine/spare_heap_guard.cpp
   src/core/guards/tracks/track_limit_guard.cpp
+  src/core/guards/tracks/track_acclim_mode_guard.cpp
+  src/core/guards/session/audio_zone_guard.cpp
+  src/core/guards/engine/phys_island_guard.cpp
+  src/core/guards/session/splitscreen_finish_guard.cpp
+  src/core/guards/session/race_event_car_guard.cpp
   src/core/frontend/player_name/copies.cpp
   src/core/frontend/player_name.cpp
   src/core/hud/toast.cpp
@@ -319,6 +328,11 @@ exit
   src/core/hud/toast.cpp
   src/core/frontend/player_name.cpp
   src/core/frontend/player_name/copies.cpp
+  src/core/guards/session/race_event_car_guard.cpp
+  src/core/guards/session/splitscreen_finish_guard.cpp
+  src/core/guards/engine/phys_island_guard.cpp
+  src/core/guards/session/audio_zone_guard.cpp
+  src/core/guards/tracks/track_acclim_mode_guard.cpp
   src/core/guards/tracks/track_limit_guard.cpp
   src/core/guards/engine/spare_heap_guard.cpp
   src/core/guards/career/career_steps_guard.cpp
@@ -371,6 +385,7 @@ exit
   src/core/career/career_start.cpp
   src/core/career/resume_list.cpp
   src/core/frontend/popup.cpp
+  src/core/frontend/popup/text_box.cpp
   src/core/hud/race_hud.cpp
   src/core/diagnostics/log_csv.cpp
   src/core/runtime/sdk.cpp
@@ -417,6 +432,7 @@ exit
   src/core/career/my_team/identity.cpp
   src/core/career/my_team/switch.cpp
   src/core/guards/engine/watchdog_grace.cpp
+  src/core/diagnostics/race_watch.cpp
   src/core/guards/cars/tyre_slots.cpp
   src/core/diagnostics/tyre_models.cpp
   src/core/career/hub_tab.cpp
@@ -505,6 +521,8 @@ exit
   src/core/guards/career/scene_head_guard.cpp
   src/core/guards/frontend/lobby_tab_guard.cpp
   src/core/guards/engine/save_pool_guard.cpp
+  src/core/frontend/share_setup.cpp
+  src/core/guards/session/pit_stint_guard.cpp
   src/core/audio/radio.cpp
   src/core/frontend/showroom_tiles.cpp
   src/core/guards/ai/ai_vehicle_slots_guard.cpp
@@ -578,6 +596,11 @@ mixins
   src/core/guards/career/career_steps_guard.cpp  SWOFTY_MID_HOOK_GUARD(career_steps)
   src/core/guards/engine/spare_heap_guard.cpp  SWOFTY_MID_HOOK_GUARD(spare_heap)
   src/core/guards/tracks/track_limit_guard.cpp  SWOFTY_HOOK_GUARD(track_limit)
+  src/core/guards/tracks/track_acclim_mode_guard.cpp  SWOFTY_MID_HOOK_GUARD(acclim_mode)
+  src/core/guards/session/audio_zone_guard.cpp  SWOFTY_MID_HOOK_GUARD(audio_zones)
+  src/core/guards/engine/phys_island_guard.cpp  SWOFTY_HOOK_GUARD(phys_island)
+  src/core/guards/session/splitscreen_finish_guard.cpp  SWOFTY_HOOK_GUARD(splitscreen_finish)
+  src/core/guards/session/race_event_car_guard.cpp  SWOFTY_MID_HOOK_GUARD(race_event_car)
   src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   src/core/assets/items.cpp  SWOFTY_ON_LOAD
   src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
@@ -631,6 +654,11 @@ on-load
   src/core/guards/career/career_steps_guard.cpp  SWOFTY_MID_HOOK_GUARD(career_steps), arms career_steps
   src/core/guards/engine/spare_heap_guard.cpp  SWOFTY_MID_HOOK_GUARD(spare_heap), arms spare_heap
   src/core/guards/tracks/track_limit_guard.cpp  SWOFTY_HOOK_GUARD(track_limit), arms track_limit
+  src/core/guards/tracks/track_acclim_mode_guard.cpp  SWOFTY_MID_HOOK_GUARD(acclim_mode), arms acclim_mode
+  src/core/guards/session/audio_zone_guard.cpp  SWOFTY_MID_HOOK_GUARD(audio_zones), arms audio_zones
+  src/core/guards/engine/phys_island_guard.cpp  SWOFTY_HOOK_GUARD(phys_island), arms phys_island
+  src/core/guards/session/splitscreen_finish_guard.cpp  SWOFTY_HOOK_GUARD(splitscreen_finish), arms splitscreen_finish
+  src/core/guards/session/race_event_car_guard.cpp  SWOFTY_MID_HOOK_GUARD(race_event_car), arms race_event_car
   src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   src/core/assets/items.cpp  SWOFTY_ON_LOAD
   src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
@@ -685,6 +713,11 @@ explicit
   career_steps  src/core/guards/career/career_steps_guard.cpp  SWOFTY_MID_HOOK_GUARD(career_steps), arms career_steps
   spare_heap  src/core/guards/engine/spare_heap_guard.cpp  SWOFTY_MID_HOOK_GUARD(spare_heap), arms spare_heap
   track_limit  src/core/guards/tracks/track_limit_guard.cpp  SWOFTY_HOOK_GUARD(track_limit), arms track_limit
+  acclim_mode  src/core/guards/tracks/track_acclim_mode_guard.cpp  SWOFTY_MID_HOOK_GUARD(acclim_mode), arms acclim_mode
+  audio_zones  src/core/guards/session/audio_zone_guard.cpp  SWOFTY_MID_HOOK_GUARD(audio_zones), arms audio_zones
+  phys_island  src/core/guards/engine/phys_island_guard.cpp  SWOFTY_HOOK_GUARD(phys_island), arms phys_island
+  splitscreen_finish  src/core/guards/session/splitscreen_finish_guard.cpp  SWOFTY_HOOK_GUARD(splitscreen_finish), arms splitscreen_finish
+  race_event_car  src/core/guards/session/race_event_car_guard.cpp  SWOFTY_MID_HOOK_GUARD(race_event_car), arms race_event_car
   player_name  src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   items  src/core/assets/items.cpp  SWOFTY_ON_LOAD
   ui  src/core/frontend/ui.cpp  SWOFTY_ON_LOAD

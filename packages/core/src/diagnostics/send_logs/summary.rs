@@ -161,6 +161,18 @@ impl Sources<'_> {
             )),
             None => s.push_str("  No stock-check failure on record\n"),
         }
+        if let Some((dir, depots)) =
+            game.and_then(|g| Some((g, crate::game_folder::stock::Depots::of_folder(g)?)))
+        {
+            let added = crate::game_folder::placed::Placed::load(&store.root)
+                .map(|p| p.added())
+                .unwrap_or_default();
+            let extra = crate::game_folder::stock::extra_archives(dir, &depots, &added);
+            let before = "  extra archive, not one of the game's files: ";
+            for line in crate::game_folder::stock::extra_lines(&extra, before, "") {
+                s.push_str(&format!("{line}\n"));
+            }
+        }
         let eac = game.map(eac_files).unwrap_or_default();
         if eac.is_empty() {
             s.push_str("  No EAAntiCheat.* files found in the game folder\n");
@@ -272,6 +284,22 @@ impl Bundle {
         line("F1 25", &self.game);
         if let Some(dir) = &report.game.dir {
             line("Game folder", &dir.display().to_string());
+            let sent = self.entries.iter().find(|e| e.path == super::hud::ENTRY);
+            let said = match sent {
+                Some(e) => super::hud::check(&String::from_utf8_lossy(&e.data)),
+                None => Some(
+                    self.skipped
+                        .iter()
+                        .find_map(|s| s.strip_prefix(super::hud::ENTRY))
+                        .map_or_else(
+                            || "not found in the game's Documents folder".to_owned(),
+                            |why| format!("there, but not sent: {}", why.trim_start_matches([':', ' '])),
+                        ),
+                ),
+            };
+            if let Some(said) = said {
+                line("HUD layout file", &said);
+            }
         }
         let overcooked_2 = &from.overcooked_2;
         line("Overcooked 2", &overcooked_2.line());

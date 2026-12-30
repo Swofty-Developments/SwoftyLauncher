@@ -48,6 +48,14 @@ impl Blocker {
     }
 }
 
+/// Whether Windows 11's Smart App Control is on; false where that can't be read.
+pub(crate) fn smart_app_control_on() -> bool {
+    let policy = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
+    crate::platform::registry::read(policy, Default::default())
+        .and_then(|key| key.dword("VerifiedAndReputablePolicyState"))
+        == Some(1)
+}
+
 pub(crate) const SMART_APP_CONTROL_OFF: &str = "Swofty's programs aren't code-signed, and Smart App Control \
      can't make an exception for one app. To use Swofty, turn Smart App Control off in Windows Security > App & \
      browser control > Smart App Control settings. On some versions of Windows, it can only be turned back on by \
@@ -84,7 +92,7 @@ impl Block {
         path.rsplit(['/', '\\']).next().unwrap_or(&path).to_owned()
     }
 
-    fn folder(&self) -> String {
+    pub fn folder(&self) -> String {
         let path = self.program.to_string_lossy();
         path.rsplit_once(['/', '\\'])
             .map_or_else(|| path.to_string(), |(dir, _)| dir.to_owned())
@@ -166,7 +174,7 @@ pub fn missing(program: &Path) -> String {
 mod tests {
     use super::*;
 
-    const CLI: &str = r"C:\Users\Berni\AppData\Local\Programs\SwoftyLauncher\bin\swofty.exe";
+    const CLI: &str = r"C:\Users\player\AppData\Local\Programs\SwoftyLauncher\bin\swofty.exe";
 
     #[test]
     fn knows_the_codes_that_block_a_start() {
@@ -189,6 +197,16 @@ mod tests {
     }
 
     #[test]
+    fn a_block_from_an_unknown_antivirus_says_nothing_of_mcafee() {
+        for code in [225, 226, 5] {
+            let text = Block::from_code(Path::new(CLI), code).unwrap().text();
+            assert!(!text.contains("McAfee"), "{text}");
+        }
+        let text = missing(Path::new(CLI));
+        assert!(!text.contains("McAfee"), "{text}");
+    }
+
+    #[test]
     fn access_denied_points_at_the_antivirus_and_the_folder() {
         let b = Block::from_code(Path::new(CLI), 5).unwrap();
         assert_eq!(b.blocker(), Some(Blocker::AccessDenied));
@@ -200,7 +218,7 @@ mod tests {
         );
         assert!(text.contains("Controlled folder access"), "{text}");
         assert!(
-            text.contains(r"Allow the folder C:\Users\Berni\AppData\Local\Programs\SwoftyLauncher\bin "),
+            text.contains(r"Allow the folder C:\Users\player\AppData\Local\Programs\SwoftyLauncher\bin "),
             "{text}"
         );
     }
@@ -241,7 +259,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains(r"allow the folder C:\Users\Berni\AppData\Local\Programs\SwoftyLauncher\bin."),
+            text.contains(r"allow the folder C:\Users\player\AppData\Local\Programs\SwoftyLauncher\bin."),
             "{text}"
         );
         let av = Block::from_code(Path::new("/data/extensions/offline-play/f1op-probe.exe"), 225).unwrap();
@@ -260,7 +278,7 @@ mod tests {
     #[test]
     fn a_missing_program_says_how_to_get_it_back() {
         let text = missing(Path::new(CLI));
-        let folder = r"C:\Users\Berni\AppData\Local\Programs\SwoftyLauncher\bin";
+        let folder = r"C:\Users\player\AppData\Local\Programs\SwoftyLauncher\bin";
         if cfg!(windows) {
             assert!(
                 text.starts_with(&format!(

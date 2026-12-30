@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::crashes::{CrashFound, dumps_listing, is_crash_file};
 use super::f1_manager_24::F1Manager24;
-use super::files::{Cut, SCAN, file_name, kept_head, read_cut_within, read_head, same_contents};
+use super::files::{Cut, Group, SCAN, file_name, kept_head, read_cut_within, read_head, same_contents};
 use super::overcooked_2::Overcooked2;
 use super::redact::{redact_env, redact_json, redact_page_tokens};
 use super::summary::{loader_line, newest_perf};
@@ -127,6 +127,36 @@ impl Collector {
         self.limits.total.saturating_sub(self.used)
     }
 
+    /// Takes the log at `path` in the bundle again, with up to `file_cap` of it, as far as the bundle still has room
+    /// and time. Call it once every other file is in, so the longer log takes no room from one.
+    pub(super) fn lengthen(
+        &mut self,
+        path: &str,
+        from: &Path,
+        file_cap: u64,
+        head: u64,
+        also: &'static [Group],
+    ) {
+        let Some(at) = self.entries.iter().position(|e| e.path == path) else {
+            return;
+        };
+        let had = self.entries[at].data.len() as u64;
+        let whole = std::fs::metadata(from).map_or(0, |m| m.len());
+        let cap = file_cap.min(self.limits.file).min(had + self.budget());
+        if whole <= had || cap <= had || Instant::now() >= self.until {
+            return;
+        }
+        let (used, entries, skipped) = (self.used, self.entries.len(), self.skipped.len());
+        self.used -= had;
+        self.file_with_head_and(path.to_owned(), from, cap, head, also);
+        self.skipped.truncate(skipped);
+        if self.entries.len() > entries {
+            self.entries.swap_remove(at);
+        } else {
+            self.used = used;
+        }
+    }
+
     /// Whether collecting has run out of time, which leaves `path` out.
     fn out_of_time(&mut self, path: &str) -> bool {
         let late = Instant::now() >= self.until;
@@ -148,6 +178,10 @@ impl Collector {
             self.late[..shown].join(", "),
             if self.late.len() > shown { ", ..." } else { "" }
         ));
+    }
+
+    pub(super) fn has(&self, path: &str) -> bool {
+        self.entries.iter().any(|e| e.path == path)
     }
 
     pub(super) fn push(&mut self, path: String, data: Vec<u8>, note: Option<String>) {
@@ -232,14 +266,14 @@ impl Collector {
         self.file_cut(path, from, None, file_cap, Some(head), &[]);
     }
 
-    /// [`Self::file_with_head`] that keeps the lines with one of `also` of the part left out, too.
+    /// [`Self::file_with_head`] that keeps the lines of `also` of the part left out, too.
     pub(super) fn file_with_head_and(
         &mut self,
         path: String,
         from: &Path,
         file_cap: u64,
         head: u64,
-        also: &'static [&'static str],
+        also: &'static [Group],
     ) {
         self.file_cut(path, from, None, file_cap, Some(head), also);
     }
@@ -251,7 +285,7 @@ impl Collector {
         redact: Option<fn(&str) -> String>,
         file_cap: u64,
         head: Option<u64>,
-        also: &'static [&'static str],
+        also: &'static [Group],
     ) {
         if self.out_of_time(&path) {
             return;
@@ -514,6 +548,9 @@ impl Bundle {
             c.push("crash/dumps.txt".into(), listing.into_bytes(), None);
         }
         let crash_entries: Vec<Entry> = c.entries.drain(crash_from..).collect();
+        if let Some(layout) = super::hud::find(store, report.game.dir.as_deref()) {
+            super::hud::take(&mut c, &layout);
+        }
         let conflicts = crate::profile::conflicts::path(store, &store.active_profile());
         if conflicts.is_file() {
             c.file("conflicts.json".into(), &conflicts, None);

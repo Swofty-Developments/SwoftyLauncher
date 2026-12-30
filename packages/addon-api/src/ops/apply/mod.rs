@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use swofty_formats::gvdb::{Gvdb, Record};
 use swofty_formats::hash::fnv1a64;
 
+use crate::ops::apply::add_row::counts::raise_filled;
 use crate::ops::apply::add_row::{AddRow, add_row};
 use crate::ops::apply::walk::{Walk, walk};
 use crate::ops::db_ops::{DbOp, DbOps};
@@ -23,6 +24,10 @@ pub struct DbReport {
     pub stock_removals: usize,
     /// `remove-record` ops left out because their key is a record a track added.
     pub track_removals: usize,
+    /// `set` and `put-record` ops left out because they lower a row count that stays.
+    pub kept_counts: usize,
+    /// The record of each `set` and `put-record` left out because it would change a row that stays as it was added.
+    pub kept_rows: Vec<u64>,
     /// Each `add-row` applied, in order.
     pub added_rows: Vec<AddedRow>,
     /// Each `add-row` whose `stat_id` a row added earlier held, or the game can't read, in order.
@@ -55,6 +60,8 @@ fn rewrote(cx: &mut Cx, key: u64, was: Option<&[u8]>, now: Option<&[u8]>) {
 pub struct AddedRow {
     pub from: String,
     pub row: String,
+    /// The hashes of the records the row was made of.
+    pub keys: Vec<u64>,
 }
 
 pub fn apply_db_ops(db: &mut Gvdb, ops: &DbOps, names: &dyn FieldNames) -> Result<Vec<u64>> {
@@ -79,6 +86,7 @@ pub fn apply_db_ops_report(
     let mut replaced = Vec::new();
     for op in &ops.ops {
         let applied = apply(&mut db, op, &schema, &mut cx);
+        raise_filled(&mut db);
         db.drain_ties(&mut cx)?;
         replaced.extend(applied?);
     }
@@ -107,6 +115,7 @@ pub fn apply_db_ops_lenient(
     let mut failed = Vec::new();
     for (i, op) in ops.ops.iter().enumerate() {
         let applied = apply(&mut db, op, &schema, &mut cx);
+        raise_filled(&mut db);
         let ties = db.drain_ties(&mut cx);
         match applied.and_then(|key| ties.map(|()| key)) {
             Ok(key) => replaced.extend(key),
@@ -155,6 +164,16 @@ impl Cx<'_> {
         self.report.warnings.push(what);
         Ok(())
     }
+}
+
+/// Whether writing `value` over `current` would lower the row count at `key` that [`FieldNames::keeps_count`] keeps.
+fn lowers_count(names: &dyn FieldNames, key: u64, current: Option<&[u8]>, value: &[u8]) -> bool {
+    let number = |v: &[u8]| std::str::from_utf8(v).ok()?.trim().parse::<u64>().ok();
+    let lower = current
+        .and_then(number)
+        .zip(number(value))
+        .is_some_and(|(was, now)| now < was);
+    lower && names.keeps_count(key)
 }
 
 fn hex_bytes(key: &str, value: &str) -> Result<Vec<u8>> {
@@ -214,6 +233,14 @@ pub(crate) fn apply(db: &mut Db, op: &DbOp, names: &dyn FieldNames, cx: &mut Cx)
                 false => resolve_row(db, select)?.field(field),
             };
             let value = value.into_bytes();
+            if lowers_count(names, key, db.get(key).map(|r| r.value.as_slice()), &value) {
+                cx.report.kept_counts += 1;
+                return Ok(None);
+            }
+            if names.keeps_row(key) && db.get(key).is_some_and(|r| r.value != value) {
+                cx.report.kept_rows.push(key);
+                return Ok(None);
+            }
             let was = match db.get_mut(key) {
                 Some(mut r) => Some(r.replace_value(value.clone())),
                 None if *create => {
@@ -273,6 +300,14 @@ pub(crate) fn apply(db: &mut Db, op: &DbOp, names: &dyn FieldNames, cx: &mut Cx)
         DbOp::PutRecord { key, tag, value } => {
             let value = hex_bytes(key, value)?;
             let k = resolve_key(db, key)?;
+            if lowers_count(names, k, db.get(k).map(|r| r.value.as_slice()), &value) {
+                cx.report.kept_counts += 1;
+                return Ok(None);
+            }
+            if names.keeps_row(k) && db.get(k).is_some_and(|r| r.tag != *tag || r.value != value) {
+                cx.report.kept_rows.push(k);
+                return Ok(None);
+            }
             let was = match db.get_mut(k) {
                 Some(mut r) => {
                     r.set_tag(*tag);

@@ -179,6 +179,24 @@ virtual lists: 76 moved above the count (230 lists left for the game), 2 list fi
 
 A stock list stays where it is, and nothing moves when the table's last row is a stock list.
 
+### Row counts in imported mods
+
+A mod made for an older version of the game can carry that version's row counts (`_instancecount_`). The game reads no row above a table's count, so a lower one hides rows: the next added row takes a place that is in use and the build fails, or the game crashes looking a hidden row up. In a mod an importer made from files, a `set` or `put-record` that lowers a count is left out, and the build warns once for the mod:
+
+```text
+<name>: made for an older version of the game: <n> lower row count(s) in its database left out; rows above a lower count are hidden, and the game doesn't start or crashes without them
+```
+
+Raising a count applies as usual. A calendar's event count and an entrant list's entrant count can still go down, so a mod with a shorter season or a smaller grid keeps it. Addons that are not imported mods, DB Editor packages included, can lower any count.
+
+An imported mod's `set` or `put-record` that would change a row another addon added is left out too. A whole database that adds its own rows puts them where the addon's row is, and would overwrite it:
+
+```text
+<name>: <n> change(s) in its database left out: they would overwrite a row <other> added, so what <name> puts in that place is missing. Turn <name> or <other> off
+```
+
+For the same reason, a build error that names an imported mod only says to turn it off, not to move it.
+
 ### Removing stock records
 
 A `remove-record` of a key in the game's stock database is skipped. The build warns once per addon with the count:
@@ -634,6 +652,16 @@ Adding a row also updates the table's `_instancecount_`. The game ignores rows b
 `add-row` needs the table's real path, written with row numbers or selectors. A `{hash}` placeholder can be used for `set`, but not for `add-row`.
 
 A mod made for an earlier game version can lower a count and leave stock rows above it. `add-row` writes the new row over those stock keys and the build prints `reuses N stock key(s) of a row above the table's count`. A key another addon wrote at the new row's number still fails the op with `already exists`.
+
+A copied row brings the counts of its nested tables. When another addon added a row to such a table of the source and the copy can't name that row's keys, because neither the catalogue nor the `fields` list does, the row stays behind. The build then lowers the copy's count to the rows it copied, since the game crashes on a row without keys:
+
+```text
+add-row resource_points.data_group_2 (from resource_points.data_group[_metadata_=f1_career_2026]): teams._team_instancecount_ is 12, not the source's 13, because the other rows were not copied (the game crashes on rows that don't exist)
+```
+
+- A later op of the same file that writes the missing row raises the count again. A count in the op's `set` stays as it is set.
+- To copy a list without the rows other addons added, use `"copy": "listed"` with a `fields` list of the game's own rows, and put their count in `set`. The count alone is not enough: with `"copy": "all"` the other rows are copied above it, and the next `add-row` goes behind them.
+- Set the environment variable `SWOFTY_COPY_COUNTS` to `0` for the build to take each count as copied. Players of a multiplayer room need the same setting.
 
 When an addon sets a count to a number below rows that another addon added earlier in the load order, the game doesn't read those rows. The build keeps the count as it was set, warns, and counts the two addons as a database conflict:
 

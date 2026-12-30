@@ -293,7 +293,7 @@ bool vtable_is(uintptr_t obj, const char *id)
 }
 
 struct Weekend {
-    uintptr_t at = 0;
+    uintptr_t at = 0, list = 0;
     int season_index = -1;
     uint32_t session = 0;
     bool sprint = false;
@@ -325,6 +325,7 @@ bool weekend(uintptr_t holder, Weekend &out)
         !rd(wb + wi * 8, wk) || !vtable_is(wk, "vt_Career_Weekend"))
         return false;
     out.at = wk;
+    out.list = wb;
     out.season_index = int(si);
     out.round = wi + 1;
     out.rounds = uint32_t((we - wb) / 8);
@@ -352,6 +353,32 @@ bool weekend(uintptr_t holder, Weekend &out)
         out.current_complete = done[xi];
     }
     return true;
+}
+
+uint32_t rounds_to_come(const Weekend &w)
+{
+    uint32_t n = 0;
+    for (uint32_t i = w.rounds; i-- > w.round; ++n) {
+        uintptr_t at = 0;
+        uint32_t progress = 0;
+        if (!rd(w.list + i * 8, at) || !vtable_is(at, "vt_Career_Weekend") ||
+            !rd(at + offsetof(g::Weekend, progress_state), progress) || progress)
+            break;
+    }
+    return n;
+}
+
+std::vector<int> round_tracks(const Weekend &w)
+{
+    std::vector<int> out;
+    for (uint32_t i = 0; i < w.rounds; ++i) {
+        uintptr_t at = 0;
+        uint8_t track = 0xff;
+        if (rd(w.list + i * 8, at) && vtable_is(at, "vt_Career_Weekend") && rd(at + offsetof(g::Weekend, track_stat_id), track) &&
+            track != 0xff)
+            out.push_back(track);
+    }
+    return out;
 }
 
 std::mutex tracks_mu;
@@ -873,9 +900,19 @@ bool career_weekend(CareerWeekend &out)
     out.sessions = w.sessions;
     out.complete = w.complete;
     out.current_complete = w.current_complete;
+    out.to_come = game::rounds_to_come(w);
     out.session = facts::session_of(w.session, w.sprint).session;
     out.track = w.track < 0 ? std::string() : facts::track_of(w.track, game::cached_track_label(w.track), game::track_records());
     return true;
+}
+
+std::vector<int> career_round_tracks()
+{
+    uintptr_t holder = game::holder_of(game::current_context());
+    game::Weekend w;
+    if (!holder || !game::weekend(holder, w))
+        return {};
+    return game::round_tracks(w);
 }
 
 bool session_entrants(SessionEntrants &out)

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use swofty_formats::erp::{Packer, Resource};
@@ -340,10 +341,11 @@ fn a_coarse_stand_in_gets_the_seasons_pace_and_keeps_its_layout() {
         team: "ferrari".into(),
         refs: vec![full_reference(&dir)],
         later: Vec::new(),
+        coarse_pace: true,
     };
     let packer = Packer::default();
     let was = coarse_data("eaid://y");
-    let shape = Shape::of(&was);
+    let shape = Shape::of(&was, true);
     assert!(shape.is_coarse());
     assert!(season.refs[0].may_fit("lotus", &shape, Fit::Same));
     let mut now = was.clone();
@@ -352,7 +354,7 @@ fn a_coarse_stand_in_gets_the_seasons_pace_and_keeps_its_layout() {
     let size = |resources: &[Resource], ext: &str| super::super::data_in(resources, ext).unwrap().len();
     assert_eq!(size(&now, "vp_times"), size(&was, "vp_times"));
     assert_no_larger_than_its_new_numbers(size(&was, "copd"), size(&now, "copd"));
-    assert!(Shape::of(&now).is_coarse());
+    assert!(Shape::of(&now, true).is_coarse());
 
     let mut unknown = resources(
         "eaid://y",
@@ -361,7 +363,7 @@ fn a_coarse_stand_in_gets_the_seasons_pace_and_keeps_its_layout() {
         700.0,
     );
     let before = format!("{unknown:?}");
-    let shape = Shape::of(&unknown);
+    let shape = Shape::of(&unknown, true);
     for shape in [None, Some(&shape)] {
         let used = apply(&mut unknown, &season, "lotus", shape, None, &packer).unwrap();
         assert_eq!(used, None);
@@ -379,7 +381,7 @@ fn tries(season: &SeasonAi, data: &[Resource]) -> usize {
             .load(std::sync::atomic::Ordering::Relaxed)
     };
     let before = scaled();
-    let shape = Shape::of(data);
+    let shape = Shape::of(data, true);
     let mut data = data.to_vec();
     let used = apply(&mut data, season, "lotus", Some(&shape), None, &Packer::default()).unwrap();
     assert_eq!(used, None);
@@ -396,12 +398,13 @@ fn a_season_that_cannot_help_coarse_data_is_not_tried_over_and_over() {
         team: "ferrari".into(),
         refs,
         later: Vec::new(),
+        coarse_pace: true,
     };
     let with_laps = |laps: &[VpBlock]| resources("eaid://y", &track_corners(&GRIPS), laps, 700.0);
 
     let usable = season(vec![full_reference(&dir)]);
     let more_modes = with_laps(&track_laps(3));
-    assert!(Shape::of(&more_modes).is_coarse());
+    assert!(Shape::of(&more_modes, true).is_coarse());
     assert_eq!(
         tries(&usable, &more_modes),
         0,
@@ -420,4 +423,40 @@ fn a_season_that_cannot_help_coarse_data_is_not_tried_over_and_over() {
         "other data may be usable"
     );
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn coarse_data_is_left_with_the_switch_off() {
+    let dir = std::env::temp_dir().join(format!("swofty-coarse-off-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let season = SeasonAi {
+        package: "sw_2008_vehicle_package".into(),
+        team: "ferrari".into(),
+        refs: vec![full_reference(&dir)],
+        later: Vec::new(),
+        coarse_pace: false,
+    };
+    let mut data = coarse_data("eaid://y");
+    let before = format!("{data:?}");
+    let shape = Shape::of(&data, false);
+    assert!(!shape.is_coarse());
+    assert!(!season.refs[0].may_fit("lotus", &shape, Fit::Same));
+    for shape in [None, Some(&shape)] {
+        let used = apply(&mut data, &season, "lotus", shape, None, &Packer::default()).unwrap();
+        assert_eq!(used, None);
+        assert_eq!(format!("{data:?}"), before);
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_pace_is_given_only_when_asked_for() {
+    let none = BTreeMap::new();
+    let set = |v: &str| BTreeMap::from([(SWITCH.to_owned(), v.to_owned())]);
+    assert!(!asked(&none, None));
+    assert!(!asked(&none, Some("0")));
+    assert!(asked(&none, Some("1")));
+    assert!(asked(&set("1"), None));
+    assert!(!asked(&set("0"), Some("1")));
 }

@@ -483,7 +483,7 @@ impl Shell {
                 IconName::RotateCw,
                 "Retry update".into(),
                 summary,
-                p.accent,
+                p.accent_fill,
                 p.on_accent,
                 true,
             ),
@@ -491,7 +491,7 @@ impl Shell {
                 IconName::CircleArrowUp,
                 "Update".into(),
                 summary,
-                p.accent,
+                p.accent_fill,
                 p.on_accent,
                 true,
             ),
@@ -513,7 +513,7 @@ impl Shell {
             .when(!active, |d| d.border_1().border_color(p.border))
             .when(active, |d| {
                 d.cursor_pointer()
-                    .hover(move |s| s.bg(p.accent_hover))
+                    .hover(move |s| s.bg(p.accent_fill_hover))
                     .on_click(cx.listener(|this, _, window, cx| this.start_updates(window, cx)))
             })
             .map(|d| match icon {

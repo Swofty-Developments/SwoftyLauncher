@@ -614,6 +614,10 @@ fn the_players_own_paks_are_listed_apart_from_the_games_and_the_launchers() {
     t.file("game/F1Manager24/Content/Paks/~mods/community_P.pak", b"theirs");
     t.file("game/F1Manager24/Content/Paks/SepangReplaceBahrain_P.utoc", b"x");
     t.file("game/F1Manager24/Content/Paks/mods/broadcast_P.pak", b"x");
+    t.file(
+        "game/F1Manager24/Content/Paks/mods/._broadcast_P.pak",
+        b"\0\x05\x16\x07",
+    );
     let ours = applied::Applied {
         game_dir: game.clone(),
         dir: applied::mods_dir(&game),
@@ -4004,6 +4008,80 @@ fn paks_that_replace_the_database_are_named_and_others_are_not() {
 }
 
 #[test]
+fn hand_placed_mods_are_warned_about_only_with_a_season_on() {
+    use crate::platform::ClientNote;
+    let players: Vec<String> = [
+        "Cars/cars_P.pak",
+        "Cars/cars_P.ucas",
+        "Helmets/helmets_P.utoc",
+        "Liveries/one/a_P.pak",
+        "Saved/Paks/UI/ui_P.pak",
+        "Teams Extra/teams_P.pak",
+        "loose_P.ucas",
+        "loose_P.utoc",
+        "~mods/extra/b_P.pak",
+        "LogicMods/logic_P.pak",
+        "notes/readme.txt",
+        "zzzz_swofty_old_P.pak",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert!(applied::players_paks_notes(&players, false).is_empty());
+    let warned = |players: &[String]| match &applied::players_paks_notes(players, true)[..] {
+        [ClientNote::GameFiles(line)] => line.clone(),
+        other => panic!("one warning: {other:?}"),
+    };
+    let line = warned(&players);
+    assert!(
+        line.contains(": Cars, Helmets, Liveries, Saved/Paks/UI and 3 more."),
+        "{line}"
+    );
+    let content = warned(&players[..1]);
+    assert!(
+        content.contains("out of F1Manager24/Content/Paks.") && !content.contains("Saved"),
+        "{content}"
+    );
+    let saved = warned(&players[4..5]);
+    assert!(
+        saved.contains("Saved") && !saved.contains("Content/Paks"),
+        "{saved}"
+    );
+    let harmless = ["LogicMods/logic_P.pak", "notes/readme.txt"].map(String::from);
+    assert!(applied::players_paks_notes(&harmless, true).is_empty());
+
+    let database = ["DataBase/db_P.pak".to_owned()];
+    for season_on in [false, true] {
+        assert!(matches!(
+            applied::players_paks_notes(&database, season_on)[..],
+            [ClientNote::Log(_)]
+        ));
+    }
+}
+
+#[test]
+fn a_season_is_on_while_an_addon_with_a_career_type_is() {
+    use crate::games::Addons as _;
+    let t = Tree::new("season-on");
+    let data = t.0.join("data");
+    let src = ui_addon(&t, "src/o", "a.ui", "f1_manager_24");
+    t.file(
+        "src/o/registry/career.json",
+        serde_json::json!({ "records": [
+            { "registry": "career", "key": "2021", "data": { "name": "2021 Season", "year": 2021 } }
+        ] })
+        .to_string()
+        .as_bytes(),
+    );
+    let players = ["Cars/cars_P.pak".to_owned()];
+    let warned = || !play::players_paks_said(&data, &players).is_empty();
+    assert!(!warned());
+    addons::Store::new(&data).install_folder(&src, None).unwrap();
+    assert!(warned());
+    SHELF.set_enabled(&data, "a.ui", false).unwrap();
+    assert!(!warned());
+}
+
+#[test]
 fn other_launcher_processes_are_found_without_this_one_and_named_in_the_notice() {
     assert_eq!(play::other_launchers_among(&[12, 7, 12, 99], 99), vec![7, 12]);
     assert!(play::other_launchers_among(&[5], 5).is_empty());
@@ -4123,4 +4201,89 @@ fn play_places_nothing_when_a_track_is_left_out_while_building() {
     );
     assert!(applied::Applied::read(&store).is_none());
     assert_eq!(snapshot(&game), stock);
+}
+
+const CORE_NAME: &str = "@win64/swofty/native/swofty_std.dll";
+
+fn refused() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::PermissionDenied)
+}
+
+// A core placed once, and a new one to place over it.
+fn placed_core(t: &Tree) -> (addons::Store, PathBuf, PathBuf, Vec<applied::Wanted>) {
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(t);
+    let mods = applied::mods_dir(&game);
+    let old = [wanted(t, CORE_NAME, b"old core")];
+    applied::apply(&store, &game, &mods, &old, "a").unwrap();
+    let core = applied::target(&game, &mods, CORE_NAME);
+    (store, game, core, vec![wanted(t, CORE_NAME, b"new core")])
+}
+
+fn aside(core: &Path) -> PathBuf {
+    core.with_file_name("swofty_std.dll.swofty-old")
+}
+
+// Refuses to rename anything onto `core` while the file there is still in place.
+fn held<'a>(core: &'a Path) -> impl Fn(&Path, &Path) -> std::io::Result<()> + 'a {
+    move |from, to| match to == core && core.exists() {
+        true => Err(refused()),
+        false => std::fs::rename(from, to),
+    }
+}
+
+#[test]
+fn a_new_core_is_renamed_over_the_old_one() {
+    let t = Tree::new("core_over");
+    let (store, game, core, new) = placed_core(&t);
+    let mods = applied::mods_dir(&game);
+    applied::apply(&store, &game, &mods, &new, "b").unwrap();
+    assert_eq!(std::fs::read(&core).unwrap(), b"new core");
+    assert!(!aside(&core).exists());
+}
+
+#[test]
+fn a_held_core_is_renamed_aside_and_deleted_by_the_next_apply() {
+    let t = Tree::new("core_aside");
+    let (store, game, core, new) = placed_core(&t);
+    let mods = applied::mods_dir(&game);
+    applied::apply_renaming(&store, &game, &mods, &new, "b", &held(&core)).unwrap();
+    assert_eq!(std::fs::read(&core).unwrap(), b"new core");
+    assert_eq!(std::fs::read(aside(&core)).unwrap(), b"old core");
+    assert!(applied::foreign(&store, &game, &mods, &new).unwrap().is_empty());
+    applied::apply(&store, &game, &mods, &new, "b").unwrap();
+    assert!(!aside(&core).exists());
+
+    std::fs::write(aside(&core), b"old core").unwrap();
+    applied::restore(&store, "b").unwrap();
+    assert!(!core.exists() && !aside(&core).exists());
+}
+
+#[test]
+fn a_core_that_cannot_be_renamed_aside_stays_and_the_message_is_plain() {
+    let t = Tree::new("core_stays");
+    let (store, game, core, new) = placed_core(&t);
+    let mods = applied::mods_dir(&game);
+    let e = applied::apply_renaming(&store, &game, &mods, &new, "b", &|_, _| Err(refused()))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(e, applied::held_message("swofty_std.dll", false));
+    assert_eq!(std::fs::read(&core).unwrap(), b"old core");
+    assert!(applied::held_message("swofty_std.dll", true).starts_with("F1 Manager is still closing."));
+}
+
+#[test]
+fn the_old_core_is_put_back_when_the_new_one_cannot_take_its_place() {
+    let t = Tree::new("core_back");
+    let (store, game, core, new) = placed_core(&t);
+    let mods = applied::mods_dir(&game);
+    let rename = |from: &Path, to: &Path| match from.to_string_lossy().ends_with(applied::PART) {
+        true => Err(refused()),
+        false => std::fs::rename(from, to),
+    };
+    applied::apply_renaming(&store, &game, &mods, &new, "b", &rename).unwrap_err();
+    assert_eq!(std::fs::read(&core).unwrap(), b"old core");
+    assert!(!aside(&core).exists());
+    applied::apply(&store, &game, &mods, &new, "b").unwrap();
+    assert_eq!(std::fs::read(&core).unwrap(), b"new core");
 }
