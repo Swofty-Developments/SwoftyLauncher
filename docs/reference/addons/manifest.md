@@ -165,29 +165,6 @@ An earlier launcher rejects a manifest with a `kind` it doesn't know.
 - Launchers from 1.5.3 read a category they don't know as no category. Earlier launchers refuse the manifest, so an addon that uses one of the 1.5.3 categories sets `compat.launcher` to `>=1.5.3`.
 - Launchers from 1.3.6 read the categories of earlier launchers: `liveries` as `cars`, and `drivers-teams`, `database`, `gameplay`, `ui`, `audio`, `tools` and `other` as no category.
 
-### subcategories
-
-`subcategories` (list of strings, optional) says which parts of `cars` an addon belongs to. It is read only for `cars`, and **Discover** lists the addon under each one.
-
-```json
-"category": "cars",
-"subcategories": ["liveries", "my-team"]
-```
-
-| Value | Label | What belongs in it |
-|---|---|---|
-| `liveries` | Liveries | Brings paint for a car, also as part of a bigger pack |
-| `team-packs` | Team packs | A livery plus more: suits, helmets, teamwear, garage, logos, team name |
-| `driver-packs` | Driver packs | Suits, gloves, helmets for drivers |
-| `my-team` | My Team | Made for My Team: liveries, packs, parts, sponsors |
-| `handling-sounds` | Handling, physics and sounds | How a car drives, breaks or sounds |
-| `models-parts` | Car models and parts | 3D models, safety cars, wings, halos, steering wheels |
-| `misc` | Misc | Fits nowhere else. Never together with another one |
-
-- Pick one to three, none twice.
-- The launcher ignores a value it doesn't know.
-- **Launchers before 1.13.84 refuse a manifest with this field**, as they do any field they don't know. An addon that sets it needs `"compat": { "launcher": ">=1.13.84" }`; players on an earlier launcher are then not offered that version.
-
 ### coop
 
 `coop` (boolean, optional) says whether a Co-op career in F1 25 can use the addon. Both players get the career's addons at the same version, and the host picks the extra ones when starting the career.

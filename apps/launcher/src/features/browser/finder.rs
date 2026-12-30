@@ -8,10 +8,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::*;
+use swofty_core::catalog::Subcategory;
 use swofty_core::catalog::publishers;
 use swofty_core::catalog::search::Query;
 use swofty_core::game::GameId;
-use swofty_core::manifest::{Category, Subcategory};
+use swofty_core::manifest::Category;
 use swofty_i18n::tr;
 
 use super::*;
@@ -523,6 +524,7 @@ impl Shell {
                 Want::Works => IconName::Check,
             }),
             Choice::Facet(Facet::Coop) => icon(IconName::Handshake),
+            Choice::Sub(_) => icon(IconName::LayoutList),
             Choice::NoCode => icon(IconName::Code),
             Choice::Sort(_) => icon(IconName::ArrowUpDown),
         }

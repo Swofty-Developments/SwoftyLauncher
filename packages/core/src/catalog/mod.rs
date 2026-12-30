@@ -13,6 +13,7 @@ pub mod search;
 pub mod shares;
 pub mod source;
 pub mod stars;
+mod subcategory;
 pub mod withdrawn;
 
 use std::io::{Read, Write};
@@ -20,11 +21,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub use subcategory::Subcategory;
+
 use semver::VersionReq;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::manifest::{AddonManifest, Category, Platform, Requirement, Subcategory};
+use crate::manifest::{AddonManifest, Category, Platform, Requirement};
 use crate::store::Store;
 use crate::updates::transfer;
 use crate::{Error, Result, io_err};

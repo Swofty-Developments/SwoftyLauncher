@@ -20,7 +20,7 @@ use crate::ui::scale::{font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{back_button, tile};
-use swofty_core::manifest::Subcategory;
+use swofty_core::catalog::Subcategory;
 
 fn heading_note(text: String, p: Palette) -> AnyElement {
     div()

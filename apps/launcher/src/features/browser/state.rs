@@ -77,7 +77,7 @@ pub(crate) struct Browser {
     pub(super) section: Option<super::featured::Strip>,
     pub(super) tab: Tab,
     /// The part of `tab` chosen: only ever set while `tab` is Cars.
-    pub(super) sub: Option<swofty_core::manifest::Subcategory>,
+    pub(super) sub: Option<swofty_core::catalog::Subcategory>,
     pub(super) facets: BTreeSet<Facet>,
     pub(super) hide_code: bool,
     pub(super) activity_open: bool,

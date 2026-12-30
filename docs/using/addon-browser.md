@@ -11,7 +11,7 @@ description: Finding, installing and starring community addons in the launcher's
 
 A sidebar lists **Storefront**, **All addons**, each category with its count, and your **Installed**, **Not installed** and **Starred** addons. A narrow window shows category tiles instead.
 
-Select **Cars** for its subcategories, listed under it with their counts: **All**, then **Liveries**, **Team packs**, **Driver packs**, **My Team**, **Handling, physics and sounds**, **Car models and parts** and **Misc**. One that lists no addon isn't shown. An addon can be in several. In a narrow window they show in a line under the heading. The search and the filters stay when you pick one, and the choice stays while you look at an addon and go back. Selecting another category closes them.
+Select **Cars** for its subcategories, listed under it with their counts: **All**, then **Liveries**, **Team packs**, **Driver packs**, **My Team**, **Handling, physics and sounds**, **Car models and parts** and **Misc**. One that lists no addon isn't shown. An addon can be in several; its creator picks them on the Publish page. In a narrow window they show in a line under the heading. The search and the filters stay when you pick one, and the choice stays while you look at an addon and go back. Selecting another category closes them.
 
 The page opens on **Storefront**:
 

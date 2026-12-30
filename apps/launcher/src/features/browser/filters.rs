@@ -1,8 +1,9 @@
 use gpui_kit::*;
 use swofty_core::catalog::Addon;
+use swofty_core::catalog::Subcategory;
 use swofty_core::catalog::search::Query;
 use swofty_core::game::GameId;
-use swofty_core::manifest::{Category, Platform, Subcategory};
+use swofty_core::manifest::{Category, Platform};
 use swofty_core::updates::release::current_version;
 use swofty_i18n::tr;
 
