@@ -58,6 +58,10 @@ char scene_line[sc::kLineMax];
 // The report's alone: one report is written at a time.
 constinit sc::Look report_look{};
 
+constinit std::mutex lock;
+constinit th::Waits waits{};
+constinit th::Snapshot snapshot{};
+
 bool read_game(uint64_t at, void *out, size_t n)
 {
     return at && at + n >= at && runtime::guarded_copy_bytes(uintptr_t(at), out, n);
