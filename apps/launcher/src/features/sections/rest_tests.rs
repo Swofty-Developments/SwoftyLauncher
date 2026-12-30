@@ -3,12 +3,16 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
-use gpui_kit::{Entity, TestAppContext};
+use gpui_kit::{AppContext, Entity, TestAppContext};
 use swofty_core::manifest::MANIFEST_FILE;
+use swofty_core::store::Store;
 
-use super::*;
+use super::{AddonViews, REST_AFTER, ViewsNeeds};
+use crate::services::library::Library;
 use crate::services::test_library::TestLibrary;
+use crate::shell::host::{self as shell_host, reports_nothing};
 
 struct Page {
     views: AddonViews,
