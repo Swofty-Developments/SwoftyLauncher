@@ -234,7 +234,7 @@ impl Shell {
 }
 
 const BOX_W: f32 = 104.;
-const BOX_W_NARROW: f32 = 84.;
+const BOX_W_NARROW: f32 = 96.;
 const BOX_HIDE_BELOW: f32 = 480.;
 const BOX_NARROW_BELOW: f32 = 640.;
 
