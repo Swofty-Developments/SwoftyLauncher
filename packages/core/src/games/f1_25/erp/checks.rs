@@ -143,7 +143,7 @@ impl ErpBuild<'_> {
             return Ok(Vec::new());
         }
         let report = crate::diagnostics::phases::time_part("build.check.ui.report", || {
-            crate::ui::check::archives(
+            crate::ui::check::archives_in_short(
                 &edited,
                 &stock,
                 crate::ui::catalog::stock(),

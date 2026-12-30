@@ -281,6 +281,26 @@ pub fn archives(
     cat: &Catalog,
     engine: &Engine,
 ) -> crate::Result<Report> {
+    each_file(edited, stock, cat, engine, |r| r)
+}
+
+/// The report of [`archives`], each file's part [shortened](Report::shortened): what a build says.
+pub fn archives_in_short(
+    edited: &[ArchiveUi],
+    stock: &[ArchiveUi],
+    cat: &Catalog,
+    engine: &Engine,
+) -> crate::Result<Report> {
+    each_file(edited, stock, cat, engine, Report::shortened)
+}
+
+fn each_file(
+    edited: &[ArchiveUi],
+    stock: &[ArchiveUi],
+    cat: &Catalog,
+    engine: &Engine,
+    part: fn(Report) -> Report,
+) -> crate::Result<Report> {
     let empty = ArchiveUi::default();
     let mut layouts = LayoutMemo::new();
     let mut archives = Vec::new();
@@ -319,7 +339,7 @@ pub fn archives(
         }
     }
     let mut report = Report::default();
-    for r in try_in_parallel(&files, workers(CHECKING), |f| f.check(cat, engine))? {
+    for r in try_in_parallel(&files, workers(CHECKING), |f| f.check(cat, engine).map(part))? {
         report.extend(r);
     }
     let mut copies: BTreeMap<&String, Vec<CopyOf>> = BTreeMap::new();
