@@ -11,8 +11,8 @@
 
 namespace runtime::race_event_car {
 
-// The hooked walk starts SITE bytes into the pattern that proves it, and the handler's "next event" is BACK bytes before it.
-inline constexpr size_t SITE = 0x19, BACK = 0x56;
+// The hooked cache read is SITE bytes into the pattern that proves it, and the handler's "next event" is BACK bytes before it.
+inline constexpr size_t SITE = 0x0c, BACK = 0x49;
 inline constexpr uintptr_t EVENT_VEHICLE = 0x10, EVENT_TYPE = 0x11, EVENT_PLACES = 0x24;
 
 // mov rcx, [r14+0x1bf8]; call pop; mov rsi, [r14+0x1bf8]; cmp byte [rsi+0x68], 0; je
@@ -34,6 +34,30 @@ inline bool next_matches(const std::array<uint8_t, NEXT_CODE.size()> &code)
 inline constexpr uint8_t FIRST_EVENT = 0x39, FIRST_INFRINGEMENT = 0x2f, KINDS = 3;
 
 inline constexpr bool grid_event(uint8_t type) { return type >= FIRST_EVENT && type < FIRST_EVENT + KINDS; }
+
+// The handler's cache of found cars, one pointer per vehicle id, in the list's object; and the id an event without a car
+// carries, whose slot is past that object's end.
+inline constexpr uintptr_t CACHE = 0xa0;
+inline constexpr uint8_t NO_CAR = 0xff;
+
+enum class Act {
+    leave,
+    skip,
+    log_no_car,
+    log_unlisted,
+};
+
+// Only a grid penalty without a car is skipped. Every other event is the game's to handle: several of the handler's types
+// take NO_CAR, and a real id the list does not hold is only reported.
+template <class Read> Act decide(uintptr_t list, uint8_t vehicle, uint8_t type, Read &&read)
+{
+    if (vehicle == NO_CAR)
+        return grid_event(type) ? Act::skip : Act::log_no_car;
+    uintptr_t cached = 0;
+    if (!read(list + CACHE + vehicle * sizeof cached, cached) || cached)
+        return Act::leave;
+    return penalty_car::listed(list, vehicle, read) ? Act::leave : Act::log_unlisted;
+}
 
 // The last grid penalty the game queued of each kind, which names the driver an event without a car was for.
 class Filed {

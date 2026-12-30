@@ -624,8 +624,10 @@
 [session] pit stop route guard off: needs %s, which this build does not resolve
 
 [log session/race_event_car_guard.cpp]
-[session] race control: skipped event type 0x%02x for vehicle %u, which is no car in the session%s%s
-[session] race control car guard off: this build does not resolve the event's car walk
+[session] race control: skipped event type 0x%02x for vehicle 255, which is no car%s%s
+[session] race control: event type 0x%02x came with vehicle 255 (no car), value +0x24 %u; left to the game%s
+[session] race control: event type 0x%02x came for vehicle %u, which is not in the session's car list, value +0x24 %u; left to the game%s
+[session] race control car guard off: this build does not resolve the event's car lookup
 [session] race control car guard off: the handler's next event is not where it was proven to be
 [session] race control car guard: a skipped grid penalty is logged without its driver id on this build
 
