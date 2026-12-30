@@ -352,7 +352,15 @@ component renders inside the panel, so it should be rows and text rather than a 
 ### Native capabilities: `std.native`, `std.career`, `std.flow`, `std.tracks` (std 1.1)
 
 A few things need the game's own code: the live career in memory, the day advance, the race simulation. Swofty Std
-native does them in the game process (STD-native.md has the contract). Every addon has all of `std.native`: it lists
+native does them in the game process (STD-native.md has the contract).
+
+The wider API is **not switched on yet**. It is on only when the launcher runs with `SWOFTY_F1M_API=1`. Without it an
+addon reaches only the capabilities its manifest's `native` list names (`game` and plugins for an addon that lists any),
+DLLs in `operations.native` are not loaded, `conflicts` and `load_after` are not read and a track keeps the id it
+declares. The rest of this section, and every part of this document about DLLs and given track ids, is what it does
+switched on.
+
+Switched on, every addon has all of `std.native`: it lists
 nothing, and a manifest's `native` list changes nothing in what it reaches.
 
 The capabilities are `game` (state and events), `career.live`, `career.humans`, `career.flow`, `career.looks` (a season

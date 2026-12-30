@@ -399,7 +399,9 @@ pub fn edit_vtf(res: &Resource, maps: &[ErsMap], packer: &Packer) -> Result<Opti
 /// Whether `rel` is a team archive of a vehicle package, whose handling files take the tracks' entries.
 pub fn is_car_archive(rel: &str) -> bool {
     let rel = rel.to_ascii_lowercase();
-    rel.starts_with("2025_asset_groups/") && rel.contains("_vehicle_package/teams/") && rel.ends_with(".erp")
+    rel.starts_with("2025_asset_groups/")
+        && rel.contains("_vehicle_package/teams/")
+        && crate::erp::is_archive_name(&rel)
 }
 
 pub fn in_teams(rel: &str) -> bool {
@@ -450,7 +452,10 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) -> Result<()> {
         let p = e.map_err(io_err(dir))?.path();
         if p.is_dir() {
             walk(&p, base, out)?;
-        } else if p.extension().is_some_and(|x| x == "erp") {
+        } else if p.extension().is_some_and(|x| x == "erp")
+            && p.file_name()
+                .is_some_and(|n| crate::erp::is_archive_name(&n.to_string_lossy()))
+        {
             out.push(
                 p.strip_prefix(base)
                     .expect("under base")
@@ -511,14 +516,22 @@ pub fn build_ers(
     let out = cache.join(stamp(maps, &archives, original)?);
     build.dir = Some(out.clone());
     let done = out.join(".done");
-    if !done.is_file() {
-        let mut count = 0;
+    let damaged = |rel: &String| crate::durable::damaged(&out.join(rel)).is_some();
+    if done.is_file() && !archives.iter().any(damaged) {
+        build.handling_files = std::fs::read_to_string(&done)
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0);
+    } else {
+        std::fs::remove_file(&done).ok();
         for rel in &archives {
             cancel()?;
-            count += edit_archive(&original(rel), maps, &out.join(rel), packer)?;
+            let dst = out.join(rel);
+            std::fs::remove_file(&dst).ok();
+            build.handling_files += edit_archive(&original(rel), maps, &dst, packer)?;
         }
         std::fs::create_dir_all(&out).map_err(io_err(&out))?;
-        std::fs::write(&done, count.to_string()).map_err(io_err(&done))?;
+        crate::durable::mark(&out, &done, build.handling_files.to_string().as_bytes());
     }
     for rel in &archives {
         let dst = out.join(rel);
@@ -526,10 +539,6 @@ pub fn build_ers(
             build.replaced.insert(rel.clone(), dst);
         }
     }
-    build.handling_files = std::fs::read_to_string(&done)
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0);
     for m in maps {
         if !m.values.is_empty() && build.handling_files == 0 {
             build.notes.push(format!(
@@ -573,6 +582,63 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         assert!(matches!(built, Err(Error::Cancelled)));
         assert!(!kept, "a cancelled build left a result for the next one");
+    }
+
+    #[test]
+    fn a_damaged_ers_archive_is_made_again() {
+        use crate::erp::pack::frame_cache;
+        let dir = std::env::temp_dir().join(format!("swofty-ers-damaged-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let game = dir.join("game");
+        let car = game.join(TEAMS).join("a/a.erp");
+        std::fs::create_dir_all(car.parent().unwrap()).unwrap();
+        let settings = el(
+            "TrackSettings",
+            &[("name", "0")],
+            vec![leaf("Track", "bahrain"), leaf("HarvestLimitMGUK", "7400000")],
+        );
+        let root = el(
+            "VTF",
+            &[],
+            vec![el(
+                "EnergyRecoverySystem",
+                &[("numTrackSettingsTypes", "1")],
+                vec![settings],
+            )],
+        );
+        let data = Document {
+            root,
+            tail: Vec::new(),
+        }
+        .to_bytes();
+        let res = frame_cache::zstd_resource("eaid://vehicle_package/teams/a/a.vtf", "VTF", &data);
+        std::fs::write(&car, crate::durable::tests::archive_of(vec![res])).unwrap();
+        let values = BTreeMap::from([("HarvestLimitMGUK".to_owned(), serde_json::json!(9000000))]);
+        let maps = [ErsMap {
+            code: "bahrain24",
+            base: "bahrain",
+            values: &values,
+        }];
+        let build = || {
+            build_ers(
+                &maps,
+                &game,
+                &|rel| game.join(rel),
+                &dir.join("cache"),
+                &Packer::cached(dir.join("zstd")),
+                &|| Ok(()),
+            )
+            .unwrap()
+        };
+        let first = build();
+        assert_eq!(first.handling_files, 1);
+        let out = first.replaced.values().next().unwrap().clone();
+        let whole = std::fs::read(&out).unwrap();
+
+        crate::durable::tests::zero_in_place(&out, 0);
+        assert_eq!(build().handling_files, 1);
+        assert_eq!(std::fs::read(&out).unwrap(), whole);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -875,6 +941,7 @@ mod tests {
             let d = dir.join(teams).join("ferrari/wep");
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("ferrari.erp"), b"").unwrap();
+            std::fs::write(d.join("._ferrari.erp"), [0, 5, 0x16, 7]).unwrap();
         }
         let plain = BTreeMap::from([("HarvestLimitMGUK".to_owned(), serde_json::json!(9000000))]);
         let both = BTreeMap::from([("HarvestLimitMGUK2025".to_owned(), serde_json::json!(9000000))]);
@@ -886,7 +953,9 @@ mod tests {
         assert_eq!(car_archives(&dir, &[map(&plain)]).unwrap().len(), 1);
         let all = car_archives(&dir, &[map(&plain), map(&both)]).unwrap();
         assert_eq!(all.len(), 2);
-        assert!(all.iter().all(|rel| in_teams(rel)));
+        assert!(all.iter().all(|rel| in_teams(rel) && is_car_archive(rel)));
+        assert!(all.iter().all(|rel| rel.ends_with("/wep/ferrari.erp")), "{all:?}");
+        assert!(!is_car_archive(&format!("{TEAMS}/ferrari/wep/._ferrari.erp")));
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -457,6 +457,50 @@ static void capture_done_and_states()
     CHECK(!std::strcmp(sl::assets_text(1), "the update returns at once"));
 }
 
+static void frontend_gate()
+{
+    Loader l({{0x1, 2}}, 1, 0);
+    uint64_t owner = l.m.alloc(0x100), holder = l.m.alloc(0x300), object = l.m.alloc(0x100), vtable = l.m.alloc(0x200);
+    const uint64_t method = 0x143709d90ull;
+    l.m.put<uint64_t>(l.at + sl::kGateOwner, owner);
+    l.m.put<uint64_t>(owner + sl::kGateHolder, holder);
+    l.m.put<uint64_t>(holder + sl::kGateObject, object);
+    l.m.put<uint64_t>(object, vtable);
+    l.m.put<uint64_t>(vtable + sl::kGateSlot, method);
+    l.m.put<uint64_t>(object + 0xf8, 0xfeedull);
+    sl::Snapshot &s = fresh(l.at);
+    sl::capture(l.m.reader(), s);
+    sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(s.frontend.got == 5 && s.frontend.link[2] == object && s.frontend.link[4] == method);
+    CHECK(has(g_out, "  +0x10   asset load 0: not started; Sess_Loader_Update does not get that far while +0x11b is 0\n"));
+    CHECK(has(g_out, "  +0x11b  front-end gate 0\n"));
+    CHECK(has(g_out, "    its method at vtable +0x100 0x143709d90 (F1_25.exe+0x3709d90)\n"));
+    CHECK(has(g_out, "    object bytes +0x000..+0x100:\n"));
+    CHECK(has(g_out, "    +0f0  0000000000000000 000000000000feed\n"));
+    CHECK(!has(g_out, "is 0 or not readable"));
+
+    const uint64_t at[5] = {l.at + sl::kGateOwner, owner + sl::kGateHolder, holder + sl::kGateObject, object,
+                            vtable + sl::kGateSlot};
+    const char *stops[5] = {"    [loader+0xa8] is 0 or not readable\n", "    [+0x88] is 0 or not readable\n",
+                            "    [+0x260], the object is 0 or not readable\n", "    its vtable is 0 or not readable\n",
+                            "    its method at vtable +0x100 is 0 or not readable\n"};
+    for (int i = 4; i >= 0; i--) {
+        l.m.put<uint64_t>(at[i], 0);
+        sl::capture(l.m.reader(), s);
+        sl::text(s, g_out, sizeof g_out, namer);
+        CHECK(s.frontend.got == i);
+        CHECK(has(g_out, stops[i]));
+        CHECK(has(g_out, "object bytes") == (i >= 3));
+    }
+
+    l.m.put<uint8_t>(l.at + sl::kFrontendGate, 1);
+    sl::capture(l.m.reader(), s);
+    sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(has(g_out, "  +0x10   asset load 0: the update starts the asset load and sets 1\n"));
+    CHECK(has(g_out, "  +0x11b  front-end gate 1\n"));
+    CHECK(!has(g_out, "[loader+0xa8]"));
+}
+
 static void blind_stop()
 {
     Loader l({{0x1, 2}, {0x2, 0}, {0x3, 1}});
@@ -621,7 +665,7 @@ struct SpawnWorld {
             uint64_t node = m.alloc(0x10);
             m.put<uint32_t>(node + sl::kNodeId, vehicles[i].first);
             if (vehicles[i].second >= 0) {
-                uint64_t req = m.alloc(0x20);
+                uint64_t req = m.alloc(0x6900);
                 m.put<uint8_t>(req, uint8_t(vehicles[i].second));
                 m.put<uint64_t>(node + sl::kNodeRequest, req);
             }
@@ -644,6 +688,83 @@ struct SpawnWorld {
     static uint64_t vt_slot(uint64_t vtable) { return vtable + sl::kModuleUnloadReady; }
     uint64_t spawn_vtable = 0;
 };
+
+static void decal_waits()
+{
+    SpawnWorld w({{3, 5}, {14, 4}, {18, 4}}, {}, true);
+    sl::Snapshot &s = fresh(w.at);
+    s.unload_proven = true;
+    s.spawn_vtable = w.spawn_vtable;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == 0 && s.spawning.waits_total == 0);
+
+    s.decals_proven = true;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == 2 && s.spawning.waits_total == 2);
+    CHECK(s.spawning.wait[0].vehicle == 14 && s.spawning.wait[0].request_read && !s.spawning.wait[0].service);
+
+    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(40 * sl::kDecalStride), decal = w.m.alloc(0x40),
+             empty = w.m.alloc(0x40);
+    w.m.put<uint8_t>(s.spawning.wait[0].request + sl::kRequestWait, 1);
+    w.m.put<uint64_t>(s.spawning.wait[0].request + sl::kRequestService, service);
+    w.m.put<uint64_t>(s.spawning.wait[1].request + sl::kRequestService, 0x10);
+    w.m.put<uint8_t>(service + sl::kServiceState, 2);
+    w.m.put<uint8_t>(service + sl::kServicePending, 1);
+    w.m.put<uint16_t>(service + sl::kServiceLivery, 812);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsBegin, list);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + 40 * sl::kDecalStride);
+    w.m.put<uint64_t>(list, decal);
+    w.m.put<uint64_t>(list + sl::kDecalStride, empty);
+    w.m.put<uint16_t>(decal + sl::kDecalSet, 57);
+    w.m.put<uint64_t>(decal + 0x20, 77);
+    w.m.put<uint32_t>(decal + sl::kDecalArea, 3);
+    w.m.put<uint16_t>(empty + sl::kDecalSet, sl::kNoDecalSet);
+    sl::capture(w.m.reader(), s);
+    const sl::DecalWait &d = s.spawning.wait[0];
+    CHECK(d.wait == 1 && d.service_read && d.state == 2 && d.pending == 1 && d.livery == 812);
+    CHECK(d.list_read && d.total == 40 && d.read == 32);
+    CHECK(d.decal[0].read && d.decal[0].word[4] == 77 && d.decal[1].read && !d.decal[2].read);
+    sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(has(g_out, "    vehicle 14 Generating, request 0x"));
+    CHECK(has(g_out, ", +0x6868 1, decal service 0x"));
+    CHECK(has(g_out, "      service state 2 ePreloadingDecals, regeneration pending 1, livery id 812\n"));
+    CHECK(has(g_out, "      40 decal(s) in 0x"));
+    CHECK(has(g_out, " set id 57, area id 3: "));
+    CHECK(has(g_out, " 000000000000004d 0000000000000003\n"));
+    CHECK(has(g_out, " set id none, area id 0: "));
+    CHECK(has(g_out, "      decal #2 object 0x0: not readable\n"));
+    CHECK(has(g_out, "      8 more decal(s) not shown\n"));
+    CHECK(has(g_out, "      the service is not readable\n"));
+    CHECK(has(g_out, "      its decal list is not readable\n"));
+}
+
+static void decal_waits_full_report()
+{
+    std::vector<std::pair<uint8_t, int>> cars;
+    for (uint8_t i = 0; i < sl::kMaxDecalWaits; i++)
+        cars.push_back({i, 4});
+    SpawnWorld w(cars, {}, true);
+    sl::Snapshot &s = fresh(w.at);
+    s.unload_proven = true;
+    s.spawn_vtable = w.spawn_vtable;
+    s.decals_proven = true;
+    sl::capture(w.m.reader(), s);
+    CHECK(s.spawning.waits == sl::kMaxDecalWaits);
+
+    uint64_t service = w.m.alloc(0x200), list = w.m.alloc(sl::kMaxDecals * sl::kDecalStride), decal = w.m.alloc(0x40);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsBegin, list);
+    w.m.put<uint64_t>(service + sl::kServiceDecalsEnd, list + sl::kMaxDecals * sl::kDecalStride);
+    for (size_t i = 0; i < sl::kMaxDecals; i++)
+        w.m.put<uint64_t>(list + i * sl::kDecalStride, decal);
+    for (size_t i = 0; i < s.spawning.waits; i++)
+        w.m.put<uint64_t>(s.spawning.wait[i].request + sl::kRequestService, service);
+    sl::capture(w.m.reader(), s);
+    size_t n = sl::text(s, g_out, sizeof g_out, namer);
+    CHECK(n < (size_t(128) << 10));
+    CHECK(s.spawning.wait[sl::kMaxDecalWaits - 1].read == sl::kMaxDecals);
+    CHECK(has(g_out, "    vehicle 7 Generating, request 0x"));
+    CHECK(has(g_out, "      decal #31 object 0x"));
+}
 
 static void unload_gates_spawning()
 {
@@ -1109,6 +1230,7 @@ int main()
     endless_probe();
     capture_stuck();
     capture_done_and_states();
+    frontend_gate();
     blind_stop();
     verdicts();
     capped();
@@ -1116,6 +1238,8 @@ int main()
     unreadable_loader();
     probes();
     unload_gates_spawning();
+    decal_waits();
+    decal_waits_full_report();
     gate_verdicts();
     unload_unreadable();
     world_tasks();

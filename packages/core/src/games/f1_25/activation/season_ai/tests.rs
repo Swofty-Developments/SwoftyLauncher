@@ -13,7 +13,7 @@ fn apply(
     lap_metres: Option<f32>,
     packer: &Packer,
 ) -> Result<Option<String>> {
-    let shape = Shape::of(resources);
+    let shape = Shape::of(resources, false);
     super::apply(resources, team, from, Some(&shape), lap_metres, packer)
 }
 
@@ -24,7 +24,7 @@ fn apply_later(
     lap_metres: Option<f32>,
     packer: &Packer,
 ) -> Result<Option<String>> {
-    let shape = Shape::of(resources);
+    let shape = Shape::of(resources, false);
     super::apply_later(resources, team, from, Some(&shape), lap_metres, packer)
 }
 
@@ -460,6 +460,7 @@ fn team(refs: Vec<Reference>) -> SeasonAi {
         team: "ferrari".into(),
         refs,
         later: Vec::new(),
+        coarse_pace: false,
     }
 }
 
@@ -536,7 +537,7 @@ fn stand_ins_scaled_on_several_threads_are_the_same_bytes() {
         let teams = [
             "ferrari", "williams", "ferrari", "williams", "ferrari", "williams",
         ];
-        crate::activation::place::in_parallel(&teams, threads, |from| {
+        crate::parallel::in_parallel(&teams, threads, |from| {
             let mut resources = added.clone();
             let used = apply(&mut resources, &ai, from, None, &packer).unwrap();
             assert_eq!(used.as_deref(), Some("melbourne"));
@@ -592,7 +593,7 @@ fn an_archive_that_could_not_be_read_is_tried_again_for_the_next_team() {
 #[test]
 fn tables_that_could_not_be_read_are_not_taken_for_a_miss() {
     let dir = dir("unread-tables");
-    let shape = Shape::of(&stand_ins(&dir, "medium"));
+    let shape = Shape::of(&stand_ins(&dir, "medium"), false);
     let paths: [fn(&Reference) -> &PathBuf; 2] = [|r| &r.season.path, |r| &r.stock[1].1.path];
     for path in paths {
         let ai = team(vec![reference(&dir, "melbourne", "medium", 7)]);
@@ -729,6 +730,7 @@ fn the_scaling_predicts_the_seasons_own_data_on_a_track_it_was_left_out_for() {
         team: team.clone(),
         refs: vec![reference],
         later: Vec::new(),
+        coarse_pace: false,
     };
     assert_eq!(
         apply(&mut resources, &ai, &team, None, &Packer::default())

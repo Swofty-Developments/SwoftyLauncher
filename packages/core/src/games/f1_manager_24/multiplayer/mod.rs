@@ -36,7 +36,7 @@ pub use session::{
 };
 
 use super::saves::look;
-use crate::online::modules::library::{Hooks, Library};
+use crate::online::modules::library::{Hooks, Library, OpenError};
 use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Kind, Unavailable};
 use crate::online::server::api::Api;
@@ -1182,7 +1182,7 @@ fn careers_of(answer: Value) -> Result<Careers, String> {
 
 impl Client {
     /// Opens the verified `module` for the data folder `data` and the room server `server`.
-    pub fn open(module: &modules::Module, data: &Path, server: &str) -> Result<Client, String> {
+    pub fn open(module: &modules::Module, data: &Path, server: &str) -> Result<Client, OpenError> {
         let config = json!({
             "data": data,
             "server": server,

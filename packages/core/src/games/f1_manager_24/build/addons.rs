@@ -125,6 +125,13 @@ impl OnAddon {
             .any(|p| p.when.contains_key(CAREER) || p.when.contains_key(CUSTOM_TEAM))
     }
 
+    /// Whether the other answer to [`CUSTOM_TEAM`] would mount other sets.
+    pub fn splits_by_own_team(&self) -> bool {
+        let mut other = self.clone();
+        other.custom_team = !other.custom_team;
+        other.mounted_sets() != self.mounted_sets()
+    }
+
     /// The sets scoped to a career type that this addon mounts, and those it leaves out.
     pub fn career_sets(&self) -> (Vec<&str>, Vec<&str>) {
         let on = self.mounted_sets().unwrap_or_default();
@@ -191,6 +198,9 @@ impl OnAddon {
 /// Puts each addon of `on` after those its `load_after` matches, and leaves the rest where the player has them.
 /// With a cycle the player's order stays, and this is the warning.
 pub fn load_order(on: &mut Vec<OnAddon>) -> Option<String> {
+    if !crate::games::f1_manager_24::native::api_on() {
+        return None;
+    }
     let after: Vec<Vec<usize>> = on
         .iter()
         .enumerate()
@@ -605,7 +615,8 @@ impl Source for Folder {
     }
 
     fn track_ids(&self, schemas: &super::records::Schemas) -> ids::Given {
-        let Some(root) = self.dir.ancestors().nth(2) else {
+        let root = self.dir.ancestors().nth(2);
+        let Some(root) = root.filter(|_| crate::games::f1_manager_24::native::api_on()) else {
             return ids::Given::default();
         };
         ids::give(

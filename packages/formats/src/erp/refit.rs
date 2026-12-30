@@ -1,10 +1,11 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Condvar, Mutex};
 
-use crate::erp::encoders::encode;
-use crate::erp::file::{ErpFile, open, replace};
+use crate::erp::decoders::unpacked;
+use crate::erp::encoders::encode_checked;
+use crate::erp::file::{ErpFile, Temp, open, replace};
 use crate::erp::fragment::{Fragment, Payload};
 use crate::erp::packer::{parallelism, worked};
 use crate::erp::resource::Resource;
@@ -13,10 +14,21 @@ use crate::{Error, Result};
 
 /// The level refitted frames are compressed at: 19 takes minutes for a track, and 12 saves less than 1% over 9.
 pub const REFIT_LEVEL: i32 = 9;
+/// Raise it when a refit writes other bytes for the same archive, or packs or keeps other frames: a launcher
+/// update reuses what an earlier one refitted.
+pub const REFIT_VERSION: u32 = 1;
 /// The longest zstd frame header: magic, descriptor, window, dictionary id and content size.
 const FRAME_HEAD: usize = 18;
 /// How much unpacked data is held at a time.
-const BATCH: u64 = 64 << 20;
+pub const REFIT_BATCH: u64 = 64 << 20;
+
+/// Everything beside an archive that decides what its refit writes.
+pub fn refit_stamp() -> String {
+    format!(
+        "{REFIT_VERSION}|{REFIT_LEVEL}|{ZSTD_WINDOW_LOG}|{}",
+        zstd::zstd_safe::version_number()
+    )
+}
 
 /// What [`ErpFile::refit`] did: how many frames it packed again, and the ones it could not, each with why.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -53,19 +65,34 @@ pub(super) fn reach(head: &[u8]) -> Option<u64> {
 
 /// The data of `f`, packed again within the window the game's own archives keep to; an error says why it can't be.
 fn fitted(raw: &[u8], size: u64) -> Result<Vec<u8>> {
-    let mut data = Vec::new();
-    zstd::stream::read::Decoder::new(raw)?
-        .take(size.saturating_add(1))
-        .read_to_end(&mut data)?;
-    if data.len() as u64 != size {
-        return Err(Error::Format(format!(
-            "it does not decode to the {size} byte(s) the index declares"
-        )));
+    let data = unpacked(raw, size)?;
+    encode_checked(&data, REFIT_LEVEL, |new| {
+        unpacked(new, size).is_ok_and(|back| back == data)
+    })
+}
+
+static ENCODING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// A turn at packing a frame. Archives refitted side by side share [`parallelism`] turns, so their number
+/// adds neither to the cores a build takes nor to the frames it holds unpacked.
+struct Turn;
+
+impl Turn {
+    fn take() -> Self {
+        let (taken, freed) = &ENCODING;
+        let mut taken = taken.lock().unwrap_or_else(|e| e.into_inner());
+        while *taken >= parallelism() {
+            taken = freed.wait(taken).unwrap_or_else(|e| e.into_inner());
+        }
+        *taken += 1;
+        Turn
     }
-    let new = encode(&data, REFIT_LEVEL)?;
-    match zstd::decode_all(new.as_slice())? == data {
-        true => Ok(new),
-        false => Err(Error::Format("packed again, it decodes to other data".into())),
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *ENCODING.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        ENCODING.1.notify_one();
     }
 }
 
@@ -79,6 +106,7 @@ fn fitted_all(frames: &[(Vec<u8>, u64)]) -> Vec<Result<Vec<u8>>> {
                 loop {
                     let at = next.fetch_add(1, Relaxed);
                     let Some((raw, size)) = frames.get(at) else { break };
+                    let _turn = Turn::take();
                     *done[at].lock().unwrap_or_else(|e| e.into_inner()) = Some(fitted(raw, *size));
                 }
             });
@@ -132,17 +160,13 @@ impl ErpFile {
         if !oversized.contains(&true) {
             return Ok(Refit::default());
         }
-        let tmp = dst.with_extension("erp.tmp");
-        let done = self.write_refit(&oversized, &tmp, go_on).and_then(|done| {
+        let temp = Temp::beside(dst);
+        self.write_refit(&oversized, temp.path(), go_on).and_then(|done| {
             if done.fitted > 0 {
-                replace(&tmp, dst).map_err(crate::io_at(dst))?;
+                replace(temp.path(), dst).map_err(crate::io_at(dst))?;
             }
             Ok(done)
-        });
-        if !matches!(&done, Ok(d) if d.fitted > 0) {
-            std::fs::remove_file(&tmp).ok();
-        }
-        done
+        })
     }
 
     /// Writes the archive to `tmp` with the `oversized` fragments packed again: the data first, a batch at a
@@ -179,7 +203,7 @@ impl ErpFile {
             let mut to = from;
             let mut held = 0;
             let mut frames = Vec::new();
-            while to < frags.len() && (held < BATCH || !oversized[to]) {
+            while to < frags.len() && (held < REFIT_BATCH || !oversized[to]) {
                 if oversized[to] {
                     let f = &frags[to].1;
                     let raw = self.stored_bytes(&mut src, f)?;

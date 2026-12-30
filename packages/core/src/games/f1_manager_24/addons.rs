@@ -80,6 +80,9 @@ impl Shelved for Manifest {
     fn not_ready(&self, dir: &Path) -> Vec<crate::games::NotReady> {
         let mut why = super::tracks::not_ready(dir);
         why.extend(super::pak_import::not_ready(dir));
+        if !super::native::api_on() && !self.operations.is_empty() {
+            why.push(crate::games::NotReady::NativePlugin);
+        }
         why
     }
 

@@ -1,11 +1,26 @@
 //! A season's pace for tracks whose AI data has fewer steps than the game's: the season's and the 2025 data are
 //! read at the track's own steps the way the game reads them, and only how they differ goes into the track's.
 
+use std::collections::BTreeMap;
+
 use swofty_formats::pkg::{Node, Pkg, Val, Value};
 
 use super::{
     FP32, VpBlock, VpSet, axes, f32_of, field, floats, put_floats, rescale_laps, sets, sets_mut, speed_ratio,
 };
+
+const SWITCH: &str = "SWOFTY_COARSE_SEASON_PACE";
+
+/// Whether coarse data is given a season's pace: only when `SWOFTY_COARSE_SEASON_PACE` is `1` in the game's
+/// environment, where `launch.env` in config.json overrides the launcher's own environment. It was not timed or
+/// driven in the game yet.
+pub fn wanted(launch_env: &BTreeMap<String, String>) -> bool {
+    asked(launch_env, std::env::var(SWITCH).ok().as_deref())
+}
+
+fn asked(launch_env: &BTreeMap<String, String>, own: Option<&str>) -> bool {
+    launch_env.get(SWITCH).map(String::as_str).or(own) == Some("1")
+}
 
 const GRIPS: [f32; 3] = [0.5, 0.75, 1.0];
 const CORNER_SETS: usize = 18;

@@ -119,6 +119,9 @@ impl Shell {
         if page == Page::Modpacks {
             self.enter_modpacks(cx);
         }
+        if page == Page::Setups {
+            crate::features::online::Online::enter_setups(self, cx);
+        }
         if page == Page::Addons {
             self.load_pack_icons(cx);
         }
@@ -129,10 +132,9 @@ impl Shell {
     }
 
     pub(super) fn section_loaded(&self, i: usize) -> bool {
-        self.lib().sections.get(i).is_some_and(|s| {
-            self.addon_views
-                .views
-                .contains_key(&format!("{}/{}", s.addon, s.spec.id))
-        })
+        self.lib()
+            .sections
+            .get(i)
+            .is_some_and(|s| self.addon_views.loaded(s))
     }
 }

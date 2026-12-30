@@ -20,7 +20,7 @@ use swofty_i18n::{tr, trf};
 
 use crate::shell::{PlayState, Shell};
 use crate::ui::LockPanel;
-use crate::ui::format::size_coarse as size;
+use crate::ui::format::{short_path, size_coarse as size};
 use crate::ui::theme::Palette;
 
 const POLL: Duration = Duration::from_millis(120);
@@ -236,9 +236,17 @@ impl Shell {
             cancel: cancel.clone(),
             stage: Stage::Copying,
         });
-        let work = cx
-            .background_executor()
-            .spawn(async move { data_move::move_data(&plan, &Ops::system(), &Sink(feed), &cancel) });
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            // Addon helpers work in the folder, and would write to it while it is copied.
+            let stopped = store.helpers().pause();
+            let moved = data_move::move_data(&plan, &Ops::system(), &Sink(feed), &cancel);
+            if moved.is_ok() {
+                // They stay stopped until the launcher ends, which is next.
+                std::mem::forget(stopped);
+            }
+            moved
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             this.update_in(cx, |s, window, cx| s.data_move_done(result, window, cx))
@@ -274,7 +282,10 @@ impl Shell {
     ) {
         match result {
             Ok(moved) => {
-                crate::app::app_log::note(&format!("data move: copied, restarting ({:?})", moved.method));
+                crate::app::app_log::note(&format!(
+                    "data move: restarting to finish it ({:?})",
+                    moved.method
+                ));
                 if let Some(m) = &mut self.overlays.moving {
                     m.stage = Stage::Restarting;
                 }
@@ -290,7 +301,8 @@ impl Shell {
     }
 
     pub(crate) fn relaunch_for_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::app::one_launcher::release();
+        // The next launcher renames the folder this one still uses, so it waits until this one has ended.
+        crate::app::one_launcher::closing();
         let room = self.rooms.kept_across_restart();
         let started = std::env::current_exe().and_then(|exe| {
             std::process::Command::new(exe)
@@ -409,6 +421,11 @@ impl Shell {
                             to = done.to.display()
                         )
                     }
+                    Some(old) if done.differs => trf!(
+                        "Your addons and saves are in {to}, but the old folder {old} holds files that are missing there or differ. Both folders were kept, so check {old} before you delete anything in it.",
+                        to = done.to.display(),
+                        old = old.display()
+                    ),
                     Some(old) => trf!(
                         "Your addons and saves moved to {to}, but the old copy in {old} could not be deleted. You can delete it yourself.",
                         to = done.to.display(),
@@ -425,16 +442,107 @@ impl Shell {
             }
             Err(e) => {
                 crate::app::app_log::note(&format!("data move: not finished: {e}"));
-                window.notify(
-                    Notification::error(trf!(
-                        "Your addons and saves were not moved. They are where they were. {error}",
-                        error = e
-                    )),
-                    cx,
-                );
+                match e {
+                    data_move::Error::Unfinished { from, to, .. } => {
+                        self.say_unfinished(e.to_string(), from.clone(), to.clone(), window, cx);
+                    }
+                    // Which of the two has them isn't known.
+                    data_move::Error::BothThere { .. } => {
+                        window.notify(Notification::error(e.to_string()), cx);
+                    }
+                    _ => window.notify(
+                        Notification::error(trf!(
+                            "Your addons and saves were not moved. They are where they were. {error}",
+                            error = e
+                        )),
+                        cx,
+                    ),
+                }
             }
         }
     }
+
+    fn say_unfinished(
+        &mut self,
+        why: String,
+        from: PathBuf,
+        to: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shell = cx.entity().downgrade();
+        let why = with_short_paths(why, &from, &to);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, from, to) = (shell.clone(), from.clone(), to.clone());
+            let footer = Answers::cancel()
+                .keep(tr("Try again next start"))
+                .or("data-move-give-up", |b| {
+                    b.outline()
+                        .label(tr("Stop trying"))
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            let (from, to) = (from.clone(), to.clone());
+                            shell
+                                .update(cx, |s, cx| s.confirm_give_up(from, to, window, cx))
+                                .ok();
+                        })
+                });
+            alert
+                .width(px(560.))
+                .title(tr("Your addons and saves are not all copied yet"))
+                .description(why.clone())
+                .footer(footer)
+        });
+    }
+
+    fn confirm_give_up(&mut self, from: PathBuf, to: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let from = short_path(&from.display().to_string(), DIALOG_PATH);
+        let to = short_path(&to.display().to_string(), DIALOG_PATH);
+        let text = trf!(
+            "Swofty Launcher keeps what is in {to} and stops copying from {from}. Nothing is deleted in either folder. Addons and saves that are only in {from} will not be in the launcher.",
+            from = from,
+            to = to
+        );
+        let done = trf!(
+            "Swofty Launcher now uses {to}. Nothing was deleted, and {from} is as it was.",
+            from = from,
+            to = to
+        );
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            alert
+                .width(px(560.))
+                .title(tr("Stop trying to copy them?"))
+                .description(text.clone())
+                .footer(Answers::danger(tr("Stop trying")))
+                .on_ok({
+                    let done = done.clone();
+                    move |_, window, cx| {
+                        match data_move::give_up(&swofty_core::data::paths::platform_data_dir()) {
+                            Ok(()) => {
+                                crate::app::app_log::note("data move: given up");
+                                window.notify(Notification::success(done.clone()), cx);
+                            }
+                            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+                        }
+                        true
+                    }
+                })
+        });
+    }
+}
+
+/// What fits on one line of a dialog 560 wide.
+const DIALOG_PATH: usize = 56;
+
+/// `why` with the two folders it names, and what is below them, shortened.
+fn with_short_paths(mut why: String, from: &Path, to: &Path) -> String {
+    let mut folders = [from.display().to_string(), to.display().to_string()];
+    // The longer one first, in case it holds the other.
+    folders.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    for folder in folders {
+        why = why.replace(&folder, &short_path(&folder, DIALOG_PATH));
+    }
+    why
 }
 
 #[cfg(test)]

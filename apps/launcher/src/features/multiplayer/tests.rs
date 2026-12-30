@@ -1182,7 +1182,7 @@ fn a_warning_shows_its_problem_and_fix_plan_without_stopping_the_steps_after_it(
         row.problem.as_ref().map(|p| p.text.as_str()),
         Some("Timing HUD doesn't match the host's.")
     );
-    assert_eq!(row.fixes, ["Install Timing HUD 1.2.0 from the Addon Browser"]);
+    assert_eq!(row.fixes, ["Install Timing HUD 1.2.0 from Discover"]);
     assert_eq!(row.detail.as_deref(), Some("Addons detail"));
     assert!(card.rows.iter().all(|r| !r.dimmed));
     assert_eq!(
@@ -1369,7 +1369,7 @@ fn a_fix_plan_reads_as_one_sentence_per_change() {
     assert_eq!(
         fix_lines(&plan),
         [
-            "Install 2026 Cars 2.4.1 from the Addon Browser",
+            "Install 2026 Cars 2.4.1 from Discover",
             "Turn off Telemetry HUD",
             "Set laps in t.ai to 5",
             "Set mode in t.ai to full",
@@ -1542,7 +1542,7 @@ mod room_fit {
         assert_eq!(installs, 3);
         assert_eq!(replaces, ["Installs Driver Manager 0.1.3, replacing your 0.1.4"]);
         assert_eq!(marks(&r, &me), [Some(Mark::Installs); 3]);
-        assert_eq!(download_line(&r, &me), "3 addons come from the Addon Browser.");
+        assert_eq!(download_line(&r, &me), "3 addons come from Discover.");
     }
 
     #[test]
@@ -1551,7 +1551,7 @@ mod room_fit {
         let me = mine(Some("sha256:mine"), &[], Vec::new());
         assert_eq!(
             room_fit(&r, Some(&me)),
-            Fit::Blocked("Private Pack 1.0.0 isn't on the Addon Browser".into())
+            Fit::Blocked("Private Pack 1.0.0 isn't on Discover".into())
         );
         assert_eq!(marks(&r, &me), [Some(Mark::Lacks)]);
         let mut other_game = hosting(Vec::new());
@@ -1592,7 +1592,7 @@ mod room_fit {
         assert_eq!(marks(&old, &me), [None]);
         assert_eq!(
             download_line(&old, &me),
-            "Anything you're missing comes from the Addon Browser."
+            "Anything you're missing comes from Discover."
         );
         let mut plain = hosting(Vec::new());
         plain.addons.as_mut().unwrap().count = 0;
@@ -3513,7 +3513,7 @@ mod career_sets {
         form.year = Some(2008);
         assert_eq!(
             form.season_blocked().as_deref(),
-            Some("Progressive 2008 needs SWOFTY 2009, which isn't in the Addon Browser."),
+            Some("Progressive 2008 needs SWOFTY 2009, which isn't in Discover."),
             "a whole career needs the next season too"
         );
         assert_eq!(form.candidates(), None);
@@ -3861,7 +3861,7 @@ mod career_sets {
         let v = SetVerdict::default();
         assert_eq!(
             left_out_reason(&left("not_listed", &[], &[]), &v),
-            "Not on the Addon Browser"
+            "Not on Discover"
         );
         assert_eq!(
             left_out_reason(&left("needs", &["x.crew"], &["Pit Crew"]), &v),
@@ -4404,6 +4404,51 @@ mod room_copies {
     }
 
     #[test]
+    fn the_addon_the_launcher_keeps_is_never_another_copy() {
+        let mut state = stepped(Phase::InLobby, false, vec![step("addons", "done")]);
+        let before = state.clone();
+        state.members = vec![other("Ana", true, &["Simplified for Swofty 0.14.6"])];
+        note_other_copies(&mut state);
+        assert_eq!(state.steps, before.steps);
+        state.members = vec![other(
+            "Ana",
+            true,
+            &[
+                "Simplified for Swofty 0.14.6",
+                "Simplified for Swofty Extras 1.0.0",
+                "Snowfall 1.0.0",
+            ],
+        )];
+        note_other_copies(&mut state);
+        let problem = state.steps[0].problem.as_ref().unwrap();
+        assert_eq!(
+            super::super::model::fix_lines(&problem.fix_plan),
+            ["Simplified for Swofty Extras 1.0.0", "Snowfall 1.0.0"]
+        );
+    }
+
+    #[test]
+    fn another_version_of_the_addon_the_launcher_keeps_says_who_is_behind() {
+        let version = |v: &str| semver::Version::parse(v).unwrap();
+        let line = |mine: Option<&str>| {
+            super::super::model::blocker_line(&swofty_core::online::multiplayer::matching::Blocker::Managed {
+                name: "Simplified for Swofty".into(),
+                version: version("0.14.6"),
+                mine: mine.map(version),
+            })
+        };
+        assert_eq!(
+            line(Some("0.14.5")),
+            "Your Simplified for Swofty is 0.14.5 and the host has 0.14.6; press Update in Swofty Launcher, restarting it first if Play doesn't say Update"
+        );
+        assert_eq!(
+            line(Some("0.15.0")),
+            "The host's Simplified for Swofty is 0.14.6, older than your 0.15.0; ask them to press Update in Swofty Launcher, restarting it first if Play doesn't say Update"
+        );
+        assert!(line(None).contains("installs it by itself"));
+    }
+
+    #[test]
     fn the_host_sees_which_guest_has_another_copy() {
         let mut state = stepped(Phase::InLobby, true, vec![step("addons", "done")]);
         state.members = vec![
@@ -4562,10 +4607,7 @@ mod room_cosmetics {
             CreateCheck::Unreachable(vec!["Seats".into()])
         );
         assert_eq!(create_check(false, Some(&check)), CreateCheck::Ready);
-        assert_eq!(
-            barred_lines(&check.barred),
-            ["Seats: the Addon Browser can't be reached"]
-        );
+        assert_eq!(barred_lines(&check.barred), ["Seats: Discover can't be reached"]);
     }
 
     #[test]
@@ -4586,4 +4628,110 @@ mod room_cosmetics {
         let fix = RoomFix::default();
         assert!(fix.due(Some("career:3"), false));
     }
+}
+
+#[test]
+fn a_match_downloads_the_listing_again_only_for_what_a_saved_one_lacks() {
+    use std::cell::Cell;
+    use std::sync::{Arc, Mutex};
+
+    use super::fix::{Listing, MatchJob, planned};
+    use swofty_core::catalog::{Addon, Version, record_install};
+    use swofty_core::online::multiplayer::matching::{Progress, career_plan};
+    use swofty_core::online::multiplayer::types::{CareerProfile, HostAddon};
+
+    let root = std::env::temp_dir().join(format!("swofty-match-listing-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let store = Store::new(root.join("data"));
+    let progress = Arc::new(Mutex::new(Progress::default()));
+    let job = MatchJob::new(&progress);
+    let version = |v: &str, sha: char| -> Version {
+        serde_json::from_value(serde_json::json!({
+            "version": v, "game": "f1_25", "size": 1, "sha256": sha.to_string().repeat(64),
+            "url": "http://localhost/a", "published_at": ""
+        }))
+        .unwrap()
+    };
+    let addon = |id: &str, versions: &[Version]| -> Addon {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "author": "a", "summary": "", "description": "", "versions": versions
+        }))
+        .unwrap()
+    };
+    let install = |v: &str, from: Option<char>| {
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let doc = serde_json::json!({
+            "schema_version": 1, "id": "x.k", "name": "K", "version": v, "author": "a",
+            "compat": { "game": "f1_25" }
+        });
+        std::fs::write(src.join("swofty.json"), doc.to_string()).unwrap();
+        store.install_addon(&src).unwrap();
+        std::fs::remove_file(store.registry_install_path("x.k")).ok();
+        if let Some(sha) = from {
+            record_install(&store, "x.k", &version(v, sha)).unwrap();
+        }
+    };
+    // How often the listing is downloaded, and how many addons the match then installs and lacks. The host has
+    // x.k 1.1.0 from the download `a`.
+    let run = |now: bool, saved: &[Version], fetched: Option<&[Version]>| {
+        let fetches = Cell::new(0);
+        let mut listing = Listing {
+            addons: Some(vec![addon("x.k", saved)]),
+            now,
+        };
+        let set = CareerProfile {
+            rev: 1,
+            addons: vec![HostAddon {
+                id: "x.k".into(),
+                name: "K".into(),
+                version: semver::Version::new(1, 1, 0),
+                registry: Some("a".repeat(64)),
+                content: None,
+                order: None,
+                builtin: false,
+            }],
+            options: Default::default(),
+        };
+        let made = planned(
+            &store,
+            None,
+            &job,
+            &mut listing,
+            &set.addons,
+            &[addon("x.room", &[])],
+            |own| career_plan(&set, own),
+            || {
+                fetches.set(fetches.get() + 1);
+                fetched.map(|versions| vec![addon("x.k", versions)])
+            },
+        )
+        .unwrap();
+        assert!(made.latest.iter().any(|a| a.id == "x.room"));
+        (fetches.get(), made.plan.installs.len(), made.plan.blockers.len())
+    };
+    let old = [version("1.0.0", 'b')];
+    let new = [version("1.1.0", 'a'), version("1.0.0", 'b')];
+
+    assert_eq!(run(false, &old, Some(&new)), (1, 1, 0), "published since");
+    assert_eq!(run(false, &old, Some(&old)), (1, 0, 1), "not published");
+    assert_eq!(run(false, &old, None), (1, 0, 1), "no connection");
+    assert_eq!(run(true, &old, Some(&new)), (0, 0, 1), "just downloaded");
+    assert_eq!(run(false, &new, None), (0, 1, 0), "listed");
+
+    install("1.1.0", Some('c'));
+    assert_eq!(
+        run(false, &old, Some(&new)),
+        (1, 1, 0),
+        "this player has that version from another download"
+    );
+    install("1.1.0", None);
+    assert_eq!(
+        run(false, &old, Some(&new)),
+        (1, 0, 0),
+        "from a file, which stays, but whether the host's is listed is said"
+    );
+    install("1.1.0", Some('a'));
+    assert_eq!(run(false, &old, Some(&new)), (0, 0, 0), "the host's own download");
+    std::fs::remove_dir_all(&root).ok();
 }

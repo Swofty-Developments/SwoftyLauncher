@@ -10,6 +10,9 @@
 //! launcher's, and the rest is the player's. A file is only replaced or taken out while it still holds what the
 //! launcher put there, or is one of the launcher's own that a lost record left behind ([`left_by_lost_record`]),
 //! and nothing outside that folder and those native files is ever touched.
+//!
+//! A program can hold the launcher's own `version.dll` or `swofty_std.dll` so that the new file can't be renamed over
+//! it. The old one then takes an [`OLD`] name and the new one its place; the next apply or restore deletes it.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +22,7 @@ use super::addons::Store;
 use super::native;
 use super::plugins;
 use crate::game_folder::baseline::{Hashes, sha256_opt};
+use crate::platform::ClientNote;
 use crate::{Error, Result, io_err};
 
 /// The folder of the copy the files go in when Play keeps them in the game folder ([`super::Place::Mods`]).
@@ -31,6 +35,8 @@ pub const APPLIED_FILE: &str = "applied.json";
 pub const APPLYING_FILE: &str = "applying.json";
 /// The ending of a file being written, before it is renamed to its own name.
 pub const PART: &str = ".swofty-part";
+/// The ending of a native file of the launcher's that was held when a new one took its place.
+pub const OLD: &str = ".swofty-old";
 /// The digests of the files an apply read, kept with their sizes and times so the next apply reads only what changed.
 const HASHES_FILE: &str = "hashes.json";
 /// How the name of every pak file Play places in the folder starts ([`super::build`]).
@@ -163,6 +169,65 @@ fn part_of(path: &Path) -> PathBuf {
     name.push(PART);
     path.with_file_name(name)
 }
+
+fn old_of(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(OLD);
+    path.with_file_name(name)
+}
+
+/// The two native files that run inside the game, which another program may hold after it closed.
+fn run_in_game() -> [String; 2] {
+    [
+        native::win64_name(native::LOADER),
+        native::win64_name(&format!("{}/{}", native::NATIVE_DIR, native::CORE)),
+    ]
+}
+
+/// Deletes the old native files left beside the new ones ([`OLD`]); one still held stays for the next time.
+fn drop_old(game_dir: &Path) -> Vec<String> {
+    run_in_game()
+        .iter()
+        .map(|name| old_of(&target(game_dir, &mods_dir(game_dir), name)))
+        .filter(|old| crate::remove_placed(old).is_ok())
+        .map(|old| format!("took {} out", old.display()))
+        .collect()
+}
+
+/// Why a held file named `file` stopped the apply, with `running` when the game has a process left.
+pub(super) fn held_message(file: &str, running: bool) -> String {
+    match running {
+        true => {
+            "F1 Manager is still closing. Close it in Task Manager or restart your PC, then press Play again."
+                .to_owned()
+        }
+        false => format!(
+            "Another program is holding {file}, often an antivirus. Restart your PC, then press Play again."
+        ),
+    }
+}
+
+/// Renames `part` to `path`. When that is refused and `ours` says `path` holds a copy the record has, the old file is
+/// renamed aside first, and put back if the new one still can't take its place. Gives whether it was renamed aside.
+fn move_in(path: &Path, part: &Path, ours: bool, rename: Rename) -> std::io::Result<bool> {
+    let refused = match rename(part, path) {
+        Ok(()) => return Ok(false),
+        Err(e) => e,
+    };
+    if !ours || !crate::is_locked_file_error(&refused) {
+        return Err(refused);
+    }
+    let old = old_of(path);
+    std::fs::remove_file(&old).ok();
+    rename(path, &old)?;
+    if let Err(e) = rename(part, path) {
+        rename(&old, path)?;
+        return Err(e);
+    }
+    Ok(true)
+}
+
+type Rename<'a> = &'a dyn Fn(&Path, &Path) -> std::io::Result<()>;
 
 /// A name a file Play places can have: one plain file name.
 fn plain(name: &str) -> bool {
@@ -435,7 +500,22 @@ pub fn apply(
     wanted: &[Wanted],
     inputs: &str,
 ) -> Result<Vec<String>> {
+    apply_renaming(store, game_dir, mods, wanted, inputs, &|from, to| {
+        std::fs::rename(from, to)
+    })
+}
+
+/// [`apply`], with the rename that puts a file in its place.
+pub(super) fn apply_renaming(
+    store: &Store,
+    game_dir: &Path,
+    mods: &Path,
+    wanted: &[Wanted],
+    inputs: &str,
+    rename: Rename,
+) -> Result<Vec<String>> {
     let mut lines = settle(store);
+    lines.extend(drop_old(game_dir));
     if let Some(bad) = wanted.iter().find(|w| !placeable(&w.name)) {
         return Err(Error::Other(format!(
             "{:?} is not a file name Play can place",
@@ -540,7 +620,27 @@ pub fn apply(
         let part = part_of(&path);
         let replaced = path.exists();
         std::fs::copy(&w.src, &part).map_err(io_err(&part))?;
-        std::fs::rename(&part, &path).map_err(io_err(&path))?;
+        let ours = run_in_game().contains(&w.name)
+            && hashes
+                .sha256_opt(&path)?
+                .is_some_and(|d| before.holds(&w.name, &d));
+        match move_in(&path, &part, ours, rename) {
+            Ok(false) => {}
+            Ok(true) => lines.push(format!(
+                "{} is held by another program; renamed it to {}",
+                path.display(),
+                old_of(&path).display()
+            )),
+            Err(e) if run_in_game().contains(&w.name) && crate::is_locked_file_error(&e) => {
+                std::fs::remove_file(&part).ok();
+                let file = path.file_name().unwrap_or_default().to_string_lossy();
+                return Err(Error::Other(held_message(
+                    &file,
+                    !super::play::running().is_empty(),
+                )));
+            }
+            Err(e) => return Err(io_err(&path)(e)),
+        }
         hashes.wrote(&path, &f.sha256);
         lines.push(format!(
             "{} {} ({})",
@@ -609,7 +709,7 @@ fn take_out(store: &Store, applied: &Applied) -> Result<(Vec<String>, Vec<File>)
     if applied.files.iter().any(|f| native::is_native(&f.name)) {
         native::revoke_grant(&applied.game_dir)?;
     }
-    let mut lines = Vec::new();
+    let mut lines = drop_old(&applied.game_dir);
     let mut kept = Vec::new();
     let mut going = Going::default();
     for f in &applied.files {
@@ -716,6 +816,7 @@ pub fn sweep_in(game_dir: &Path, saved_paks: Option<&Path>) -> Vec<String> {
     if is_launchers(&loader_name, &loader) && std::fs::remove_file(&loader).is_ok() {
         lines.push(format!("took {} out", loader.display()));
     }
+    lines.extend(drop_old(game_dir));
     let native_dir = native::native_dir(game_dir);
     if native_dir.is_dir() && std::fs::remove_dir_all(&native_dir).is_ok() {
         lines.push(format!("took {} out", native_dir.display()));
@@ -735,11 +836,11 @@ pub(crate) fn stock_pak(name: &str) -> bool {
 }
 
 /// The hand-placed pak files (from [`players_paks`]) whose names say they replace the game's databases or base data:
-/// a `Database`, `DataBase` or `Modular` folder or file. A season shift is built on the game's own database, so a
+/// a `Database`, `DataBase` or `Modular` folder or file, of the [`replacing_paks`] ones. A season shift is built on the game's own database, so a
 /// changed one can break a new career.
 pub fn database_overrides(players: &[String]) -> Vec<&String> {
-    players
-        .iter()
+    replacing_paks(players)
+        .into_iter()
         .filter(|p| {
             let lower = p.to_ascii_lowercase();
             lower.contains("database") || lower.contains("modular")
@@ -756,6 +857,126 @@ pub fn database_override_note(players: &[String]) -> Option<String> {
         "These files in the game's Paks folders change its databases, which can make a new career or a season start fail: {}. They are not from the launcher; remove them to play SWOFTY seasons.",
         found.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
     ))
+}
+
+/// The hand-placed pak files (from [`players_paks`]) that can replace the game's files: the containers the game
+/// mounts, but for `LogicMods` folders, whose Blueprint mods add to the game, and the launcher's own leftovers.
+pub fn replacing_paks(players: &[String]) -> Vec<&String> {
+    players
+        .iter()
+        .filter(|p| {
+            let lower = p.to_ascii_lowercase();
+            let name = lower.rsplit('/').next().unwrap_or(&lower);
+            matches!(name.rsplit_once('.'), Some((_, "pak" | "utoc" | "ucas")))
+                && !lower.split('/').any(|part| part == "logicmods")
+                && !name.starts_with(PAK_PREFIX)
+        })
+        .collect()
+}
+
+/// What a warning calls the hand-placed pak at `path`: its folder under the Paks folder (under `~mods` the one
+/// below), or the set itself when it is in none.
+fn pak_label(path: &str) -> String {
+    let (saved, rest) = match path.strip_prefix("Saved/Paks/") {
+        Some(rest) => ("Saved/Paks/", rest),
+        None => ("", path),
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    let keep = if parts.len() > 1 && parts[0].eq_ignore_ascii_case("~mods") {
+        2
+    } else {
+        1
+    };
+    let mut label = format!("{saved}{}", parts[..keep].join("/"));
+    if keep == parts.len()
+        && let Some((stem, _)) = label.rsplit_once('.')
+    {
+        label = format!("{stem}.pak");
+    }
+    label
+}
+
+const PAKS_NAMED: usize = 4;
+
+const DATABASES_NAMED: usize = 3;
+
+/// What the game shows when a season start is refused because the database it was built from is broken: the
+/// player's own database paks to move out, or without any, Send Logs. None for a refusal of another kind, whose
+/// `reason` is shown as it is.
+pub fn season_refusal(reason: &str, players: &[String]) -> Option<String> {
+    let lower = reason.to_ascii_lowercase();
+    let broken = ["foreign key", "not null constraint", "query returned no rows"];
+    if !broken.iter().any(|b| lower.contains(b)) {
+        return None;
+    }
+    let found: std::collections::BTreeSet<String> = database_overrides(players)
+        .into_iter()
+        .map(|p| pak_label(p))
+        .collect();
+    if found.is_empty() {
+        return Some(
+            "This season couldn't be built because the career database didn't pass its check. Press Send Logs in \
+             Swofty Launcher so we can look into it"
+                .to_owned(),
+        );
+    }
+    let mut named: Vec<String> = found.iter().take(DATABASES_NAMED).cloned().collect();
+    if found.len() > DATABASES_NAMED {
+        named.push(format!("{} more", found.len() - DATABASES_NAMED));
+    }
+    Some(format!(
+        "This season couldn't be built because mods you added yourself most likely replace the game's database: \
+         {}. Close the game, move them out of its Paks folders, press Play again, then start a new career",
+        named.join(", ")
+    ))
+}
+
+fn replacing_paks_note(players: &[String]) -> Option<String> {
+    let databases = database_overrides(players);
+    let found: std::collections::BTreeSet<String> = replacing_paks(players)
+        .into_iter()
+        .filter(|p| !databases.contains(p))
+        .map(|p| pak_label(p))
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    let mut named = found
+        .iter()
+        .take(PAKS_NAMED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if found.len() > PAKS_NAMED {
+        named = format!("{named} and {} more", found.len() - PAKS_NAMED);
+    }
+    let saved_paks = match cfg!(windows) {
+        true => r"%LOCALAPPDATA%\F1Manager24\Saved\Paks",
+        false => "the Saved/Paks folder in the game's Proton prefix",
+    };
+    let in_saved = found.iter().filter(|f| f.starts_with("Saved/Paks/")).count();
+    let mut places = Vec::new();
+    if in_saved < found.len() {
+        places.push("F1Manager24/Content/Paks");
+    }
+    if in_saved > 0 {
+        places.push(saved_paks);
+    }
+    let places = places.join(" and ");
+    Some(format!(
+        "Mods in the game's Paks folders can replace its files: {named}. With a season addon they can make the game crash, and other players in a room don't see them. Before you play a season, move them out of {places}."
+    ))
+}
+
+/// What Play says about the player's own paks: the database ones in the log, as the check before the start raises
+/// them, and with a season addon on a warning for the others that can replace files.
+pub fn players_paks_notes(players: &[String], season_on: bool) -> Vec<ClientNote> {
+    let database = database_override_note(players).map(ClientNote::Log);
+    let others = replacing_paks_note(players).filter(|_| season_on);
+    database
+        .into_iter()
+        .chain(others.map(ClientNote::GameFiles))
+        .collect()
 }
 
 /// The files in the folders the copy loads paks from (its `Content/Paks/` and `Paks/` in its `Saved` folder) that
@@ -782,7 +1003,10 @@ pub fn players_paks(game_dir: &Path, ours: Option<&Applied>) -> Vec<String> {
                     && (name.ends_with(PART) || self.ours.is_some_and(|a| a.sha(&name).is_some()));
                 if kind.is_dir() {
                     self.walk(&entry.path(), &path);
-                } else if !(placed || (dir == self.stock_dir && stock_pak(&name))) {
+                } else if !(placed
+                    || crate::games::is_apple_double(&name)
+                    || (dir == self.stock_dir && stock_pak(&name)))
+                {
                     self.out.push(path);
                 }
             }

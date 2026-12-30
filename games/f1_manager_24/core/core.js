@@ -608,7 +608,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
                 guardedPreact = guard.guardedPreact(modules.preact, owner);
             return guardedPreact;
         };
-        const nativeApi = native.forAddon(owner, (handle) => own(owner, handle));
+        const nativeApi = native.forAddon(owner, addon.native, (handle) => own(owner, handle));
         let std = null;
         std = Object.freeze({
             version: STD_VERSION,
@@ -631,7 +631,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             native: nativeApi,
             career: career.api(wrappers.career(nativeApi)),
             flow: wrappers.flow(nativeApi),
-            gate: gate.forAddon(owner, (handle) => own(owner, handle)),
+            gate: gate.forAddon(owner, native.isOpen() ? ["career.flow"] : addon.native, (handle) => own(owner, handle)),
             tracks: wrappers.tracks(),
             events: Object.freeze({
                 on(name, callback) {
@@ -1517,8 +1517,13 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
     }
 
     function installCareers() {
-        if (registry.records["car.look"].length || registry.records["race.rules"].length)
-            career.setNative(native.forAddon("swofty.std.career", null));
+        const asks = [];
+        if (registry.records["car.look"].length)
+            asks.push("career.looks");
+        if (registry.records["race.rules"].length)
+            asks.push("race.rules");
+        if (asks.length)
+            career.setNative(native.forAddon("swofty.std.career", asks, null));
         if (status.view === "Frontend")
             return picker.install({ uiRoot: uiRoot(), base: baseUrl() }).catch((e) => log.core.error("the season picker failed to install", e));
         career.resolveLoaded(null);
@@ -1559,6 +1564,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         bus.onListen = (name) => { if (name === "frame") requestFrame(); };
         return Promise.all([loadRegistry(), loadModules(EARLY_MODULES)]).then((results) => {
             registry = results[0];
+            native.setOpen(registry.api === true);
             career.setup(registry, bus);
             if (WAIT_FOR_CARS) {
                 career.waitForCars(true);

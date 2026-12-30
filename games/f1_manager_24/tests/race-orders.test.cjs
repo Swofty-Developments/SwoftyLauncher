@@ -16,7 +16,7 @@ function native() {
     );
     const got = [];
     api.hookOrders();
-    api.forAddon("test").on("race.local_command", (o) => got.push({ car: o.car, command: o.command, args: o.args }));
+    api.forAddon("test", ["race.control"]).on("race.local_command", (o) => got.push({ car: o.car, command: o.command, args: o.args }));
     return { got, press: (...args) => { watcher(args); return got.pop(); } };
 }
 

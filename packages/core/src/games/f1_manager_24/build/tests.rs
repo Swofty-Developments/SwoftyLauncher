@@ -1010,6 +1010,7 @@ fn a_players_ui_mod_with_its_own_loader_config_goes_in_front_of_the_cores_in_the
         &[(hook::TARGET, b"stock")],
     );
     t.file("game/Content/Paks/Broken_P.pak", b"not a pak");
+    t.file("game/Content/Paks/._a_mod_P.pak", b"\0\x05\x16\x07");
     ui_mod(
         &t,
         "saved/Paks/zzzz_swofty_P.pak",
@@ -3393,9 +3394,11 @@ fn a_pak_set_scoped_to_custom_team_mounts_only_for_a_create_a_team_career_and_a_
     let id = "a.more-action/2026";
     let team = run_looking(&t, &format!("{id}+cat"));
     assert_eq!(mounted(&team), ["RS", "SS"]);
+    assert_eq!(team.look_custom_team, Some(true));
     let normal = run_looking(&t, id);
     assert!(!normal.reused, "the same career type made another way rebuilds");
     assert_eq!(mounted(&normal), ["RS", "RT"]);
+    assert_eq!(normal.look_custom_team, Some(false));
     assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
 }
 
@@ -3415,6 +3418,7 @@ fn each_years_car_sets_mount_only_for_that_years_career_and_the_log_says_which()
     assert_eq!(mounted(&run_looking(&t, &id("2025"))), ["RS", "RT"]);
     let b26 = run_looking(&t, &id("2026"));
     assert_eq!(mounted(&b26), ["RS", "SS"]);
+    assert_eq!(b26.look_custom_team, None, "no set asks how the career was made");
     let line = b26.lines.iter().find(|l| l.starts_with("career look ")).unwrap();
     assert!(
         line.contains("a.more-action/2026")
@@ -4324,6 +4328,7 @@ fn a_full_disk_is_told_apart_from_other_failures() {
 
 #[test]
 fn two_conflicting_addons_stop_play_and_the_problem_names_both() {
+    crate::games::f1_manager_24::native::switch_api_on_for_test();
     let t = Tree::new("conflicting");
     let core = t.core();
     t.addon("a.one", "ui".into(), json!({ "conflicts": [{ "id": "b.*" }] }));
@@ -4340,6 +4345,7 @@ fn two_conflicting_addons_stop_play_and_the_problem_names_both() {
 
 #[test]
 fn load_after_moves_an_addon_down_and_a_cycle_keeps_the_players_order() {
+    crate::games::f1_manager_24::native::switch_api_on_for_test();
     let t = Tree::new("load-after");
     t.addon("a.first", "ui".into(), json!({ "load_after": ["z.*"] }));
     t.addon("m.mid", "ui".into(), json!({}));
@@ -4366,6 +4372,7 @@ fn load_after_moves_an_addon_down_and_a_cycle_keeps_the_players_order() {
 
 #[test]
 fn a_build_lists_each_plugin_in_load_order_with_the_players_options() {
+    crate::games::f1_manager_24::native::switch_api_on_for_test();
     let t = Tree::new("plugins");
     let core = t.core();
     t.addon(
@@ -4415,4 +4422,32 @@ fn a_build_lists_each_plugin_in_load_order_with_the_players_options() {
     let changed = run(&t, &FakeStock::pages(), Some(&core));
     assert!(!changed.reused);
     assert_eq!(changed.plugins[0].plugin.options["speed"], 5);
+}
+
+#[test]
+fn with_the_api_off_a_build_takes_nothing_from_what_only_the_api_reads() {
+    let t = Tree::new("api-off-build");
+    let core = t.core();
+    t.addon(
+        "a.first",
+        "ui".into(),
+        json!({ "load_after": ["z.*"], "operations": { "native": [{ "dll": "x.dll" }] } }),
+    );
+    t.addon(
+        "z.base",
+        "ui".into(),
+        json!({ "conflicts": [{ "id": "a.first" }] }),
+    );
+    t.file("data/games/f1_manager_24/addons/a.first/x.dll", b"MZ");
+    t.enable(&["a.first", "z.base"]);
+    let built = run(&t, &FakeStock::pages(), Some(&core));
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
+    assert!(built.plugins.is_empty() && built.added_tracks.is_empty() && !built.scripts);
+    let said: Vec<&String> = built.left_out.iter().filter(|l| l.contains("DLL")).collect();
+    assert_eq!(said.len(), 1, "{:?}", built.left_out);
+    let text = String::from_utf8(read_pak(&built.files[0].src)[&ui_path(registry::PATH)].clone()).unwrap();
+    assert!(!text.contains("\"api\""), "{text}");
+    let registry: registry::Registry = serde_json::from_str(&text).unwrap();
+    let ids: Vec<&str> = registry.addons.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(ids, ["a.first", "z.base"]);
 }

@@ -2,9 +2,10 @@ mod failure;
 mod follow;
 mod game_wrap;
 mod launch;
+mod render;
 mod wrapper;
 mod wrapper_log;
-mod wrapper_process;
+pub(crate) mod wrapper_process;
 
 #[cfg(all(test, unix))]
 mod tests;

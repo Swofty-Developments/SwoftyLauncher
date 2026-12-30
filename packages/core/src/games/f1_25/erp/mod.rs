@@ -14,6 +14,7 @@ mod index;
 mod ops;
 pub(crate) mod pack;
 mod place;
+mod short;
 mod slices;
 mod stats;
 mod templates;
@@ -27,19 +28,21 @@ mod tests;
 pub use self::apply::Held;
 use self::apply::SourceKey;
 pub(crate) use self::archive::{Archive, Slot};
+pub(crate) use self::checks::is_programme;
 pub use self::checks::texture_findings_in;
 pub use self::index::{
-    IndexName, erp_files, group_dir, index_holds, index_of, mipmap_names, mipmap_path, overlay_names,
-    served_at_runtime,
+    IndexName, erp_files, group_dir, index_holds, index_of, is_archive_name, mipmap_names, mipmap_path,
+    overlay_names, served_at_runtime,
 };
 pub use self::ops::{addon_of, contested_ui, reads, unsupported, writes};
+pub use self::short::LeftOut;
 pub use self::slices::SliceMerge;
 pub(crate) use self::slices::view_mismatch;
 pub use self::stats::{
     ArchiveRepair, StatsRepair, repair_stats_in, repaired_note, stale_stats_in, unrepairable_message,
 };
 pub use self::ui_merge::{UiConflict, UiMerge, ui_bytes};
-pub use self::write::{BuiltIn, Resized};
+pub use self::write::{BuiltIn, Cancel, Resized};
 
 fn unread(label: impl std::fmt::Display) -> impl FnOnce(swofty_formats::Error) -> Error {
     move |e| match e {
@@ -58,15 +61,20 @@ pub struct ErpBuild<'a> {
     // and the origins in the order their ops came.
     writers: HashMap<(String, String), String>,
     origins: Vec<String>,
+    /// The resources an op last replaced with a file of its origin's own.
+    replaced: HashMap<(String, String), String>,
     appended: HashMap<(String, String), String>,
     sources: HashMap<SourceKey, Node>,
     archives: HashMap<PathBuf, ErpFile>,
     mipmaps: BTreeMap<String, PathBuf>,
+    /// The mipmap files each origin put at a path, in the order they were.
+    mipmap_layers: BTreeMap<String, Vec<(String, PathBuf)>>,
     stock: HashMap<String, Option<Resource>>,
     merges: Vec<SliceMerge>,
     notes: Vec<String>,
     kept: HashSet<(String, String)>,
     held: Vec<Held>,
+    earlier: HashMap<(String, String), Vec<short::Earlier>>,
     baseline: Option<&'a dyn Fn(&str) -> PathBuf>,
     merge_ui: bool,
     whole: HashMap<(String, String), Vec<(String, Pkg)>>,
@@ -97,15 +105,18 @@ impl<'a> ErpBuild<'a> {
             erps: BTreeMap::new(),
             writers: HashMap::new(),
             origins: Vec::new(),
+            replaced: HashMap::new(),
             appended: HashMap::new(),
             sources: HashMap::new(),
             archives: HashMap::new(),
             mipmaps: BTreeMap::new(),
+            mipmap_layers: BTreeMap::new(),
             stock: HashMap::new(),
             merges: Vec::new(),
             notes: Vec::new(),
             kept: HashSet::new(),
             held: Vec::new(),
+            earlier: HashMap::new(),
             baseline: None,
             merge_ui: true,
             whole: HashMap::new(),

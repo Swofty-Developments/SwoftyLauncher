@@ -1,7 +1,9 @@
 #include "core/diagnostics/asset_loader.hpp"
 #include "core/diagnostics/asset_loader_logic.hpp"
+#include "core/diagnostics/boot_route.hpp"
 #include "core/diagnostics/crash/stall_limit_logic.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/hashing.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
@@ -45,6 +47,8 @@ constinit std::atomic<uint64_t> module_at{0}, manifest_at{0};
 constinit uint64_t began = 0;
 constinit bool cut = false;
 constinit al::Loader loader{};
+constinit al::Mark last_mark{};
+constinit uint64_t last_marked = 0;
 constinit al::Process processes[MAX_PROCESSES]{};
 
 bool read_game(uint64_t at, void *out, size_t n)
@@ -148,6 +152,13 @@ size_t asset_loader_report(char *out, size_t cap)
         if (loader.thread)
             loader.thread_id = GetThreadId(reinterpret_cast<HANDLE>(uintptr_t(loader.thread)));
         al::text(o, loader);
+        const al::Mark now = al::mark(loader);
+        if (al::same(now, last_mark))
+            o.put("    same file and resource as %llu s ago\n", (unsigned long long)((began - last_marked + 500) / 1000));
+        last_mark = now;
+        last_marked = began;
+        if (boot_job_running())
+            al::group_text(o, read_game, at, manifest_at.load(), fnv64(al::kBootGroup), overlay_archive);
         if (cut)
             o.put("    the reading was cut after %llu ms: what is missing above was not read\n",
                   (unsigned long long)(GetTickCount64() - began));

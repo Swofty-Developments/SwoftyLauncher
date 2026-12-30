@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -126,6 +127,8 @@ inline constexpr int64_t LIVERY_CHECK_MS = 500;
 inline constexpr size_t LIVERY_WATCH_MAX = 128, LIVERY_LOG_MAX = 48, LIVERY_DONE_MAX = 2048;
 // Each car's map state is logged when its setup loads its car data asset, for at most STATE_LOG_MAX setups per set.
 inline constexpr size_t STATE_LOG_MAX = 48;
+// How many car data asset loads after an apply are traced until the relay serves a car.
+inline constexpr int TRACED_LOADS = 3;
 // A car's setup gives the stock data assets of redirected writes the season paths again at once (see Looks::resync_known);
 // the first RESYNC_LOG_MAX that had to write are logged.
 inline constexpr size_t RESYNC_LOG_MAX = 24;
@@ -134,6 +137,10 @@ inline constexpr size_t RESYNC_LOG_MAX = 24;
 class Looks {
 public:
     Looks(Platform &p, const Reflection &r, uintptr_t process_event) : p_(p), r_(r), process_event_(process_event) {}
+
+    // Times a pass, and how long the last one took sets how soon the next runs. Tests give their own, so a busy
+    // machine does not change what a tick does.
+    static inline std::chrono::steady_clock::time_point (*pass_clock)() = +[] { return std::chrono::steady_clock::now(); };
 
     // Writes a look set. Restores a set applied before first. busy while a live instance of any written class exists;
     // failed (nothing written, anything written put back) when a class, property or asset is missing or a read-back
@@ -345,6 +352,7 @@ private:
     // references, walked once per object, are kept in `cache`).
     bool nested_live(const Target &t, std::map<uintptr_t, std::set<std::pair<uintptr_t, uint32_t>>> *cache) const;
     void note(const std::string &line) const;
+    void trace_load(const std::string &line) const;
     static constexpr size_t WRITE_LINES = 40, WRITE_ADDRESSES = 16;
     void note_writes(const std::vector<uintptr_t> &at, uint32_t size, const std::string &where);
     size_t write_lines_ = 0;
@@ -387,6 +395,11 @@ private:
     std::function<void()> applied_cb_, trusted_cb_;
     int64_t last_hitch_ms_ = 0, trust_since_ms_ = 0, repair_ms_ = 0;
     bool in_follow_ = false;
+    // Car data asset loads after an apply that are still to be traced, whether the first car setup after it is, and
+    // whether one of them is being traced now.
+    int load_traces_ = 0;
+    bool setup_trace_ = false;
+    bool tracing_ = false;
     struct EntryState {
         size_t held = 0, stale = 0, gone = 0, total = 0;
     };

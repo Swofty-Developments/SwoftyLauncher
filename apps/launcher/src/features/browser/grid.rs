@@ -6,9 +6,11 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::catalog::Addon;
 use swofty_core::catalog::search::Query;
+use swofty_core::game::GameId;
 use swofty_i18n::{tr, trf, trn};
 
-use super::tiles::{landing_rows, section_head};
+use super::featured::Strip;
+use super::tiles::{section_head, shelf_rows};
 use super::*;
 use crate::services::library::Type;
 use crate::shell::Shell;
@@ -16,8 +18,17 @@ use crate::ui::kit::Btn;
 use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{font_px, line_px, px};
 use crate::ui::theme::Palette;
-use crate::ui::tile;
 use crate::ui::tokens::space::GUTTER;
+use crate::ui::{back_button, tile};
+use swofty_core::catalog::Subcategory;
+
+fn heading_note(text: String, p: Palette) -> AnyElement {
+    div()
+        .text_size(font_px(14.))
+        .text_color(p.text_placeholder)
+        .child(text)
+        .into_any_element()
+}
 
 /// All addons under Discover's header: `bar` over `body`, which runs to the page's right edge.
 fn discover_body(bar: Div, body: impl IntoElement) -> AnyElement {
@@ -32,7 +43,64 @@ fn discover_body(bar: Div, body: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
-pub(super) type GridKey = (String, Sort, Tab, BTreeSet<Facet>, bool, u64);
+/// A row of the grid's list above its cards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Head {
+    Featured,
+    CategoryHeading,
+    /// The category tiles, where the page is too narrow for the sidebar.
+    Tiles(usize),
+    Strip(Strip),
+    /// The landing's All addons heading.
+    All,
+    /// The heading of a list that isn't the landing.
+    Title,
+}
+
+/// The landing's rows above its cards, `tiles` being the rows of category tiles.
+pub(super) fn landing_heads(featured: bool, tiles: Option<usize>, shelves: &[Tab]) -> Vec<Head> {
+    let mut heads = Vec::new();
+    if featured {
+        heads.push(Head::Featured);
+    }
+    if let Some(rows) = tiles {
+        heads.push(Head::CategoryHeading);
+        heads.extend((0..rows).map(Head::Tiles));
+    }
+    heads.extend(Strip::ALL.into_iter().map(Head::Strip));
+    heads.extend(Strip::categories(shelves).map(Head::Strip));
+    heads.push(Head::All);
+    heads
+}
+
+/// What the grid lists, as the player chose it. A refreshed catalog and an install change neither.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Content {
+    game: GameId,
+    text: String,
+    sort: Sort,
+    tab: Tab,
+    sub: Option<Subcategory>,
+    facets: BTreeSet<Facet>,
+    hide_code: bool,
+    landing: bool,
+    section: Option<Strip>,
+}
+
+/// Whether the grid starts at its top again: it lists something other than the last time it was drawn. Coming
+/// back to what it listed keeps the place.
+fn starts_over(last: Option<&Content>, now: &Content) -> bool {
+    last.is_some_and(|last| last != now)
+}
+
+pub(super) type GridKey = (
+    String,
+    Sort,
+    (Tab, Option<Subcategory>),
+    BTreeSet<Facet>,
+    bool,
+    u64,
+);
 
 pub(super) struct GridCache {
     pub(super) key: GridKey,
@@ -41,6 +109,7 @@ pub(super) struct GridCache {
     pub(super) shown: Arc<[usize]>,
     pub(super) types: Vec<Facet>,
     pub(super) categories: Vec<(Tab, usize)>,
+    pub(super) subcategories: Vec<(Subcategory, usize)>,
 }
 
 impl Shell {
@@ -101,6 +170,22 @@ impl Shell {
                 (tab, n)
             })
             .collect();
+        let subcategories = sub_counts(&self.browser.addons)
+            .into_iter()
+            .map(|(sub, _)| {
+                let n = self
+                    .browser
+                    .addons
+                    .iter()
+                    .zip(&scores)
+                    .filter(|(a, score)| {
+                        self.catalog_passes(a, score.is_some(), Some(Group::Subcategory))
+                            && a.subcategories().contains(&sub)
+                    })
+                    .count();
+                (sub, n)
+            })
+            .collect();
         self.browser.grid_cache = Some(GridCache {
             key,
             query: query.clone(),
@@ -108,6 +193,7 @@ impl Shell {
             shown: shown.into(),
             types,
             categories,
+            subcategories,
         });
         self.browser.facet_counts.borrow_mut().clear();
     }
@@ -127,10 +213,27 @@ impl Shell {
                 |cache| cache.query.clone(),
             );
         let sort = self.sort_now(&query);
+        let content = Content {
+            game: self.browser.game,
+            text: text.clone(),
+            sort,
+            tab: self.browser.tab,
+            sub: self.browser.sub,
+            facets: self.browser.facets.clone(),
+            hide_code: self.browser.hide_code,
+            landing: self.browser.on_landing(!query.is_empty()),
+            section: self.browser.section,
+        };
+        if starts_over(self.browser.content.as_ref(), &content) {
+            self.browser.smooth.cancel();
+            self.browser.scroll.set_offset(Point::default());
+            self.browser.grid_scroll.scroll_to(ListOffset::default());
+        }
+        self.browser.content = Some(content);
         let key = (
             text.clone(),
             sort,
-            self.browser.tab,
+            (self.browser.tab, self.browser.sub),
             self.browser.facets.clone(),
             self.browser.hide_code,
             self.browser.catalog_revision,
@@ -162,7 +265,7 @@ impl Shell {
         } else {
             trn(shown.len(), "{count} addon", "{count} addons")
         };
-        let width = self.layout.content_width;
+        let width = self.discover_width();
         let landing = !self.browser.addons.is_empty() && self.browser.on_landing(!query.is_empty());
         if landing {
             let body = self.virtual_cards(shown, query, width, true, count, p, cx);
@@ -190,7 +293,7 @@ impl Shell {
             )
             .into_any_element()
         } else if shown.is_empty() && bare && !self.browser.addons.is_empty() && self.browser.tab.is_some() {
-            self.empty_shelf(self.browser.tab, p, cx)
+            self.empty_shelf(self.browser.tab, self.browser.sub, p, cx)
         } else if shown.is_empty() {
             self.grid_empty(p, cx)
         } else {
@@ -199,8 +302,56 @@ impl Shell {
         discover_body(div(), body)
     }
 
+    /// How many of Discover's addons are installed, while Has updates is the only filter and none has one.
+    fn all_up_to_date(&self) -> Option<usize> {
+        let b = &self.browser;
+        if b.feed.trouble.is_some() {
+            return None;
+        }
+        let only = b.facets.iter().eq([&Facet::State(Want::Update)]);
+        let searched = b.grid_cache.as_ref().is_some_and(|c| !c.query.is_empty());
+        if !only || searched || b.addons.iter().any(|a| self.catalog_update(&a.id).is_some()) {
+            return None;
+        }
+        let installed = b
+            .addons
+            .iter()
+            .filter(|a| self.installed_version(&a.id).is_some())
+            .count();
+        (installed > 0).then_some(installed)
+    }
+
     fn grid_empty(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let game = self.browser.game.info().name;
+        if let Some(n) = self.all_up_to_date() {
+            let checked = match self.browser.feed.fetched_at {
+                _ if self.browser.feed.fetching => tr("Checking the registry for addons…").to_owned(),
+                Some(at) => trf!("Checked {when}.", when = since_time(at)),
+                None => String::new(),
+            };
+            let actions = h_flex()
+                .gap(px(8.))
+                .child(
+                    Btn::new("browser-current-all", tr("Back to all addons"), p)
+                        .icon(IconName::LayoutGrid)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.clear_filters(cx);
+                            this.shelve(None, cx);
+                        })),
+                )
+                .child(
+                    Btn::new("browser-current-check", tr("Check again"), p)
+                        .icon(IconName::RefreshCw)
+                        .disabled(self.browser.feed.fetching)
+                        .on_click(cx.listener(|this, _, _, cx| Browser::fetch_catalog(this, cx))),
+                );
+            let title = trn(
+                n,
+                "Your {count} addon from Discover is up to date",
+                "All {count} addons from Discover are up to date",
+            );
+            return self.empty(IconName::CircleCheck, title, checked, actions, p);
+        }
         let reached = self.browser.feed.live && self.browser.feed.trouble.is_none();
         let (title, body, action) = if self.browser.addons.is_empty() && reached && !self.browser.typed() {
             (
@@ -270,7 +421,14 @@ impl Shell {
             .into_any_element()
     }
 
-    pub(super) fn empty_shelf(&self, tab: Tab, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn empty_shelf(
+        &self,
+        tab: Tab,
+        sub: Option<Subcategory>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = sub.map_or_else(|| tab_label(tab), sub_label);
         v_flex()
             .flex_1()
             .items_center()
@@ -283,7 +441,7 @@ impl Shell {
                     .pt(px(8.))
                     .text_size(font_px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(trf!("Nothing in {category} yet", category = tab_label(tab))),
+                    .child(trf!("Nothing in {category} yet", category = name)),
             )
             .child(
                 div()
@@ -341,12 +499,15 @@ impl Shell {
         let columns = ((width + GAP) / (CARD_W + GAP)).floor().max(1.) as usize;
         let card_w = ((width - GAP * (columns - 1) as f32) / columns as f32).floor() - 1.;
         let rows = indices.len().div_ceil(columns);
-        let header_rows = if landing {
-            landing_rows(self.browser.shelves().len(), width) + 1
+        let heads: Arc<[Head]> = if landing {
+            let shelves = self.browser.shelves();
+            let tiles = (!self.discover_side_shown()).then(|| shelf_rows(shelves.len(), width));
+            landing_heads(!self.featured_cards().is_empty(), tiles, &shelves).into()
         } else {
-            1
+            Arc::from([Head::Title])
         };
-        let layout = (indices.clone(), columns, landing, width.to_bits());
+        let header_rows = heads.len();
+        let layout = (indices.clone(), columns, heads.clone(), width.to_bits());
         if self.browser.grid_layout != layout {
             let offset = self.browser.grid_scroll.logical_scroll_top();
             // Give unvisited rows height so scrolling is not clamped to only the measured content.
@@ -370,19 +531,16 @@ impl Shell {
                         el
                     }
                 };
-                if row < header_rows {
-                    return staggered(if landing {
-                        if row + 1 == header_rows {
-                            this.all_heading(count.clone(), width, p)
-                                .pb(px(GAP))
-                                .into_any_element()
-                        } else {
-                            this.landing_row(row, width, p, cx)
+                if let Some(&head) = heads.get(row) {
+                    return staggered(match head {
+                        Head::Featured => this.featured_section(width, p, cx),
+                        Head::CategoryHeading => {
+                            section_head(tr("Browse by category"), None, None).into_any_element()
                         }
-                    } else {
-                        v_flex()
-                            .children(this.creators_found(&query, p, cx))
-                            .into_any_element()
+                        Head::Tiles(row) => this.tile_row(row, width, p, cx),
+                        Head::Strip(strip) => this.landing_strip(strip, width, p, cx),
+                        Head::All => this.all_heading(count.clone(), width, p).into_any_element(),
+                        Head::Title => this.discover_heading(&query, count.clone(), width, p, cx),
                     });
                 }
                 let start = (row - header_rows) * columns;
@@ -410,14 +568,93 @@ impl Shell {
     }
 
     fn all_heading(&self, count: String, width: f32, p: Palette) -> Div {
-        section_head(tr("All addons"), Some(count), p)
+        section_head(tr("All addons"), None, Some(heading_note(count, p))).w(px(width - 1.))
+    }
+
+    /// The heading over a list: the landing row it came from, the player's own it is filtered to or its category,
+    /// then the creators a search found.
+    fn discover_heading(
+        &self,
+        query: &Query,
+        count: String,
+        width: f32,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let b = &self.browser;
+        let section = b.section.filter(|_| query.is_empty());
+        let own = b.facets.iter().find_map(|f| match f {
+            Facet::State(w @ (Want::Installed | Want::NotInstalled | Want::Starred)) => Some(w.label()),
+            _ => None,
+        });
+        let title = match (section, own, b.tab) {
+            (Some(s), _, _) => s.title(),
+            (None, Some(own), _) => own,
+            (None, None, Some(tab)) => tab_label(Some(tab)),
+            (None, None, None) => tr("All addons"),
+        };
+        let title = match b.sub.filter(|_| section.is_none() && own.is_none()) {
+            Some(sub) => SharedString::from(format!("{title} · {}", sub_label(sub))),
+            None => SharedString::from(title),
+        };
+        let back = section.map(|_| {
+            back_button("browser-section-back")
+                .on_click(cx.listener(|this, _, _, cx| this.shelve(None, cx)))
+                .into_any_element()
+        });
+        // With the search in the tab bar nothing else says how many it found.
+        let title = match query.is_empty() {
+            true => Some(title),
+            false => self
+                .discover_search_room()
+                .then(|| SharedString::from(tr("Search results"))),
+        };
+        let head = title.map(|title| section_head(title, back, Some(heading_note(count, p))));
+        v_flex()
             .w(px(width - 1.))
-            .pb(px(GAP))
+            .children(head)
+            .children(self.sub_row(p, cx))
+            .children(self.creators_found(query, p, cx))
+            .into_any_element()
     }
 
     pub(super) fn scroll_area(&self, body: Stateful<Div>, cx: &Context<Self>) -> Div {
         self.browser
             .smooth
             .area("browser-scroll", body, &self.browser.scroll, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BTreeSet, Content, GameId, Sort, starts_over};
+
+    #[test]
+    fn the_grid_starts_over_only_when_it_lists_something_else() {
+        let storefront = Content {
+            game: GameId::F1_25,
+            text: String::new(),
+            sort: Sort::Stars,
+            tab: None,
+            sub: None,
+            facets: BTreeSet::new(),
+            hide_code: false,
+            landing: true,
+            section: None,
+        };
+        let searched = Content {
+            text: "monza".to_owned(),
+            landing: false,
+            ..storefront.clone()
+        };
+        let sorted = Content {
+            sort: Sort::Updated,
+            ..searched.clone()
+        };
+        assert!(!starts_over(None, &storefront));
+        assert!(!starts_over(Some(&storefront), &storefront.clone()));
+        assert!(starts_over(Some(&storefront), &searched));
+        assert!(starts_over(Some(&searched), &sorted));
+        assert!(starts_over(Some(&sorted), &storefront));
     }
 }

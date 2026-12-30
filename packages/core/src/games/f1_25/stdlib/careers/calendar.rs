@@ -18,6 +18,8 @@ pub struct Round {
     /// The weekend's name in the save: `rw_<code>` in a calendar made for its tracks, else its place, from `0`.
     pub weekend: String,
     pub track: i64,
+    /// Whether the season is at this weekend now.
+    pub current: bool,
 }
 
 /// The career a save loads in one mode, with its rounds to come.
@@ -80,6 +82,7 @@ fn championship_rounds(championship: &Bag) -> Option<Vec<Round>> {
                 number: i + 1,
                 weekend,
                 track: i64::from(track),
+                current: i == current,
             })
         })
         .filter(|r| r.as_ref().is_none_or(|r| r.track != i64::from(NO_TRACK)))
@@ -93,6 +96,9 @@ pub enum Why {
     Off,
     /// The track's addon isn't installed.
     NotInstalled,
+    /// The track's addon isn't installed, and one other addon that is on adds a track of the same name, under an id
+    /// of its own. Holds that addon's name.
+    OtherCopy(String),
     /// The game's track lists are full without it.
     NoRoom,
     /// Its addon is on and doesn't add it.
@@ -114,11 +120,36 @@ pub struct MissingRound {
     pub track: Option<String>,
     pub id: i64,
     pub why: Why,
+    pub current: bool,
 }
 
 impl MissingRound {
-    /// What the player's answer is kept by: the track, not the round, so a race later the answer still counts.
     pub fn answer(&self) -> String {
+        let why = match self.why {
+            Why::Off => "off",
+            Why::NotInstalled => "not-installed",
+            Why::OtherCopy(_) => "other-copy",
+            Why::NoRoom => "no-room",
+            Why::NotAdded => "not-added",
+            Why::Moved => "moved",
+            Why::Unknown => "unknown",
+        };
+        format!("{}#{why}", self.track_answer())
+    }
+
+    /// Whether an answer for this round is kept: not for the weekend a career is at when nothing on this PC knows its
+    /// track.
+    pub fn lasting(&self) -> bool {
+        !(self.current && self.why == Why::Unknown)
+    }
+
+    pub fn answered(&self, kept: &std::collections::BTreeSet<String>) -> bool {
+        self.lasting()
+            && (kept.contains(&self.answer())
+                || (!matches!(self.why, Why::OtherCopy(_)) && kept.contains(&self.track_answer())))
+    }
+
+    fn track_answer(&self) -> String {
         match &self.track {
             Some(track) => format!("{}:{track}", self.id),
             None => self.id.to_string(),

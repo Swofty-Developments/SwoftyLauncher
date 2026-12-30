@@ -269,6 +269,7 @@ int Core::start(const Env &env)
         in.held["race.rules.ers_limit"] = "SWOFTY_F1M_ERS_LIMIT turns it off";
     if (off(env.release_cards_env))
         in.held["race.control.release_cards"] = "SWOFTY_F1M_RELEASE_CARDS turns it off";
+    live().write_start_fuel(env.start_fuel_env == "1");
     live().stock_skipped_wear(off(env.ers_wear_env));
     if (off(env.ers_wear_env))
         log().line("race.rules: ERS wear of simulated sessions is left to the game: SWOFTY_F1M_ERS_WEAR");
@@ -530,7 +531,7 @@ Status Core::take(std::string_view capability)
 
 Status Core::room_allows(std::string_view capability, std::string_view method, std::string_view addon) const
 {
-    if (!in_room() || addon == ROOM_ADDON)
+    if (!inputs_.on_demand || !in_room() || addon == ROOM_ADDON)
         return Status::good();
     const RoomCall who = room_call(capability, method);
     if (who == RoomCall::open || (who == RoomCall::listed && arm_.allows(addon, capability)) ||
@@ -608,7 +609,7 @@ void Core::dispatch(const Call &call, Reply reply)
             if (r != relayed_.end())
                 relay = r->second;
         }
-        if (relay && in_room() && call.addon != ROOM_ADDON) {
+        if (relay && inputs_.on_demand && in_room() && call.addon != ROOM_ADDON) {
             reply(Status::refused("not in a room: " + call.capability +
                                   " belongs to the multiplayer room this game was started for"),
                   {});
@@ -693,6 +694,9 @@ void Core::core_method(const Call &call, Reply reply)
             return;
         }
         auto n = static_cast<int32_t>(car->as_int());
+        if (name == "fuel_load" && args["args"]["fuel"].is_number())
+            live().fuel_asked(n, args["args"]["fuel"].as_double(),
+                              args["args"]["laps"].is_number() ? std::optional(args["args"]["laps"].as_double()) : std::nullopt);
         s = name.starts_with("strategy") || changes_setup(name)
                 ? live().setup_changed(n, name == "setup_submit", order("car_setup"))
                 : emit("race.local_command", call.args, call.conn);
@@ -1081,7 +1085,7 @@ void Core::run(const Call &call, Reply reply)
                 o["weekend"] = swofty::json::parse(weekend, &bad);
             reply(st, swofty::json::dump(swofty::json::Value(std::move(o))));
         };
-        s = live().career_export(exported, stage, call.addon);
+        s = live().career_export(exported, stage, career_caller(call.addon));
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && (m == "save_slot" || m == "load_slot")) {
@@ -1122,7 +1126,7 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         if (mode == "in_place") {
-            as.by = call.addon;
+            as.by = career_caller(call.addon);
             s = live().import_in_place(std::move(bytes), queued, std::move(as), std::string(args["from"].as_string()), call.conn);
             if (!s.ok())
                 reply(s, {});

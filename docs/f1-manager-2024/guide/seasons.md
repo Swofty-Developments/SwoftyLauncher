@@ -5,7 +5,7 @@ description: A season addon adds a way to start an F1 Manager 2024 career, such 
 
 # Seasons
 
-A season addon adds a **career type**: a way to start a career, such as a past season with its own teams, line-ups, cars and calendar. The stock career, its database and its saves stay as the game ships them. Season addons are in the Addon Browser; see [Playing with the launcher](/f1-manager-2024/guide/playing) for turning addons on.
+A season addon adds a **career type**: a way to start a career, such as a past season with its own teams, line-ups, cars and calendar. The stock career, its database and its saves stay as the game ships them. Season addons are in Discover; see [Playing with the launcher](/f1-manager-2024/guide/playing) for turning addons on.
 
 ## Start a season
 
@@ -15,9 +15,19 @@ A season addon adds a **career type**: a way to start a career, such as a past s
 4. Pick your team. The step says **Choose your team** and shows the season's teams with their drivers. A season without its own team list says **Choose your team in the game**, and the game's own team step follows.
 5. The game's **Building your season** screen builds the career's database, then the career starts with the game's own settings screen.
 
-If the build fails, the screen says **Could not build your 2021 season** with the reason and **Back to the menu**.
+If the build fails, the screen says **Could not build your 2021 season** with the reason and **Back to the menu**. When the career database fails its check, the reason names your own database mods to move out of the Paks folders, or asks you to send logs.
 
 With no season addon on, **New Career** is the game's own.
+
+### Some seasons need a second start
+
+Some seasons, such as SWOFTY 2026, have cars that load only for their own careers. The game loads cars only when it starts, and **Play** picks them from your newest career save. So the first time you make a career in one of these seasons, it has the stock cars until you save, close the game and press **Play** again. The game says so as the career is made, and the **Library** repeats it while the game runs.
+
+When a season addon is on and none of your careers is in it, **Play** says so once.
+
+## Your own mods
+
+Mods you put in the game's `Content/Paks` or `Saved/Paks` folders by hand can replace the files a season builds on, which can make the game crash, and in a room the other players don't see them. With a season addon on, **Play** and a room's start show a warning that names their folders, once each time you open the launcher and again if the folders change. The launcher leaves the files as they are and starts the game; move them out of the Paks folders before you play a season. `LogicMods` folders and files that aren't `.pak`, `.utoc` or `.ucas` get no warning.
 
 ## Your seasons later
 
@@ -31,7 +41,7 @@ A career remembers its type. **Load Career** and **Continue** open it with its s
 
 To make a season, see the [`career` registry](/f1-manager-2024/registries/career), [`colour`](/f1-manager-2024/registries/colour) and [`car.look`](/f1-manager-2024/registries/car-look).
 
-<!-- TODO(docs): from games/f1_manager_24/core/lib/picker.js and the Library/DB Editor career type strings (8276a419d). The published SWOFTY 2020 to 2023 season addons are not named: they are not in the Addon Browser yet. Add them with their listings once they are. -->
+<!-- TODO(docs): from games/f1_manager_24/core/lib/picker.js and the Library/DB Editor career type strings (8276a419d). The published SWOFTY 2020 to 2023 season addons are not named: they are not in Discover yet. Add them with their listings once they are. -->
 
 ## Create a Team
 

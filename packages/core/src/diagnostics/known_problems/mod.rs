@@ -56,11 +56,11 @@ pub use career::stuck_weekend;
 use career::{
     calendar_event_missing, career_content_off, career_driver_missing, career_over_grid, career_track_crash,
     entrant_list_crash, imported_calendar_crash, imported_calendar_empty_season, missing_entrant_list,
-    missing_track_stat, morph_driver_crash, null_vehicle_crash, over_grid_crash, race_driver_missing,
-    retirement_driver_crash, sent_to_team_hq, sent_to_team_hq_crash, sequencer_record_crash, third_car_line,
-    third_car_line_crash, weekends_track_crash, weekends_track_record_bad_index,
+    missing_track_stat, morph_driver_crash, null_vehicle_crash, race_driver_missing, retirement_driver_crash,
+    sent_to_team_hq, sent_to_team_hq_crash, sequencer_record_crash, third_car_line, third_car_line_crash,
+    weekends_track_crash, weekends_track_record_bad_index,
 };
-pub use coop_list::{NO_COOP_LIST, no_coop_list};
+pub use coop_list::{NO_COOP_LIST, NO_ENTRANT_LIST, no_coop_list, no_entrant_list};
 pub(crate) use crash_record::stamp as log_time;
 use crash_record::{Fatal, fatal, loaded_modules, wine};
 pub use dll_blocked::dll_blocked;
@@ -99,6 +99,7 @@ pub fn log_needles() -> &'static [&'static str] {
         tyres::TYRES_UNPLACED,
         logos::LOGOS_UNWRITABLE,
         coop_list::COOP_STOPPED,
+        coop_list::LIST_STOPPED,
         saves::KEPT_WRITE_FAILED,
         saves::HIGHLIGHTS_PUT_BACK,
         stall::PROFILE_LOAD,
@@ -222,10 +223,10 @@ pub fn dropped_news(
         .flatten()
 }
 
-/// Why the core closed F1 25 at the session load of a Co-op career in `session`: this PC has no
-/// entrant list for it.
+/// Why the core closed F1 25 at a session load in `session`: this PC has no entrant list for it.
 pub fn coop_list_missing(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
-    no_coop_list(&evidence(session, game, store))
+    let e = evidence(session, game, store);
+    no_coop_list(&e).or_else(|| no_entrant_list(&e))
 }
 
 /// Why `session` ran without a DLL Swofty placed, when its log says Windows blocked loading it.
@@ -239,7 +240,7 @@ pub fn blocked(session: &SessionRecord, game: Option<&Path>, store: &Store) -> O
 /// older than [`LATEST_GAME_VERSION`], is put down to the old build. Any other
 /// diagnosis ends with a step naming the withdrawn addons that are on.
 pub fn diagnose(e: &Evidence) -> Option<Diagnosis> {
-    let d = matched(e).or_else(|| withdrawn_crash(e)).or_else(|| {
+    let outdated = || {
         let mut d = outdated_exe(e.game_version.as_deref())?;
         d.what = format!(
             "Your F1 25 is {}. Mods are made for {LATEST_GAME_VERSION}, the latest update, and F1 25 crashed on \
@@ -247,7 +248,11 @@ pub fn diagnose(e: &Evidence) -> Option<Diagnosis> {
             e.game_version.as_deref().unwrap_or_default().trim()
         );
         Some(d)
-    })?;
+    };
+    let d = matched(e)
+        .or_else(|| withdrawn_crash(e))
+        .or_else(outdated)
+        .or_else(|| graphics::graphics_mods_installed(&Crash::new(e)))?;
     Some(noted(d, e))
 }
 
@@ -319,7 +324,7 @@ const RULES: &[Rule] = &[
     |c| imported_calendar_crash(c.evidence, &c.fatal).then(|| imported_calendar_empty_season(c.evidence)),
     |c| third_car_line_crash(c.evidence, &c.fatal).then(|| third_car_line(c.evidence)),
     |c| season_data::season_data(c.evidence, &c.fatal),
-    |c| null_vehicle_crash(&c.fatal).then(|| career_over_grid(c.evidence, &c.fatal)),
+    |c| null_vehicle_crash(&c.fatal).then(career_over_grid),
     graphics::texture_upload_crash,
     render_slots::render_slots,
     session_exit::session_exit,
@@ -328,7 +333,6 @@ const RULES: &[Rule] = &[
     graphics::graphics_mod_crash,
     graphics::driver_crash,
     graphics::frame_generation_crash,
-    |c| over_grid_crash(c.evidence, &c.fatal).then(|| career_over_grid(c.evidence, &c.fatal)),
     memory::froze_nearly_full,
 ];
 

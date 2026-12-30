@@ -1,11 +1,18 @@
 use std::path::Path;
 
 use swofty_core::diagnostics::launch;
+use swofty_core::game_folder::baseline::{Baseline, FileRecord, Objects, Source};
+use swofty_core::game_folder::journal::{Journal, Op};
+use swofty_core::game_folder::recovery;
+use swofty_core::install::Game;
 use swofty_core::platform::app_control::Block;
 use swofty_core::store::Store;
 
 use super::import_retry::{IMPORT_RETRY_SECS, RetryGate, should_retry_import};
-use super::run::{cause_first, crash, failure_line, launch_failure, not_started, run_args};
+use super::restore::clear_after_restore;
+use super::run::{
+    cause_first, crash, explain, failure_line, launch_failure, not_started, run_args, short_drives,
+};
 use swofty_core::session::LaunchMode;
 
 fn idle_steam() -> RetryGate {
@@ -335,4 +342,328 @@ fn a_row_an_earlier_addon_removed_leads_with_that_addon() {
     );
     let failure = failure_line(&log).unwrap();
     assert_eq!(cause_first(&failure), format!("{what} ({doing})"));
+}
+
+fn exited(code: i32) -> std::process::ExitStatus {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(code << 8)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(code as u32)
+    }
+}
+
+const EMPTY_PANIC: &str =
+    "swofty: the wrapper exited (exit code: 101) before the game started without saying why; see x.log\n";
+
+#[test]
+fn an_empty_panic_names_the_drive_with_little_room_as_the_cause() {
+    let short = [("C:".to_owned(), 0)];
+    let said = explain(EMPTY_PANIC, Some(exited(1)), &short, &|_| None);
+    assert!(
+        said.contains("there is little room left. Drive C has 0.0 GB free"),
+        "{said}"
+    );
+    assert!(said.contains("Settings > Storage"), "{said}");
+}
+
+#[test]
+fn an_empty_panic_with_enough_room_asks_for_the_logs() {
+    let said = explain(EMPTY_PANIC, Some(exited(1)), &[], &|_| None);
+    assert!(said.contains("Press Send logs"), "{said}");
+}
+
+#[test]
+fn a_crash_keeps_its_message_and_low_room_is_only_added() {
+    #[cfg(unix)]
+    let crashed = {
+        use std::os::unix::process::ExitStatusExt;
+        std::process::ExitStatus::from_raw(11)
+    };
+    #[cfg(windows)]
+    let crashed = exited(0xC000_0005_u32 as i32);
+    let short = [("C:".to_owned(), 0)];
+    let said = explain("", Some(crashed), &short, &|_| None);
+    assert!(said.starts_with("the swofty command crashed"), "{said}");
+    assert!(said.ends_with(". Drive C has 0.0 GB free"), "{said}");
+    assert!(!said.contains("little room"), "{said}");
+}
+
+#[test]
+fn an_error_without_the_swofty_prefix_stays() {
+    let log = "[loader] version.dll could not load swofty_core.dll\n";
+    let said = explain(log, Some(exited(1)), &[], &|_| None);
+    assert_eq!(said, "[loader] version.dll could not load swofty_core.dll");
+}
+
+#[test]
+fn a_full_drive_keeps_the_written_error_and_gets_the_advice() {
+    let log = "swofty: the wrapper exited (exit code: 228) before the game started: a drive ran out of space: D:\\a.erp: no space\n";
+    let said = explain(log, Some(exited(228)), &[], &|_| None);
+    assert!(said.contains("D:\\a.erp). Free up space on drive D"), "{said}");
+    let said = explain("swofty: \n", Some(exited(228)), &[], &|_| None);
+    assert!(said.starts_with("a drive ran out of space"), "{said}");
+}
+
+#[test]
+fn a_drive_is_named_as_explorer_names_it() {
+    let paths = [std::path::PathBuf::from(r"\\?\C:\Games\F1 25")];
+    let short = short_drives(paths.into_iter(), |path| {
+        let name = path.to_str()?.split('\\').next()?.to_owned();
+        Some((
+            swofty_core::platform::disk::Volume {
+                id: name.clone(),
+                name,
+            },
+            0,
+        ))
+    });
+    assert_eq!(short, [("C:".to_owned(), 0)]);
+}
+
+/// The finished text as the play bar leads with it, with C: low and D: at `d_free`.
+fn bar_with_d(log: &str, status: std::process::ExitStatus, d_free: Option<u64>) -> String {
+    let short = [("C:".to_owned(), 1_288_490_189)];
+    cause_first(&explain(log, Some(status), &short, &|drive| {
+        assert_eq!(drive, 'D');
+        d_free
+    }))
+}
+
+fn bar(log: &str, status: std::process::ExitStatus) -> String {
+    bar_with_d(log, status, Some(0))
+}
+
+#[test]
+fn the_play_bar_keeps_the_error_ahead_of_a_low_drive() {
+    let log =
+        "swofty: the wrapper exited (exit code: 1) before the game started: building the database: no room\n";
+    assert_eq!(
+        bar(log, exited(1)),
+        "no room (building the database). Drive C has 1.2 GB free"
+    );
+    let log = "swofty: the wrapper exited (exit code: 0xc0000005) before the game started without saying why; see x.log\n";
+    assert_eq!(
+        bar(log, exited(1)),
+        "the wrapper exited (exit code: 0xc0000005) before the game started without saying why; see x.log. Drive C has 1.2 GB free"
+    );
+    #[cfg(windows)]
+    assert_eq!(
+        bar("", exited(0xC000_0005_u32 as i32)),
+        "the swofty command crashed (exit code: 0xc0000005) before the game started. Reinstall Swofty Launcher with \
+         the installer from launcher.swofty.net; your addons and settings are kept. Drive C has 1.2 GB free"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        let said = bar("", std::process::ExitStatus::from_raw(11));
+        assert!(said.starts_with("the swofty command crashed ("), "{said}");
+        assert!(
+            said.ends_with("settings are kept. Drive C has 1.2 GB free"),
+            "{said}"
+        );
+    }
+}
+
+fn full_at(path: &str) -> String {
+    format!(
+        "swofty: the wrapper exited (exit code: 228) before the game started: a drive ran out of space: {path}: no space\n"
+    )
+}
+
+#[test]
+fn an_error_that_names_a_path_points_at_its_drive_alone() {
+    let advice = "then press Play again. Settings > Storage shows what takes it";
+    let log = full_at(r"D:\a.erp");
+    assert_eq!(
+        bar(&log, exited(228)),
+        format!(
+            r"no space (a drive ran out of space: D:\a.erp). Drive D has 0.0 GB free. Free up space on drive D, {advice}"
+        )
+    );
+    assert_eq!(
+        bar_with_d(&log, exited(228), None),
+        format!(r"no space (a drive ran out of space: D:\a.erp). Free up space on drive D, {advice}")
+    );
+    for path in ["/home/p/a.erp", r"\\nas\games\a.erp"] {
+        assert_eq!(
+            bar(&full_at(path), exited(228)),
+            format!("no space (a drive ran out of space: {path}). Free up space, {advice}")
+        );
+    }
+}
+
+#[test]
+fn the_play_bar_says_an_empty_panic_whole() {
+    assert_eq!(
+        bar(EMPTY_PANIC, exited(1)),
+        "Swofty stopped before the game started, and there is little room left. Drive C has 1.2 GB free. Free up \
+         space there, then press Play again. Settings > Storage shows what takes it"
+    );
+}
+
+/// A data folder with something in its build cache, and a game folder to restore.
+fn cache_and_game(name: &str) -> (std::path::PathBuf, Store, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("swofty-launcher-clear-{name}-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join(swofty_core::GAME_EXE), "exe").unwrap();
+    let data = root.join("data");
+    std::fs::create_dir_all(data.join("cache")).unwrap();
+    std::fs::write(data.join("cache/file"), [0; 10]).unwrap();
+    let store = Store::new(data);
+    (root, store, game)
+}
+
+#[test]
+fn tmp_leftovers_clear() {
+    let (root, store, game) = cache_and_game("tmp");
+    std::fs::create_dir_all(Journal::dir(&store.root)).unwrap();
+    let leftover = Journal::dir(&store.root).join("18f06e2befb8e074-19412.json.tmp");
+    std::fs::write(leftover, "{ \"schema_version\": 1, ").unwrap();
+    assert_eq!(clear_after_restore(&store, Some(game)), Ok((10, None)));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn open_journal_restores_first_then_clears() {
+    for name in ["none", "open", "damaged"] {
+        let (root, store, game) = cache_and_game(name);
+        match name {
+            "open" => {
+                Journal::create(&store.root, "default", "test", true).unwrap();
+            }
+            "damaged" => {
+                std::fs::create_dir_all(Journal::dir(&store.root)).unwrap();
+                std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
+            }
+            _ => {}
+        }
+        let (freed, restored) = clear_after_restore(&store, Some(game)).unwrap();
+        assert_eq!((freed, restored.is_some()), (10, name != "none"), "{name}");
+        assert!(!store.root.join("cache/file").exists(), "{name}");
+        assert!(!Journal::any_damaged(&store.root).unwrap(), "{name}");
+        let retired = std::fs::read_dir(Journal::retired_dir(&store.root)).map_or(0, |files| files.count());
+        assert_eq!(retired, usize::from(name == "damaged"), "{name}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn clear_cache_names_what_could_not_be_restored_and_clears_nothing() {
+    let (root, store, game) = cache_and_game("left");
+    std::fs::write(game.join("changed.bin"), "someone else's").unwrap();
+    let mut journal = Journal::create(&store.root, "default", "test", true).unwrap();
+    journal
+        .begin_all([(
+            Op::ReplaceFile,
+            "changed.bin".to_owned(),
+            Some("a".repeat(64)),
+            Some("b".repeat(64)),
+        )])
+        .unwrap();
+    journal.done(0).unwrap();
+    journal.commit().unwrap();
+    std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
+    let why = clear_after_restore(&store, Some(game)).unwrap_err();
+    assert!(why.contains("changed.bin"), "{why}");
+    assert!(store.root.join("cache/file").exists());
+    assert!(
+        Journal::any_damaged(&store.root).unwrap(),
+        "the damaged journal stays where it was"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn clear_cache_with_nothing_applied_leaves_the_game_folder_alone() {
+    let (root, store, game) = cache_and_game("vanilla");
+    let changed = game.join("changed.bin");
+    std::fs::write(&changed, "original").unwrap();
+    let identity = Game::locate(&store.root, game.clone()).unwrap().identity;
+    let objects = Objects {
+        root: store.root.join("baseline/objects"),
+    };
+    let mut baseline = Baseline::load_or_new(&store.root, &identity).unwrap();
+    let record = FileRecord {
+        size: 8,
+        sha256: objects.put_file(&changed).unwrap(),
+        source: Source::FirstSight,
+    };
+    baseline.files.insert("changed.bin".to_owned(), record);
+    baseline.save(&store.root).unwrap();
+    std::fs::write(&changed, "a mod installed by hand").unwrap();
+    assert_eq!(clear_after_restore(&store, Some(game)), Ok((10, None)));
+    assert_eq!(
+        std::fs::read_to_string(&changed).unwrap(),
+        "a mod installed by hand"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_journal_of_a_copy_that_is_gone_does_not_keep_the_cache() {
+    let (root, store, game) = cache_and_game("gone");
+    let changed = game.join("changed.bin");
+    std::fs::write(&changed, "a mod installed by hand").unwrap();
+    let mut journal = Journal::create(&store.root, "default", "test", true).unwrap();
+    journal.game = Some(root.join("drive/library/F1 25"));
+    journal.save().unwrap();
+    assert_eq!(clear_after_restore(&store, Some(game.clone())), Ok((10, None)));
+    assert_eq!(
+        std::fs::read_to_string(&changed).unwrap(),
+        "a mod installed by hand"
+    );
+    assert_eq!(Journal::open(&store.root).unwrap().len(), 1);
+
+    // A damaged journal is still answered for by a restore.
+    std::fs::create_dir_all(store.root.join("cache")).unwrap();
+    std::fs::write(store.root.join("cache/file"), [0; 10]).unwrap();
+    std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
+    let (freed, restored) = clear_after_restore(&store, Some(game)).unwrap();
+    assert_eq!((freed, restored.is_some()), (10, true));
+    assert!(!Journal::any_damaged(&store.root).unwrap());
+    assert_eq!(Journal::open(&store.root).unwrap().len(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_damaged_journal_stays_while_another_copy_still_has_mods() {
+    let (root, store, game) = cache_and_game("copies");
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(swofty_core::GAME_EXE), "exe").unwrap();
+    let owner = serde_json::json!({ "data": store.root });
+    std::fs::write(other.join(recovery::OWNER_FILE), owner.to_string()).unwrap();
+    let mut config = store.config();
+    config.games.added = vec![other.clone()];
+    store.save_config(&config).unwrap();
+    std::fs::create_dir_all(Journal::dir(&store.root)).unwrap();
+    std::fs::write(Journal::dir(&store.root).join("1.json"), [0; 64]).unwrap();
+
+    let why = clear_after_restore(&store, Some(game.clone())).unwrap_err();
+    assert!(why.contains(&other.display().to_string()), "{why}");
+    assert!(store.root.join("cache/file").exists());
+    assert!(Journal::any_damaged(&store.root).unwrap());
+
+    let (freed, restored) = clear_after_restore(&store, Some(other)).unwrap();
+    assert_eq!((freed, restored.is_some()), (10, true));
+    assert!(!Journal::any_damaged(&store.root).unwrap());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn clear_cache_without_a_game_folder_keeps_the_cache_while_a_journal_is_left() {
+    let (root, store, _) = cache_and_game("lost");
+    let journal = Journal::create(&store.root, "default", "test", true).unwrap();
+    assert!(clear_after_restore(&store, None).is_err());
+    assert!(store.root.join("cache/file").exists());
+    journal.close().unwrap();
+    assert_eq!(clear_after_restore(&store, None), Ok((10, None)));
+    std::fs::remove_dir_all(root).unwrap();
 }

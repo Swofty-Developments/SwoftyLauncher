@@ -7,7 +7,7 @@ first, where Programs of different scripts share every object they compile alike
 folder. Objects for the target `host` build with the host C++ compiler; a Program `when='sanitizers'` builds only
 when that compiler links -fsanitize=address,undefined. Wine tests start a fake F1_25.exe under Wine and run only in
 CI. The Wine test's cases (the CASES line of run_wine_test.sh) are scripts of their own that share one setup and run
-side by side; the group `wine` runs them all.
+side by side; the group `wine` runs them all. The F1 Manager 2024 sanitizer tests, group `f1m_san`, are split alike.
 """
 
 import glob
@@ -69,6 +69,7 @@ UNITS = [
     Unit('f1m_abi_layout', 'F1 Manager 2024 plugin ABI layout unit test'),
     Unit('activity_resume', 'Activity resume guard unit test'),
     Unit('grid_reveal', 'Grid reveal team guard unit test'),
+    Unit('popup_head', 'Popup constructor check unit test'),
     Unit('track_probe', 'Track probe set guard unit test'),
     Unit('blank_element', 'Blank UI element guard unit test'),
     Unit('reflect_delay', 'Reflection delay guard unit test'),
@@ -104,6 +105,7 @@ UNITS = [
     Unit('dred', 'GPU device removal report unit test'),
     Unit('report_text', 'Crash report section text unit test'),
     Unit('code_bytes', 'Crash report game code unit test'),
+    Unit('loader_memory', "Loader memory line unit test (private bytes, else the working set)"),
     Unit('lost_code', 'Crash at an address without code unit test'),
     Unit('hook_set', 'Core mixin set state unit test'),
     Unit('binding_policy', 'Binding drop policy unit test'),
@@ -121,6 +123,9 @@ UNITS = [
     Unit('setup_row_text', 'Setup row text over the number formatter unit test'),
     Unit('setup_steps', 'Setup steps read unit test'),
     Unit('setup_wire', 'Car setup message widths unit test'),
+    Unit('seq_pack', 'Overlay sequence pack checks (header, index, frame markers, mutated packs) unit test'),
+    Unit('seq_view', 'Overlay sequence views (what a video may cover) unit test'),
+    Unit('render_jobs', 'Addon render jobs (job id, page paths, input JSON, state files, gate record) unit test'),
     Unit('garage_slots', 'Garage slot guard unit test'),
     Unit('gp_continue', 'Grand Prix continue guard unit test'),
     Unit('gp_track', 'Grand Prix remembered-track fallback unit test'),
@@ -131,14 +136,19 @@ UNITS = [
     Unit('hud_osd', 'HUD runtime headers test'),
     Unit('career_calendar', 'Data career calendar and ratings plan unit test'),
     Unit('hub_calendar', 'Career hub calendar diagnostic unit test'),
+    Unit('time_advance', 'Stopped time advance log unit test'),
+    Unit('race_dates_warning', 'Race dates warning unit test'),
     Unit('input_devices', 'Lap host input devices table unit test'),
     Unit('lap_marks', 'Lap timing marks and lap host table unit test'),
     Unit('leaderboard_guard', 'Leaderboard guard unit test'),
     Unit('live_car', 'Live car signal mapping unit test'),
     Unit('load_stall', 'Load-stall watchdog trigger unit test'),
+    Unit('race_watch', 'Race that never gets going report unit test', 'zig'),
+    Unit('loader_lock', 'Loader lock watch unit test'),
     Unit('log_csv', 'CSV recorder unit test'),
     Unit('main_menu', 'Main menu logic unit test'),
     Unit('mem_scan', 'Memory scan helpers unit test'),
+    Unit('native_ref', 'Streamline native interface reference unit test'),
     Unit('net_trace_buffer', 'Socket trace line buffer unit test'),
     Unit('my_team_adopt', 'My Team adoption line-up plan unit test'),
     Unit('my_team_season_move', 'My Team season-end driver move guard unit test'),
@@ -191,6 +201,7 @@ UNITS = [
     Unit('ffb_reset', 'Force feedback reset guard unit test'),
     Unit('cutscene_car', 'Cutscene car guard unit test'),
     Unit('red_flag_recompute', 'Red flag recompute guard unit test'),
+    Unit('pit_stint', 'Pit strategy stint guard unit test'),
     Unit('empty_stints', 'Empty stint list guard unit test'),
     Unit('entrant_vehicle', 'Entrant vehicle guard unit test'),
     Unit('tyre_allocation_sets', 'Tyre allocation dry set check unit test'),
@@ -209,6 +220,7 @@ UNITS = [
     Unit('session_freeze', 'Session freeze watch unit test'),
     Unit('frozen_notice', 'Frozen game notice unit test'),
     Unit('session_job_probe', 'Session job list scan probe unit test'),
+    Unit('tyre_vfx', 'Tyre effect list guard unit test'),
     Unit('cutscene_wait', 'Cutscene asset wait log unit test'),
     Unit('part_pool', 'Model part pool log unit test'),
     Unit('graphics_heap', 'Graphics heap log unit test'),
@@ -228,23 +240,31 @@ UNITS = [
     Unit('unload_unstick', 'Unload unstick decision unit test'),
     Unit('grid_portrait', 'Grid portrait timeout decision unit test'),
     Unit('boot_route', 'Load-stall report front end boot route section unit test'),
+    Unit('team_hq', 'Load-stall report Team HQ scene section unit test'),
+    Unit('team_hq_waiting', 'Load-stall report waiting front end cars unit test'),
     Unit('asset_loader', 'Load-stall report asset loader and memory section unit test'),
+    Unit('report_path', 'Load-stall report makes no wait, loader or DXGI call', args=['../src/core'],
+         inputs=['src/core/diagnostics/*.cpp', 'src/core/diagnostics/*.hpp', 'src/core/diagnostics/*/*.cpp',
+                 'src/core/diagnostics/*/*.hpp']),
     Unit('setup_vm', 'Setup screen car guard unit test'),
     Unit('srv_clamp', 'Shader resource view clamp unit test'),
     Unit('srv_hook', 'Shader resource view addon callbacks unit test'),
     Unit('rtas_guard', 'Ray tracing build guard unit test'),
     Unit('removal_trace', 'GPU call trace arming, attribution and line wording unit test'),
     Unit('d3d12_probe', 'D3D12 probe device sharing unit test'),
+    Unit('callout_lock', 'Post-processing lock and addon observer calls unit test'),
     Unit('window_wait', 'Window thread wait during a stuck Present unit test'),
     Unit('refused_resize', 'Refused swapchain resize log lines unit test'),
     Unit('arm_gate', 'D3D12 arm gate unit test'),
     Unit('asset_template', 'Asset group template archives unit test'),
     Unit('fs_snapshot', 'Asset manifest file system snapshot unit test'),
     Unit('font_upload', 'Overlay font atlas upload unit test'),
+    Unit('text_box', 'Text entry box request unit test'),
     Unit('texture_check', 'Overlay texture readback check unit test'),
     Unit('overlay_fonts', 'Overlay loaded fonts, glyph atlas and concave fill unit test',
          args=['../../apps/launcher/assets/fonts/DejaVuSans.ttf', 'fonts/swofty-test-cff.otf'],
          inputs=['../apps/launcher/assets/fonts/DejaVuSans.ttf', 'test/fonts/*.otf']),
+    Unit('overlay_setup_times', 'Overlay renderer setup times line unit test'),
     Unit('lang_scope', 'String scope unit test'),
     Unit('f1_world_logic', 'F1 World list append logic unit test'),
     Unit('tile_image', 'ui.tile image template and leaf choice unit test'),
@@ -253,6 +273,7 @@ UNITS = [
     Unit('career_rnd', 'Career R&D walks, requests and transitions plan unit test'),
     Unit('stall_locks', 'Load-stall report critical section owner unit test'),
     Unit('stall_order', 'Load-stall report running-threads order unit test'),
+    Unit('stall_spin', 'Load-stall report thread samples and ring reader unit test'),
     Unit('stall_present', 'Load-stall report NVIDIA Smooth Motion line unit test'),
     Unit('stall_wheel', 'Load-stall report Thrustmaster line unit test'),
     Unit('stall_limit', 'Load-stall report time limits and window log unit test'),
@@ -274,9 +295,11 @@ UNITS = [
     Unit('track_list_guard', 'Career calendar track list guard unit test'),
     Unit('track_record', 'Round track record guard unit test'),
     Unit('season_track', 'Season document missing track event unit test'),
+    Unit('audio_zone', 'Track audio zone guard decision unit test'),
     Unit('camera_target_key', 'Camera target key guard unit test'),
     Unit('slow_load', 'Slow load guard unit test'),
     Unit('track_select', 'Track select guard confirm decision unit test'),
+    Unit('share_setup', 'Share Car Setup choice unit test'),
     Unit('track_tabs', 'Track select Base / Addon tabs unit test'),
     Unit('build_proof', 'Per-build proof gates unit test'),
     Unit('mixin_gate', 'Core mixin set gate and commit lines unit test'),
@@ -294,9 +317,12 @@ UNITS = [
     Unit('race_end_probe', 'Race end probe unit test'),
     Unit('phys_freed_body', 'Physics freed body guard unit test'),
     Unit('phys_list', 'Physics body list guard unit test'),
+    Unit('phys_island', 'Physics island count guard unit test'),
+    Unit('splitscreen_finish', 'Split-screen finish guard unit test'),
     Unit('option_condition', 'Restriction condition guard unit test'),
     Unit('ui_root_children', 'UI root children guard unit test'),
     Unit('penalty_car', 'Penalty car guard unit test'),
+    Unit('race_event_car', 'Race control car guard unit test'),
     Unit('career_steps', 'Career setup steps guard unit test'),
     Unit('track_limit', 'Track limit guard unit test'),
     Unit('mfd_pip', 'MFD page pip guard unit test'),
@@ -392,6 +418,7 @@ CONTENT = [
     Program('bc7_test', [Objects(['test/content/bc7_test.cpp'], CONTENT_FLAGS + ['-ffp-contract=off'])]),
     Program('gvdb_file_test', [Objects(['test/content/gvdb_file_test.cpp'], CONTENT_FLAGS)]),
     Program('logo_cache_test', [Objects(['test/content/logo_cache_test.cpp'], CONTENT_FLAGS)]),
+    Program('cached_archives_test', [Objects(['test/content/cached_archives_test.cpp'], CONTENT_FLAGS + ['-Ithird_party/zstd']), ZSTD]),
     Program('logo_build_test', [Objects(['test/content/logo_build_test.cpp'], CONTENT_FLAGS + ['-ffp-contract=off', '-Ithird_party/zstd']), ZSTD]),
     Program('garage_test', [Objects(['test/content/garage_test.cpp'], CONTENT_FLAGS + ['-ffp-contract=off', '-Ithird_party/zstd']), ZSTD]),
     Program('box_ui_test', [Objects(['test/content/box_ui_test.cpp'], CONTENT_FLAGS + ['-ffp-contract=off', '-Ithird_party/zstd', SDK]), ZSTD]),
@@ -417,7 +444,7 @@ SDK_OPS_FLAGS = ['-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-nulla
                  '-Wno-missing-designated-field-initializers', SDK]
 CAREER_OPS = [Program(t, [Objects([f'test/career_ops/{t}.cpp'], CAREER_OPS_FLAGS)])
               for t in ('lineup_plan_test', 'teams_plan_test', 'ops_logic_test', 'finalise_chunks_test', 'my_team_plan_test',
-               'power_units_test')] + [
+               'power_units_test', 'rival_test')] + [
     Program(f'{t}{ext}', [Objects([f'test/career_ops/{t}.cpp'], SDK_OPS_FLAGS, target)])
     for t in ('sdk_ops_test', 'sdk_ops_v4_test', 'sdk_ops_v6_test', 'sdk_ops_v7_test', 'sdk_ops_v8_test')
     for ext, target in (('', LINUX), ('.exe', WINDOWS))]
@@ -474,8 +501,10 @@ F1M = [
 F1M_SANITIZE = ['-fsanitize=address,undefined', '-fsanitize-recover=address,undefined']
 F1M_SAN_FLAGS = [f for f in F1M_FLAGS if f not in ('-O2', '-Werror', '-Wno-nullability-completeness')] + ['-O1', '-g1'] + F1M_SANITIZE
 F1M_SAN_CORE = Objects(F1M_PORTABLE, F1M_SAN_FLAGS, HOST)
-F1M_SAN = [Program(f'f1m_{t}_test_san', [Objects([f'test/f1m/{t}_test.cpp'], F1M_SAN_FLAGS, HOST), F1M_SAN_CORE],
-                   ldflags=F1M_SANITIZE + ['-pthread'], when='sanitizers') for t in ('core', 'live')]
+F1M_SAN = {t: Program(f'f1m_{t}_test_san', [Objects([f'test/f1m/{t}_test.cpp'], F1M_SAN_FLAGS, HOST), F1M_SAN_CORE],
+                      ldflags=F1M_SANITIZE + ['-pthread'], when='sanitizers') for t in ('core', 'live')}
+# The live test takes minutes with the sanitizers, so it runs in this many parts side by side.
+F1M_SAN_LIVE_PARTS = 6
 
 JSON = [
     Program('json_test.obj', [Objects(['test/json/json_test.cpp'], JSON_FLAGS, WINDOWS)], 'obj'),
@@ -533,6 +562,8 @@ SCRIPTS = [
     Script('wine_setup', 'Wine test: setup', ['bash', 'native/test/run_wine_test.sh', '--setup'], wine=True, group='wine'),
     *[Script(f'wine_{case}', f'Wine test: {case}', ['bash', 'native/test/run_wine_test.sh', '--case', case], wine=True,
              after=['wine_setup'], group='wine') for case in WINE_CASES],
+    Script('seq_player', 'Overlay sequence player (timing, slow decoder, lost file, two at once) with UBSan and TSan',
+           ['bash', 'native/test/run_seq_player_test.sh', '{out}']),
     Script('registry', 'Registry core (shared corpus, Python reference, random stacks, read benchmark)',
            ['bash', 'native/test/run_registry_test.sh', '{out}'], programs=REGISTRY),
     Script('sdk_headers', 'Standard library 1.6 headers compile test', ['{out}/sdk_headers_test'], cwd='test', programs=[
@@ -560,13 +591,16 @@ SCRIPTS = [
                    Objects(['third_party/safetyhook/safetyhook.cpp'], ['-std=c++23', '-O2', '-Ithird_party/safetyhook'], WINDOWS),
                    Objects(['third_party/safetyhook/Zydis.c'], ['-O2', '-Ithird_party/safetyhook'], WINDOWS)])]),
     Script('career_ops', 'Career operations planner and SDK calls host test', each(
-        'lineup_plan_test', 'teams_plan_test', 'finalise_chunks_test', 'my_team_plan_test', 'power_units_test', 'sdk_ops_test', 'ops_logic_test', 'sdk_ops_v4_test', 'sdk_ops_v6_test',
+        'lineup_plan_test', 'teams_plan_test', 'finalise_chunks_test', 'my_team_plan_test', 'power_units_test', 'rival_test', 'sdk_ops_test', 'ops_logic_test', 'sdk_ops_v4_test', 'sdk_ops_v6_test',
         'sdk_ops_v7_test', 'sdk_ops_v8_test'), cwd='test', programs=CAREER_OPS),
     Script('json', 'swofty::json unit test', ['bash', 'native/test/run_json_test.sh', '{out}'], programs=JSON),
     Script('f1m', 'F1 Manager 2024 native (loader gate, core, capability table, bridge, sites.h)',
            ['bash', 'native/test/run_f1m_test.sh', '{out}'], programs=F1M),
-    Script('f1m_san', 'F1 Manager 2024 core and live tests with address and undefined behaviour sanitizers',
-           ['bash', 'native/test/run_f1m_san_test.sh', '{out}'], programs=F1M_SAN),
+    Script('f1m_san_core', 'F1 Manager 2024 core test with address and undefined behaviour sanitizers',
+           ['bash', 'native/test/run_f1m_san_test.sh', '{out}', 'core'], programs=[F1M_SAN['core']], group='f1m_san'),
+    *[Script(f'f1m_san_live_{part}', f'F1 Manager 2024 live test with address and undefined behaviour sanitizers, part {part} of '
+             f'{F1M_SAN_LIVE_PARTS}', ['bash', 'native/test/run_f1m_san_test.sh', '{out}', 'live', f'{part}/{F1M_SAN_LIVE_PARTS}'],
+             programs=[F1M_SAN['live']], group='f1m_san') for part in range(1, F1M_SAN_LIVE_PARTS + 1)],
     Script('build_gate', 'Loader build gate unit test', ['bash', 'native/test/run_build_gate_test.sh']),
     Script('apply', 'Live apply paths (scheduler, put-back, context, budgets, sizing, stat ids, reports)',
            ['bash', 'native/test/run_apply_test.sh', '{out}'], programs=APPLY),
@@ -596,6 +630,10 @@ SCRIPTS = [
     Script('hud_dial_template', 'HUD dial template host test', ['bash', 'templates/hud-dial/native/test/run_test.sh']),
     Script('f1m_guard_wine', 'F1 Manager 2024 track.guard Wine test (the exception handler on a guarded load)',
            ['bash', 'native/test/run_f1m_guard_wine_test.sh'], wine=True),
+    Script('f1m_hook_slot', 'F1 Manager 2024 hook slot host test (what UE4SS reads where a hook jump leads)',
+           ['bash', 'native/test/run_f1m_hook_slot_test.sh']),
+    Script('f1m_hook_slot_wine', 'F1 Manager 2024 inline hooks Wine test (a follower of a hook jump, as UE4SS reads it)',
+           ['bash', 'native/test/run_f1m_hook_slot_wine_test.sh'], wine=True),
     Script('f1m_exit_wine', 'F1 Manager 2024 exit record Wine test (one line per way the process ends, exit codes unchanged)',
            ['bash', 'native/test/run_f1m_exit_wine_test.sh'], wine=True),
     Script('f1m_carrier_wine', 'F1 Manager 2024 loader stand-in for KeplerAPI.dll Wine test (forwarding, one loader when both proxies are there)',

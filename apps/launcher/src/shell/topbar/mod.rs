@@ -15,10 +15,11 @@ use swofty_i18n::tr;
 use crate::features::browser::{updates_game, updates_line};
 use crate::shell::tabs::{ACTIONS, Action, Cursor, Key, Row, Step, Tab, online_pages};
 use crate::shell::{Page, Shell};
+pub(crate) use fit::{StatusSpot, letters};
 pub(crate) use overflow::Link;
 
 pub(crate) use popovers::panel_shadow;
-pub(crate) use social_notices::NoticeTab;
+pub(crate) use social_notices::{NoticeTab, answerable};
 
 /// The top bar's and the section bar's heights, in layout units.
 pub(crate) const BAR_HEIGHT: f32 = 72.;
@@ -176,10 +177,10 @@ impl Shell {
                     Some(self.addon_page_links().len()).filter(|n| *n > 0),
                 ),
             ],
-            Tab::Discover | Tab::Tools => vec![
+            Tab::Discover => vec![
                 Link::new(Page::Browser, None),
                 Link::new(Page::Modpacks, None),
-                Link::new(Page::Tools, None),
+                Link::new(Page::Setups, None),
             ],
             Tab::Multiplayer if self.tt_admin() && self.games.side().is_none() => {
                 online_pages(self.nav_mp(), true)
@@ -209,7 +210,10 @@ impl Shell {
         let page = self.navigation.page;
         page == link
             || (link == Page::LibraryTools
-                && matches!(page, Page::Importer | Page::Database | Page::Section(_)))
+                && matches!(
+                    page,
+                    Page::Tools | Page::Importer | Page::Database | Page::Section(_)
+                ))
     }
 
     /// Every tool page of the game: the importer, the DB Editor and the addon sections, in the order they were linked.
@@ -293,7 +297,8 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
-        if self.navigation.page == Page::Browser && self.discover_key(ev, window, cx) {
+        if matches!(self.navigation.page, Page::Browser | Page::Modpacks) && self.discover_key(ev, window, cx)
+        {
             cx.stop_propagation();
             return;
         }

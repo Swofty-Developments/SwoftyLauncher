@@ -31,14 +31,16 @@ impl Shell {
             self.rooms.game.launching || self.launching.launch.is_some() || self.game.build.is_some();
         let after = game_after_room(state.phase.is_over(), starting)
             .map(|text| div().text_size(font_px(13.)).text_color(p.text_muted).child(text));
+        let memory = self.memory_note(state, p, cx);
         if let Some(card) = StepCard::of(state, self.rooms.leaving) {
             let headline = st
                 .problem
                 .as_ref()
                 .map_or(st.progress.label.as_str(), |problem| problem.text.as_str());
             return match self.step_card(&card, headline, state, subtitle, p, cx) {
-                Some(card) => Some(card.children(after)),
-                None => after.map(|after| self.room_card(p).child(after)),
+                Some(card) => Some(card.children(memory).children(after)),
+                None if memory.is_none() && after.is_none() => None,
+                None => Some(self.room_card(p).children(memory).children(after)),
             };
         }
         let over = state.phase.is_over();
@@ -73,6 +75,7 @@ impl Shell {
                 .gap(px(14.))
                 .child(self.status_head(st, state, p, cx))
                 .when(!over, |d| d.child(bar).child(steps))
+                .children(memory)
                 .children(after),
         )
     }

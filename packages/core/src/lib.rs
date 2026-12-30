@@ -1,15 +1,26 @@
 pub use swofty_addon::{GAME_ID, asset, builder, game, launcher, manifest, ops, view};
 
+// `eprintln!` panics when the stream can't be written, as on a full drive, and the panic takes the place of what was
+// being told. This one drops the line.
+#[cfg(not(test))]
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        let _ = $crate::write_out(std::io::stderr(), format_args!("{}\n", format_args!($($arg)*)));
+    }};
+}
+
 pub mod addons;
 pub mod cache;
 pub mod catalog;
 pub mod data;
 pub mod diagnostics;
+mod durable;
 pub mod game_folder;
 pub mod games;
 pub mod home;
 pub mod install;
 pub mod online;
+mod parallel;
 pub mod platform;
 pub mod profile;
 pub mod session;
@@ -28,6 +39,11 @@ pub use games::f1_25::{
 pub const STEAM_APP_ID: u32 = 3_059_520;
 pub const GAME_EXE: &str = swofty_addon::game::F1_25.exe();
 pub const IMAGE_BASE: u64 = 0x1_4000_0000;
+
+/// Writes to a console or log stream, for code that must go on when the stream can't be written.
+pub fn write_out(mut to: impl std::io::Write, what: std::fmt::Arguments) -> std::io::Result<()> {
+    to.write_fmt(what)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -92,6 +108,13 @@ pub enum Error {
     Dependencies(String),
     #[error("{}", no_space(drive, *need, *free))]
     NoSpace { drive: String, need: u64, free: u64 },
+    /// A write of a build found `drive` full; `data` is the data folder when it is on that drive.
+    #[error("{}", disk_full(drive, *free, data.as_deref()))]
+    DiskFull {
+        drive: String,
+        free: u64,
+        data: Option<std::path::PathBuf>,
+    },
     /// F1 25 would find less free space than it starts with: `left` bytes on `drive`, `short` too few.
     #[error("{}", no_room_to_start(drive, *left, *short))]
     NoRoomToStart { drive: String, left: u64, short: u64 },
@@ -121,6 +144,21 @@ fn no_space(drive: &str, need: u64, free: u64) -> String {
     format!(
         "not enough free space on {drive}{colon} this profile needs about {} GB, {} GB free",
         platform::disk::gb(need),
+        platform::disk::gb(free)
+    )
+}
+
+fn disk_full(drive: &str, free: u64, data: Option<&std::path::Path>) -> String {
+    let colon = if drive.ends_with(':') { "" } else { ":" };
+    let shown = data.map_or_else(String::new, |d| {
+        format!(
+            "; Settings shows what the launcher's data folder takes there ({})",
+            d.display()
+        )
+    });
+    format!(
+        "not enough free space on {drive}{colon} the build ran out of room there, {} GB free. Free room on that \
+         drive, then press Play again{shown}",
         platform::disk::gb(free)
     )
 }
@@ -475,6 +513,7 @@ pub fn damaged_state(data: &std::path::Path) -> Vec<std::path::PathBuf> {
         data.to_path_buf(),
         data.join("state"),
         data.join("state/journal"),
+        crate::game_folder::journal::Journal::retired_dir(data),
         data.join("profiles"),
     ];
     if let Ok(rd) = std::fs::read_dir(data.join("baseline")) {

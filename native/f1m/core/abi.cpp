@@ -262,7 +262,7 @@ SwoftyF1mStatus career_export(SwoftyF1mDoneFn done, void *user)
 {
     const Plugin *caller = CALLER;
     Status s = allowed(caller, SWOFTY_F1M_CAP_CAREER_LIVE, "export");
-    return to_c(s.ok() ? live().career_export(answer(done, user), nullptr, caller ? caller->addon : std::string()) : s);
+    return to_c(s.ok() ? live().career_export(answer(done, user), nullptr, career_caller(caller)) : s);
 }
 
 SwoftyF1mStatus career_import(const void *bytes, size_t size, int mode, SwoftyF1mDoneFn done, void *user)

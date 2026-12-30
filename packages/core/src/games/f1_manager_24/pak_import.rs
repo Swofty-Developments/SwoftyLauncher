@@ -74,6 +74,12 @@ pub struct SetInfo {
 }
 
 fn extension(path: &Path) -> Option<&'static str> {
+    if path
+        .file_name()
+        .is_some_and(|n| crate::games::is_apple_double(&n.to_string_lossy()))
+    {
+        return None;
+    }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     EXTENSIONS.iter().find(|e| **e == ext).copied()
 }
@@ -993,6 +999,14 @@ mod tests {
         writer.write_set(dir, &PakWriter::new("../../../")).unwrap()
     }
 
+    #[test]
+    fn an_apple_double_file_is_no_part_of_a_set() {
+        let files = [PathBuf::from("m/Livery_P.pak"), PathBuf::from("m/._Livery_P.pak")];
+        assert!(!is_loose(&files[1]));
+        let stems: Vec<String> = sets_in(&files).into_iter().map(|s| s.stem).collect();
+        assert_eq!(stems, ["Livery_P"]);
+    }
+
     fn zip_of(path: &Path, files: &[(&str, Vec<u8>)]) {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
         for (name, bytes) in files {
@@ -1477,6 +1491,7 @@ mod tests {
 
     #[test]
     fn a_circuit_imported_again_keeps_its_id_and_another_gets_its_own() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let d = Dir::new("again");
         let store = Store::new(&d.sub("data"));
         let one = d.sub("one/~Sepang30");

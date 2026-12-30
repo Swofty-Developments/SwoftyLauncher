@@ -485,7 +485,10 @@ pub fn target(schema: Option<&Value>, r: &Record) -> Option<String> {
         return None;
     }
     if r.registry == "track" && by == "slot" && r.data.get("slot").and_then(Value::as_str) == Some("new") {
-        return None;
+        return match crate::games::f1_manager_24::native::api_on() {
+            true => None,
+            false => Some(format!("new {}", r.data.get("id")?)),
+        };
     }
     match by.as_str() {
         "$key" => Some(r.key.clone()),

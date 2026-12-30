@@ -196,7 +196,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                 if !p.is_vanilla() {
                     let (note, found) = timings.time("textures", || {
                         short_textures(&p, &installed, |build, enabled| {
-                            build.known_short_textures(&store, enabled)
+                            build.known_short_textures(&store, &p.name, enabled)
                         })
                     });
                     notes.extend(note);
@@ -224,7 +224,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                 });
                 if !p.is_vanilla() && !any_room {
                     let (missing, line) = timings.time("career tracks", || {
-                        missing_career_tracks(&store, &game, build_id, &p, &all, steam_saves_once)
+                        missing_career_tracks(&store, &game, build_id, &p, &all, steam_saves_once, any_room)
                     });
                     career_tracks = missing;
                     lines.extend(line);
@@ -300,7 +300,7 @@ fn room_addons(
     notes: &mut Vec<Note>,
     lines: &mut Vec<String>,
 ) -> Option<String> {
-    let listing = || matching::listing_now(&store.root);
+    let listing = || matching::listing_for_installed(store);
     let built = matching::is_room_profile(profile);
     let checked = match built {
         true => matching::turn_off_barred(store, profile, listing),
@@ -327,12 +327,12 @@ pub(crate) fn room_stop(left_off: &[LeftOff]) -> String {
     if left_off.iter().any(|l| l.why == Barred::Unreachable) {
         let names: Vec<&str> = left_off.iter().map(|l| l.name.as_str()).collect();
         return trf!(
-            "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.",
+            "Discover can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.",
             names = names.join(", ")
         );
     }
     trf!(
-        "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}",
+        "Rooms take cosmetic addons only as Discover installs them. Turn these off or fix them, then retry: {addons}",
         addons = barred_lines(left_off).join("; ")
     )
 }
@@ -576,6 +576,7 @@ fn missing_career_tracks(
     profile: &swofty_core::profile::Profile,
     std16: &std::collections::BTreeMap<String, swofty_core::stdlib::deps::Std>,
     steam_saves_once: bool,
+    any_room: bool,
 ) -> (Vec<MissingRound>, Option<String>) {
     let identity =
         match swofty_core::game_folder::baseline::Identity::detect_cached(&store.root, game, build_id) {
@@ -596,7 +597,8 @@ fn missing_career_tracks(
     };
     let launcher_saves = profile.launcher_saves && !steam_saves_once;
     let saved = swofty_core::stdlib::careers::list_save(&store.root, &profile.name, launcher_saves, &game);
-    let found = match swofty_core::build::career_tracks(store, &profile.name, &game, std16, &saved) {
+    let found = match swofty_core::build::career_tracks(store, &profile.name, &game, std16, &saved, any_room)
+    {
         Ok(found) => found,
         Err(e) => {
             let mut line = String::new();
@@ -657,7 +659,7 @@ fn unanswered(
     missing: &[MissingRound],
     accepted: &std::collections::BTreeMap<String, BTreeSet<String>>,
 ) -> Vec<MissingRound> {
-    let known = |r: &MissingRound| accepted.get(&r.key).is_some_and(|a| a.contains(&r.answer()));
+    let known = |r: &MissingRound| accepted.get(&r.key).is_some_and(|a| r.answered(a));
     let open: BTreeSet<&str> = missing
         .iter()
         .filter(|r| !known(r))
@@ -684,15 +686,41 @@ pub(crate) fn career_track_line(r: &MissingRound) -> String {
         Some(track) => track.clone(),
         None => trf!("a track Swofty doesn't know (number {id})", id = r.id),
     };
-    let why = match r.why {
-        Why::Off => tr("its addon is off"),
-        Why::NotInstalled => tr("its addon isn't installed"),
-        Why::NoRoom => tr("the game has no room for it"),
-        Why::NotAdded => tr("its addon can't add it"),
+    let why = match &r.why {
+        Why::Off => tr("its addon is off").to_owned(),
+        Why::NotInstalled => tr("its addon isn't installed").to_owned(),
+        Why::OtherCopy(addon) if r.current => trf!(
+            "the career was made with another copy of this track. The career is at this weekend, so Career Editor can't change \
+             it: if you load it like this, it is raced at Melbourne, not at the one from {addon}, and saving keeps that",
+            addon = addon
+        ),
+        Why::OtherCopy(addon) => trf!(
+            "the career was made with another copy of this track; with the career loaded, choose the one from {addon} with Replace track in Career Editor before that round",
+            addon = addon
+        ),
+        Why::NoRoom => tr("the game has no room for it").to_owned(),
+        Why::NotAdded => tr("its addon can't add it").to_owned(),
+        Why::Moved if r.current => tr(
+            "its number on this PC has changed. The career is at this weekend, so Career Editor can't change it: if you load it \
+             like this, it is raced at Melbourne, and saving keeps that",
+        )
+        .to_owned(),
         Why::Moved => tr(
             "its number on this PC has changed; with the career loaded, choose it again with Replace track in Career Editor before that round",
-        ),
-        Why::Unknown => tr("no addon on this PC has it"),
+        )
+        .to_owned(),
+        Why::Unknown if r.current => tr(
+            "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone. The career is \
+             at this weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, and saving \
+             keeps that",
+        )
+        .to_owned(),
+        Why::Unknown => tr(
+            "no addon on this PC has it: the career was probably started on another PC, or its track addon is gone. Unless you \
+             load the career and choose a track with Replace track in Career Editor before that round, it is raced at Melbourne, \
+             and the save keeps that",
+        )
+        .to_owned(),
     };
     trf!(
         "{career}, round {round}: {track}, {why}",
@@ -986,14 +1014,14 @@ fn withdrawn_note(labels: &[String]) -> Note {
         [one] => Note::warning(
             &trf!("{addon} was withdrawn", addon = one),
             trf!(
-                "{addon} was withdrawn from the Addon Browser. Turn it off on the Addons page.",
+                "{addon} was withdrawn from Discover. Turn it off on the Addons page.",
                 addon = one
             ),
         ),
         _ => Note::warning(
             tr("Withdrawn addons are on"),
             trf!(
-                "{addons} were withdrawn from the Addon Browser. Turn them off on the Addons page.",
+                "{addons} were withdrawn from Discover. Turn them off on the Addons page.",
                 addons = list
             ),
         ),
@@ -1046,8 +1074,8 @@ pub(crate) fn late_textures(store: &Store, profile: &str) -> (Option<Note>, Vec<
     }
     let mut warn = false;
     let (note, lines) = short_textures(&p, &installed, |build, enabled| {
-        let known = build.known_short_textures(store, enabled);
-        let all = build.short_textures(store, enabled);
+        let known = build.known_short_textures(store, profile, enabled);
+        let all = build.short_textures(store, profile, enabled);
         warn = all
             .iter()
             .any(|s| s.fault == TextureFault::Short && !known.contains(s));
@@ -1086,14 +1114,14 @@ fn lonely_note(base: &str, family: &[String]) -> Note {
     let more = family.len().saturating_sub(4);
     let body = if more > 0 {
         trf!(
-            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in the Addon Browser, such as {shown} and {more} more, and turn it on.",
+            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in Discover, such as {shown} and {more} more, and turn it on.",
             base = base,
             shown = shown,
             more = more
         )
     } else {
         trf!(
-            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in the Addon Browser, such as {shown}, and turn it on.",
+            "{base} is on, but none of its addons are, so it adds nothing to pick on its own. Install at least one in Discover, such as {shown}, and turn it on.",
             base = base,
             shown = shown
         )
@@ -1124,12 +1152,15 @@ fn registry(
     }) {
         Ok(plan) => plan,
         Err(swofty_core::Error::AddonConflict { addon, other }) => {
-            return Verdict::Stop(conflict_stop(&addon, &other));
+            let list = careers::read(&careers::data_path(&store.root));
+            let needed = conflict_careers(&list, profile, installed, [&addon, &other]);
+            return Verdict::Stop(conflict_stop(&addon, &other) + &needed);
         }
         Err(_) => return Verdict::Go,
     };
     let report = timings.time("deps check", || {
-        deps::for_order(&profile.name, &plan.order, installed, all)
+        let discover = swofty_core::profile::resolver::Discover::saved(&store.root);
+        deps::for_order(&profile.name, &plan.order, installed, all, &discover)
     });
     let findings = report.findings.iter().map(finding_note).collect();
     assemble(findings, report.stop_text(), notes)
@@ -1142,6 +1173,50 @@ fn conflict_stop(addon: &str, other: &str) -> String {
         addon = addon,
         other = other
     )
+}
+
+/// Under a conflict, a line for each of the two addons that careers need, so the one turned off is not theirs.
+fn conflict_careers(
+    list: &[swofty_core::stdlib::careers::Career],
+    profile: &swofty_core::profile::Profile,
+    installed: &std::collections::BTreeMap<String, swofty_core::manifest::AddonManifest>,
+    named: [&str; 2],
+) -> String {
+    let mut out = String::new();
+    for label in named {
+        let Some(id) = profile.enabled().find(|id| {
+            installed
+                .get(*id)
+                .is_some_and(|m| label == m.name || label == format!("{} ({id})", m.name))
+        }) else {
+            continue;
+        };
+        let needing = swofty_core::stdlib::careers::needing(list, id);
+        if needing.is_empty() {
+            continue;
+        }
+        let mut names: Vec<&str> = needing
+            .iter()
+            .take(3)
+            .map(|c| {
+                if c.label.is_empty() {
+                    c.career.as_str()
+                } else {
+                    c.label.as_str()
+                }
+            })
+            .collect();
+        if needing.len() > 3 {
+            names.push("…");
+        }
+        out.push('\n');
+        out.push_str(&trf!(
+            "Careers that need {addon}: {careers}",
+            addon = label,
+            careers = names.join("; ")
+        ));
+    }
+    out
 }
 
 fn vanilla_note(using: usize) -> Option<Note> {
@@ -1373,7 +1448,7 @@ mod tests {
         assert_eq!(one.title, "BMW 2026 Testing 1.0.7 was withdrawn");
         assert_eq!(
             one.body,
-            "BMW 2026 Testing 1.0.7 was withdrawn from the Addon Browser. Turn it off on the Addons page."
+            "BMW 2026 Testing 1.0.7 was withdrawn from Discover. Turn it off on the Addons page."
         );
         assert_eq!(one.level, NoteLevel::Warning);
         assert!(one.sticky);
@@ -1381,7 +1456,7 @@ mod tests {
         assert_eq!(two.title, "Withdrawn addons are on");
         assert_eq!(
             two.body,
-            "A 1.0.0, B 2.0.0 were withdrawn from the Addon Browser. Turn them off on the Addons page."
+            "A 1.0.0, B 2.0.0 were withdrawn from Discover. Turn them off on the Addons page."
         );
     }
 
@@ -1749,6 +1824,7 @@ mod tests {
             track: track.map(str::to_owned),
             id,
             why,
+            current: false,
         }
     }
 
@@ -1779,6 +1855,37 @@ mod tests {
         found.missing[0].key = "a".into();
         found.missing.push(missing_round("a", 12, 90, None, Why::Unknown));
         assert_eq!(super::unanswered(&found.missing, &accepted), found.missing);
+    }
+
+    #[test]
+    fn play_keeps_no_answer_for_an_unknown_track_at_the_current_round() {
+        let mut round = missing_round("a", 3, 55, None, Why::Unknown);
+        let kept = std::collections::BTreeMap::from([("a".to_owned(), BTreeSet::from([round.answer()]))]);
+        assert!(super::unanswered(std::slice::from_ref(&round), &kept).is_empty());
+        round.current = true;
+        assert!(!round.lasting());
+        assert_eq!(super::unanswered(std::slice::from_ref(&round), &kept).len(), 1);
+        round.why = Why::Off;
+        assert!(round.lasting());
+    }
+
+    #[test]
+    fn play_asks_again_when_the_reason_a_track_is_missing_changes() {
+        let mut round = missing_round("a", 3, 48, Some("Mugello"), Why::NotInstalled);
+        let old =
+            std::collections::BTreeMap::from([("a".to_owned(), BTreeSet::from(["48:Mugello".to_owned()]))]);
+        assert!(super::unanswered(std::slice::from_ref(&round), &old).is_empty());
+        round.why = Why::OtherCopy("Tuscany".into());
+        assert_eq!(super::unanswered(std::slice::from_ref(&round), &old).len(), 1);
+
+        let mut new = old.clone();
+        new.get_mut("a").unwrap().insert(round.answer());
+        assert!(super::unanswered(std::slice::from_ref(&round), &new).is_empty());
+        round.why = Why::Off;
+        let other = std::collections::BTreeMap::from([("a".to_owned(), BTreeSet::from([round.answer()]))]);
+        assert!(super::unanswered(std::slice::from_ref(&round), &other).is_empty());
+        round.why = Why::NotInstalled;
+        assert_eq!(super::unanswered(std::slice::from_ref(&round), &other).len(), 1);
     }
 
     #[test]
@@ -1816,7 +1923,39 @@ mod tests {
         assert_eq!(
             line(None, Why::Unknown),
             "Driver Career 26 (Career Save 1), round 3: a track Swofty doesn't know (number 48), no addon on this PC \
-             has it"
+             has it: the career was probably started on another PC, or its track addon is gone. Unless you load the career \
+             and choose a track with Replace track in Career Editor before that round, it is raced at Melbourne, and the \
+             save keeps that"
+        );
+        let mut round = missing_round("a", 3, 48, None, Why::Unknown);
+        round.current = true;
+        assert_eq!(
+            super::career_track_line(&round),
+            "Driver Career 26 (Career Save 1), round 3: a track Swofty doesn't know (number 48), no addon on this PC \
+             has it: the career was probably started on another PC, or its track addon is gone. The career is at this \
+             weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, and saving \
+             keeps that"
+        );
+    }
+
+    #[test]
+    fn a_moved_or_copied_track_at_the_current_round_is_said_to_race_melbourne() {
+        let line = |why| {
+            let mut round = missing_round("a", 3, 48, Some("Mugello"), why);
+            round.current = true;
+            super::career_track_line(&round)
+        };
+        assert_eq!(
+            line(Why::Moved),
+            "Driver Career 26 (Career Save 1), round 3: Mugello, its number on this PC has changed. The career is at this \
+             weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, and saving keeps \
+             that"
+        );
+        assert_eq!(
+            line(Why::OtherCopy("Tuscany".into())),
+            "Driver Career 26 (Career Save 1), round 3: Mugello, the career was made with another copy of this track. The \
+             career is at this weekend, so Career Editor can't change it: if you load it like this, it is raced at Melbourne, \
+             not at the one from Tuscany, and saving keeps that"
         );
     }
 
@@ -2162,12 +2301,12 @@ mod tests {
         };
         assert_eq!(
             room_stop(&[left("Seats", Barred::NotListed), left("Helmet", Barred::Changed)]),
-            "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, \
-             then retry: Seats: not in the Addon Browser; Helmet: files changed since it was installed"
+            "Rooms take cosmetic addons only as Discover installs them. Turn these off or fix them, \
+             then retry: Seats: not in Discover; Helmet: files changed since it was installed"
         );
         assert_eq!(
             room_stop(&[left("Seats", Barred::Unreachable)]),
-            "The Addon Browser can't be reached, so these addons can't be checked: Seats. Try again later, \
+            "Discover can't be reached, so these addons can't be checked: Seats. Try again later, \
              or turn them off."
         );
     }

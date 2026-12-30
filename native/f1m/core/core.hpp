@@ -78,6 +78,9 @@ struct Env {
     std::string release_cards_env;
     // SWOFTY_F1M_API from the environment: "off" or "0" leaves an addon only the capabilities the launcher armed for it.
     std::string api_env;
+    // SWOFTY_F1M_ROOM_START_FUEL from the environment: "1" starts another player's car in a race with the fuel that
+    // player chose; anything else only logs what each car starts with.
+    std::string start_fuel_env;
     // Scans the rows (only those named, when given) in place of the exe's image, for the host tests.
     std::function<std::vector<RowResult>(const std::set<std::string> *only)> scan;
     // A row with a signature for this build that did not match is scanned again every retry_interval_ms for up to
@@ -127,7 +130,7 @@ public:
     // Refused for a call that `addon` may not make in the room this game was started for; ok without a room.
     Status room_allows(std::string_view capability, std::string_view method, std::string_view addon) const;
     // Whose a call that changes the career or its slots is: `addon`'s, or nobody's in a multiplayer room.
-    std::string career_caller(const std::string &addon) const { return in_room() ? std::string() : addon; }
+    std::string career_caller(const std::string &addon) const { return in_room() || !inputs_.on_demand ? std::string() : addon; }
     // Gives back what `addon` has of the capability; every one with an empty name.
     void release(std::string_view capability, const std::string &addon);
 

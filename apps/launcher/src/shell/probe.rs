@@ -5,7 +5,8 @@ use crate::shell::notices::{Notification, Notify};
 use gpui_kit::*;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use swofty_core::diagnostics::start_memory::Shortage;
+use swofty_core::diagnostics::live_memory;
+use swofty_core::diagnostics::start_memory::{self, Level, Shortage};
 use swofty_core::game::GameId;
 use swofty_core::game_folder::busy::Busy;
 use swofty_core::game_folder::recovery::{self, Blocked};
@@ -113,13 +114,14 @@ impl Shell {
         }
         let same = matches!((&self.low_memory, &now), (Some(was), Some(now)) if was.same_kind(now));
         if !same {
-            let left = swofty_core::diagnostics::live_memory::now().unwrap_or_default();
+            let left = live_memory::now().unwrap_or_default();
+            let windows = live_memory::windows();
             let when = if running {
                 "with the game running"
             } else {
                 "before Play"
             };
-            crate::app::app_log::note(&format!("memory {when}: short {now:?}; {left}"));
+            crate::app::app_log::note(&format!("memory {when}: short {now:?}; {left}{windows}"));
         }
         self.low_memory = now;
         cx.notify();
@@ -131,7 +133,21 @@ impl Shell {
             .low_memory
             .as_ref()
             .filter(|short| short.game == self.games.active);
-        super::play_bar::low_memory::line(self.last_start_ran_out(), short)
+        super::play_bar::low_memory::line(self.last_start_ran_out(), short, start_memory::days_up())
+    }
+
+    /// What a room's start of F1 25 falls short of, None for a tight fit, which many sessions get through.
+    pub(crate) fn room_short_of_memory(&self) -> Option<&Shortage> {
+        self.low_memory
+            .as_ref()
+            .filter(|short| short.game == GameId::F1_25 && short.level != Level::Tight)
+            .filter(|_| crate::features::multiplayer::warns_of_memory())
+    }
+
+    /// The memory lines for the room page.
+    pub(crate) fn room_memory_line(&self) -> Option<super::play_bar::low_memory::MemoryLine> {
+        let short = self.room_short_of_memory()?;
+        super::play_bar::low_memory::line(self.last_start_ran_out(), Some(short), start_memory::days_up())
     }
 
     /// Whether F1 25 is the game Play starts and its last start ran out of memory.
@@ -214,6 +230,7 @@ impl Shell {
         Crashes::watch(self, probe.session.as_ref(), cx);
         self.game.session = probe.session;
         self.update_discord_presence();
+        crate::features::ads::release::from_probe(self, cx);
         self.db_poll(cx);
         let live = was_live || self.launching.launch.is_some();
         if live

@@ -2,6 +2,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+
+#include <swofty/mixin.hpp>
 #include <tlhelp32.h>
 
 #include <algorithm>
@@ -22,6 +24,7 @@
 #include "core/diagnostics/crash/stall_locks_logic.hpp"
 #include "core/diagnostics/crash/stall_order_logic.hpp"
 #include "core/diagnostics/crash/stall_report.hpp"
+#include "core/diagnostics/crash/stall_spin_logic.hpp"
 #include "core/diagnostics/crash/stall_walk.hpp"
 #include "core/diagnostics/crash/stall_present_logic.hpp"
 #include "core/diagnostics/crash/stall_wheel_logic.hpp"
@@ -29,8 +32,11 @@
 #include "core/diagnostics/asset_loader.hpp"
 #include "core/diagnostics/boot_route.hpp"
 #include "core/diagnostics/graphics_heap.hpp"
+#include "core/diagnostics/loader_lock_watch.hpp"
 #include "core/diagnostics/session_loader.hpp"
+#include "loader/data_folder.h"
 #include "core/runtime/loader/introspection.hpp"
+#include "core/runtime/runtime.hpp"
 
 namespace crash {
 
@@ -45,6 +51,7 @@ namespace {
 
 constexpr int STALL_THREADS = 384, STALL_FRAMES = 40, KEEP_STALLS = 4;
 constexpr size_t STALL_TEXT = size_t(3) << 20;
+constexpr size_t SAMPLE_ROOM = size_t(256) << 10; // kept free of the report for the samples appended to it
 
 struct Sampled {
     DWORD tid, error;
@@ -92,20 +99,6 @@ const char *wait_kind(const Sampled &s, char *w, size_t cap)
         }
     }
     return nullptr;
-}
-
-DWORD loader_lock_owner(LONG &recursion)
-{
-    auto teb = reinterpret_cast<uintptr_t>(NtCurrentTeb());
-    uintptr_t peb = *reinterpret_cast<uintptr_t *>(teb + 0x60);
-    recursion = 0;
-    if (!readable(peb + 0x110, 8))
-        return 0;
-    auto cs = *reinterpret_cast<const RTL_CRITICAL_SECTION *const *>(peb + 0x110);
-    if (!cs || !readable(uintptr_t(cs), sizeof *cs))
-        return 0;
-    recursion = cs->RecursionCount;
-    return DWORD(uintptr_t(cs->OwningThread));
 }
 
 void stall_regs(const CONTEXT &c, uint64_t *r)
@@ -173,6 +166,34 @@ struct HoldGuard {
 
 constinit HoldGuard hold_guard;
 
+// The thread's name as GetThreadDescription gives it, without the copy that takes from the process heap.
+void thread_name(HANDLE thread, char *out, int cap)
+{
+    constexpr int NAME_INFORMATION = 38; // ThreadNameInformation
+    struct Name {
+        USHORT length, maximum;
+        wchar_t *text;
+        wchar_t chars[1];
+    };
+    static union {
+        Name head;
+        unsigned char room[offsetof(Name, chars) + 0x10000]; // the longest a UNICODE_STRING holds
+    } name_buffer;
+    Name &name = name_buffer.head;
+    ULONG used = 0;
+    if (process.query_thread(thread, NAME_INFORMATION, &name_buffer, sizeof name_buffer, &used) < 0 || !name.text || !name.length)
+        return;
+    // Every character is a byte or more, so the first cap - 1 of them fill the output.
+    static char utf8[3 * sizeof(Sampled::desc)];
+    const int chars = std::min(name.length / int(sizeof(wchar_t)), cap - 1);
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, name.text, chars, utf8, int(sizeof utf8), nullptr, nullptr);
+    if (bytes <= 0)
+        return;
+    const size_t keep = runtime::stall_order::utf8_cut(utf8, size_t(bytes), size_t(cap - 1));
+    memcpy(out, utf8, keep);
+    out[keep] = 0;
+}
+
 // The number of threads, or -1 without a thread list. cut counts the ones the time limit left unread.
 int stall_sample(uint64_t began, int &cut)
 {
@@ -199,14 +220,10 @@ int stall_sample(uint64_t began, int &cut)
     CloseHandle(snap);
     for (int i = 0; i < n && !sl::over(began, GetTickCount64()); i++) {
         Sampled &s = stall_threads[i];
-        HANDLE h = process.thread_description ? OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, s.tid) : nullptr;
+        HANDLE h = process.query_thread ? OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, s.tid) : nullptr;
         if (!h)
             continue;
-        PWSTR d = nullptr;
-        if (SUCCEEDED(process.thread_description(h, &d)) && d) {
-            WideCharToMultiByte(CP_UTF8, 0, d, -1, s.desc, sizeof s.desc - 1, nullptr, nullptr);
-            LocalFree(d);
-        }
+        thread_name(h, s.desc, sizeof s.desc);
         CloseHandle(h);
     }
     auto &hold = hold_guard.hold;
@@ -375,7 +392,9 @@ void stall_threads_text(int n)
         const char *wait = s.walked ? wait_kind(s, kind, sizeof kind) : nullptr;
         t.put("thread %lu%s%s%s, priority %ld, cpu %llu ms%s%s%s%s\n", (unsigned long)s.tid, s.desc[0] ? " \"" : "", s.desc,
               s.desc[0] ? "\"" : "", s.priority, (unsigned long long)s.cpu_ms,
-              s.self_thread ? " (the load-stall watchdog, not suspended)" : "",
+              !s.self_thread                                 ? ""
+              : s.tid == runtime::loader_lock_watch_thread() ? " (the loader lock watch, not suspended)"
+                                                             : " (the load-stall watchdog, not suspended)",
               s.writer_thread ? " (the crash report writer, not suspended)" : "", wait ? ", waiting in " : "", wait ? wait : "");
         if (s.self_thread || s.writer_thread)
             continue;
@@ -468,8 +487,10 @@ void stall_core_text(int n)
         for (int f = 0; f < src.frames; f++) {
             const Mod *m = modules.at(src.rip[f]);
             bool core = m && process.self && m->base == reinterpret_cast<uintptr_t>(process.self);
-            std::string owner = !m ? core_code_owner(src.rip[f]) : std::string();
-            if (!core && owner.empty())
+            char owner[256] = {};
+            if (!m)
+                core_code_owner_into(src.rip[f], owner, sizeof owner);
+            if (!core && !owner[0])
                 continue;
             stall_frame(w, sizeof w, src.rip[f]);
             t.put("  thread %lu frame #%d: %s\n", (unsigned long)s.tid, f, w);
@@ -479,8 +500,8 @@ void stall_core_text(int n)
     }
     if (!shown)
         t.put("  none\n");
-    LONG recursion = 0;
-    DWORD owner = loader_lock_owner(recursion);
+    long recursion = 0;
+    DWORD owner = runtime::loader_lock_owner(recursion);
     if (owner)
         t.put("  the loader lock is held by thread %lu (recursion %ld)\n", (unsigned long)owner, recursion);
     else
@@ -536,7 +557,7 @@ void stall_locks_text(int n)
         for (int j = 0; j < n; j++)
             if (tids[j] == cs.owner)
                 owner[i] = j;
-        where_into(w, sizeof w, v[at], true);
+        where_into(w, sizeof w, v[at], true, true);
         t.put("  thread %lu waits for %016llx (%s), held by thread %lu (recursion %ld)\n", (unsigned long)s.tid,
               (unsigned long long)v[at], w, (unsigned long)cs.owner, (long)cs.recursion);
     }
@@ -566,12 +587,120 @@ void stall_trail_text()
         t.put("  none\n");
 }
 
-bool create_stall(const std::wstring &dir, const char *stamp, wchar_t *path, HANDLE &f)
+// Whether this build has the ring wait: 0 not scanned, 1 found, 2 not.
+constinit std::atomic<int> ring_state{0};
+
+bool copy_memory(uint64_t at, void *out, size_t n)
+{
+    SIZE_T got = 0;
+    return at && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(at), out, n, &got) && got == n;
+}
+
+bool samples_on()
+{
+    char v[8] = {};
+    DWORD n = GetEnvironmentVariableA("SWOFTY_STALL_SAMPLES", v, sizeof v);
+    return !(n && n < sizeof v && !strcmp(v, "0"));
+}
+
+// Nothing between the suspension and the resume allocates, logs or takes a lock.
+bool sample_thread(DWORD tid, uint64_t &rip, uint64_t &rdi)
+{
+    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
+    if (!h)
+        return false;
+    if (SuspendThread(h) == DWORD(-1)) {
+        CloseHandle(h);
+        return false;
+    }
+    hold_guard.hold.take(h, GetTickCount64());
+    alignas(16) CONTEXT ctx{};
+    ctx.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    const bool got = GetThreadContext(h, &ctx);
+    hold_guard.hold.let_go([] { Sleep(0); });
+    CloseHandle(h);
+    rip = ctx.Rip;
+    rdi = ctx.Rdi;
+    return got;
+}
+
+void sample_text(DWORD tid, int round, uint64_t rip)
+{
+    Text &t = stall_text;
+    char w[512];
+    stall_frame(w, sizeof w, rip);
+    t.put("thread %lu sample %d: %s", (unsigned long)tid, round + 1, w);
+    if (const Mod *m = modules.at(rip)) {
+        t.put(", rva 0x%llx", (unsigned long long)(rip - m->base));
+        DWORD64 base = 0;
+        if (PRUNTIME_FUNCTION f = stall_lookup(rip, &base))
+            t.put(", function starts at rva 0x%lx", (unsigned long)primary(f, base)->BeginAddress);
+    }
+    t.put("\n");
+}
+
+// Appends the section to stall_text, after the report's text. False when there is no thread to sample.
+bool stall_samples_text(int n)
+{
+    namespace sp = runtime::stall_spin;
+    static runtime::stall_order::Thread order[STALL_THREADS];
+    static bool looping[STALL_THREADS];
+    static char rings[sp::kThreads][4096];
+    static char ring[4096];
+    static sp::Ring seen;
+    char kind[64];
+    for (int i = 0; i < n; i++) {
+        const Sampled &s = stall_threads[i];
+        order[i].read = s.walked && !s.self_thread && !s.writer_thread;
+        order[i].waiting = order[i].read && wait_kind(s, kind, sizeof kind);
+        order[i].game = order[i].read && s.kept.frame >= 0;
+        looping[i] = order[i].read && s.frames > 0 && sp::in_loop(copy_memory, s.rip[0]);
+    }
+    int picked[sp::kThreads];
+    const int k = sp::pick(order, looping, n, picked);
+    if (!k)
+        return false;
+    Text &t = stall_text;
+    t.put("\n== %d thread(s) not in a wait, sampled %d times %u ms apart\n", k, sp::kSamples, sp::kSampleMs);
+    for (int j = 0; j < k; j++)
+        rings[j][0] = 0;
+    if (ring_state.load() == 2)
+        t.put("ring wait: not available on this build\n");
+    sp::sample_rounds(
+        k,
+        [&](int j, uint64_t &rip, uint64_t &rdi) {
+            hold_guard.watch(true);
+            capture.stall_tid = GetCurrentThreadId();
+            const bool got = sample_thread(stall_threads[picked[j]].tid, rip, rdi);
+            capture.stall_tid = 0;
+            hold_guard.watch(false);
+            return got;
+        },
+        [&](int j, int round, uint64_t rip, uint64_t rdi) {
+            sample_text(stall_threads[picked[j]].tid, round, rip);
+            if (!sp::in_loop(copy_memory, rip))
+                return;
+            sp::read_ring(copy_memory, rdi, seen);
+            sp::ring_text(seen, ring, sizeof ring);
+            if (strcmp(ring, rings[j])) {
+                t.put("    in the ring wait\n%s", ring);
+                strcpy(rings[j], ring);
+            } else
+                t.put("    in the ring wait, its ring unchanged\n");
+        },
+        [&](int j, int round) {
+            t.put("thread %lu sample %d: not read\n", (unsigned long)stall_threads[picked[j]].tid, round + 1);
+        },
+        [] { Sleep(sp::kSampleMs); }, [] { return bool(report_writer.claimed); });
+    return true;
+}
+
+bool create_stall(const wchar_t *dir, const char *stamp, wchar_t *path, HANDLE &f)
 {
     for (int i = 0; i < 100; i++) {
         wchar_t name[64];
         swprintf(name, 64, i ? L"stall-%hs-%d.txt" : L"stall-%hs.txt", stamp, i + 1);
-        swprintf(path, MAX_PATH, L"%ls%ls", dir.c_str(), name);
+        swprintf(path, MAX_PATH, L"%ls%ls", dir, name);
         f = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (f != INVALID_HANDLE_VALUE)
             return true;
@@ -588,6 +717,15 @@ bool create_stall(const std::wstring &dir, const char *stamp, wchar_t *path, HAN
 namespace runtime {
 
 void stall_report_arm() { crash::hold_guard.arm(); }
+
+void stall_ring_setup()
+{
+    uintptr_t at = 0;
+    const bool found = swofty::api->scan(".xtls", stall_spin::kLoopPattern, &at) >= 1 && at;
+    if (!found)
+        swofty::log("[stall] ring wait: not available on this build");
+    crash::ring_state.store(found ? 1 : 2);
+}
 
 bool stall_report(int index, int max, const char *why, const char *state)
 {
@@ -617,6 +755,7 @@ bool stall_report(int index, int max, const char *why, const char *state)
     Text &t = stall_text;
     t.n = 0;
     t.b[0] = 0;
+    t.cap = STALL_TEXT - SAMPLE_ROOM;
     char now[32], stamp[32];
     local_stamp(now, sizeof now, false);
     local_stamp(stamp, sizeof stamp, true);
@@ -639,7 +778,11 @@ bool stall_report(int index, int max, const char *why, const char *state)
     if (t.n + 1 < t.cap)
         t.n += runtime::boot_route_report(t.b + t.n, t.cap - t.n, stall_frame);
     if (t.n + 1 < t.cap)
+        t.n += runtime::team_hq_report(t.b + t.n, t.cap - t.n);
+    if (t.n + 1 < t.cap)
         t.n += runtime::asset_loader_report(t.b + t.n, t.cap - t.n);
+    if (t.n + 1 < t.cap)
+        t.n += runtime::core_locks_report(t.b + t.n, t.cap - t.n);
     if (n < 0)
         t.put("\n== Threads\n  the thread list is not available (error %lu)\n", GetLastError());
     else {
@@ -667,31 +810,53 @@ bool stall_report(int index, int max, const char *why, const char *state)
     for (int i = 0; i < modules.nmods; i++)
         t.put("  %016llx %10llx  %s\n", (unsigned long long)modules.mods[i].base, (unsigned long long)modules.mods[i].size,
               modules.mods[i].name);
+    const bool full = t.n + 1 >= t.cap;
+    t.cap = STALL_TEXT;
+    if (full)
+        t.put("\n== The report is cut here: its text filled the buffer\n");
+    // Nothing is logged and nothing is taken from the heap until the file holds the report: another thread may hold the
+    // log's lock or the heap's for good.
     wchar_t path[MAX_PATH] = {};
     HANDLE f = INVALID_HANDLE_VALUE;
-    std::wstring dir = process.swofty_dir;
+    const wchar_t *dir = process.swofty_dir.c_str();
+    static wchar_t state_dir[MAX_PATH * 2];
     if (!create_stall(dir, stamp, path, f)) {
-        std::wstring other = crash_dir::fallback(data_folder());
-        if (!other.empty()) {
-            CreateDirectoryW(other.c_str(), nullptr);
-            if (create_stall(other, stamp, path, f))
-                dir = other;
+        const DWORD len = swofty_data_folder(state_dir, MAX_PATH * 2);
+        if (crash_dir::to_state(state_dir, len, MAX_PATH * 2)) {
+            CreateDirectoryW(state_dir, nullptr);
+            if (create_stall(state_dir, stamp, path, f))
+                dir = state_dir;
         }
     }
-    std::string where = "not written";
+    DWORD wrote = 0;
+    const size_t report_end = t.n;
+    if (f != INVALID_HANDLE_VALUE)
+        WriteFile(f, t.b, DWORD(report_end), &wrote, nullptr);
+    static char where[MAX_PATH * 3];
+    std::snprintf(where, sizeof where, "not written");
     if (f != INVALID_HANDLE_VALUE) {
-        DWORD wrote = 0;
-        WriteFile(f, t.b, DWORD(t.n), &wrote, nullptr);
-        CloseHandle(f);
-        std::string name = narrow(wcsrchr(path, L'\\') ? wcsrchr(path, L'\\') + 1 : path);
-        where = crash_dir::logged(narrow(dir), narrow(process.swofty_dir), name);
-        if (index == 1)
-            prune(dir, L"stall-*.txt", KEEP_STALLS);
+        const bool own = dir != state_dir;
+        const wchar_t *slash = wcsrchr(path, L'\\');
+        static char name[MAX_PATH * 3];
+        if (WideCharToMultiByte(CP_UTF8, 0, own && slash ? slash + 1 : path, -1, name, sizeof name, nullptr, nullptr) > 0)
+            std::snprintf(where, sizeof where, "%s%s", own ? "swofty\\" : "", name);
     }
+    cl("[stall] load-stall report %d of at most %d starting: %s", index, max, why);
     cl("[stall] load-stall report %d of at most %d: %s; %d thread(s) read in %llu ms%s; written to %s", index, max, why, n - cut,
-       (unsigned long long)took, cut ? " (cut)" : "", where.c_str());
-    report_text::each_line(t.b, [](const char *line, size_t len) { cl("[stall] %.*s", int(std::min<size_t>(len, 1000)), line); });
+       (unsigned long long)took, cut ? " (cut)" : "", where);
+    auto log_line = [](const char *line, size_t len) { cl("[stall] %.*s", int(std::min<size_t>(len, 1000)), line); };
+    report_text::each_line(t.b, log_line);
+    // After the report is on disk and logged: the samples take seconds, and Windows may end a frozen game meanwhile.
+    if (samples_on() && n > 0 && stall_samples_text(n)) {
+        if (f != INVALID_HANDLE_VALUE)
+            WriteFile(f, t.b + report_end, DWORD(t.n - report_end), &wrote, nullptr);
+        report_text::each_line(t.b + report_end, log_line);
+    }
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
     cl("[stall] end of load-stall report %d", index);
+    if (f != INVALID_HANDLE_VALUE && index == 1)
+        prune(dir, L"stall-*.txt", KEEP_STALLS);
     InterlockedExchange(&stall_busy, 0);
     return true;
 }

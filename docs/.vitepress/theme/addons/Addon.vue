@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import Icon from "../components/Icon.vue";
+import Byline from "../site/Byline.vue";
 import UserAvatar from "../site/UserAvatar.vue";
 import { me } from "../site/account";
 import { read } from "../site/api";
@@ -9,7 +10,7 @@ import { useLinks } from "../links";
 import { Markdown, Trend } from "../publish/parts.js";
 import Note from "../tt/Note.vue";
 import { date } from "../tt/format.js";
-import { CATEGORIES, categoryOf, fileSize, GAMES, number, tintOf } from "./data";
+import { CATEGORIES, categoryOf, fileSize, GAMES, number, subcategoriesOf, tintOf } from "./data";
 
 const place = usePlace();
 const { to } = useLinks();
@@ -27,7 +28,7 @@ const shot = computed(() => a.value?.media?.[at.value]);
 
 <template>
   <nav class="tt-crumbs" aria-label="Breadcrumb">
-    <a :href="place.link({})">Addon Browser</a><Icon name="chevron" />
+    <a :href="place.link({})">Discover</a><Icon name="chevron" />
     <template v-if="a"><a :href="place.link({ game: a.game === 'f1_25' ? null : a.game })">{{ game?.name ?? a.game }}</a><Icon name="chevron" /></template>
     <span>{{ a?.name ?? "Addon" }}</span>
   </nav>
@@ -38,8 +39,12 @@ const shot = computed(() => a.value?.media?.[at.value]);
       <div>
         <h1 class="tt-title">{{ a.name }}</h1>
         <p class="ab-by">
-          <a v-for="p in a.publishers" :key="p.id" class="tt-driver" :href="place.link({ creator: p.id })"><UserAvatar :user="p" :size="26" />{{ p.name }}</a>
+          <Byline v-if="a.publishers?.length > 1" :people="a.publishers" :size="26" :href="(pid) => place.link({ creator: pid })" />
+          <template v-else><a v-for="p in a.publishers" :key="p.id" class="tt-driver" :href="place.link({ creator: p.id })"><UserAvatar :user="p" :size="26" />{{ p.name }}</a></template>
           <a class="ab-cat" :href="place.link({ game: a.game === 'f1_25' ? null : a.game, category: category.id })">{{ category.name }}</a>
+          <template v-if="category.id === 'cars'">
+            <a v-for="s in subcategoriesOf(a)" :key="s.id" class="ab-subcat" :href="place.link({ game: a.game === 'f1_25' ? null : a.game, category: 'cars', sub: s.id })">{{ s.name }}</a>
+          </template>
         </p>
         <p class="ab-summary">{{ a.summary }}</p>
       </div>

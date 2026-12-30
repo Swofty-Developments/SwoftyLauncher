@@ -5,8 +5,9 @@
 // access violation with no C++ locals; an access violation in a handler that has C++ locals to destroy
 // (every SDK handler does: std::function and swofty::events::Context); a libc++ throw with and without
 // locals; an MSVC-code exception; an SDK-shaped after handler (std::function + a Context-like local)
-// that faults; blamed_call letting the fault reach an outer frame; a physics update of the session freeze watch
-// (src/core/diagnostics/session_freeze_step.cpp) that returns, faults or throws and still counts as ended.
+// that faults; blamed_call letting the fault reach an outer frame; a copy that expects its fault, at every size the live state copies; a physics update of the session freeze watch
+// (src/core/diagnostics/session_freeze_step.cpp) that returns, faults or throws and still counts as ended; a
+// Present (src/core/render/d3d12/window_wait_leave.cpp) that returns, faults or throws and is not followed any longer.
 #include <windows.h>
 
 #include <cstdio>
@@ -22,6 +23,8 @@
 
 #include "core/diagnostics/session_freeze.hpp"
 #include "core/hooks/guard.hpp"
+#include "core/render/d3d12/window_wait_leave.hpp"
+#include "core/render/d3d12/window_wait_logic.hpp"
 
 using namespace swofty_core::hooks::guard;
 
@@ -96,6 +99,58 @@ static int sdk_after_entry(void *user, SwoftyHookCall *call)
     return 0;
 }
 
+static int raised, reported;
+
+static LONG CALLBACK like_the_crash_handler(EXCEPTION_POINTERS *e)
+{
+    raised++;
+    reported += !expected_fault(e->ExceptionRecord->ExceptionCode);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static bool copy_fault()
+{
+    auto page = static_cast<char *>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!page)
+        return false;
+    page[0] = 5;
+    char out[64]{};
+    void *handler = AddVectoredExceptionHandler(1, like_the_crash_handler);
+    bool ok = copy_expecting_fault(out, page, sizeof out) && out[0] == 5 && !raised;
+    DWORD was;
+    VirtualProtect(page, 0x1000, PAGE_READWRITE | PAGE_GUARD, &was);
+    ok = !copy_expecting_fault(out, page, sizeof out) && raised == 1 && !reported && ok;
+    VirtualFree(page, 0, MEM_RELEASE);
+    ok = !copy_expecting_fault(out, page, sizeof out) && raised == 2 && !reported && ok;
+    ok = !copy_memory(out, page, sizeof out) && raised == 3 && reported == 1 && ok;
+    RemoveVectoredExceptionHandler(handler);
+    printf("      %d fault(s) raised, %d to report\n", raised, reported);
+    return ok && !expected_fault(EXCEPTION_ACCESS_VIOLATION);
+}
+
+// Every size live_copy.hpp copies at once (COPY_STEP), read from a page that is gone and across the end of the last one
+// that is there: the runtime's memcpy takes another path for each range of sizes, and the fault has to be caught in all.
+static bool copy_fault_sizes()
+{
+    auto page = static_cast<char *>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!page || !VirtualFree(page + 0x1000, 0x1000, MEM_DECOMMIT))
+        return false;
+    raised = reported = 0;
+    void *handler = AddVectoredExceptionHandler(1, like_the_crash_handler);
+    char out[64];
+    int caught = 0, tried = 0;
+    for (size_t n = 1; n <= sizeof out; n++)
+        for (size_t there = 0; there < n; there++) {
+            tried++;
+            caught += !copy_expecting_fault(out, page + 0x1000 - there, n);
+        }
+    bool whole = copy_expecting_fault(out, page + 0x1000 - sizeof out, sizeof out);
+    RemoveVectoredExceptionHandler(handler);
+    VirtualFree(page, 0, MEM_RELEASE);
+    printf("      %d of %d copies caught, %d fault(s) raised, %d to report\n", caught, tried, raised, reported);
+    return whole && caught == tried && raised == tried && !reported;
+}
+
 static int blamed;
 
 struct ServiceTable {
@@ -155,6 +210,53 @@ static bool step_ends(void (*update)(void *), bool escapes)
     printf("      escaped %d, inside %u during and %u after, %llu finished\n", escaped, inside_during, sf::beats.inside.load(),
            (unsigned long long)sf::beats.steps.load());
     return escaped == escapes && inside_during == 1 && sf::beats.inside.load() == 0 && sf::beats.steps.load() == 1;
+}
+
+struct Leaving {
+    render::window_wait::Presents presents;
+    int depth = 0, slot = -1;
+    uint32_t during = 0;
+
+    bool followed() const
+    {
+        uint64_t ms;
+        return presents.inside(1, 1000, ms);
+    }
+};
+
+static bool leave_escapes(Leaving &l, void (*present)(void *))
+{
+    l.depth++;
+    l.slot = l.presents.enter(1, 1000);
+    auto work = [&] {
+        l.during += l.followed();
+        present(nullptr);
+    };
+    auto left = [&] {
+        l.presents.leave(l.slot);
+        l.depth--;
+    };
+    __try {
+        render::window_wait::run_then(work, left);
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return true;
+    }
+}
+
+// More times than there are slots, so one that is not given back shows.
+static bool leave_ends(void (*present)(void *), bool escapes)
+{
+    static Leaving l;
+    for (int i = 0; i < 8; i++) {
+        bool escaped = leave_escapes(l, present);
+        if (escaped != escapes || l.followed() || l.depth || l.during != uint32_t(i) + 1) {
+            printf("      call %d: escaped %d, followed %d, depth %d, followed during %u\n", i, escaped, l.followed(), l.depth,
+                   l.during);
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool isolated(SwoftyHookFn fn, void *user, unsigned long want, const char *what = nullptr)
@@ -239,6 +341,13 @@ int main(int argc, char **argv)
         blamed = 0;
         ok = ok && outer(fine) == 0 && blamed == 0;
         say(ok, "blamed: blamed_call names the handler and lets the fault reach the outer frame");
+    } else if (!strcmp(k, "copy_fault")) {
+        ok = copy_fault();
+        say(ok, "copy_fault: a copy that expects a fault returns false on a guard page and a freed page, and only an ordinary "
+                "copy's fault is reported");
+    } else if (!strcmp(k, "copy_fault_sizes")) {
+        ok = copy_fault_sizes();
+        say(ok, "copy_fault_sizes: a copy of 1 to 64 bytes that runs into a lost page at any byte returns false");
     } else if (!strcmp(k, "step_fine")) {
         ok = step_ends(step_fine, false);
         say(ok, "step_fine: a physics update that returns is counted as ended");
@@ -248,9 +357,19 @@ int main(int argc, char **argv)
     } else if (!strcmp(k, "step_throw")) {
         ok = step_ends(step_throw, true);
         say(ok, "step_throw: a physics update that throws is counted as ended and the exception passes on");
+    } else if (!strcmp(k, "leave_fine")) {
+        ok = leave_ends(step_fine, false);
+        say(ok, "leave_fine: a Present that returns is over");
+    } else if (!strcmp(k, "leave_av")) {
+        ok = leave_ends(step_av, true);
+        say(ok, "leave_av: a Present that faults is over and the fault passes on");
+    } else if (!strcmp(k, "leave_throw")) {
+        ok = leave_ends(step_throw, true);
+        say(ok, "leave_throw: a Present that throws is over and the exception passes on");
     } else {
         printf("usage: guard_test.exe fine|av_plain|av_locals|throw_plain|throw_locals|msvc_code|sdk_av|sdk_throw|"
-               "sdk_service_throw|sdk_blamed|blamed|step_fine|step_av|step_throw\n");
+               "sdk_service_throw|sdk_blamed|blamed|copy_fault|copy_fault_sizes|step_fine|step_av|step_throw|leave_fine|leave_av|"
+               "leave_throw\n");
         return 2;
     }
     return ok ? 0 : 1;

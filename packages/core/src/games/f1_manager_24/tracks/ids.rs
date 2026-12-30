@@ -108,7 +108,7 @@ impl Known {
 
     /// The ids kept in the game's data folder `dir`.
     pub(crate) fn at(dir: &Path) -> Self {
-        if off() {
+        if off() || !crate::games::f1_manager_24::native::api_on() {
             return Self::default();
         }
         Self {

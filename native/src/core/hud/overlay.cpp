@@ -1,6 +1,7 @@
 #include "core/runtime/runtime.hpp"
 
 #include "core/hud/overlay/overlay.hpp"
+#include "core/hud/overlay/render_jobs.hpp"
 #include "core/frontend/main_menu.hpp"
 #include "core/frontend/keybind_capture.hpp"
 #include "core/frontend/setting_graph_paint.hpp"
@@ -49,6 +50,7 @@ void Overlay::device_lost(HRESULT present_hr)
     if (lost_once.exchange(true))
         return;
     off.store(true);
+    renderer.sequences.lost();
     ID3D12Device *dev = live_dev.load();
     HRESULT reason = dev ? dev->GetDeviceRemovedReason() : S_OK;
     ULONGLONG now = GetTickCount64(), last = last_draw_ms.load();
@@ -90,8 +92,10 @@ void Overlay::draw_target(IDXGISwapChain3 *sc, ID3D12CommandQueue *q, const Rend
     UINT mode = settings().killed("hdr") ? 0 : output.pick(sc, t.fmt, color_space);
     switch (renderer.render(t, q, verts, batches, mode, settings().paper_white)) {
     case Renderer::drawn:
-        if (!stats.drawn && !last_draw_ms.load())
+        if (!stats.drawn && !last_draw_ms.load()) {
             swofty::log("[overlay] first overlay frame submitted: %zu vertices", verts.size());
+            log_font_times();
+        }
         last_draw_ms.store(now);
         stats.drawn++;
         break;
@@ -157,6 +161,13 @@ void Overlay::draw_frame(IDXGISwapChain3 *sc, const render::d3d12::Swapchain *kn
         return;
     static const uint32_t probe = perf::probe("core", "overlay present");
     perf::Scope timed(probe);
+    hud::render_jobs::present(sc);
+    if (renderer.sequences.any()) {
+        // Before the frame may turn out empty: an addon that closed its sequence or stopped painting draws nothing.
+        std::lock_guard<std::mutex> g(render_lock);
+        if (renderer.sequences.tidy(renderer) && renderer.fence)
+            renderer.bury();
+    }
     std::vector<hud::drawlist::Paintsub> subs;
     if (implemented) {
         std::lock_guard<std::mutex> g(reg_lock);
