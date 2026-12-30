@@ -15,6 +15,15 @@
 // installed or chained onto the hook a group before it holds, and the late installs.
 namespace runtime::loader {
 
+bool shared_call_sites()
+{
+    static const bool on = [] {
+        char v[2];
+        return GetEnvironmentVariableA("SWOFTY_SHARED_CALL_SITES", v, sizeof v) == 1 && v[0] == '1';
+    }();
+    return on;
+}
+
 namespace {
 
 bool has_overwrite(const std::vector<Handler> &hs)
@@ -36,10 +45,12 @@ bool chains_onto(const Group &g, const Held &h)
 // A site hook copies the call it replaces, so it can go on top of a redirect of that call, never below one.
 bool site_over_redirect(uint32_t site_kind, uintptr_t site_addr, uint32_t redirect_kind, uintptr_t redirect_addr)
 {
-    return site_kind == SWOFTY_MIXIN_SITE && redirect_kind == SWOFTY_MIXIN_REDIRECT && site_addr == redirect_addr;
+    return shared_call_sites() && site_kind == SWOFTY_MIXIN_SITE && redirect_kind == SWOFTY_MIXIN_REDIRECT &&
+           site_addr == redirect_addr;
 }
 
-uint32_t install_rank(uint32_t kind) { return kind == SWOFTY_MIXIN_REDIRECT ? 0 : kind; }
+// The redirect goes in first, so that the site over it copies the redirected call.
+uint32_t install_rank(uint32_t kind) { return shared_call_sites() && kind == SWOFTY_MIXIN_REDIRECT ? 0 : kind; }
 
 }
 

@@ -41,17 +41,21 @@ pub(crate) struct Browser {
     pub(crate) toasts: Vec<Notification>,
     pub(super) icons: HashMap<String, Arc<Image>>,
     pub(super) finder: crate::ui::token_search::TokenSearch,
+    /// The search over Mod Packs, which starts a new one in the addons.
+    pub(super) pack_finder: crate::ui::token_search::TokenSearch,
     pub(crate) window: AnyWindowHandle,
     pub(super) trail: Trail,
     pub(crate) scroll: ScrollHandle,
     pub(super) grid_scroll: ListState,
     pub(super) grid_cache: Option<GridCache>,
+    /// What the grid listed when it was last drawn.
+    pub(super) content: Option<Content>,
     pub(super) catalog_revision: u64,
     pub(super) grid_epoch: u64,
     pub(super) grid_changed: Option<Instant>,
     pub(super) facet_counts: RefCell<HashMap<Facet, usize>>,
     pub(super) needs_cache: RefCell<HashMap<String, AddonNeeds>>,
-    pub(super) grid_layout: (Arc<[usize]>, usize, bool, u32),
+    pub(super) grid_layout: (Arc<[usize]>, usize, Arc<[Head]>, u32),
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(super) details: HashMap<String, Addon>,
     pub(super) loading: BTreeSet<String>,
@@ -70,7 +74,11 @@ pub(crate) struct Browser {
     pub(super) sort: Sort,
     pub(super) search_sort: Option<Sort>,
     pub(super) landing: bool,
+    /// The landing row whose whole list shows, after its See all.
+    pub(super) section: Option<super::featured::Strip>,
     pub(super) tab: Tab,
+    /// The part of `tab` chosen: only ever set while `tab` is Cars.
+    pub(super) sub: Option<swofty_core::catalog::Subcategory>,
     pub(super) facets: BTreeSet<Facet>,
     pub(super) hide_code: bool,
     pub(super) activity_open: bool,
@@ -78,8 +86,9 @@ pub(crate) struct Browser {
     pub(crate) detail_tab: DetailTab,
     /// Whether the addon page's long description is shown in full.
     pub(super) about_open: bool,
-    /// The scroll of each of the landing's sideways rows.
-    pub(super) strips: [ScrollHandle; 3],
+    /// Where each of the landing's sideways rows is scrolled to; the featured row is `None`.
+    pub(super) rails: HashMap<Option<super::featured::Strip>, crate::ui::carousel::Carousel>,
+    pub(super) showcase: super::showcase::Showcase,
     /// The Comments tab's thread.
     pub(crate) comments: crate::features::comments::Comments,
     pub(super) creators: Vec<Creator>,
@@ -118,11 +127,13 @@ impl Browser {
         cx: &mut Context<Shell>,
     ) -> Self {
         let finder = super::finder::new_search(window, cx);
+        let pack_finder = super::finder::new_pack_search(window, cx);
         let focus = cx.observe_window_activation(window, |shell: &mut Shell, window, cx| {
             if window.is_window_active() {
                 Browser::refresh_if_stale(shell, STALE, cx);
             }
         });
+        let showcase = super::showcase::Showcase::new(root, game, window, cx);
         let source = feed_of(root, game);
         let cached = source.cached();
         let feed = Feed {
@@ -139,10 +150,12 @@ impl Browser {
             toasts: Vec::new(),
             icons: HashMap::new(),
             finder,
+            pack_finder,
             window: window.window_handle(),
             trail: Trail::default(),
             scroll: ScrollHandle::new(),
             grid_scroll: ListState::new(0, ListAlignment::Top, px(200.)),
+            content: None,
             grid_layout: Default::default(),
             grid_cache: None,
             catalog_revision: 0,
@@ -171,13 +184,16 @@ impl Browser {
             sort: Sort::Stars,
             search_sort: None,
             landing: true,
+            section: None,
             tab: None,
+            sub: None,
             facets: BTreeSet::new(),
             hide_code: false,
             activity_open: false,
             detail_tab: DetailTab::Overview,
             about_open: false,
-            strips: Default::default(),
+            rails: HashMap::new(),
+            showcase,
             comments: crate::features::comments::Comments::new(window, cx),
             creators: publishers::cached(root).unwrap_or_default(),
             profiles: HashMap::new(),
@@ -194,12 +210,7 @@ impl Browser {
     }
 
     pub(super) fn on_landing(&self, searching: bool) -> bool {
-        self.typed()
-            && self.landing
-            && self.tab.is_none()
-            && !searching
-            && self.facets.is_empty()
-            && !self.hide_code
+        self.typed() && self.landing && self.tab.is_none() && !searching && self.facets.is_empty()
     }
 
     /// Whether the game's addons have categories and tested platforms, which the landing, the filters and the cards
@@ -223,6 +234,7 @@ impl Browser {
     /// Old responses must not land in another game or in a newer visit to this game.
     pub(crate) fn leave_game(&mut self) {
         self.feed.leave_game();
+        self.showcase.left_game();
         self.loading.clear();
         self.profile_loading.clear();
         self.asked.clear();
@@ -404,6 +416,8 @@ pub(super) fn with_room_addons(addons: &mut Vec<Addon>, room: Vec<Addon>) {
 pub(crate) struct Feed {
     pub(super) visit: Arc<()>,
     pub(super) fetching: bool,
+    /// Something changed while a fetch was under way, so another follows it.
+    pub(super) fetch_again: bool,
     /// The catalog's pictures while they are being loaded.
     pub(super) pictures: Option<Arc<Pictures<Arc<Image>>>>,
     pub(super) checked: Option<Instant>,
@@ -429,6 +443,7 @@ impl Feed {
     pub(super) fn leave_game(&mut self) {
         self.visit = Arc::default();
         self.fetching = false;
+        self.fetch_again = false;
         self.close_pictures();
         self.syncing = false;
         self.sync_again = false;
@@ -443,6 +458,16 @@ impl Feed {
         if let Some(pictures) = self.pictures.take() {
             pictures.close();
         }
+    }
+
+    /// Asks for a list newer than now: true to fetch it now, else it is fetched after the one under way.
+    pub(super) fn want_fetch(&mut self) -> bool {
+        self.fetch_again |= self.fetching;
+        !self.fetching
+    }
+
+    pub(super) fn take_again(&mut self) -> bool {
+        std::mem::take(&mut self.fetch_again)
     }
 
     pub(super) fn fetched(&mut self, trouble: Option<Trouble>, listed: bool) {

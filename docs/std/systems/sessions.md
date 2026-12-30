@@ -135,6 +135,7 @@ struct Rules {                                 // a box's session rules (content
     Ref<power::DrsRule> drs;                   // empty: the mode's
     Ref<tyres::Class> tyre_class;              // the box's class; a track entry (tracks::PackageTrack) overrides it
     Ref<RulesProfile> rules_profile;           // empty: the mode's
+    Ref<cars::Profile> car_profile;            // content.package 1.1: a car.profile record
     bool refuelling = false;                   // in-race refuelling: every pit stop refills (content.package 1.5 applies it)
     std::optional<float> race_fuel_kg;         // the race start fuel with refuelling on; nullopt: the game's
     std::optional<bool> tyre_warmers;          // content.package 1.4: tyre warmers on or off; nullopt: the mode's
@@ -148,9 +149,12 @@ struct Rules {                                 // a box's session rules (content
     std::optional<bool> formation_lap;         // content.package 1.5: the formation lap option; nullopt: the player's
     std::optional<std::string> penalties;      // content.package 1.5: off, corner_cutting_only, esports, on; nullopt: the player's
     std::optional<std::string> corner_cutting; // content.package 1.5: regular, strict; nullopt: the player's
+    std::optional<GridRules> grid;             // content.package 1.5: how the race grid forms (see Grid rules per box); nullopt: the game's
     std::vector<std::string> qualifying_tyres; // content.package 1.5: dry options ("softer", "medium", "harder") only for qualifying
+    std::optional<bool> mandatory_tyre_change; // content.package 1.6: two dry compounds required or not; nullopt: the mode's
+    std::vector<std::string> setup_locked;     // content.package 1.8: setup sliders the box locks, with SWOFTY_BOX_SETUP=1
 };
-SWOFTY_RECORD(Rules, mode, points, drs, tyre_class, rules_profile, refuelling, race_fuel_kg, tyre_warmers, refuel_stint_kg, quali_fuel_kg, race_start_fuel_from_quali, race_tyre_change, race_time_limit_s, weekend_mode, safety_car, formation_lap, penalties, corner_cutting, qualifying_tyres)
+SWOFTY_RECORD(Rules, mode, points, drs, tyre_class, rules_profile, car_profile, refuelling, race_fuel_kg, tyre_warmers, refuel_stint_kg, quali_fuel_kg, race_start_fuel_from_quali, race_tyre_change, race_time_limit_s, weekend_mode, safety_car, formation_lap, penalties, corner_cutting, grid, qualifying_tyres, mandatory_tyre_change, setup_locked)
 
 enum class PenaltyKind { warning, time, drive_through, stop_go, grid, disqualification };
 
@@ -375,14 +379,14 @@ SWOFTY_REGISTER
          (points community.f1-2009/f1_2009, drs community.f1-2009/none, refuelling on)
 ```
 
-Points per box ship in 1.9.61 (`session.points` 1.0, experimental). Each record becomes one `game_setup.session_standings` preset at boot, a copy of the stock `standard_race` with the record's points (padded with 0 to 26 places), its fastest lap bonus (the game's `BestOfTop10` rule; `null` for none) and the points of a race stopped at 75, 50 and 25 % distance (`reduced`; a missing level gives the full points). Pressing a box whose `rules.points` names a record points the race sessions (race, race_2, race_3) of `swofty_f1`'s non-sprint weekends, and the main race of its sprint weekends, at that preset; a box without the rule, a stock box or a career load puts the game's presets back, and the career load then points its own setup mode at its season box's preset:
+Points per box ship in 1.9.61 (`session.points` 1.0, experimental). Each record becomes one `game_setup.session_standings` preset at boot, a copy of the stock `standard_race` with the record's points (padded with 0 to 26 places), its fastest lap bonus (the game's `BestOfTop10` rule; `null` for none) and the points of a race stopped at 75, 50 and 25 % distance (`reduced`; a missing level gives the full points). Pressing a box whose `rules.points` names a record points the race sessions (race, race_2, race_3) of `swofty_f1`'s non-sprint weekends at that preset; a box without the rule, a stock box or a career load puts the game's presets back, and the career load then points its own setup mode at its season box's preset:
 
 ```text
 [points] box f1_1950 (community.f1-1950/f1_1950): swofty_f1 race points 8-6-4-3-2, fastest lap +1 (rules.points
          community.f1-1950/f1_1950, preset swofty_pts_f1_1950_1a2b3c4d) on 1 race session(s)
 ```
 
-The game holds a session's preset as a pointer it resolves when it parses the mode, and its points recompute reads it on every refresh, so the swap takes effect from the next session. The sprint of a sprint weekend keeps the mode's own points; `SWOFTY_SPRINT_WEEKEND_POINTS=0` leaves its main race on them too, and so does a co-op career: each player's game counts for itself, and their launchers may be different versions.
+The game holds a session's preset as a pointer it resolves when it parses the mode, and its points recompute reads it on every refresh, so the swap takes effect from the next session. Sprint weekends keep the mode's own points. `SWOFTY_SPRINT_WEEKEND_POINTS=1` puts their main race on the box's points, but not in a co-op career: each player's game counts for itself, and their launchers may be different versions.
 
 A career freezes each season's championship rules when that season starts. A fix to a year's points reaches a running career at its next season.
 
@@ -492,6 +496,7 @@ enum class Control : int32_t { human, ai };
 struct ControlState {                          // read fresh each time; never keep it across frames
     Control mode;
     uint32_t flags;                            // the game's controller flags, bit n = flag n (PIT_LANE is bit 0)
+    static constexpr uint32_t pit_lane_flag = 1u;
     bool pit_lane() const;
 };
 

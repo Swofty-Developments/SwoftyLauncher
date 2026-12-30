@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use md5::{Digest as _, Md5};
 use swofty_formats::bxml::Document;
@@ -18,6 +19,7 @@ use super::limits;
 use super::season_ai::{self, LATER_AI, SeasonAi, Shape};
 use super::tile_mend;
 use crate::content::track_package::TrackPackage;
+use crate::parallel::in_parallel;
 use crate::tools::archive::safe_component;
 use crate::{Error, Result, io_err};
 
@@ -814,6 +816,10 @@ fn stamp(input: &PlaceInput) -> Result<String> {
             input.cars
         ),
     );
+    // The archive in the other folder may have its frames packed again.
+    if crate::build::frames::off() {
+        sha2::Digest::update(&mut h, "|frames as they are");
+    }
     for w in input.worlds {
         sha2::Digest::update(&mut h, format!("|{}|{}", w.group, w.eri));
     }
@@ -867,6 +873,7 @@ type DonorShape = Arc<OnceLock<Option<Arc<Shape>>>>;
 struct Donors<'a> {
     file: &'a ErpFile,
     code: &'a str,
+    coarse_pace: bool,
     /// By `<package>/<team>`.
     shapes: Mutex<BTreeMap<String, DonorShape>>,
     #[cfg(test)]
@@ -876,10 +883,11 @@ struct Donors<'a> {
 }
 
 impl<'a> Donors<'a> {
-    fn new(file: &'a ErpFile, code: &'a str) -> Self {
+    fn new(file: &'a ErpFile, code: &'a str, coarse_pace: bool) -> Self {
         Self {
             file,
             code,
+            coarse_pace,
             shapes: Mutex::default(),
             #[cfg(test)]
             try_all: TRY_ALL.with(std::cell::Cell::get),
@@ -908,7 +916,7 @@ impl<'a> Donors<'a> {
                 .iter()
                 .filter(|r| r.name.starts_with(&src));
             let data: Vec<Resource> = of_team.map(|r| self.file.load(r).ok()).collect::<Option<_>>()?;
-            let shape = Shape::of(&data);
+            let shape = Shape::of(&data, self.coarse_pace);
             (!shape.names(from)).then(|| Arc::new(shape))
         };
         shape.get_or_init(read).clone()
@@ -930,7 +938,7 @@ impl<'a> Donors<'a> {
     fn any_coarse(&self, input: &PlaceInput) -> bool {
         let of_season = |t: &&AiTeam| {
             let mut seasons = input.season_ai.iter();
-            seasons.any(|s| s.package == t.package && s.team == t.team)
+            seasons.any(|s| s.coarse_pace && s.package == t.package && s.team == t.team)
         };
         let folders: BTreeSet<(&str, &str)> = input
             .ai_teams
@@ -940,6 +948,7 @@ impl<'a> Donors<'a> {
             .collect();
         let folders = Vec::from_iter(folders);
         let coarse = in_parallel(&folders, stand_in_threads(), |(package, from)| {
+            let _turn = Turn::take();
             self.shape(package, from).is_some_and(|s| s.is_coarse())
         });
         coarse.contains(&true)
@@ -1007,36 +1016,30 @@ fn stand_in_threads() -> usize {
     swofty_formats::erp::parallelism()
 }
 
-/// `f` of each of `items` on up to `threads` threads, the results in the order of `items`. Each thread starts
-/// with an item of its own.
-pub(crate) fn in_parallel<T: Sync, R: Send>(
-    items: &[T],
-    threads: usize,
-    f: impl Fn(&T) -> R + Sync,
-) -> Vec<R> {
-    let threads = threads.min(items.len()).max(1);
-    let next = AtomicUsize::new(threads);
-    let done: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
-    std::thread::scope(|s| {
-        for first in 0..threads {
-            let (next, done, f) = (&next, &done, &f);
-            s.spawn(move || {
-                let mut at = first;
-                while let Some(item) = items.get(at) {
-                    let out = f(item);
-                    *done[at].lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
-                    at = next.fetch_add(1, Ordering::Relaxed);
-                }
-            });
+static STANDING_IN: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// A turn at making a team's stand-in. Tracks placed side by side share the turns one track has, so their number
+/// doesn't add to the cores a build takes for them.
+struct Turn;
+
+impl Turn {
+    fn take() -> Self {
+        let (taken, freed) = &STANDING_IN;
+        let mut taken = taken.lock().unwrap_or_else(|e| e.into_inner());
+        while *taken >= swofty_formats::erp::parallelism() {
+            taken = freed.wait(taken).unwrap_or_else(|e| e.into_inner());
         }
-    });
-    done.into_iter()
-        .map(|slot| {
-            slot.into_inner()
-                .unwrap_or_else(|e| e.into_inner())
-                .expect("every item is run")
-        })
-        .collect()
+        *taken += 1;
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let (taken, freed) = &STANDING_IN;
+        *taken.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        freed.notify_one();
+    }
 }
 
 pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placement> {
@@ -1105,7 +1108,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             mended.push((i, res));
         }
     }
-    let donors = Donors::new(&file, code);
+    let donors = Donors::new(&file, code, coarse_pace(input));
     let coarse = donors.any_coarse(input);
     let out = cache.join(folder(&stamp, !fixed.is_empty(), !mended.is_empty(), coarse));
     let mut placement = Placement {
@@ -1122,6 +1125,11 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         None => track_file(code),
     };
     let done = out.join(".done");
+    // Findings that were refused may not be of the archive beside them, so it is placed again.
+    if out.join(KEPT_FILE).exists() {
+        unmark(&out).map_err(io_err(&done))?;
+        std::fs::remove_file(out.join(KEPT_FILE)).map_err(io_err(&out))?;
+    }
     let mut owned = Vec::new();
     for (v, fallbacks) in WORLD_FALLBACKS {
         if present.contains(v) {
@@ -1155,6 +1163,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         false => main_lap_metres(&file, code),
     };
     let stand_ins = in_parallel(input.ai_teams, stand_in_threads(), |team| {
+        let _turn = Turn::take();
         (input.cancel)()?;
         team_ai(&donors, team, input.season_ai, season_lap, packer)
     });
@@ -1338,7 +1347,14 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             .map(|folder| (folder.to_owned(), ai_file(code, folder)))
             .collect();
     }
-    if !done.is_file() {
+    let none = BTreeMap::new();
+    let files = match input.split_ai {
+        true => &placement.ai_files,
+        false => &none,
+    };
+    let damaged = |rel: &String| crate::durable::damaged(&out.join(rel)).is_some();
+    if !done.is_file() || std::iter::once(&archive).chain(files.values()).any(damaged) {
+        unmark(&out).map_err(io_err(&done))?;
         let own: BTreeSet<&str> = file.erp.resources.iter().map(|r| r.name.as_str()).collect();
         let mut entries = Vec::new();
         if let Some((_, original)) = input.slot {
@@ -1360,13 +1376,12 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             });
         }
         entries.extend(owned.into_iter().map(Entry::Owned));
-        let none = BTreeMap::new();
-        let files = match input.split_ai {
-            true => &placement.ai_files,
-            false => &none,
-        };
+        // The record of a refit that stood in for an archive is not of the one written now.
+        for rel in std::iter::once(&archive).chain(files.values()) {
+            std::fs::remove_file(out.join(rel).with_extension("sum")).ok();
+        }
         write_split(&file, entries, code, files, &out, &archive)?;
-        std::fs::write(&done, b"").map_err(io_err(&done))?;
+        crate::durable::mark(&out, &done, b"");
     }
     if let Some(at) = read_as.filter(|at| erp_stamp(&erp_path) == Some(*at) && settled(at)) {
         let Placement {
@@ -1405,7 +1420,7 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
             lap_metres: *lap_metres,
             shipped: names.clone(),
             used: used.clone(),
-            knows_coarse: true,
+            knows_coarse: coarse_pace(input),
         };
         if crate::write_json_shared(&out.join(KEPT_FILE), &keep).is_err() {
             std::fs::remove_file(out.join(KEPT_FILE)).ok();
@@ -1442,7 +1457,7 @@ struct Kept {
     lap_metres: Option<f32>,
     shipped: BTreeSet<String>,
     used: BTreeSet<String>,
-    /// Placed knowing that AI data can be coarse.
+    /// Placed with coarse AI data given a season's pace.
     #[serde(default)]
     knows_coarse: bool,
 }
@@ -1451,8 +1466,13 @@ impl Kept {
     /// Placed when no season's pace fitted coarse AI data, with no team at a season's pace: only placing the
     /// track again tells whether that is why.
     fn may_be_coarse(&self, input: &PlaceInput) -> bool {
-        !self.knows_coarse && !input.season_ai.is_empty() && self.ai_scaled.is_empty()
+        !self.knows_coarse && coarse_pace(input) && self.ai_scaled.is_empty()
     }
+}
+
+/// Whether this build gives coarse AI data a season's pace; false without a season's AI.
+fn coarse_pace(input: &PlaceInput) -> bool {
+    input.season_ai.iter().any(|s| s.coarse_pace)
 }
 
 #[cfg(test)]
@@ -1516,7 +1536,9 @@ fn kept(
     let (out, keep) = [false, true]
         .into_iter()
         .flat_map(|stats| [(stats, false), (stats, true)])
-        .flat_map(|(stats, tiles)| [true, false].map(|coarse| folder(stamp, stats, tiles, coarse)))
+        .flat_map(|(stats, tiles)| [true, false].map(|coarse| (stats, tiles, coarse)))
+        .filter(|(_, _, coarse)| !coarse || coarse_pace(input))
+        .map(|(stats, tiles, coarse)| folder(stamp, stats, tiles, coarse))
         .find_map(|name| {
             let out = cache.join(name);
             if !out.join(".done").is_file() {
@@ -1555,6 +1577,13 @@ fn kept(
         Some((slot, _)) => slot_file(slot),
         None => track_file(&input.pkg.track_code),
     };
+    let split = input.split_ai.then_some(&placement.ai_files);
+    let damaged = std::iter::once(&archive)
+        .chain(split.into_iter().flat_map(|files| files.values()))
+        .any(|rel| crate::durable::damaged(&placement.dir.join(rel)).is_some());
+    if damaged {
+        return None;
+    }
     finish(placement, input, &archive, &shipped, &keep.used)
 }
 
@@ -1592,6 +1621,21 @@ fn finish(
         ));
     }
     Some(placement)
+}
+
+/// Removes the mark that a placed folder is whole.
+fn unmark(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(dir.join(".done")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Removes the folder of a placed track, its mark first: a removal that stops part way leaves a folder that the
+/// next build places again.
+pub(crate) fn remove_placed(dir: &Path) -> std::io::Result<()> {
+    unmark(dir)?;
+    std::fs::remove_dir_all(dir)
 }
 
 fn world_layers(file: &ErpFile, eaid: &str) -> Result<Vec<String>> {
@@ -2320,6 +2364,7 @@ mod tests {
                 vec![("lotus".into(), Original::new(dir.join("stock.erp")))],
             )],
             later: Vec::new(),
+            coarse_pace: false,
         }
     }
 
@@ -2464,6 +2509,78 @@ mod tests {
             2,
             "unreadable kept findings place the track again"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn refused_findings_or_a_lost_mark_place_the_archive_again() {
+        let dir = std::env::temp_dir().join(format!("swofty-place-refused-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = testring(&dir, |_| (-4.1, 3.0));
+        std::thread::sleep(std::time::Duration::from_millis(2100));
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 22,
+            worlds: &[],
+            ai_teams: &[],
+            season_ai: &[],
+            split_ai: false,
+            shared_ai: &BTreeSet::new(),
+            mend_tiles: true,
+            cancel: &|| Ok(()),
+        };
+        let placed = || place(&input, &dir.join("cache"), &Packer::default()).unwrap();
+        let first = placed();
+        let archive = first.dir.join(&first.archive);
+        let good = std::fs::read(&archive).unwrap();
+        let spoil = || {
+            std::fs::write(&archive, b"another placement's").unwrap();
+            std::fs::write(archive.with_extension("sum"), b"its record").unwrap();
+        };
+        let healed = || {
+            assert_eq!(placed(), first);
+            assert!(std::fs::read(&archive).unwrap() == good);
+            assert!(!archive.with_extension("sum").exists());
+            assert!(first.dir.join(".done").is_file());
+        };
+
+        spoil();
+        std::fs::write(first.dir.join(KEPT_FILE), b"{ not json").unwrap();
+        healed();
+
+        spoil();
+        std::fs::remove_file(first.dir.join(".done")).unwrap();
+        healed();
+
+        crate::durable::tests::zero_in_place(&archive, 0);
+        healed();
+
+        let file = std::fs::File::options().write(true).open(&archive).unwrap();
+        file.set_len(good.len() as u64 / 2).unwrap();
+        drop(file);
+        healed();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_removal_that_stops_part_way_has_taken_the_mark() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("swofty-place-remove-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let held = dir.join("held");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("track.erp"), b"x").unwrap();
+        std::fs::write(dir.join(".done"), b"").unwrap();
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // Root removes it anyway.
+        remove_placed(&dir).ok();
+        assert!(!dir.join(".done").exists());
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o700)).ok();
         std::fs::remove_dir_all(&dir).ok();
     }
 

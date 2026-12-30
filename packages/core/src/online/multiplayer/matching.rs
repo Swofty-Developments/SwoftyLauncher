@@ -115,6 +115,12 @@ pub enum Blocker {
     },
     Game,
     Dlc,
+    /// The addon the launcher keeps up to date itself, which this player lacks or has at another version.
+    Managed {
+        name: String,
+        version: semver::Version,
+        mine: Option<semver::Version>,
+    },
     /// A built-in addon the host's launcher has and this one doesn't, at that version.
     Builtin {
         name: String,
@@ -205,7 +211,7 @@ pub enum Copies {
     Same,
     Differ,
     /// One side didn't name its contents, as launchers and session modules from before it don't, or two imports
-    /// of one file differ ([`same_copy`]).
+    /// of one file or two copies of an addon with a helper program differ ([`same_copy`]).
     Unknown,
 }
 
@@ -233,10 +239,12 @@ pub struct Compared {
 }
 
 /// Compares the copies of the `host`'s addons in this player's room profile, whose fingerprint is `mine`. An
-/// addon the room doesn't compare is in neither fingerprint, and a built-in one goes by the launcher.
+/// addon the room doesn't compare is in neither fingerprint. A built-in one, and the one the launcher keeps up to
+/// date itself, go by their versions.
 pub fn compare_copies(host: &[HostAddon], mine: &super::fingerprint::Fingerprint) -> Compared {
     let mut out = Compared::default();
-    for h in host.iter().filter(|h| !h.builtin) {
+    let installed_by_players = |h: &&HostAddon| !h.builtin && !crate::updates::managed::is_managed(&h.id);
+    for h in host.iter().filter(installed_by_players) {
         let Some(a) = mine
             .addons
             .iter()
@@ -283,6 +291,16 @@ pub fn needs(addons: &[HostAddon], launcher: Option<&str>, own: &Own) -> Vec<Nee
                 }
                 return Need::Have;
             }
+            if crate::updates::managed::is_managed(&h.id) {
+                return match mine {
+                    Some(m) if m.version == h.version => Need::Have,
+                    _ => Need::Blocked(Blocker::Managed {
+                        name: h.name.clone(),
+                        version: h.version.clone(),
+                        mine: mine.map(|m| m.version.clone()),
+                    }),
+                };
+            }
             let other_copy = |m: &Have| match (&m.from, &h.registry) {
                 (Some(from), Some(host)) => !from.eq_ignore_ascii_case(host),
                 _ => false,
@@ -303,6 +321,30 @@ pub fn needs(addons: &[HostAddon], launcher: Option<&str>, own: &Own) -> Vec<Nee
             }
         })
         .collect()
+}
+
+/// Whether a newer listing than `own`'s could have the host's copy of one of `addons`: this one doesn't, and this
+/// player's copy isn't that download. [`needs`] doesn't tell, as another copy at the host's version is one it has
+/// when the host's isn't listed.
+pub fn may_be_listed_since(addons: &[HostAddon], own: &Own) -> bool {
+    let current = semver::Version::parse(&own.launcher).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+    addons
+        .iter()
+        .filter(|h| !h.builtin && !crate::updates::managed::is_managed(&h.id))
+        .filter_map(|h| Some((h, h.registry.as_deref()?)))
+        .any(|(h, sha)| {
+            let same = own.have.get(&h.id).is_some_and(|m| {
+                m.version == h.version
+                    && m.from
+                        .as_deref()
+                        .is_some_and(|from| from.eq_ignore_ascii_case(sha))
+            });
+            !same
+                && matches!(
+                    listing(&own.catalog, h, &current),
+                    Err(Unlisted::NotListed | Unlisted::OtherCopy)
+                )
+        })
 }
 
 /// What matching the host's `addons` takes, with `launcher`, `game` and `dlc` from the host when known.
@@ -403,11 +445,11 @@ pub fn install_all(
         };
         let listed = listing(latest, &wanted, launcher).map_err(|why| match why {
             Unlisted::OtherCopy => format!(
-                "the Addon Browser's {} {} is no longer the host's copy",
+                "Discover's {} {} is no longer the host's copy",
                 one.addon.name, one.version.version
             ),
             Unlisted::NotListed | Unlisted::NeedsLauncher => format!(
-                "the Addon Browser no longer lists {} {}",
+                "Discover no longer lists {} {}",
                 one.addon.name, one.version.version
             ),
         })?;
@@ -599,6 +641,33 @@ pub fn is_listed(catalog: &[Addon], m: &AddonManifest, from: Option<&str>) -> bo
 /// The Addon Browser's listing as it is now, else as the launcher last saved it.
 pub fn listing_now(root: &Path) -> Option<Vec<Addon>> {
     catalog::fetch(root).ok().or_else(|| catalog::cached(root))
+}
+
+/// The listing to check the installed addons against: the saved one while it is [`catalog::recent`] and as new as
+/// they are, else [`listing_now`].
+pub fn listing_for_installed(store: &Store) -> Option<Vec<Addon>> {
+    recent_for_installed(store).or_else(|| listing_now(&store.root))
+}
+
+/// The recent saved listing, unless an addon was installed since from a download it doesn't list. One installed before
+/// it was saved was taken off the Addon Browser, and a newer listing says the same.
+fn recent_for_installed(store: &Store) -> Option<Vec<Addon>> {
+    let (listed, saved) = catalog::recent(&store.root)?;
+    let since = |m: &AddonManifest| {
+        std::fs::metadata(store.registry_install_path(&m.id))
+            .and_then(|f| f.modified())
+            .is_ok_and(|at| at >= saved)
+    };
+    store
+        .addons()
+        .ok()?
+        .values()
+        .filter(|m| since(m))
+        .all(|m| {
+            let from = catalog::installed_from(store, m);
+            from.is_none() || is_listed(&listed, m, from.as_deref())
+        })
+        .then_some(listed)
 }
 
 /// Why a room's game leaves off a cosmetic addon of the player's own. The Addon Browser's copy, as installed,

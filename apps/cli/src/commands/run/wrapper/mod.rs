@@ -149,7 +149,7 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
                 say(
                     "warning",
                     &format!(
-                        "{} ({}) {} was withdrawn from the Addon Browser; turn it off",
+                        "{} ({}) {} was withdrawn from Discover; turn it off",
                         w.name, w.id, w.version
                     ),
                 );
@@ -188,10 +188,14 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         request_id: request.id.clone(),
         _lock: lock,
         retain: None,
+        played: false,
     };
     crate::commands::build::with_session_env(request.netplay.is_some());
     swofty_core::tracks::starting_room(request.netplay.is_some());
     let retained = if apply {
+        if let Some(line) = swofty_core::tracks::start_line(store, &profile, &g.dir) {
+            say("info", &line);
+        }
         say("info", &format!("installing profile {profile}"));
         let hash = crate::commands::build::install_session(store, &profile, g, true, reuse, &info)?;
         ask_missing_entrants(store, &profile, &request)?;
@@ -232,19 +236,24 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         request.steam_saves_once,
     );
     let result = run_loop(store, args, &config, &request, &profile, g, installed);
-    if let Some(retained) = retained
-        && matches!(&result, Ok(code) if *code == ExitCode::SUCCESS)
-        && !ending()
-        && games_in(&g.dir).is_empty()
-        && store.latest_session().is_some_and(|dir| {
-            let record = swofty_core::session::SessionRecord::read(&dir);
-            record.request_id.as_deref() == Some(request.id.as_str())
+    let quit = store
+        .latest_session()
+        .map(|dir| swofty_core::session::SessionRecord::read(&dir))
+        .filter(|record| {
+            matches!(&result, Ok(code) if *code == ExitCode::SUCCESS)
+                && !ending()
+                && games_in(&g.dir).is_empty()
+                && record.request_id.as_deref() == Some(request.id.as_str())
                 && record
                     .end
+                    .as_ref()
                     .is_some_and(|end| end.end == swofty_core::session::Ending::Quit)
-        })
-    {
-        session.retain = Some(retained);
+        });
+    if let Some(record) = quit {
+        session.retain = retained;
+        session.played = apply
+            && !vanilla
+            && matches!((record.started, record.ended), (Some(from), Some(to)) if to - from >= PLAYED.as_secs_f64());
     }
     let out = finish(session, result);
     crate::commands::saves::withdraw_unanswered_restores(store);
@@ -411,6 +420,31 @@ pub(crate) struct Session<'a> {
     pub(crate) request_id: String,
     pub(crate) _lock: SessionLock,
     pub(crate) retain: Option<(String, String)>,
+    /// The player played modded and quit the game, so the build and the originals it was made from are good.
+    pub(crate) played: bool,
+}
+
+/// How long a game must have run for its session to count as played: well past the menus.
+const PLAYED: Duration = Duration::from_secs(300);
+
+impl Session<'_> {
+    /// Deletes the originals another game build left behind, once a session with this build went well.
+    fn drop_other_originals(&self) {
+        if !self.played {
+            return;
+        }
+        let game = &self.game;
+        match swofty_core::game_folder::baseline::drop_superseded(&self.store.root, &game.dir, &game.identity)
+        {
+            Ok(d) if d.files > 0 => info(&format!(
+                "deleted {} original game file(s) of other F1 25 versions, {} MB; this version has its own",
+                d.files,
+                d.bytes / 1_000_000
+            )),
+            Ok(_) => {}
+            Err(e) => info(&format!("kept the originals of other F1 25 versions: {e:#}")),
+        }
+    }
 }
 
 /// What the wrapper says once the profile's files are back, which is not the
@@ -447,6 +481,7 @@ impl Drop for Session<'_> {
             match inst.retain_install(id, hash) {
                 Ok(true) => {
                     info("Mods remain applied for the next Play");
+                    self.drop_other_originals();
                     crate::commands::build::print_phases();
                     return;
                 }
@@ -458,8 +493,11 @@ impl Drop for Session<'_> {
         crate::commands::build::print_phases();
         match rolled_back {
             Ok(done) => {
-                if !done.is_empty() {
+                if done.iter().any(|r| r.left_open.is_none()) {
                     info(self::rolled_back(offline_left));
+                }
+                for why in done.iter().filter_map(|r| r.left_open.as_ref()) {
+                    info(&format!("a journal stays open: {why}"));
                 }
                 for d in done.iter().flat_map(|r| &r.drift) {
                     info(&format!("rollback: {d}"));
@@ -471,6 +509,7 @@ impl Drop for Session<'_> {
                         swofty_core::addons::storage::dir(&self.store.root).display()
                     ));
                 }
+                self.drop_other_originals();
             }
             Err(e) => info(&format!(
                 "rollback failed{}; the next swofty run or launcher start retries it, or run swofty restore: {e:#}",

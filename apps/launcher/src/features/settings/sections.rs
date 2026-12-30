@@ -308,23 +308,32 @@ impl Shell {
             .icon(IconName::Search)
             .label(tr("Find"))
             .on_click(cx.listener(|this, _, window, cx| this.scan_for_data(true, window, cx)));
-        Group::new(tr("Location"))
-            .row(
-                SettingRow::new(tr("Your addons and saves"))
-                    .description(
-                        swofty_core::data::relocate::link::real_folder(&self.store.root)
-                            .display()
-                            .to_string(),
-                    )
-                    .below(h_flex().gap(px(8.)).child(open).child(moving)),
-            )
-            .row(
-                SettingRow::new(tr("Find my addons"))
-                    .description(tr(
-                        "Look in other folders and drives for addons and saves you used before",
-                    ))
-                    .control(find),
-            )
+        let group = Group::new(tr("Location")).row(
+            SettingRow::new(tr("Your addons and saves"))
+                .description(
+                    swofty_core::data::relocate::link::real_folder(&self.store.root)
+                        .display()
+                        .to_string(),
+                )
+                .below(h_flex().gap(px(8.)).child(open).child(moving)),
+        );
+        let group = match self.settings.usage.as_ref().is_some_and(|u| u.hard_disk) {
+            true => {
+                let text = tr(
+                    "Your addons and saves are on a hard drive, so builds take much longer than they would on an SSD.",
+                )
+                .to_string();
+                group.item(text.clone(), Notice::warning(text))
+            }
+            false => group,
+        };
+        group.row(
+            SettingRow::new(tr("Find my addons"))
+                .description(tr(
+                    "Look in other folders and drives for addons and saves you used before",
+                ))
+                .control(find),
+        )
     }
 
     fn storage_usage(&self, p: Palette, cx: &mut Context<Self>) -> Group {
@@ -450,7 +459,7 @@ impl Shell {
             .and_then(|u| u.parts.iter().find(|p| p.name == "Cache"))
             .map_or(0, |p| p.bytes);
         let generated = SettingRow::new(tr("Build cache"))
-            .description(trf!("Generated mod files ({size}). Your addons, saves and backups stay. The next Play rebuilds these files. Restore the game folder first if mods are still applied.", size = size(bytes)))
+            .description(trf!("Generated mod files ({size}). Your addons, saves and backups stay. The next Play rebuilds these files. Mods still applied to the game folder are removed first.", size = size(bytes)))
             .control(Button::new("settings-clear-build-cache").outline().icon(IconName::Eraser)
                 .label(tr("Clear cache"))
                 .disabled(bytes == 0 || self.settings.clearing || self.game_busy() || self.game.build.is_some() || self.launching.restoring || self.addons.conflicts.checking || self.data_move_locked())

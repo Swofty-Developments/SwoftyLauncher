@@ -3859,6 +3859,37 @@ static void car_setups()
         expect(!car_setup::apply(p, s, h, calls, 2, both, &note) && has(note, "pit lane start failed") && has(note, "run plan"),
                "a run plan that fails as well does not hide it");
     }
+    {
+        const std::vector<uint8_t> was(stored, stored + setup::SIZE);
+        const uint8_t stage = session[car_setup::STAGE];
+        const car_setup::Calls calls{at(rows, "race.cmd.setup_update"), at(rows, "race.cmd.setup_submit"), 0, true};
+        const auto had = *car_setup::stored(p, h, 2);
+        auto other = had;
+        other.fuel = 88;
+        other.parts = {0.11f, 0.22f, 0.33f, 0.44f, 0.99f};
+        for (uint8_t race : {car_setup::RACE, car_setup::SPRINT}) {
+            session[car_setup::STAGE] = race;
+            std::memcpy(stored, was.data(), setup::SIZE);
+            std::string note;
+            const bool took = !car_setup::apply(p, s, h, calls, 2, other, &note);
+            const auto now = *car_setup::stored(p, h, 2);
+            expect(took && has(note, "breaks parc ferme") && now.fuel == 88 && now.parts[3] == 0.44f &&
+                       now.parts[0] == had.parts[0] && now.parts[1] == had.parts[1] && now.parts[2] == had.parts[2] &&
+                       now.parts[4] == had.parts[4],
+                   "without the check a race's set-up gives the fuel and front wing, and what parc ferme holds stays");
+            auto fuel = now;
+            fuel.fuel = 90;
+            note.clear();
+            expect(!car_setup::apply(p, s, h, calls, 2, fuel, &note) && note.empty() && car_setup::stored(p, h, 2)->fuel == 90,
+                   "and one that breaks nothing says nothing");
+        }
+        session[car_setup::STAGE] = stage;
+        std::string note;
+        expect(!car_setup::apply(p, s, h, calls, 2, other, &note) && note.empty() &&
+                   car_setup::stored(p, h, 2)->parts == other.parts,
+               "before any other session all of it counts");
+        std::memcpy(stored, was.data(), setup::SIZE);
+    }
     p.fns[at(rows, "race.setup.pit_lane")] = looks;
     int32_t list = 0;
     std::memcpy(&list, sim.data() + wanted, 4);
@@ -4163,6 +4194,182 @@ static void car_setups()
     expect(!l.keeps_setup(2), "and so does a game that shows another's race");
     l.puppet(false);
     l.on_engine_tick();
+
+    // The game builds a race with its own fuel in every car's stored set-up, and starts each car with what that holds.
+    {
+        uintptr_t manager = ue_world.obj(0x2eb00, ue_world.cls("RaceWeekendManager"), "RaceWeekendManager_0");
+        uintptr_t stages = ue_world.obj(0x40, 0, "stages"), stage = ue_world.obj(0x40, 0, "stage");
+        ue_world.put(ue_world.race_mode + state::SIM_MODE_WEEKEND, manager);
+        ue_world.put(manager + state::WEEKEND_STAGES + state::STAGES_ARRAY, stages);
+        ue_world.put(manager + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{0});
+        ue_world.put(stages, stage);
+        ue_world.allow_all(p);
+        auto weekend_stage = [&](uint8_t value) { ue_world.put(stage + state::STAGE_VALUE, value); };
+        std::vector<uint8_t> entries(4 * grid::ENTRY_STRIDE, 0);
+        p.allow(entries.data(), entries.size());
+        put(grid::ENTRIES, addr(entries));
+        auto start = [&](unsigned i, float games) {
+            uint8_t *entry = entries.data() + i * grid::ENTRY_STRIDE;
+            const auto number = static_cast<int32_t>(i);
+            std::memcpy(entry + grid::ENTRY_CAR, &number, 4);
+            std::memcpy(entry + grid::ENTRY_FUEL, &games, 4);
+            built(i);
+            float kg = 0;
+            std::memcpy(&kg, entry + grid::ENTRY_FUEL, 4);
+            return kg;
+        };
+        auto order = [&](float kg) {
+            put(sim::SESSION_TYPE, uint8_t(0));
+            v->fuel = kg;
+            expect(give(car_setup::dump(*v)).ok(), "a set-up before the session");
+        };
+        auto said_of = [&](const std::string &line) {
+            return std::any_of(logged.begin(), logged.end(), [&](const std::string &x) { return has(x, line); });
+        };
+        weekend_stage(9);
+        session[car_setup::STAGE] = car_setup::RACE;
+        order(101.5f);
+        std::memcpy(stored + setup::FUEL, std::array{98.0f}.data(), 4);
+        expect(start(2, 98) == 98 && said_of("race.control.start_fuel: car 2, ordered 101.50 kg, stored 98.00 kg, the "
+                                             "game's 98.00 kg, off, nothing written"),
+               "unless switched on, nothing is written and the line says so");
+        l.write_start_fuel(true);
+        expect(start(2, 98) == 101.5f, "another player's car starts with the fuel that player chose");
+        expect(said_of("race.control.start_fuel: car 2, ordered 101.50 kg, stored 98.00 kg, the game's 98.00 kg, written "
+                       "101.50 kg"),
+               "and says so");
+        expect(start(2, 98) == 101.5f, "a restarted race gives it again");
+        expect(start(2, 101.46f) == 101.46f, "one as good as the order stays");
+        expect(start(3, 97) == 97 && said_of("car 3, ordered none"), "a car without an order starts with the game's");
+        expect(start(0, 96) == 96, "and so does the host's own");
+        session[car_setup::STAGE] = car_setup::SPRINT;
+        expect(start(2, 98) == 101.5f, "a sprint the same way");
+        session[car_setup::STAGE] = 3;
+        expect(start(2, 98) == 98, "another session is left alone");
+        session[car_setup::STAGE] = car_setup::RACE;
+        p.thread++;
+        expect(start(2, 98) == 98, "off the game thread too");
+        p.thread--;
+        l.puppet(true);
+        expect(start(2, 98) == 98, "and on a game that shows another's race");
+        l.puppet(false);
+
+        {
+            const uintptr_t at = sim::CARS + 2 * sim::CAR_STRIDE;
+            put(at + orders::CAR_PIT_RUN, orders::IN_GARAGE);
+            put(at + car_setup::CAR_READY, 0.0f);
+            sim.data()[sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE + orders::RELEASE] = 0;
+            session[car_setup::STAGE] = 3;
+            put(sim::SESSION_TYPE, uint8_t(2));
+            v->submit = true;
+            v->fuel = 40;
+            expect(give(car_setup::dump(*v)).ok(), "a set-up in a running session");
+            v->submit = false;
+            put(sim::SESSION_TYPE, uint8_t(0));
+            session[car_setup::STAGE] = car_setup::RACE;
+            expect(start(2, 98) == 101.5f, "leaves the race's start fuel as it was ordered");
+        }
+
+        // Where the fuel of each player's car came from is in the log, the host's own cars too, in kg and in laps.
+        {
+            std::vector<uint8_t> asset(0x800, 0), burn(0x80, 0);
+            p.allow(asset.data(), asset.size());
+            p.allow(burn.data(), burn.size());
+            into(asset, laps::ASSET_FUEL, addr(burn));
+            into(burn, laps::FUEL_HEAVY, 1.1f);
+            into(burn, laps::FUEL_WEIGHT, 1.4f);
+            session[laps::RACE_LAPS] = session[laps::SCREEN_LAPS] = 50;
+            for (unsigned i = 0; i < 4; i++) {
+                put(sim::CARS + i * sim::CAR_STRIDE + laps::CAR_DATA_ASSET, addr(asset));
+                put(sim::CARS + i * sim::CAR_STRIDE + laps::CAR_FUEL, 2.0f);
+            }
+            const auto need = laps::need(p, s, 2);
+            expect(need && need->laps == 50 && std::abs(need->kg - 104.7624) < 0.001 &&
+                       std::abs(need->lap * 50 - need->kg) < 1e-9,
+                   "the fuel for a race counts what the fuel itself weighs, as the game's own does");
+            into(burn, laps::FUEL_HEAVY, 1.0f);
+            auto look = [&](int64_t ms = 600) {
+                check::pass_time(ms);
+                l.on_engine_tick();
+            };
+            auto holds = [&](float kg) { std::memcpy(stored + setup::FUEL, &kg, 4); };
+            holds(98);
+            look();
+            logged.clear();
+            look();
+            expect(!said_of("race.fuel"), "nothing is said while the fuel stays");
+            holds(96.5f);
+            look();
+            expect(said_of("race.fuel: car 2's set-up holds 96.50 kg = 48.25 of 50 laps at 2.0000 kg, before 98.00 kg = 49.00 of "
+                           "50 laps at 2.0000 kg (weekend stage 9, session "),
+                   "a stored fuel that changes is logged with what it was and where the weekend is");
+            session[laps::RACE_LAPS] = 40;
+            look();
+            expect(said_of("car 2's set-up holds 96.50 kg = 48.25 of 40 laps at 2.0000 kg, its screen counts 50, before "),
+                   "and so are the same kg that come to be other laps");
+            session[laps::RACE_LAPS] = 50;
+            look();
+            l.fuel_asked(0, 88.5, 44.25);
+            l.fuel_asked(40, 1, std::nullopt);
+            look();
+            expect(
+                said_of("race.fuel: car 0, the page asks for 88.50 kg = 44.25 of 50 laps at 2.0000 kg, the page's 44.25 laps") &&
+                    !said_of("car 40"),
+                "what the page's player sets is logged");
+            expect(start(0, 96) == 96 &&
+                       said_of("race.fuel: car 0 starts with 96.00 kg = 48.00 of 50 laps at 2.0000 kg, its "
+                               "set-up holds ") &&
+                       said_of(", the page asked for 88.50 kg = "),
+                   "the start says what the host's own car gets next to what was asked for");
+            holds(0);
+            start(2, 110);
+            expect(said_of("its set-up holds 0.00 kg, which the game makes 110 kg, the page asked for none"),
+                   "a stored 0 is named");
+            holds(98);
+            put(sim::CARS + car_setup::CAR_FUEL_KG, 95.5f);
+            put(sim::CARS + laps::CAR_SPARE, -4.5f);
+            put(sim::SESSION_TYPE, uint8_t(2));
+            look();
+            expect(said_of("race.fuel: car 0 has 95.50 kg = 47.75 of 50 laps at 2.0000 kg in it, to spare none told"),
+                   "the session's start says what each car drives with");
+            logged.clear();
+            look();
+            expect(!said_of("race.fuel"), "once");
+            put(sim::CARS + laps::CAR_SPARE_ON, uint8_t(1));
+            look(31000);
+            expect(said_of("in it, to spare -4.50 kg"), "and again a while later, with what the pages show to spare");
+            logged.clear();
+            look(31000);
+            expect(!said_of("race.fuel"), "then no more");
+            put(sim::SESSION_TYPE, uint8_t(0));
+            look();
+            logged.clear();
+            weekend_stage(5);
+            holds(12);
+            look();
+            expect(!said_of("race.fuel"), "a qualifying is left out");
+            weekend_stage(9);
+            for (unsigned i = 0; i < 4; i++)
+                put(sim::CARS + i * sim::CAR_STRIDE + laps::CAR_DATA_ASSET, uintptr_t(0));
+        }
+
+        order(150);
+        expect(start(2, 98) == 98, "more than a car can start with is not written, nor the order before it");
+
+        weekend_stage(5);
+        order(40);
+        weekend_stage(9);
+        expect(start(2, 98) == 98, "a qualifying's fuel never reaches the race");
+
+        order(101.5f);
+        weekend_stage(1);
+        check::pass_time(600);
+        l.on_engine_tick();
+        weekend_stage(9);
+        expect(start(2, 98) == 98, "nor does a race's reach the next weekend's");
+        put(grid::ENTRIES, uintptr_t(0));
+        ue_world.put(ue_world.race_mode + state::SIM_MODE_WEEKEND, uintptr_t(0));
+    }
 
     // The sim's step takes a car sent out through its order block (rva 0x2272a2e) and notes it on the pit card: the first
     // car's for controller 1, the second's for any other. Cars 0 and 1 are the host's.
@@ -5200,6 +5407,8 @@ static void game_state()
         auto told = [&](std::string_view part) {
             return std::count_if(lines.begin(), lines.end(), [&](const std::string &x) { return has(x, part); });
         };
+        expect(told("race.fuel: that load is made in a race weekend") == (mode == sim_mode ? 1 : 0),
+               "a load in a race weekend says that the cars are set up again");
         expect(told("a hold on autosave starts, a received career") == 1 &&
                    told("the hold on autosave ended; the game's autosave is on") == 1 &&
                    told("the career after the hold stands still; the game's autosave is on") == 1,
@@ -7177,6 +7386,50 @@ static void race_standing_before_start(const Layout &layout)
     }
 }
 
+// A guest and its host, for the fault state shown on car 3.
+struct DamageRig {
+    PuppetRig r;
+    Fake hp;
+    SimImage host{hp, 20}, guest{r.p, 20};
+    unsigned second = 50;
+    static constexpr uintptr_t AT = f1m::cardata::CAR_DATA + f1m::cardata::DAMAGE;
+
+    void join()
+    {
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        r.l.puppet(true);
+    }
+    // The game writes its own value into the car's data, and the core looks after it.
+    unsigned updated(uint8_t own)
+    {
+        guest.actors[3].data()[AT] = own;
+        r.l.on_car_updated(SimImage::address(guest.actors[3]));
+        return guest.actors[3].data()[AT];
+    }
+    std::ptrdiff_t logged(const std::string &what) const
+    {
+        return std::count_if(r.lines.begin(), r.lines.end(), [&](const std::string &s) { return has(s, what); });
+    }
+    // The host's next second, with `value` for the damage of its car 3, or without the field.
+    bool show(const std::string &value)
+    {
+        // The guest's clock has come to the second before, so the new one goes in at once.
+        guest.put(f1m::recording::CLOCK, float(second - 1));
+        host.commit(second++, 0, 1);
+        host.actors[3].data()[AT] = 4;
+        std::string frame = recorded_frame(host);
+        const std::string sent = "\"damage\":4";
+        const size_t found = frame.find(sent);
+        if (found == std::string::npos)
+            return false;
+        frame.replace(found, sent.size(), value.empty() ? "\"unsent\":4" : "\"damage\":" + value);
+        const bool taken = r.apply(frame).ok();
+        r.l.on_sim_step(guest.at());
+        return taken;
+    }
+};
+
 static void puppet_guards()
 {
     using namespace f1m;
@@ -7336,6 +7589,55 @@ static void puppet_guards()
         r.runs_on(guest, 71);
         expect(r.t.status("race.puppet.writes").code == Code::unavailable,
                "a session that replaces the one shown is checked anew");
+    }
+    {
+        DamageRig g;
+        expect(g.updated(2) == 2, "a game that shows no host keeps its own fault state");
+        g.join();
+        expect(g.show("4") && g.updated(0) == 4 && g.updated(0) == 4, "a guest's car has the host's fault state");
+        expect(g.logged("fault state 0 -> 4") == 1, "and the change is logged once");
+        expect(g.show("0") && g.updated(2) == 0 && g.logged("fault state 4 -> 0") == 1,
+               "none on the host clears one only the guest has");
+        expect(g.show("5") && g.updated(0) == 5, "as far as a failed ERS");
+        for (const char *bad : {"", "8", "260", "-1", "2.5", "\"4\"", "null"})
+            expect(g.show(bad) && g.updated(2) == 2,
+                   std::string("the car keeps the game's own value with a frame that has: ") + bad);
+        expect(g.show("1") && g.updated(0) == 1 && g.logged("fault state 0 -> 1") == 1, "the next good one is shown again");
+        g.r.l.puppet(false);
+        expect(g.updated(2) == 2, "and once the room lets go the game's own value stands");
+    }
+    {
+        DamageRig g;
+        g.join();
+        expect(g.show("4") && g.updated(0) == 4, "a major fault");
+        expect(g.show("6") && g.updated(0) == 4 && g.updated(2) == 4,
+               "a car the host then has out with its powertrain keeps showing it");
+        expect(g.show("7") && g.updated(0) == 4, "and destroyed as well");
+        expect(g.logged("host reports state") == 1 && g.logged("car 3: host reports state 6, shown as 4") == 1,
+               "which is logged once for the car");
+        expect(g.show("0") && g.updated(2) == 0, "a state that can be shown replaces it");
+        expect(g.show("6") && g.updated(0) == 4, "but none is not kept: a car out then shows a major mechanical fault");
+    }
+    {
+        DamageRig g;
+        g.join();
+        expect(g.show("2") && g.updated(0) == 2, "a minor fault");
+        g.guest.reset();
+        g.r.tick(g.guest.at());
+        g.join();
+        expect(g.show("6") && g.updated(0) == 4, "a state of the session before is not kept into the next");
+    }
+    for (const std::string first : {"6", "7"}) {
+        DamageRig g;
+        g.join();
+        expect(g.show(first) && g.updated(0) == 4 && g.updated(2) == 4,
+               "a car out before any other state of the host's shows a major mechanical fault");
+        expect(g.logged("car 3: host reports state " + first + ", shown as 4") == 1 && g.logged("fault state") == 0,
+               "and one line says so");
+        expect(g.show("2") && g.updated(0) == 2 && g.show(first) && g.updated(0) == 2,
+               "until the host's state can be shown, which then stays");
+        g.r.l.puppet(false);
+        expect(g.updated(1) == 1, "and the game's own stands once the room lets go");
     }
     {
         PuppetRig r;
@@ -11450,95 +11752,80 @@ static void row_retry()
     }
 }
 
-int main()
+// The test's sections in their order. None builds on another, so a run may leave some out.
+static std::vector<std::function<void()>> sections()
 {
-    f1m::set_clock(check::test_time);
-    row_retry();
-    database();
-    resolver();
-    hooks();
-    ers_limit();
-    release_card_call();
-    controllers();
-    stage_gate();
-    setup_args();
-    time_scale();
-    time_scale_clears();
-    race();
-    practice_drivers();
-    starting_grid();
-    line_up();
-    race_fields();
-    recording_wire();
+    std::vector<std::function<void()>> all;
+    const auto add = [&](std::function<void()> section) { all.push_back(std::move(section)); };
+    for (void (*section)() :
+         {row_retry, database, resolver, hooks, ers_limit, release_card_call, controllers, stage_gate, setup_args, time_scale,
+          time_scale_clears, race, practice_drivers, starting_grid, line_up, race_fields, recording_wire})
+        add(section);
     for (const Layout &layout : {STEAM, EPIC}) {
-        game = layout;
-        std::printf("the live race on a sim laid out as %s has it\n", layout.build);
-        puppet_apply();
-        puppet_pace();
-        puppet_stand();
-        puppet_screen_open_before();
-        puppet_pit_state();
-        puppet_near();
-        puppet_near_call();
-        race_standing();
-        race_standing_before_start(game);
-        race_replays();
-        race_messages_after_jump();
-        real_practice();
-        puppet_guards();
-        puppet_finish();
-        own_session_orders();
-        room_gone();
-        race_messages(layout);
-        race_state(layout);
-        race_start_hold(layout);
-        race_joined_late(layout);
-        race_restart(layout);
-        race_start_hold_renewed(layout);
-        race_start_hold_swap(layout);
-        race_stand_before_shown(layout);
-        race_weather(layout);
-        tyre_history(layout);
-        session_start(layout);
-        puppet_stand_ends();
+        const auto on_layout = [&](std::function<void()> section) {
+            add([layout, section = std::move(section)] {
+                game = layout;
+                section();
+                game = STEAM;
+            });
+        };
+        on_layout([layout] { std::printf("the live race on a sim laid out as %s has it\n", layout.build); });
+        on_layout(puppet_apply);
+        on_layout(puppet_pace);
+        on_layout(puppet_stand);
+        on_layout(puppet_screen_open_before);
+        on_layout(puppet_pit_state);
+        on_layout(puppet_near);
+        on_layout(puppet_near_call);
+        on_layout(race_standing);
+        on_layout([layout] { race_standing_before_start(layout); });
+        on_layout(race_replays);
+        on_layout(race_messages_after_jump);
+        on_layout(real_practice);
+        on_layout(puppet_guards);
+        on_layout(puppet_finish);
+        on_layout(own_session_orders);
+        on_layout(room_gone);
+        on_layout([layout] { race_messages(layout); });
+        on_layout([layout] { race_state(layout); });
+        on_layout([layout] { race_start_hold(layout); });
+        on_layout([layout] { race_joined_late(layout); });
+        on_layout([layout] { race_restart(layout); });
+        on_layout([layout] { race_start_hold_renewed(layout); });
+        on_layout([layout] { race_start_hold_swap(layout); });
+        on_layout([layout] { race_stand_before_shown(layout); });
+        on_layout([layout] { race_weather(layout); });
+        on_layout([layout] { tyre_history(layout); });
+        on_layout([layout] { session_start(layout); });
+        on_layout(puppet_stand_ends);
     }
-    game = STEAM;
-    race_events_off();
+    add(race_events_off);
     for (const Layout &host : {STEAM, EPIC})
-        for (const Layout &guest : {STEAM, EPIC}) {
-            whole_session(host, guest);
-            practice_knowledge(host, guest);
-            driver_feedback(host, guest);
-            race_events(host, guest);
-            race_laps(host, guest);
-            stint_history(host, guest);
-        }
-    battery_log();
-    career();
-    career_file();
-    autosave_copy();
-    autosave_hold();
-    reflection();
-    game_state();
-    radio();
-    guest_orders();
-    car_setups();
-    drivers();
-    race_incidents();
-    flow();
-    blockers();
-    ai_base();
-    track_guard();
-    heap_guard();
-    sql_guard();
-    track_entry();
-    string_guard();
-    advance_lock();
-    track_fallback();
-    humans();
-    humans_list();
-    humans_day();
-    humans_handback();
-    base64_round_trip();
+        for (const Layout &guest : {STEAM, EPIC})
+            for (void (*section)(const Layout &, const Layout &) :
+                 {whole_session, practice_knowledge, driver_feedback, race_events, race_laps, stint_history})
+                add([=] { section(host, guest); });
+    for (void (*section)() :
+         {battery_log,  career,          career_file,      autosave_copy,  autosave_hold, reflection,     game_state, radio,
+          guest_orders, car_setups,      drivers,          race_incidents, flow,          blockers,       ai_base,    track_guard,
+          heap_guard,   sql_guard,       track_entry,      string_guard,   advance_lock,  track_fallback, humans,     humans_list,
+          humans_day,   humans_handback, base64_round_trip})
+        add(section);
+    return all;
+}
+
+// With no argument every section runs. "2/4" runs the second of four parts, which together run each section once.
+int main(int argc, char **argv)
+{
+    unsigned part = 1, parts = 1;
+    char more;
+    if (argc > 2 || (argc == 2 && (std::sscanf(argv[1], "%u/%u%c", &part, &parts, &more) != 2 || part < 1 || part > parts))) {
+        std::fprintf(stderr, "usage: %s [part/parts]\n", argv[0]);
+        return 2;
+    }
+    f1m::set_clock(check::test_time);
+    const auto all = sections();
+    for (size_t i = part - 1; i < all.size(); i += parts)
+        all[i]();
     return check::done("f1m live");
 }

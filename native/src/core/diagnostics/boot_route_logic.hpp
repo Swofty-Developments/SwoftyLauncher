@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/diagnostics/crash/stall_order_logic.hpp"
+#include "core/diagnostics/menu_scene_logic.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -53,6 +54,8 @@ constexpr uint64_t kListeners = 0x100;
 constexpr uint64_t kListenersEnd = 0x108;
 constexpr uint64_t kListener = 16;
 
+constexpr const char *kGroupArchive = "2025_asset_groups/ui_package/flow_boot.erp";
+
 constexpr size_t kNameMax = 0x80;
 constexpr size_t kMaxListeners = 16;
 constexpr size_t kRow = 16;
@@ -102,6 +105,10 @@ struct Snapshot {
     uint64_t listeners_begin = 0, listeners_end = 0;
     size_t listeners_total = 0, listeners_shown = 0;
     uint64_t listener_fn[kMaxListeners] = {}, listener_arg[kMaxListeners] = {};
+
+    // The main menu's scene; shown only where its fields are proven and its switch is on.
+    bool menu_on = false;
+    menu_scene::Scene menu;
 
     uint8_t record_raw[kRecordRaw] = {};
     bool record_row[kRecordRaw / kRow] = {};
@@ -189,6 +196,19 @@ inline const char *verdict_text(Verdict v)
     }
 }
 
+// The line of every boot when StateFTUE is left.
+inline void left_text(char *out, size_t cap, uint64_t ms, bool overlay, bool file, size_t replaced, const char *hold)
+{
+    const char *what = overlay && file ? "a resource overlay and a file replacement"
+                       : overlay       ? "a resource overlay"
+                       : file          ? "a file replacement"
+                                       : "no resource overlay or file replacement";
+    std::snprintf(out, cap,
+                  "[stall] boot route: StateFTUE left after %.1f s waiting on flow_boot's load job; flow_boot has %s "
+                  "(%zu replaced resource(s) in the overlay)%s%s",
+                  double(ms) / 1000, what, replaced, hold ? "; the launcher's own start held it: " : "", hold ? hold : "");
+}
+
 using Namer = void (*)(char *out, size_t cap, uint64_t at);
 
 inline void rows_text(stall_order::Out &o, const uint8_t *b, const bool *ok, size_t n)
@@ -272,6 +292,8 @@ inline size_t text(const Snapshot &s, char *out, size_t cap, Namer name)
                 o.put("    (%zu more not read)\n", s.listeners_total - s.listeners_shown);
         }
     }
+    if (s.menu_on)
+        menu_scene::text(o, s.menu);
     o.put("  record bytes +0x00..+0x%zx at 0x%llx:\n", kRecordRaw, (unsigned long long)s.at.record);
     rows_text(o, s.record_raw, s.record_row, kRecordRaw);
     if (s.job_read && s.job) {

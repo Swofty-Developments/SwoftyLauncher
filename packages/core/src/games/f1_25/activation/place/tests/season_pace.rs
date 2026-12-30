@@ -60,6 +60,7 @@ fn season(team: &str, refs: Vec<Reference>, later: Vec<Reference>) -> SeasonAi {
         team: team.into(),
         refs,
         later,
+        coarse_pace: true,
     }
 }
 
@@ -329,10 +330,9 @@ fn a_track_only_some_teams_and_donors_fit_gives_each_team_the_same_data() {
     );
 }
 
-/// Placed by a launcher that found no pace for coarse data, the track is placed once more, beside the old one.
-#[test]
-fn a_kept_track_with_coarse_ai_data_is_placed_again_at_the_seasons_pace() {
-    let dir = std::env::temp_dir().join(format!("swofty-place-coarse-{}", std::process::id()));
+/// A track whose own AI data has the coarse layout.
+fn coarse_track(name: &str) -> (std::path::PathBuf, TrackPackage) {
+    let dir = std::env::temp_dir().join(format!("swofty-place-{name}-{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     let pkg = TrackPackage::parse(crate::content::track_package::tests::OKAYAMA_LIKE.as_bytes()).unwrap();
@@ -353,6 +353,13 @@ fn a_kept_track_with_coarse_ai_data_is_placed_again_at_the_seasons_pace() {
     file.set_modified(old).unwrap();
     drop(file);
     std::thread::sleep(std::time::Duration::from_millis(2100));
+    (dir, pkg)
+}
+
+/// Placed by a launcher that found no pace for coarse data, the track is placed once more, beside the old one.
+#[test]
+fn a_kept_track_with_coarse_ai_data_is_placed_again_at_the_seasons_pace() {
+    let (dir, pkg) = coarse_track("coarse");
     let seasons = [season("alpha", vec![full_reference(&dir)], Vec::new())];
     let teams = [own_team("alpha", "mclaren")];
     let input = PlaceInput {
@@ -388,5 +395,58 @@ fn a_kept_track_with_coarse_ai_data_is_placed_again_at_the_seasons_pace() {
     let opened_before = opened();
     assert_eq!(placed(), first);
     assert_eq!(opened(), opened_before, "it is kept from then on");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Placed with the pace on and then off again, the track keeps a folder for each.
+#[test]
+fn coarse_ai_data_keeps_the_2025_pace_with_the_switch_off() {
+    let (dir, pkg) = coarse_track("coarse-off");
+    let seasons = |coarse_pace| {
+        [SeasonAi {
+            coarse_pace,
+            ..season("alpha", vec![full_reference(&dir)], Vec::new())
+        }]
+    };
+    let (off, on) = (seasons(false), seasons(true));
+    let teams = [own_team("alpha", "mclaren")];
+    let placed = |season_ai: &[SeasonAi]| {
+        let input = PlaceInput {
+            pkg: &pkg,
+            dir: &dir,
+            game: &dir,
+            slot: None,
+            cars: 0,
+            worlds: &[],
+            ai_teams: &teams,
+            season_ai,
+            split_ai: false,
+            shared_ai: &BTreeSet::new(),
+            mend_tiles: false,
+            cancel: &|| Ok(()),
+        };
+        place(&input, &dir.join("cache"), &Packer::default()).unwrap()
+    };
+    let name = |p: &Placement| p.dir.file_name().unwrap().to_str().unwrap().to_owned();
+
+    let first = placed(&off);
+    assert!(first.ai_scaled.is_empty());
+    assert!(!name(&first).ends_with(COARSE));
+    assert_eq!(times_scaled(&off[0].refs), 0);
+    let opened_before = opened();
+    assert_eq!(placed(&off), first);
+    assert_eq!(opened(), opened_before);
+
+    let paced = placed(&on);
+    assert_eq!(name(&paced), format!("{}{COARSE}", name(&first)));
+    assert_eq!(paced.ai_scaled.len(), 1);
+
+    let opened_before = opened();
+    assert_eq!(placed(&off), first);
+    assert_eq!(placed(&on), paced);
+    assert_eq!(opened(), opened_before, "each is kept");
+
+    std::fs::remove_dir_all(&first.dir).unwrap();
+    assert_eq!(placed(&off), first, "the paced copy is not taken for it");
     std::fs::remove_dir_all(&dir).ok();
 }

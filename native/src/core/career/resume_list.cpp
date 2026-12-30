@@ -39,6 +39,7 @@ bool table_read = false, target_on = false;
 std::vector<Entry> table;
 Target target_;
 uint64_t target_at = 0, new_career_at = 0, press_at = 0;
+Started started;
 std::string press_state;
 
 const std::vector<Entry> &entries_locked()
@@ -154,7 +155,8 @@ const char *pressed(size_t index)
     set_wizard_group_early(index, group, suffix);
     target_on = true;
     target_at = GetTickCount64();
-    target_ = {sel, e->my_team, press(*e) == Action::Ask, index, dialog_text(*e), group, suffix, e->game_mode};
+    target_ = {sel,    e->my_team,  press(*e) == Action::Ask, index, dialog_text(*e, runtime::game_language()), group,
+               suffix, e->game_mode};
     swofty::log("[career] resume screen: row %zu (%s, key %s) is slot id %llu guid %016llx, %s%s%s; the %s continue screen "
                 "loads it next",
                 index, e->my_team ? "My Team" : "Driver Career", e->key.c_str(), (unsigned long long)sel.id,
@@ -180,6 +182,18 @@ bool new_career_requested()
         return false;
     new_career_at = 0;
     return true;
+}
+
+void career_loaded(bool my_team, bool from_slot)
+{
+    std::lock_guard<std::mutex> g(mu);
+    started.loaded(my_team, from_slot);
+}
+
+bool started_unlisted(bool my_team)
+{
+    std::lock_guard<std::mutex> g(mu);
+    return started.unlisted(my_team);
 }
 
 void press_noted(const std::string &state)

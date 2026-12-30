@@ -8,7 +8,7 @@ use crate::install::Plan;
 use crate::manifest::{AddonManifest, OptionType};
 use crate::profile::Profile;
 use crate::profile::conflicts::Report;
-use crate::profile::resolver::resolve;
+use crate::profile::resolver::{Discover, resolve_with};
 use crate::row_ids::Overrides;
 use crate::stdlib::deps::Std;
 use crate::store::Store;
@@ -72,13 +72,14 @@ impl Start {
             mut skipped,
             lent: lent_settings,
         } = as_built(store, profile, addons)?;
-        let resolved = resolve(&p, addons)?;
+        let discover = Discover::saved(&store.root);
+        let resolved = resolve_with(&p, addons, &discover)?;
         let mut on = OnAddons::new(resolved.order.iter().filter_map(|id| addons.get(id)));
         let std16 = match p.is_vanilla() {
             true => BTreeMap::new(),
             false => crate::stdlib::deps::read_all(store, addons),
         };
-        let deps = crate::stdlib::deps::for_order(profile, &resolved.order, addons, &std16);
+        let deps = crate::stdlib::deps::for_order(profile, &resolved.order, addons, &std16, &discover);
         if let Some(stop) = deps.stop_text() {
             return Err(Error::Dependencies(stop));
         }
@@ -160,6 +161,7 @@ pub(super) fn report(run: Run) -> Report {
         order: run.settings.enabled().map(str::to_owned).collect(),
         stock_removals: BTreeMap::new(),
         kept_lists: BTreeMap::new(),
+        left_out_lists: BTreeMap::new(),
         left_out_db: left_out_db(run),
         waits: Vec::new(),
         missing_entrants: Vec::new(),
@@ -261,6 +263,9 @@ pub(super) fn career_warnings(run: Run, shipped: &Shipped) -> Vec<String> {
         &crate::row_ids::save_owners(&run.store.root),
         &stock_max,
     ) {
+        out.push(line);
+    }
+    if let Some(line) = crate::stdlib::careers::dates_line(&careers, run.order, run.addons) {
         out.push(line);
     }
     if let Some(line) = crate::stdlib::careers::play_line(&careers, run.order, run.addons) {

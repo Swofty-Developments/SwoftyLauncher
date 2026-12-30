@@ -85,6 +85,7 @@ impl Shell {
             "time-trial" | "timetrial" => self.open_page(Page::Online, cx),
             "browser" => self.open_page(Page::Browser, cx),
             "modpacks" => self.open_page(Page::Modpacks, cx),
+            "setups" => self.open_page(Page::Setups, cx),
             "levels" => self.open_page(Page::Levels, cx),
             "db-editor" => self.open_page(Page::SaveEditor, cx),
             link if link == "account" || link.starts_with("settings") => {
@@ -167,7 +168,9 @@ impl Shell {
         let console_closed = cx.on_window_closed(move |cx, id| {
             shell.update(cx, |s, cx| s.console_closed(id, cx)).ok();
         });
+        crate::app::app_log::step("interface settings applied");
         let games = crate::shell::games::Games::new(&store.root, &config);
+        crate::app::app_log::step("games read");
         let browser = Browser::new(&store.root, games.active, window, cx);
         let games_watch = Self::watch_games(cx);
         let shaders = cx.new(|cx| crate::features::shaders::ShadersView::new(store.clone(), window, cx));
@@ -176,11 +179,16 @@ impl Shell {
         let mp = Self::start_account(&store, cx);
         Self::watch_multiplayer(window, cx);
         let root = store.root.clone();
+        crate::app::app_log::step("pages and account ready");
         let mut ads = crate::features::ads::Ads::start(window, &root);
         if let Some(note) = ads.take_notice() {
             window.notify(note, cx);
         }
         let lookups = cx.observe_self(Self::look_for_unloadable);
+        cx.observe_window_visibility(window, |shell, visibility, _, _| {
+            shell.ads.window_visible(visibility.is_visible())
+        })
+        .detach();
         let window_moved = cx.observe_window_bounds(window, |this, _, _| this.ads.moved());
         let mut shell = Self {
             library,

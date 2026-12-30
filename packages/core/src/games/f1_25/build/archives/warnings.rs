@@ -30,6 +30,32 @@ pub(in crate::games::f1_25::build) fn missing_resource(
     )
 }
 
+/// An addon's texture that was left out, with the car it belongs to when its path names one.
+pub(in crate::games::f1_25::build) fn incomplete_texture(
+    name: &str,
+    left: &crate::erp::LeftOut,
+    instead: Option<&str>,
+) -> String {
+    let mut parts = left.resource.trim_start_matches("eaid://").split('/');
+    let package = parts.next().unwrap_or_default();
+    let team = parts.clone().skip_while(|p| *p != "teams").nth(1);
+    let file = left.resource.rsplit('/').next().unwrap_or(&left.resource);
+    let file = file.split('.').next().unwrap_or(file);
+    let which = match team {
+        Some(team) => format!(
+            "{file}, on the {} car ({})",
+            team.replace('_', " "),
+            package.trim_end_matches("_vehicle_package").replace('_', " ")
+        ),
+        None => format!("{file}, in {}", left.erp),
+    };
+    let shown = instead.map_or_else(|| "the game's own".to_owned(), |other| format!("{other}'s"));
+    format!(
+        "{name}: left out one incomplete texture, {which}, which would crash the game. You see {shown} instead; \
+         the rest of {name} is in"
+    )
+}
+
 /// The refusal for two addons that add the same entry.
 pub(in crate::games::f1_25::build) fn duplicate_entry(
     later: &str,
@@ -104,17 +130,8 @@ pub(in crate::games::f1_25::build) fn stock_holders_cached(
     }
     let files = query.files(game_dir);
     let key = query.key(game_dir, &files);
-    let path = cache.join(format!("{key}.json"));
-    if let Ok(found) = crate::read_json::<Vec<String>>(&path) {
-        if let Ok(f) = std::fs::File::options().write(true).open(&path) {
-            f.set_modified(std::time::SystemTime::now()).ok();
-        }
-        return found;
-    }
-    let found = query.scan(game_dir, &files);
-    if std::fs::create_dir_all(cache).is_ok() && crate::write_json(&path, &found).is_ok() {
-        crate::cache::prune_files(cache, STOCK_HOLDERS_BYTES);
-    }
+    let scan = || Ok::<_, std::convert::Infallible>(query.scan(game_dir, &files));
+    let Ok(found) = crate::cache::kept_answer(cache, &key, STOCK_HOLDERS_BYTES, |_| true, scan);
     found
 }
 
@@ -147,15 +164,14 @@ impl<'a> Query<'a> {
 
     /// The archives under each root, sorted.
     fn files(&self, game_dir: &Path) -> BTreeMap<&str, Vec<String>> {
-        self.by_root
-            .keys()
-            .map(|root| {
-                let mut files = Vec::new();
-                crate::erp::erp_files(&game_dir.join(root), root, &mut files);
-                files.sort();
-                (root.as_str(), files)
-            })
-            .collect()
+        let roots: Vec<&str> = self.by_root.keys().map(String::as_str).collect();
+        let files = crate::parallel::in_parallel(&roots, crate::parallel::LOOKING, |root| {
+            let mut files = Vec::new();
+            crate::erp::erp_files(&game_dir.join(root), root, &mut files);
+            files.sort();
+            files
+        });
+        roots.into_iter().zip(files).collect()
     }
 
     /// A key that changes with the names, the archives they are kept in, and each stock archive's size and
@@ -163,7 +179,7 @@ impl<'a> Query<'a> {
     fn key(&self, game_dir: &Path, files: &BTreeMap<&str, Vec<String>>) -> String {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
-        h.update(b"stock-holders 1\n");
+        h.update(b"stock-holders 2\n");
         for (root, uris) in &self.by_root {
             h.update(format!("root {root}\n"));
             for uri in uris {
@@ -173,15 +189,18 @@ impl<'a> Query<'a> {
         for (erp, uri) in &self.written {
             h.update(format!("written {erp} {uri}\n"));
         }
-        for rel in files.values().flatten() {
-            let stamp = std::fs::metadata(game_dir.join(rel)).ok().map(|m| {
+        let files: Vec<&String> = files.values().flatten().collect();
+        let stamps = crate::parallel::over_files(&files, crate::parallel::LOOKING, |rel| {
+            std::fs::metadata(game_dir.join(rel)).ok().map(|m| {
                 let at = m
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_nanos());
                 (m.len(), at)
-            });
+            })
+        });
+        for (rel, stamp) in files.into_iter().zip(stamps) {
             h.update(format!("file {rel} {stamp:?}\n"));
         }
         crate::game_folder::baseline::hex(&h.finalize())
@@ -198,15 +217,29 @@ impl<'a> Query<'a> {
                 let Some(index) = crate::erp::index_of(&game_dir.join(rel)) else {
                     continue;
                 };
-                for (uri, name) in &names {
-                    if name.in_index(&index) && !self.written.contains(&(rel.to_ascii_lowercase(), *uri)) {
-                        out.push(format!(
-                            "erp: {uri} is resized, but {rel} also carries it and keeps the stock copy; replace it there too, or the game may show either one"
-                        ));
-                    }
-                }
+                let held: Vec<&str> = names
+                    .iter()
+                    .filter(|(uri, name)| {
+                        name.in_index(&index) && !self.written.contains(&(rel.to_ascii_lowercase(), *uri))
+                    })
+                    .map(|(uri, _)| *uri)
+                    .collect();
+                out.extend(held_line(&held, rel));
             }
         }
         out
     }
+}
+
+/// One line for each stock archive: a track's sponsors alone made sixteen thousand, a line per resource.
+fn held_line(uris: &[&str], rel: &str) -> Option<String> {
+    let first = uris.first()?;
+    Some(match uris.len() - 1 {
+        0 => format!(
+            "erp: {first} is resized, but {rel} also carries it and keeps the stock copy; replace it there too, or the game may show either one"
+        ),
+        more => format!(
+            "erp: {first} and {more} more resized resource(s) are also in {rel}, which keeps the stock copies; replace them there too, or the game may show either one"
+        ),
+    })
 }

@@ -40,6 +40,9 @@ const LIVE: &str = "mp/live";
 /// How many live session logs are sent, the newest first, and how much of each: its start and the rest from its end.
 const LIVE_LOGS: usize = 2;
 const LIVE_CAP: u64 = 1 << 20;
+/// How much of each of them is sent when the bundle has room left once everything else is in: their text compresses to
+/// about a twentieth.
+const LIVE_LONG: u64 = 5 << 20;
 const LIVE_HEAD: u64 = 64 << 10;
 const LAUNCH_TRACE_CAP: u64 = 256 << 10;
 /// How many of the refused uploads' notes are sent, and how much of each.
@@ -285,6 +288,9 @@ impl F1Manager24 {
             };
             at(&mut out, "Native layer", &layer);
         }
+        if let Some(file) = self.game_dir().and_then(|d| game::steam_file::check(&d)) {
+            at(&mut out, "Steam API file", &steam_file_line(&file));
+        }
         let found = self
             .game_dir()
             .map(|d| game::conflicts::find(&d))
@@ -317,6 +323,10 @@ impl F1Manager24 {
             );
         }
         if let Some(dir) = self.game_dir() {
+            let copies = game::old_copies::find(&self.store, &dir);
+            if !copies.is_empty() {
+                at(&mut out, "Likely cause", &old_copies_line(copies.len()));
+            }
             let ours = applied::Applied::read(&self.store);
             at(
                 &mut out,
@@ -527,13 +537,13 @@ impl Collector {
         }
     }
 
-    /// A room's log, cut in the middle when it is long, with the orders, notices and stages of the part left out.
+    /// A room's log, cut in the middle when it is long, with the lines of [`ROOM_LINES`] of the part left out.
     fn live_log(&mut self, log: &Path) {
-        let to = format!("{DIR}/live/{}", file_name(log));
-        self.file_with_head_and(to, log, LIVE_CAP, LIVE_HEAD, &ROOM_LINES);
+        self.file_with_head_and(live_entry(log), log, LIVE_CAP, LIVE_HEAD, &ROOM_LINES);
     }
 
-    /// The other rooms of the last day. Collected after every other log, so they take no room from one.
+    /// The other rooms of the last day, then more of the newest ones. Collected after every other log, so they take no
+    /// room from one.
     pub(super) fn earlier_live_logs(&mut self, f1m: &F1Manager24) {
         if !f1m.used() {
             return;
@@ -559,7 +569,14 @@ impl Collector {
             }
             self.live_log(log);
         }
+        for log in newest {
+            self.lengthen(&live_entry(log), log, LIVE_LONG, LIVE_HEAD, &ROOM_LINES);
+        }
     }
+}
+
+fn live_entry(log: &Path) -> String {
+    format!("{DIR}/live/{}", file_name(log))
 }
 
 /// The first line of the `ErrorMessage` of the crash report context at `path`, which the engine writes in UTF-8 or
@@ -625,6 +642,29 @@ pub(super) fn over_std_files(rivals: &[game::build::hook::Rival]) -> String {
         mount::order(mount::Folder::Saved, &loader),
         mount::order(mount::Folder::Saved, "zzzz_swofty_P.pak"),
     )
+}
+
+fn old_copies_line(count: usize) -> String {
+    format!(
+        "old copy of the launcher's files in the game folder ({count} in Content/Paks); the game loads them over Saved/Paks"
+    )
+}
+
+fn steam_file_line(file: &game::steam_file::SteamFile) -> String {
+    use game::steam_file::State;
+
+    let state = match file.state {
+        State::Original => "the original".to_owned(),
+        State::NotOriginal => "not the original".to_owned(),
+        State::Missing => "missing".to_owned(),
+        State::NotChecked(why) => format!("not checked: {why}"),
+    };
+    let size = file.size.map(|n| format!(", {n} bytes")).unwrap_or_default();
+    let beside = file
+        .beside
+        .map(|n| format!(", steam_api64_o.dll beside it, {n} bytes"))
+        .unwrap_or_default();
+    format!("{state} ({}{size}){beside}", file.path)
 }
 
 /// The summary's UE4SS line: where it is, which dll loads it, and the mods it turns on and off.

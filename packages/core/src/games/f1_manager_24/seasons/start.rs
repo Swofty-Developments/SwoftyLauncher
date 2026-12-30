@@ -797,11 +797,14 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         shift::FIGURES => {
             "recalculated the parts' engine power and downforce figures from their scores, which the season start had left wrong for some teams, so the order of the cars on track can change: some teams may now be faster or slower than before"
         }
+        shift::DESIGN_SCREEN => {
+            "corrected what the design screen shows for the parts your season started with, so it matches the scores the race uses. The cars are as fast as before"
+        }
         shift::ENGINEERS => {
             "paired each driver with the race engineer of their seat again, which the start of a Create a Team career had broken, so your race engineer seats no longer show as vacant"
         }
         super::bonuses::NAME => {
-            "removed old sponsor bonuses the game had left running after their deals ended, which piled up into far too much staff experience and very slow Sundays"
+            "made sponsor bonuses end with their deals and removed any the game had left running, which piled up into far too much staff experience and very slow days"
         }
         shift::ALLOCATION => {
             "removed the unused spare power unit parts above the season's limit, so fitting your cars no longer warns of a grid penalty"

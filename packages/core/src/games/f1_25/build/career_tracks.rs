@@ -6,10 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::tracks::{FittedTracks, fit_tracks, track_ops};
-use super::{AsBuilt, originals, resolve, start};
+use super::{AsBuilt, originals, start};
 use crate::addons::settings::OnAddons;
 use crate::install::Game;
 use crate::manifest::AddonManifest;
+use crate::profile::resolver::{Discover, resolve_with};
 use crate::row_ids::{TrackKey, TrackOwners};
 use crate::stdlib::careers::calendar::named_codes;
 use crate::stdlib::careers::{ListSave, MissingRound, Why};
@@ -60,6 +61,27 @@ impl Present<'_> {
         }
     }
 
+    /// The name of the addon that adds `code`, when exactly one that is on does.
+    fn other_copy(&self, code: &str) -> Option<String> {
+        let mut adding: BTreeSet<&str> = self
+            .fitted
+            .tracks
+            .iter()
+            .filter(|(_, pkg, _)| pkg.track_code == code)
+            .map(|(_, _, origin)| origin.addon.as_str())
+            .collect();
+        let addon = adding.pop_first()?;
+        let name = &self.addons.get(addon)?.name;
+        adding.is_empty().then(|| name.clone())
+    }
+
+    fn gone(&self, key: &TrackKey) -> Found {
+        let why = self
+            .other_copy(&key.code)
+            .map_or(Why::NotInstalled, Why::OtherCopy);
+        Found::Missing(Some(self.name(key)), why)
+    }
+
     fn find(&self, id: i64, weekend: &str) -> Found {
         let codes = named_codes(weekend);
         if self.stock.contains_key(&id) || codes.iter().any(|c| self.has_code(c)) {
@@ -73,13 +95,14 @@ impl Present<'_> {
                 Some(key) if self.addons.contains_key(&key.addon) => {
                     Found::Missing(Some(self.name(key)), Why::Moved)
                 }
-                Some(key) => Found::Missing(Some(self.name(key)), Why::NotInstalled),
+                Some(key) => self.gone(key),
                 None => Found::Missing(codes.last().map(|c| (*c).to_owned()), Why::Unknown),
             };
         };
-        let why = if !self.addons.contains_key(&key.addon) {
-            Why::NotInstalled
-        } else if !self.order.contains(&key.addon) {
+        if !self.addons.contains_key(&key.addon) {
+            return self.gone(key);
+        }
+        let why = if !self.order.contains(&key.addon) {
             Why::Off
         } else if self
             .fitted
@@ -106,13 +129,15 @@ impl Present<'_> {
 
 /// The rounds to come in `saved` whose tracks a start of `profile` won't have: the game's own tracks and the ones the
 /// on addons add, fitted to the game's track lists the way a build fits them. Nothing is read when no round is to
-/// come. `std16` is [`crate::stdlib::deps::read_all`] of the installed addons.
+/// come. `std16` is [`crate::stdlib::deps::read_all`] of the installed addons and `in_room` whether the start is a
+/// room's, which holds the game's own number of tracks.
 pub fn career_tracks(
     store: &Store,
     profile: &str,
     game: &Game,
     std16: &BTreeMap<String, Std>,
     saved: &ListSave,
+    in_room: bool,
 ) -> Result<CareerTracks> {
     let mut out = CareerTracks::default();
     if saved.rounds.iter().all(|c| c.rounds.is_empty()) {
@@ -130,8 +155,10 @@ pub fn career_tracks(
     }
     let addons = store.registry()?.manifests();
     let AsBuilt { profile: p, .. } = start::as_built(store, profile, &addons)?;
-    let order = resolve(&p, &addons)?.order;
-    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16).stop_text() {
+    let discover = Discover::saved(&store.root);
+    let order = resolve_with(&p, &addons, &discover)?.order;
+    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16, &discover).stop_text()
+    {
         return Err(Error::Dependencies(stop));
     }
     let mut on = OnAddons::new(order.iter().filter_map(|id| addons.get(id)));
@@ -139,7 +166,7 @@ pub fn career_tracks(
     start::trackless_options(store, &shipped, &p, &order, &addons, &mut on);
     let ops = track_ops(store, &p, &on, &order, &addons, std16)?;
     let present = Present {
-        fitted: fit_tracks(store, game, &addons, &order, std16, &p, ops, false)?,
+        fitted: fit_tracks(store, game, &addons, &order, std16, &p, ops, in_room)?,
         owners: crate::row_ids::track_owners(&store.root, profile),
         last: crate::tracks::for_profile(&store.root, game, profile)
             .map(|t| t.tracks.iter().map(|t| i64::from(t.stat_id)).collect())
@@ -163,6 +190,7 @@ pub fn career_tracks(
                     track,
                     id: round.track,
                     why,
+                    current: round.current,
                 }),
             }
         }

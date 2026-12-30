@@ -235,6 +235,15 @@ test("what failed after the car had its set-up stands behind done", () => {
     assert.deepEqual([line.word, line.reason], ["done", "Pit start not checked, Run plan not taken"]);
 });
 
+test("parts that parc ferme keeps stand behind done", () => {
+    const g = game();
+    g.t.press({ car: 4, command: "setup_submit", args: {}, at: 7 }, 0);
+    const note = "only the fuel, tyres and front wing changed: this version of the game can't check a car that breaks parc ferme";
+    g.t.answers([{ car: 4, command: "car_setup", pressed_at: 7, state: "ok", note }], 100);
+    const line = model.lineOf(g.t.view(4), {});
+    assert.deepEqual([line.word, line.reason], ["done", "Locked parts not taken"]);
+});
+
 test("the room's answer corrects a refusal that named no car", () => {
     const g = game();
     for (const car of [4, 5])
@@ -283,6 +292,8 @@ test("an unknown reason and orders that stay in the player's own game", () => {
         "Changing the set-up during a session is switched off right now. Set the car up before the session starts."])
         assert.equal(model.plainReason(why), "Set-up is locked now");
     assert.equal(model.plainReason("the car is not in its garage"), "Must be in its garage");
+    assert.equal(model.plainReason("car 1: There isn't enough fuel left for another run. Set the car up first, with fuel for the run."), "Add fuel in set-up");
+    assert.equal(model.plainReason("car 1: There isn't enough fuel left for another run. Your car can't be refuelled during a session yet."), "Not enough fuel");
     assert.equal(model.plainReason("car 2: These tyres are already on the car. Pick another set."), "Already on this set");
     const g = game();
     for (const c of ["strategy", "pause", "playback_rate", "radio", "constructor"])

@@ -100,13 +100,15 @@ fn hash_of(data: &impl Hash) -> u64 {
 }
 
 impl Shape {
-    pub fn of(resources: &[Resource]) -> Self {
+    /// Coarse data only counts as such with `coarse_pace`.
+    pub fn of(resources: &[Resource], coarse_pace: bool) -> Self {
         let data = |ext: &str| data_in(resources, ext);
         let pkg = |ext: &str| Pkg::parse(&data(ext)?).ok();
         let (corner_data, lap_data) = (data("copd"), data("vp_times"));
         let corners = corner_data.as_ref().and_then(|d| Pkg::parse(d).ok());
         let laps = lap_data.as_ref().and_then(|d| parse_vp(d));
-        let is_coarse = matches!((&corners, &laps), (Some(c), Some(l)) if coarse::is_coarse(c, l));
+        let is_coarse =
+            coarse_pace && matches!((&corners, &laps), (Some(c), Some(l)) if coarse::is_coarse(c, l));
         Self {
             variation: pkg("acpd").and_then(|p| variation(&p)),
             corners: corners.as_ref().and_then(corners_of),

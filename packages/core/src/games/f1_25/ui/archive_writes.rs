@@ -12,10 +12,10 @@ use super::menu_rows::{career_row, customisation_built, main_menu_rows};
 use super::pages::{ADJUST_TOOLTIP, Screens};
 use super::{
     ANCHOR, CAREER_CUSTOMISATION_ROUTES, CUSTOMISATION_ROUTES, ERPS, F1_WORLD_ROUTES, FE_HOME, FLOW, FLOWS,
-    FRONTEND_TRANSITION, GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow,
+    FRONTEND_TRANSITION, GAME_ROUTES, HUD_MESSAGES, Input, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow,
     OPTIONS_FLOW, OVERRIDES, PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA,
     WIZARD_ROUTES, Writer, car_category, career_row, career_select, check, era, home_rows, icons, mfd,
-    mfd_page_rows, mfd_templates, patch, pit_info, rows, stock_rows, tile_image, track_select,
+    mfd_page_rows, mfd_templates, patch, pit_info, rows, share_setup, stock_rows, tile_image, track_select,
     track_select_gp, ui_file,
 };
 use crate::addons::settings::{SessionScreen, UI_DIR, screen_file};
@@ -276,9 +276,10 @@ pub(super) fn route_problems(
 /// Writes databases.erp: the adjust tooltip, ADDON SETTINGS' state and the icon overrides.
 pub(super) fn write_databases(
     at: &(PathBuf, PathBuf),
-    state: Vec<(String, Node)>,
+    mut state: Vec<(String, Node)>,
     archives: &ArchiveWriter,
 ) -> Result<()> {
+    state.extend(share_setup::state());
     write_erp(
         &at.0,
         &at.1,
@@ -338,7 +339,7 @@ pub(super) struct Frontend {
 /// rows.
 pub(super) fn write_frontend(
     at: &(PathBuf, PathBuf),
-    input: &dyn Fn(&str) -> PathBuf,
+    input: Input,
     writer: &Writer,
     show_panel: bool,
     tile_images: &[String],
@@ -552,7 +553,7 @@ pub(super) fn write_flags(
 /// Writes the ADDONS MFD page's rows and the addon rows of the game's own pages into each archive that
 /// holds their templates, and logs which addons show rows there.
 pub(super) fn write_mfd_templates(
-    input: &dyn Fn(&str) -> PathBuf,
+    input: Input,
     out: &Path,
     mfd_rows: &[MfdRow],
     page_rows: &[PageRow],

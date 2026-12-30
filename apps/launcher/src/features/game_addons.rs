@@ -76,12 +76,19 @@ impl Shell {
             .icon(IconName::Users)
             .into_any_element()
         });
-        let look = side.stale_look.as_ref().map(|career| {
-            Callout::info(trf!(
-                "Save, close {game} and press Play again to load the {career} look. The game only loads looks when it starts.",
-                game = name,
-                career = career
-            ))
+        let look = side.stale_look.as_ref().map(|stale| {
+            let text = match stale.own_team {
+                true => trf!(
+                    "Save, close {game} and press Play again so your own team's car loads. The game only loads looks when it starts.",
+                    game = name
+                ),
+                false => trf!(
+                    "Save, close {game} and press Play again to load the {career} look. The game only loads looks when it starts.",
+                    game = name,
+                    career = stale.career
+                ),
+            };
+            Callout::info(text)
             .icon(IconName::RotateCcw)
             .into_any_element()
         });
@@ -145,8 +152,8 @@ impl Shell {
         ]
     }
 
-    /// The notice for a mod in the copy that can clash with the addons on, such as UE4SS mods next to a season that
-    /// makes its own wheels. Nothing to move: the player turns the mods off.
+    /// The notice for a mod in the copy that can clash with the addons on, such as UE4SS next to a season whose cars it
+    /// can keep from loading. Nothing to move: the player does that.
     fn side_mod_warning(&self) -> Vec<AnyElement> {
         let Some(text) = self.games.side().and_then(|s| s.mod_warning.clone()) else {
             return Vec::new();

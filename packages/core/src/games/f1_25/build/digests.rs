@@ -18,7 +18,7 @@ const VERSION: u32 = 1;
 
 /// A file changed this recently may be written again within the same tick of the file system's clock,
 /// leaving all three times as they were, so its digest is not kept.
-const SETTLED: Duration = Duration::from_secs(2);
+pub(super) const SETTLED: Duration = Duration::from_secs(2);
 
 /// When a file was last written and when its inode last changed, in nanoseconds since 1970.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,8 +83,17 @@ impl Digests {
     /// The SHA-256 of the file at `path`, whose metadata is `meta`: the kept one when its size, modified
     /// time and change time are unchanged, else read from the file. A path that is not UTF-8 is always read.
     pub fn sha256(&mut self, path: &Path, meta: &std::fs::Metadata) -> Result<String> {
+        self.sha256_at(path, meta, times(path, meta))
+    }
+
+    /// [`Digests::sha256`] with the file's `times`, which a caller with many files looks up on several threads.
+    pub fn sha256_at(
+        &mut self,
+        path: &Path,
+        meta: &std::fs::Metadata,
+        times: Option<Times>,
+    ) -> Result<String> {
         let key = path.to_str().map(|p| key(p, cfg!(windows)));
-        let times = key.as_ref().and_then(|_| times(path, meta));
         if let (Some(key), Some(t)) = (&key, times)
             && let Some(e) = (self.used.get(key))
                 .or(self.kept.get(key))
@@ -139,14 +148,14 @@ pub(super) fn key(path: &str, windows: bool) -> String {
     }
 }
 
-fn settled(t: &Times, after: Duration) -> bool {
+pub(super) fn settled(t: &Times, after: Duration) -> bool {
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos() as i128);
     now - t.changed.max(t.modified) >= after.as_nanos() as i128
 }
 
-fn times_of(path: &Path) -> Option<Times> {
+pub(super) fn times_of(path: &Path) -> Option<Times> {
     let meta = std::fs::metadata(path).ok()?;
     times(path, &meta)
 }

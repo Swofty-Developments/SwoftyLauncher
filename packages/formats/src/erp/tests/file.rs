@@ -3,6 +3,33 @@ use super::*;
 use crate::Error;
 use crate::erp::file::{retrying, transient};
 
+fn temps(dir: &std::path::Path) -> usize {
+    let found = std::fs::read_dir(dir).unwrap().flatten();
+    found
+        .filter(|e| e.path().extension().is_some_and(|x| x == "tmp"))
+        .count()
+}
+
+#[test]
+fn two_writers_of_one_archive_get_temporary_files_of_their_own() {
+    use crate::erp::file::Temp;
+    let dir = std::env::temp_dir().join(format!("swofty-erp-temp-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let dst = dir.join("track.erp");
+    let named = dst.with_extension(format!("erp.{}.tmp", std::process::id()));
+    let (first, second) = (Temp::beside(&dst), Temp::beside(&dst));
+    assert_eq!(first.path(), named);
+    assert_ne!(second.path(), named);
+    std::fs::write(first.path(), b"one").unwrap();
+    std::fs::write(second.path(), b"two").unwrap();
+    assert_eq!(temps(&dir), 2);
+    drop((first, second));
+    assert_eq!(temps(&dir), 0);
+    assert_eq!(Temp::beside(&dst).path(), named);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn a_fragment_past_the_end_of_its_file_is_an_error_not_a_panic() {
     let path = std::env::temp_dir().join(format!("swofty-erp-packed-{}.erp", std::process::id()));
@@ -34,6 +61,56 @@ fn two() -> Erp {
     res.set_fragment(0, b"second payload").unwrap();
     erp.resources.push(res);
     erp
+}
+
+/// `bytes` with `by` added to the length its index states for the entry `name`.
+fn restated(mut bytes: Vec<u8>, name: &str, by: i32) -> Vec<u8> {
+    let at = bytes
+        .windows(name.len())
+        .position(|w| w == name.as_bytes())
+        .unwrap()
+        - 6;
+    let stated = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    bytes[at..at + 4].copy_from_slice(&stated.wrapping_add_signed(by).to_le_bytes());
+    bytes
+}
+
+#[test]
+fn an_index_entry_may_state_one_byte_too_many_and_nothing_else() {
+    let path = std::env::temp_dir().join(format!("swofty-erp-stated-{}.erp", std::process::id()));
+    let bytes = two().to_bytes().unwrap();
+    for name in [
+        "eaid://ui_package/screens/sample.ui",
+        "eaid://ui_package/screens/other.ui",
+    ] {
+        for (by, fine) in [(0, true), (1, true), (2, false), (-1, false)] {
+            std::fs::write(&path, restated(bytes.clone(), name, by)).unwrap();
+            let file = ErpFile::open(&path).unwrap();
+            assert_eq!(file.erp.resources.len(), 2);
+            let wrong = file
+                .wrong_length
+                .map(|w| (w.entry, w.stated as i64 - w.real as i64));
+            assert_eq!(wrong, (!fine).then(|| (name.to_owned(), i64::from(by))));
+        }
+    }
+    let mut empty = two();
+    for f in empty.resources.iter_mut().flat_map(|r| &mut r.fragments) {
+        *f = Fragment::new(*b"temp", 0, 0, 0, Vec::new());
+    }
+    let bytes = empty.to_bytes().unwrap();
+    for (name, fine) in [
+        ("eaid://ui_package/screens/sample.ui", true),
+        ("eaid://ui_package/screens/other.ui", false),
+    ] {
+        std::fs::write(&path, restated(bytes.clone(), name, 1)).unwrap();
+        let file = ErpFile::open(&path).unwrap();
+        assert_eq!(
+            file.wrong_length.is_none(),
+            fine,
+            "{name}: nothing follows the last entry"
+        );
+    }
+    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -153,7 +230,7 @@ fn an_archive_rewritten_over_itself_replaces_a_read_only_copy() {
         back.resources[0].fragments[0].data().unwrap(),
         b"!pkg sample payload"
     );
-    assert!(!path.with_extension("erp.tmp").exists());
+    assert_eq!(temps(&dir), 0);
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -253,7 +330,7 @@ fn an_owned_fragment_cut_short_inside_its_frame_is_refused_with_the_archive_name
         "{err:?}"
     );
     assert!(err.to_string().contains("common_front_end.erp"), "{err}");
-    assert!(!dst.exists() && !dst.with_extension("erp.tmp").exists());
+    assert!(!dst.exists() && temps(&dir) == 0);
     std::fs::remove_dir_all(&dir).ok();
 }
 
