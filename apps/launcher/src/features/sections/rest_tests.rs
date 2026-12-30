@@ -80,7 +80,7 @@ fn page(cx: &mut TestAppContext, name: &str) -> (TestLibrary, Entity<Page>) {
         running: Some(false),
         open: None,
     });
-    page.update(cx, |p, cx| AddonViews::refresh(p, cx));
+    page.update(cx, AddonViews::refresh);
     cx.run_until_parked();
     (data, page)
 }
@@ -124,7 +124,7 @@ fn open_page_and_go_load_a_stopped_helpers_pages_from_a_new_process(cx: &mut Tes
         assert!(first.is_some());
         game_has_run_long_enough(cx, &page);
         assert_eq!(built_by(cx, &page), [None, None], "nothing old is left to press");
-        page.update(cx, |p, cx| AddonViews::refresh(p, cx));
+        page.update(cx, AddonViews::refresh);
         cx.run_until_parked();
         assert_eq!(
             built_by(cx, &page),
