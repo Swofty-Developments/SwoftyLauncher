@@ -1,5 +1,6 @@
 #include "core/apply/tracks/boot.hpp"
 #include "core/apply/content/gvdb.hpp"
+#include "core/apply/facts.hpp"
 #include "core/registry/declare_all.hpp"
 #include "core/registry/table.hpp"
 #include "core/registry/validate.hpp"
@@ -752,7 +753,8 @@ static void filled_slot_tests(const Fixture &f, const std::string &regs)
     tk::OlderFile older = tk::parse_older(R"({"version":1,"profile":"p","tracks":[
         {"addon":"mod.older","code":"suzuka24","name":"Fuji Speedway","base":"game/suzuka","slot":"game/suzuka24"},
         {"addon":"mod.older","code":"miami24","name":"Igora Drive","base":"game/suzuka","slot":"game/miami24"},
-        {"addon":"mod.older","code":"monaco","name":"Monaco 1990","base":"game/monaco","slot":"game/monaco"}]})",
+        {"addon":"mod.older","code":"monaco","name":"Monaco 1990","base":"game/monaco","slot":"game/monaco","stat_id":5},
+        {"addon":"mod.older","code":"korea","name":"Korea","base":"game/monaco","slot":null,"stat_id":46}]})",
                                           "p");
     declare_tracks(regs);
     auto &st = registry::store();
@@ -767,6 +769,15 @@ static void filled_slot_tests(const Fixture &f, const std::string &regs)
               std::string("game/") + code + " stays, offered nowhere");
     }
     check(st.get("track", "game/monaco").status != registry::Status::ok, "a stock track an imported one replaces is not seeded");
+    check(st.get("track", "mod.older/monaco").status == registry::Status::ok, "and the imported one is a valid record");
+    check(st.get("track", "mod.older/korea").status == registry::Status::ok, "as is one that was built on the replaced track");
+    std::vector<apply::facts::TrackRecord> records;
+    for (auto &id : st.list("track", "")) {
+        registry::Record r = st.get("track", id);
+        if (r.status == registry::Status::ok && r.value["stat_id"].is_int())
+            records.push_back({id, r.value["stat_id"].as_int()});
+    }
+    check(apply::facts::track_of(5, "monaco", records) == "mod.older/monaco", "a session there is the imported track's");
 }
 
 int main(int argc, char **argv)

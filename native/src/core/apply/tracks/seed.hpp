@@ -296,7 +296,9 @@ inline std::vector<Seed> venue_bases()
 }
 
 // The records the core declares from the database: stock rows (a stock track an older track replaces is the older
-// one's, not a stock row; any other row one fills stays, offered nowhere, so that its slot resolves), data blocks of stock rows, and the older tracks as <addon>/<code>.
+// one's, not a stock row; any other row one fills stays, offered nowhere, so that its slot resolves), data blocks of
+// stock rows, and the older tracks as <addon>/<code>. An older track's record names no base or slot that is not seeded:
+// such a name would make it invalid.
 inline Seeds seeds(const Scan &s, const std::vector<Older> &older)
 {
     Seeds out;
@@ -318,14 +320,19 @@ inline Seeds seeds(const Scan &s, const std::vector<Older> &older)
     for (auto &b : s.blocks)
         if (!older_codes.count(b.code) || is_dormant(b.code))
             out.base.push_back({"track.data", b.code + "/" + b.set, b.value});
+    std::set<std::string> seeded;
+    for (auto &b : out.base)
+        if (b.registry == "track")
+            seeded.insert("game/" + b.key);
+    auto named = [&](const std::string &row) { return seeded.count(row) ? row : std::string(); };
     for (auto &o : older) {
         std::vector<std::string> provides;
         if (!o.venue.empty())
             provides.push_back(o.venue);
-        out.older.push_back(
-            {o.addon,
-             {"track", o.code,
-              track_value(o.code, o.name.empty() ? o.code : o.name, o.base, o.slot, provides, false, o.stat_id, o.career_only)}});
+        out.older.push_back({o.addon,
+                             {"track", o.code,
+                              track_value(o.code, o.name.empty() ? o.code : o.name, named(o.base), named(o.slot), provides, false,
+                                          o.stat_id, o.career_only)}});
     }
     return out;
 }
