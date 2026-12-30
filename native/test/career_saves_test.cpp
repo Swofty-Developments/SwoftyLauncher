@@ -1,6 +1,7 @@
 // Host unit test for career saves: the index model (career_saves_logic.hpp) and the SDK's career::saves calls
 // over the in-memory fake table (fake_saves.hpp). native/test/run_tests.sh career_saves builds and runs it.
 #include "core/career/calendar_needs_logic.hpp"
+#include "core/career/career_look_logic.hpp"
 #include "core/career/career_saves_logic.hpp"
 
 #include <swofty/fake_saves.hpp>
@@ -632,6 +633,44 @@ static void calendar_walk()
     expect(!cn::may_remove(9, 10) && !cn::may_remove(1, 0), "a partly built one, or unknown rounds, may only add");
 }
 
+static void look_walk()
+{
+    std::map<uintptr_t, uint64_t> mem;
+    auto read = [&](uintptr_t at, auto &v) {
+        auto it = mem.find(at);
+        if (it == mem.end())
+            return false;
+        std::memcpy(&v, &it->second, sizeof v);
+        return true;
+    };
+    auto in_image = [](uintptr_t p) { return p >= 0x140000000 && p < 0x150000000; };
+    const career::look::Layout L{0x10, 0x20, 0x30, 0x40, 0x50, 0x58, 0x4, 0x8, 0x20, 4, 1};
+    constexpr uintptr_t SLOT = 0x200000, MANAGER = 0x210000, CONTEXT = 0x220000, HOLDER = 0x230000, ENTITY = 0x240000,
+                        RECORDS = 0x250000;
+    mem[SLOT] = MANAGER, mem[MANAGER + 0x10] = CONTEXT, mem[CONTEXT + 0x20] = HOLDER, mem[HOLDER + 0x30] = ENTITY;
+    mem[ENTITY] = 0x140001000, mem[ENTITY + 0x40] = 0x140002000;
+    mem[ENTITY + 0x50] = RECORDS, mem[ENTITY + 0x58] = RECORDS + 0x40;
+    mem[RECORDS + 0x4] = 0, mem[RECORDS + 0x24] = 1, mem[RECORDS + 0x28] = 0x00070000;
+    uint32_t look = 5;
+    auto walk = [&] { return career::look::human_look(SLOT, L, read, in_image, look); };
+    expect(walk() && look == 0x00070000, "the human driver's look is read");
+    look = 5;
+    mem.erase(RECORDS + 0x4);
+    expect(!walk() && look == 5, "an entrant that does not read gives no look, and the last one stays");
+    mem[RECORDS + 0x4] = 0;
+    mem[HOLDER + 0x30] = ENTITY + 6;
+    expect(!walk(), "nor does a misaligned championship");
+    mem[HOLDER + 0x30] = ENTITY;
+    mem[ENTITY] = 0x643b08b0;
+    expect(!walk(), "nor one that is not a game object");
+    mem[ENTITY] = 0x140001000;
+    mem[ENTITY + 0x58] = RECORDS + 0x41;
+    expect(!walk(), "nor a list that is not whole records");
+    mem[ENTITY + 0x58] = RECORDS + 0x40;
+    mem[RECORDS + 0x4] = 1;
+    expect(!walk(), "nor two human drivers");
+}
+
 // The crash of report 11440 was a calendar read on a save worker. The handler needs the game to run, so this reads its
 // source.
 static void saving_reads_no_calendar()
@@ -659,6 +698,7 @@ int main()
     sdk_over_fake();
     calendar_needs();
     calendar_walk();
+    look_walk();
     saving_reads_no_calendar();
     printf("career saves: %d failed\n", fails);
     return fails ? 1 : 0;
