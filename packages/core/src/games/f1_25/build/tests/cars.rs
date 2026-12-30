@@ -629,7 +629,6 @@ fn handling_changes_reach_a_handling_file_another_addon_replaced() {
             .unwrap();
     };
     let world = "eaid://environment_package/tracks/testring/wep/testring_common.wep";
-    let world = "eaid://environment_package/tracks/testring/wep/testring_common.wep";
     install(
         "mod.testring",
         r#"{"op":"track.add","source":"track"}"#,
