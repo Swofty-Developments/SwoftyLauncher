@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
 use swofty_core::GAME_EXE;
+use swofty_core::diagnostics::launcher_memory;
 use swofty_core::install::Game;
 use swofty_core::platform::process::{descends_from, game_processes, stop_process};
 use swofty_core::session::{
@@ -113,15 +114,23 @@ pub(crate) fn play(
         watch.restart();
     }
     let via_ea = ea.is_some();
+    let mut memory_said = Instant::now();
+    let mut tick = || {
+        watch.tick();
+        if memory_said.elapsed() >= Duration::from_secs(60) {
+            memory_said = Instant::now();
+            if let Some(line) = launcher_memory::line(&store.addons_dir()) {
+                say("memory", &line);
+            }
+        }
+    };
     let (code, unread) = match ea {
         Some(started) => {
-            let code = crate::stores::ea::wait(game, dir, &copies_before, started, || watch.tick());
+            let code = crate::stores::ea::wait(game, dir, &copies_before, started, &mut tick);
             (code.map(|c| c as i32), EA_UNREAD.to_owned())
         }
         None => {
-            let status = wait_game(&mut command.spawn(dir, target, "game_stdout.log")?, || {
-                watch.tick()
-            })?;
+            let status = wait_game(&mut command.spawn(dir, target, "game_stdout.log")?, &mut tick)?;
             (status.code(), why_no_code(status))
         }
     };
