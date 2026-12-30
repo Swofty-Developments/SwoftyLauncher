@@ -1068,15 +1068,23 @@ void era_replay_read(bool no_cars)
 void era_session_trace(const char *state, int to)
 {
     static constexpr const char *STEP[4] = {"None", "Entering", "Updating", "Exiting"};
-    if (!state || !logic::trace_flow(state, to))
+    if (!state)
         return;
-    if (!std::strcmp(state, "StateLoadSession") && to == 1)
+    switch (logic::note_step(state, to)) {
+    case logic::NoteStep::session_load:
         note_replay_session();
-    if (!std::strcmp(state, "StateSession") && to == 2) {
+        break;
+    case logic::NoteStep::session_started: {
         std::lock_guard<std::mutex> g(replay_guard.note_lock);
         replay_guard.note.started(replay_grid::session_vehicles.load());
         replay_guard.note_pending = replay_guard.note.pending;
+        break;
     }
+    case logic::NoteStep::none:
+        break;
+    }
+    if (!logic::trace_flow(state, to))
+        return;
     session_trace(std::string(state) + " " + STEP[to & 3], -1);
 }
 

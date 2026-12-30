@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace runtime::era {
@@ -34,6 +35,19 @@ inline std::string replay_file_shape(const std::string &path)
         known = known || extension == e;
     return "(extension " + (known ? "." + extension : std::string(dot == std::string::npos ? "none" : "other")) + ", " +
            std::to_string(chars) + " characters)";
+}
+
+// What a game flow state's step (1 entering, 2 updating, 3 exiting) is to the note. Its own decision: the session
+// trace takes fewer steps (trace_flow), and updating StateSession is not one of them.
+enum class NoteStep { none, session_load, session_started };
+
+inline NoteStep note_step(std::string_view state, int to)
+{
+    if (state == "StateLoadSession" && to == 1)
+        return NoteStep::session_load;
+    if (state == "StateSession" && to == 2)
+        return NoteStep::session_started;
+    return NoteStep::none;
 }
 
 struct ReplayLoadNote {

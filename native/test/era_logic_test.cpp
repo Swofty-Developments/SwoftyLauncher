@@ -1874,6 +1874,17 @@ static void replay_load_note_tests()
                era::replay_file_shape("") == "unknown",
            "an unknown extension may be part of a name");
 
+    using Step = era::NoteStep;
+    for (int to = 0; to <= 3; ++to) {
+        expect(era::note_step("StateSession", to) == (to == 2 ? Step::session_started : Step::none),
+               "a session has started when StateSession updates, step " + std::to_string(to));
+        expect(era::note_step("StateLoadSession", to) == (to == 1 ? Step::session_load : Step::none),
+               "the note reads the session as StateLoadSession is entered, step " + std::to_string(to));
+        expect(era::note_step("StateUnloadSession", to) == Step::none && era::note_step("StateFrontEnd", to) == Step::none,
+               "other states are nothing to the note, step " + std::to_string(to));
+    }
+    expect(!era::trace_flow("StateSession", 2), "the session trace does not take that step, so the note cannot sit behind it");
+
     era::ReplayLoadNote n;
     n.session(3, 2, {10, 11});
     expect(!n.read_start(2, false), "an instant replay of an ordinary session writes no line");
