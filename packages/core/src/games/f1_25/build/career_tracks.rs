@@ -6,10 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::tracks::{FittedTracks, fit_tracks, track_ops};
-use super::{AsBuilt, originals, resolve, start};
+use super::{AsBuilt, originals, start};
 use crate::addons::settings::OnAddons;
 use crate::install::Game;
 use crate::manifest::AddonManifest;
+use crate::profile::resolver::{Discover, resolve_with};
 use crate::row_ids::{TrackKey, TrackOwners};
 use crate::stdlib::careers::calendar::named_codes;
 use crate::stdlib::careers::{ListSave, MissingRound, Why};
