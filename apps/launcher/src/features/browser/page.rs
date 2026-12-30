@@ -84,8 +84,9 @@ impl Shell {
             let hints = self.search_hints(p, cx);
             div().relative().w_full().child(field).children(hints)
         });
-        let filters =
-            (!(self.discover_side_shown() && storefront)).then(|| h_flex().child(self.filter_row(p, cx)));
+        // The storefront shows the filters only while they hide addons that run code, to show that and undo it.
+        let filters = (!(self.discover_side_shown() && storefront) || self.browser.hide_code)
+            .then(|| h_flex().child(self.filter_row(p, cx)));
         (search.is_some() || filters.is_some()).then(|| {
             v_flex()
                 .flex_shrink_0()

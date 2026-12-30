@@ -792,7 +792,9 @@ impl Shell {
 
     /// Drops the addons' search and filters, for a new search made on Mod Packs.
     fn fresh_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hide_code = self.browser.hide_code;
         self.clear_search_and_filters(window, cx);
+        self.browser.hide_code = hide_code;
         self.browser.trail = Default::default();
     }
 

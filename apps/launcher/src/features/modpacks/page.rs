@@ -18,7 +18,7 @@ use crate::ui::format;
 use crate::ui::kit::{Btn, DisplayText, Look};
 use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{font_px, line_px, px};
-use crate::ui::theme::{Palette, ScrollArea};
+use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 
 /// The narrowest list a mod pack's panel sits in three columns in; a narrower one stacks them.
@@ -92,6 +92,16 @@ impl Shell {
             .enumerate()
             .map(|(i, m)| self.modpack_panel(i, m, &installed, width - 1., p, cx))
             .collect();
+        if let Some(id) = self.modpacks.reveal.take()
+            && let Some(at) = list.iter().position(|m| m.id == id)
+        {
+            self.modpacks.scroll.scroll_to_top_of_item(at);
+        }
+        let body = v_flex()
+            .id("modpacks-body")
+            .px(px(GUTTER))
+            .pb(px(24.))
+            .gap(px(GAP));
         let empty = rows.is_empty().then(|| {
             let text = match (&self.modpacks.error, fetching) {
                 (_, true) => tr("Loading mod packs…").to_owned(),
@@ -121,15 +131,19 @@ impl Shell {
             .children(side)
             .child(
                 v_flex().flex_1().min_w_0().h_full().child(heading).child(
-                    v_flex()
+                    // The panels are the scrolled element's own children, which scrolling to one needs.
+                    div()
+                        .relative()
                         .flex_1()
                         .min_h_0()
-                        .scroll_y("modpacks-list")
-                        .px(px(GUTTER))
-                        .pb(px(24.))
-                        .gap(px(GAP))
-                        .children(empty)
-                        .children(rows),
+                        .child(
+                            body.size_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.modpacks.scroll)
+                                .children(empty)
+                                .children(rows),
+                        )
+                        .child(self.modpacks.smooth.overlay(&self.modpacks.scroll, cx)),
                 ),
             )
             .into_any_element()
@@ -421,7 +435,7 @@ impl Shell {
             .when(listed, |d| {
                 d.cursor_pointer()
                     .hover(move |s| s.bg(p.hover))
-                    .on_click(cx.listener(move |this, _, _, cx| this.discover_addon(&target, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.browse_from_packs(&target, cx)))
             })
     }
 

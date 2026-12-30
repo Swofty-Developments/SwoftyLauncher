@@ -14,6 +14,7 @@ use swofty_core::catalog::featured::{self, Featured};
 use swofty_core::catalog::modpacks::Modpack;
 use swofty_core::catalog::search::Query;
 use swofty_core::game::GameId;
+use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
 use super::featured::{arrows, rail_card};
@@ -183,14 +184,25 @@ impl Showcase {
 
     /// The week to show: one still running, or the one that just ended while the next is on its way.
     fn shown(&self) -> Option<&Featured> {
-        self.week
-            .as_ref()
-            .filter(|w| !w.is_empty() && (self.fetching || w.end > unix_now()))
+        showable(self.week.as_ref(), self.fetching, unix_now())
     }
 
     pub(super) fn left_game(&mut self) {
         self.fetching = false;
         self.tried = None;
+    }
+}
+
+/// `week` while it has picks and hasn't ended, or has and the next one is on its way.
+fn showable(week: Option<&Featured>, fetching: bool, now: i64) -> Option<&Featured> {
+    week.filter(|w| !w.is_empty() && (fetching || w.end > now))
+}
+
+/// Ends a fetch: a failed one keeps the week there was.
+fn settle(week: &mut Option<Featured>, fetching: &mut bool, fetched: Option<Featured>) {
+    *fetching = false;
+    if fetched.is_some() {
+        *week = fetched;
     }
 }
 
@@ -316,18 +328,19 @@ impl Shell {
                 if !shell.browser.feed.current(&visit) {
                     return;
                 }
+                let fetched = fetched
+                    .inspect_err(|e| {
+                        catalog::log(&shell.store.root, &format!("featured picks failed: {e}"));
+                    })
+                    .ok();
                 let s = &mut shell.browser.showcase;
-                s.fetching = false;
-                match fetched {
-                    Ok(week) => {
-                        s.clock.update(cx, |c, cx| {
-                            c.end = week.end;
-                            cx.notify();
-                        });
-                        s.week = Some(week);
-                    }
-                    Err(e) => catalog::log(&shell.store.root, &format!("featured picks failed: {e}")),
+                if let Some(end) = fetched.as_ref().map(|w| w.end) {
+                    s.clock.update(cx, |c, cx| {
+                        c.end = end;
+                        cx.notify();
+                    });
                 }
+                settle(&mut s.week, &mut s.fetching, fetched);
                 cx.notify();
             })
             .ok();
@@ -341,7 +354,11 @@ impl Shell {
             cards(
                 week,
                 |id| self.modpacks.list.iter().any(|m| m.id == id),
-                |id| self.browser.has(id),
+                |id| {
+                    self.browser
+                        .find(id)
+                        .is_some_and(|a| !(self.browser.hide_code && a.native(&current_version())))
+                },
             )
         })
     }
@@ -489,7 +506,13 @@ impl Shell {
             .bg(p.surface)
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
-            .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Modpacks, cx)))
+            .on_click(cx.listener({
+                let id = m.id.clone();
+                move |this, _, _, cx| {
+                    this.modpacks.reveal = Some(id.clone());
+                    this.open_page(Page::Modpacks, cx);
+                }
+            }))
             .child(
                 h_flex().gap(px(11.)).items_start().child(art).child(
                     v_flex()
@@ -568,7 +591,9 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{Card, Duration, Featured, REFRESH, RETRY, cards, countdown, due, featured_rows};
+    use super::{
+        Card, Duration, Featured, REFRESH, RETRY, cards, countdown, due, featured_rows, settle, showable,
+    };
 
     #[test]
     fn the_countdown_reads_days_then_two_digit_hours_minutes_and_seconds() {
@@ -622,5 +647,37 @@ mod tests {
         assert_eq!(featured_rows(9, 300., 1600.), (2, true));
         assert_eq!(featured_rows(12, 300., 1600.), (2, false));
         assert_eq!(featured_rows(1, 300., 300.), (1, false));
+    }
+
+    #[test]
+    fn an_ended_week_hides_unless_the_next_is_on_its_way() {
+        let week = Featured {
+            end: 100,
+            modpacks: vec!["seasons".into()],
+            addons: Vec::new(),
+        };
+        assert!(showable(Some(&week), false, 99).is_some());
+        assert!(showable(Some(&week), false, 100).is_none());
+        assert!(showable(Some(&week), true, 100).is_some());
+        let empty = Featured {
+            modpacks: Vec::new(),
+            ..week
+        };
+        assert!(showable(Some(&empty), false, 99).is_none());
+    }
+
+    #[test]
+    fn a_failed_fetch_keeps_the_week_and_waits_before_the_next() {
+        let mut week = Some(Featured {
+            end: 100,
+            modpacks: vec!["seasons".into()],
+            addons: Vec::new(),
+        });
+        let mut fetching = true;
+        settle(&mut week, &mut fetching, None);
+        assert!(!fetching);
+        assert!(showable(week.as_ref(), fetching, 99).is_some());
+        assert!(showable(week.as_ref(), fetching, 101).is_none());
+        assert!(!due(Some(100), Some(100), 101, Some(Duration::from_secs(1))));
     }
 }

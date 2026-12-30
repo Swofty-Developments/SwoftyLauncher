@@ -180,7 +180,7 @@ impl Shell {
         let b = &self.browser;
         let mut crumbs = vec![(Some(Crumb::Shelf(None)), tr("Discover").to_owned())];
         match b.trail.view() {
-            View::Grid | View::Installed(_) => {}
+            View::Grid | View::Installed(_) | View::ModPacks => {}
             View::Creators => crumbs.push((None, tr("Creators").to_owned())),
             View::Author(id) => {
                 crumbs.push((Some(Crumb::Creators), tr("Creators").to_owned()));

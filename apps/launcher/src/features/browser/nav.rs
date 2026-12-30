@@ -1,6 +1,8 @@
 //! Discover's left sidebar, beside the Browser and the Mod Packs page: the storefront, every addon, the categories
 //! and the player's own. It drives the grid's category and filters and keeps nothing of its own.
 
+use std::collections::BTreeSet;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -191,13 +193,17 @@ impl Shell {
     }
 
     fn discover_go(&mut self, go: Go, cx: &mut Context<Self>) {
-        if self.navigation.page != Page::Browser {
+        let here = self.navigation.page == Page::Browser;
+        if !here {
             self.open_page(Page::Browser, cx);
         }
         self.browser.trail = Default::default();
+        click_filters(&mut self.browser.facets, go, here);
         match go {
+            // "Hide addons that run code" is the player's to turn off, so it stays.
             Go::Storefront | Go::All => {
-                self.clear_filters(cx);
+                self.browser.search_sort = None;
+                self.browser.clear_search(cx);
                 self.shelve(None, cx);
                 self.browser.landing = go == Go::Storefront;
             }
@@ -205,21 +211,30 @@ impl Shell {
                 self.browser.clear_search(cx);
                 self.shelve(tab, cx);
             }
-            Go::Own(want) => {
-                let facets = &mut self.browser.facets;
-                let on = facets.contains(&Facet::State(want));
-                for w in OWN {
-                    facets.remove(&Facet::State(w));
-                }
-                if !on {
-                    facets.insert(Facet::State(want));
-                }
-            }
+            Go::Own(_) => {}
         }
         self.browser.smooth.cancel();
         self.browser.scroll.set_offset(Point::default());
         self.browser.grid_scroll.scroll_to(ListOffset::default());
         cx.notify();
+    }
+}
+
+/// What a click in the sidebar does to the filters. Storefront and All addons drop them; one of the player's
+/// own replaces the others, and turns itself off only when clicked on the Browser, where it shows as on.
+fn click_filters(facets: &mut BTreeSet<Facet>, go: Go, here: bool) {
+    match go {
+        Go::Storefront | Go::All => facets.clear(),
+        Go::Category(_) => {}
+        Go::Own(want) => {
+            let on = facets.contains(&Facet::State(want));
+            for w in OWN {
+                facets.remove(&Facet::State(w));
+            }
+            if !(on && here) {
+                facets.insert(Facet::State(want));
+            }
+        }
     }
 }
 
@@ -281,7 +296,7 @@ fn side_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{Addon, Tally, tally};
+    use super::{Addon, BTreeSet, Facet, Go, Tally, Want, click_filters, tally};
 
     fn addon(id: &str, category: &str) -> Addon {
         serde_json::from_value(serde_json::json!({ "id": id, "name": id, "category": category })).unwrap()
@@ -308,5 +323,23 @@ mod tests {
                 starred: 3,
             }
         );
+    }
+
+    #[test]
+    fn one_of_yours_stays_on_when_clicked_from_mod_packs() {
+        let installed = Facet::State(Want::Installed);
+        let on = |facets: &BTreeSet<Facet>| facets.contains(&installed);
+        let mut facets = BTreeSet::new();
+        click_filters(&mut facets, Go::Own(Want::Installed), false);
+        assert!(on(&facets));
+        click_filters(&mut facets, Go::Own(Want::Installed), false);
+        assert!(on(&facets));
+        click_filters(&mut facets, Go::Own(Want::Installed), true);
+        assert!(facets.is_empty());
+        click_filters(&mut facets, Go::Own(Want::Starred), true);
+        click_filters(&mut facets, Go::Own(Want::Installed), true);
+        assert_eq!(facets.len(), 1);
+        click_filters(&mut facets, Go::Storefront, true);
+        assert!(facets.is_empty());
     }
 }

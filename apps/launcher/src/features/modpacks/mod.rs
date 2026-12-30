@@ -31,6 +31,10 @@ pub(crate) struct Modpacks {
     asked_icons: BTreeSet<String>,
     debug_installed: BTreeSet<String>,
     expanded: BTreeSet<String>,
+    pub(crate) scroll: ScrollHandle,
+    smooth: crate::ui::scroll::SmoothScroll,
+    /// The pack to scroll to when the page next shows.
+    pub(crate) reveal: Option<String>,
 }
 
 impl Modpacks {

@@ -206,12 +206,7 @@ impl Browser {
     }
 
     pub(super) fn on_landing(&self, searching: bool) -> bool {
-        self.typed()
-            && self.landing
-            && self.tab.is_none()
-            && !searching
-            && self.facets.is_empty()
-            && !self.hide_code
+        self.typed() && self.landing && self.tab.is_none() && !searching && self.facets.is_empty()
     }
 
     /// Whether the game's addons have categories and tested platforms, which the landing, the filters and the cards
