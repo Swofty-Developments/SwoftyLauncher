@@ -356,7 +356,7 @@ impl HelperAddon {
         if let Run::Dead(e, _) = &*run {
             return Err(swofty_addon::Error::Other(e.clone()));
         }
-        if !matches!(call, Call::View { .. } | Call::Summary { .. }) {
+        if !matches!(call, Call::View { .. } | Call::Summary) {
             self.used.store(true, Ordering::SeqCst);
         }
         self.rested.store(false, Ordering::SeqCst);
