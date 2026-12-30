@@ -434,6 +434,32 @@ void read_memory(HANDLE process, memory::Process &p)
     p.private_bytes = pm.PrivateUsage;
 }
 
+std::string image_path(HANDLE process)
+{
+    wchar_t path[1024];
+    DWORD size = 1024;
+    return QueryFullProcessImageNameW(process, 0, path, &size) ? narrow(path, size) : std::string();
+}
+
+void launched(const std::vector<memory::Process> &all, Minute &m)
+{
+    std::unordered_map<uint32_t, const memory::Process *> by_pid;
+    for (const memory::Process &p : all)
+        by_pid.emplace(p.pid, &p);
+    for (const memory::Process &p : all) {
+        if (!memory::is_launchers(p, by_pid))
+            continue;
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p.pid);
+        if (!h)
+            continue;
+        memory::Process read = p;
+        read_memory(h, read);
+        if (read.readable)
+            memory::add(m.launched, memory::launched_as(p.name, image_path(h)), read.private_bytes);
+        CloseHandle(h);
+    }
+}
+
 void scan(double secs, bool with_memory, Minute &m)
 {
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -444,6 +470,7 @@ void scan(double secs, bool with_memory, Minute &m)
     DWORD self = GetCurrentProcessId();
     uint64_t others = 0;
     std::vector<pace::Hog> hogs;
+    std::vector<memory::Process> all;
     PROCESSENTRY32W pe{};
     pe.dwSize = sizeof pe;
     for (BOOL more = Process32FirstW(snap, &pe); more; more = Process32NextW(snap, &pe)) {
@@ -458,6 +485,9 @@ void scan(double secs, bool with_memory, Minute &m)
             m.processes.back().pid = pid, m.processes.back().parent = pe.th32ParentProcessID;
             m.processes.back().name = name;
         }
+        all.emplace_back();
+        all.back().pid = pid, all.back().parent = pe.th32ParentProcessID;
+        all.back().name = name;
         HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
         if (!h)
             continue;
@@ -471,6 +501,7 @@ void scan(double secs, bool with_memory, Minute &m)
             auto [it, fresh] = seen.try_emplace(pid);
             Seen &s = it->second;
             uint64_t cpu = ft(k) + ft(u);
+            all.back().created = ft(c);
             if (with_memory)
                 m.processes.back().created = ft(c);
             if (fresh || s.created != ft(c)) {
@@ -489,6 +520,7 @@ void scan(double secs, bool with_memory, Minute &m)
         CloseHandle(h);
     }
     CloseHandle(snap);
+    launched(all, m);
     std::erase_if(seen, [](const auto &kv) { return !kv.second.alive; });
     if (primed && secs > 0) {
         m.other_cores = double(others) / 1e7 / secs;
