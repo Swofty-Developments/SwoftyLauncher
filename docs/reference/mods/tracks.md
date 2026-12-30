@@ -279,5 +279,7 @@ Use the folder `swofty build` printed under `$DATA/cache/overlay/<profile>/<buil
 - Every key the game reads on a base row also exists on your track's new row.
 - Each rewritten archive and database re-serialises correctly.
 - Every ERS setting is present.
+- The track's archive, at its own path or in an event slot, holds the package's resources.
+- The game's screens differ only where the launcher's menus change them, so an addon that changes the HUD or another screen fails this check.
 
 See [Checking a build](/reference/installing-tracks#checking-a-build).
