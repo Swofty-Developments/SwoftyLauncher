@@ -273,7 +273,7 @@ impl Stranded {
             user_reg: None,
             identity: Identity {
                 build_id: build_id.into(),
-                exe_sha256: String::new(),
+                exe_sha256: sha256_bytes(b"exe"),
             },
         };
         Self { root, data, game }
