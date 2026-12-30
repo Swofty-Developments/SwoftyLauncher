@@ -933,8 +933,13 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
             bool nothing = plan.ops.size() == 0 && plan.groups.empty() && plan.folders.empty();
             if (!why.empty() || (plan.refused && nothing)) {
                 x.engine.rollback(mark);
-                if (r == "vehicle.package")
+                if (r == "vehicle.package") {
                     dropped.insert(id);
+                    auto &said = x.status["swofty.core"];
+                    for (auto &l : plan.status)
+                        if (std::find(said.begin(), said.end(), l) == said.end())
+                            said.push_back(l);
+                }
                 if (r == "vehicle" || r == "team.identity" || (r == "content.package" && !dropped_ref(*rec, &dropped).empty()))
                     x.left_out[owner][r]++;
                 if (r == "vehicle" || r == "team.identity")

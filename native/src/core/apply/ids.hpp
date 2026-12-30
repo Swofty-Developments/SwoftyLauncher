@@ -67,6 +67,8 @@ public:
     Result allocate(const std::string &registry, const std::string &record, const std::string &today);
     Result pin(const std::string &registry, const std::string &record, int64_t id, const std::string &today,
                const std::string &label = {});
+    // A vehicle package whose id a database row holds, with no other id free, gets none: two packages on one id give a
+    // car the wrong one, which crashes the load. pin and recheck then answer -1 and the package is left out.
     Result recheck(const std::string &registry, const std::string &record, const std::string &label, const std::string &today);
 
     // Every kept id of `registry` (only the records whose name starts with `prefix`, when given) that a database row
@@ -117,6 +119,7 @@ private:
     std::map<std::string, std::set<std::string>> live_;
     std::map<std::string, std::map<int64_t, std::string>> db_;
     std::map<std::string, std::set<int64_t>> reserved_;
+    std::set<std::pair<std::string, std::string>> refused_;
     std::size_t deduped_ = 0;
     bool dirty_ = false;
     bool lent_ = false;

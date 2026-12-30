@@ -363,6 +363,10 @@ inline void lower_engine_sound(const std::string &id, const Value &rec, Plan &pl
     plan.lines.push_back("engine_sound " + id + ": bundle " + name + ", settings from " + from);
 }
 
+inline constexpr const char *PACKAGE_SLOTS_FULL =
+    "car package slots are full, so some cars use the package of the car they are based on. Turn off a season addon to "
+    "get their own back";
+
 inline void lower_vehicle_package(const std::string &id, const Value &rec, Plan &plan, const StatIds &stat = {})
 {
     plan.owner = addon_of(id);
@@ -384,6 +388,8 @@ inline void lower_vehicle_package(const std::string &id, const Value &rec, Plan 
                              ", which is all the game keeps for a vehicle package; the package is left out and its "
                              "cars use " +
                              donor);
+        if (!sid)
+            plan.status.push_back(PACKAGE_SLOTS_FULL);
         plan.refused++;
         return;
     }
@@ -428,7 +434,7 @@ inline void lower_vehicle(const std::string &id, const Value &rec, const Lookup 
     if (rec["engine"].is_string())
         set["engine"] = key_of(rec["engine"].as_string());
     const Value &ai = rec["ai"]["asset_filename"];
-    if (ai.is_string() && ai.as_string() != "auto")
+    if (left_out.empty() && ai.is_string() && ai.as_string() != "auto")
         set["asset_filename"] = ai;
     auto sid = stat_of(stat, "vehicle", id, pin_of(rec));
     if ((!sid && stat) || (sid && *sid > VEHICLE_STAT_MAX)) {

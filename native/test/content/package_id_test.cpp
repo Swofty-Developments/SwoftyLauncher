@@ -203,15 +203,21 @@ int main()
         check(p.refused == 0 && p.ops.size() == 2, "the planning pass, with no allocator, still counts the package's rows");
     }
     {
-        Value car = Value::object({{"label", Value("sw22_ferrari")}, {"donor", Value("game/ferrari")}, {"package", Value(id)}});
+        Value car = Value::object({{"label", Value("sw22_ferrari")},
+                                   {"donor", Value("game/ferrari")},
+                                   {"package", Value(id)},
+                                   {"ai", Value::object({{"asset_filename", Value("sw22_car")}})}});
         content::Lookup lookup = [](const std::string &, const std::string &) -> const Value * { return nullptr; };
         content::Source source = [](const std::string &) -> std::optional<content::Stock> { return std::nullopt; };
         auto package_of = [&](const content::Dropped *dropped) {
             content::Plan p;
             content::lower_vehicle("swofty.swofty-seasons-2022/ferrari_car", car, lookup, source, p, {}, dropped);
             for (std::size_t i = 0; i < p.ops.size(); i++)
-                if (p.ops[i]["op"].as_string() == std::string("add-row"))
+                if (p.ops[i]["op"].as_string() == std::string("add-row")) {
+                    check(p.ops[i]["set"]["asset_filename"].is_string() == p.ops[i]["set"]["vehicle_package"].is_string(),
+                          "the car's own AI asset goes in only with its own package");
                     return std::make_pair(p.ops[i]["set"]["vehicle_package"].is_string(), p.lines.back());
+                }
             return std::make_pair(false, std::string());
         };
         auto kept = package_of(nullptr);
@@ -220,6 +226,50 @@ int main()
         auto fell = package_of(&dropped);
         check(!fell.first && fell.second.find("left out") != std::string::npos,
               "a vehicle whose package was left out keeps its donor's package");
+    }
+    const std::map<int64_t, std::string> held = {{59, "vehicle_package_92"}};
+    auto boot = [&](const std::string &kept, int64_t hi) {
+        ids::store().clear();
+        ids::store().load(R"({"version":1,"ids":{"vehicle.package":{)" + kept + "}}}");
+        ids::store().define_pool("vehicle.package", {{{59, hi}}});
+        ids::store().hold("vehicle.package", held);
+    };
+    const std::string three = R"("a/gp2":{"id":59},"b/one":{"id":60},"c/two":{"id":61})";
+    {
+        boot(three, 61);
+        ids::Result r = ids::store().recheck("vehicle.package", "a/gp2", "gp2", "2026-12-31");
+        check(r.id < 0 && r.how == "full" && r.line.find("no free id, so it gives up 59") != std::string::npos,
+              "with every id taken, a package kept on a database row's id gives it up: " + r.line);
+        check(ids::store().get("vehicle.package", "a/gp2").id < 0 && ids::store().dirty(), "and no longer holds it");
+        content::Plan p;
+        content::lower_vehicle_package("a/gp2", package(), p, allocator());
+        check(p.ops.size() == 0 && p.refused == 1, "so the package is left out");
+        check(p.status.size() == 1 && p.status[0] == content::PACKAGE_SLOTS_FULL, "and the player is told why");
+        check(ids::store().get("vehicle.package", "b/one").id == 60 && ids::store().get("vehicle.package", "c/two").id == 61,
+              "while the packages without a clash keep their ids");
+    }
+    {
+        boot(R"("a/gp2":{"id":59},"b/one":{"id":60})", 61);
+        ids::Result r = ids::store().recheck("vehicle.package", "a/gp2", "gp2", "2026-12-31");
+        check(r.id == 61 && r.how == "moved", "with one id free the package moves to it");
+        check(ids::store().get("vehicle.package", "b/one").id == 60, "and the other keeps its id");
+    }
+    {
+        boot(R"("b/one":{"id":60},"c/two":{"id":61})", 61);
+        const std::string before = ids::store().dump();
+        ids::store().recheck("vehicle.package", "b/one", "one", "2026-12-31");
+        ids::store().recheck("vehicle.package", "c/two", "two", "2026-12-31");
+        check(ids::store().dump() == before && !ids::store().dirty(), "a full pool with no clash changes nothing");
+    }
+    {
+        boot(three, 61);
+        ids::Result r = ids::store().pin("vehicle.package", "d/pinned", 59, "2026-12-31", "pinned");
+        check(r.id < 0 && r.how == "full", "a pinned package on a row's id with no id free gets none");
+        check(ids::store().pin("vehicle.package", "d/pinned", 59, "2026-12-31").id < 0,
+              "nor when the boot asks again without the row's name");
+        ids::store().hold("vehicle.package", {});
+        check(ids::store().pin("vehicle.package", "d/pinned", 59, "2026-12-31").id == 59,
+              "and gets its id back once no row holds it");
     }
     return failures ? 1 : 0;
 }
