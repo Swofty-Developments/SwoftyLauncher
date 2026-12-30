@@ -205,6 +205,7 @@ impl Recovered {
 /// `sessions/orphaned-logs`). Holding `lock` proves no session is live.
 pub fn recover(lock: &SessionLock, data: &Path, game: &Game, scope: Scope) -> Result<Recovered> {
     let _ = lock;
+    Journal::remove_temporaries(data).ok();
     let mut r = Recovered::default();
     match relocate_offline(data, &game.dir) {
         Ok(note) => {
@@ -446,6 +447,7 @@ pub fn restore_locked_with(
     steam: &dyn DepotHashes,
 ) -> Result<Restored> {
     refuse_foreign_session(data, &game.dir)?;
+    Journal::remove_temporaries(data).ok();
     let mut out = Restored::default();
     out.notes.extend(relocate_offline(data, &game.dir)?);
     if let Some(notes) = crate::offline::restore_pending(data, &game.dir)? {
@@ -468,7 +470,7 @@ pub fn restore_locked_with(
     }
     let (left, aside) = Installer::new(data, game).restore_setting_aside()?;
     if left.is_empty() {
-        Journal::retire_leftovers(data)?;
+        Journal::retire_damaged(data)?;
     }
     out.left = left;
     out.set_aside.extend(aside);

@@ -26,9 +26,9 @@ fn guard_file(data: &Path) -> Result<std::fs::File> {
         .map_err(io_err(&path))
 }
 
-/// Whether a journal says mods are still applied to the game folder. A journal is only `<id>.json`: a damaged
-/// one set aside and the temporary file of a write that stopped stay in the folder for good, and restoring the
-/// game folder, which checks every original game file, is what answers for those.
+/// Whether mods may still be applied to the game folder: a journal is open, or a damaged or unreadable one was
+/// set aside and no restore has answered for it yet. The temporary file of a journal write that stopped says
+/// neither.
 pub fn applied(data: &Path) -> Result<bool> {
     let journals = Journal::dir(data);
     if !journals.try_exists().map_err(io_err(&journals))? {
@@ -36,11 +36,12 @@ pub fn applied(data: &Path) -> Result<bool> {
     }
     for entry in std::fs::read_dir(&journals).map_err(io_err(&journals))? {
         let path = entry.map_err(io_err(&journals))?.path();
+        // What `Journal::open` reads.
         if path.extension().is_some_and(|x| x == "json") {
             return Ok(true);
         }
     }
-    Ok(false)
+    Journal::any_damaged(data)
 }
 
 /// Clear generated files after the game folder has been restored. Backups,
@@ -197,14 +198,23 @@ mod tests {
     }
 
     #[test]
-    fn a_journal_set_aside_or_half_written_does_not_block() {
+    fn tmp_leftovers_clear_and_a_damaged_copy_does_not() {
         let root = scratch("leftover");
         std::fs::create_dir_all(root.join("cache")).unwrap();
         std::fs::write(root.join("cache/file"), [0; 10]).unwrap();
         let journals = Journal::dir(&root);
         std::fs::create_dir_all(&journals).unwrap();
-        for name in ["a.json.corrupt-1", "b.json.unreadable-1", "c.json.tmp"] {
-            std::fs::write(journals.join(name), b"").unwrap();
+        for name in [
+            "18f06e2befb8e074-19412.json.tmp",
+            "18f3d667f88ad638-15500.json.tmp",
+        ] {
+            std::fs::write(journals.join(name), b"{ \"schema_version\": 1, ").unwrap();
+        }
+        for damaged in ["a.json.corrupt-1", "b.json.unreadable-1"] {
+            std::fs::write(journals.join(damaged), b"").unwrap();
+            assert!(applied(&root).unwrap(), "{damaged}");
+            assert!(clear(&root).is_err(), "{damaged}");
+            std::fs::remove_file(journals.join(damaged)).unwrap();
         }
         assert!(!applied(&root).unwrap());
         assert_eq!(clear(&root).unwrap(), 10);

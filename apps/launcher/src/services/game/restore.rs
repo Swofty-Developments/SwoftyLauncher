@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use swofty_core::cache::cleanup;
-use swofty_core::game_folder::journal::Journal;
 use swofty_core::game_folder::recovery::{self, Scope, SessionLock};
 use swofty_core::install::Game;
 use swofty_core::platform::process::{game_processes, game_running_in};
@@ -87,8 +86,7 @@ pub(super) fn clear_after_restore(store: &Store, dir: Option<PathBuf>) -> Result
         }
         // With no game folder to restore, only a journal folder with no trace of an install is safe.
         None => {
-            let journals = cleanup::applied(&store.root).map_err(|e| e.to_string())?;
-            if journals || Journal::any_damaged(&store.root).map_err(|e| e.to_string())? {
+            if cleanup::applied(&store.root).map_err(|e| e.to_string())? {
                 return Err(tr(
                     "Nothing was cleared: mods may still be applied to F1 25, and its folder was not found.",
                 )

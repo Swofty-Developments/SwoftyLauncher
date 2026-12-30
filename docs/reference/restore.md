@@ -152,7 +152,7 @@ State files are written to a temporary file, flushed to disk and renamed over th
 
 A state file that is not JSON at all (empty, zero-filled or truncated) is moved to `<name>.corrupt-<unix time>` and never deleted. Valid JSON in a shape the launcher cannot read is left in place and reported as an error.
 
-A damaged journal stays in `state/journal` until a restore that leaves nothing behind, which checks every original game file. That restore moves it, and any temporary file of a write that stopped, to `state/journal-damaged/`.
+A damaged journal stays in `state/journal` until a restore that leaves nothing behind, which checks every original game file. That restore moves it to `state/journal-damaged/`. The temporary file of a journal write that stopped (`*.json.tmp`) records no change, as an install writes its journal before it changes a game file; it is deleted at the next launcher start, Play or restore.
 
 **Clear cache** (Settings > Storage) runs the same restore as **Restore game folder** first. If something can't be restored, it names it and clears nothing.
 
