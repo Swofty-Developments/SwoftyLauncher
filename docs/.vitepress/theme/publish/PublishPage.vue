@@ -6,6 +6,8 @@ import Waves from "../site/Waves.vue";
 import Byline from "../site/Byline.vue";
 import Invitations from "./Invitations.vue";
 import Publishers from "./Publishers.vue";
+import ModPacks from "./ModPacks.vue";
+import { PACK_GAME, loadModPacks } from "./modpacksApi.js";
 import { askSignIn, session } from "../site/account";
 import { ACCOUNT_API } from "../site/api";
 import { useLinks } from "../links";
@@ -42,9 +44,9 @@ watch(
   { immediate: true },
 );
 
-const VIEWS = ["overview", "addons", "publish", "profile"];
+const VIEWS = ["overview", "addons", "modpacks", "publish", "profile"];
 const TABS = ["overview", "versions", "description", "gallery", "publishers"];
-const VIEW_TITLES = { overview: "Overview", addons: "Addons", publish: "Publish", profile: "Creator profile" };
+const VIEW_TITLES = { overview: "Overview", addons: "Addons", publish: "Publish", profile: "Creator profile", modpacks: "Mod packs" };
 
 function readRoute() {
   const raw = decodeURIComponent(window.location.hash.replace(/^#\/?/, ""));
@@ -75,7 +77,9 @@ async function call(path, init = {}) {
   const body = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401) state.value = "signed-out";
-    throw new ApiError(res.status, body?.error ?? `The registry answered ${res.status} ${res.statusText}`.trim());
+    const error = new ApiError(res.status, body?.error ?? `The registry answered ${res.status} ${res.statusText}`.trim());
+    error.body = body;
+    throw error;
   }
   return body;
 }
@@ -477,7 +481,18 @@ async function load() {
   state.value = "ready";
   if (!me.value.publisher) return;
   fillProfile(me.value.profile);
-  await Promise.all([loadAddons(), loadProfileTotals()]);
+  await Promise.all([loadAddons(), loadProfileTotals(), reloadModPacks()]);
+}
+
+const modPacks = ref(null);
+const hasModPacks = computed(
+  () => game.value === PACK_GAME && Boolean(modPacks.value?.may || modPacks.value?.packs.length),
+);
+
+async function reloadModPacks() {
+  const next = await loadModPacks(call);
+  if (next.error && modPacks.value && !modPacks.value.error) return;
+  modPacks.value = next;
 }
 
 function track(addon) {
@@ -523,7 +538,7 @@ async function joined() {
   } catch {
     return;
   }
-  if (me.value.publisher) await Promise.all([loadAddons(), loadProfileTotals()]);
+  if (me.value.publisher) await Promise.all([loadAddons(), loadProfileTotals(), reloadModPacks()]);
 }
 
 function reread(id) {
@@ -973,6 +988,7 @@ const attention = computed(() => {
 const nav = computed(() => [
   { id: "overview", label: "Overview", icon: "grid", on: route.view === "overview", count: attention.value.length || null, tone: "warn" },
   { id: "addons", label: "Addons", icon: "box", on: route.view === "addons" || route.view === "addon", count: gameAddons.value.length || null },
+  ...(hasModPacks.value ? [{ id: "modpacks", label: "Mod packs", icon: "layers", on: route.view === "modpacks" }] : []),
   { id: "publish", label: "Publish", icon: "upload", on: route.view === "publish" },
   { id: "profile", label: "Creator profile", icon: "user", on: route.view === "profile", dot: profileDirty.value },
 ]);
@@ -1064,6 +1080,7 @@ function holdPage(event) {
 function signedOut() {
   me.value = null;
   addons.value = [];
+  modPacks.value = null;
   fillProfile(null);
   profileTotals.value = null;
   resetPublish();
@@ -1839,6 +1856,15 @@ const versionsShown = VERSIONS_SHOWN;
                   </p>
                 </section>
               </template>
+            </template>
+
+            <template v-else-if="route.view === 'modpacks'">
+              <ModPacks v-if="hasModPacks" :mine="modPacks" :me="me" :call="call" :reload="reloadModPacks" />
+              <p v-else-if="game === PACK_GAME && modPacks?.error" class="pub-field-error" role="alert">
+                <Icon name="alert" /><span>{{ modPacks.error }}</span>
+                <button type="button" class="pub-text-btn" @click="reloadModPacks">Try again</button>
+              </p>
+              <p v-else-if="modPacks" class="pub-quiet">Mod packs are made by Headline Creators, for F1 25.</p>
             </template>
 
             <template v-else-if="route.view === 'publish'">

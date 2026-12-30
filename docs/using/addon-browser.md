@@ -43,6 +43,26 @@ An addon whose creator added pictures, videos or video links shows a **Media** c
 
 Select **Install**. The launcher queues the newest version that works with your launcher, checks its size and SHA-256, and installs it switched off in the profile you selected. A download card slides down under the top bar while the install runs. Select it to open **Downloads**. An addon marked **Runs code in the game** includes native code that runs inside F1 25.
 
+## Mod packs {#mod-packs}
+
+A mod pack installs several addons together, into one folder in the launcher.
+
+**Who can make one:** Headline Creators, on the [Publish page](/publish/) under **Mod packs**, for F1 25. A pack can hold 2 to 100 addons from Discover, your own or other creators'. You can have up to 10 packs.
+
+- Give it a name, an icon, a one line summary and a list of features, one per line.
+- Put the addons in the order they should load. The order is adjusted when an addon needs another one first.
+- Say why you picked these addons. Only the people reviewing the pack read this.
+
+**Review:** every new pack is reviewed before players see it. If it isn't accepted, the Publish page shows why.
+
+**Updates:** an update is reviewed the same way. The live pack stays as it is until the update is accepted. Sending another update replaces the one that is waiting.
+
+**Hide and delete:** **Hide** takes a pack out of Discover at once, and **Show** puts it back. **Delete** removes it for good. Players who installed it keep their copy. An addon that leaves Discover also leaves the pack, and a pack with fewer than two addons left is hidden until it has two again.
+
+**Featuring:** Headline Creators pick featured mod packs the same way as featured addons.
+
+If you stop being a Headline Creator, your live packs stay. You can still hide, show and delete them, and take back an update, but you can't make or change packs.
+
 ## Downloads {#downloads}
 
 The **Downloads** page lists Discover installs and updates, including **Update addons** jobs. Each row shows its status and any error.
