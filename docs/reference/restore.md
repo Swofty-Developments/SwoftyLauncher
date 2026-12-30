@@ -140,7 +140,7 @@ Each game build has its own `baseline.json`, so after a game update the original
 - No copy of the game has the other build any more, going by `state/game_builds.json`.
 - No other record and no open journal names the original.
 
-`state/game_builds.json` lists the exes of the copies that have each build, from the build's first use. A build whose originals were backed up before that file followed it is never in it, and its originals stay. A copy that can't be found counts as uninstalled only when the folder it was in is still there, so one on a drive that isn't connected keeps its originals.
+`state/game_builds.json` lists the exes of the copies that have each build, from the build's first use. A build whose originals were backed up before that file followed it is never in it, and its originals stay. A copy that can't be found counts as uninstalled only when the folder it was in is still there and isn't empty, so one on a drive that isn't connected keeps its originals, also when it was right in the folder Linux mounts that drive on.
 
 The records let go of the originals before the files are deleted. An original that can't be deleted goes back in its record.
 

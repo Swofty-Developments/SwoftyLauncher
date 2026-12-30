@@ -78,12 +78,15 @@ fn backed_up(data: &Path, sha256: &str) -> Result<bool> {
     Ok(false)
 }
 
-/// The game's folder is gone from a library folder that is there. On a drive that is not connected both are missing.
+/// The game's folder is gone from a library folder that still holds something. On a drive that is not connected the
+/// library folder is missing too, or empty when it is the folder Linux mounts the drive on.
 fn uninstalled(exe: &Path) -> bool {
     let Some(game) = exe.parent() else {
         return false;
     };
-    matches!(game.try_exists(), Ok(false)) && game.parent().is_some_and(Path::is_dir)
+    let holds_something =
+        |dir: &Path| std::fs::read_dir(dir).is_ok_and(|mut d| matches!(d.next(), Some(Ok(_))));
+    matches!(game.try_exists(), Ok(false)) && game.parent().is_some_and(holds_something)
 }
 
 #[cfg(test)]
@@ -131,6 +134,25 @@ mod tests {
         assert_eq!(
             std::fs::metadata(data.join(FILE)).unwrap().modified().unwrap(),
             written
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_copy_right_in_an_empty_mount_folder_still_counts() {
+        let dir = temp("mount");
+        let data = dir.join("data");
+        let drive = dir.join("drive");
+        let exe = drive.join("game").join(crate::GAME_EXE);
+        let old = "1".repeat(64);
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        seen(&data, &exe, &old).unwrap();
+        std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+        assert!(!unused(&data, &old), "the drive is not mounted");
+        std::fs::create_dir(drive.join("another game")).unwrap();
+        assert!(
+            unused(&data, &old),
+            "the drive is mounted, and the game is not on it"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
