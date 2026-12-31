@@ -96,7 +96,7 @@ For each slot the build writes three changes into the game's UI archives:
 hud slot: swofty_acme_radio_radio of acme.radio: "Team radio" at [0.02, 0.55, 0.28, 0.12] from anchor_left, keys race 141999741, qualifying 4011009979, practice 2953617677, time_trial 1422233004, elimination 899772539
 ```
 
-Three archives change their stock layout, so the build writes them into the game files (see [how changes reach the game](/reference/ops/erp#how-changes-reach-the-game)). The HUD composer's `hud.element` records compose on top of the same template.
+Some of these resources change size, which the in-game loader can load (see [how changes reach the game](/reference/ops/erp#how-changes-reach-the-game)). The HUD composer's `hud.element` records compose on top of the same template.
 
 ## Where the placement lives
 

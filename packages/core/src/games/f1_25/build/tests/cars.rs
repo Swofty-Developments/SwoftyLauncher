@@ -287,7 +287,7 @@ fn an_overlay_with_a_handling_file_never_loads_as_it_is() {
         .unwrap()
     };
     assert!(loads(&programme).unwrap_err().contains("practice programme"));
-    assert_eq!(loads(&other), Ok(1));
+    assert_eq!(loads(&other).map(|fits| fits.resources), Ok(1));
     std::fs::remove_dir_all(&dir).ok();
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::content::runtime_assets::Fits;
 
 #[test]
 fn a_ready_overlay_whose_view_disagrees_with_the_stock_image_goes_in_resource_by_resource() {
@@ -14,7 +15,8 @@ fn a_ready_overlay_whose_view_disagrees_with_the_stock_image_goes_in_resource_by
     for (count, fits) in [(16, false), (6, true), (0, true)] {
         let path = addon.join(format!("v{count}.erp"));
         std::fs::write(&path, texture_erp(vec![view_res(count)])).unwrap();
-        let got = crate::content::runtime_assets::overlay_fits(&path, &[UI.into()], &original).unwrap();
+        let got =
+            crate::content::runtime_assets::overlay_fits(&path, &[UI.into()], &original, Sizes::Any).unwrap();
         assert_eq!(got.is_ok(), fits, "{count}: {got:?}");
     }
     std::fs::remove_dir_all(&root).ok();
@@ -45,8 +47,46 @@ fn a_ready_overlay_loads_as_it_is_or_goes_in_resource_by_resource() {
     )[0];
     let path = addon.join("mods/ready.erp");
     assert_eq!(
-        crate::content::runtime_assets::overlay_fits(&path, &["ui/a.erp".into()], &original).unwrap(),
-        Ok(2)
+        crate::content::runtime_assets::overlay_fits(&path, &["ui/a.erp".into()], &original, Sizes::Any)
+            .unwrap(),
+        Ok(Fits {
+            resources: 2,
+            resized: Vec::new()
+        })
+    );
+
+    // A stock resource of another size loads too and is named with its target, except in a pit stop scene's archive.
+    std::fs::create_dir_all(game.join("scenes/pitstops")).unwrap();
+    std::fs::copy(game.join("ui/a.erp"), game.join("scenes/pitstops/a.erp")).unwrap();
+    let larger = addon.join("mods/larger.erp");
+    let (short, long) = (body("stock"), body("a longer name"));
+    std::fs::write(&larger, erp(&[("eaid://stock", long.clone())])).unwrap();
+    let sized = |rel: &str, sizes| {
+        crate::content::runtime_assets::overlay_fits(&larger, &[rel.into()], &original, sizes).unwrap()
+    };
+    let fits = |rel: &str| sized(rel, Sizes::Any);
+    let why = format!(
+        "fragment 0 is {} bytes, the stock one {}",
+        long.len(),
+        short.len()
+    );
+    let expected = Fits {
+        resources: 1,
+        resized: vec![Resized {
+            erp: "ui/a.erp".into(),
+            resources: vec![("eaid://stock".into(), why)],
+        }],
+    };
+    assert_eq!(fits("ui/a.erp"), Ok(expected));
+    assert!(
+        fits("scenes/pitstops/a.erp")
+            .unwrap_err()
+            .contains("keeps its stock sizes")
+    );
+    assert!(
+        sized("ui/a.erp", Sizes::Stock)
+            .unwrap_err()
+            .contains("SWOFTY_RUNTIME_RESIZED=0")
     );
 
     // Loaded as it is: listed before the earlier origin's overlay, so it wins.

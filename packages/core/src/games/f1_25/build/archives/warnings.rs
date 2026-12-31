@@ -107,7 +107,8 @@ pub(in crate::games::f1_25::build) fn stray_asset_group_line(name: &str, folder:
 
 // The game loads a resource from whichever archive reads it first, so a
 // resized resource that another stock archive also carries can still show
-// the stock copy. Each name is matched as it sits in an archive index.
+// the stock copy, whether the change is in the game file or an overlay
+// archive. Each name is matched as it sits in an archive index.
 #[cfg(test)]
 pub(in crate::games::f1_25::build) fn stock_holders(game_dir: &Path, resized: &[Resized]) -> Vec<String> {
     let query = Query::new(resized);

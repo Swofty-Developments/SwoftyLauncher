@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use swofty_formats::erp::{ErpFile, Packer, Resource};
 use swofty_formats::pkg::{Node, Pkg};
 
+use crate::content::runtime_assets::Sizes;
 use crate::manifest::relative_inside;
 use crate::{Error, Result};
 
@@ -28,8 +29,8 @@ mod tests;
 pub use self::apply::Held;
 use self::apply::SourceKey;
 pub(crate) use self::archive::{Archive, Slot};
-pub(crate) use self::checks::is_programme;
 pub use self::checks::texture_findings_in;
+pub(crate) use self::checks::{is_checked, is_programme};
 pub use self::index::{
     IndexName, erp_files, group_dir, index_holds, index_of, is_archive_name, mipmap_names, mipmap_path,
     overlay_names, served_at_runtime,
@@ -85,6 +86,7 @@ pub struct ErpBuild<'a> {
     ui_merges: Vec<UiMerge>,
     added: HashMap<(String, String, String, String), String>,
     packer: Packer,
+    sizes: Sizes,
 }
 
 fn fail(msg: impl Into<String>) -> Error {
@@ -128,6 +130,7 @@ impl<'a> ErpBuild<'a> {
             ui_merges: Vec::new(),
             added: HashMap::new(),
             packer: Packer::default(),
+            sizes: Sizes::default(),
         }
     }
 
@@ -136,6 +139,16 @@ impl<'a> ErpBuild<'a> {
     pub fn with_packer(mut self, packer: Packer) -> Self {
         self.packer = packer;
         self
+    }
+
+    /// Which sizes a replaced resource may have before its archive is written whole on the runtime route.
+    pub fn with_sizes(mut self, sizes: Sizes) -> Self {
+        self.sizes = sizes;
+        self
+    }
+
+    pub fn sizes(&self) -> Sizes {
+        self.sizes
     }
 
     /// The game's own files, which two addons' whole replacements of a UI resource are merged against.
