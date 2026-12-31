@@ -71,9 +71,9 @@ The label is the folder with the year, such as `ferrari_2025`. Some folders have
 | `ferrari` | `lng_team_fer_title` | `Ferrari` | 0 | 1.02 | `Ferrari_2026` | 0 | 0.98 |
 | `mclaren` | `lng_team_mcl_title_26` | `Mercedes` | 0 | 1.04 | `Mercedes_2026` | 0 | 0.985 |
 | `mercedes` | `lng_team_mer_title` | `Mercedes` | 0 | 1.01 | `Mercedes_2026` | 0 | 1.02 |
-| `williams` | `lng_team_wil_title_26` | `Mercedes` | 1 | 0.97 | `Mercedes_2026` | 1 | 0.955 |
+| `williams` | `lng_team_wil_title_26` | `Mercedes` | 1 | 0.97 | `Mercedes_2026` | 2 | 0.955 |
 | `haas` | `lng_team_haas_title_26` | `Ferrari` | 2 | 0.96 | `Ferrari_2026` | 1 | 0.95 |
-| `sauber` | `lng_team_audi_title` | `Ferrari` | 2 | 0.95 | `Audi_2026` | 2 | 0.99 |
+| `sauber` | `lng_team_audi_title` | `Ferrari` | 2 | 0.95 | `Audi_2026` | 1 | 0.99 |
 | `lotus` | `lng_team_alp_title` | `Renault` | 2 | 1 | `Mercedes_2026` | 1 | 0.96 |
 | `force_india` | `lng_team_ast_title` | `BWT Mercedes` | 1 | 0.98 | `Honda_2026` | 2 | 0.94 |
 | `toro_rosso` | `lng_team_tor_title` | `Honda` | 1 | 0.99 | `RedBull_Ford_2026` | 1 | 0.965 |
