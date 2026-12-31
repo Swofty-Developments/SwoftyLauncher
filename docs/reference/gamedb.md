@@ -5,6 +5,7 @@
 | Page | Contents |
 |---|---|
 | [File format](/reference/gamedb/format) | Header, records, key hashing, value masking, value types, path naming, row counts, datasets |
+| [Car setup tables](/reference/gamedb/setup-tables) | Slider ranges and steps, and the setups per car package for the player and the AI, with the stock values |
 | [How the game reads it](/reference/gamedb/reading) | The lookup API in `F1_25.exe`, row counts, label lookups, missing-key crashes |
 | [Modding recipes](/reference/gamedb/recipes) | Editing values, adding rows, grid size, adding a track, checking a build |
 | [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
