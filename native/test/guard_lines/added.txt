@@ -26,7 +26,7 @@ armed [replay] page write guard armed: a replay page written again waits for the
 [hook leverage_event]
 off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
 failed [career] leverage event guard: the hook failed: %s
-armed [career] leverage event guard armed: a leverage entry whose event is not on the season's calendar list is skipped instead of walking off the list
+armed [career] leverage event guard armed: a leverage entry whose driver is not among the career's entrants is skipped instead of walking off the list
 
 [hook phys_freed_body]
 off [physics] freed body guard off (SWOFTY_PHYS_FREED_BODY_GUARD=%s)
