@@ -8,8 +8,8 @@
   "level": "L2",
   "subsystem": "game",
   "proto": "void Game_CarSetupVm_ApplySelectedEntryIndex(void *vm)",
-  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x140c1d4b0 (RacingPC lab re_groups/_decomp);xref:0x140c1c3a6,0x140c1c964",
-  "notes": "Resolves the focused handle (this+0x76c0, follows parent chain via vt+0x58 up to 0x63 steps, refcount +0x24 held), compares it with six entry handles at this+0x76e0+k*0x120 (k=0..5) to get index; calls 0x140c0e110([this+0x268],index), Game_CarSetupVm_UpdateFuelRange and, when the mode field is 100, the DiffHighSpeed/DiffPreload range updates; stores index at +0x7e68/+0x7e69; sets Vm_NodeSet_Bool false on all six nodes (+0x77e0..) and true on the selected one."
+  "evidence": "decomp:ghidra 12.2 decompile on 46009bd3 of 0x140c1d4b0 (RacingPC lab re_groups/_decomp);xref:0x140c1c3a6,0x140c1c964;decomp:own disasm 0x140c1c9f0-0x140c1cd55",
+  "notes": "Resolves the focused handle (this+0x76c0, walks down to the focused child, reading each node value through +0x58, up to 0x63 steps, refcount +0x24 held), compares it with six entry handles at this+0x76e0+k*0x120 (k=0..5) to get index; calls 0x140c0e110([this+0x268],index), Game_CarSetupVm_UpdateFuelRange and, when the mode field is 100, the DiffHighSpeed/DiffPreload range updates; stores index at +0x7e68/+0x7e69; sets Vm_NodeSet_Bool false on all six nodes (+0x77e0..) and true on the selected one."
  },
  "signature": {
   "id": "game.car_setup_vm_apply_selected_entry_index",
