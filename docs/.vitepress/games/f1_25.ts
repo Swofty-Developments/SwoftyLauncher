@@ -382,6 +382,7 @@ export default {
                   icon: "file",
                   items: [
                     { text: "Grid tables", link: "/reference/gamedb/entrant-tables", icon: "file" },
+                    { text: "Vehicle and engine tables", link: "/reference/gamedb/vehicle-tables", icon: "file" },
                     { text: "Driver and AI tables", link: "/reference/gamedb/driver-ai-tables", icon: "file" },
                     { text: "AI behaviour tables", link: "/reference/gamedb/ai-behaviour-tables", icon: "file" },
                     { text: "Car setup tables", link: "/reference/gamedb/setup-tables", icon: "file" },
