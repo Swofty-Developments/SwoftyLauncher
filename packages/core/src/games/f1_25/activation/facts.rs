@@ -773,11 +773,17 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
         hasher.update(format!("{} ai {found:?};", job.code));
         ai.insert(job.code.clone(), found);
     }
-    for a in &scan.added {
-        seen.file(&a.shipped);
-        seen.file(&a.placed);
-    }
-    for (a, opened) in scan.added.iter().zip(open_added(&scan.added, &codes)) {
+    // Both keys before the archives are opened, as for the inputs: what a job caches is under what was there first.
+    let keys: Vec<String> = scan
+        .added
+        .iter()
+        .map(|a| {
+            seen.file(&a.shipped);
+            seen.file(&a.placed);
+            job_key(&a.code, &[a.placed.clone(), a.shipped.clone()], &worlds)
+        })
+        .collect();
+    for ((a, key), opened) in scan.added.iter().zip(keys).zip(open_added(&scan.added, &codes)) {
         hasher.update(seen.file(&a.shipped));
         hasher.update(seen.file(&a.placed));
         hasher.update(format!("{} ui {:?};", a.code, a.ui_lists));
@@ -802,9 +808,8 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
         found.extend(placed_ai);
         ai.insert(a.code.clone(), found);
         rows.insert(a.code.clone(), row);
-        let files = vec![a.placed.clone(), a.shipped.clone()];
         jobs.push(Job {
-            key: job_key(&a.code, &files, &worlds),
+            key,
             code: a.code.clone(),
             files: vec![a.placed.clone()],
             stand_ins,
@@ -1368,14 +1373,14 @@ mod tests {
         }
 
         // Damaged with its size and time kept: an archive that were opened would be warned about.
-        let shipped = &scan.added[0].shipped;
+        let placed = &scan.added[0].placed;
         let (bytes, at) = (
-            std::fs::read(shipped).unwrap(),
-            std::fs::metadata(shipped).unwrap().modified().unwrap(),
+            std::fs::read(placed).unwrap(),
+            std::fs::metadata(placed).unwrap().modified().unwrap(),
         );
         let put = |bytes: &[u8]| {
-            std::fs::write(shipped, bytes).unwrap();
-            let file = std::fs::File::options().write(true).open(shipped).unwrap();
+            std::fs::write(placed, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(placed).unwrap();
             file.set_modified(at).unwrap();
         };
         put(&vec![0; bytes.len()]);
@@ -1383,6 +1388,17 @@ mod tests {
         assert!(!write(data, scan, &mut warnings).unwrap());
         assert!(warnings.is_empty(), "{warnings:?}");
         put(&bytes);
+
+        // The database written between being hashed and the key being made: the key is of what was hashed.
+        let db = std::fs::File::options().write(true).open(&scan.db).unwrap();
+        let was = db.metadata().unwrap().modified().unwrap();
+        let mut seen = Seen::default();
+        seen.file(&scan.db);
+        db.set_modified(was + std::time::Duration::from_secs(5)).unwrap();
+        let stale = Looked::new(scan, &facts.inputs, looked.stock.clone(), &mut seen);
+        assert!(!stale.still(scan, &facts));
+        db.set_modified(was).unwrap();
+        assert!(stale.still(scan, &facts));
     }
 
     #[test]
