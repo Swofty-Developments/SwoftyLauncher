@@ -229,6 +229,7 @@ impl ErpBuild<'_> {
     }
 
     fn write_of(&mut self, out: &Path, rel: &str, cache: Option<&Path>) -> ArchiveWrite {
+        self.reading = None;
         let archive = self.erps.remove(rel).expect("an archive of the build");
         ArchiveWrite::new(out, rel.to_owned(), archive, cache)
     }
@@ -274,6 +275,7 @@ impl ErpBuild<'_> {
         cache: Option<&Path>,
         cancel: Cancel,
     ) -> Result<(Vec<String>, Links)> {
+        drop(self.reading);
         let writes: Vec<ArchiveWrite> = self
             .erps
             .into_iter()
