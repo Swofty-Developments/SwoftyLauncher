@@ -138,18 +138,25 @@ pub fn build(store: &Store, profile: &str, game: &Game) -> Result<Built> {
     let room = || crate::platform::disk::free_space(&store.root).map_or(0, |free| free >> 20);
     let before = room();
     let built = build_healing(store, profile, game).map_err(|e| out_of_room(&store.root, e));
-    if let Ok(Some(sets)) = built.as_ref().map(|b| &b.decal_sets) {
-        use crate::diagnostics::send_logs::decals::LISTED;
-        crate::diagnostics::phases::note(format!("{LISTED}{}", sets.len()));
-        for line in sets {
-            crate::diagnostics::phases::note(line.clone());
-        }
-    }
+    note_decal_sets(built.as_ref().ok().and_then(|b| b.decal_sets.as_deref()));
     crate::diagnostics::phases::note(format!(
         "space data drive: {before} MB free before the build, {} MB after",
         room()
     ));
     built
+}
+
+fn note_decal_sets(sets: Option<&[String]>) {
+    use crate::diagnostics::phases::note;
+    use crate::diagnostics::send_logs::decals::{LISTED, UNLISTED};
+    let Some(sets) = sets else {
+        note(format!("{LISTED}{UNLISTED}"));
+        return;
+    };
+    note(format!("{LISTED}{}", sets.len()));
+    for line in sets {
+        note(line.clone());
+    }
 }
 
 fn build_healing(store: &Store, profile: &str, game: &Game) -> Result<Built> {

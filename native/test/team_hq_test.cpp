@@ -341,7 +341,7 @@ static const sc::Copy kCopy{kImage, true, true, true, true};
 static const sc::Look &look(Mem &m, const sc::Copy &copy = kCopy)
 {
     static sc::Look l;
-    sc::read_look(m, kManager, copy, l);
+    sc::read_look(m, kManager, copy, l, true);
     return l;
 }
 
@@ -560,6 +560,21 @@ static void scene_change_bake_job()
     CHECK(has(r, "pending +0x190: 0\n"));
 
     {
+        sc::Copy live = copy;
+        live.live = true;
+        size_t results = 0;
+        auto counted = [&](uint64_t a, void *to, size_t n) {
+            results += a == kJob + sc::kJobPolled;
+            return m(a, to, n);
+        };
+        static sc::Look polled;
+        sc::read_look(counted, kManager, live, polled);
+        CHECK(polled.bake[0].read && !results);
+        sc::read_look(counted, kManager, live, polled, true);
+        CHECK(results == 1);
+    }
+
+    {
         constexpr uint64_t kFence = 0x1054000;
         sc::Copy ticket = copy;
         ticket.ticket = true;
@@ -762,6 +777,18 @@ static void scene_change_part_wait()
     copy.names = kNamesAt;
     std::vector<char> out(32768);
     auto text = [&](const sc::Copy &c) { return std::string(out.data(), sc::text(look(m, c), c, out.data(), out.size())); };
+    // A poll reads none of the extra things: not the component, the body lookup or the name table.
+    size_t extra = 0;
+    auto polled = [&](uint64_t a, void *to, size_t n) {
+        extra +=
+            (a >= kComponent && a < kName + 0x20) || a == kService + sc::kServiceComponent || a == kService + sc::kServiceBodies;
+        return m(a, to, n);
+    };
+    static sc::Look poll;
+    sc::read_look(polled, kManager, copy, poll);
+    CHECK(poll.cars_got == 1 && !poll.bake[0].read && !extra);
+    sc::read_look(polled, kManager, copy, poll, true);
+    CHECK(poll.bake[0].read && extra);
     std::string r = text(copy);
     CHECK(has(r, "livery id 230, decals as set:area: 774:23\n"));
     CHECK(has(r, "decal component found: yes; ready +0x1a9: no; no pending piece or changed flag: no; "

@@ -378,7 +378,7 @@ size_t team_hq_report(char *out, size_t cap)
 {
     size_t n = 0;
     if (scene_on.load())
-        sc::read_look(read_game, find_manager(), scene_copy, report_look);
+        sc::read_look(read_game, find_manager(), scene_copy, report_look, true);
     if (GameLogBakes bakes = game_log_bakes.load(); bakes && scene_on.load())
         sc::add_counts(report_look, [bakes](uint32_t vehicle, uint32_t &skipped, uint32_t &errors) {
             return bakes(vehicle, &skipped, &errors) != 0;

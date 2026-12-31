@@ -5,8 +5,10 @@ use std::collections::BTreeSet;
 
 /// Before a car's decals in a load-stall report.
 const NAMED: &str = "decals as set:area:";
-/// Before the build's list of the sets addons add.
+/// Before the list of the sets addons add, which every build writes.
 pub(crate) const LISTED: &str = "decal sets added by addons: ";
+/// In place of that list for a build that did not read the database.
+pub(crate) const UNLISTED: &str = "not known";
 
 pub(super) fn lines<'a>(stalls: impl Iterator<Item = &'a str>, build: &str) -> Vec<String> {
     let sets: BTreeSet<u32> = stalls
@@ -21,6 +23,9 @@ pub(super) fn lines<'a>(stalls: impl Iterator<Item = &'a str>, build: &str) -> V
             let Some(list) = newest else {
                 return format!("decal set {id}: not read (the build log lists no sets)");
             };
+            if list.lines().next() == Some(UNLISTED) {
+                return format!("decal set {id}: not known (the last build did not list its sets)");
+            }
             let key = format!("decal set {id} (");
             list.lines()
                 .find_map(|l| l.find(&key).map(|at| l[at..].to_owned()))
@@ -48,6 +53,17 @@ mod tests {
                 "decal set 451: game file",
                 "decal set 774 (mercedes_benz_p) is added by some.addon",
             ]
+        );
+    }
+
+    #[test]
+    fn a_later_build_with_no_list_does_not_leave_an_older_one_in_use() {
+        let build = "20261230-100000 decal sets added by addons: 1\n\
+                     20261230-100000 decal set 774 (old) is added by old.addon\n\
+                     20261231-100000 decal sets added by addons: not known\n";
+        assert_eq!(
+            lines([REPORT].into_iter(), build)[1],
+            "decal set 774: not known (the last build did not list its sets)"
         );
     }
 

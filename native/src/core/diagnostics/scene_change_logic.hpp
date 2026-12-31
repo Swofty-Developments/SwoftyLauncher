@@ -143,6 +143,8 @@ constexpr uint64_t kJobState = 0x38;
 constexpr uint64_t kJobTotal = 0x3c;
 constexpr size_t kMaxPending = 256;
 constexpr size_t kShownPieces = 8;
+// The pieces a poll reads; the rest are for the report.
+constexpr size_t kPolledPieces = 3;
 constexpr uint64_t kPendingMs = 30000;
 constexpr uint64_t kGapMs = 30000;
 constexpr int kReportsPerChange = 2;
@@ -204,6 +206,7 @@ struct Bake {
 enum class Camera { unavailable, unread, none, pending };
 
 struct Look {
+    bool report = false;
     bool read = false;
     uint32_t change = 0;
     int fade_required = -1, cutscene = -1;
@@ -383,7 +386,8 @@ template <class Read> void read_job(Read &read, uint64_t component, Job &j)
              ms::fetch(read, j.at + kJobError, j.error);
 }
 
-template <class Read> void read_bake(Read &read, uint64_t service, bool job, Bake &b, bool ticket = false)
+template <class Read>
+void read_bake(Read &read, uint64_t service, bool job, Bake &b, bool ticket = false, size_t shown = kPolledPieces)
 {
     b = Bake{};
     uint64_t begin = 0, end = 0;
@@ -401,7 +405,7 @@ template <class Read> void read_bake(Read &read, uint64_t service, bool job, Bak
     if (job && ticket)
         read_ticket(read, b.component, b.job);
     b.pending = size_t((end - begin) / kPendingStride);
-    for (size_t i = 0; i < b.pending && i < kShownPieces; i++) {
+    for (size_t i = 0; i < b.pending && i < shown; i++) {
         Piece &p = b.piece[i];
         const uint64_t at = begin + i * kPendingStride;
         p.read = ms::fetch(read, at + kPieceFlag, p.flag) && ms::fetch(read, at + kPieceObject, p.object);
@@ -430,11 +434,11 @@ void add_item(Read &read, const Copy &copy, Kind kind, bool single, size_t index
     Bake &b = l.bake[l.cars_got];
     b = Bake{};
     if (copy.bake && c.decal.service_read && c.decal.state == kStateBake) {
-        read_bake(read, c.decal.service, copy.job, b, copy.ticket);
-        if (copy.live && b.job.read)
+        read_bake(read, c.decal.service, copy.job, b, copy.ticket, l.report ? kShownPieces : kPolledPieces);
+        if (l.report && copy.live && b.job.read)
             read_live(read, b.job);
-    } else if (copy.parts && c.decal.service_read && c.decal.state == kStatePart) {
-        read_bake(read, c.decal.service, false, b);
+    } else if (l.report && copy.parts && c.decal.service_read && c.decal.state == kStatePart) {
+        read_bake(read, c.decal.service, false, b, false, kShownPieces);
         if (l.body_name < 0)
             l.body_name = read_body_id(read, copy.names, l.body_id) ? 1 : 0;
         if (l.body_name == 1)
@@ -490,9 +494,11 @@ template <class Read> void read_camera(Read &read, uint64_t manager, Look &l)
         l.camera = Camera::pending;
 }
 
-template <class Read> void read_look(Read &&read, uint64_t manager, const Copy &copy, Look &l)
+// `report` is set only for the look a report is written from: a poll makes none of the decal wait's extra reads.
+template <class Read> void read_look(Read &&read, uint64_t manager, const Copy &copy, Look &l, bool report = false)
 {
     l = Look{};
+    l.report = report;
     if (!copy.image.proven || !manager)
         return;
     th::Part main;
