@@ -60,7 +60,7 @@ The two current F1 ranges:
 
 | Field | Stock in `f1_2026` |
 |---|---|
-| `compound_softer`, `compound_medium`, `compound_harder` | C5, C4, C3 on 16 of 29 tracks |
+| `compound_softer`, `compound_medium`, `compound_harder` | C5, C4, C3 on more than half of the 29 tracks |
 | `softer_preset`, `balanced_preset`, `harder_preset` | `softer`, `balanced`, `harder` |
 | `chance_of_using_softer_preset`, `chance_of_using_harder_preset` | 10 to 40, 20 to 50 |
 | `mandatory_tyres` | `TyresPerSessionPreset` |
@@ -79,7 +79,7 @@ Some tracks of the two seasons:
 
 ## Two stops at Monaco
 
-A `MandatoryPitstopsOverride` row under a track's `TyreData` sets `required_pitstops` for one `session`. Only the 2025 Monaco rows have one: 2 stops in `race` (`f1_2025`) and in `race_2`, the main race of a sprint weekend (`sprint_f1_2025`). Those rows also turn on `enforce_pitstops_in_wet_weather` and give the cars 4 sets of wet tyres. The 2026 rows have none.
+A `MandatoryPitstopsOverride` row under a track's `TyreData` sets `required_pitstops` for one `session`. Only Monaco rows have one. In 2025 it asks for 2 stops in `race` (`f1_2025`) and in `race_2`, the main race of a sprint weekend (`sprint_f1_2025`). Those two rows also turn on `enforce_pitstops_in_wet_weather` and give the cars 4 sets of wet tyres. The base data set `f1`, the `parent_data_set` of the 2025 and 2026 normal rows, has the `race` override too. The 2026 rows have none of their own, and whether `f1_2026` takes the parent's hasn't been checked.
 
 ## Sets per session
 
