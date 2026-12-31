@@ -303,6 +303,7 @@ export default {
                 { text: "A track with its own name", link: "/reference/data/track-names", icon: "file" },
                 { text: "Adding a sponsor", link: "/reference/data/sponsors", icon: "file" },
                 { text: "Handling values explained", link: "/reference/data/handling-values", icon: "file" },
+                { text: "Car materials", link: "/reference/data/car-materials", icon: "file" },
                 { text: "File operations", link: "/reference/ops/files", icon: "file" },
                 { text: "UI patches", link: "/reference/ops/ui-patches", icon: "file" },
                 { text: "HUD elements", link: "/reference/ops/hud", icon: "file" },
