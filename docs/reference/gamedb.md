@@ -21,6 +21,7 @@
 | [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
 | [Damage and mistake tables](/reference/gamedb/damage-tables) | Damage levels, garage repairs, and the spins, lock-ups and faults of the AI per track, with the stock values |
 | [Practice programme tables](/reference/gamedb/practice-tables) | Targets of the practice programmes per track and season, and the passive objectives, with the stock values |
+| [AI behaviour tables](/reference/gamedb/ai-behaviour-tables) | How an AI car overtakes, defends, uses its battery, starts a race and makes mistakes |
 | [Race highlight tables](/reference/gamedb/highlight-tables) | Which moments the game picks for the highlights after a race, and the beauty shots per track, with the stock values |
 | [Tools](/reference/gamedb/tools) | The formats crate, the launcher's database stage, the Python tools |
 | [Track setting tables](/reference/gamedb/track-setting-tables) | Laps, fuel, pit stop, tyres and ERS per track, and how the data sets build on each other, with the stock values |

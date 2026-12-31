@@ -334,6 +334,7 @@ export default {
                 { text: "Practice programme tables", link: "/reference/gamedb/practice-tables", icon: "file" },
                 { text: "Race highlight tables", link: "/reference/gamedb/highlight-tables", icon: "file" },
                 { text: "Tools", link: "/reference/gamedb/tools", icon: "file" },
+                { text: "AI behaviour tables", link: "/reference/gamedb/ai-behaviour-tables", icon: "file" },
                 { text: "Track setting tables", link: "/reference/gamedb/track-setting-tables", icon: "file" },
                 { text: "Career calendar tables", link: "/reference/gamedb/calendar-tables", icon: "file" },
                 { text: "Championship and trophy tables", link: "/reference/gamedb/championship-tables", icon: "file" },
