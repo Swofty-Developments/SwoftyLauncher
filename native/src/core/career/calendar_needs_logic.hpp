@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -15,7 +16,8 @@
 // Which addons own the entries of a career's calendar, so the career index lists them as needs. A race weekend's
 // activity row and a track keep the ids the install's row-ids.json gives the rows an addon adds; the game drops a saved
 // race date whose activity row is gone, so the career needs that addon. A row an addon copies with its own stat_id
-// (stat_id "keep") is in no list and names no owner.
+// (stat_id "keep") is in no list and names no owner, and another addon's row can hold an id row-ids.json gives away, so a
+// race weekend names only an addon that is on and whose listed row is the live one.
 
 namespace career::calendar_needs {
 
@@ -93,6 +95,7 @@ template <class Read> std::optional<std::set<uint16_t>> weekend_ids(uintptr_t co
 inline bool may_remove(size_t weekends, size_t rounds) { return rounds && weekends >= rounds; }
 
 struct Session {
+    bool read = false;
     std::string profile;
     std::set<std::string> active;
 };
@@ -107,6 +110,7 @@ inline Session session_of(std::string_view settings)
         return s;
     s.profile = std::string(doc["profile"].as_string());
     const swofty::json::Array *list = doc[doc.contains("addons") ? "addons" : "mods"].if_array();
+    s.read = list != nullptr;
     if (list)
         for (const swofty::json::Value &a : *list)
             if (!a["id"].as_string().empty() && (!a["enabled"].is_bool() || a["enabled"].as_bool()))
@@ -114,7 +118,8 @@ inline Session session_of(std::string_view settings)
     return s;
 }
 
-using Owners = std::map<int64_t, std::set<std::string>>;
+// For each id, the addons row-ids.json gives it to, with the labels of their rows.
+using Owners = std::map<int64_t, std::map<std::string, std::set<std::string>>>;
 
 // The owners of each id of `table` in row-ids.json, keys "<addon>/<table>/<label>", with the profile's own ids in
 // place of the install's for the rows it moved. Nothing when the file does not read.
@@ -140,7 +145,7 @@ inline std::optional<Owners> row_owners(std::string_view row_ids, const std::str
             continue;
         std::string_view rest = std::string_view(key).substr(cut + 1);
         if (rest.size() > table.size() && rest.substr(0, table.size()) == table && rest[table.size()] == '/')
-            out[id].insert(key.substr(0, cut));
+            out[id][key.substr(0, cut)].insert(std::string(rest.substr(table.size() + 1)));
     }
     return out;
 }
@@ -153,12 +158,26 @@ inline void add_owners(std::set<std::string> &out, const Owners &owners, int64_t
     auto it = owners.find(id);
     if (it == owners.end())
         return;
-    std::set<std::string> on;
-    for (const std::string &a : it->second)
-        if (active.count(a))
-            on.insert(a);
-    for (const std::string &a : on.empty() ? it->second : on)
-        if (addon_owner(a))
+    const bool any_on = std::any_of(it->second.begin(), it->second.end(), [&](const auto &o) { return active.count(o.first); });
+    for (const auto &[a, labels] : it->second)
+        if ((!any_on || active.count(a)) && addon_owner(a))
+            out.insert(a);
+}
+
+// Adds the addons that are on whose row-ids.json row is the live one: the row with its label has `id`. `live_id` gives
+// the stat_id of the live row with a label.
+template <class LiveId>
+void add_row_owners(std::set<std::string> &out, const Owners &owners, int64_t id, const std::set<std::string> &active,
+                    LiveId &&live_id)
+{
+    auto it = owners.find(id);
+    if (it == owners.end())
+        return;
+    for (const auto &[a, labels] : it->second)
+        if (active.count(a) && addon_owner(a) && std::any_of(labels.begin(), labels.end(), [&](const std::string &label) {
+                const std::optional<int64_t> live = live_id(label);
+                return live && *live == id;
+            }))
             out.insert(a);
 }
 

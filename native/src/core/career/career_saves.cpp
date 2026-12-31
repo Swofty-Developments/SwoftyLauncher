@@ -57,6 +57,7 @@ cs::Index index_;
 bool index_read = false;
 bool listening = false;
 std::string current_id;
+int64_t played_at_load = 0;
 std::set<std::string> present;
 std::vector<cs::SlotRead> listed_slots;
 std::string last_error;
@@ -201,6 +202,17 @@ bool host_row_ids()
            (moments::room_boot() && !runtime::read_file(runtime::swofty_root() + L"room_stat_ids.json", size_t(4) << 20).empty());
 }
 
+std::optional<int64_t> live_weekend_id(const std::string &label)
+{
+    const SwoftyDb *db = runtime::db_table();
+    SwoftyDbCursor row{};
+    SwoftyDbValue v{};
+    if (db->row(career::calendar_needs::ACTIVITY_ROWS.data(), label.c_str(), &row) != SWOFTY_ASSET_OK ||
+        db->cell(&row, "stat_id", &v) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return v.i;
+}
+
 CalendarOwners calendar_owners()
 {
     namespace cn = career::calendar_needs;
@@ -225,10 +237,11 @@ CalendarOwners calendar_owners()
     cn::Session session = cn::session_of(runtime::settings_json_text());
     std::string row_ids = moments::registry_file("row-ids.json");
     out.active = session.active;
-    if (auto owners = cn::row_owners(row_ids, session.profile, cn::ACTIVITY_ROWS); owners && !weekends.empty()) {
+    if (auto owners = cn::row_owners(row_ids, session.profile, cn::ACTIVITY_ROWS);
+        owners && !weekends.empty() && runtime::db_table()->available()) {
         out.activities_read = cn::may_remove(weekends.size(), rounds.size());
         for (uint16_t id : weekends)
-            cn::add_owners(out.activities, *owners, id, session.active);
+            cn::add_row_owners(out.activities, *owners, id, session.active, live_weekend_id);
     }
     const tracks::Base &base = tracks::base();
     if (base.ready && !rounds.empty()) {
@@ -280,6 +293,12 @@ bool loaded_sponsors(career::sponsor_codes::Codes &out)
     return !why;
 }
 
+void log_dropped_needs(const std::vector<std::string> &addons, std::string_view why)
+{
+    for (const std::string &a : addons)
+        swofty::log("[saves] career %s no longer needs %s: %s", current_id.c_str(), a.c_str(), why.data());
+}
+
 void calendar_needs_locked(const CalendarOwners &c)
 {
     if (current_id.empty())
@@ -290,8 +309,7 @@ void calendar_needs_locked(const CalendarOwners &c)
                                                       track ? c.tracks : c.activities, c.active);
         for (const std::string &a : change.added)
             swofty::log("[saves] career %s needs %s: %s", current_id.c_str(), a.c_str(), why.data());
-        for (const std::string &a : change.removed)
-            swofty::log("[saves] career %s no longer needs %s: %s", current_id.c_str(), a.c_str(), why.data());
+        log_dropped_needs(change.removed, why);
     }
 }
 
@@ -338,6 +356,7 @@ void name_locked(const std::string &id)
     read_index_locked();
     current_id = id;
     described = {};
+    played_at_load = 0;
     if (index_.adopt(current_id))
         swofty::log("[saves] career %s was listed from the save slots; its record now carries this id", current_id.c_str());
 }
@@ -354,6 +373,7 @@ int on_loaded(void *, SwoftyHookCall *)
     if (current_id != f->career->id)
         name_locked(f->career->id);
     refresh_locked(*f);
+    played_at_load = index_.last_played(current_id);
     calendar_needs_locked(owners);
     if (sponsors)
         index_.sponsors(current_id, codes.recorded, codes.defined);
@@ -367,6 +387,7 @@ int on_unloaded(void *, SwoftyHookCall *)
     std::lock_guard<std::mutex> g(mu);
     current_id.clear();
     described = {};
+    played_at_load = 0;
     return 0;
 }
 
@@ -744,11 +765,15 @@ std::string career_saves_content_for_slot(const std::string &key)
 
 void career_saves_saved()
 {
+    const career::calendar_needs::Session session = career::calendar_needs::session_of(runtime::settings_json_text());
+    const bool session_known = session.read && !calendar_needs_off() && !host_row_ids();
     {
         std::lock_guard<std::mutex> g(mu);
         if (!current_id.empty()) {
             read_index_locked();
             index_.saved(current_id, now_ms());
+            if (session_known)
+                log_dropped_needs(index_.calendar_saved_without(current_id, played_at_load, session.active), cs::CALENDAR_WHY);
             flush_locked();
         }
     }
