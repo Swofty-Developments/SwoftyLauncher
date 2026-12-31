@@ -318,6 +318,7 @@ export default {
                 { text: "File format", link: "/reference/gamedb/format", icon: "file" },
                 { text: "How the game reads it", link: "/reference/gamedb/reading", icon: "file" },
                 { text: "Modding recipes", link: "/reference/gamedb/recipes", icon: "file" },
+                { text: "Driver market tables", link: "/reference/gamedb/driver-market-tables", icon: "file" },
                 { text: "Race tables", link: "/reference/gamedb/race-tables", icon: "file" },
                 { text: "Tools", link: "/reference/gamedb/tools", icon: "file" },
                 { text: "Driver and AI tables", link: "/reference/gamedb/driver-ai-tables", icon: "file" },
