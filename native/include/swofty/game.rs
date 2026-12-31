@@ -143,26 +143,6 @@ pub struct DifficultySystem {
 }
 
 #[repr(C)]
-pub struct DriverCustomisationRecord {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct DriverCustomisationSetRef {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct DriverCustomisationSlot {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
-pub struct DriverCustomisationSlots {
-    _opaque: [u8; 0],
-}
-
-#[repr(C)]
 pub struct DriverRecord {
     _opaque: [u8; 0],
 }
@@ -1834,6 +1814,43 @@ const _: () =
     assert!(core::mem::offset_of!(DriverContractsMyTeamComponent, last_season_signings_end) == 0x800);
 
 #[repr(C)]
+pub struct DriverCustomisationRecord {
+    _pad_0x0: [u8; 0x18],
+    pub helmet: u32,
+    _pad_0x1c: [u8; 0xc524],
+    pub look: u32,
+    _pad_0xc544: [u8; 0xc],
+}
+const _: () = assert!(core::mem::offset_of!(DriverCustomisationRecord, helmet) == 0x18);
+const _: () = assert!(core::mem::offset_of!(DriverCustomisationRecord, look) == 0xc540);
+const _: () = assert!(core::mem::size_of::<DriverCustomisationRecord>() == 0xc550);
+
+#[repr(C)]
+pub struct DriverCustomisationSetRef {
+    _pad_0x0: [u8; 0x8],
+    pub slots: *mut DriverCustomisationSlots,
+}
+const _: () = assert!(core::mem::offset_of!(DriverCustomisationSetRef, slots) == 0x8);
+const _: () = assert!(core::mem::size_of::<DriverCustomisationSetRef>() == 0x10);
+
+#[repr(C)]
+pub struct DriverCustomisationSlot {
+    _pad_0x0: [u8; 0x8],
+    pub record: *mut DriverCustomisationRecord,
+}
+const _: () = assert!(core::mem::offset_of!(DriverCustomisationSlot, record) == 0x8);
+const _: () = assert!(core::mem::size_of::<DriverCustomisationSlot>() == 0x10);
+
+#[repr(C)]
+pub struct DriverCustomisationSlots {
+    _pad_0x0: [u8; 0x8],
+    pub begin: *mut DriverCustomisationSlot,
+    pub end: *mut DriverCustomisationSlot,
+}
+const _: () = assert!(core::mem::offset_of!(DriverCustomisationSlots, begin) == 0x8);
+const _: () = assert!(core::mem::offset_of!(DriverCustomisationSlots, end) == 0x10);
+
+#[repr(C)]
 pub struct DriverMoveRecord {
     pub driver: u32,
     pub old_team: u32,
@@ -2198,10 +2215,11 @@ const _: () = assert!(core::mem::size_of::<TeamSetRef>() == 0x10);
 pub struct EntrantsSystem {
     _pad_0x0: [u8; 0x260],
     pub driver_sets: [DriverSetRef; 3],
-    _pad_0x290: [u8; 0x30],
+    pub look_sets: [DriverCustomisationSetRef; 3],
     pub team_sets: [TeamSetRef; 3],
 }
 const _: () = assert!(core::mem::offset_of!(EntrantsSystem, driver_sets) == 0x260);
+const _: () = assert!(core::mem::offset_of!(EntrantsSystem, look_sets) == 0x290);
 const _: () = assert!(core::mem::offset_of!(EntrantsSystem, team_sets) == 0x2c0);
 
 #[repr(C)]
@@ -6349,6 +6367,8 @@ pub type Vm_WizardTitleSlice_DestroyRange_t = unsafe extern "C" fn(begin: *mut c
 pub type Voice_Build_CommandList_t = unsafe extern "C" fn(commands: *mut c_void);
 pub type Voice_Create_Recogniser_Thunk_t =
     unsafe extern "C" fn(config: *mut c_int, node: *mut c_void) -> *mut c_void;
+pub type Wear_Get_DriverCustomisation_Thunk_t =
+    unsafe extern "C" fn(entrants_system: *mut c_void, packed_look: *const u8) -> *mut c_void;
 
 pub mod bindings {
     use super::{Binding, Status};
@@ -24384,6 +24404,11 @@ pub mod bindings {
     };
     pub const Voice_Create_Recogniser_Thunk: Binding = Binding {
         id: "Voice_Create_Recogniser_Thunk",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Wear_Get_DriverCustomisation_Thunk: Binding = Binding {
+        id: "Wear_Get_DriverCustomisation_Thunk",
         kind: "func",
         status: Status::Experimental,
     };

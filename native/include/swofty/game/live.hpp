@@ -73,6 +73,39 @@ struct DriveThroughObject {
 static_assert(offsetof(DriveThroughObject, records_begin) == 0x68);
 static_assert(offsetof(DriveThroughObject, records_end) == 0x70);
 
+struct DriverCustomisationRecord {
+    uint8_t _pad_0x0[0x18];
+    uint32_t helmet; // L2 experimental
+    uint8_t _pad_0x1c[0xc524];
+    uint32_t look; // L2 experimental
+    uint8_t _pad_0xc544[0xc];
+};
+static_assert(offsetof(DriverCustomisationRecord, helmet) == 0x18);
+static_assert(offsetof(DriverCustomisationRecord, look) == 0xc540);
+static_assert(sizeof(DriverCustomisationRecord) == 0xc550);
+
+struct DriverCustomisationSetRef {
+    uint8_t _pad_0x0[0x8];
+    DriverCustomisationSlots *slots; // L2 experimental
+};
+static_assert(offsetof(DriverCustomisationSetRef, slots) == 0x8);
+static_assert(sizeof(DriverCustomisationSetRef) == 0x10);
+
+struct DriverCustomisationSlot {
+    uint8_t _pad_0x0[0x8];
+    DriverCustomisationRecord *record; // L2 experimental
+};
+static_assert(offsetof(DriverCustomisationSlot, record) == 0x8);
+static_assert(sizeof(DriverCustomisationSlot) == 0x10);
+
+struct DriverCustomisationSlots {
+    uint8_t _pad_0x0[0x8];
+    DriverCustomisationSlot *begin; // L2 experimental
+    DriverCustomisationSlot *end; // L2 experimental
+};
+static_assert(offsetof(DriverCustomisationSlots, begin) == 0x8);
+static_assert(offsetof(DriverCustomisationSlots, end) == 0x10);
+
 struct DriverSetRef {
     uint8_t _pad_0x0[0x8];
     DriverSlots *slots; // L2 experimental
@@ -105,10 +138,11 @@ static_assert(sizeof(TeamSetRef) == 0x10);
 struct EntrantsSystem {
     uint8_t _pad_0x0[0x260];
     DriverSetRef driver_sets[3]; // L2 experimental
-    uint8_t _pad_0x290[0x30];
+    DriverCustomisationSetRef look_sets[3]; // L2 experimental
     TeamSetRef team_sets[3]; // L2 experimental
 };
 static_assert(offsetof(EntrantsSystem, driver_sets) == 0x260);
+static_assert(offsetof(EntrantsSystem, look_sets) == 0x290);
 static_assert(offsetof(EntrantsSystem, team_sets) == 0x2c0);
 
 struct GameManagerLive {

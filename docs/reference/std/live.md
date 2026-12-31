@@ -736,7 +736,7 @@ With `SWOFTY_TELEMETRY_VERIFY=1` the core also logs each value once the two agre
 
 ## Driver looks
 
-`Wear_Get_DriverCustomisation_Thunk` (`<swofty/game.hpp>`, experimental) returns the loaded look a packed look names, or null: pass the entrants system and a pointer to `{u8 domain, u8, u16 look stat id}`. Domain 0 holds the game's preloaded looks. A `DriverCustomisationRecord` gives the `helmet` item key and the record's own packed `look`; the game owns it and it holds pointers, so never copy one by value. Every caller of the lookup goes through this function, so a wrap on it sees them all. Nothing here has been tried in game.
+`Wear_Get_DriverCustomisation_Thunk` (`<swofty/game.hpp>`, experimental) returns the loaded look a packed look names, or null: pass the entrants system and a pointer to `{u8 domain, u8, u16 look stat id}`. Domain 0 holds the game's preloaded looks. A `DriverCustomisationRecord` gives the `helmet` item key and the record's own packed `look`; the game owns it and it holds pointers, so never copy one by value. A wrap sees the lookups made through this function, not every use of a look: the game also reads and copies records straight from the tables, for example when it collects the entrants for a session setup, replaces whole tables, or adds, replaces or removes a look. That list may not be complete. Nothing here has been tried in game.
 
 ## Not read yet
 
