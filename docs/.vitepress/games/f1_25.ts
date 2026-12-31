@@ -331,6 +331,7 @@ export default {
                 { text: "Career calendar tables", link: "/reference/gamedb/calendar-tables", icon: "file" },
                 { text: "Rivalry tables", link: "/reference/gamedb/rivalry-tables", icon: "file" },
                 { text: "Invitational event tables", link: "/reference/gamedb/invitational-tables", icon: "file" },
+                { text: "Menu scene and showroom tables", link: "/reference/gamedb/menu-scene-tables", icon: "file" },
                 { text: "Driver and AI tables", link: "/reference/gamedb/driver-ai-tables", icon: "file" },
                 { text: "Table catalogue", link: "/reference/gamedb/catalogue", icon: "file" },
                 { text: "Department event tables", link: "/reference/gamedb/department-event-tables", icon: "file" },
