@@ -232,6 +232,8 @@ class Tile:
             return 'triangle vertex index past the vertex list'
         if any(i >= self.ntri for lf in self.leaves for i in lf[3]):
             return 'leaf points past the triangle list'
+        if not np.isfinite(self.referenced()).all():
+            return 'a vertex of its triangles is not a finite number'
         return None
 
     def referenced(self):
@@ -745,9 +747,10 @@ def check_trackspace(t):
     stock_like = abs(len(pts) - want) <= 1 and cv <= 0.02
     # the lookup is what the game uses; point count / spacing only say whether the stock builder made it (a 25 km track with
     # spacing cv 0.13 and no lookup miss loads and races in game, Nordschleife addon 1.0.5)
-    st = 'FAIL' if miss or len(nodes) > 400 else 'PASS' if stock_like else 'WARN'
+    # a child is a u16 node index, so that is all a tree can reach; 400 is only what stock trees stay under
+    st = 'FAIL' if miss or len(nodes) > 0x10000 else 'PASS' if stock_like and len(nodes) <= 400 else 'WARN'
     report('K6', st, 'stock', 'TSQuadTree finds the TrackSpace (lookup), built like stock',
-           f'lookup misses {miss}/{m}, nodes {len(nodes)} (<= 400); points {len(pts)} (stock rule min(255, lap/15.1 m) = {want}), '
+           f'lookup misses {miss}/{m}, nodes {len(nodes)} (stock <= 400, at most 65536); points {len(pts)} (stock rule min(255, lap/15.1 m) = {want}), '
            f'spacing cv {cv:.3f} (stock <= 0.02); lap {L:.0f} m')
 
 

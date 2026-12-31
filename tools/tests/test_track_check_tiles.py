@@ -107,6 +107,19 @@ class Unreadable(unittest.TestCase):
     def test_vertex_past_the_list(self):
         self.check(tile(NEWER, GROUND + ROOF, top_vertex=40), 'past the vertex list')
 
+    def test_vertex_that_is_no_number(self):
+        for bad in (float('nan'), float('inf')):
+            for version in (OLDER, NEWER):
+                data = bytearray(tile(version, GROUND))
+                struct.pack_into('<f', data, 0x90 + 4, bad)             # the height of the first ground vertex
+                self.check(bytes(data), 'not a finite number')
+
+    def test_bad_vertex_no_leaf_names(self):
+        data = bytearray(tile(OLDER, GROUND))
+        struct.pack_into('<f', data, 0x90 + 4 * 16 + 4, float('nan'))    # a roof vertex, which this leaf leaves out
+        res = run(Built(bytes(data)))
+        self.assertEqual((res['KSR'][0], res['KP'][0]), ('PASS', 'FAIL'), res)
+
     def test_cut_off_record(self):
         self.check(tile(NEWER, GROUND)[:-12], 'qt_00.vcqtc')
 
