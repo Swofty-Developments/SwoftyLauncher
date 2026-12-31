@@ -59,9 +59,9 @@ impl Edited {
 
     fn why(&self, repair: &Repair) -> String {
         match self {
-            Self::Unfinished(why) => format!(
-                "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back \
-                 just now did not finish: {why}. Close F1 25, then use Restore game folder below."
+            Self::Unfinished(why) => trf!(
+                "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.",
+                why = why
             ),
             Self::NotStock(r) if r.missing => {
                 let (gone, them) = match r.files.len() {

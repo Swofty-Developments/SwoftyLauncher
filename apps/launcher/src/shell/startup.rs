@@ -663,18 +663,20 @@ pub(crate) fn asked_page() -> Option<String> {
 
 /// Restores what an unfinished session left, and says why when some of it stays.
 fn restore_unfinished(store: &Store) -> Option<String> {
-    let log = |line: &str| crate::app::app_log::scrubbed(&format!("[restore] {line}"));
+    let note = |line: &str| crate::app::app_log::scrubbed(&format!("[restore] {line}"));
     match game::recover_stale(store) {
         Ok(done) => {
             if let Some(why) = done.skipped {
-                log(&format!("an unfinished session was left as it is: {why}"));
+                note(&format!("an unfinished session was left as it is: {why}"));
             }
-            done.lines.iter().for_each(|l| log(l));
-            done.stuck.iter().for_each(|l| log(&format!("not put back: {l}")));
+            done.lines.iter().for_each(|l| note(l));
+            done.stuck
+                .iter()
+                .for_each(|l| note(&format!("not put back: {l}")));
             (!done.stuck.is_empty()).then(|| done.stuck.join("\n"))
         }
         Err(e) => {
-            log(&format!("could not restore after an unfinished session: {e}"));
+            note(&format!("could not restore after an unfinished session: {e}"));
             swofty_core::game_folder::recovery::session_left_open(&store.root).then_some(e)
         }
     }
