@@ -1044,9 +1044,6 @@ static void relay()
     int user = 1;
     expect(c.serve("swofty.mp", serve_echo, &user).code == Code::refused, "a plugin can't take a name a connection serves");
 
-    a = call(page, 9, "swofty.hud", "plugin:swofty.mp", "ready", "{\"ready\": true}");
-    expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "not in a room"),
-           "what the room's launcher serves is for the room's addon only");
     a = call(page, 9, ID, "plugin:swofty.none", "x", "null");
     expect(a["status"].as_string() == "unavailable", "a name nobody serves is unavailable");
     page.text("{\"id\": 4, \"addon\": \"" + ID +
@@ -1095,6 +1092,35 @@ static void relay()
            "then a call to it is unavailable");
     expect(has(check::read(log_path), "bridge: connection ") && has(check::read(log_path), " serves plugin:swofty.mp"),
            "the log says which connection served the name");
+    c.stop();
+    f1m::log().close();
+}
+
+static void relay_in_a_room_with_the_api()
+{
+    using namespace f1m;
+    using ws_client::json;
+    Game g(STEAM);
+    check::write(g.env.native_dir / "arm.json", arm_json("[\"api\", \"race.control\"]"));
+    check::write(g.env.native_dir / "session.json", grant_json(NOW - 5, NOW + 3600, "[\"race.control\"]"));
+    uint16_t first = ws_client::base_port();
+    expect(first != 0, "free loopback ports for the core's bridge");
+    g.env.bridge = true;
+    g.env.first_port = first;
+    g.env.last_port = static_cast<uint16_t>(first + 2);
+    Core c;
+    c.start(g.env);
+    ws_client::Client page, module;
+    expect(page.open(first) && module.open(first), "a page and the launcher's module connect");
+    module.text("{\"id\": 1, \"addon\": \"\", \"capability\": \"\", \"method\": \"serve\", \"args\": "
+                "{\"name\": \"swofty.mp\", \"nonce\": \"" +
+                NONCE + "\"}}");
+    expect(json(module.message())["status"].as_string() == "ok", "the module serves swofty.mp");
+    page.text("{\"id\": 2, \"addon\": \"swofty.hud\", \"capability\": \"plugin:swofty.mp\", \"method\": \"ready\", "
+              "\"args\": {\"ready\": true}}");
+    auto a = json(page.message());
+    expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "not in a room"),
+           "what the room's launcher serves is for the room's addon only");
     c.stop();
     f1m::log().close();
 }
@@ -1165,6 +1191,7 @@ int main()
     order_events();
     core_start();
     relay();
+    relay_in_a_room_with_the_api();
     abi_tables();
     return check::done("f1m core");
 }
