@@ -317,6 +317,7 @@ export default {
               items: [
                 { text: "File format", link: "/reference/gamedb/format", icon: "file" },
                 { text: "Game mode and session tables", link: "/reference/gamedb/game-mode-tables", icon: "file" },
+                { text: "Story mode tables", link: "/reference/gamedb/story-tables", icon: "file" },
                 { text: "Car setup tables", link: "/reference/gamedb/setup-tables", icon: "file" },
                 { text: "How the game reads it", link: "/reference/gamedb/reading", icon: "file" },
                 { text: "Email and interview tables", link: "/reference/gamedb/email-interview-tables", icon: "file" },
