@@ -83,7 +83,7 @@ Passive objectives run next to the programme. By their fields they pay with a di
 | `tyre_temperature` | true | tyre |
 | `racing_line` | true | all seven |
 
-The table shows 2025. In 2026 `drs` is off, the rest is the same. Each row has `minimum_discount` 40 and `maximum_discount` 60, and the upgrades it can pay for in `upgrade_categories`.
+The table shows 2025. In 2026 `drs` is off and lists no programme, the other rows have the same programmes. Each row has `minimum_discount` 40 and `maximum_discount` 60, and the upgrades it can pay for in `upgrade_categories`. In 2026 those lists no longer have `MotorGeneratorUnitHeatDurability`.
 
 `passive_objectives` itself holds the limits, the same in both folders:
 
