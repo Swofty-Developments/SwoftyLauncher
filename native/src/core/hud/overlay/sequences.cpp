@@ -16,8 +16,6 @@
 
 namespace hud::overlay {
 
-static_assert(SLOTS == 3, "a sequence keeps one texture per command list slot");
-
 namespace {
 
 constexpr DXGI_FORMAT FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -68,7 +66,20 @@ uint64_t now_us()
     return uint64_t(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
 }
 
-UINT descriptor_of(UINT group, UINT slot) { return TEX_MAX + group * SLOTS + slot; }
+D3D12_RESOURCE_DESC texture_desc(const hud::seq::Header &h)
+{
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    rd.Width = h.width;
+    rd.Height = h.height;
+    rd.DepthOrArraySize = 1;
+    rd.MipLevels = 1;
+    rd.Format = FORMAT;
+    rd.SampleDesc.Count = 1;
+    return rd;
+}
+
+UINT descriptor_of(UINT group, UINT slot) { return TEX_MAX + group * MAX_SLOTS + slot; }
 
 }
 
@@ -79,16 +90,17 @@ struct Sequences::Seq {
     UINT group = 0;
     hud::seq::Player player;
     ID3D12Resource *upload[hud::seq::BUFS] = {};
-    ID3D12Resource *tex[SLOTS] = {};
-    int32_t tex_frame[SLOTS] = {-1, -1, -1};
-    bool readable[SLOTS] = {};
+    ID3D12Resource *tex[MAX_SLOTS] = {};
+    // The frame each texture holds plus one, 0 for none.
+    int32_t tex_frame[MAX_SLOTS] = {};
+    bool readable[MAX_SLOTS] = {};
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
     bool gpu = false, gpu_failed = false, closing = false;
 };
 
 bool Sequences::enabled() { return settings().sequences; }
 
-UINT Sequences::descriptors() { return enabled() ? SEQ_GROUPS * SLOTS : 0; }
+UINT Sequences::descriptors() { return enabled() ? SEQ_GROUPS * MAX_SLOTS : 0; }
 
 int Sequences::open(const std::string &owner, const std::string &key, const std::wstring &path, std::string &why)
 {
@@ -223,17 +235,25 @@ void Sequences::close_orphans(ULONGLONG now_ms)
         }
 }
 
+// A slot the renderer adds later gets its texture when it first records this sequence.
+bool Sequences::make_texture(Renderer &r, Seq &s, UINT slot)
+{
+    D3D12_RESOURCE_DESC rd = texture_desc(s.player.header());
+    D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
+    sv.Format = FORMAT;
+    sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    sv.Texture2D.MipLevels = 1;
+    if (FAILED(render::d3d12::create_filled_texture(r.dev, rd, D3D12_RESOURCE_STATE_COPY_DEST, &s.tex[slot])))
+        return false;
+    r.dev->CreateShaderResourceView(s.tex[slot], &sv, r.tex_cpu(descriptor_of(s.group, slot)));
+    return true;
+}
+
 bool Sequences::make_gpu(Renderer &r, Seq &s)
 {
     const hud::seq::Header &h = s.player.header();
-    D3D12_RESOURCE_DESC rd{};
-    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    rd.Width = h.width;
-    rd.Height = h.height;
-    rd.DepthOrArraySize = 1;
-    rd.MipLevels = 1;
-    rd.Format = FORMAT;
-    rd.SampleDesc.Count = 1;
+    D3D12_RESOURCE_DESC rd = texture_desc(h);
     UINT64 total = 0;
     r.dev->GetCopyableFootprints(&rd, 0, 1, 0, &s.fp, nullptr, nullptr, &total);
     hud::seq::Buffers out;
@@ -246,16 +266,9 @@ bool Sequences::make_gpu(Renderer &r, Seq &s)
             return false;
         out.mem[b] = static_cast<uint8_t *>(map) + s.fp.Offset;
     }
-    D3D12_SHADER_RESOURCE_VIEW_DESC sv{};
-    sv.Format = FORMAT;
-    sv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    sv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    sv.Texture2D.MipLevels = 1;
-    for (UINT k = 0; k < SLOTS; k++) {
-        if (FAILED(render::d3d12::create_filled_texture(r.dev, rd, D3D12_RESOURCE_STATE_COPY_DEST, &s.tex[k])))
+    for (UINT k = 0; k < r.slot_count; k++)
+        if (!make_texture(r, s, k))
             return false;
-        r.dev->CreateShaderResourceView(s.tex[k], &sv, r.tex_cpu(descriptor_of(s.group, k)));
-    }
     // The decoder only reads the fence; release_all and free_gpu end it before the renderer lets the fence go.
     ID3D12Fence *fence = r.fence;
     out.gpu_done = [fence](uint64_t v) { return fence->GetCompletedValue() >= v; };
@@ -332,7 +345,9 @@ void Sequences::sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot)
         if (s.closing || !s.gpu)
             continue;
         hud::seq::Pick k = s.player.pick(now);
-        if (k.buf >= 0 && s.tex_frame[slot] != k.frame) {
+        if (!s.tex[slot])
+            make_texture(r, s, slot);
+        if (k.buf >= 0 && s.tex[slot] && s.tex_frame[slot] != k.frame + 1) {
             if (s.readable[slot])
                 Renderer::transition(l, s.tex[slot], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
@@ -344,12 +359,12 @@ void Sequences::sync(Renderer &r, ID3D12GraphicsCommandList *l, UINT slot)
             l->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
             Renderer::transition(l, s.tex[slot], D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             s.readable[slot] = true;
-            s.tex_frame[slot] = k.frame;
+            s.tex_frame[slot] = k.frame + 1;
             s.player.used(k.buf, r.fence_val + 1);
         }
         if (mapped_ < SEQ_MAX)
             map_[mapped_++] = {UINT(s.image + 1), descriptor_of(s.group, slot),
-                               view && k.buf >= 0 && s.tex_frame[slot] == k.frame};
+                               view && k.buf >= 0 && s.tex_frame[slot] == k.frame + 1};
     }
 }
 
