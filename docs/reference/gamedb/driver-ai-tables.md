@@ -24,7 +24,7 @@ This is Norris's pace of 2025, `0:0.94, 0.6:0.99, 1:0.9`: 94 at the start, 99 at
 | `pace` | 2 | 25 |
 | `focus` | 0 | 80 |
 
-There are two more copies of the whole group: `live_driver_statistics` for the ratings updates and `story_mode_driver_statistics` for Braking Point.
+There are two more sets of the ratings and their tables: `live_driver_statistics` for the ratings updates and `story_mode_driver_statistics` for Braking Point (48 drivers). Neither has the focus table below.
 
 ## From rating to driving
 
