@@ -193,13 +193,30 @@ def accessor(doc, binary, index):
     a = doc['accessors'][index]
     fmt, size = COMPONENTS[a['componentType']]
     width = WIDTH[a['type']]
-    if 'bufferView' not in a:
-        return [tuple([0] * width)] * a['count']
-    view, stride = buffer_view(doc, binary, a['bufferView'])
-    stride = stride or size * width
-    base = a.get('byteOffset', 0)
     one = struct.Struct('<' + fmt * width)
-    return [one.unpack_from(view, base + k * stride) for k in range(a['count'])]
+    if 'bufferView' in a:
+        view, stride = buffer_view(doc, binary, a['bufferView'])
+        stride = stride or size * width
+        base = a.get('byteOffset', 0)
+        out = [one.unpack_from(view, base + k * stride) for k in range(a['count'])]
+    else:
+        out = [(0,) * width] * a['count']
+    if 'sparse' in a:
+        sparse = a['sparse']
+        indices, values = sparse['indices'], sparse['values']
+        if indices['componentType'] not in (5121, 5123, 5125):
+            raise ValueError('invalid sparse index type')
+        index_format = struct.Struct('<' + COMPONENTS[indices['componentType']][0])
+        ids, _ = buffer_view(doc, binary, indices['bufferView'])
+        data, _ = buffer_view(doc, binary, values['bufferView'])
+        previous = -1
+        for k in range(sparse['count']):
+            i, = index_format.unpack_from(ids, indices.get('byteOffset', 0) + k * index_format.size)
+            if not previous < i < len(out):
+                raise ValueError('invalid sparse index')
+            out[i] = one.unpack_from(data, values.get('byteOffset', 0) + k * one.size)
+            previous = i
+    return out
 
 
 def image_bytes(doc, binary, index):
