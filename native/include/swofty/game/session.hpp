@@ -971,6 +971,7 @@ inline constexpr site<"site_Sess_TimeTrialLeaderboard_BoundTabChild"> site_Sess_
 inline constexpr site<"site_Sess_TimeTrialLeaderboard_BoundTabDone"> site_Sess_TimeTrialLeaderboard_BoundTabDone{}; // L2 experimental
 inline constexpr site<"site_Sess_TimeTrialLeaderboard_TabChild"> site_Sess_TimeTrialLeaderboard_TabChild{}; // L2 experimental
 inline constexpr site<"site_Sess_TimeTrialLeaderboard_TabDone"> site_Sess_TimeTrialLeaderboard_TabDone{}; // L2 experimental
+inline constexpr site<"site_Sess_TyreRules_ManualStopPitStatus"> site_Sess_TyreRules_ManualStopPitStatus{}; // L2 experimental
 inline constexpr site<"site_Sess_TyreVisSlotLookup"> site_Sess_TyreVisSlotLookup{}; // L2 experimental
 inline constexpr site<"site_Sess_TyreVisTailCall"> site_Sess_TyreVisTailCall{}; // L2 experimental
 inline constexpr site<"site_Sess_TyreWearReturn"> site_Sess_TyreWearReturn{}; // L2 experimental

@@ -26397,6 +26397,131 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_PitLane_ManualStopEnterPitBox: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopEnterPitBox",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopExitLimitZone: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopExitLimitZone",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopLimitZones1: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopLimitZones1",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopLimitZones2: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopLimitZones2",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement1: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement1",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement10: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement10",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement11: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement11",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement12: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement12",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement13: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement13",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement14: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement14",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement15: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement15",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement16: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement16",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement2: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement2",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement3: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement3",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement4: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement4",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement5: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement5",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement6: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement6",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement7: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement7",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement8: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement8",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopMovement9: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopMovement9",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopReleaseStartPrompt: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopReleaseStartPrompt",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopReleaseTraffic: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopReleaseTraffic",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopStatusCount: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopStatusCount",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopStatusTime: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopStatusTime",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopVehicleExiting: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopVehicleExiting",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_PitLane_ProjectTeamBoxDistance: Binding = Binding {
         id: "site_Game_PitLane_ProjectTeamBoxDistance",
         kind: "call",
@@ -26479,6 +26604,56 @@ pub mod bindings {
     };
     pub const site_Game_PitStopLogic_ClipStartEvent: Binding = Binding {
         id: "site_Game_PitStopLogic_ClipStartEvent",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopButtonAnswer: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopButtonAnswer",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopClear: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopClear",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopClearMessage: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopClearMessage",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopMinigameStart: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopMinigameStart",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopMinigameStartEnd: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopMinigameStartEnd",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopUpdate1: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopUpdate1",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopUpdate2: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopUpdate2",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopUpdate3: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopUpdate3",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopUpdate4: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopUpdate4",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitStopMg_ManualStopUpdate5: Binding = Binding {
+        id: "site_Game_PitStopMg_ManualStopUpdate5",
         kind: "site",
         status: Status::Experimental,
     };
@@ -26669,6 +26844,11 @@ pub mod bindings {
     };
     pub const site_Game_TrackInformationSystem_CarCountStore: Binding = Binding {
         id: "site_Game_TrackInformationSystem_CarCountStore",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_VehicleProgressManager_ManualStopDroppedIn: Binding = Binding {
+        id: "site_Game_VehicleProgressManager_ManualStopDroppedIn",
         kind: "site",
         status: Status::Experimental,
     };
@@ -27089,6 +27269,11 @@ pub mod bindings {
     };
     pub const site_Sess_TimeTrialLeaderboard_TabDone: Binding = Binding {
         id: "site_Sess_TimeTrialLeaderboard_TabDone",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Sess_TyreRules_ManualStopPitStatus: Binding = Binding {
+        id: "site_Sess_TyreRules_ManualStopPitStatus",
         kind: "site",
         status: Status::Experimental,
     };

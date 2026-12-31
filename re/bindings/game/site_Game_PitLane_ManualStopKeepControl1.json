@@ -1,0 +1,84 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopKeepControl1",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x150450fb6",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x150450fb6-0x150450fe6;xref:0x150450f50",
+  "notes": "the handover to the AI in the body behind thunk 0x1434cf650: the feature mask value ahead of the manual_pit_stops test."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_keep_control1",
+  "section": ".data1",
+  "pattern": "48 B9 00 00 00 00 04 00 00 00 48 21 C1",
+  "match": "0x150450fb6",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x150450fb6",
+  "kind": "mid",
+  "expect": "48 B9 00 00 00 00 04 00 00 00",
+  "names": [
+   "site_Game_PitLane_ManualStopKeepControl1"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2027-01-01",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ],
+  "func_start": "0x150450f50",
+  "data1_reason": "the handler body is a protected .data1 body with no .xtls copy"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x150450fb6",
+    "target": "0x150450fb6"
+   },
+   "sigcheck": "passed",
+   "digest": "cb4afb85771bb3078c27ff5f61fd45840029f367662cb64659bfcee8bd063a52"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14fef5bd6",
+    "target": "0x14fef5bd6"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "35d789d174bf450f7969548b7ed6043e90606775688f1a5ac348ef67f0c31de9"
+  }
+ ]
+}

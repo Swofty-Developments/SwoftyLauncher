@@ -4,32 +4,32 @@
  "table": "globals",
  "author": "pit-manual",
  "row": {
-  "addr": "0x1434d058a",
+  "addr": "0x1434d0592",
   "type": "code",
   "level": "L2",
   "subsystem": "game",
-  "evidence": "decomp:own disasm 0x1434d055a-0x1434d05ba;xref:0x1434d0340",
-  "notes": "Game_PitLane_EnterLimitZone feature mask test."
+  "evidence": "decomp:own disasm 0x1434d0592-0x1434d05c2;xref:0x1434d0340",
+  "notes": "Game_PitLane EnterLimitZone: the feature mask value (rax) ahead of the manual_pit_stops test, past the car count compare."
  },
  "signature": {
   "id": "game.pit_lane_manual_stop_enter_limit_zone",
   "section": ".xtls",
-  "pattern": "E8 ?? ?? ?? ?? 48 8B 00 80 FB 1A 77 73",
-  "match": "0x1434d0585",
-  "anchor": "0x5",
+  "pattern": "77 73 48 B9 00 00 00 00 04 00 00 00",
+  "match": "0x1434d0590",
+  "anchor": "0x2",
   "resolve": {
    "kind": "addr"
   },
-  "target": "0x1434d058a",
+  "target": "0x1434d0592",
   "kind": "mid",
-  "expect": "48 8B 00 80 FB 1A",
+  "expect": "48 B9 00 00 00 00 04 00 00 00",
   "names": [
    "site_Game_PitLane_ManualStopEnterLimitZone"
   ],
   "verified": [
    {
     "build": "d873a1c8d2044cef",
-    "date": "2026-12-31",
+    "date": "2027-01-01",
     "by": "pit-manual",
     "how": "static"
    }
@@ -42,7 +42,7 @@
  "proofs": [
   {
    "by": "pit-manual",
-   "date": "2026-12-31",
+   "date": "2027-01-01",
    "tool": "binding.py verify",
    "exe": {
     "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
@@ -53,15 +53,15 @@
     "result": "resolved",
     "method": "scan",
     "matches": 1,
-    "match": "0x1434d0585",
-    "target": "0x1434d058a"
+    "match": "0x1434d0590",
+    "target": "0x1434d0592"
    },
    "sigcheck": "passed",
-   "digest": "1348d3fa4024a2fe4c5e9b12a1355ca802e225051af05ccbe2460562b786ecf5"
+   "digest": "39a22f0bbbaca705e846b2b54ee6c3de2adb5d21b904675cb38b5ac2a5e0015a"
   },
   {
    "by": "pit-manual",
-   "date": "2026-12-31",
+   "date": "2027-01-01",
    "tool": "binding.py verify",
    "exe": {
     "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
@@ -72,11 +72,11 @@
     "result": "resolved",
     "method": "scan",
     "matches": 1,
-    "match": "0x1434d2b15",
-    "target": "0x1434d2b1a"
+    "match": "0x1434d2b20",
+    "target": "0x1434d2b22"
    },
    "sigcheck": "skipped (not the KB build)",
-   "digest": "5233b8446ff84dfdc41e4321f5efbdd40643b41afe6ba6725a883337461869b0"
+   "digest": "265032515e3c0b0889f50f48be47cc5855c121f1426ae06fccb1e523b4ae9d4e"
   }
  ]
 }
