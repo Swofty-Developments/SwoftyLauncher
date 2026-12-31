@@ -32,8 +32,9 @@ const RESTART_DELAY: Duration = Duration::from_millis(1500);
 pub(crate) const BUILDING: &str =
     "Swofty is still building your mods. Update when it finishes, or cancel the build.";
 pub const BUTTON_WIDTH: f32 = 204.;
-/// The width of Update where it stands beside Play instead of in its place.
+/// The width of Update where it stands beside Play instead of in its place, and of just its icon in a short bar.
 pub(crate) const BESIDE_WIDTH: f32 = 108.;
+pub(crate) const BESIDE_ICON_WIDTH: f32 = 52.;
 const MOVE_DOCS: &str = "https://launcher.swofty.net/guide/installation#moving-your-addons-and-saves";
 /// How often the launcher asks the server who tries the redesign, and how soon again after the ask failed.
 const TRIAL_EVERY: u64 = 600;
@@ -567,8 +568,15 @@ impl Shell {
             .into_any_element()
     }
 
-    /// Update beside Play, with what it installs, or why it failed last time, in the tooltip.
-    pub(crate) fn update_beside_button(&self, gate: Gate, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    /// Update beside Play, just its icon without `word`, with what it installs, or why it failed last time, in the
+    /// tooltip.
+    pub(crate) fn update_beside_button(
+        &self,
+        gate: Gate,
+        word: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let tip = match &self.updates.phase {
             Phase::Failed(error) => error.clone(),
             _ => trf!(
@@ -584,7 +592,7 @@ impl Shell {
         h_flex()
             .id("update-beside-play")
             .h(px(52.))
-            .w(px(BESIDE_WIDTH))
+            .w(px(if word { BESIDE_WIDTH } else { BESIDE_ICON_WIDTH }))
             .flex_shrink_0()
             .items_center()
             .justify_center()
@@ -595,12 +603,14 @@ impl Shell {
             .cursor_pointer()
             .hover(move |s| s.bg(p.selected))
             .child(Icon::new(icon).size(px(18.)).text_color(colour))
-            .child(
-                div()
-                    .text_size(font_px(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("Update")),
-            )
+            .when(word, |d| {
+                d.child(
+                    div()
+                        .text_size(font_px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(tr("Update")),
+                )
+            })
             .tooltip(move |window, cx| {
                 let tip = tip.clone();
                 Tooltip::element(move |_, _| div().max_w(px(480.)).child(tip.clone())).build(window, cx)

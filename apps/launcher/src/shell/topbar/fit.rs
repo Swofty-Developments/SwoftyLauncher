@@ -2,6 +2,8 @@
 //! the wordmark, the game's name and the tabs' labels, and last the tabs fold into one menu.
 //! Widths are in layout units.
 
+use crate::features::update::{BESIDE_ICON_WIDTH, BESIDE_WIDTH};
+use crate::shell::play_bar::LAUNCH_GAP;
 use crate::ui::scale::text_scale;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -109,6 +111,8 @@ pub(super) struct Parts {
     /// The game's name length and the width of the Play control beside it.
     pub game: f32,
     pub play: f32,
+    /// Whether an Update stands beside Play: with its word as long as the game's name shows, else just its icon.
+    pub update: bool,
     /// The length of the longest launch status.
     pub status: f32,
     /// Signed in: the lengths of the name and of the status line.
@@ -142,6 +146,11 @@ fn width(parts: &Parts, step: Step) -> f32 {
         } else {
             0.
         };
+    let update = match (parts.update, step.game_name()) {
+        (false, _) => 0.,
+        (true, true) => LAUNCH_GAP + BESIDE_WIDTH,
+        (true, false) => LAUNCH_GAP + BESIDE_ICON_WIDTH,
+    };
     let status = match step.status() {
         StatusSpot::Word => STATUS_DOT + 6. + parts.status * STATUS_CHAR * text_scale(),
         StatusSpot::Dot => STATUS_DOT,
@@ -154,7 +163,18 @@ fn width(parts: &Parts, step: Step) -> f32 {
         }
         Some(_) => FACE + CHEVRON - 10.,
     };
-    PAD_LEFT + logo + tabs + 24. + status + game + parts.play + 3. * ICON + account + 6. * GAP + PAD_RIGHT
+    PAD_LEFT
+        + logo
+        + tabs
+        + 24.
+        + status
+        + game
+        + parts.play
+        + update
+        + 3. * ICON
+        + account
+        + 6. * GAP
+        + PAD_RIGHT
 }
 
 /// The fullest bar that fits in `bar` layout units.
@@ -189,6 +209,7 @@ mod tests {
             locked: if who.is_some() { 0 } else { 2 },
             game: letters("F1 25"),
             play: 184.,
+            update: false,
             status: letters("Will rebuild"),
             who,
         }
@@ -262,9 +283,12 @@ mod tests {
     }
 
     #[test]
-    fn an_update_beside_play_fits_the_smallest_window() {
+    fn an_update_beside_play_keeps_the_tabs_names_and_fits_the_smallest_window() {
         let mut parts = f1(Some((6., 14.)));
-        parts.play += 6. + crate::features::update::BESIDE_WIDTH;
+        parts.update = true;
+        assert!(choose(1976., &parts).game_name());
+        // The first window, less its three window buttons.
+        assert!(choose(1440. / 0.85 - 118., &parts).nav_labels());
         let at_min = 1024. / 0.85;
         assert!(width(&parts, choose(at_min, &parts)) <= at_min);
     }

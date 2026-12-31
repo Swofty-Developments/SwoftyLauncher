@@ -15,7 +15,7 @@ use swofty_core::updates::updater::Gate;
 use swofty_i18n::{tr, trf, trn};
 
 use super::picker::art;
-use super::status_row;
+use super::{LAUNCH_GAP, status_row};
 use crate::features::tour::GAME_PICKER;
 use crate::shell::games::{Side, SideState};
 use crate::shell::topbar::{Popover, StatusSpot, letters};
@@ -49,9 +49,6 @@ fn source_label(source: Source) -> &'static str {
     }
 }
 
-/// The space between the parts of the launch control.
-const LAUNCH_GAP: f32 = 6.;
-
 /// What Play does next, in a word, with the whole of it in the tooltip.
 struct LaunchStatus {
     word: &'static str,
@@ -83,18 +80,10 @@ fn status_beside(s: LaunchStatus, word: bool) -> impl IntoElement {
 }
 
 impl Shell {
-    /// The width Play and an Update beside it take, for fitting the bar.
+    /// The width the Play control takes beside the game, for fitting the bar.
     pub(crate) fn play_width(&self) -> f32 {
         let state = self.play_state();
-        let beside = match self.update_beside(&state) {
-            Some(_) => LAUNCH_GAP + crate::features::update::BESIDE_WIDTH,
-            None => 0.,
-        };
-        self.play_control_width(&state) + beside
-    }
-
-    fn play_control_width(&self, state: &PlayState) -> f32 {
-        if self.update_gate(state) != Gate::Play {
+        if self.update_gate(&state) != Gate::Play {
             return crate::features::update::BUTTON_WIDTH;
         }
         match self.games.side() {
@@ -102,7 +91,7 @@ impl Shell {
                 crate::features::update::BUTTON_WIDTH
             }
             Some(_) => super::PLAY_WIDTH,
-            None if self.addon_update_takes_play(state) => crate::features::update::BUTTON_WIDTH,
+            None if self.addon_update_takes_play(&state) => crate::features::update::BUTTON_WIDTH,
             None if matches!(state, PlayState::Ready | PlayState::Crashed(_)) => super::PLAY_WIDTH + 34.,
             None => super::PLAY_WIDTH,
         }
@@ -326,7 +315,7 @@ impl Shell {
             .children(beside.map(|s| status_beside(s, spot == StatusSpot::Word)))
             .child(current)
             .child(self.play_button(p, cx))
-            .children(update.map(|gate| self.update_beside_button(gate, p, cx)))
+            .children(update.map(|gate| self.update_beside_button(gate, name, p, cx)))
             .child(self.tours.target(crate::shell::topbar::ANCHOR_GAME))
             .into_any_element()
     }

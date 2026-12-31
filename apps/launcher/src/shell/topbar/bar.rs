@@ -43,6 +43,7 @@ impl Shell {
             },
             game: fit::letters(self.games.active.info().name),
             play: self.play_width(),
+            update: self.update_beside(&self.play_state()).is_some(),
             status: self.launch_status_letters(),
             who,
         };
