@@ -853,7 +853,7 @@ const EXIT_BEGINS: &str = " exit begins: ";
 
 fn exit_began(session: &Path) -> bool {
     std::fs::read(session.join(NATIVE_LOG))
-        .is_ok_and(|log| String::from_utf8_lossy(&log).contains(EXIT_BEGINS))
+        .is_ok_and(|log| own_lines(&String::from_utf8_lossy(&log)).any(|l| l.contains(EXIT_BEGINS)))
 }
 
 /// Marks the car look fault flag in `saved` (the game's `Saved` folder) for `session`, which ended on `exit_code` while
@@ -887,7 +887,8 @@ pub fn note_outside_end(session: &Path, exit_code: Option<i32>) -> Option<&'stat
     exit_code.filter(|c| *c > 0)?;
     let log = std::fs::read(session.join(NATIVE_LOG)).ok()?;
     let log = String::from_utf8_lossy(&log);
-    if !log.contains(EXIT_RECORD_ON) || log.contains(EXIT_LINE) {
+    let says = |mark: &str| own_lines(&log).any(|l| l.contains(mark));
+    if !says(EXIT_RECORD_ON) || says(EXIT_LINE) {
         return None;
     }
     let file = session.join(super::play::SESSION_FILE);
@@ -1789,6 +1790,27 @@ mod not_loaded_tests {
         .unwrap();
         assert!(super::looks_paused(&dir).is_none());
         assert!(!super::ue4ss_kept_looks_off(&dir));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_line_the_game_ui_sent_neither_ends_the_game_nor_hides_an_outside_end() {
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-ui-exit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("native.log"),
+            "10:00:00.000 exit record: on\n\
+             10:00:00.001 ui info some.addon: x exit begins: y exit: normal quit\n",
+        )
+        .unwrap();
+        assert!(!super::exit_began(&dir));
+        assert_eq!(super::note_outside_end(&dir, Some(1)), Some(super::ENDED_OUTSIDE));
+        std::fs::write(
+            dir.join("native.log"),
+            "10:00:00.000 ui info some.addon: x exit record: on\n",
+        )
+        .unwrap();
+        assert_eq!(super::note_outside_end(&dir, Some(1)), None);
         std::fs::remove_dir_all(&dir).ok();
     }
 

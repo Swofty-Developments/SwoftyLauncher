@@ -1195,29 +1195,47 @@ static void page_lines()
     expect(PageLog::clean("a\xc2\x85z\xe2\x80\xa8y", 100) == "a z y", "so do the line breaks outside ASCII");
     expect(PageLog::clean("ab\xc3\xa9", 3) == "ab", "a cut keeps a character whole");
 
-    PageLog page;
     std::vector<std::string> out;
     const auto write = [&](const std::string &l) { out.push_back(l); };
     auto now = std::chrono::steady_clock::time_point{};
-    const auto send = [&](const std::string &text) { page.take("info", "core", text, now, write); };
-    send(std::string(1000, 'x'));
-    expect(out.back() == "ui info core: " + std::string(PageLog::MAX_TEXT, 'x'), "a line has a longest length");
-    out.clear();
-    for (int i = 0; i < PageLog::BURST + 50; ++i)
-        send("burst");
-    expect(out.size() == PageLog::BURST - 1, "lines that come too fast are left out");
-    out.clear();
-    now += std::chrono::seconds(1);
-    send("later");
-    expect(out.size() == 2 && out[0] == "ui: suppressed 51 lines that came too fast" && out[1] == "ui info core: later",
-           "and counted when lines are taken again");
-    out.clear();
-    for (int i = 0; i < 2 * PageLog::SESSION_CAP; ++i) {
-        now += std::chrono::seconds(1);
-        send("many");
+    const auto send = [&](PageLog &page, const char *source, const std::string &text, const char *level = "info") {
+        page.take(level, source, text, now, write);
+    };
+    {
+        PageLog page;
+        send(page, "core", std::string(1000, 'x'));
+        expect(out.back() == "ui info core: " + std::string(PageLog::MAX_TEXT, 'x'), "a line has a longest length");
+        out.clear();
+        for (int i = 0; i < PageLog::BURST + 50; ++i)
+            send(page, "some.addon", "burst");
+        expect(out.size() == PageLog::BURST - 1 - PageLog::KEPT_BURST, "lines that come too fast are left out");
+        out.clear();
+        send(page, "core", "mine");
+        send(page, "some.addon", "bad", "error");
+        expect(out.size() == 3 && out[0] == "ui: suppressed 71 lines that came too fast" && out[1] == "ui info core: mine",
+               "and counted, while the core's lines and errors still have room");
     }
-    expect(out.size() == static_cast<size_t>(PageLog::SESSION_CAP - PageLog::BURST - 2 + 1) && has(out.back(), "used up"),
-           "a session takes so many lines, then says once that it takes no more");
+    PageLog page;
+    out.clear();
+    const auto flood = [&](const char *source) {
+        for (int i = 0; i < 2000; ++i) {
+            now += std::chrono::seconds(1);
+            send(page, source, std::string(PageLog::MAX_TEXT, 'x'));
+        }
+    };
+    const auto size = [&] {
+        size_t n = 0;
+        for (const auto &l : out)
+            n += l.size() + 14;
+        return n;
+    };
+    flood("some.addon");
+    expect(size() <= PageLog::SESSION_BYTES - PageLog::KEPT_BYTES + 200 && has(out.back(), "their share"),
+           "an add-on's lines stop at their share, said once");
+    const size_t shared = out.size();
+    flood("core");
+    expect(out.size() > shared + 100 && size() <= PageLog::SESSION_BYTES + 200 && has(out.back(), "used up"),
+           "the core's lines go on to the session's end, said once");
 }
 
 int main()

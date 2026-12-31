@@ -14,7 +14,12 @@ public:
     static constexpr size_t MAX_TEXT = 400;
     static constexpr int BURST = 100;
     static constexpr int PER_SECOND = 5;
-    static constexpr int SESSION_CAP = 2000;
+    // A session's ui lines in native.log, stamps counted: Send Logs keeps the last 1 MiB of the file, the core's own lines
+    // among them.
+    static constexpr size_t SESSION_BYTES = 256 * 1024;
+    // What of the burst and of the session only the page's core, warnings and errors may use.
+    static constexpr int KEPT_BURST = 20;
+    static constexpr size_t KEPT_BYTES = 64 * 1024;
 
     // One line of at most `max` bytes: control characters and line breaks become spaces, a UTF-8 character stays whole.
     static std::string clean(std::string_view s, size_t max)
@@ -44,38 +49,47 @@ public:
               Write write)
     {
         std::lock_guard<std::mutex> lock(m_);
-        if (written_ >= SESSION_CAP) {
-            if (!capped_)
-                write("ui: suppressed: the session's " + std::to_string(SESSION_CAP) + " lines are used up");
-            capped_ = true;
-            return;
-        }
+        const bool kept = level != "info" || source == "core" || source == "swofty.core";
         if (started_)
             tokens_ = std::min<double>(BURST, tokens_ + std::chrono::duration<double>(now - last_).count() * PER_SECOND);
         started_ = true;
         last_ = now;
-        if (tokens_ < 1) {
+        if (tokens_ < (kept ? 1 : 1 + KEPT_BURST)) {
             ++dropped_;
             return;
         }
+        const std::string line = "ui " + std::string(level) + " " + clean(source, MAX_SOURCE) + ": " + clean(text, MAX_TEXT);
+        if (bytes_ + cost(line) > SESSION_BYTES - (kept ? 0 : KEPT_BYTES)) {
+            bool &said = kept ? full_ : shared_full_;
+            if (!said)
+                write(std::string(kept ? "ui: suppressed: the session's ui lines are used up"
+                                       : "ui: suppressed: add-on info lines have used their share of the session"));
+            said = true;
+            return;
+        }
         if (dropped_) {
-            write("ui: suppressed " + std::to_string(dropped_) + " lines that came too fast");
+            const std::string note = "ui: suppressed " + std::to_string(dropped_) + " lines that came too fast";
+            bytes_ += cost(note);
+            write(note);
             dropped_ = 0;
-            ++written_;
         }
         tokens_ -= 1;
-        ++written_;
-        write("ui " + std::string(level) + " " + clean(source, MAX_SOURCE) + ": " + clean(text, MAX_TEXT));
+        bytes_ += cost(line);
+        write(line);
     }
 
 private:
+    // The line's bytes in the file, with its stamp and line break.
+    static size_t cost(const std::string &line) { return line.size() + 14; }
+
     std::mutex m_;
     std::chrono::steady_clock::time_point last_{};
     double tokens_ = BURST;
-    int written_ = 0;
+    size_t bytes_ = 0;
     int dropped_ = 0;
     bool started_ = false;
-    bool capped_ = false;
+    bool shared_full_ = false;
+    bool full_ = false;
 };
 
 } // namespace f1m

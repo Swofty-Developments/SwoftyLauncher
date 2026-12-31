@@ -73,6 +73,20 @@ test("only the newest hundred lines wait for a connection", async () => {
     assert.equal(w.lines()[0].text, "line 50");
 });
 
+test("a chatty addon can't grow the queue, and the core's lines still get through", async () => {
+    const w = load();
+    await w.open();
+    for (let i = 0; i < 5000; ++i)
+        w.log.scoped("you.mod").info("spam " + i);
+    w.log.core.info("mine");
+    for (let i = 0; i < 20; ++i)
+        await settle();
+    const texts = w.lines().map((l) => l.text);
+    assert.ok(texts.length >= 80 && texts.length <= 85, String(texts.length));
+    assert.match(texts.at(-2), /^suppressed \d+ lines that came too fast$/);
+    assert.equal(texts.at(-1), "mine");
+});
+
 test("a native core without the call is asked once, and nothing is said about it", async () => {
     const w = load((m) => m.method === "log" ? { status: "refused", reason: "unknown core method log" } : null);
     await w.open();
