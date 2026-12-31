@@ -5377,6 +5377,7 @@ pub type Game_TrackSurface_DryLineStrength_t =
 pub type Game_TrackSurface_UpdateWheelRecords_t = unsafe extern "C" fn(track_surface_sys: *mut c_void);
 pub type Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver_t =
     unsafe extern "C" fn(component: *mut c_void, preset: u32, local_player: c_int);
+pub type Game_TyreSystem_ApplyCompoundModels_t = unsafe extern "C" fn(tyre_component: *mut c_void);
 pub type Game_UITrack_Apply_DevContractTrack_t = unsafe extern "C" fn(self_: *mut c_void, cfg: *mut c_void);
 pub type Game_UITrack_FindTrackInfoWithFallback_t =
     unsafe extern "C" fn(contract: *mut c_void, track_name: *const c_char);
@@ -15374,6 +15375,11 @@ pub mod bindings {
     };
     pub const Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver: Binding = Binding {
         id: "Game_TyreAllocationComponent_SetPresetChoiceForHumanDriver",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_TyreSystem_ApplyCompoundModels: Binding = Binding {
+        id: "Game_TyreSystem_ApplyCompoundModels",
         kind: "func",
         status: Status::Experimental,
     };
@@ -27074,6 +27080,16 @@ pub mod bindings {
     };
     pub const vt_Game_FECareerViewModel: Binding = Binding {
         id: "vt_Game_FECareerViewModel",
+        kind: "vtable",
+        status: Status::Experimental,
+    };
+    pub const vt_Game_MessageCarEnteredPitLane: Binding = Binding {
+        id: "vt_Game_MessageCarEnteredPitLane",
+        kind: "vtable",
+        status: Status::Experimental,
+    };
+    pub const vt_Game_MessageVehicleStatusRequest: Binding = Binding {
+        id: "vt_Game_MessageVehicleStatusRequest",
         kind: "vtable",
         status: Status::Experimental,
     };
