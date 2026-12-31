@@ -510,10 +510,11 @@ impl Shell {
         let layout = (indices.clone(), columns, heads.clone(), width.to_bits());
         if self.browser.grid_layout != layout {
             let offset = self.browser.grid_scroll.logical_scroll_top();
-            // Give unvisited rows height so scrolling is not clamped to only the measured content.
+            // Rows not drawn yet count with this height, so it is close to that of a real one: the end of the list
+            // moves by the difference when they are drawn.
             self.browser
                 .grid_scroll
-                .reset_with_uniform_height(rows + header_rows, px(281.));
+                .reset_with_uniform_height(rows + header_rows, px(ROW_H));
             self.browser.grid_scroll.scroll_to(offset);
             self.browser.grid_layout = layout;
         }

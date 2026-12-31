@@ -31,6 +31,9 @@ struct Motion {
     /// What the last press left unscrolled, so quick clicks add up.
     carry: f32,
     held: Option<Held>,
+    /// Whether it goes to the very end. A list guesses the height of what it has not drawn yet, so the end can move
+    /// away once the last rows are drawn.
+    to_end: bool,
     dragging: bool,
     last: Option<Instant>,
     scheduled: bool,
@@ -41,6 +44,7 @@ impl Motion {
     fn cancel(&mut self) {
         self.pending = 0.;
         self.held = None;
+        self.to_end = false;
         self.last = None;
         self.scheduled = false;
         self.generation = self.generation.wrapping_add(1);
@@ -110,10 +114,33 @@ impl Motion {
     }
 
     /// `distance` cut off at the edges, so repeated events cannot queue motion past them.
-    fn bounded(&self, handle: &impl ScrollbarHandle, distance: f32) -> f32 {
+    fn bounded(&mut self, handle: &impl ScrollbarHandle, distance: f32) -> f32 {
         let at = along(handle.offset(), self.across);
-        let max = max_offset(handle, self.across);
-        distance.clamp(at.min(0.), (at + max).max(0.))
+        let left = self.left(handle);
+        self.to_end = distance > 0. && distance >= left;
+        distance.clamp(at.min(0.), left)
+    }
+
+    /// How far it is to the end.
+    fn left(&self, handle: &impl ScrollbarHandle) -> f32 {
+        (along(handle.offset(), self.across) + max_offset(handle, self.across)).max(0.)
+    }
+
+    /// Scrolls what is due at `now` and says whether to go on in the next frame.
+    fn advance(&mut self, handle: &impl ScrollbarHandle, now: Instant, reduced: bool) -> bool {
+        if self.to_end {
+            self.pending = self.left(handle);
+        }
+        if self.pending == 0. {
+            self.to_end = false;
+            return false;
+        }
+        let step = self.step(now, reduced);
+        if step != 0. && !scroll_by(handle, self.across, step) {
+            self.pending = 0.;
+        }
+        // At the end it looks once more, when the rows there have been drawn.
+        self.pending != 0. || self.to_end
     }
 }
 
@@ -272,7 +299,8 @@ impl SmoothScroll {
                 if state.pending * distance < 0. {
                     state.pending = 0.;
                 }
-                state.pending = state.bounded(&wheel_handle, state.pending + distance);
+                let distance = state.pending + distance;
+                state.pending = state.bounded(&wheel_handle, distance);
                 drop(state);
                 start(&wheel_handle, &motion, view, window, cx);
             })
@@ -625,13 +653,17 @@ fn start<H: ScrollbarHandle + Clone>(
     cx: &mut App,
 ) {
     let mut state = motion.borrow_mut();
-    if state.pending == 0. || state.scheduled {
+    if state.pending == 0. {
         return;
     }
     if cx.reduce_motion() {
-        let distance = std::mem::take(&mut state.pending);
-        scroll_by(handle, state.across, distance);
+        let more = state.advance(handle, Instant::now(), true);
         cx.notify(view);
+        if !more {
+            return;
+        }
+    }
+    if state.scheduled {
         return;
     }
     state.last = Some(Instant::now());
@@ -684,15 +716,9 @@ fn schedule<H: ScrollbarHandle + Clone>(
             return;
         }
         state.scheduled = false;
-        if state.pending == 0. {
-            return;
-        }
-        let step = state.step(Instant::now(), cx.reduce_motion());
-        if step != 0. && !scroll_by(&handle, state.across, step) {
-            state.pending = 0.;
-        }
+        let more = state.advance(&handle, Instant::now(), cx.reduce_motion());
         cx.notify(view);
-        if state.pending != 0. {
+        if more {
             state.scheduled = true;
             drop(state);
             schedule(handle, motion, view, generation, window);

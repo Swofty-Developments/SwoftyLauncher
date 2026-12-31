@@ -1,12 +1,16 @@
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::scroll::ScrollbarHandle;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, Modifiers, MouseButton,
-    ParentElement, Render, ScrollHandle, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
-    size,
+    AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement, Modifiers,
+    MouseButton, ParentElement, Pixels, Point, Render, ScrollHandle, Size, Styled, TestAppContext,
+    VisualTestContext, Window, div, point, px, size,
 };
 
-use super::PAGE;
+use super::{Motion, PAGE};
 use crate::ui::theme::ScrollArea;
 
 const VIEW: f32 = 200.;
@@ -122,9 +126,7 @@ impl<'a> Screen<'a> {
     }
 
     fn wait(&mut self, ms: u64) {
-        self.cx
-            .executor()
-            .advance_clock(std::time::Duration::from_millis(ms));
+        self.cx.executor().advance_clock(Duration::from_millis(ms));
         self.draw();
     }
 
@@ -233,4 +235,66 @@ fn keys_leave_a_text_box_and_what_is_covered_alone(cx: &mut TestAppContext) {
     s.draw();
     s.press("pagedown");
     s.at(A_PAGE, 0.);
+}
+
+/// A list that turns out longer than it guessed whenever its end is drawn.
+struct Growing {
+    at: Cell<f32>,
+    long: Cell<f32>,
+    grows: Cell<u32>,
+}
+
+impl ScrollbarHandle for Growing {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        Bounds::new(point(px(0.), px(0.)), size(px(100.), px(VIEW)))
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        point(px(0.), px(self.at.get()))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.at.set(f32::from(offset.y));
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        size(px(100.), px(self.long.get()))
+    }
+}
+
+impl Growing {
+    fn draw(&self) {
+        if self.grows.get() > 0 && -self.at.get() >= self.long.get() - VIEW {
+            self.grows.set(self.grows.get() - 1);
+            self.long.set(self.long.get() + 45.);
+        }
+    }
+}
+
+#[test]
+fn going_to_the_end_follows_it_when_the_last_rows_make_the_list_longer() {
+    for (distance, end) in [(f32::MAX, true), (LONG, true), (300., false)] {
+        let list = Growing {
+            at: Cell::new(0.),
+            long: Cell::new(LONG),
+            grows: Cell::new(3),
+        };
+        let mut motion = Motion::default();
+        let mut now = Instant::now();
+        motion.last = Some(now);
+        motion.pending = motion.bounded(&list, distance);
+        let mut frames = 0;
+        loop {
+            now += Duration::from_millis(16);
+            let more = motion.advance(&list, now, false);
+            list.draw();
+            frames += 1;
+            assert!(frames < 200, "it never stops");
+            if !more {
+                break;
+            }
+        }
+        let to = if end { END + 3. * 45. } else { 300. };
+        assert!((-list.at.get() - to).abs() < 1., "{} is not {to}", -list.at.get());
+    }
 }
