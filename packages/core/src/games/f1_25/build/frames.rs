@@ -162,7 +162,7 @@ fn contents(
         return Ok(Contents::Nothing { earlier: true });
     }
     let times = digests::times(src, &meta);
-    let linked = linked.filter(|l| l.untouched(times));
+    let linked = linked.filter(|l| l.untouched(src, meta.len(), times));
     let by_link = linked.map(|l| frames_key(&format!("linked|{}", l.bytes), name));
     let by_times = || {
         let (t, path) = times.zip(src.to_str())?;
