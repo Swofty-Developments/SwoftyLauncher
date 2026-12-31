@@ -25,10 +25,8 @@ To build a grid of your own, start with [Teams](/std/systems/teams) and [Session
 | `f1` | 20 | no | `f1_2025` | 0 |
 | `classic` | 20 | yes | `classic` | 1 |
 | `f2` | 22 | no | `f2_2026`, `f2_2025`, `f2_2024` | 2 |
-| `f1_generic` | 20 | no | `f1_generic` | 3 |
 | `f1_custom_team` | 22 | no | `f1_custom_team` | 5 |
 | `f1_26` | 22 | no | `f1_2026` | 9 |
-| `f1_generic_2026` | 22 | no | `f1_generic_2026` | 11 |
 | `f1_custom_team_2026` | 24 | no | `f1_custom_team_2026` | 12 |
 
 | Field | What it says |
@@ -50,7 +48,6 @@ The game keeps the `stat_id` of a setup mode in 0 to 31. More on that is in [Sta
 | Row | Seats | `season` | `stat_id` |
 |---|---|---|---|
 | `classic` | 1 | - | 1 |
-| `f1_generic` | 20 | `season_2025` | 13 |
 | `f2_2023` | 22 | `season_2023` | 38 |
 | `f1_2024_beta` | 20 | `season_2024` | 16 |
 | `f1_2024` | 20 | `season_2024` | 40 |
@@ -87,7 +84,6 @@ The game keeps the `stat_id` of a setup mode in 0 to 31. More on that is in [Sta
 | `f1_career_2026_driver_pool` | 0 | `season_2026` | 98 |
 | `f1_career_2026_reserve_drivers` | 24 | `season_2026` | 99 |
 | `career_f2_2025_for_f1_2026` | 21 | `season_2025` | 100 |
-| `f1_generic_2026` | 22 | `season_2026` | 101 |
 | `f1_custom_team_2026` | 2 | `season_2026` | 102 |
 | `f1_2026_driver_pool` | 17 | `season_2026` | 103 |
 
