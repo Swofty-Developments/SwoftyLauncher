@@ -7,6 +7,7 @@ use swofty_formats::pkg::{Node, Obj, Pkg, Val, Value};
 use super::place::{ASSET_ROOT, SLOT_DIR, slot_asset_group, slot_file};
 use crate::content::track_package::TrackPackage;
 use crate::erp::pack;
+use crate::parallel::{readers, try_in_parallel};
 use crate::{Error, Result, io_err};
 
 pub const PICTURE_SLOT: &str = "invitational_image_2";
@@ -545,8 +546,8 @@ pub fn plan_lists(maps: &[MapUi], original: &dyn Fn(&str) -> PathBuf) -> Result<
     let mut lists = BTreeMap::new();
     let mut notes = Vec::new();
     let stock = stock_surfaces(original)?;
-    for m in maps {
-        let heads = m.heads()?;
+    let threads = readers(maps.iter().map(|m| m.dir));
+    for (m, heads) in maps.iter().zip(try_in_parallel(maps, threads, MapUi::heads)?) {
         let code = &m.pkg.track_code;
         let mut set = BTreeSet::new();
         for (list, key) in ARRAY_SLOTS {
