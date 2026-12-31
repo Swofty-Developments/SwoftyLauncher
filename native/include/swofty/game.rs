@@ -128,6 +128,11 @@ pub struct CarWheelProxies {
 }
 
 #[repr(C)]
+pub struct CareerSeasonDates {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
 pub struct CutscenePlacementRegistry {
     _opaque: [u8; 0],
 }
@@ -144,6 +149,31 @@ pub struct DifficultySystem {
 
 #[repr(C)]
 pub struct DriverRecord {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct EngineManagementComponent {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct EnginePartHolder {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct EnginePartRef {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct EnginePartUnit {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct EnginePartsRecord {
     _opaque: [u8; 0],
 }
 
@@ -264,6 +294,11 @@ pub struct UpgradeEffectDef {
 
 #[repr(C)]
 pub struct UpgradeRecord {
+    _opaque: [u8; 0],
+}
+
+#[repr(C)]
+pub struct UpgradesRegulationChangesComponent {
     _opaque: [u8; 0],
 }
 
