@@ -39,7 +39,18 @@
   "made_on_target": "0x140c1d4b0",
   "twin": "made on steam-26566308; the target 0x140c1d4b0 is KB 0x140c1c9f0: Ui_Unk_140c1c360 (0xc1ce20) and site_Game_GarageSetups_EntryStep (0xc23703) on either side both sit 0xac0 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "setup-bindings-blind",
+   "kind": "func",
+   "item": "Game_CarSetupVm_ApplySelectedEntryIndex",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140c1c9f0-0x140c1cd55;xref:0x140c1c3a6,0x140c1c964",
+   "notes": "gh:setup-bindings-blind Blind static reading of d873a1c8: finds which of six entries is the focused child, selects that setup index, refreshes the ranges, stores the index and marks the entry."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",
@@ -59,6 +70,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "f8a2a68d58273e90bc3059845cf0d672dd029abc6f38d1be5b715aac7b71118d"
+  },
+  {
+   "by": "setup-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140c1c9f0",
+    "target": "0x140c1c9f0"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "996ea9f0013d216612174e7086f55220ff947c3694ce4dd5732f96182fdab4da"
   }
  ]
 }

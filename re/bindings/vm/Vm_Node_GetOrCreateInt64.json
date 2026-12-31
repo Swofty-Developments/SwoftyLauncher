@@ -40,7 +40,18 @@
   "made_on_target": "0x140d392f0",
   "twin": "made on steam-26566308; the target 0x140d392f0 is KB 0x140d38770: Ne_Vector24_PushBackMove (0xd34330) and Career_DeptEvent_CheckStoredUpgradeForDriver (0xd6d5c0) on either side both sit 0xb80 above their KB addresses; the match 0x141cb28ef is KB 0x141cb0cef: Game_LoadingScreenVM_OnScreenActivated (0x1ca5fe0) and Game_MpSeasonCompleteVM_OnActivate (0x1cbded0) on either side both sit 0x1c00 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "setup-bindings-blind",
+   "kind": "func",
+   "item": "Vm_Node_GetOrCreateInt64",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140d38770-0x140d38a6b;xref:0x140c14522,0x140c15215,0x140c20e95",
+   "notes": "gh:setup-bindings-blind Blind static reading of d873a1c8: the float getter's twin with type descriptor 0x146129f18 and an 8-byte value; signedness is not shown."
+  }
+ ],
  "proofs": [
   {
    "by": "vogtmarcel07-cloud",
@@ -98,6 +109,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "ea64a04bf52b43d27c977b4d5ac3c1126372cddf9dd4a95f3016599670df3503"
+  },
+  {
+   "by": "setup-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141cb0cef",
+    "target": "0x140d38770"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "c7854f6045637705f8417b76785b971645f31f84035570f67151b37498cc4c50"
   }
  ]
 }

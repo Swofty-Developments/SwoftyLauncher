@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "setup-bindings-blind",
+   "kind": "func",
+   "item": "Ui_CarSetup_ConfirmSaveName",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140c25810-0x140c2628e;xref:0x140c24a29,0x140c24a8b,0x140c262a3",
+   "notes": "gh:setup-bindings-blind Blind static reading of d873a1c8: acts on ok; overwrites the selected entry keeping its name and +0x210, else checks the typed name and sends the bad-words check or reopens the keyboard."
+  }
+ ],
  "proofs": [
   {
    "by": "setup-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "598ae10870fecf248823d18708a35f3f49b707b2c0a8c5ef668f4d62e0012d83"
+  },
+  {
+   "by": "setup-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140c25810",
+    "target": "0x140c25810"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "86d963a0362b698ce880db990961cfff590c04e9a49b9c312d3414e3230e4375"
   }
  ]
 }

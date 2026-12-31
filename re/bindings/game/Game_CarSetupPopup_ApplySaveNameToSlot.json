@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "setup-bindings-blind",
+   "kind": "func",
+   "item": "Game_CarSetupPopup_ApplySaveNameToSlot",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140c22f30-0x140c2358d;xref:0x140c22ce6,0x140c249e8,0x140c27abe,0x140c28001,0x145681710",
+   "notes": "gh:setup-bindings-blind Blind static reading of d873a1c8: only the selected entry's name changes, from #ui_menu_data.save_name (0x7f characters at most), the other fields are copied back, the row is repainted and saved_setup sent."
+  }
+ ],
  "proofs": [
   {
    "by": "setup-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "f12a3663a81c3e4da44b8b18d0fc2fff7ada164c018e53b22620df290bbe811b"
+  },
+  {
+   "by": "setup-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140c22f30",
+    "target": "0x140c22f30"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "395fdf21139cc76d39dc1bd7527b3f85a6f1410ec99e7de6ab19b1a8f604271e"
   }
  ]
 }

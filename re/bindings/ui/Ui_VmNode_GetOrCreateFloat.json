@@ -36,7 +36,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "setup-bindings-blind",
+   "kind": "func",
+   "item": "Ui_VmNode_GetOrCreateFloat",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140d37f10-0x140d3820b;xref:0x140c187e9,0x140c1888e",
+   "notes": "gh:setup-bindings-blind Blind static reading of d873a1c8: finds or creates a float child and returns its handle, the null handle on failure. An existing value is written when set_if_exists is 1 and bit 0 of node +0x26 is clear."
+  }
+ ],
  "proofs": [
   {
    "by": "setup-bindings",
@@ -75,6 +86,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "e7ef4a8a8cb74dfdedaeee7e7df92bc97845f8311661afa2e711bce10362f957"
+  },
+  {
+   "by": "setup-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140c18c57",
+    "target": "0x140d37f10"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "62c398d17754855c33226878c65667e0c8c42b9c053d56df42dcec2e4a9190b7"
   }
  ]
 }

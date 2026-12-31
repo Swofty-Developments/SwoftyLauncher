@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "setup-bindings-blind",
+   "kind": "func",
+   "item": "Game_CarSetupVm_FinishLoadSetup",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140c27cd0-0x140c27e6a;xref:0x140c27b3a,0x140c27c78",
+   "notes": "gh:setup-bindings-blind Blind static reading of d873a1c8: on yes applies the unlocked ones of 42 values to slot 5, marks it modified and sends loaded_setup. The downloaded-setup path at 0x140c2a2e0 was not read."
+  }
+ ],
  "proofs": [
   {
    "by": "setup-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "97ef628c7be0d9d7e0b734a9389db507e70f4ade73fd3487a535ef3b2cf74028"
+  },
+  {
+   "by": "setup-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140c27cd0",
+    "target": "0x140c27cd0"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "8c797c35fc9002bb4ee1fc1ca791cc368f076a51bb1c8616519ce4ecf6e36dac"
   }
  ]
 }

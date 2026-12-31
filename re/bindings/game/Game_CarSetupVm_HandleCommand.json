@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "setup-bindings-blind",
+   "kind": "func",
+   "item": "Game_CarSetupVm_HandleCommand",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140c24980-0x140c25807;xref:0x145681850",
+   "notes": "gh:setup-bindings-blind Blind static reading of d873a1c8: switch on the djb2 command id for rename, delete, save, append and publish."
+  }
+ ],
  "proofs": [
   {
    "by": "setup-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "2ca7f8d2b785e3e4e4cab79ea1476ec864e0274a01b7f7fe0d84379beabe72ae"
+  },
+  {
+   "by": "setup-bindings-blind",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140c24980",
+    "target": "0x140c24980"
+   },
+   "sigcheck": "skipped (pefile is not installed; re/tools/py has it)",
+   "digest": "254cd4edaca096659ef9bdd2245e91105b31c4acddfeea2c56067103671fe69c"
   }
  ]
 }
