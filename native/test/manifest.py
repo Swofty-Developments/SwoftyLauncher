@@ -324,6 +324,7 @@ UNITS = [
     Unit('ui_root_children', 'UI root children guard unit test'),
     Unit('penalty_car', 'Penalty car guard unit test'),
     Unit('race_event_car', 'Race control car guard unit test'),
+    Unit('decal_body', 'Decal material guard unit test'),
     Unit('career_steps', 'Career setup steps guard unit test'),
     Unit('track_limit', 'Track limit guard unit test'),
     Unit('mfd_pip', 'MFD page pip guard unit test'),
