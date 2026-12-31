@@ -9,6 +9,7 @@
 | [Modding recipes](/reference/gamedb/recipes) | Editing values, adding rows, grid size, adding a track, checking a build |
 | [Tools](/reference/gamedb/tools) | The formats crate, the launcher's database stage, the Python tools |
 | [Table catalogue](/reference/gamedb/catalogue) | Every table family with row counts and scope (generated) |
+| [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
 
 To change the database from an addon, follow [Game database](/reference/data/database); [Database operations](/reference/ops/database) lists every operation.
