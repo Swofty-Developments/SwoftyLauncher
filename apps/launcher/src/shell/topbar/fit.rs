@@ -260,4 +260,12 @@ mod tests {
         let at_min = 1024. / 0.85;
         assert!(choose(at_min, &f1(Some((6., 14.)))) <= Step::NavIcons);
     }
+
+    #[test]
+    fn an_update_beside_play_fits_the_smallest_window() {
+        let mut parts = f1(Some((6., 14.)));
+        parts.play += 6. + crate::features::update::BESIDE_WIDTH;
+        let at_min = 1024. / 0.85;
+        assert!(width(&parts, choose(at_min, &parts)) <= at_min);
+    }
 }

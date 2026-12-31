@@ -32,6 +32,8 @@ const RESTART_DELAY: Duration = Duration::from_millis(1500);
 pub(crate) const BUILDING: &str =
     "Swofty is still building your mods. Update when it finishes, or cancel the build.";
 pub const BUTTON_WIDTH: f32 = 204.;
+/// The width of Update where it stands beside Play instead of in its place.
+pub(crate) const BESIDE_WIDTH: f32 = 108.;
 const MOVE_DOCS: &str = "https://launcher.swofty.net/guide/installation#moving-your-addons-and-saves";
 /// How often the launcher asks the server who tries the redesign, and how soon again after the ask failed.
 const TRIAL_EVERY: u64 = 600;
@@ -277,8 +279,20 @@ fn blocked_text(version: &Version, reason: &str) -> String {
 pub(crate) const NOT_RELEASE_FOLDER: &str = "does not run from a release folder";
 
 impl Shell {
+    /// What takes the place of Play.
     pub(crate) fn update_gate(&self, state: &PlayState) -> Gate {
+        updater::play_gate(self.install_gate(state), self.prefs.update_before_play)
+    }
+
+    /// Whether an update can install now, wherever its button stands.
+    pub(crate) fn install_gate(&self, state: &PlayState) -> Gate {
         self.updates.gate(self.updates_held(state))
+    }
+
+    /// The gate of an update that shows beside Play: one to install or try again that the player lets wait.
+    pub(crate) fn update_beside(&self, state: &PlayState) -> Option<Gate> {
+        let gate = self.install_gate(state);
+        (gate != self.update_gate(state)).then_some(gate)
     }
 
     /// Whether F1 25, another game or the addon queue holds updates back.
@@ -550,6 +564,48 @@ impl Shell {
                         .bg(p.accent),
                 )
             })
+            .into_any_element()
+    }
+
+    /// Update beside Play, with what it installs, or why it failed last time, in the tooltip.
+    pub(crate) fn update_beside_button(&self, gate: Gate, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+        let tip = match &self.updates.phase {
+            Phase::Failed(error) => error.clone(),
+            _ => trf!(
+                "Update available: {versions}",
+                versions = updater::describe(&self.updates.plan().versions())
+            ),
+        };
+        let tip = SharedString::from(tip);
+        let (icon, colour) = match gate {
+            Gate::Retry => (IconName::RotateCw, p.error),
+            _ => (IconName::CircleArrowUp, p.accent_hi),
+        };
+        h_flex()
+            .id("update-beside-play")
+            .h(px(52.))
+            .w(px(BESIDE_WIDTH))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .gap(px(8.))
+            .rounded(px(10.))
+            .bg(p.elevated)
+            .text_color(p.text)
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.selected))
+            .child(Icon::new(icon).size(px(18.)).text_color(colour))
+            .child(
+                div()
+                    .text_size(font_px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(tr("Update")),
+            )
+            .tooltip(move |window, cx| {
+                let tip = tip.clone();
+                Tooltip::element(move |_, _| div().max_w(px(480.)).child(tip.clone())).build(window, cx)
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.start_updates(window, cx)))
             .into_any_element()
     }
 
