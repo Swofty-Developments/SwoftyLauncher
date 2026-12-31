@@ -13,6 +13,7 @@
 #include "pe_exports.h"
 #include "data_folder.h"
 #include "alog.h"
+#include "log_scrub.h"
 #include "stack_room.h"
 #include "loader_memory.h"
 #include "supported_builds.h"
@@ -58,7 +59,7 @@ static volatile LONG diag_crash_reports, activation_logged;
 
 static int log_async;
 
-static void emit(HANDLE h, const char *body)
+static void emit_line(HANDLE h, const char *body)
 {
     if (h == INVALID_HANDLE_VALUE)
         return;
@@ -78,6 +79,23 @@ static void emit(HANDLE h, const char *body)
     EnterCriticalSection(&log_lock);
     WriteFile(h, buf, n, &w, NULL);
     LeaveCriticalSection(&log_lock);
+}
+
+/* Its own frame, so a line without a user folder costs no second buffer of stack. */
+static __attribute__((noinline)) void emit_scrubbed(HANDLE h, const char *body)
+{
+    char clean[ALOG_LINE];
+    scrub_users(clean, sizeof clean, body);
+    emit_line(h, clean);
+}
+
+static void emit(HANDLE h, const char *body)
+{
+    size_t len;
+    if (scrub_next(body, body, &len))
+        emit_scrubbed(h, body);
+    else
+        emit_line(h, body);
 }
 
 static void vlog(const char *fmt, va_list ap)

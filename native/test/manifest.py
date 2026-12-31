@@ -369,6 +369,7 @@ UNITS = [
     Unit('hw_settings', 'Hardware settings probe unit test', 'zig'),
     Unit('pacing_logic', 'Frame pacing logic unit test'),
     Unit('state_logic', 'State folder unit test', 'zig'),
+    Unit('log_scrub', 'Loader log user folder unit test', 'zig'),
     Unit('udp_ids', 'UDP id rewrite unit test', 'zig'),
     Unit('iat_scan', 'Protected exe pointer table scan unit test', 'zig'),
     Unit('udp_telemetry', 'UDP telemetry feed fill unit test', 'zig'),
