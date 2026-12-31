@@ -107,6 +107,8 @@ jobs:
               - native/**
               - re/**
               - addons/*/native/**
+              - templates/hud-dial/native/**
+              - templates/f1m-native-addon/src/**
               - packages/sdk/**
               - tools/pack_addon.py
               - tools/rtassets.py
