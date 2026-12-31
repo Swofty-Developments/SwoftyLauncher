@@ -25,7 +25,7 @@ static void expect(bool ok, const std::string &what)
     X(participant, 20)                                                                                                           \
     X(flags, 24)                                                                                                                 \
     X(ers_class, 25)                                                                                                             \
-    X(pad, 26)                                                                                                                   \
+    X(overtake_active, 26)                                                                                                       \
     X(speed, 28)                                                                                                                 \
     X(rpm, 32)                                                                                                                   \
     X(rpm_limit, 36)                                                                                                             \

@@ -104,6 +104,7 @@ typedef struct SwoftyLiveCar {
     uint32_t participant;          // 0xffffffff
     uint8_t flags;                 // SWOFTY_LIVE_CAR_PLAYER, _AI_DRIVING, _WATCHED, _RACER
     uint8_t ers_class;             // 0 no ERS (safety car, every F2 car), 1 ERS
+    uint8_t overtake_active;       // 2026 Overtake Mode running (SWOFTY_LIVE_HAVE_OVERTAKE_ACTIVE)
     float speed;                   // m/s
     float rpm, rpm_limit;
     int32_t gear;                  // -1 reverse, 0 neutral, 1..9
@@ -731,9 +732,11 @@ With `SWOFTY_TELEMETRY_VERIFY=1` the core also logs each value once the two agre
 [live] verify mfd panel: memory and UDP read 3
 ```
 
+`live::overtake_active(c)` says whether a car is running 2026 Overtake Mode, for the player and AI cars. It reads the byte the game's UDP packets send, from the game's memory, so it needs no UDP output; it has not been tried in the game.
+
 ## Not read yet
 
-Boost state, the per-car overtake and active aero mode bits, the other car setup values and tyre surface temperatures have no source in the live state. `SWOFTY_LIVE_HAVE_BOOST` and `_AERO_MODE` are declared so the structs stay stable when they land and stay clear until then; straight mode is read through `straight_mode_*` above. The session time left and the race lap count read from memory on Steam 26566308 and from UDP elsewhere; DRS allowed, the pit limiter and the identity fields read from UDP (above).
+Boost state, the per-car active aero mode bits, the other car setup values and tyre surface temperatures have no source in the live state. `SWOFTY_LIVE_HAVE_BOOST` and `_AERO_MODE` are declared so the structs stay stable when they land and stay clear until then; straight mode is read through `straight_mode_*` above. The session time left and the race lap count read from memory on Steam 26566308 and from UDP elsewhere; DRS allowed, the pit limiter and the identity fields read from UDP (above).
 
 The 2026 values still missing need layouts the repository does not catalogue:
 

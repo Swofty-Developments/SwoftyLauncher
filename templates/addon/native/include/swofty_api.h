@@ -2054,6 +2054,7 @@ typedef struct SwoftyContentOps {
 #define SWOFTY_LIVE_HAVE_DIFF_ON_THROTTLE (1ull << 44)
 #define SWOFTY_LIVE_HAVE_STRAIGHT_MODE (1ull << 45)
 #define SWOFTY_LIVE_HAVE_ENGINE_TEMP (1ull << 46)
+#define SWOFTY_LIVE_HAVE_OVERTAKE_ACTIVE (1ull << 47)
 
 #define SWOFTY_LIVE_CAR_PLAYER (1u << 0)
 #define SWOFTY_LIVE_CAR_AI_DRIVING (1u << 1)
@@ -2068,7 +2069,10 @@ typedef struct SwoftyLiveCar {
     uint32_t participant;
     uint8_t flags;
     uint8_t ers_class;
-    uint8_t pad[2];
+    /* 2026 Overtake Mode running on this car (SWOFTY_LIVE_HAVE_OVERTAKE_ACTIVE), for the player and AI cars, read from
+       the game's memory, so it needs no UDP. It takes the first byte of what was pad[2]. */
+    uint8_t overtake_active;
+    uint8_t pad;
     float speed;
     float rpm, rpm_limit;
     int32_t gear;
