@@ -151,8 +151,10 @@ bool named_heap_usage(const char *name, uint64_t &allocated, uint64_t &size)
     }
     GameReader rd;
     neheap::Heap found;
-    if (!heap || !neheap::decode(rd, uintptr_t(heap), found) || std::strcmp(found.name, name))
+    if (!heap || !neheap::decode(rd, uintptr_t(heap), found) || std::strcmp(found.name, name)) {
+        heap = 0;
         return false;
+    }
     allocated = found.allocated;
     size = found.size;
     return true;

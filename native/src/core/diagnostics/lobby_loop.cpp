@@ -113,6 +113,8 @@ void lobby_scenario_set(uint8_t scenario, int role)
     Stack now_stack;
     now_stack.value = scenario;
     std::string line;
+    Stack to_current, to_previous;
+    ll::Flips told;
     {
         State &s = state();
         std::lock_guard<std::mutex> g(s.lock);
@@ -126,8 +128,12 @@ void lobby_scenario_set(uint8_t scenario, int role)
         if (!s.flips.due(now))
             return;
         const Stack &other = &slot == &s.to[0] ? s.to[1] : s.to[0];
-        line = ll::flips_line(s.flips, role, callers(slot), callers(other.value == s.flips.previous ? other : Stack{}));
+        told = s.flips;
+        to_current = slot;
+        if (other.value == told.previous)
+            to_previous = other;
     }
+    line = ll::flips_line(told, role, callers(to_current), callers(to_previous));
     swofty::log("%s", line.c_str());
 }
 
@@ -136,7 +142,7 @@ void lobby_loop_tick()
 {
     static uint64_t next;
     const uint64_t now = GetTickCount64();
-    if (off() || now < next)
+    if (off() || !verified_build() || now < next)
         return;
     next = now + 1000;
     const bool session = frontend::view::in_session();

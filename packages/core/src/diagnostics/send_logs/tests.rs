@@ -2605,6 +2605,9 @@ fn lobby_excerpt_keeps_the_newest_lobby_lines() {
     assert_eq!(lines.len(), 2);
     let newest = super::summary::lobby_excerpt(text, 1);
     assert!(newest.len() == 1 && newest[0].contains("ACTOR_MISC_POOL"));
+    let long = format!("1 [lobby] {}\n", "é".repeat(5000));
+    let cut = super::summary::lobby_excerpt(&long, 1);
+    assert_eq!(cut[0].chars().count(), super::summary::LOBBY_LINE_CHARS + 2);
 }
 
 #[test]

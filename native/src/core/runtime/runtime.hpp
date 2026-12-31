@@ -405,7 +405,7 @@ void session_loader_flow(uint32_t to, const char *name);
 // is ready (part_pool.cpp).
 void part_pool_setup();
 // The bytes allocated of the game heap `name` and its size, read from the heap object; the object is asked of the
-// heap registry until it exists and kept. One name only (part_pool.cpp).
+// heap registry until it exists and kept while it still reads as that heap. One name only (part_pool.cpp).
 bool named_heap_usage(const char *name, uint64_t &allocated, uint64_t &size);
 // A room lobby's flipping scenario and ACTOR_MISC_POOL's level, logged (lobby_loop.cpp).
 void lobby_loop_setup();

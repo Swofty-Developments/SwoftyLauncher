@@ -90,13 +90,17 @@ pub(super) fn saves_excerpt(text: &str, cap: usize) -> Vec<String> {
 }
 
 pub(super) const LOBBY_LINES: usize = 12;
+pub(super) const LOBBY_LINE_CHARS: usize = 1000;
 
 /// The last lines a loader log has about a room lobby's flipping scenario and filling actor pool.
 pub(super) fn lobby_excerpt(text: &str, cap: usize) -> Vec<String> {
     let lines: Vec<&str> = text.lines().filter(|l| l.contains(" [lobby] ")).collect();
     lines[lines.len().saturating_sub(cap)..]
         .iter()
-        .map(|l| format!("  {}", l.trim_end()))
+        .map(|l| {
+            let kept: String = l.trim_end().chars().take(LOBBY_LINE_CHARS).collect();
+            format!("  {kept}")
+        })
         .collect()
 }
 
