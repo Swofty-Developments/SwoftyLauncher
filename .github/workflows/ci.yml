@@ -588,7 +588,8 @@ jobs:
               fi
               sudo dpkg --add-architecture i386 && .github/runners/apt-install.sh wine64 wine xvfb
             } 2>&1 | while IFS= read -r line; do printf '%(%T)T %s\n' -1 "$line"; done > "$RUNNER_TEMP/wine-install.log"
-            echo "${PIPESTATUS[0]}" > "$RUNNER_TEMP/wine-install.status"
+            echo "${PIPESTATUS[0]}" > "$RUNNER_TEMP/wine-install.status.tmp"
+            mv "$RUNNER_TEMP/wine-install.status.tmp" "$RUNNER_TEMP/wine-install.status"
           ) &
 
       # The native tests run side by side, and the stock xvfb-run -a can give two calls started together the
@@ -727,7 +728,7 @@ jobs:
         if: matrix.part != 'host'
         timeout-minutes: 10
         run: |
-          while [ ! -f "$RUNNER_TEMP/wine-install.status" ]; do sleep 2; done
+          while [ ! -s "$RUNNER_TEMP/wine-install.status" ]; do sleep 2; done
           cat "$RUNNER_TEMP/wine-install.log"
           df -h /
           status=$(cat "$RUNNER_TEMP/wine-install.status")
