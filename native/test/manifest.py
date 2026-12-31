@@ -652,6 +652,8 @@ SCRIPTS = [
     Script('pdh', 'GPU Engine counter calls Wine test (pinned pdh.dll, faults kept)', ['bash', 'native/test/run_pdh_test.sh'], wine=True),
     Script('alog', 'Loader log writer Wine test (bursts, a drive that hangs once the writer runs, crash lines)', ['bash', 'native/test/run_alog_test.sh'], wine=True),
     Script('mem_pages', 'Memory page checks Wine test', ['bash', 'native/test/run_mem_pages_test.sh'], wine=True),
+    Script('write_behind', 'Write queue Win32 Wine test (loader lock check, append, hand-over cost)',
+           ['bash', 'native/test/run_write_behind_test.sh'], wine=True),
     Script('vq_answer', 'Short VirtualQuery answers Wine test', ['bash', 'native/test/run_vq_answer_test.sh'], wine=True),
     Script('phys_nonfinite_wine', "Physics non-finite log on the game's own code (each game image on disk; perf)",
            ['bash', 'native/test/run_phys_nonfinite_test.sh'], wine=True),

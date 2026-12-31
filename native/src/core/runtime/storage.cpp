@@ -247,6 +247,8 @@ int written(const Caller &c, const std::string &call, const wq::Outcome &o)
 {
     if (o.state == wq::Outcome::full)
         return done(c, call, SWOFTY_ASSET_UNAVAILABLE, "too much is still waiting to be written");
+    if (o.state == wq::Outcome::refused)
+        return done(c, call, SWOFTY_ASSET_INVALID, "an earlier write of this add-on failed, so nothing is removed");
     return done(c, call, o.result.code, o.result.why);
 }
 
@@ -335,9 +337,7 @@ int st_append(const char *path, const void *data, size_t len)
         return done(c, call, SWOFTY_ASSET_INVALID, why);
     std::wstring full = write_at(*r, rel), game = r->data.empty() ? std::wstring() : game_at(*r, rel);
     auto more = std::make_shared<const std::string>(len ? std::string(static_cast<const char *>(data), len) : std::string());
-    std::string uncopied = game.empty()
-                               ? std::string()
-                               : where(c.id, rel) + " could not be copied to " + runtime::narrow(r->data) + " to append to it";
+    std::string uncopied = where(c.id, rel) + " could not be copied to the launcher's data folder to append to it";
     auto job = [full, game, more, uncopied, floor = floor_of(*r)] {
         make_dirs(full, floor);
         uint64_t n = 0;

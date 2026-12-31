@@ -41,30 +41,27 @@ inline bool write_whole(const std::wstring &path, const std::string &data)
     return true;
 }
 
-// A failed append is cut off again, so trying it again never writes a part of it twice.
+// Writes at the end of the file, like a handle opened to append only. A failed append is cut off again through the same
+// handle, so trying it again never writes a part of it twice.
 inline bool append_to(const std::wstring &path, const std::string &data)
 {
-    HANDLE f = CreateFileW(path.c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE f = CreateFileW(path.c_str(), FILE_APPEND_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE)
         return false;
     LARGE_INTEGER before{};
     bool sized = GetFileSizeEx(f, &before), ok = sized;
     for (size_t off = 0; ok && off < data.size();) {
         DWORD put = 0, want = DWORD(std::min<size_t>(data.size() - off, 1u << 30));
-        ok = WriteFile(f, data.data() + off, want, &put, nullptr) && put;
+        OVERLAPPED end{};
+        end.Offset = end.OffsetHigh = 0xffffffff;
+        ok = WriteFile(f, data.data() + off, want, &put, &end) && put;
         off += put;
     }
     DWORD e = GetLastError();
+    if (!ok && sized && SetFilePointerEx(f, before, nullptr, FILE_BEGIN))
+        SetEndOfFile(f);
     CloseHandle(f);
-    if (!ok && sized) {
-        HANDLE cut = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-        if (cut != INVALID_HANDLE_VALUE) {
-            if (SetFilePointerEx(cut, before, nullptr, FILE_BEGIN))
-                SetEndOfFile(cut);
-            CloseHandle(cut);
-        }
-    }
     SetLastError(e);
     return ok;
 }
@@ -116,8 +113,10 @@ inline std::atomic<bool> used{false};
 // Never destroyed: its threads may still be in a write when the process ends.
 inline write_queue::Queue &queue()
 {
+    // Above normal, so a thread the game waits for is not left behind on a full CPU.
     static write_queue::Queue *q =
-        new write_queue::Queue({size_on_disk, stamp_on_disk, [](const std::string &line) { swofty::log("%s", line.c_str()); }});
+        new write_queue::Queue({size_on_disk, stamp_on_disk, [](const std::string &line) { swofty::log("%s", line.c_str()); },
+                                [] { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }});
     used = true;
     return *q;
 }
