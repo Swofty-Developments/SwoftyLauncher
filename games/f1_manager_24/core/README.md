@@ -129,6 +129,10 @@ In each view:
 
 Records and entry modules are in place before the view's first render, so stock elements never flash.
 
+A `ui.element` component can therefore be drawn before its addon's `load` has run, for example when a save opens
+straight into a race weekend. It has to draw nothing until then and catch up afterwards: a live element does at its
+next redraw, anything else has to be started from `load`.
+
 ### Strings, track flags and photos
 
 `Localisation.translate` and `doesTextSymbolExist` are wrapped. A `[KEY]` with a `string` record gives its text in
