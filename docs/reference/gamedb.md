@@ -13,6 +13,7 @@
 | [Table catalogue](/reference/gamedb/catalogue) | Every table family with row counts and scope (generated) |
 | [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
+| [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
 | [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
 
 To change the database from an addon, follow [Game database](/reference/data/database); [Database operations](/reference/ops/database) lists every operation.
