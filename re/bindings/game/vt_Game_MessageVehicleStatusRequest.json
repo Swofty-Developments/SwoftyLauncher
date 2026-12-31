@@ -37,7 +37,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "vt_Game_MessageVehicleStatusRequest",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x142d93fe0-0x142d94090,0x14e716dd0-0x14e7170fe;xref:0x142d9400f,0x142cea3a0,0x143253782",
+   "notes": "gh:ae88ee684a77230b6 blind read before the record. Name getter slot 1 returns vehicle_status_request; the handler subscribed under that name reads car +0x10, status +0x11, reason +0x12, and a nonzero byte +0x13 makes it apply the status at once. Steam 1.0.145 vtable 0x1456e04f0 returns the same name"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-fields",
@@ -76,6 +87,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "e6da13f7ced3285ce789f250777d79f21085454cb503b0c63897d9f89dbbcf43"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142cea38d",
+    "target": "0x1456de3d0"
+   },
+   "sigcheck": "passed",
+   "digest": "e01cefb0184dd4f2a168073a933787c9361dc617830767aee6e572a8e803df93"
   }
  ]
 }

@@ -37,7 +37,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "vt_Game_MessageCarEnteredPitLane",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x1434d0340-0x1434d0795,0x1413a7170-0x1413a720b;xref:0x1434d076b",
+   "notes": "gh:ae88ee684a77230b6 blind read before the record. Name getter slot 1 returns MessageCarEnteredPitLane, car byte at +0x10, qword 0 at +8. Steam 1.0.145 vtable 0x145847ad8 returns the same name"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-fields",
@@ -76,6 +87,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "ab5c0c2acd52644b6f6af54a150e3e8ec34fdc442eb33f2225cea322b316ef1f"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434d0753",
+    "target": "0x145845978"
+   },
+   "sigcheck": "passed",
+   "digest": "9645305196a9668ebf311f050059d3cd42fe1729306f59cb9debbba2176f3adf"
   }
  ]
 }
