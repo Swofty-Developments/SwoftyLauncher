@@ -231,8 +231,12 @@ def world_nodes(doc):
     scene = doc.get('scenes', [{}])[doc.get('scene', 0)] if doc.get('scenes') else {'nodes': []}
     out = []
     stack = [(n, [[1 if i == j else 0 for j in range(4)] for i in range(4)]) for n in scene.get('nodes', [])]
+    seen = set()
     while stack:
         n, parent = stack.pop()
+        if n in seen or not 0 <= n < len(doc['nodes']):
+            raise ValueError(f'invalid or repeated scene node {n}')
+        seen.add(n)
         world = matmul(parent, node_matrix(doc['nodes'][n]))
         out.append((n, world))
         stack.extend((c, world) for c in doc['nodes'][n].get('children', []))
