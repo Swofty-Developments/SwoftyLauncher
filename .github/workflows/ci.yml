@@ -488,6 +488,8 @@ jobs:
       - run: python3 -m unittest discover -s tools/tests -p 'test_cdn_publish.py'
       - run: python3 -m unittest discover -s tools/tests -p 'test_map_check.py'
       - run: python3 -m unittest discover -s tools/tests -p 'test_pack_addon.py'
+      - run: .github/runners/apt-install.sh python3-numpy
+      - run: python3 -m unittest discover -s tools/tests -p 'test_track_check*.py'
 
   # The binding generator, capture and verifier tests use only the standard library. A job of their own reports
   # them apart from the native build and tests.
