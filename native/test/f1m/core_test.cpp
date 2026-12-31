@@ -1044,13 +1044,9 @@ static void relay()
     int user = 1;
     expect(c.serve("swofty.mp", serve_echo, &user).code == Code::refused, "a plugin can't take a name a connection serves");
 
-    page.text("{\"id\": 8, \"addon\": \"swofty.hud\", \"capability\": \"plugin:swofty.mp\", \"method\": \"ready\", "
-              "\"args\": null}");
-    auto other = json(module.message());
-    expect(other["call"]["addon"].as_string() == "swofty.hud",
-           "without the api another addon's call reaches what the room's launcher serves");
-    module.text("{\"reply\": " + std::to_string(other["call"]["id"].as_int()) + ", \"status\": \"ok\"}");
-    expect(json(page.message())["id"].as_int() == 8, "and is answered");
+    a = call(page, 8, "swofty.hud", "plugin:swofty.mp", "ready", "null");
+    expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "not in a room"),
+           "without the api too, what the room's launcher serves is for the room's addon only");
     expect(c.may_load("by-hand.dll"), "without the api a DLL plugins.json does not list loads");
     a = call(page, 9, ID, "plugin:swofty.none", "x", "null");
     expect(a["status"].as_string() == "unavailable", "a name nobody serves is unavailable");

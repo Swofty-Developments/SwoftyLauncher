@@ -611,7 +611,7 @@ void Core::dispatch(const Call &call, Reply reply)
             if (r != relayed_.end())
                 relay = r->second;
         }
-        if (relay && inputs_.on_demand && in_room() && call.addon != ROOM_ADDON) {
+        if (relay && in_room() && call.addon != ROOM_ADDON) {
             reply(Status::refused("not in a room: " + call.capability +
                                   " belongs to the multiplayer room this game was started for"),
                   {});
