@@ -5,7 +5,7 @@ description: The lines, zones, cameras, sounds and layers of a track in F1 25, w
 
 # What's inside a track
 
-A track in F1 25 is more than its road. This page lists what is in the archives of the game's own tracks, so you know what your own track needs and what it can leave out. For the package around it see [Track packages](/reference/mods/tracks).
+A track in F1 25 is more than its road. This page lists what is in the archives of the game's own tracks, so you know what your own track needs and what it can leave out. For the package around it see [Track packages](/reference/mods/tracks). For asphalt, ground, objects and lamps see [Track materials](/reference/mods/track-materials).
 
 ::: warning Not tested in game
 The lists come from the files of 14 of the game's own tracks. Rules marked "code" were read from the game's code (1.0.141).
