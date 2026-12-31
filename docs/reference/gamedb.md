@@ -49,6 +49,7 @@
 | [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
 | [Rule profile tables](/reference/gamedb/rule-profile-tables) | Which rules count in practice, qualifying, a race and a formation lap, and the names of all infringements and penalties |
 | [Track setting tables](/reference/gamedb/track-setting-tables) | Laps, fuel, pit stop, tyres and ERS per track, and how the data sets build on each other, with the stock values |
+| [Track facts and history tables](/reference/gamedb/fact-tables) | The facts, lap records, famous corners and times of day of a track, and the texts about teams, drivers and cars in the showroom |
 | [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
 | [Pit lane and pit crew tables](/reference/gamedb/pit-tables) | How cars drive in and out of their pit box on each track, and how the pit crew works, with the stock values |
 | [Damage and mistake tables](/reference/gamedb/damage-tables) | Damage levels, garage repairs, and the spins, lock-ups and faults of the AI per track, with the stock values |

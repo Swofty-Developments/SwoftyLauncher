@@ -372,6 +372,7 @@ export default {
                     { text: "Race tables", link: "/reference/gamedb/race-tables", icon: "file" },
                     { text: "Rule profile tables", link: "/reference/gamedb/rule-profile-tables", icon: "file" },
                     { text: "Track setting tables", link: "/reference/gamedb/track-setting-tables", icon: "file" },
+                    { text: "Track facts and history tables", link: "/reference/gamedb/fact-tables", icon: "file" },
                     { text: "Tyre tables", link: "/reference/gamedb/tyre-tables", icon: "file" },
                     { text: "Pit lane and pit crew tables", link: "/reference/gamedb/pit-tables", icon: "file" },
                     { text: "Damage and mistake tables", link: "/reference/gamedb/damage-tables", icon: "file" },
