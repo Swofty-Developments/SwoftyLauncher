@@ -171,6 +171,8 @@ pub struct ProfileState {
     /// The addon these calls come from.
     addon: String,
     read_only: bool,
+    /// The build whose hook asks, which keeps the installed addons for all its hooks.
+    build: Option<Arc<BuildTracks>>,
 }
 
 impl StateStore for ProfileState {
@@ -194,6 +196,20 @@ impl ProfileState {
         }
     }
 
+    fn installed(&self) -> Result<Arc<BTreeMap<String, AddonManifest>>> {
+        let read = || self.home.addons();
+        match &self.build {
+            Some(build) => build.installed(read),
+            None => read().map(Arc::new),
+        }
+    }
+
+    fn forget_installed(&self) {
+        if let Some(build) = &self.build {
+            build.forget_installed();
+        }
+    }
+
     fn info(&self, m: &AddonManifest, p: &Profile) -> AddonInfo {
         AddonInfo {
             id: m.id.clone(),
@@ -211,22 +227,26 @@ impl AddonStore for ProfileState {
     // The enabled addons in the order a build loads them, then the rest by id.
     fn list(&self) -> swofty_addon::Result<Vec<AddonInfo>> {
         let p = self.home.profile(&self.profile).map_err(other)?;
-        let mut addons = self.home.addons().map_err(other)?;
+        let addons = self.installed().map_err(other)?;
         let order = crate::profile::resolver::resolve(&p, &addons)
             .map(|plan| plan.order)
             .unwrap_or_else(|_| p.enabled().map(str::to_owned).collect());
         let mut out: Vec<AddonInfo> = order
             .iter()
-            .filter_map(|id| addons.remove(id))
-            .map(|m| self.info(&m, &p))
+            .filter_map(|id| addons.get(id))
+            .map(|m| self.info(m, &p))
             .collect();
-        out.extend(addons.values().map(|m| self.info(m, &p)));
+        let first: BTreeSet<&str> = order.iter().map(String::as_str).collect();
+        let rest = addons.values().filter(|m| !first.contains(m.id.as_str()));
+        out.extend(rest.map(|m| self.info(m, &p)));
         Ok(out)
     }
 
     fn install(&self, path: &Path) -> swofty_addon::Result<AddonInfo> {
         self.writable()?;
-        let m = self.home.install(path, &self.addon).map_err(other)?;
+        let m = self.home.install(path, &self.addon);
+        self.forget_installed();
+        let m = m.map_err(other)?;
         let p = self.home.profile(&self.profile).map_err(other)?;
         Ok(self.info(&m, &p))
     }
@@ -263,7 +283,9 @@ impl AddonStore for ProfileState {
                 m.name
             )));
         }
-        self.home.remove(id).map_err(other)
+        let removed = self.home.remove(id);
+        self.forget_installed();
+        removed.map_err(other)
     }
 
     fn move_addon(&self, id: &str, delta: isize) -> swofty_addon::Result<()> {
@@ -437,6 +459,7 @@ impl Host {
                 profile: profile.name.clone(),
                 addon: addon.into(),
                 read_only: false,
+                build: None,
             },
         })
     }
@@ -446,11 +469,12 @@ impl Host {
         self
     }
 
-    /// The host of a build hook, whose `profile_tracks` calls `tracks` answers.
+    /// The host of a build hook, whose `profile_tracks` calls `tracks` answers and whose installed addons it keeps.
     pub fn for_build(mut self, tracks: &Arc<BuildTracks>) -> Self {
         if let Some(Files::F125(game)) = &mut self.game {
             game.build = Some((tracks.clone(), self.addon.clone()));
         }
+        self.state.build = Some(tracks.clone());
         self
     }
 
@@ -699,6 +723,43 @@ mod tests {
                 .set_enabled("t.saves", true)
                 .is_err()
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn the_hooks_of_a_build_read_the_installed_addons_once() {
+        let root = std::env::temp_dir().join(format!("swofty-build-addons-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let write = |dir: &Path, id: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            let doc = format!(
+                r#"{{"schema_version":1,"id":"{id}","name":"{id}","version":"1.0.0","author":"t","compat":{{"game":"f1_25"}}}}"#
+            );
+            std::fs::write(dir.join(crate::manifest::MANIFEST_FILE), doc).unwrap();
+        };
+        let store = Store::new(root.join("data"));
+        write(&store.addons_dir().join("t.a"), "t.a");
+        write(&root.join("src"), "t.new");
+        let p = store.profile("default").unwrap();
+        let tracks = Arc::new(BuildTracks::default());
+        let hook = |id: &str| Host::new(&store, id, &p, None).unwrap().for_build(&tracks);
+        let (one, two, outside) = (
+            hook("t.one"),
+            hook("t.two"),
+            Host::new(&store, "t.x", &p, None).unwrap(),
+        );
+        let ids = |host: &Host| -> Vec<String> {
+            let listed = host.cx().addons().unwrap().list().unwrap();
+            listed.into_iter().map(|a| a.id).collect()
+        };
+        assert_eq!(ids(&one), [CORE_ID, "t.a"]);
+        write(&store.addons_dir().join("t.b"), "t.b");
+        assert_eq!(ids(&two), [CORE_ID, "t.a"], "read again");
+        assert_eq!(ids(&outside), [CORE_ID, "t.a", "t.b"]);
+        one.cx().addons().unwrap().install(&root.join("src")).unwrap();
+        assert_eq!(ids(&two), [CORE_ID, "t.a", "t.b", "t.new"]);
+        one.cx().addons().unwrap().remove("t.new").unwrap();
+        assert_eq!(ids(&two), [CORE_ID, "t.a", "t.b"]);
         std::fs::remove_dir_all(&root).ok();
     }
 
