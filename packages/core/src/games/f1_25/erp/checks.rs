@@ -9,6 +9,16 @@ pub(super) fn is_handling(r: &Resource) -> bool {
     r.name.to_ascii_lowercase().ends_with(".vtf")
 }
 
+/// Whether [`ErpBuild::check_ui`] checks `r`.
+fn is_ui(r: &Resource) -> bool {
+    matches!(r.kind().as_str(), "UIDF" | SCENE) && !r.name.contains('?')
+}
+
+/// Whether the build checks what `r` holds once an op writes it: its menu files, scenes and textures.
+pub(crate) fn is_checked(r: &Resource) -> bool {
+    is_ui(r) || r.kind() == "GfxSurfaceRes"
+}
+
 /// A practice programme record. The game reads it with the current game mode's settings, and the in-game
 /// loader's shared archives load before there is a game mode.
 pub(crate) fn is_programme(r: &Resource) -> bool {
@@ -124,7 +134,6 @@ impl ErpBuild<'_> {
         kept: Option<&std::path::Path>,
     ) -> Result<Vec<String>> {
         use crate::ui::check::{ArchiveUi, Finding, STALE_HASH};
-        let ui = |r: &Resource| matches!(r.kind().as_str(), "UIDF" | SCENE) && !r.name.contains('?');
         let frags = |r: &Resource| {
             r.fragments
                 .iter()
@@ -132,14 +141,14 @@ impl ErpBuild<'_> {
                 .collect::<swofty_formats::Result<Vec<_>>>()
         };
         let written: Vec<(&String, &Archive)> =
-            self.erps.iter().filter(|(_, a)| a.written().any(ui)).collect();
+            self.erps.iter().filter(|(_, a)| a.written().any(is_ui)).collect();
         let threads = readers(written.iter().filter_map(|(_, a)| a.file.path.parent()));
         let read = try_in_parallel(&written, threads, |(rel, a)| {
             let mut was = ArchiveUi {
                 archive: (*rel).clone(),
                 ..Default::default()
             };
-            for r in a.file.erp.resources.iter().filter(|r| ui(r)) {
+            for r in a.file.erp.resources.iter().filter(|r| is_ui(r)) {
                 let loaded = a.file.load(r)?;
                 was.resources.insert(r.name.clone(), (r.kind(), frags(&loaded)?));
             }
@@ -149,7 +158,7 @@ impl ErpBuild<'_> {
             };
             for s in &a.slots {
                 let r = a.entry(s);
-                if !ui(r) {
+                if !is_ui(r) {
                     continue;
                 }
                 let entry = match (s, was.resources.get(&r.name)) {

@@ -2,12 +2,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use swofty_formats::erp::{Packer, Resource};
+use swofty_formats::erp::{Erp, Packer, Resource};
 
 use super::checks::{is_handling, is_programme};
 use super::{Archive, ErpBuild, fail, pack, served_at_runtime};
 use crate::cache::archive_entry::ArchiveEntry;
-use crate::content::runtime_assets::{foreign_argument, layout_change};
+use crate::content::runtime_assets::{foreign_argument, layout_change, size_change};
 use crate::parallel::{readers, try_in_parallel};
 use crate::{Error, Result};
 
@@ -27,10 +27,29 @@ fn game_file_why(r: &Resource) -> Option<&'static str> {
     }
 }
 
+/// The resources of one archive that differ from its stock entries, each with how.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resized {
     pub erp: String,
     pub resources: Vec<(String, String)>,
+}
+
+impl Resized {
+    /// The `resources` of the archive `erp` that `why` gives a reason for; none when it gives none.
+    pub(crate) fn of<'a>(
+        erp: &str,
+        resources: impl IntoIterator<Item = &'a Resource>,
+        why: impl Fn(&Resource) -> Option<String>,
+    ) -> Option<Self> {
+        let found = resources
+            .into_iter()
+            .filter_map(|r| Some((r.name.clone(), why(r)?)));
+        let resources: Vec<(String, String)> = found.collect();
+        (!resources.is_empty()).then(|| Self {
+            erp: erp.to_owned(),
+            resources,
+        })
+    }
 }
 
 /// The archives a runtime-route build writes whole instead of the in-game loader patching them.
@@ -181,30 +200,32 @@ impl ErpBuild<'_> {
         pack::settle(&packer, self.erps.values_mut().flat_map(|a| a.written_mut()))
     }
 
-    // The in-game loader reads a replaced resource with the stock entry's
-    // layout, so an archive whose changes alter a stock entry's type, argument
-    // or fragment sizes is rewritten whole instead, and leaves the runtime set.
+    // An archive with a change the in-game loader cannot make (`layout_change`), or
+    // with a resource the game reads from the game file, is rewritten whole instead,
+    // and leaves the runtime set.
     pub fn resized(&self) -> Vec<Resized> {
-        let mut found = Vec::new();
-        for (rel, a) in &self.erps {
+        self.written_with(|rel, r, stock| {
+            layout_change(rel, r, stock).or_else(|| game_file_why(r).map(str::to_owned))
+        })
+    }
+
+    /// The resources [`Self::resized`] finds and those of another size than their stock entry, whichever way they
+    /// reach the game: another stock archive that has one too keeps a copy the game may show instead.
+    pub fn unlike_stock(&self) -> Vec<Resized> {
+        self.written_with(|rel, r, stock| {
+            layout_change(rel, r, stock)
+                .or_else(|| game_file_why(r).map(str::to_owned))
+                .or_else(|| size_change(r, stock))
+        })
+    }
+
+    fn written_with(&self, why: impl Fn(&str, &Resource, &Erp) -> Option<String>) -> Vec<Resized> {
+        let of = |(rel, a): (&String, &Archive)| {
             let stock = &a.file.erp;
-            let resources: Vec<(String, String)> = a
-                .written()
-                .filter(|r| !foreign_argument(r, stock))
-                .filter_map(|r| {
-                    layout_change(r, stock)
-                        .or_else(|| game_file_why(r).map(str::to_owned))
-                        .map(|why| (r.name.clone(), why))
-                })
-                .collect();
-            if !resources.is_empty() {
-                found.push(Resized {
-                    erp: rel.clone(),
-                    resources,
-                });
-            }
-        }
-        found
+            let written = a.written().filter(|r| !foreign_argument(r, stock));
+            Resized::of(rel, written, |r| why(rel, r, stock))
+        };
+        self.erps.iter().filter_map(of).collect()
     }
 
     // The in-game loader patches only archives the asset groups list, through the

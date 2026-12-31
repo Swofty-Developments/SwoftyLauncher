@@ -26,8 +26,8 @@ pub use db::{
     RUNTIME_RECORD_MARGIN, STOCK_LOADED_RECORDS, db_edits, runtime_loaded_estimate, runtime_record_room,
     runtime_text,
 };
-pub use overlay::overlay_fits;
-pub(crate) use overlay::{foreign_argument, layout_change};
+pub use overlay::{Fits, overlay_fits};
+pub(crate) use overlay::{foreign_argument, layout_change, size_change};
 
 pub const ASSETS_FILE: &str = "swofty/assets.json";
 pub(crate) const SWOFTY: &str = "swofty";
@@ -242,7 +242,7 @@ impl Runtime {
         let rank = |origin: &str| origins.iter().position(|o| o == origin).unwrap_or(origins.len());
         let mut written = Vec::new();
         for (erp, res, stock, origin) in resources {
-            if let Some(why) = layout_change(res, stock) {
+            if let Some(why) = layout_change(erp, res, stock) {
                 warnings.push(format!("runtime: {} in {erp} is left out: {why}", res.name));
                 continue;
             }

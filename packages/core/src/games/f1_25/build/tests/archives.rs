@@ -365,6 +365,7 @@ fn an_overlay_whose_index_states_a_wrong_length_goes_in_resource_by_resource() {
             &base,
         )
         .unwrap()
+        .map(|fits| fits.resources)
     };
     assert_eq!(why(real), Ok(1));
     assert_eq!(why(real + 1), Ok(1));
@@ -375,6 +376,58 @@ fn an_overlay_whose_index_states_a_wrong_length_goes_in_resource_by_resource() {
             real + 3
         ))
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_overlay_with_a_resized_scene_or_texture_goes_in_resource_by_resource_to_be_checked() {
+    use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, Resource, STORED};
+    let root = std::env::temp_dir().join(format!("swofty-build-resized-overlay-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ui = "2025_asset_groups/ui_package/a.erp";
+    std::fs::create_dir_all(root.join(ui).parent().unwrap()).unwrap();
+    let uri = "eaid://ui_package/a.res";
+    let archive = |kind: &str, size: usize| {
+        let mut header = [0u8; HEADER_LEN];
+        header[..4].copy_from_slice(MAGIC);
+        header[4..8].copy_from_slice(&3u32.to_le_bytes());
+        let resource = Resource {
+            name: uri.into(),
+            kind: swofty_formats::erp::kind(kind).unwrap(),
+            unk: vec![0; 4],
+            fragments: vec![Fragment::new(*b"temp", size as u64, 0x10, STORED, vec![0; size])],
+            hash: [0; 16],
+        };
+        let resources = vec![resource];
+        Erp {
+            header,
+            version: 3,
+            resources,
+        }
+        .to_bytes()
+        .unwrap()
+    };
+    let base = |rel: &str| root.join(rel);
+    let path = root.join("ready.erp");
+    let loads = |kind: &str, size: usize| {
+        std::fs::write(root.join(ui), archive(kind, 64)).unwrap();
+        std::fs::write(&path, archive(kind, size)).unwrap();
+        let erps = crate::erp::ErpBuild::new(&base);
+        let targets = [ui.to_owned()];
+        overlay_loads_whole(&erps, &path, 0, &targets, &[], &BTreeSet::new(), &base)
+            .unwrap()
+            .map(|fits| fits.resized.len())
+    };
+    for kind in ["UILayout", "UIDF", "GfxSurfaceRes"] {
+        assert_eq!(loads(kind, 64), Ok(0), "{kind}");
+        assert_eq!(
+            loads(kind, 80),
+            Err(format!(
+                "{uri} has another size than in {ui}, so the build checks it"
+            ))
+        );
+    }
+    assert_eq!(loads("WOInstances", 80), Ok(1));
     std::fs::remove_dir_all(&root).ok();
 }
 

@@ -477,7 +477,7 @@ void check_replacement(Res &r)
         if (f.size != s.size)
             return fail(r, "fragment " + std::to_string(i) + " (" + f.file + ") is " + std::to_string(f.size) +
                                " bytes, the stock one " + std::to_string(s.size) +
-                               "; stock ERPs that bind to the replacement read it with the stock layout, so sizes must match");
+                               "; a replacement given as loose fragment files keeps the stock sizes");
     }
 }
 

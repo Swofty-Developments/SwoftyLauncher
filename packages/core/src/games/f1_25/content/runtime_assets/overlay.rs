@@ -5,24 +5,38 @@ use std::path::{Path, PathBuf};
 
 use swofty_formats::erp::{Erp, ErpFile, Resource};
 
+use crate::erp::Resized;
 use crate::{Error, Result};
 
+/// What an overlay archive that loads as it is holds.
+#[derive(Debug, PartialEq)]
+pub struct Fits {
+    /// How many resources it has.
+    pub resources: usize,
+    /// Its resources of another size than the target's stock entry, by target.
+    pub resized: Vec<Resized>,
+}
+
 // Whether an overlay archive loads as it is over each target: no resource in it may
-// change a target's stock layout. Ok with its resource count, or why not.
+// change a target's stock layout. Ok with what it holds, or why not.
 pub fn overlay_fits(
     path: &Path,
     targets: &[String],
     base: &dyn Fn(&str) -> PathBuf,
-) -> Result<std::result::Result<usize, String>> {
+) -> Result<std::result::Result<Fits, String>> {
     let open = |p: &Path| ErpFile::open(p).map_err(Error::Formats);
     let overlay = open(path)?;
+    let mut resized = Vec::new();
     for target in targets {
         let stock = open(&base(target))?;
         for res in &overlay.erp.resources {
-            if let Some(why) = layout_change(res, &stock.erp) {
+            if let Some(why) = layout_change(target, res, &stock.erp) {
                 return Ok(Err(format!("{} in {target}: {why}", res.name)));
             }
         }
+        resized.extend(Resized::of(target, &overlay.erp.resources, |r| {
+            size_change(r, &stock.erp)
+        }));
         let find = |name: &str| -> Result<Option<Resource>> {
             for file in [&overlay, &stock] {
                 if let Some(r) = file.erp.resources.iter().find(|r| r.name == name) {
@@ -47,7 +61,10 @@ pub fn overlay_fits(
             }
         }
     }
-    Ok(Ok(overlay.erp.resources.len()))
+    Ok(Ok(Fits {
+        resources: overlay.erp.resources.len(),
+        resized,
+    }))
 }
 
 pub(super) fn same_copy(a: &Resource, b: &Resource) -> bool {
@@ -106,7 +123,17 @@ pub(crate) fn foreign_argument(res: &Resource, erp: &Erp) -> bool {
     res.unk.len() != argument_len(erp)
 }
 
-pub(crate) fn layout_change(res: &Resource, erp: &Erp) -> Option<String> {
+/// Whether a resource of another size in the archive `rel` still has the archive rewritten whole. Resources an overlay
+/// archive added to a pit stop scene's archive once left every team's crew off the wheels, and the cause is not known,
+/// so an edited scene there stays in the game file.
+fn sizes_stay(rel: &str) -> bool {
+    rel.to_ascii_lowercase().contains("scenes/pitstops/")
+}
+
+/// Why `res` cannot replace the entry of its name in the stock archive `rel`, `erp`, from an overlay archive. Its size
+/// may differ: the game takes a resource's fragments from the first archive that has its name, finds it by that name
+/// in the archives after it, and steps over their copies.
+pub(crate) fn layout_change(rel: &str, res: &Resource, erp: &Erp) -> Option<String> {
     let arg = argument_len(erp);
     if res.unk.len() != arg {
         return Some(format!(
@@ -143,12 +170,18 @@ pub(crate) fn layout_change(res: &Resource, erp: &Erp) -> Option<String> {
                 s.flags
             ));
         }
-        if f.size != s.size {
-            return Some(format!(
-                "fragment {i} is {} bytes, the stock one {}; stock archives that bind to the replacement read it with the stock layout",
-                f.size, s.size
-            ));
-        }
     }
-    None
+    if !sizes_stay(rel) {
+        return None;
+    }
+    size_change(res, erp).map(|why| format!("{why}; a pit stop scene keeps its stock sizes in game"))
+}
+
+/// The first fragment of `res` that has another size than in the entry of its name in the stock archive `erp`.
+pub(crate) fn size_change(res: &Resource, erp: &Erp) -> Option<String> {
+    let stock = erp.resources.iter().find(|s| s.name == res.name)?;
+    let mut pairs = res.fragments.iter().zip(&stock.fragments).enumerate();
+    pairs
+        .find(|(_, (f, s))| f.size != s.size)
+        .map(|(i, (f, s))| format!("fragment {i} is {} bytes, the stock one {}", f.size, s.size))
 }

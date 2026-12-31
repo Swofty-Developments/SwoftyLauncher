@@ -28,8 +28,8 @@ mod tests;
 pub use self::apply::Held;
 use self::apply::SourceKey;
 pub(crate) use self::archive::{Archive, Slot};
-pub(crate) use self::checks::is_programme;
 pub use self::checks::texture_findings_in;
+pub(crate) use self::checks::{is_checked, is_programme};
 pub use self::index::{
     IndexName, erp_files, group_dir, index_holds, index_of, is_archive_name, mipmap_names, mipmap_path,
     overlay_names, served_at_runtime,

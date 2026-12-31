@@ -28,8 +28,8 @@ use crate::activation::place::ai_file_of;
 use crate::activation::ui::Kept;
 use crate::asset::Kind;
 use crate::asset::{AssetOp, Op, Source};
-use crate::content::runtime_assets::{Prebuilt, overlay_fits};
-use crate::erp::{ErpBuild, Held, Resized, reads};
+use crate::content::runtime_assets::{Fits, Prebuilt, overlay_fits};
+use crate::erp::{ErpBuild, Held, Resized, is_checked, reads};
 use crate::manifest::relative_inside;
 use crate::ops::ErpOp;
 use crate::planner::Route;
@@ -75,6 +75,8 @@ impl Bases<'_> {
 struct Applied {
     ranks: Vec<String>,
     prebuilt: Vec<Prebuilt>,
+    /// The resources of another size than the stock ones in the ready overlay archives.
+    resized: Vec<Resized>,
 }
 
 impl Pipeline<'_, '_> {
@@ -213,7 +215,7 @@ impl Pipeline<'_, '_> {
             )
         })?;
         archives.mipmaps = erps.take_mipmaps();
-        let resized = crate::diagnostics::phases::time_part("build.apply.write", || {
+        let unlike = crate::diagnostics::phases::time_part("build.apply.write", || {
             self.write_archives(erps, &bases.staged, applied)
         })?;
         self.built.warnings.extend(crate::diagnostics::phases::time_part(
@@ -221,7 +223,7 @@ impl Pipeline<'_, '_> {
             || {
                 stock_holders_cached(
                     &run.game.dir,
-                    &resized,
+                    &unlike,
                     &run.store.root.join("cache").join(crate::cache::STOCK_HOLDERS_DIR),
                 )
             },
@@ -399,12 +401,15 @@ impl Pipeline<'_, '_> {
                 }) if runtime_route => {
                     let path = resolve(source)?;
                     match overlay_loads_whole(erps, &path, at, targets, &slices, &contested, base)? {
-                        Ok(resources) => applied.prebuilt.push(Prebuilt {
-                            origin,
-                            path,
-                            erps: targets.clone(),
-                            resources,
-                        }),
+                        Ok(fits) => {
+                            applied.prebuilt.push(Prebuilt {
+                                origin,
+                                path,
+                                erps: targets.clone(),
+                                resources: fits.resources,
+                            });
+                            applied.resized.extend(fits.resized);
+                        }
                         Err(why) => {
                             built.lines.push(format!(
                                 "erp: {origin}: its overlay archive goes in resource by resource; {why}"
@@ -594,8 +599,8 @@ impl Pipeline<'_, '_> {
 
     /// Writes the changed archives. On the runtime route only those the in-game loader can't patch are
     /// built into the game files and the rest become runtime resources; else every changed archive is
-    /// written, linked from the cache where an earlier build wrote it the same. The archives whose changes
-    /// alter a stock layout.
+    /// written, linked from the cache where an earlier build wrote it the same. The resources unlike their
+    /// stock entry, by either way.
     fn write_archives(
         &mut self,
         mut erps: ErpBuild,
@@ -614,8 +619,8 @@ impl Pipeline<'_, '_> {
             built.lines.push(format!("erp: {note}"));
         }
         let archives = run.store.root.join("cache").join(crate::cache::ARCHIVES_DIR);
+        let mut unlike = erps.unlike_stock();
         if planner.route(Kind::Erp) != Route::Runtime {
-            let resized = erps.resized();
             let (written, reused) = erps.write_cached(&built.overlay, Some(&archives), &|| run.cancel())?;
             if reused > 0 {
                 built.lines.push(format!(
@@ -624,7 +629,7 @@ impl Pipeline<'_, '_> {
                 ));
             }
             stage_erps(built, staged, written)?;
-            return Ok(resized);
+            return Ok(unlike);
         }
         let crate::erp::BuiltIn {
             outside,
@@ -651,7 +656,12 @@ impl Pipeline<'_, '_> {
                 built_in.len()
             ));
         }
-        let Applied { ranks, mut prebuilt } = applied;
+        let Applied {
+            ranks,
+            mut prebuilt,
+            resized: ready,
+        } = applied;
+        unlike.extend(ready);
         for p in &mut prebuilt {
             let teams: Vec<String> = split_later
                 .iter()
@@ -677,7 +687,7 @@ impl Pipeline<'_, '_> {
         let notes = runtime.resources(resources, &ranks, &prebuilt, &built.overlay)?;
         built.warnings.extend(notes);
         stage_erps(built, staged, built_in)?;
-        Ok(resized)
+        Ok(unlike)
     }
 
     /// The archives addons put whole that the build wrote over with later changes.
@@ -700,8 +710,8 @@ impl Pipeline<'_, '_> {
     }
 }
 
-/// Whether an overlay archive loads as it is on the runtime route: its resource count, or why it goes in
-/// resource by resource.
+/// Whether an overlay archive loads as it is on the runtime route: what it holds, or why it goes in resource
+/// by resource.
 pub(super) fn overlay_loads_whole(
     erps: &ErpBuild,
     path: &Path,
@@ -710,7 +720,7 @@ pub(super) fn overlay_loads_whole(
     slices: &[(usize, &str, &str)],
     contested: &BTreeSet<(String, String)>,
     base: &dyn Fn(&str) -> PathBuf,
-) -> Result<std::result::Result<usize, String>> {
+) -> Result<std::result::Result<Fits, String>> {
     let file = swofty_formats::erp::ErpFile::open(path)?;
     let stale = crate::erp::stale_stats_in(&file)?.len();
     let menus = file
@@ -743,7 +753,17 @@ pub(super) fn overlay_loads_whole(
         None if file.erp.resources.iter().any(crate::erp::is_programme) => {
             Err("it carries a practice programme, which the game reads from the game file".to_owned())
         }
-        None => overlay_fits(path, targets, base)?,
+        None => overlay_fits(path, targets, base)?.and_then(|fits| {
+            let unchecked = fits.resized.iter().find_map(|r| {
+                let checked = |name: &str| file.erp.resources.iter().any(|x| x.name == name && is_checked(x));
+                let (name, _) = r.resources.iter().find(|(name, _)| checked(name))?;
+                Some(format!(
+                    "{name} has another size than in {}, so the build checks it",
+                    r.erp
+                ))
+            });
+            unchecked.map_or(Ok(fits), Err)
+        }),
     })
 }
 
