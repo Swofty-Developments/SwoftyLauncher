@@ -335,6 +335,7 @@ export default {
                 { text: "Objective and accolade tables", link: "/reference/gamedb/objective-tables", icon: "file" },
                 { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
                 { text: "Facility tables", link: "/reference/gamedb/facility-tables", icon: "file" },
+                { text: "Scene and team boss tables", link: "/reference/gamedb/scene-tables", icon: "file" },
               ],
             },
             { text: "ERP archives", link: "/reference/erp", icon: "file" },
