@@ -231,7 +231,7 @@ A track with `levels` has no map view yet: at 16x, and with the camera toggle, t
 ## Ids
 
 ::: warning Not switched on yet
-The released launcher doesn't give out ids yet. A track gets only the `id` it declares, and the second of two tracks with one id is left out.
+The released launcher doesn't give out ids yet. A track gets only the `id` it declares, and of two tracks with one id only one is built, chosen by the [conflict rule](/f1-manager-2024/std/conflicts).
 :::
 
 The launcher gives each installed track its id and remembers it by `<addon id>/<record key>`, so it stays the same whether the addon is on, off or uninstalled and installed again. No track is left out because another has its id.
