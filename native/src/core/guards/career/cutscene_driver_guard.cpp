@@ -22,6 +22,9 @@
 // which should keep the scene running; it may then show the wrong driver. Callers that test the answer get null as
 // before. It has not been seen in game.
 //
+// The lookup does not answer null for every bad place: past the scene's list, or for a place with no car or no entrant,
+// it looks up key {0, place} and may give a valid record of the wrong driver. The guard leaves that answer alone.
+//
 // SWOFTY_CUTSCENE_DRIVER_GUARD=0 turns it off.
 
 namespace {
