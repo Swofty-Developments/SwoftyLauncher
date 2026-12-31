@@ -71,7 +71,11 @@ screen.<area>         every screen
 
 ## Before load
 
-A [`ui.element`](/f1-manager-2024/registries/ui-element) component can be drawn before the addon's own `load` has run, for example when a save opens straight into a race weekend. Until then it has to draw nothing, and it catches up at its next redraw. With `live: false`, or for setup done in `componentDidMount`, `load` has to start that itself.
+A [`ui.element`](/f1-manager-2024/registries/ui-element) component can be drawn before the addon's own `load` has run, for example when a save opens straight into a race weekend. Until then it has to draw nothing, and it catches up at its next redraw. A component with `live: false`, or with setup in `componentDidMount`, isn't caught up that way: it keeps `this` there (and drops it in `componentWillUnmount`), and `load` finishes the setup on it or calls its `forceUpdate()`.
+
+```json [registry/banner.json]
+{ "records": [{ "registry": "ui.element", "key": "race.fastest_lap", "data": { "mode": "overlay", "component": "Banner" } }] }
+```
 
 ```js [ui/swofty/addons/yourname.fastest-lap/main.js]
 define(["require", "exports"], function (require, exports) {
@@ -85,7 +89,6 @@ define(["require", "exports"], function (require, exports) {
     };
 
     exports.load = function (std) {
-        std.css("main.css");
         title = "FASTEST LAP";
     };
 });
