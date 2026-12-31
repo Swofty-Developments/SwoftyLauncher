@@ -105,8 +105,8 @@ A row names a sequence of the game. Which files a pose needs hasn't been looked 
 
 | Table | Rows | What it holds |
 |---|---|---|
-| `showroom.teams_history.team_history` | 65 | The text about a team (`history`), its drivers, poles and the voice line (`audio_vo_name`) |
-| `showroom.drivers_history.driver_history` | 110 | The text about a driver (`name`), wins and poles |
+| `showroom.teams_history.team_history` | 65 | The text about a team (`history`), for F1 the one about its drivers (`drivers`), and for some teams the voice line (`audio_vo_name`). `wins` and `poles` are empty in every row |
+| `showroom.drivers_history.driver_history` | 110 | The text about a driver (`name`). `wins` and `poles` are empty in every row |
 | `showroom.vehicle_offsets.vehicle_offset` | 10 | A height and a tilt per car |
 
 A car of your own that floats or sinks in the showroom probably needs a row in the last one:
