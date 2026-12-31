@@ -83,6 +83,7 @@ fn between<'a>(line: &'a str, before: &str, after: &str) -> Option<&'a str> {
 fn game_start(log: &str) -> Option<String> {
     let (mut logos, mut device, mut records) = (None, None, None);
     let mut silent: Option<f64> = None;
+    let mut window = None;
     for line in log.lines() {
         if let Some(ms) = between(line, "[perf] step ", " ms: logo total") {
             logos = ms.parse::<f64>().ok();
@@ -96,6 +97,12 @@ fn game_start(log: &str) -> Option<String> {
             && let Some(code) = between(rest, "from data files, ", " from code")
         {
             records = Some((data, code));
+        } else if let Some(from) = between(
+            line,
+            "[start] the game window watch has a window from ",
+            " s after",
+        ) {
+            window = Some(from);
         } else if line.contains("[start] the game window ")
             && let Some(seconds) = ["silent for about ", "answers again after ", "still silent after "]
                 .iter()

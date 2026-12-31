@@ -220,6 +220,16 @@ void tell_silent(bool silent, uint64_t now)
     }
 }
 
+double seconds_since_process_start()
+{
+    FILETIME created{}, exited, kernel, user, now{};
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user))
+        return 0;
+    GetSystemTimeAsFileTime(&now);
+    auto ticks = [](const FILETIME &t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    return double(ticks(now) - ticks(created)) / 1e7;
+}
+
 // Sends the window nothing and takes no lock of the game's threads, which a frozen game may hold.
 void look_at_start()
 {
@@ -237,6 +247,13 @@ void look_at_start()
     const bool presented = wnd != nullptr;
     if (!wnd)
         EnumWindows(own_window, reinterpret_cast<LPARAM>(&wnd));
+    // Until there is a window Windows has nothing to call not responding, so no line says nothing about that time.
+    static bool had_window;
+    if (wnd && !had_window) {
+        had_window = true;
+        swofty::log("[start] the game window watch has a window from %.1f s after the process started",
+                    seconds_since_process_start());
+    }
     sw::Look l;
     l.now = now;
     if (wnd) {
