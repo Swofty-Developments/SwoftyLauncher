@@ -2808,5 +2808,7 @@
   "Liveries, Team packs…": "涂装、车队包……",
   "Its DLL isn't available in F1 Manager yet, so it plays without it": "它的 DLL 在 F1 Manager 中暂不可用，因此将在不加载它的情况下运行",
   "Some teams may drive a standard car": "部分车队可能使用标准赛车",
-  "{addon}: {teams} may drive a standard car because the game has no free car slot; turn off a season you don't need right now to get its own car back.": ["{addon}：游戏没有空余的赛车名额，{teams} 可能使用标准赛车；关闭暂时不需要的赛季即可换回自己的赛车。"]
+  "{addon}: {teams} may drive a standard car because the game has no free car slot; turn off a season you don't need right now to get its own car back.": ["{addon}：游戏没有空余的赛车名额，{teams} 可能使用标准赛车；关闭暂时不需要的赛季即可换回自己的赛车。"],
+  "F1 25 is inside OneDrive": "F1 25 位于 OneDrive 中",
+  "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 out of OneDrive, or quit OneDrive while you play.": "OneDrive 可能会锁定游戏文件，导致无法添加或移除模组。请将 F1 25 移出 OneDrive，或在游戏时退出 OneDrive。"
 }
