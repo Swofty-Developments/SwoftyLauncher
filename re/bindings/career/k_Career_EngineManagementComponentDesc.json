@@ -37,10 +37,40 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "k_Career_EngineManagementComponentDesc",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x1412cc9c3-0x1412cc9d1 stores the name EngineManagementComponent at desc+8;xref:0x1412cc9ca,0x1409ba242",
+   "notes": "gh:ae88ee684a77230b6 agree: component get at 0x1409ba242-0x1409ba252 passes the descriptor"
+  }
+ ],
  "proofs": [
   {
    "by": "addon-performance",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1409ba236",
+    "target": "0x146063120"
+   },
+   "sigcheck": "passed",
+   "digest": "e339952f6ed9930a972ed77e78958b413fd8c1b7c4b3f470c80fd601ee07d22c"
+  },
+  {
+   "by": "ae88ee684a77230b6",
    "date": "2026-12-31",
    "tool": "binding.py verify",
    "exe": {
