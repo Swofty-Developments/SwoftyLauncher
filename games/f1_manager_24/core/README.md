@@ -37,7 +37,7 @@ build never needs to read or patch a stock file.
 | `std/native.js` | `std.native`: the one WebSocket to Swofty Std native per view (from `lib/native.js`'s `connect()`), calls with the addon's id, opened at the first use, events, and the player's race orders as `race.local_command` |
 | `std/wrappers.js` | `std.career`, `std.flow`, `std.tracks` and the native members of `std.race` over `std.native` |
 | `std/gate.js` | `std.gate`: the session start held on the JS side (the pre-session screen's `PreSessionClosed`) and what that screen asks for |
-| `lib/log.js` | The log: Gameface console, the menu's Log page and the launcher's sink |
+| `lib/log.js` | The log: Gameface console, the menu's Log page, the launcher's sink, and `native.log` over the native bridge when a view has one |
 | `lib/game.js` | Stock game modules through the game's RequireJS, never throwing |
 | `lib/trigger.js` | The game's `engine.trigger`, wrapped once per view: filters keep an event from the game, watchers see it after |
 | `lib/guard.js` | Render guards for every component an addon renders |

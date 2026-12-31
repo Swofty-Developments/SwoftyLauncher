@@ -294,7 +294,8 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
 
     function enqueue(addon, capability, method, args) {
         return new Promise((resolve) => {
-            const urgent = capability === "" || capability.indexOf("plugin:") === 0 || URGENT.indexOf(capability) >= 0;
+            // Log lines wait behind the calls that do something.
+            const urgent = method !== "log" && (capability === "" || capability.indexOf("plugin:") === 0 || URGENT.indexOf(capability) >= 0);
             waiting.push({ addon, capability, method, args, urgent, resolve });
             if (!socket && state === "idle")
                 want();
@@ -533,5 +534,19 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     exports.onConnection = (fn) => listen(CONNECTION, fn, CORE_ADDON);
     // The core's own word to the native side, which a view without a connection keeps to itself.
     exports.tell = (method, args) => { if (available()) enqueue(CORE_ADDON, "", method, args); };
+
+    // A line for native.log. A core older than the call refuses it once, and no more are sent.
+    let logRefused = false;
+    exports.log = (line) => {
+        if (!available())
+            return false;
+        if (!logRefused) {
+            enqueue(CORE_ADDON, "", "log", { level: line.level, source: line.tag, text: line.message.slice(0, 1000) }).then((r) => {
+                if (r.status === "refused" && String(r.reason).indexOf("unknown core method") >= 0)
+                    logRefused = true;
+            });
+        }
+        return true;
+    };
     exports.state = () => ({ state, reason: why, port: port || null, inFlight: pending.size, waiting: waiting.length, ordersHooked: !!ordersWatch && trigger.hooked() });
 });
