@@ -372,7 +372,13 @@ const runtime::Sig S_SAVED_ACTIVITY{
 constexpr uintptr_t SAVED_NUMBER = 0x30;
 
 std::mutex saved_mu;
-career::calendar_hash::Saved saved_activities;
+
+career::calendar_hash::Saved &saved_activities()
+{
+    static career::calendar_hash::Saved saved;
+    return saved;
+}
+
 safetyhook::MidHook h_saved_activity;
 
 void saved_activity(safetyhook::Context &c)
@@ -382,8 +388,8 @@ void saved_activity(safetyhook::Context &c)
     if (stat == 0xffff || !swofty::mem::read(c.rsp + SAVED_NUMBER, number))
         return;
     std::lock_guard<std::mutex> g(saved_mu);
-    if (saved_activities.size() < career::calendar_hash::MAX_SAVED)
-        saved_activities.emplace(stat, number);
+    if (saved_activities().size() < career::calendar_hash::MAX_SAVED)
+        saved_activities().emplace(stat, number);
 }
 
 void watch_saved_activities()
@@ -426,7 +432,7 @@ void log_saved_numbers()
     career::calendar_hash::Saved saved;
     {
         std::lock_guard<std::mutex> g(saved_mu);
-        saved.swap(saved_activities);
+        saved.swap(saved_activities());
     }
     if (saved.empty())
         return;
@@ -470,7 +476,7 @@ int on_unloaded(void *, SwoftyHookCall *)
 {
     {
         std::lock_guard<std::mutex> g(saved_mu);
-        saved_activities.clear();
+        saved_activities().clear();
     }
     std::lock_guard<std::mutex> g(mu);
     current_id.clear();
