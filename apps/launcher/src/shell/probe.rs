@@ -344,7 +344,8 @@ impl Shell {
                 .autohide(false);
             self.addons.toasts.push(note);
         }
-        if let Some(text) = self.launching.stock_cars_warning(&self.store) {
+        let game = self.game.install.as_ref().map(|i| i.dir.clone());
+        if let Some(text) = game.and_then(|g| self.launching.stock_cars_warning(&self.store, &g)) {
             crate::app::app_log::note(&format!("play: {text}"));
             let note = Notification::warning(text)
                 .title(crate::services::play_checks::stock_cars_title())

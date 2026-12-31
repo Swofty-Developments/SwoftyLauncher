@@ -7,6 +7,7 @@
 #include "core/registry/table.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/apply/content/appliers.hpp"
+#include "core/apply/content/gvdb.hpp"
 #include "core/apply/content/room_scenarios.hpp"
 #include "core/apply/database.hpp"
 #include "core/apply/facts.hpp"
@@ -212,6 +213,12 @@ void extend(Value &, Value &conflicts)
             out[addon] = a;
         }
         conflicts["stock_cars"] = out;
+        // The build these teams were found in, as the hash of the registry index it placed: the launcher names them
+        // only before a start of that same build, so never after a season was turned off or under another profile.
+        const std::string index = runtime::read_file(runtime::under_swofty("registry/index.json"), size_t(16) << 20);
+        char build[17];
+        std::snprintf(build, sizeof build, "%016llx", static_cast<unsigned long long>(content::gvdb::fnv64(index)));
+        conflicts["stock_cars_build"] = Value(std::string(build));
     }
     if (status_lines.empty())
         return;

@@ -234,6 +234,16 @@ pub struct IdLeftOut {
     pub lists: u64,
 }
 
+/// The teams `report` names, when it was written by a session of the build now in the game folder.
+pub fn stock_cars_of_build<'a>(
+    report: &'a Conflicts,
+    game: &Path,
+) -> Option<&'a BTreeMap<String, Vec<String>>> {
+    let index = std::fs::read(game.join(crate::install::LOADER_DIR).join("registry/index.json")).ok()?;
+    let build = format!("{:016x}", swofty_formats::hash::fnv1a64(&index));
+    (report.stock_cars_build.as_deref() == Some(build.as_str())).then_some(&report.stock_cars)
+}
+
 /// The add-on of each team whose car keeps another package for want of an id, when that set is not the one
 /// `told` holds, which it then replaces; only add-ons still in `order` count. Empty when there is nothing new
 /// to say.
@@ -303,6 +313,8 @@ pub struct Conflicts {
     pub left_out: BTreeMap<String, IdLeftOut>,
     /// The teams whose car package got no id, by add-on (`"stock_cars": { "<id>": ["<team>"] }`).
     pub stock_cars: BTreeMap<String, Vec<String>>,
+    /// The hash of the registry index of the build whose session named them (`"stock_cars_build"`).
+    pub stock_cars_build: Option<String>,
     /// The core's own status lines by addon, when it writes them (`"status": { "<id>": ["..."] }`).
     pub status: BTreeMap<String, Vec<String>>,
 }
@@ -344,10 +356,15 @@ impl Conflicts {
             .get("stock_cars")
             .and_then(|l| serde_json::from_value(l.clone()).ok())
             .unwrap_or_default();
+        let stock_cars_build = v
+            .get("stock_cars_build")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Some(Self {
             registry,
             left_out,
             stock_cars,
+            stock_cars_build,
             status,
         })
     }
@@ -831,5 +848,23 @@ mod tests {
         assert_eq!(stock_car_news(&cars, &both, &mut told).len(), 2);
         assert!(stock_car_news(&BTreeMap::new(), &both, &mut told).is_empty());
         assert!(told.is_empty());
+    }
+
+    #[test]
+    fn teams_are_named_only_for_the_build_whose_session_found_them() {
+        let game = std::env::temp_dir().join(format!("swofty-stock-build-{}", std::process::id()));
+        let index = game.join(crate::install::LOADER_DIR).join("registry/index.json");
+        std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+        std::fs::write(&index, r#"{"profile":"a"}"#).unwrap();
+        let build = format!("{:016x}", swofty_formats::hash::fnv1a64(br#"{"profile":"a"}"#));
+        let report = Conflicts::parse(&format!(
+            r#"{{"stock_cars":{{"a.gp":["Super"]}},"stock_cars_build":"{build}"}}"#
+        ))
+        .unwrap();
+        assert_eq!(stock_cars_of_build(&report, &game), Some(&report.stock_cars));
+        std::fs::write(&index, r#"{"profile":"b"}"#).unwrap();
+        assert_eq!(stock_cars_of_build(&report, &game), None);
+        std::fs::remove_dir_all(&game).ok();
+        assert_eq!(stock_cars_of_build(&report, &game), None);
     }
 }
