@@ -338,6 +338,7 @@ export default {
                     { text: "Career start and form tables", link: "/reference/gamedb/career-start-tables", icon: "file" },
                     { text: "Contract tables", link: "/reference/gamedb/contract-tables", icon: "file" },
                     { text: "Driver market tables", link: "/reference/gamedb/driver-market-tables", icon: "file" },
+                    { text: "Negotiation and transfer tables", link: "/reference/gamedb/negotiation-tables", icon: "file" },
                     { text: "Email and interview tables", link: "/reference/gamedb/email-interview-tables", icon: "file" },
                     { text: "Condition tables", link: "/reference/gamedb/condition-tables", icon: "file" },
                     { text: "Attribute and effect tables", link: "/reference/gamedb/effect-tables", icon: "file" },

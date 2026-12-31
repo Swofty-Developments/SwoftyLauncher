@@ -21,6 +21,7 @@
 | [Career start and form tables](/reference/gamedb/career-start-tables) | What a career has on its first day: start upgrades, last season's order, and how form and renown are worked out |
 | [Contract tables](/reference/gamedb/contract-tables) | Offers and counteroffers for drivers and sponsors, what a driver expects of a team, and quick practice, with the stock values |
 | [Driver market tables](/reference/gamedb/driver-market-tables) | Retirements, firings, free drivers, team ratings and secret meetings, with the stock values |
+| [Negotiation and transfer tables](/reference/gamedb/negotiation-tables) | What a driver expects of a team, what the leverage does in the talks, clause penalties, and the firings and retirements of a career from 2026 |
 | [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
 | [Condition tables](/reference/gamedb/condition-tables) | The conditions behind emails, interviews and events, and every kind of game value they can ask for |
 | [Attribute and effect tables](/reference/gamedb/effect-tables) | The attributes a career keeps, and the triggers, mods and effects that change them |
