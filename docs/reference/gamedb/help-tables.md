@@ -12,7 +12,7 @@ The tables hold keys, not text. A key such as `lng_hint_settings_001_body` is a 
 
 ## Hints
 
-`player_hints.hint` has 237 hints for the loading screens. A hint has a `title` and a `body`, and says where it can come up:
+`player_hints.hint` has 222 hints for the loading screens, without those for the online modes. A hint has a `title` and a `body`, and says where it can come up:
 
 | Field | What it limits |
 |---|---|
@@ -32,7 +32,6 @@ By the first part of the label:
 | `settings` | 30 |
 | `career` | 27 |
 | `experience` | 26 |
-| `f1w` | 15 |
 
 A setup mode of your own isn't in any of these lists, so the hints for `f1` probably don't show there. Add its name to `game_mode_setup` to get them.
 
@@ -45,7 +44,6 @@ A setup mode of your own isn't in any of these lists, so the hints for `f1` prob
 | `tutorial_grouping` | Tours |
 |---|---|
 | `My_Team` | 69 |
-| `F1_World` | 30 |
 | `My_Team_Seasonal` | 27 |
 | `Team_HQ` | 25 |
 | `My_Team_Setup` | 19 |
@@ -72,22 +70,6 @@ A tour starts when all of its `tutorial_triggers` are true. The triggers are in 
 `track_trivia.TrackTriviaTrack` has a row for 32 tracks, with 218 facts in `TrackTriviaTrivia`. The labels say what a fact is about: `TrackTrivia_…` the track and `CountryTrivia_…` the country.
 
 A track of your own needs a row with its code in `track`. Without one it has no facts.
-
-## News
-
-`news.categories.Category` holds the kinds of news in the main menu. A kind can go after a time, in seconds:
-
-| Row | `CategoryDisabledAfter.time` |
-|---|---|
-| `Generic` | - |
-| `PaddockPass` | - |
-| `Esports` | - |
-| `RaceNet` | 604,800 |
-| `Sale` | - |
-| `Gameplay` | - |
-| `Mail` | - |
-
-604,800 seconds are a week.
 
 ## Example
 
