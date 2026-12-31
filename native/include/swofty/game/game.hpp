@@ -1701,8 +1701,13 @@ inline constexpr site<"site_Game_PitLane_ExitSafetyCarPose"> site_Game_PitLane_E
 inline constexpr site<"site_Game_PitLane_HoldBoxRequest"> site_Game_PitLane_HoldBoxRequest{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_HoldSafetyCarPose"> site_Game_PitLane_HoldSafetyCarPose{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_ManagerAllocSize"> site_Game_PitLane_ManagerAllocSize{}; // L2 experimental
+inline constexpr site<"site_Game_PitLane_ManualStopEnterControlRelease"> site_Game_PitLane_ManualStopEnterControlRelease{}; // L2 experimental
+inline constexpr site<"site_Game_PitLane_ManualStopEnterLimitZone"> site_Game_PitLane_ManualStopEnterLimitZone{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_ManualStopEnterPitBox"> site_Game_PitLane_ManualStopEnterPitBox{}; // L2 experimental
+inline constexpr site<"site_Game_PitLane_ManualStopEnterVehicle"> site_Game_PitLane_ManualStopEnterVehicle{}; // L2 experimental
+inline constexpr site<"site_Game_PitLane_ManualStopExitControlRelease"> site_Game_PitLane_ManualStopExitControlRelease{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_ManualStopExitLimitZone"> site_Game_PitLane_ManualStopExitLimitZone{}; // L2 experimental
+inline constexpr site<"site_Game_PitLane_ManualStopKeepControl1"> site_Game_PitLane_ManualStopKeepControl1{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_ManualStopLimitZones1"> site_Game_PitLane_ManualStopLimitZones1{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_ManualStopLimitZones2"> site_Game_PitLane_ManualStopLimitZones2{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_ManualStopMovement1"> site_Game_PitLane_ManualStopMovement1{}; // L2 experimental

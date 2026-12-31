@@ -38,7 +38,18 @@
   ],
   "expect": "48 B9 00 00 00 00 04 00 00 00"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PitLane_ManualStopEnterVehicle",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x1434d0289 on KB steam145 and EA;xref:0x1434d0289",
+   "notes": "gh:ae88ee684a77230b6 rax holds the mask value ahead of the bit 34 test, car in edi, one movabs of 10 bytes with no branch into it, one match in its section per build"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-manual",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "6e7a0d8f204a15fcc72473f736cf54ceecaaba991c34d293df21e68e72cd3236"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434d0281",
+    "target": "0x1434d0289"
+   },
+   "sigcheck": "passed",
+   "digest": "66ffda3b727f9b7aebb0e120e5342230f9edc762b7ec0c1c708e1df258e64020"
   }
  ]
 }

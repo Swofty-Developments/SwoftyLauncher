@@ -26397,13 +26397,38 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_PitLane_ManualStopEnterControlRelease: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopEnterControlRelease",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopEnterLimitZone: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopEnterLimitZone",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_PitLane_ManualStopEnterPitBox: Binding = Binding {
         id: "site_Game_PitLane_ManualStopEnterPitBox",
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_PitLane_ManualStopEnterVehicle: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopEnterVehicle",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopExitControlRelease: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopExitControlRelease",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_PitLane_ManualStopExitLimitZone: Binding = Binding {
         id: "site_Game_PitLane_ManualStopExitLimitZone",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ManualStopKeepControl1: Binding = Binding {
+        id: "site_Game_PitLane_ManualStopKeepControl1",
         kind: "site",
         status: Status::Experimental,
     };

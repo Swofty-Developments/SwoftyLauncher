@@ -38,7 +38,18 @@
    "native/src/core/hooks/pit_manual.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PitLane_ManualStopExitControlRelease",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x1434cbe19 on KB steam145 and EA;xref:0x1434cbe19",
+   "notes": "gh:ae88ee684a77230b6 rax holds the mask value ahead of the bit 34 test, car in edi, one movabs of 10 bytes with no branch into it, one match in its section per build"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-manual",
@@ -77,6 +88,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "9439348828b5ca345837bc35a1bd5acca62839089fa90457c1b5baf4525a76cf"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434cbe07",
+    "target": "0x1434cbe19"
+   },
+   "sigcheck": "passed",
+   "digest": "e37796e40f12efdf057f2b32b75546bc45598997240f7701bfbb8f906d8ff301"
   }
  ]
 }

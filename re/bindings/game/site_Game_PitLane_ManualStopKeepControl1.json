@@ -40,7 +40,18 @@
   "func_start": "0x150450f50",
   "data1_reason": "the handler body is a protected .data1 body with no .xtls copy"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2027-01-01",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "global",
+   "item": "site_Game_PitLane_ManualStopKeepControl1",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm of the site and its branches at 0x150450fb6 on KB steam145 and EA;xref:0x150450fb6",
+   "notes": "gh:ae88ee684a77230b6 rax holds the mask value ahead of the bit 34 test, car in ebx, one movabs of 10 bytes with no branch into it, one match in its section per build, the skipped call passes ai=1"
+  }
+ ],
  "proofs": [
   {
    "by": "pit-manual",
@@ -79,6 +90,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "35d789d174bf450f7969548b7ed6043e90606775688f1a5ac348ef67f0c31de9"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2027-01-01",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x150450fb6",
+    "target": "0x150450fb6"
+   },
+   "sigcheck": "passed",
+   "digest": "cb4afb85771bb3078c27ff5f61fd45840029f367662cb64659bfcee8bd063a52"
   }
  ]
 }
