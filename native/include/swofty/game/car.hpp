@@ -617,13 +617,15 @@ using Car_Tyre_CurveMap_FindBracketA_t = void(void *curves, float key, void **br
 inline constexpr fn<"Car_Tyre_CurveMap_FindBracketA", Car_Tyre_CurveMap_FindBracketA_t> Car_Tyre_CurveMap_FindBracketA{}; // L2 experimental
 using Car_Tyre_CurveMap_FindBracketB_t = void(void *curves, float key, void **bracket);
 inline constexpr fn<"Car_Tyre_CurveMap_FindBracketB", Car_Tyre_CurveMap_FindBracketB_t> Car_Tyre_CurveMap_FindBracketB{}; // L2 experimental
-inline constexpr address<"Car_Tyre_GripScale"> Car_Tyre_GripScale{}; // L2 experimental
+using Car_Tyre_GripScale_t = float(void *wheel_tyre);
+inline constexpr fn<"Car_Tyre_GripScale", Car_Tyre_GripScale_t> Car_Tyre_GripScale{}; // L2 experimental
 using Car_Tyre_IsCompoundAllowed_t = bool(const void *set);
 inline constexpr fn<"Car_Tyre_IsCompoundAllowed", Car_Tyre_IsCompoundAllowed_t> Car_Tyre_IsCompoundAllowed{}; // L2 experimental
 inline constexpr address<"Car_Tyre_MagicFormula"> Car_Tyre_MagicFormula{}; // L2 experimental
 using Car_Tyre_SetWearFactor_t = void(void *tyre_component, bool apply_set, uint16_t force);
 inline constexpr fn<"Car_Tyre_SetWearFactor", Car_Tyre_SetWearFactor_t> Car_Tyre_SetWearFactor{}; // L2 experimental
-inline constexpr address<"Car_Tyre_Step"> Car_Tyre_Step{}; // L2 experimental
+using Car_Tyre_Step_t = void(void *wheel, void *car, float dt);
+inline constexpr fn<"Car_Tyre_Step", Car_Tyre_Step_t> Car_Tyre_Step{}; // L2 experimental
 using Car_Tyre_UpdateTemperature_t = void(void *tyre_state, void *wheel, float dt);
 inline constexpr fn<"Car_Tyre_UpdateTemperature", Car_Tyre_UpdateTemperature_t> Car_Tyre_UpdateTemperature{}; // L2 experimental
 inline constexpr address<"Car_Tyre_UpdateWear"> Car_Tyre_UpdateWear{}; // L2 experimental

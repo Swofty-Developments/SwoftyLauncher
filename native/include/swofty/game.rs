@@ -4336,9 +4336,11 @@ pub type Car_Tyre_CurveMap_FindBracketA_t =
     unsafe extern "C" fn(curves: *mut c_void, key: f32, bracket: *mut *mut c_void);
 pub type Car_Tyre_CurveMap_FindBracketB_t =
     unsafe extern "C" fn(curves: *mut c_void, key: f32, bracket: *mut *mut c_void);
+pub type Car_Tyre_GripScale_t = unsafe extern "C" fn(wheel_tyre: *mut c_void) -> f32;
 pub type Car_Tyre_IsCompoundAllowed_t = unsafe extern "C" fn(set: *const c_void) -> bool;
 pub type Car_Tyre_SetWearFactor_t =
     unsafe extern "C" fn(tyre_component: *mut c_void, apply_set: bool, force: u16);
+pub type Car_Tyre_Step_t = unsafe extern "C" fn(wheel: *mut c_void, car: *mut c_void, dt: f32);
 pub type Car_Tyre_UpdateTemperature_t =
     unsafe extern "C" fn(tyre_state: *mut c_void, wheel: *mut c_void, dt: f32);
 pub type Car_WheelPart_Detach_t = unsafe extern "C" fn(part: *mut c_void, notify: u8);
