@@ -18,7 +18,7 @@ garage's textures folder) goes in too, a folder with every file under it.
 A large .erp that compressing would hardly make smaller goes in as it is: the launcher can then update it by the
 parts that changed, where it downloads a compressed one whole.
 """
-import json, os, sys, zipfile, zlib
+import json, os, sys, tempfile, zipfile, zlib
 
 # The launcher fetches a smaller archive whole (MIN_SIZE in packages/core/src/catalog/delta/parts.rs).
 IN_PARTS_MIN = 4 << 20
@@ -202,14 +202,17 @@ def main():
     names = collect(addon, rels)
     os.makedirs(out, exist_ok=True)
     pkg = os.path.join(out, f"{m['id']}.{ext}")
-    with zipfile.ZipFile(pkg, 'w') as z:
-        for name in names:
-            info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
-            info.external_attr = 0o644 << 16
-            with open(os.path.join(addon, name), 'rb') as f:
-                data = f.read()
-            info.compress_type = method(name, data)
-            z.writestr(info, data)
+    with tempfile.TemporaryDirectory(dir=out) as stage:
+        pending = os.path.join(stage, 'package.zip')
+        with zipfile.ZipFile(pending, 'w') as z:
+            for name in names:
+                info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+                info.external_attr = 0o644 << 16
+                with open(os.path.join(addon, name), 'rb') as f:
+                    data = f.read()
+                info.compress_type = method(name, data)
+                z.writestr(info, data)
+        os.replace(pending, pkg)
     print(f"packaged {pkg}: {', '.join(names)}")
 
 
