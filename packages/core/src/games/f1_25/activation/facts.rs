@@ -18,6 +18,7 @@ use swofty_formats::pkg::{Node, Pkg};
 use super::grid;
 use super::place::WORLD_FALLBACKS;
 use crate::Result;
+use crate::parallel::{in_parallel, readers};
 
 pub const FILE: &str = "track-facts.json";
 pub const VERSION: u32 = 1;
@@ -593,6 +594,36 @@ fn all_worlds(
         .collect()
 }
 
+/// What the archives of an added track say. An archive that can't be read leaves a line on why.
+struct OpenedTrack {
+    /// The database row of the track, or of the one it is made from.
+    row: usize,
+    ai: std::result::Result<BTreeSet<String>, String>,
+    stand_ins: std::result::Result<BTreeMap<String, String>, String>,
+}
+
+/// Opens the archives of `added`, several at once where every drive reads from many places at no cost; `None` for a
+/// track without a row in `codes`.
+fn open_added(added: &[Added], codes: &[(usize, String)]) -> Vec<Option<OpenedTrack>> {
+    let folders: BTreeSet<&Path> = added
+        .iter()
+        .flat_map(|a| [a.placed.parent(), a.shipped.parent()])
+        .flatten()
+        .collect();
+    in_parallel(added, readers(folders), |a| {
+        let (row, _) = codes
+            .iter()
+            .find(|(_, c)| *c == a.code)
+            .or_else(|| codes.iter().find(|(_, c)| Some(c) == a.base.as_ref()))?;
+        let placed = ErpFile::open(&a.placed).map_err(|e| unread(&a.placed, &e));
+        Some(OpenedTrack {
+            row: *row,
+            ai: placed.map(|p| ai_of_names(&a.code, p.erp.resources.iter().map(|r| r.name.as_str()))),
+            stand_ins: stand_ins(&a.code, &a.shipped),
+        })
+    })
+}
+
 /// The facts for the build `scan` describes, or `None` when `previous` holds the same inputs.
 pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> Result<Option<Facts>> {
     let bytes = std::fs::read(&scan.db).map_err(crate::io_err(&scan.db))?;
@@ -651,37 +682,37 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
         hasher.update(format!("{} ai {found:?};", job.code));
         ai.insert(job.code.clone(), found);
     }
-    for a in &scan.added {
+    for (a, opened) in scan.added.iter().zip(open_added(&scan.added, &codes)) {
         stamp(&mut hasher, &a.shipped);
         stamp(&mut hasher, &a.placed);
         hasher.update(format!("{} ui {:?};", a.code, a.ui_lists));
         hasher.update(format!("{} video {:?};", a.code, a.video));
         let placed_ai = ai_placed(&a.code, &scan.placed);
         hasher.update(format!("{} ai {placed_ai:?};", a.code));
-        let row = codes
-            .iter()
-            .find(|(_, c)| *c == a.code)
-            .or_else(|| codes.iter().find(|(_, c)| Some(c) == a.base.as_ref()));
-        let Some((row, _)) = row else {
+        let Some(OpenedTrack {
+            row,
+            ai: found,
+            stand_ins,
+        }) = opened
+        else {
             continue;
         };
-        let placed = match ErpFile::open(&a.placed) {
-            Ok(placed) => placed,
-            Err(e) => {
-                cache.failed.push(unread(&a.placed, &e));
+        let mut found = match found {
+            Ok(found) => found,
+            Err(line) => {
+                cache.failed.push(line);
                 continue;
             }
         };
-        let mut found = ai_of_names(&a.code, placed.erp.resources.iter().map(|r| r.name.as_str()));
         found.extend(placed_ai);
         ai.insert(a.code.clone(), found);
-        rows.insert(a.code.clone(), *row);
+        rows.insert(a.code.clone(), row);
         let files = vec![a.placed.clone(), a.shipped.clone()];
         jobs.push(Job {
             key: job_key(&a.code, &files, &worlds),
             code: a.code.clone(),
             files: vec![a.placed.clone()],
-            stand_ins: stand_ins(&a.code, &a.shipped),
+            stand_ins,
         });
     }
     let inputs = crate::game_folder::baseline::hex(&hasher.finalize())[..16].to_owned();
