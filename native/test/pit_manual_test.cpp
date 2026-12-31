@@ -90,20 +90,21 @@ static void table()
 
 static void install()
 {
-    int installed = 0, removed = 0;
+    int prepared = 0, enabled = 0, removed = 0;
     auto resolve = [](size_t i) { return uintptr_t(0x1000 + i * 0x100); };
-    auto free_bytes = [](uintptr_t) { return false; };
-    auto put = [&](size_t) { return ++installed, true; };
+    auto prepare = [&](size_t) { return ++prepared, true; };
+    auto enable = [&](size_t) { return ++enabled, true; };
     auto take = [&](size_t) { removed++; };
-    CHECK(pm::install_all(4, resolve, free_bytes, put, take) == 4 && installed == 4 && !removed);
+    CHECK(pm::install_all(4, resolve, prepare, enable, take) == 4 && prepared == 4 && enabled == 4 && !removed);
 
-    installed = 0;
+    prepared = enabled = 0;
     auto missing = [](size_t i) { return uintptr_t(i == 2 ? 0 : 0x1000); };
-    CHECK(pm::install_all(4, missing, free_bytes, put, take) == 2 && !installed);
-    auto taken = [](uintptr_t a) { return a == 0x1300; };
-    CHECK(pm::install_all(4, resolve, taken, put, take) == 3 && !installed);
-    auto fails = [&](size_t i) { return i != 2 && (++installed, true); };
-    CHECK(pm::install_all(4, resolve, free_bytes, fails, take) == 2 && installed == 2 && removed == 2);
+    CHECK(pm::install_all(4, missing, prepare, enable, take) == 2 && !prepared && !enabled);
+    auto taken = [&](size_t i) { return i != 3; };
+    CHECK(pm::install_all(4, resolve, taken, enable, take) == 3 && !enabled && removed == 4);
+    removed = 0;
+    auto fails = [](size_t i) { return i != 2; };
+    CHECK(pm::install_all(4, resolve, prepare, fails, take) == 2 && removed == 4);
 }
 
 int main()

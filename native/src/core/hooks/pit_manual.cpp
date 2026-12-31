@@ -22,10 +22,10 @@
 
 // The manual pit stop and box release (pit_manual_logic.hpp has the rules). Nothing is hooked until an add-on first
 // turns one of the two on; then every site below installs, or none does. The site_..._ManualStop... bindings sit where
-// the game holds the answer of a read of the feature mask (rax points at the mask): in Game_PitLane_UpdateMovement,
+// the game holds the answer of a read of the feature mask (rax points at the mask, or holds it): in Game_PitLane_UpdateMovement,
 // the pit stop minigame update and its two cancels, the pit box, limit zone and control release handlers,
-// Game_Pitlane_SetVehicleStatus and the tyre rule listener. At each, for an enabled car, rax is pointed at a copy of
-// the mask with manual_pit_stops set.
+// Game_Pitlane_SetVehicleStatus, the tyre rule listener and the three handovers to the AI (KeepControl). At each, for
+// an enabled car, manual_pit_stops is set: in rax where it holds the mask, else in a copy rax is pointed at.
 //   ...MinigameStart     the posting of the two messages that start the minigame; skipped to ...MinigameStartEnd
 //   ...ButtonAnswer      al = whether the PitStop input was pressed; set for press_for_me
 //   ...ReleaseTraffic    al = Game_PitLane_IsReleaseBlockedBy; cleared for no_wait_ignore_traffic
@@ -111,9 +111,13 @@ uint32_t car_of(const safetyhook::Context &c, Car from)
     return 0xff;
 }
 
+// held: rax is the pointer to the mask, or already the mask's value.
+enum class Held : uint8_t { pointer, value };
+
 struct MaskSite {
     const char *binding;
     Car car;
+    Held held = Held::pointer;
 };
 
 #define STOP "site_Game_PitLane_ManualStop"
@@ -144,17 +148,20 @@ constexpr MaskSite MASK[] = {
     {GAME "Clear", Car::rbp},
     {GAME "ClearMessage", Car::rbp},
     {STOP "EnterPitBox", Car::rbx},
-    {STOP "EnterVehicle", Car::rdi},
-    {STOP "EnterLimitZone", Car::rsi},
+    {STOP "EnterVehicle", Car::rdi, Held::value},
+    {STOP "EnterLimitZone", Car::rsi, Held::value},
     {STOP "ExitLimitZone", Car::rdi},
     {STOP "LimitZones1", Car::r13},
     {STOP "LimitZones2", Car::r13},
     {STOP "VehicleExiting", Car::rdi},
-    {STOP "ExitControlRelease", Car::rdi},
-    {STOP "EnterControlRelease", Car::rdi},
+    {STOP "ExitControlRelease", Car::rdi, Held::value},
+    {STOP "EnterControlRelease", Car::rdi, Held::value},
     {"site_Game_VehicleProgressManager_ManualStopDroppedIn", Car::rbx},
     {STOP "StatusCount", Car::rdi},
     {STOP "StatusTime", Car::rdi},
+    {STOP "KeepControl1", Car::rbx, Held::value},
+    {STOP "KeepControl2", Car::rbx},
+    {STOP "KeepControl3", Car::rbx},
     {"site_Sess_TyreRules_ManualStopPitStatus", Car::stack},
 };
 
@@ -172,11 +179,15 @@ constexpr size_t SITES = MASKS + 4;
 
 uintptr_t start_end = 0;
 
-void answer_manual(safetyhook::Context &c, Car from)
+void answer_manual(safetyhook::Context &c, const MaskSite &site)
 {
-    uint32_t car = car_of(c, from);
+    uint32_t car = car_of(c, site.car);
     if (!table.manual(car) || !live(car))
         return;
+    if (site.held == Held::value) {
+        c.rax |= MANUAL_PIT_STOPS;
+        return;
+    }
     thread_local uint64_t mask[2];
     if (!mem::read(c.rax, mask))
         return;
@@ -184,7 +195,7 @@ void answer_manual(safetyhook::Context &c, Car from)
     c.rax = reinterpret_cast<uintptr_t>(mask);
 }
 
-template <size_t I> void mask_site(safetyhook::Context &c) { answer_manual(c, MASK[I].car); }
+template <size_t I> void mask_site(safetyhook::Context &c) { answer_manual(c, MASK[I]); }
 
 void minigame_start(safetyhook::Context &c)
 {
@@ -245,9 +256,6 @@ safetyhook::MidHook *hooks()
     return all;
 }
 
-// Bytes a mid hook takes: the 5-byte jump rounded up to whole instructions, at most this.
-constexpr uint32_t HOOK_SPAN = 16;
-
 class ManualGuard final : public swofty_core::guards::OnDemandGuard {
     bool install() override
     {
@@ -257,15 +265,16 @@ class ManualGuard final : public swofty_core::guards::OnDemandGuard {
                           ? 0
                           : install_all(
                                 SITES, [&](size_t i) { return at[i] = swofty::api->resolve(sites.at[i].binding); },
-                                [](uintptr_t a) { return swofty_core::capacity::patched_by_plan(a, HOOK_SPAN); },
                                 [&](size_t i) {
-                                    auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at[i]), sites.at[i].handler);
+                                    auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at[i]), sites.at[i].handler,
+                                                                         safetyhook::MidHook::StartDisabled);
                                     if (!h)
                                         return false;
                                     hooks()[i] = std::move(*h);
-                                    return true;
+                                    uint32_t taken = uint32_t(hooks()[i].original_bytes().size());
+                                    return !swofty_core::capacity::patched_by_plan(at[i], taken);
                                 },
-                                [](size_t i) { hooks()[i] = {}; });
+                                [](size_t i) { return hooks()[i].enable().has_value(); }, [](size_t i) { hooks()[i] = {}; });
         if (done == SITES && start_end) {
             swofty::log("[pit manual] %zu sites installed", SITES);
             return true;

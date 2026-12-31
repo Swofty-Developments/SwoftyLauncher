@@ -104,19 +104,24 @@ private:
     Car cars_[CARS];
 };
 
-// The sites go in together or not at all: each one must resolve and share no byte with another core patch. install(i)
-// and remove(i) put and take the hook of site i. Returns the number of sites, or the index of the first that failed.
-template <class Resolve, class Claimed, class Install, class Remove>
-size_t install_all(size_t n, Resolve resolve, Claimed claimed, Install install, Remove remove)
+// The sites go in together or not at all. resolve(i) is site i's address; prepare(i) makes its hook, switched off, and
+// refuses one whose bytes another core patch holds; enable(i) switches it on. remove(i) takes a prepared hook out
+// again. Returns the number of sites, or the index of the first that failed.
+template <class Resolve, class Prepare, class Enable, class Remove>
+size_t install_all(size_t n, Resolve resolve, Prepare prepare, Enable enable, Remove remove)
 {
-    for (size_t i = 0; i < n; i++) {
-        uintptr_t at = resolve(i);
-        if (!at || claimed(at))
-            return i;
-    }
     for (size_t i = 0; i < n; i++)
-        if (!install(i)) {
-            for (size_t j = 0; j < i; j++)
+        if (!resolve(i))
+            return i;
+    for (size_t i = 0; i < n; i++)
+        if (!prepare(i)) {
+            for (size_t j = 0; j <= i; j++)
+                remove(j);
+            return i;
+        }
+    for (size_t i = 0; i < n; i++)
+        if (!enable(i)) {
+            for (size_t j = 0; j < n; j++)
                 remove(j);
             return i;
         }
