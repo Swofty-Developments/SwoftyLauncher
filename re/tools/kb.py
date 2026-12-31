@@ -495,10 +495,14 @@ def cmd_note(a):
         raise SystemExit(f'no {p}')
     with locked():
         txt = open(p).read()
-        if '\n## Inbox' not in txt:
+        inbox = re.search(r'^## Inbox[ \t]*$', txt, re.M)
+        if not inbox:
             txt = txt.rstrip('\n') + '\n\n## Inbox\n'
+        following = re.compile(r'^#{1,2} ', re.M).search(txt, inbox.end()) if inbox else None
+        end = following.start() if following else len(txt)
         stamp = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
-        txt = txt.rstrip('\n') + f'\n- {stamp} {a.agent}: {a.text}\n'
+        note = f'\n- {stamp} {a.agent}: {a.text}\n'
+        txt = txt[:end].rstrip('\n') + note + ('\n' if following else '') + txt[end:]
         tmp = p + f'.{os.getpid()}.tmp'
         open(tmp, 'w').write(txt)
         os.replace(tmp, p)
