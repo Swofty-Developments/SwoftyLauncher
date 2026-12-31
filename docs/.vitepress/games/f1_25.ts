@@ -322,6 +322,7 @@ export default {
                 { text: "Tools", link: "/reference/gamedb/tools", icon: "file" },
                 { text: "Driver and AI tables", link: "/reference/gamedb/driver-ai-tables", icon: "file" },
                 { text: "Table catalogue", link: "/reference/gamedb/catalogue", icon: "file" },
+                { text: "Resource point tables", link: "/reference/gamedb/resource-point-tables", icon: "file" },
                 { text: "Tyre tables", link: "/reference/gamedb/tyre-tables", icon: "file" },
                 { text: "Key schema", link: "/reference/gamedb/schema", icon: "file" },
                 { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
