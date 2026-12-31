@@ -415,6 +415,9 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           require-lockfile: true
 
+      - name: Helper tests
+        run: node --test docs/tests/*.test.mjs
+
       - name: Build
         run: pnpm --filter @f1modmanager/docs docs:build
 
