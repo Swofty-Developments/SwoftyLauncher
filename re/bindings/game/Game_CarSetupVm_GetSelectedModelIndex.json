@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "ae88ee684a77230b6",
+   "kind": "func",
+   "item": "Game_CarSetupVm_GetSelectedModelIndex",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140c236a0-0x140c2387e;xref:0x140c22d2c,0x140c2585b,0x140c26349,0x140c27d1c,0x140c2a33e",
+   "notes": "gh:ae88ee684a77230b6 blind read before the record. Side effect: the model_index lookup is the int32 set-or-insert 0x140d394f0 with value -1 and overwrite 0, so a view model without the property gets model_index=-1 created"
+  }
+ ],
  "proofs": [
   {
    "by": "setup-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "3efbd82a15ebabee3ad6309742e5202792db5f4ec74d4aeb8be7f912cb95d150"
+  },
+  {
+   "by": "ae88ee684a77230b6",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140c236a0",
+    "target": "0x140c236a0"
+   },
+   "sigcheck": "passed",
+   "digest": "be8ae57d485c23433e3b3f50bf196b3816a26cdbd2b32fa7f3869a7664987a58"
   }
  ]
 }

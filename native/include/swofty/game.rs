@@ -4930,6 +4930,7 @@ pub type Game_CarSetupVm_ConfirmDeleteSetup_t =
     unsafe extern "C" fn(vm: *mut c_void, answer: *mut *mut c_void);
 pub type Game_CarSetupVm_Destroy_t = unsafe extern "C" fn(self_: *mut c_void, flags: c_uint) -> *mut c_void;
 pub type Game_CarSetupVm_FinishLoadSetup_t = unsafe extern "C" fn(vm: *mut c_void, answer: *mut *mut c_void);
+pub type Game_CarSetupVm_GetSelectedModelIndex_t = unsafe extern "C" fn(vm: *mut c_void) -> i32;
 pub type Game_CarSetupVm_HandleCommand_t = unsafe extern "C" fn(vm: *mut c_void, cmd: *mut *mut u32);
 pub type Game_CarSetup_SessionFuelLoad_t = unsafe extern "C" fn(setup: *mut c_void) -> f32;
 pub type Game_CareerActivities_AddActivity_t =
@@ -6057,6 +6058,13 @@ pub type Vm_Set_String_t = unsafe extern "C" fn(
     overwrite: c_int,
 ) -> *mut c_void;
 pub type Vm_Set_TabEnabled_t = unsafe extern "C" fn(tabs: usize, node: usize, enabled: u32);
+pub type Vm_Set_UInt_t = unsafe extern "C" fn(
+    registry: *mut c_void,
+    parent_handle: *mut *mut c_void,
+    name: *const c_char,
+    value: *const u8,
+    set_if_exists: i32,
+) -> *mut *mut c_void;
 pub type Vm_SponsorOffer_BuildGoalBindings_t = unsafe extern "C" fn(
     vm: *mut c_void,
     a2: *mut c_void,
@@ -10465,6 +10473,11 @@ pub mod bindings {
     };
     pub const Game_CarSetupVm_FinishLoadSetup: Binding = Binding {
         id: "Game_CarSetupVm_FinishLoadSetup",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_CarSetupVm_GetSelectedModelIndex: Binding = Binding {
+        id: "Game_CarSetupVm_GetSelectedModelIndex",
         kind: "func",
         status: Status::Experimental,
     };
@@ -23850,6 +23863,11 @@ pub mod bindings {
     };
     pub const Vm_Set_TabEnabled: Binding = Binding {
         id: "Vm_Set_TabEnabled",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Set_UInt: Binding = Binding {
+        id: "Vm_Set_UInt",
         kind: "func",
         status: Status::Experimental,
     };

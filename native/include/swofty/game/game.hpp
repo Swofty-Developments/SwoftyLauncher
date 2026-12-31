@@ -372,6 +372,8 @@ using Game_CarSetupVm_Destroy_t = void *(void *self, unsigned int flags);
 inline constexpr fn<"Game_CarSetupVm_Destroy", Game_CarSetupVm_Destroy_t> Game_CarSetupVm_Destroy{}; // L2 experimental
 using Game_CarSetupVm_FinishLoadSetup_t = void(void *vm, void **answer);
 inline constexpr fn<"Game_CarSetupVm_FinishLoadSetup", Game_CarSetupVm_FinishLoadSetup_t> Game_CarSetupVm_FinishLoadSetup{}; // L2 experimental
+using Game_CarSetupVm_GetSelectedModelIndex_t = int32_t(void *vm);
+inline constexpr fn<"Game_CarSetupVm_GetSelectedModelIndex", Game_CarSetupVm_GetSelectedModelIndex_t> Game_CarSetupVm_GetSelectedModelIndex{}; // L2 experimental
 using Game_CarSetupVm_HandleCommand_t = void(void *vm, uint32_t **cmd);
 inline constexpr fn<"Game_CarSetupVm_HandleCommand", Game_CarSetupVm_HandleCommand_t> Game_CarSetupVm_HandleCommand{}; // L2 experimental
 inline constexpr address<"Game_CarSetupVm_Initialise"> Game_CarSetupVm_Initialise{}; // L3 stable
