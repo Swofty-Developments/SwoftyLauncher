@@ -45,8 +45,8 @@ pub fn icon() -> IconName {
 }
 
 const WHAT_IS_SENT: &str = "Your launcher and game logs. They can include folder paths, your hardware, and your \
-                            installed mods and profiles. Your user folder's name is left out of the text files; \
-                            a crash dump can still hold it. Passwords and tokens in the launcher's settings are \
+                            installed mods and profiles. Your user folder's name is left out of folder paths in \
+                            the text files; a crash dump can still hold it. Passwords and tokens in the launcher's settings are \
                             left out.";
 
 /// The dialog sent the logs: the parts and the reference the log server gave.

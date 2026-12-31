@@ -52,20 +52,32 @@ fn ends_here(rest: &[u8]) -> bool {
     }
 }
 
-/// The length of one of `names`, whole or as its 8.3 short name (`USERNA~1`), at the start of `text`.
-fn known(text: &[u8], names: &[String]) -> Option<usize> {
-    names.iter().find_map(|name| {
+/// A name of this computer's user and the stem its 8.3 short name starts with (`USERNA` of `USERNA~1`).
+struct Known<'a> {
+    name: &'a [u8],
+    stem: Vec<u8>,
+}
+
+impl<'a> Known<'a> {
+    fn new(name: &'a str) -> Self {
         let name = name.as_bytes();
-        if starts(text, name) && ends_here(&text[name.len()..]) {
-            return Some(name.len());
-        }
-        let stem: Vec<u8> = name
+        let stem = name
             .iter()
             .copied()
             .filter(|&c| c != b' ' && c != b'.')
             .take(6)
             .collect();
-        if stem.len() < 3 || !starts(text, &stem) || text.get(stem.len()) != Some(&b'~') {
+        Self { name, stem }
+    }
+}
+
+/// The length of one of `names`, whole or as its short name, at the start of `text`.
+fn known(text: &[u8], names: &[Known]) -> Option<usize> {
+    names.iter().find_map(|Known { name, stem }| {
+        if starts(text, name) && ends_here(&text[name.len()..]) {
+            return Some(name.len());
+        }
+        if stem.len() < 3 || !starts(text, stem) || text.get(stem.len()) != Some(&b'~') {
             return None;
         }
         let digits = text[stem.len() + 1..]
@@ -77,10 +89,19 @@ fn known(text: &[u8], names: &[String]) -> Option<usize> {
     })
 }
 
+/// Whether what follows the separators from `at` to `first` is a JSON escape such as `\n`, not the start of a
+/// name: replacing it would leave an escape that doesn't parse. A path in JSON has its backslashes doubled.
+fn escape(text: &[u8], at: usize, first: usize) -> bool {
+    let backslashes = text[at..first].iter().rev().take_while(|&&c| c == b'\\').count();
+    backslashes % 2 == 1 && text.get(first).is_some_and(|c| b"bfnrtu".contains(c))
+}
+
 /// Where the user folder's name is, after the run of separators at `at`: its start and length.
-fn name_after(text: &[u8], at: usize, names: &[String]) -> Option<(usize, usize)> {
+fn name_after(text: &[u8], at: usize, names: &[Known], json: bool) -> Option<(usize, usize)> {
     let first = at + separators(&text[at..]);
-    if let Some(len) = known(&text[first..], names) {
+    if !(json && escape(text, at, first))
+        && let Some(len) = known(&text[first..], names)
+    {
         return Some((first, len));
     }
     let before = at.checked_sub(1).map_or(b' ', |i| text[i]);
@@ -125,6 +146,12 @@ fn name_after(text: &[u8], at: usize, names: &[String]) -> Option<(usize, usize)
 /// `text` with every user folder's name as `<user>`; `None` when it holds none. `names` are the names of this
 /// computer's user, replaced as any part of a path.
 pub(crate) fn hide_user_folders(text: &[u8], names: &[String]) -> Option<Vec<u8>> {
+    hide(text, names, false)
+}
+
+/// [`hide_user_folders`], keeping the escapes of a `json` document whole.
+fn hide(text: &[u8], names: &[String], json: bool) -> Option<Vec<u8>> {
+    let names: Vec<Known> = names.iter().map(|n| Known::new(n)).collect();
     let mut out = Vec::new();
     let mut copied = 0;
     let mut at = 0;
@@ -133,7 +160,7 @@ pub(crate) fn hide_user_folders(text: &[u8], names: &[String]) -> Option<Vec<u8>
             at += 1;
             continue;
         }
-        match name_after(text, at, names) {
+        match name_after(text, at, &names, json) {
             Some((name, len)) => {
                 out.extend_from_slice(&text[copied..name]);
                 out.extend_from_slice(USER);
@@ -174,6 +201,37 @@ pub(super) fn this_user() -> Vec<String> {
     )
 }
 
+/// The variables of a session's `env.txt` that hold the user's name by itself.
+const NAME_VARIABLES: [&[u8]; 4] = [b"USER", b"LOGNAME", b"USERNAME", b"WINEUSERNAME"];
+
+/// `env` with the value of each of those as `<user>`; `None` when it has none.
+fn hide_name_variables(env: &[u8]) -> Option<Vec<u8>> {
+    let mut changed = false;
+    let mut out = Vec::with_capacity(env.len());
+    for line in env.split_inclusive(|&c| c == b'\n') {
+        let end = line.len()
+            - line
+                .iter()
+                .rev()
+                .take_while(|&&c| c == b'\n' || c == b'\r')
+                .count();
+        let equals = line[..end].iter().position(|&c| c == b'=');
+        match equals {
+            Some(i)
+                if NAME_VARIABLES.iter().any(|v| line[..i].eq_ignore_ascii_case(v))
+                    && !matches!(&line[i + 1..end], b"" | USER) =>
+            {
+                out.extend_from_slice(&line[..=i]);
+                out.extend_from_slice(USER);
+                out.extend_from_slice(&line[end..]);
+                changed = true;
+            }
+            _ => out.extend_from_slice(line),
+        }
+    }
+    changed.then_some(out)
+}
+
 /// Hides the user folder in a bundle's text file. Whatever goes wrong, the file stays as it was and its note says
 /// so. A minidump and other binary files stay as they are.
 pub(super) fn clean(entry: &mut Entry, names: &[String]) {
@@ -187,7 +245,13 @@ pub(super) fn clean(entry: &mut Entry, names: &[String]) {
     let failed = if entry.data.starts_with(&[0xff, 0xfe]) || entry.data.starts_with(&[0xfe, 0xff]) {
         Some("it is UTF-16 text")
     } else {
-        match std::panic::catch_unwind(|| hide_user_folders(&entry.data, names)) {
+        let json = ["json", "jsonl"].iter().any(|k| kind.eq_ignore_ascii_case(k));
+        let env = entry.path.rsplit('/').next() == Some("env.txt");
+        let cleaned = std::panic::catch_unwind(|| {
+            let variables = env.then(|| hide_name_variables(&entry.data)).flatten();
+            hide(variables.as_deref().unwrap_or(&entry.data), names, json).or(variables)
+        });
+        match cleaned {
             Ok(Some(data)) => {
                 entry.data = data;
                 None
@@ -306,6 +370,37 @@ mod tests {
         data.push(0);
         let cleaned = hide_user_folders(&data, &[]).unwrap();
         assert_eq!(cleaned, b"\xff\x00\x80 C:\\Users\\<user>\\x \xc3\x28\x00");
+    }
+
+    fn sent(path: &str, data: &str, user: &[&str]) -> String {
+        let mut entry = Entry {
+            path: path.into(),
+            data: data.as_bytes().to_vec(),
+            note: None,
+        };
+        clean(&mut entry, &names(user));
+        String::from_utf8(entry.data).unwrap()
+    }
+
+    #[test]
+    fn env_txt_goes_without_the_variables_that_name_the_user() {
+        let env = "USER=jane\nLOGNAME=jane\r\nUSERNAME=Jane Doe\nWINEUSERNAME=jane\nUSERPROFILE=C:\\users\\steamuser\n\
+                   HOME=/home/jane\nSTEAM_USER=1\nUSER=\nLOGNAME=jo";
+        assert_eq!(
+            sent("sessions/20261020-090000/env.txt", env, &[]),
+            "USER=<user>\nLOGNAME=<user>\r\nUSERNAME=<user>\nWINEUSERNAME=<user>\nUSERPROFILE=C:\\users\\steamuser\n\
+             HOME=/home/<user>\nSTEAM_USER=1\nUSER=\nLOGNAME=<user>"
+        );
+        assert_eq!(sent("game/loader.log", "USER=jane", &[]), "USER=jane");
+    }
+
+    #[test]
+    fn a_json_escape_is_not_taken_for_a_name() {
+        let doc = r#"{"said":"hello\nina and\tina","dir":"E:\\nina\\x"}"#;
+        let cleaned = sent("state/x.json", doc, &["nina", "tina"]);
+        assert_eq!(cleaned, r#"{"said":"hello\nina and\tina","dir":"E:\\<user>\\x"}"#);
+        serde_json::from_str::<serde_json::Value>(&cleaned).unwrap();
+        assert_eq!(sent("game/loader.log", r"E:\nina\x", &["nina"]), r"E:\<user>\x");
     }
 
     #[test]
