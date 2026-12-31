@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopReleaseStartPrompt",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434bb7f5",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434bb7c5-0x1434bb825;xref:0x1434b83e0",
+  "notes": "UpdateMovement: the answer of Game_VehicleAntiStallSystem_IsStartPromptActive at the box release."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_release_start_prompt",
+  "section": ".xtls",
+  "pattern": "E8 ?? ?? ?? ?? 84 C0 74 0A C5 78 2E C7",
+  "match": "0x1434bb7f0",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434bb7f5",
+  "kind": "mid",
+  "expect": "84 C0 74 0A C5 78 2E C7",
+  "names": [
+   "site_Game_PitLane_ManualStopReleaseStartPrompt"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bb7f0",
+    "target": "0x1434bb7f5"
+   },
+   "sigcheck": "passed",
+   "digest": "736fabb9cb98f780c1b38d8d8bfc6ae06be43c5bec5de2788ff77cb3d9ba10ac"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bdd70",
+    "target": "0x1434bdd75"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "f949d7012714ce192f0a11cb8f978480a6117068a89e3403d85d24cd3314933e"
+  }
+ ]
+}

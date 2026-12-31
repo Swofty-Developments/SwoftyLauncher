@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitStopMg_ManualStopUpdate3",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x141033336",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x141033306-0x141033366;xref:0x141032b50",
+  "notes": "pit stop minigame update: feature mask test of a car starting the minigame."
+ },
+ "signature": {
+  "id": "game.pit_stop_mg_manual_stop_update3",
+  "section": ".xtls",
+  "pattern": "4C 8B AE 68 09 00 00 E8 ?? ?? ?? ?? 48 8B 00 40 80 FD 1A 0F 87",
+  "match": "0x14103332a",
+  "anchor": "0xc",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x141033336",
+  "kind": "mid",
+  "expect": "48 8B 00 40 80 FD 1A",
+  "names": [
+   "site_Game_PitStopMg_ManualStopUpdate3"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14103332a",
+    "target": "0x141033336"
+   },
+   "sigcheck": "passed",
+   "digest": "e4ec6951506c35cb2ba6293cd1dc10526fdb5abc72c898acf5c3fcf22d15eb3b"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141033fea",
+    "target": "0x141033ff6"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "0a88af46003b3e141946744f0828433cf84bb3cddf14c349ad630052f55dcc8e"
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitStopMg_ManualStopUpdate2",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1410330f5",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1410330c5-0x141033125;xref:0x141032b50",
+  "notes": "pit stop minigame update: feature mask test after a minigame message."
+ },
+ "signature": {
+  "id": "game.pit_stop_mg_manual_stop_update2",
+  "section": ".xtls",
+  "pattern": "48 8B 00 40 80 FD 1A 0F 87 ?? ?? ?? ?? 48 89 C1 48 BA 00 00 00 00 04 00 00 00 48 21 D1 0F 85 ?? ?? ?? ?? 4C 89 F9 48 C1 E1 04 49 8B 4C 0E 68 80 79 11 02 0F 82 ?? ?? ?? ?? 49 8B 8E 98 02 00 00 4A 83 BC F9 A0 00 00 00 00 0F 85 ?? ?? ?? ?? 48 8B 91 88 00 00 00 4C 8B 81 90 00 00 00 EB 4E C5 78 29 F6",
+  "match": "0x1410330f5",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1410330f5",
+  "kind": "mid",
+  "expect": "48 8B 00 40 80 FD 1A",
+  "names": [
+   "site_Game_PitStopMg_ManualStopUpdate2"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1410330f5",
+    "target": "0x1410330f5"
+   },
+   "sigcheck": "passed",
+   "digest": "24092ab43682936bd467f1f919c842a09b529810d1dca5d34ffef2bec9656bb8"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141033db5",
+    "target": "0x141033db5"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "bf0b0c96306048d1fcb9ae7c420467112666028e634a16a16f5ab499e1700cb5"
+  }
+ ]
+}

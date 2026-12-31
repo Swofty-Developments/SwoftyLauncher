@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopLimitZones2",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434ccedd",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434ccead-0x1434ccf0d;xref:0x1434cc6b0",
+  "notes": "Game_PitLane_UpdateLimitZones second feature mask test (speed check)."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_limit_zones2",
+  "section": ".xtls",
+  "pattern": "E8 ?? ?? ?? ?? 48 85 18 75 6B C5 F8 28 44 24 60",
+  "match": "0x1434cced8",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434ccedd",
+  "kind": "mid",
+  "expect": "48 85 18 75 6B",
+  "names": [
+   "site_Game_PitLane_ManualStopLimitZones2"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434cced8",
+    "target": "0x1434ccedd"
+   },
+   "sigcheck": "passed",
+   "digest": "c45260345c25d8f3e7ca441ddea9ff841dc2050ed1b9ebed02177cad216fdeac"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434cf468",
+    "target": "0x1434cf46d"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "5bfb05f561b30bbe5cf9ce65a6a59e6ad60c0746790e3469c6fc6d9a30ade59b"
+  }
+ ]
+}

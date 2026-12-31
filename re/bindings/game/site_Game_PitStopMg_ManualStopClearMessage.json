@@ -1,0 +1,84 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitStopMg_ManualStopClearMessage",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x14a3d7ea3",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x14a3d7e73-0x14a3d7ed3;xref:0x14a3d7dc0",
+  "notes": "minigame cancel from a bus message of Game_PitStopMg_SubscribeBusMessages: feature mask test of the car."
+ },
+ "signature": {
+  "id": "game.pit_stop_mg_manual_stop_clear_message",
+  "section": ".data1",
+  "pattern": "E8 ?? ?? ?? ?? 48 8B 00 40 80 FD 1A",
+  "match": "0x14a3d7e9e",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x14a3d7ea3",
+  "kind": "mid",
+  "expect": "48 8B 00 40 80 FD 1A",
+  "names": [
+   "site_Game_PitStopMg_ManualStopClearMessage"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ],
+  "func_start": "0x14a3d7dc0",
+  "data1_reason": "the handler body is a protected .data1 body with no .xtls copy"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14a3d7e9e",
+    "target": "0x14a3d7ea3"
+   },
+   "sigcheck": "passed",
+   "digest": "04002c6d587aab4599678f38fcf3700b6ea68add285372a57b92e0cfbf638c68"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14a08d215",
+    "target": "0x14a08d21a"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "9a8809b56244f981240167202d88317edbf505b3a86bbe373d2e26b9e2035fb6"
+  }
+ ]
+}

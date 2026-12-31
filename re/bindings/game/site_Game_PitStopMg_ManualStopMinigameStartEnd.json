@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitStopMg_ManualStopMinigameStartEnd",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1410341c8",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x141034198-0x1410341f8;xref:0x141032b50",
+  "notes": "pit stop minigame update: the first instruction after the start block, where a skipped start continues."
+ },
+ "signature": {
+  "id": "game.pit_stop_mg_manual_stop_minigame_start_end",
+  "section": ".xtls",
+  "pattern": "44 8B 6C 24 6C E9 ?? ?? ?? ?? 48 8D 0D",
+  "match": "0x1410341c8",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1410341c8",
+  "kind": "mid",
+  "expect": "44 8B 6C 24 6C",
+  "names": [
+   "site_Game_PitStopMg_ManualStopMinigameStartEnd"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1410341c8",
+    "target": "0x1410341c8"
+   },
+   "sigcheck": "passed",
+   "digest": "346aa0102254c1ed6a33dcfcb7b54eff5ca691c633f9a3e669de9764be71e9af"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141034e88",
+    "target": "0x141034e88"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "6158de2926bf0225b1d11ecb47cb16bca3c08c2af09bfe9ea268af58b8fe7e4d"
+  }
+ ]
+}

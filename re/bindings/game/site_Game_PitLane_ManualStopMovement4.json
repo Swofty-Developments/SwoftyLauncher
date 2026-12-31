@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement4",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434b88f7",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434b88c7-0x1434b8927;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop feature mask test."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement4",
+  "section": ".xtls",
+  "pattern": "0F 84 ?? ?? ?? ?? 48 8B 9E E8 0A 00 00 E8 ?? ?? ?? ?? 48 85 38 0F 85",
+  "match": "0x1434b88e5",
+  "anchor": "0x12",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434b88f7",
+  "kind": "mid",
+  "expect": "48 85 38 0F 85 7C 2B 00 00",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement4"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434b88e5",
+    "target": "0x1434b88f7"
+   },
+   "sigcheck": "passed",
+   "digest": "58a487b9c5e2f92e58a07d67e3acfc316e44769a83e7edba74ac4c97c0cda689"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bae65",
+    "target": "0x1434bae77"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "f123783bf870610e8b1a5a4be7084e34d49de68a287a58fecac3b8cd2010aea4"
+  }
+ ]
+}

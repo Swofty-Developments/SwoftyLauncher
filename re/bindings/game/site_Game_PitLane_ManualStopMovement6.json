@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement6",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434b8b30",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434b8b00-0x1434b8b60;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop: feature mask pointer kept for later tests."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement6",
+  "section": ".xtls",
+  "pattern": "E8 ?? ?? ?? ?? 48 89 C5 48 8B 44 24 60",
+  "match": "0x1434b8b2b",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434b8b30",
+  "kind": "mid",
+  "expect": "48 89 C5 48 8B 44 24 60",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement6"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434b8b2b",
+    "target": "0x1434b8b30"
+   },
+   "sigcheck": "passed",
+   "digest": "81d60c59fd6cd7ccdbfbd67e1c9d01a508c753b658566802252f0d8f86424631"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bb0ab",
+    "target": "0x1434bb0b0"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "1cc7e44e78418bfc5f1eefc13cfb4094990c625cc40c9962fc8dc84f5262fa67"
+  }
+ ]
+}

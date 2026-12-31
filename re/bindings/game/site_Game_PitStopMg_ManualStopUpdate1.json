@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitStopMg_ManualStopUpdate1",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x141032f91",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x141032f61-0x141032fc1;xref:0x141032b50",
+  "notes": "pit stop minigame update: feature mask test after a minigame message."
+ },
+ "signature": {
+  "id": "game.pit_stop_mg_manual_stop_update1",
+  "section": ".xtls",
+  "pattern": "48 8B 00 40 80 FD 1A 0F 87 ?? ?? ?? ?? 48 89 C1 48 BA 00 00 00 00 04 00 00 00 48 21 D1 0F 85 ?? ?? ?? ?? 40 0F B6 CD",
+  "match": "0x141032f91",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x141032f91",
+  "kind": "mid",
+  "expect": "48 8B 00 40 80 FD 1A",
+  "names": [
+   "site_Game_PitStopMg_ManualStopUpdate1"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141032f91",
+    "target": "0x141032f91"
+   },
+   "sigcheck": "passed",
+   "digest": "4f18c519d7209b58c655be3b1e6ae080dc8c213aecb76421442e0219177b9916"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141033c51",
+    "target": "0x141033c51"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "7a97893b614b1a34db6db2a6646277b94db35ae24ab6d5a689a08af9375cb584"
+  }
+ ]
+}

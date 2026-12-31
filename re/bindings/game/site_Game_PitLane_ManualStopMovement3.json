@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement3",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434b88d5",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434b88a5-0x1434b8905;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop: first use of a feature mask answer."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement3",
+  "section": ".xtls",
+  "pattern": "E8 ?? ?? ?? ?? 48 8B 4C 24 60 4C 8B 31",
+  "match": "0x1434b88d0",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434b88d5",
+  "kind": "mid",
+  "expect": "48 8B 4C 24 60",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement3"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434b88d0",
+    "target": "0x1434b88d5"
+   },
+   "sigcheck": "passed",
+   "digest": "9dbaee603e2f21745764e42b8b962b6b170ca122fb2b4e6c4a7594a4d368f4fc"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bae50",
+    "target": "0x1434bae55"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "c9fc869068b3646be7b775b48f4544c7471e2778ac0719c7c843ff2262aaf465"
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopVehicleExiting",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434bfb31",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434bfb01-0x1434bfb61;xref:0x1434bf980",
+  "notes": "Game_PitLane_VehicleExiting feature mask test."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_vehicle_exiting",
+  "section": ".xtls",
+  "pattern": "74 47 E8 ?? ?? ?? ?? F6 40 04 04 75 3C",
+  "match": "0x1434bfb2a",
+  "anchor": "0x7",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434bfb31",
+  "kind": "mid",
+  "expect": "F6 40 04 04 75 3C",
+  "names": [
+   "site_Game_PitLane_ManualStopVehicleExiting"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bfb2a",
+    "target": "0x1434bfb31"
+   },
+   "sigcheck": "passed",
+   "digest": "1117841eac6d53159e8a9634e635969e63468bb725b0eb65fc8a0636672a8e29"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434c20aa",
+    "target": "0x1434c20b1"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "5ff54f1df571c604ec045607746ca6c49d808d4686801103f8d74c3a74d3f676"
+  }
+ ]
+}

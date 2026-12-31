@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement15",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434bb51e",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434bb4ee-0x1434bb54e;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop feature mask test."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement15",
+  "section": ".xtls",
+  "pattern": "E8 ?? ?? ?? ?? 48 85 38 75 40 48 8B 44 24 58",
+  "match": "0x1434bb519",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434bb51e",
+  "kind": "mid",
+  "expect": "48 85 38 75 40",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement15"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bb519",
+    "target": "0x1434bb51e"
+   },
+   "sigcheck": "passed",
+   "digest": "a4dc894058f3724a9a3da70b8f9c44dff0d4f09d9eadfbf528bf9efb09674803"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bda99",
+    "target": "0x1434bda9e"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "f6d989068d026378ce252d7581d76e346abfd7808a9996bca3bbc5f7d897d13f"
+  }
+ ]
+}

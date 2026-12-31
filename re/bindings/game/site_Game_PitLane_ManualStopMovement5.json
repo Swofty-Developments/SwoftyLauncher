@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement5",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434b898b",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434b895b-0x1434b89bb;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop: feature mask pointer kept for later tests."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement5",
+  "section": ".xtls",
+  "pattern": "E8 ?? ?? ?? ?? 49 89 C1 48 8B 44 24 60",
+  "match": "0x1434b8986",
+  "anchor": "0x5",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434b898b",
+  "kind": "mid",
+  "expect": "49 89 C1 48 8B 44 24 60",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement5"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434b8986",
+    "target": "0x1434b898b"
+   },
+   "sigcheck": "passed",
+   "digest": "d1b9f8019731c083d4f18d02741def4600a33085835a03c0a73b7c0eb9110562"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434baf06",
+    "target": "0x1434baf0b"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "676ef9fbadccc7d4d5a65773d1154f4d9df4cef7397e70a20984abcc6858382d"
+  }
+ ]
+}

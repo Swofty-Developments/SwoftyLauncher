@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement12",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434bac15",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434babf4-0x1434bac45;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop feature mask test."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement12",
+  "section": ".xtls",
+  "pattern": "48 8B 04 C8 48 83 78 20 00 0F 84 ?? ?? ?? ?? 80 BB 00 03 00 00 00 0F 85 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 38 0F 85 ?? ?? ?? ?? 48 8B 44 24 58 48 01 D8 48 83 C0 68 48 8B 00 80 78 11 02 72 1B 48 8B 83 98 02 00 00 48 8B 4C 24 50 48 83 BC C8 A0 00 00 00 00 0F 84 ?? ?? ?? ?? 48 8B 8E 48 0B 00 00 44 89 E2 45 31 C0 45 31 C9 E8 ?? ?? ?? ?? 48 8B 8E 58 0B 00 00 48 8B 41 48 48 8B 49 50 48 29 C1 48 C1 F9 03 48 3B 4C 24 50 0F 86 ?? ?? ?? ?? 48 8B 4C 24 50 48 8B 04 C8 C7 40 18 01 00 00 00 E9 ?? ?? ?? ?? 80 B9 65 03 00 00 00",
+  "match": "0x1434babf4",
+  "anchor": "0x21",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434bac15",
+  "kind": "mid",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement12"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ],
+  "expect": "48 85 38 0F 85 51 0B 00 00"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434babf4",
+    "target": "0x1434bac15"
+   },
+   "sigcheck": "passed",
+   "digest": "135480f468421494467fdc7cf39893137ba95639a37aa719979d0c1ebfe41f8d"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bd174",
+    "target": "0x1434bd195"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "4479be401d589765d31d48b97cfd56a9911e88c3b615e7f0f415002a3515eaab"
+  }
+ ]
+}

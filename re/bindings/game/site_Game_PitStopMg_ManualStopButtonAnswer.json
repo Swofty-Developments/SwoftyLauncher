@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitStopMg_ManualStopButtonAnswer",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1410337c9",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x141033799-0x1410337f9;xref:0x141032b50",
+  "notes": "pit stop minigame update: the answer of the PitStop input query."
+ },
+ "signature": {
+  "id": "game.pit_stop_mg_manual_stop_button_answer",
+  "section": ".xtls",
+  "pattern": "84 C0 0F 84 ?? ?? ?? ?? 4C 8B B6 68 09 00 00",
+  "match": "0x1410337c9",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1410337c9",
+  "kind": "mid",
+  "expect": "84 C0 0F 84 AF 00 00 00",
+  "names": [
+   "site_Game_PitStopMg_ManualStopButtonAnswer"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1410337c9",
+    "target": "0x1410337c9"
+   },
+   "sigcheck": "passed",
+   "digest": "95493a4b3ff7fafc4d5b2aa1c7ed35694767a597d422a099f463e5388e986fa2"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141034489",
+    "target": "0x141034489"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "160f233a1c24237dbe41e8c4c112bb9b3b50fe3062648ec24aa510c61ed2827c"
+  }
+ ]
+}

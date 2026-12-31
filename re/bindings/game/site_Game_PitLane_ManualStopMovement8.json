@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement8",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434b8eb8",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434b8e88-0x1434b8ee8;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop: the mask test ahead of Game_PitLane_BuildBoxExitSpline."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement8",
+  "section": ".xtls",
+  "pattern": "48 85 38 75 0B 48 89 F1 44 89 E2 E8",
+  "match": "0x1434b8eb8",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434b8eb8",
+  "kind": "mid",
+  "expect": "48 85 38 75 0B",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement8"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434b8eb8",
+    "target": "0x1434b8eb8"
+   },
+   "sigcheck": "passed",
+   "digest": "781360dafe25f7d39dfabd308990eb41108257cbdacf36bde3f3d5575f8cf239"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bb438",
+    "target": "0x1434bb438"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "01ed3f85e164547b62add4800d7bbe5a79c5119ec4e22d1ca5e1dfa7460604e6"
+  }
+ ]
+}

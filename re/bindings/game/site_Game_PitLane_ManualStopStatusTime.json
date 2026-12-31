@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopStatusTime",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434bcae8",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434bcab8-0x1434bcb18;xref:0x1434bc540",
+  "notes": "Game_Pitlane_SetVehicleStatus: the mask test that picks the stop time reported."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_status_time",
+  "section": ".xtls",
+  "pattern": "31 C9 4C 85 30 0F 95 C1 48 8B 46 48",
+  "match": "0x1434bcae8",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434bcae8",
+  "kind": "mid",
+  "expect": "31 C9 4C 85 30",
+  "names": [
+   "site_Game_PitLane_ManualStopStatusTime"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bcae8",
+    "target": "0x1434bcae8"
+   },
+   "sigcheck": "passed",
+   "digest": "9034362e51c0ae004104cbfdceddf0242c421e2234cc0110dbbfae17385ec299"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bf068",
+    "target": "0x1434bf068"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "239cf27e331eea17e20a1b1296db24376174ccbbfc6f5e5d4c94ae994addd5bd"
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitStopMg_ManualStopClear",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x141035363",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x141035333-0x141035393;xref:0x141035290",
+  "notes": "Game_PostAndClearFlaggedSlots_141035290 (minigame cancel): feature mask test of the car."
+ },
+ "signature": {
+  "id": "game.pit_stop_mg_manual_stop_clear",
+  "section": ".xtls",
+  "pattern": "48 8B 00 40 80 FD 1A 77 84 48 89 C1",
+  "match": "0x141035363",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x141035363",
+  "kind": "mid",
+  "expect": "48 8B 00 40 80 FD 1A",
+  "names": [
+   "site_Game_PitStopMg_ManualStopClear"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141035363",
+    "target": "0x141035363"
+   },
+   "sigcheck": "passed",
+   "digest": "e575de6c704652fe26c009406a85e1de986b8a770d5d88187eac3c07379a614e"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141036023",
+    "target": "0x141036023"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "649c110fc302b10fa0e105c872f9ba95bbfbc52ffc929034e1a1fb3cc2582a42"
+  }
+ ]
+}

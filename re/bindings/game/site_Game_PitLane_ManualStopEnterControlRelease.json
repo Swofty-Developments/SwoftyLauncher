@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopEnterControlRelease",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434cc06b",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434cc04e-0x1434cc09b;xref:0x1434cbf30",
+  "notes": "Game_PitLane_EnterControlRelease feature mask test."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_enter_control_release",
+  "section": ".xtls",
+  "pattern": "48 39 F9 0F 86 ?? ?? ?? ?? 48 8B 04 F8 48 83 78 20 00 0F 84 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 00 80 FB 1A 77 77 48 B9 00 00 00 00 04 00 00 00 48 21 C1 75 68 4A 8D 04 36 48 83 C0 68 48 8B 00 80 78 11 02 72 70 48 8B 86 98 02 00 00 48 83 BC F8 A0 00 00 00 00 75 5E 48 8B 88 88 00 00 00 48 8B 90 90 00 00 00 EB 09 41 38 D9 74 41 48 83 C1 08 48 39 D1 74 40 4C 8B 01 4D 85 C0 74 EF 4D 8B 50 18 41 B1 FF 4D 85 D2 74 DE 4D 8B 52 58 4D 85 D2 74 D5 45 0F B6 8A E8 00 00 00 EB CB 48 0F BA E0 22 73 12 48 83 C4 28 5B 5F 5E 41 5E C3 4C 89 84 F8 A0 00 00 00 80 3D ?? ?? ?? ?? 01",
+  "match": "0x1434cc04e",
+  "anchor": "0x1d",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434cc06b",
+  "kind": "mid",
+  "names": [
+   "site_Game_PitLane_ManualStopEnterControlRelease"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ],
+  "expect": "48 8B 00 80 FB 1A"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434cc04e",
+    "target": "0x1434cc06b"
+   },
+   "sigcheck": "passed",
+   "digest": "740c5f3b08163db2b31b9c8fcdaee028a93e59781bd37b40e3138c6cb1310e3a"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434ce5de",
+    "target": "0x1434ce5fb"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "409e24781b33e432d684e3acb4693c1c46ee5bb61586e08f112e220dc94a5e47"
+  }
+ ]
+}

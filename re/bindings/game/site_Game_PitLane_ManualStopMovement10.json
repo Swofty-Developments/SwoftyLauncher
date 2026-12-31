@@ -1,0 +1,82 @@
+{
+ "schema": 1,
+ "name": "site_Game_PitLane_ManualStopMovement10",
+ "table": "globals",
+ "author": "pit-manual",
+ "row": {
+  "addr": "0x1434b9275",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:own disasm 0x1434b9245-0x1434b92a5;xref:0x1434b83e0",
+  "notes": "UpdateMovement car loop feature mask test."
+ },
+ "signature": {
+  "id": "game.pit_lane_manual_stop_movement10",
+  "section": ".xtls",
+  "pattern": "C6 80 05 01 00 00 01 48 8B 9E E8 0A 00 00 E8 ?? ?? ?? ?? 48 85 38 0F 85",
+  "match": "0x1434b9262",
+  "anchor": "0x13",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x1434b9275",
+  "kind": "mid",
+  "expect": "48 85 38 0F 85 BA 04 00 00",
+  "names": [
+   "site_Game_PitLane_ManualStopMovement10"
+  ],
+  "verified": [
+   {
+    "build": "d873a1c8d2044cef",
+    "date": "2026-12-31",
+    "by": "pit-manual",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/hooks/pit_manual.cpp"
+  ]
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434b9262",
+    "target": "0x1434b9275"
+   },
+   "sigcheck": "passed",
+   "digest": "d11ecc85766eb4c52539ae310bc401c8497a76998412393da12c047e33162401"
+  },
+  {
+   "by": "pit-manual",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1434bb7e2",
+    "target": "0x1434bb7f5"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "a8a9d9c1091c14c6fe5a5c063bde817275a5060a1f3c6486ccfcdbed59c46c91"
+  }
+ ]
+}
