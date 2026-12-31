@@ -105,7 +105,7 @@ A row with 0 seats takes them from the line-ups in `entrant_list_references`, as
 |---|---|
 | `driver`, `team`, `vehicle` | Rows of `entrants.drivers`, `entrants.teams` and `entrants.vehicles` |
 | `car_number` | The number, 255 for none of its own |
-| `team_position` | The place in the team. -1 in most rows |
+| `team_position` | The place in the team: 0 or 1 in most rows, -1 in others |
 | `driver_customisation` | Helmet, suit and gloves |
 | `vehicle_customisation` | The livery |
 | `entrant_reference` | A row of `entrants.entrant_lists.entrants` that fills the empty fields |
