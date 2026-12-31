@@ -25,6 +25,7 @@
 | [Condition tables](/reference/gamedb/condition-tables) | The conditions behind emails, interviews and events, and every kind of game value they can ask for |
 | [Attribute and effect tables](/reference/gamedb/effect-tables) | The attributes a career keeps, and the triggers, mods and effects that change them |
 | [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
+| [Accolade and recognition tables](/reference/gamedb/accolade-tables) | Milestones of drivers and teams, how a team values its drivers, and the rows a new driver or team needs |
 | [Rivalry tables](/reference/gamedb/rivalry-tables) | When a career rivalry starts, how it grows and when it is won, with the stock values |
 | [Invitational event tables](/reference/gamedb/invitational-tables) | The invitational events of the career: kinds, tracks, time limits and settings, with the stock values |
 

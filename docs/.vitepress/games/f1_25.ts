@@ -342,6 +342,7 @@ export default {
                     { text: "Condition tables", link: "/reference/gamedb/condition-tables", icon: "file" },
                     { text: "Attribute and effect tables", link: "/reference/gamedb/effect-tables", icon: "file" },
                     { text: "Objective and accolade tables", link: "/reference/gamedb/objective-tables", icon: "file" },
+                    { text: "Accolade and recognition tables", link: "/reference/gamedb/accolade-tables", icon: "file" },
                     { text: "Rivalry tables", link: "/reference/gamedb/rivalry-tables", icon: "file" },
                     { text: "Invitational event tables", link: "/reference/gamedb/invitational-tables", icon: "file" },
                   ],
