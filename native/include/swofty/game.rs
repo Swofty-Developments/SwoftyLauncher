@@ -25858,6 +25858,11 @@ pub mod bindings {
         kind: "call",
         status: Status::Experimental,
     };
+    pub const site_Game_CameraPosePublished: Binding = Binding {
+        id: "site_Game_CameraPosePublished",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_CameraTargetKeyReadA: Binding = Binding {
         id: "site_Game_CameraTargetKeyReadA",
         kind: "site",
