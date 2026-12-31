@@ -118,7 +118,7 @@ struct ManualStop {
     Minigame minigame;
     Release release;
     bool allowed;   // the settings can act now
-    bool active;    // the car's stop runs as manual
+    bool active;    // the game is being answered "manual" for the car now
 };
 
 Result set_manual_stop(uint32_t vehicle, bool on, Minigame minigame = Minigame::play);
@@ -136,7 +136,7 @@ std::optional<ManualStop> manual_stop(uint32_t vehicle);
 - **press_for_me**: it runs, and the core answers its PitStop press.
 - **skip**: it does not start.
 
-`set_release` changes what the box release waits for once the crew is done. `no_wait` drops the wait for the anti-stall start prompt; `no_wait_ignore_traffic` also releases the car into passing traffic, so it can be hit.
+`set_release` changes what the box release waits for once the crew is done. `no_wait` drops the wait for the anti-stall start prompt; `no_wait_ignore_traffic` also releases the car into passing traffic, so it can be hit. Both act only while the player has the car, so not on a stop the AI drives.
 
 `set_manual_stop` never changes a stop that is under way:
 
@@ -146,11 +146,11 @@ std::optional<ManualStop> manual_stop(uint32_t vehicle);
 | on, while the AI already drives the car through the pit lane or box | the automatic stop ends as usual; manual from the next pit entry |
 | off, in the middle of a manual stop | that stop stays manual; automatic from the next pit entry |
 
-Until the change takes effect `on` shows what was asked for and `active` what the car runs. A car the AI drives gets the game's own behaviour whatever is set, so the game's handover back to the player always happens.
+Until the change takes effect `on` shows what was asked for and `active` what the car runs. What a stop was started as holds until the car is back on track or in the garage, even if the session can no longer be judged (a car retiring in split screen, say). `active` is false while the session is refused or the AI drives the car. A car the AI drives gets the game's own behaviour whatever is set, so the game's handover back to the player always happens.
 
 **Known limit.** The game has one handover of a car to the AI, with the pit lane flag, that does not look at the manual setting, and what starts it is not known. If it takes a manual car during a stop, the game handles that car as automatic until it gives it back, and the stop may not be counted as it would be by hand. The core log says so once under `[pit manual]`.
 
-Both settings clear when a new session starts, so set them after it has started. Nothing in the game is hooked until the first call that turns one on. The core installs all its hooks or none: on a build where one is missing the set calls answer `unavailable`, and the core log names it under `[pit manual]`. Both calls need the live state (telemetry).
+Both settings clear when a new session starts, so set them after it has started. Those of an add-on that is switched off, or has had a handler detached for faulting, clear when the car's stop ends at the latest. Nothing in the game is hooked until the first call that turns one on. The core installs all its hooks or none: on a build where one is missing the set calls answer `unavailable`, and the core log names it under `[pit manual]`. Both calls need the live state (telemetry).
 
 ## Pit page rows
 

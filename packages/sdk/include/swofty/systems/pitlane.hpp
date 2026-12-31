@@ -75,7 +75,7 @@ struct ManualStop {
     Minigame minigame;
     Release release;
     bool allowed; // the settings can act now
-    bool active;  // the car's stop runs as manual; differs from on during a stop the change came too late for
+    bool active;  // the car's reads get the manual answer now; false while refused or the AI drives it
 };
 
 // Makes the car's pit stop manual (the player drives the pit lane and box) or hands it back to the game. unavailable on

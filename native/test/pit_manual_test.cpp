@@ -125,6 +125,103 @@ static void stops()
     CHECK(!pm::has_wheel(true, 1) && !pm::has_wheel(false, 0));
 }
 
+static void answers()
+{
+    pm::Table t;
+    bool session = true;
+    std::optional<bool> has = true;
+    auto player = [&] { return has; };
+    auto live = [&] { return session; };
+    CHECK(!t.answer(3, player, live) && !t.active(3, player, live));
+    t.on_status(3, 1);
+    t.set_manual(3, true, pm::Minigame::skip);
+    CHECK(t.answer(3, player, live) && t.active(3, player, live));
+    session = false;
+    CHECK(!t.answer(3, player, live) && !t.active(3, player, live));
+    session = true;
+    has = false;
+    CHECK(!t.answer(3, player, live) && !t.active(3, player, live));
+    has = std::nullopt;
+    CHECK(!t.answer(3, player, live));
+
+    has = true;
+    CHECK(t.answer(3, player, live));
+    t.on_status(3, 2);
+    session = false;
+    CHECK(t.answer(3, player, live) && t.active(3, player, live));
+    has = std::nullopt;
+    CHECK(t.answer(3, player, live));
+    has = false;
+    CHECK(!t.answer(3, player, live) && !t.active(3, player, live));
+    has = true;
+    CHECK(t.answer(3, player, live));
+    t.on_status(3, 1);
+    CHECK(!t.answer(3, player, live));
+
+    t.on_status(3, 2);
+    session = true;
+    CHECK(!t.answer(3, player, live) && !t.active(3, player, live));
+    t.end_stops();
+    CHECK(t.requested(3) && t.status(3) == 0 && t.answer(3, player, live));
+    t.on_status(3, 4);
+    t.reset_all();
+    CHECK(!t.requested(3) && !t.answer(3, player, live));
+    t.set_manual(3, true, pm::Minigame::play);
+    t.on_status(3, 4);
+    CHECK(t.answer(3, player, live));
+}
+
+static void release_waits()
+{
+    pm::Table t;
+    bool session = true;
+    std::optional<bool> has = true;
+    auto player = [&] { return has; };
+    auto live = [&] { return session; };
+    CHECK(!t.drops_wait(3, true, player, live) && !t.drops_wait(3, false, player, live));
+    t.set_release(3, pm::Release::no_wait);
+    CHECK(t.drops_wait(3, false, player, live) && !t.drops_wait(3, true, player, live));
+    t.set_release(3, pm::Release::no_wait_ignore_traffic);
+    CHECK(t.drops_wait(3, false, player, live) && t.drops_wait(3, true, player, live));
+    has = false;
+    CHECK(!t.drops_wait(3, false, player, live) && !t.drops_wait(3, true, player, live));
+    has = std::nullopt;
+    CHECK(!t.drops_wait(3, false, player, live));
+    has = true;
+    session = false;
+    CHECK(!t.drops_wait(3, true, player, live));
+    t.reset_all();
+    session = true;
+    CHECK(!t.drops_wait(3, false, player, live));
+}
+
+static void owners()
+{
+    pm::Table t;
+    pm::Owners o;
+    bool on = true;
+    auto switched_on = [&](const std::string &) { return on; };
+    t.set_manual(3, true, pm::Minigame::play);
+    t.set_release(3, pm::Release::no_wait);
+    o.manual(3, "a");
+    o.release(3, "b");
+    CHECK(o.sweep(t, 3, switched_on).empty() && t.requested(3) && t.release(3) == pm::Release::no_wait);
+    o.faulted("a");
+    CHECK(o.sweep(t, 3, switched_on) == "a" && !t.requested(3) && t.release(3) == pm::Release::no_wait);
+    on = false;
+    CHECK(o.sweep(t, 3, switched_on) == "b" && t.release(3) == pm::Release::game);
+    t.set_manual(3, true, pm::Minigame::play);
+    o.manual(3, "");
+    CHECK(o.sweep(t, 3, switched_on).empty() && t.requested(3));
+
+    on = true;
+    t.on_status(3, 4);
+    o.manual(3, "a");
+    CHECK(o.sweep(t, 3, switched_on) == "a" && !t.requested(3) && t.manual(3));
+    t.on_status(3, 1);
+    CHECK(!t.manual(3));
+}
+
 static void install()
 {
     int prepared = 0, enabled = 0, removed = 0;
@@ -149,6 +246,9 @@ int main()
     sessions();
     table();
     stops();
+    answers();
+    release_waits();
+    owners();
     install();
     if (g_fail)
         return 1;

@@ -4,6 +4,7 @@
 #include "core/runtime/settings.hpp"
 #include "core/frontend/main_menu.hpp"
 #include "core/frontend/tt_blocked.hpp"
+#include "core/hooks/pit_manual.hpp"
 #include "core/hud/toast.hpp"
 #include "core/services/lap_host.hpp"
 #include "core/render/badges/badge_images.hpp"
@@ -423,6 +424,7 @@ void session_emit(const session_life::Emit &e)
             [] {
                 lap_host::session_end();
                 phys_nonfinite_session_end();
+                swofty_core::hooks::pit_manual::session_ended();
             },
             [&e] {
                 swofty::log("[events] session.end (%s)", e.reason == session_life::END_RESTART  ? "restart"

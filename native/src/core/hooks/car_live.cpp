@@ -353,11 +353,13 @@ void d_pit_status(void *lane, uint8_t vehicle, uint32_t status)
                mem::read(entry + PITLANE_STOPS, stops);
     };
     bool known = vehicle < MAX_PIT_CARS && read_entry(before, stops_before);
+    pit_manual::status_changing(true);
     g_pit->original<void>(lane, vehicle, status);
+    pit_manual::status_changing(false);
     if (!known || !read_entry(after, stops_after) || after == before)
         return;
     pit_hold::on_status(vehicle, before, after);
-    pit_manual::on_status(vehicle, after);
+    pit_manual::on_status(vehicle, after, reinterpret_cast<uintptr_t>(lane) + PITLANE_STATUS_TABLE + uintptr_t(vehicle) * 16);
     events::session_pit(vehicle, before, after);
     if (stops_after != stops_before)
         events::session_pit_stop(vehicle, stops_after);
@@ -1102,6 +1104,15 @@ bool keep_front_wing_hits(WingAround around)
 }
 
 bool pit_status_hooked() { return g_pit && g_pit->installed(); }
+
+bool read_pit_slot(uintptr_t slot, uint32_t &status)
+{
+    uintptr_t entry = 0;
+    if (!mem::read(slot, entry))
+        return false;
+    status = 0;
+    return !entry || mem::read(entry + PITLANE_STATUS, status);
+}
 
 void arm_car_points()
 {

@@ -139,6 +139,8 @@ int session_control_mode(uint32_t car, uint32_t *mode) { return Points::op_contr
 
 void arm_session_points() { Points::arm(); }
 
+bool session_start_hooked() { return Points::rules_init && Points::rules_init->installed(); }
+
 }
 
 extern "C" __declspec(dllexport) const SwoftySessionOps *SwoftyCoreSessionOps(void) { return &swofty_core::hooks::g_ops; }

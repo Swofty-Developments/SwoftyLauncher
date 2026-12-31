@@ -6,6 +6,7 @@
 #include "core/hooks/hooks.hpp"
 #include "core/hooks/pit_manual_logic.hpp"
 #include "core/runtime/runtime.hpp"
+#include "core/runtime/settings.hpp"
 
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
@@ -41,6 +42,10 @@ namespace {
 namespace mem = swofty::mem;
 
 Table table;
+Owners owners;
+// Where the lane keeps each car's status, as last seen at a change of it.
+std::atomic<uintptr_t> slots[CARS];
+thread_local bool status_changing_here = false;
 
 enum class Car : uint8_t { r12, r13, rbx, rbp, rdi, rsi, record, stack };
 
@@ -90,21 +95,66 @@ uint32_t allowed_cars()
 
 bool live(uint32_t car) { return car < CARS && (allowed_cars() >> car & 1u); }
 
-bool player_drives(uint32_t car)
+std::optional<bool> player_has(uint32_t car)
 {
     uint32_t mode = 0;
-    bool read = session_control_mode(car, &mode) == SWOFTY_ASSET_OK;
-    if (has_wheel(read, mode))
-        return true;
-    if (read && table.first_takeover(car))
-        swofty::log("[pit manual] car %u: the AI has it during a manual stop; the game handles the car as automatic until "
-                    "it is handed back",
-                    car);
-    return false;
+    if (session_control_mode(car, &mode) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return has_wheel(true, mode);
+}
+
+void apply_status(uint32_t car, uint32_t status)
+{
+    auto drop = [car] {
+        std::string addon = owners.sweep(table, car, [](const std::string &a) { return settings_addon_on(a.c_str()); });
+        if (!addon.empty())
+            swofty::log("[pit manual] car %u: the settings of %s are cleared, as it is off or has crashed", car, addon.c_str());
+    };
+    if (between_stops(table.status(car)))
+        drop();
+    table.on_status(car, status);
+    if (between_stops(status))
+        drop();
+}
+
+// A flashback, or the car leaving the session, moves its status without the game's status function. Left alone
+// inside that function, whose own reads still belong to the status it came from.
+void follow(uint32_t car)
+{
+    if (car >= CARS || status_changing_here)
+        return;
+    uintptr_t slot = slots[car];
+    uint32_t status = 0;
+    if (slot && read_pit_slot(slot, status) && status <= 15 && status != table.status(car))
+        apply_status(car, status);
 }
 
 // Whether the car's reads get the manual answer now.
-bool answers(uint32_t car) { return table.manual(car) && live(car) && player_drives(car); }
+bool answers(uint32_t car)
+{
+    follow(car);
+    std::optional<bool> has;
+    bool manual = table.answer(car, [&] { return has = player_has(car); }, [car] { return live(car); });
+    if (has == false && table.first_takeover(car))
+        swofty::log("[pit manual] car %u: the AI has it during a manual stop; the game handles the car as automatic until "
+                    "it is handed back",
+                    car);
+    return manual;
+}
+
+bool drops_wait(uint32_t car, bool traffic)
+{
+    follow(car);
+    return table.drops_wait(car, traffic, [car] { return player_has(car); }, [car] { return live(car); });
+}
+
+// The add-on the call came from, or "" when it is none that can be switched off.
+std::string asking(const void *from)
+{
+    std::string dll;
+    std::string addon = settings_addon(from, dll);
+    return !addon.empty() && settings_addon_on(addon.c_str()) ? addon : std::string();
+}
 
 uint32_t car_of(const safetyhook::Context &c, Car from)
 {
@@ -224,15 +274,13 @@ void button_answer(safetyhook::Context &c)
 
 void release_traffic(safetyhook::Context &c)
 {
-    uint32_t car = car_of(c, Car::r12);
-    if (table.release(car) == Release::no_wait_ignore_traffic && live(car))
+    if (drops_wait(car_of(c, Car::r12), true))
         c.rax &= ~uintptr_t(0xff);
 }
 
 void release_prompt(safetyhook::Context &c)
 {
-    uint32_t car = car_of(c, Car::r12);
-    if (table.release(car) != Release::game && live(car))
+    if (drops_wait(car_of(c, Car::r12), false))
         c.rax &= ~uintptr_t(0xff);
 }
 
@@ -274,6 +322,12 @@ class ManualGuard final : public swofty_core::guards::OnDemandGuard {
         if (!pit_status_hooked()) {
             swofty::log("[pit manual] unavailable: the pit status hook is not installed, so no change could wait for a "
                         "stop to end");
+            return false;
+        }
+        // reset() comes from the rule manager's start; without it settings would outlive their session.
+        if (!session_start_hooked()) {
+            swofty::log("[pit manual] unavailable: the session start hook is not installed, so no setting could clear "
+                        "with its session");
             return false;
         }
         uintptr_t at[SITES] = {};
@@ -321,6 +375,7 @@ int set_manual_stop(uint32_t car, uint32_t on, uint32_t minigame)
             return r;
     }
     bool before = table.requested(car);
+    owners.manual(car, on ? asking(__builtin_return_address(0)) : std::string());
     table.set_manual(car, on != 0, Minigame(minigame));
     if (before != (on != 0))
         swofty::log("[pit manual] car %u: manual pit stop %s%s", car, on ? "on" : "off",
@@ -336,6 +391,7 @@ int set_release(uint32_t car, uint32_t release)
         if (int r = refuse_or_install(car); r != SWOFTY_ASSET_OK)
             return r;
     }
+    owners.release(car, release ? asking(__builtin_return_address(0)) : std::string());
     table.set_release(car, Release(release));
     return SWOFTY_ASSET_OK;
 }
@@ -348,18 +404,38 @@ int read(uint32_t car, SwoftyManualStop *out)
     std::memset(out, 0, size);
     out->version = 1;
     out->size = size;
+    follow(car);
     out->on = table.requested(car);
-    out->active = table.manual(car);
+    out->active = table.active(car, [car] { return player_has(car); }, [car] { return live(car); });
     out->minigame = uint32_t(table.requested_minigame(car));
     out->release = uint32_t(table.release(car));
     out->allowed = allowed_cars() >> car & 1u;
     return SWOFTY_ASSET_OK;
 }
 
-void on_status(uint32_t car, uint32_t status) { table.on_status(car, status); }
+void status_changing(bool on) { status_changing_here = on; }
+
+void on_status(uint32_t car, uint32_t status, uintptr_t slot)
+{
+    if (car >= CARS)
+        return;
+    slots[car] = slot;
+    apply_status(car, status);
+}
+
+void addon_faulted(const std::string &addon) { owners.faulted(addon); }
+
+void session_ended()
+{
+    for (auto &slot : slots)
+        slot = 0;
+    table.end_stops();
+}
 
 void reset()
 {
+    for (auto &slot : slots)
+        slot = 0;
     table.reset_all();
     std::lock_guard<std::mutex> g(verdict_lock);
     verdict_at = 0;

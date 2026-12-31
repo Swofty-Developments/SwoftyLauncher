@@ -43,6 +43,9 @@ int session_control_mode(uint32_t car, uint32_t *mode);
 void arm_car_points();
 // Whether the hook that reports every change of a car's pit status is in.
 bool pit_status_hooked();
+// The pit status at a car's slot of the lane (lane + table + car * 16): 0 when the slot holds no car.
+bool read_pit_slot(uintptr_t slot, uint32_t &status);
+bool session_start_hooked();
 void set_records(RecordFn fn);
 void window_stage();
 void drop_module(void *module);
