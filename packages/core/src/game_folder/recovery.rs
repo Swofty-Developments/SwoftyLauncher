@@ -275,6 +275,9 @@ pub struct Unfinished {
     pub lines: Vec<String>,
     /// Why what an unfinished session left could not all be put back.
     pub stuck: Vec<String>,
+    /// The folder offline play staged its files in is gone and this one does not hold them, so a restore
+    /// refuses too.
+    pub folder_moved: bool,
 }
 
 pub const SKIPPED_RUNNING: &str = "F1 25 is running";
@@ -302,6 +305,8 @@ pub fn recover_unfinished(data: &Path, game: &Game, game_running: &dyn Fn() -> b
     let mut out = Unfinished {
         lines: r.lines(),
         stuck: r.problems.clone(),
+        // The only refusal of its own: a file that can't be read is an I/O error.
+        folder_moved: !r.complete() && matches!(relocate_offline(data, &game.dir), Err(Error::Other(_))),
         ..Unfinished::default()
     };
     // A journal of a drive that is unplugged waits for it; one whose game is there should have been rolled back.

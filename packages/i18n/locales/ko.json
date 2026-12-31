@@ -1,5 +1,8 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "사용자 이름으로 친구를 추가해서 채팅하고 누가 팀을 운영 중인지 확인하세요.",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and it can't be put back from here: {why}. Put that F1 25 folder back where it was, or choose the right one, then start Swofty Launcher again.": "이전 Swofty 세션이 F1 25 폴더를 되돌리지 않은 채 끝났고, 여기서는 되돌릴 수 없습니다: {why}. 그 F1 25 폴더를 원래 위치로 옮기거나 올바른 폴더를 선택한 다음 Swofty Launcher를 다시 시작하세요.",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.": "이전 Swofty 세션이 F1 25 폴더를 되돌리지 않은 채 끝났고, 방금 되돌리기도 마치지 못했습니다: {why}. F1 25를 종료한 다음 아래의 게임 폴더 복원을 사용하세요.",
+  "An earlier session was not put back": "이전 세션이 원래대로 되돌려지지 않았습니다",
   "_language": "한국어",
   "See F1 25's own menus while it starts": "시작하는 동안 F1 25의 메뉴를 봅니다",
   "Show F1 25": "F1 25 보기",

@@ -1,4 +1,6 @@
 {
+  "An earlier Swofty session ended without putting the F1 25 folder back, and it can't be put back from here: {why}. Put that F1 25 folder back where it was, or choose the right one, then start Swofty Launcher again.": "Eine frühere Swofty-Sitzung endete, ohne den F1-25-Ordner zurückzusetzen, und von hier aus lässt er sich nicht zurücksetzen: {why}. Lege diesen F1-25-Ordner wieder an seinen alten Platz oder wähle den richtigen aus und starte dann den Swofty Launcher neu.",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.": "Eine frühere Swofty-Sitzung endete, ohne den F1-25-Ordner zurückzusetzen, und das Zurücksetzen gerade eben wurde nicht fertig: {why}. Schließe F1 25 und nutze dann unten „Spielordner wiederherstellen“.",
   "An earlier session was not put back": "Eine frühere Sitzung wurde nicht zurückgesetzt",
   "_language": "Deutsch",
   "See F1 25's own menus while it starts": "Die Menüs von F1 25 während des Starts sehen",

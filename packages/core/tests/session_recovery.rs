@@ -1008,7 +1008,7 @@ fn launcher_start_restores_an_unfinished_session_and_touches_no_save() {
 
     let done = recovery::recover_unfinished(&f.data, &game, &|| false).unwrap();
     assert_eq!((done.skipped, &done.stuck), (None, &Vec::new()), "{done:?}");
-    assert!(!done.lines.is_empty());
+    assert!(!done.lines.is_empty() && !done.folder_moved);
     assert_eq!(f.snapshot(), original);
     assert_eq!(std::fs::read_to_string(&save).unwrap(), "career");
 }
@@ -1063,4 +1063,5 @@ fn launcher_start_says_what_it_could_not_put_back() {
             .any(|p| p.contains("doesn't hold the files it placed")),
         "{done:?}"
     );
+    assert!(done.folder_moved, "{done:?}");
 }

@@ -1,6 +1,9 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "通过用户名添加好友，和他们聊天，看看谁正在管理车队。",
   "Also update the addons that are off in your profile when Play updates addons. Turned off, only the addons that are on are updated.": "当“开始游戏”更新插件时，也更新配置中已关闭的插件。关闭后，只更新已开启的插件。",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and it can't be put back from here: {why}. Put that F1 25 folder back where it was, or choose the right one, then start Swofty Launcher again.": "之前的 Swofty 会话结束时没有还原 F1 25 文件夹，而且无法从这里还原：{why}。请把该 F1 25 文件夹放回原处，或选择正确的文件夹，然后重新启动 Swofty Launcher。",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.": "之前的 Swofty 会话结束时没有还原 F1 25 文件夹，刚才的还原也没有完成：{why}。请关闭 F1 25，然后使用下方的“恢复游戏文件夹”。",
+  "An earlier session was not put back": "之前的会话未被还原",
   "Cancel build was pressed on this PC": "在这台电脑上按下了“取消构建”",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "正在为你所在的房间构建 F1 25。如果取消，游戏不会启动，房间会一直等到你在房间页面按下“重试”。",
   "See F1 25's own menus while it starts": "在启动时查看 F1 25 自己的菜单",

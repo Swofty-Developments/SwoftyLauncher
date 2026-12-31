@@ -136,7 +136,7 @@ impl Shell {
                         .min_w_0()
                         .truncate()
                         .child(match self.launching.game_edited {
-                            Some(Edited::Unfinished(_)) => tr("An earlier session was not put back"),
+                            Some(Edited::Unfinished { .. }) => tr("An earlier session was not put back"),
                             _ => tr("Your game files were edited"),
                         }),
                 )

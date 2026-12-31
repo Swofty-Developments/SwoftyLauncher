@@ -1,6 +1,9 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "Добавьте друзей по имени пользователя, чтобы общаться и видеть, кто сейчас руководит командой.",
   "Also update the addons that are off in your profile when Play updates addons. Turned off, only the addons that are on are updated.": "Обновлять и аддоны, выключенные в профиле, когда «Играть» обновляет аддоны. Если выключено, обновляются только включённые аддоны.",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and it can't be put back from here: {why}. Put that F1 25 folder back where it was, or choose the right one, then start Swofty Launcher again.": "Прошлый сеанс Swofty завершился, не восстановив папку F1 25, и отсюда восстановить её нельзя: {why}. Верните эту папку F1 25 на прежнее место или выберите правильную, затем снова запустите Swofty Launcher.",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.": "Прошлый сеанс Swofty завершился, не восстановив папку F1 25, и восстановить её сейчас не удалось до конца: {why}. Закройте F1 25 и нажмите «Восстановить папку игры» ниже.",
+  "An earlier session was not put back": "Прошлый сеанс не был восстановлен",
   "Cancel build was pressed on this PC": "На этом ПК нажали «Отменить сборку»",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "F1 25 собирается для комнаты, в которой вы находитесь. Если отменить, игра не запустится, и комната будет ждать, пока вы не нажмёте «Повторить» на её странице.",
   "See F1 25's own menus while it starts": "Показать меню F1 25 во время запуска",

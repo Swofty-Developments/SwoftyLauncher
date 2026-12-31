@@ -1,5 +1,8 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "Adicione amigos pelo nome de usuário para conversar e ver quem está comandando uma equipe.",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and it can't be put back from here: {why}. Put that F1 25 folder back where it was, or choose the right one, then start Swofty Launcher again.": "Uma sessão anterior do Swofty terminou sem restaurar a pasta do F1 25, e não dá para restaurá-la daqui: {why}. Coloque essa pasta do F1 25 de volta no lugar ou escolha a pasta certa e abra o Swofty Launcher de novo.",
+  "An earlier Swofty session ended without putting the F1 25 folder back, and putting it back just now did not finish: {why}. Close F1 25, then use Restore game folder below.": "Uma sessão anterior do Swofty terminou sem restaurar a pasta do F1 25, e a restauração de agora não terminou: {why}. Feche o F1 25 e use Restaurar pasta do jogo, abaixo.",
+  "An earlier session was not put back": "Uma sessão anterior não foi restaurada",
   "_language": "Português (Brasil)",
   "See F1 25's own menus while it starts": "Ver os menus do F1 25 enquanto ele inicia",
   "Show F1 25": "Mostrar o F1 25",
