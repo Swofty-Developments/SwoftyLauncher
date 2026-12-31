@@ -355,6 +355,9 @@ void online_career_restore(const std::string &career, const std::string &shared)
 bool online_career_may_write(const std::string &career, const char *addon);
 bool online_career_terms(const std::string &json, std::string &why);
 bool online_career_in_room();
+// Bit n of humans: car n's participant is a player; of local: a HumanController on this machine drives car n. False
+// when the live state cannot read both.
+bool live_human_cars(uint32_t &humans, uint32_t &local);
 bool online_career_guest(); // in a room, and not known to be its host
 bool online_career_room_set(std::set<std::string> &out);
 void myteam_vehicle_heal_entrants(const myteam_heal::Load &load);

@@ -1,0 +1,338 @@
+#include "core/hooks/pit_manual.hpp"
+
+#include "core/apply/moments.hpp"
+#include "core/capacity/relocate.hpp"
+#include "core/guards/on_demand.hpp"
+#include "core/hooks/pit_manual_logic.hpp"
+#include "core/runtime/runtime.hpp"
+
+#include <swofty/mem.hpp>
+#include <swofty/mixin.hpp>
+
+#include <safetyhook.hpp>
+
+#include <atomic>
+#include <cstring>
+#include <iterator>
+#include <mutex>
+#include <string>
+#include <utility>
+
+#include <windows.h>
+
+// The manual pit stop and box release (pit_manual_logic.hpp has the rules). Nothing is hooked until an add-on first
+// turns one of the two on; then every site below installs, or none does. The site_..._ManualStop... bindings sit where
+// the game holds the answer of a read of the feature mask (rax points at the mask): in Game_PitLane_UpdateMovement,
+// the pit stop minigame update and its two cancels, the pit box, limit zone and control release handlers,
+// Game_Pitlane_SetVehicleStatus and the tyre rule listener. At each, for an enabled car, rax is pointed at a copy of
+// the mask with manual_pit_stops set.
+//   ...MinigameStart     the posting of the two messages that start the minigame; skipped to ...MinigameStartEnd
+//   ...ButtonAnswer      al = whether the PitStop input was pressed; set for press_for_me
+//   ...ReleaseTraffic    al = Game_PitLane_IsReleaseBlockedBy; cleared for no_wait_ignore_traffic
+//   ...ReleaseStartPrompt al = Game_VehicleAntiStallSystem_IsStartPromptActive; cleared for either no_wait
+
+namespace swofty_core::hooks::pit_manual {
+
+namespace {
+
+namespace mem = swofty::mem;
+
+Table table;
+
+enum class Car : uint8_t { r12, r13, rbx, rbp, rdi, rsi, record, stack };
+
+constexpr uintptr_t RECORD_CAR = 0x10a, STACK_CAR = 0x3a;
+constexpr ULONGLONG VERDICT_MS = 50;
+
+std::mutex verdict_lock;
+ULONGLONG verdict_at = 0;
+uint32_t verdict_cars = 0;
+std::atomic<const char *> verdict_why{nullptr};
+
+Session read_session(std::string &mode)
+{
+    Session s;
+    s.room = runtime::online_career_in_room() || swofty_core::apply::moments::room_boot() ||
+             swofty_core::apply::moments::race_room_boot();
+    mode = swofty_core::apply::moments::current_mode("the manual pit stop");
+    s.mode = mode;
+    uintptr_t at = swofty::api->resolve("g_Sess_TyreRulesSessionType");
+    uint32_t type = 0;
+    if (at && mem::read(at, type) && type <= 64)
+        s.session_type = int32_t(type);
+    uint32_t humans = 0, local = 0;
+    if (runtime::live_human_cars(humans, local)) {
+        s.human_cars = humans;
+        s.local_cars = local;
+    }
+    return s;
+}
+
+// The cars the operations may act on now, as a mask; read at most every VERDICT_MS.
+uint32_t allowed_cars()
+{
+    std::lock_guard<std::mutex> g(verdict_lock);
+    ULONGLONG now = GetTickCount64();
+    if (verdict_at && now - verdict_at < VERDICT_MS)
+        return verdict_cars;
+    std::string mode;
+    Session s = read_session(mode);
+    const char *why = refusal(s);
+    verdict_cars = *why ? 0 : *s.local_cars;
+    verdict_at = now;
+    if (const char *before = verdict_why.exchange(why); before != why && *why)
+        swofty::log("[pit manual] no effect here: %s", why);
+    return verdict_cars;
+}
+
+bool live(uint32_t car) { return car < CARS && (allowed_cars() >> car & 1u); }
+
+uint32_t car_of(const safetyhook::Context &c, Car from)
+{
+    uint8_t car = 0xff;
+    switch (from) {
+    case Car::r12:
+        return uint32_t(c.r12 & 0xff);
+    case Car::r13:
+        return uint32_t(c.r13 & 0xff);
+    case Car::rbx:
+        return uint32_t(c.rbx & 0xff);
+    case Car::rbp:
+        return uint32_t(c.rbp & 0xff);
+    case Car::rdi:
+        return uint32_t(c.rdi & 0xff);
+    case Car::rsi:
+        return uint32_t(c.rsi & 0xff);
+    case Car::record:
+        return mem::read(c.rcx + RECORD_CAR, car) ? car : 0xff;
+    case Car::stack:
+        return mem::read(c.rsp + STACK_CAR, car) ? car : 0xff;
+    }
+    return 0xff;
+}
+
+struct MaskSite {
+    const char *binding;
+    Car car;
+};
+
+#define STOP "site_Game_PitLane_ManualStop"
+#define GAME "site_Game_PitStopMg_ManualStop"
+
+constexpr MaskSite MASK[] = {
+    {STOP "Movement1", Car::record},
+    {STOP "Movement2", Car::r12},
+    {STOP "Movement3", Car::r12},
+    {STOP "Movement4", Car::r12},
+    {STOP "Movement5", Car::r12},
+    {STOP "Movement6", Car::r12},
+    {STOP "Movement7", Car::r12},
+    {STOP "Movement8", Car::r12},
+    {STOP "Movement9", Car::r12},
+    {STOP "Movement10", Car::r12},
+    {STOP "Movement11", Car::r12},
+    {STOP "Movement12", Car::r12},
+    {STOP "Movement13", Car::r12},
+    {STOP "Movement14", Car::r12},
+    {STOP "Movement15", Car::r12},
+    {STOP "Movement16", Car::r12},
+    {GAME "Update1", Car::rbp},
+    {GAME "Update2", Car::rbp},
+    {GAME "Update3", Car::rbp},
+    {GAME "Update4", Car::rbp},
+    {GAME "Update5", Car::rbp},
+    {GAME "Clear", Car::rbp},
+    {GAME "ClearMessage", Car::rbp},
+    {STOP "EnterPitBox", Car::rbx},
+    {STOP "EnterVehicle", Car::rdi},
+    {STOP "EnterLimitZone", Car::rsi},
+    {STOP "ExitLimitZone", Car::rdi},
+    {STOP "LimitZones1", Car::r13},
+    {STOP "LimitZones2", Car::r13},
+    {STOP "VehicleExiting", Car::rdi},
+    {STOP "ExitControlRelease", Car::rdi},
+    {STOP "EnterControlRelease", Car::rdi},
+    {"site_Game_VehicleProgressManager_ManualStopDroppedIn", Car::rbx},
+    {STOP "StatusCount", Car::rdi},
+    {STOP "StatusTime", Car::rdi},
+    {"site_Sess_TyreRules_ManualStopPitStatus", Car::stack},
+};
+
+constexpr const char *START = GAME "MinigameStart";
+constexpr const char *START_END = GAME "MinigameStartEnd";
+constexpr const char *BUTTON = GAME "ButtonAnswer";
+constexpr const char *TRAFFIC = STOP "ReleaseTraffic";
+constexpr const char *PROMPT = STOP "ReleaseStartPrompt";
+
+#undef STOP
+#undef GAME
+
+constexpr size_t MASKS = std::size(MASK);
+constexpr size_t SITES = MASKS + 4;
+
+uintptr_t start_end = 0;
+
+void answer_manual(safetyhook::Context &c, Car from)
+{
+    uint32_t car = car_of(c, from);
+    if (!table.manual(car) || !live(car))
+        return;
+    thread_local uint64_t mask[2];
+    if (!mem::read(c.rax, mask))
+        return;
+    mask[0] |= MANUAL_PIT_STOPS;
+    c.rax = reinterpret_cast<uintptr_t>(mask);
+}
+
+template <size_t I> void mask_site(safetyhook::Context &c) { answer_manual(c, MASK[I].car); }
+
+void minigame_start(safetyhook::Context &c)
+{
+    uint32_t car = car_of(c, Car::rbp);
+    if (table.manual(car) && table.minigame(car) == Minigame::skip && live(car))
+        c.rip = start_end;
+}
+
+void button_answer(safetyhook::Context &c)
+{
+    uint32_t car = car_of(c, Car::rbp);
+    if (table.manual(car) && table.minigame(car) == Minigame::press_for_me && live(car))
+        c.rax |= 1;
+}
+
+void release_traffic(safetyhook::Context &c)
+{
+    uint32_t car = car_of(c, Car::r12);
+    if (table.release(car) == Release::no_wait_ignore_traffic && live(car))
+        c.rax &= ~uintptr_t(0xff);
+}
+
+void release_prompt(safetyhook::Context &c)
+{
+    uint32_t car = car_of(c, Car::r12);
+    if (table.release(car) != Release::game && live(car))
+        c.rax &= ~uintptr_t(0xff);
+}
+
+struct Site {
+    const char *binding;
+    void (*handler)(safetyhook::Context &);
+};
+
+template <size_t... I> constexpr void fill(Site *out, std::index_sequence<I...>)
+{
+    ((out[I] = {MASK[I].binding, &mask_site<I>}), ...);
+}
+
+struct Sites {
+    Site at[SITES];
+    constexpr Sites() : at{}
+    {
+        fill(at, std::make_index_sequence<MASKS>());
+        at[MASKS] = {START, &minigame_start};
+        at[MASKS + 1] = {BUTTON, &button_answer};
+        at[MASKS + 2] = {TRAFFIC, &release_traffic};
+        at[MASKS + 3] = {PROMPT, &release_prompt};
+    }
+};
+
+constexpr Sites sites;
+
+// Never destroyed: the game may still run a hooked instruction while the process exits.
+safetyhook::MidHook *hooks()
+{
+    static auto *all = new safetyhook::MidHook[SITES];
+    return all;
+}
+
+// Bytes a mid hook takes: the 5-byte jump rounded up to whole instructions, at most this.
+constexpr uint32_t HOOK_SPAN = 16;
+
+class ManualGuard final : public swofty_core::guards::OnDemandGuard {
+    bool install() override
+    {
+        uintptr_t at[SITES] = {};
+        start_end = swofty::api->resolve(START_END);
+        size_t done = !start_end
+                          ? 0
+                          : install_all(
+                                SITES, [&](size_t i) { return at[i] = swofty::api->resolve(sites.at[i].binding); },
+                                [](uintptr_t a) { return swofty_core::capacity::patched_by_plan(a, HOOK_SPAN); },
+                                [&](size_t i) {
+                                    auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at[i]), sites.at[i].handler);
+                                    if (!h)
+                                        return false;
+                                    hooks()[i] = std::move(*h);
+                                    return true;
+                                },
+                                [](size_t i) { hooks()[i] = {}; });
+        if (done == SITES && start_end) {
+            swofty::log("[pit manual] %zu sites installed", SITES);
+            return true;
+        }
+        swofty::log("[pit manual] unavailable on this build: %s", !start_end ? START_END : sites.at[done].binding);
+        return false;
+    }
+};
+
+ManualGuard guard;
+
+int refuse_or_install(uint32_t car)
+{
+    if (!(allowed_cars() >> car & 1u))
+        return SWOFTY_REFUSED;
+    return guard.arm() ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
+}
+
+}
+
+int set_manual_stop(uint32_t car, uint32_t on, uint32_t minigame)
+{
+    if (car >= CARS || minigame > uint32_t(Minigame::skip))
+        return SWOFTY_ASSET_INVALID;
+    if (on) {
+        if (int r = refuse_or_install(car); r != SWOFTY_ASSET_OK)
+            return r;
+    }
+    bool before = table.manual(car);
+    table.set_manual(car, on != 0, Minigame(minigame));
+    if (before != (on != 0))
+        swofty::log("[pit manual] car %u: manual pit stop %s", car, on ? "on" : "off");
+    return SWOFTY_ASSET_OK;
+}
+
+int set_release(uint32_t car, uint32_t release)
+{
+    if (car >= CARS || release > uint32_t(Release::no_wait_ignore_traffic))
+        return SWOFTY_ASSET_INVALID;
+    if (release) {
+        if (int r = refuse_or_install(car); r != SWOFTY_ASSET_OK)
+            return r;
+    }
+    table.set_release(car, Release(release));
+    return SWOFTY_ASSET_OK;
+}
+
+int read(uint32_t car, SwoftyManualStop *out)
+{
+    if (car >= CARS || !out || out->size < sizeof(SwoftyManualStop))
+        return SWOFTY_ASSET_INVALID;
+    uint32_t size = out->size;
+    std::memset(out, 0, size);
+    out->version = 1;
+    out->size = size;
+    out->on = table.manual(car);
+    out->minigame = uint32_t(table.minigame(car));
+    out->release = uint32_t(table.release(car));
+    out->allowed = allowed_cars() >> car & 1u;
+    return SWOFTY_ASSET_OK;
+}
+
+void reset()
+{
+    table.reset_all();
+    std::lock_guard<std::mutex> g(verdict_lock);
+    verdict_at = 0;
+}
+
+}

@@ -635,6 +635,8 @@ SCRIPTS = [
            wine=True),
     Script('pit_hold', 'Extra pit-box hold, crew timing and replay host test', ['{out}/pit_hold_test'],
            cwd='test', programs=[Program('pit_hold_test', [Objects(['test/pit_hold_test.cpp'], HOOK_FLAGS)])]),
+    Script('pit_manual', 'Manual pit stop session rules and site install host test', ['{out}/pit_manual_test'],
+           cwd='test', programs=[Program('pit_manual_test', [Objects(['test/pit_manual_test.cpp'], HOOK_FLAGS)])]),
     Script('hud_slots', 'HUD slot reader and placement host test', ['bash', 'native/test/run_hud_slots_test.sh']),
     Script('hud_dial_template', 'HUD dial template host test', ['bash', 'templates/hud-dial/native/test/run_test.sh']),
     Script('f1m_guard_wine', 'F1 Manager 2024 track.guard Wine test (the exception handler on a guarded load)',

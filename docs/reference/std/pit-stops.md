@@ -103,6 +103,42 @@ The crew waits through the extra seconds before it works, the way it does for a 
 
 The core config's `pit_hold_crew` (`stretch`, `freeze` or `none`) or `SWOFTY_PIT_HOLD_CREW` picks the style. `SWOFTY_PIT_HOLD=0` turns holds off; `set_pit_hold` then answers `unavailable`.
 
+## Manual pit stops
+
+```cpp
+#include <swofty/systems/pitlane.hpp>
+
+namespace swofty::pitlane {
+
+enum class Minigame { play, press_for_me, skip };
+enum class Release { game, no_wait, no_wait_ignore_traffic };
+
+struct ManualStop {
+    bool on;
+    Minigame minigame;
+    Release release;
+    bool allowed;   // the settings can act now
+};
+
+Result set_manual_stop(uint32_t vehicle, bool on, Minigame minigame = Minigame::play);
+Result set_release(uint32_t vehicle, Release release);
+std::optional<ManualStop> manual_stop(uint32_t vehicle);
+
+}
+```
+
+**These work in single-player sessions.** In a multiplayer room (including co-op, for both players), an online or LAN session, Time Trial, or a session the core cannot identify, the set calls answer `blocked` and a setting already on has no effect. They also answer `blocked` for a car no player on this machine drives, so AI cars are never changed. Turning a setting off always works.
+
+`set_manual_stop` makes the car's pit stop the game's manual one for that car alone: the player drives the pit lane and into the box. `minigame` says what happens with the quick-time event at the start of the stop:
+
+- **play**: the player plays it.
+- **press_for_me**: it runs, and the core answers its PitStop press.
+- **skip**: it does not start.
+
+`set_release` changes what the box release waits for once the crew is done. `no_wait` drops the wait for the anti-stall start prompt; `no_wait_ignore_traffic` also releases the car into passing traffic, so it can be hit.
+
+Both settings clear when a new session starts, so set them after it has started. Nothing in the game is hooked until the first call that turns one on. The core installs all its hooks or none: on a build where one is missing the set calls answer `unavailable`, and the core log names it under `[pit manual]`. Both calls need the live state (telemetry).
+
 ## Pit page rows
 
 The [MFD SDK](/reference/std/mfd) reads and sets the calling addon's row by ID. The example clears the row after each served hold. The configured label and choices appear on the pit settings page.

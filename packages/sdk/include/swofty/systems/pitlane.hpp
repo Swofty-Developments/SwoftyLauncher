@@ -49,8 +49,62 @@ inline std::optional<uint8_t> side(const live::Car &c)
     return uint8_t(c.garage & 1);
 }
 
-
 using Result = sessions::Result;
+
+// The player's manual pit stop and quick box release (session operations version 6). They work in single-player
+// sessions only: in a room, an online or LAN session, Time Trial or a session the core cannot identify the set calls
+// answer blocked, as they do for a car no player on this machine drives, and nothing already on has any effect.
+
+// The stop's quick-time event: played by the player, the PitStop press made for them, or not started.
+enum class Minigame : uint32_t {
+    play = SWOFTY_PIT_MINIGAME_PLAY,
+    press_for_me = SWOFTY_PIT_MINIGAME_PRESS_FOR_ME,
+    skip = SWOFTY_PIT_MINIGAME_SKIP,
+};
+
+// What the box release waits for once the crew is done: the game's own waits, not the anti-stall start prompt, or
+// neither that nor passing traffic.
+enum class Release : uint32_t {
+    game = SWOFTY_PIT_RELEASE_GAME,
+    no_wait = SWOFTY_PIT_RELEASE_NO_WAIT,
+    no_wait_ignore_traffic = SWOFTY_PIT_RELEASE_NO_WAIT_IGNORE_TRAFFIC,
+};
+
+struct ManualStop {
+    bool on;
+    Minigame minigame;
+    Release release;
+    bool allowed; // the settings can act now
+};
+
+// Makes the car's pit stop manual (the player drives the pit lane and box) or hands it back to the game. unavailable on
+// a core without session operations version 6, or a build where the sites do not all install.
+inline Result set_manual_stop(uint32_t vehicle, bool on, Minigame minigame = Minigame::play)
+{
+    auto t = swofty::detail::live_session_ops();
+    if (!t || t->version < 6 || !t->set_manual_stop)
+        return Result::unavailable;
+    return swofty::detail::session_result(t->set_manual_stop(vehicle, on ? 1 : 0, uint32_t(minigame)));
+}
+
+inline Result set_release(uint32_t vehicle, Release release)
+{
+    auto t = swofty::detail::live_session_ops();
+    if (!t || t->version < 6 || !t->set_pit_release)
+        return Result::unavailable;
+    return swofty::detail::session_result(t->set_pit_release(vehicle, uint32_t(release)));
+}
+
+inline std::optional<ManualStop> manual_stop(uint32_t vehicle)
+{
+    auto t = swofty::detail::live_session_ops();
+    SwoftyManualStop s{};
+    s.version = 1;
+    s.size = sizeof s;
+    if (!t || t->version < 6 || !t->manual_stop || t->manual_stop(vehicle, &s) != SWOFTY_ASSET_OK)
+        return std::nullopt;
+    return ManualStop{s.on != 0, Minigame(s.minigame), Release(s.release), s.allowed != 0};
+}
 
 // Puts the car with this vehicle id in its garage the way the game's Return to Garage does, without the session
 // time skip and the lap's fuel and wear it charges: pit status 9 (in garage). Works on the player and the AI. The

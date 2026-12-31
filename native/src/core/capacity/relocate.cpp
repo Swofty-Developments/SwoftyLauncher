@@ -968,6 +968,13 @@ namespace swofty_core::capacity {
 
 bool applied(const Plan &p) { return state_of(p) != nullptr; }
 
+bool patched_by_plan(uint64_t at, uint32_t length)
+{
+    hooked::Extent e{at, length, 0};
+    size_t a = 0, b = 0;
+    return hooked::overlap(std::span<const hooked::Extent>(&e, 1), claims().extents, a, b);
+}
+
 bool claim_hook(const Plan &p, const char *site, uint64_t at, uint64_t length)
 {
     Finishing &f = finishing();

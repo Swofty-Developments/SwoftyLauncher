@@ -955,6 +955,31 @@ static int fake_pit_hold(uint32_t car, SwoftyPitHold *h)
     h->crew = SWOFTY_PIT_CREW_FREEZE;
     return SWOFTY_ASSET_OK;
 }
+static uint32_t g_manual[3];
+static int fake_set_manual_stop(uint32_t car, uint32_t on, uint32_t minigame)
+{
+    if (car >= 27)
+        return SWOFTY_ASSET_INVALID;
+    if (car == 6)
+        return SWOFTY_REFUSED;
+    g_manual[0] = on;
+    g_manual[1] = minigame;
+    return SWOFTY_ASSET_OK;
+}
+static int fake_set_pit_release(uint32_t car, uint32_t release)
+{
+    return car < 27 ? (g_manual[2] = release, SWOFTY_ASSET_OK) : SWOFTY_ASSET_INVALID;
+}
+static int fake_manual_stop(uint32_t car, SwoftyManualStop *s)
+{
+    if (car >= 27 || s->size < sizeof(SwoftyManualStop))
+        return SWOFTY_ASSET_INVALID;
+    s->on = g_manual[0];
+    s->minigame = g_manual[1];
+    s->release = g_manual[2];
+    s->allowed = 1;
+    return SWOFTY_ASSET_OK;
+}
 static void session_operations()
 {
     cars::live::Car car(3);
@@ -987,7 +1012,10 @@ static void session_operations()
                          fake_time_penalty,
                          fake_set_time_penalty,
                          fake_set_pit_hold,
-                         fake_pit_hold};
+                         fake_pit_hold,
+                         fake_set_manual_stop,
+                         fake_set_pit_release,
+                         fake_manual_stop};
     CHECK(sessions::disqualify(car) == sessions::Result::unavailable);
     swofty::detail::set_session_ops_table(&ops);
     CHECK(sessions::disqualify(cars::live::Car(2)) == sessions::Result::ok);
@@ -1036,6 +1064,16 @@ static void session_operations()
     auto hold = sessions::pit_hold(car);
     CHECK(hold && hold->armed == 7.5f && hold->serves == 2 && hold->served == 4.5f && hold->crew == sessions::PitCrew::freeze);
     CHECK(!sessions::pit_hold(cars::live::Car(30)));
+    CHECK(swofty::pitlane::set_manual_stop(3, true, swofty::pitlane::Minigame::skip) == sessions::Result::ok);
+    CHECK(swofty::pitlane::set_release(3, swofty::pitlane::Release::no_wait) == sessions::Result::ok);
+    auto manual = swofty::pitlane::manual_stop(3);
+    CHECK(manual && manual->on && manual->minigame == swofty::pitlane::Minigame::skip &&
+          manual->release == swofty::pitlane::Release::no_wait && manual->allowed);
+    CHECK(swofty::pitlane::set_manual_stop(6, true) == sessions::Result::blocked);
+    CHECK(!swofty::pitlane::manual_stop(30));
+    ops.version = 5;
+    CHECK(swofty::pitlane::set_manual_stop(3, true) == sessions::Result::unavailable && !swofty::pitlane::manual_stop(3));
+    ops.version = SWOFTY_SESSION_OPS_VERSION;
     static_assert(sizeof(pit::events::GarageLeave) == 276 && offsetof(pit::events::GarageLeave, place) == 19 &&
                   pit::events::GarageLeave::version == 2);
     CHECK(sessions::set_control(car, sessions::Control::ai) == sessions::Result::ok && g_mode == 1);

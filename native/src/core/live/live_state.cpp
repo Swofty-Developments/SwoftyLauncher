@@ -652,6 +652,14 @@ extern "C" __declspec(dllexport) const SwoftyLive *SwoftyCoreLive(void) { return
 
 namespace runtime {
 
+bool live_human_cars(uint32_t &humans, uint32_t &local)
+{
+    if (!g_on || !g_live)
+        return false;
+    std::lock_guard<std::mutex> g(g_lock);
+    return g_live->read_human_cars(humans, local);
+}
+
 void live_setup()
 {
     if (!enabled("telemetry", nullptr))

@@ -1895,8 +1895,23 @@ typedef struct SwoftyCareerRnd {
    holding the stop in the box now, served the extra seconds of the last stop that held the car to the end and serves
    the count of such stops this session (a stop that ends another way serves nothing and keeps the car armed); crew is
    how the crew waited at that stop (SWOFTY_PIT_CREW_*). SWOFTY_ASSET_UNAVAILABLE when the hold did not install on the
-   running build. */
-#define SWOFTY_SESSION_OPS_VERSION 5
+   running build.
+   Version 6 adds the player's manual pit stop and quick box release. They work in single-player sessions only: the
+   set calls answer SWOFTY_REFUSED in a room, an online or LAN session, Time Trial or a session the core cannot
+   identify, and for a car no player on this machine drives; a setting already on has no effect while that is so.
+   set_manual_stop (on 1) makes the car's pit stop manual: the game's manual_pit_stops feature answered for that car
+   alone, with minigame one of SWOFTY_PIT_MINIGAME_* for the stop's quick-time event. set_pit_release takes one of
+   SWOFTY_PIT_RELEASE_*: whether the box release waits for the anti-stall start prompt and for passing traffic.
+   manual_stop reads both back into a SwoftyManualStop whose size the caller sets; allowed is 1 when they can act now.
+   Both clear when the next session starts. Nothing is hooked until the first call that turns one on; then every site
+   installs or none does, and SWOFTY_ASSET_UNAVAILABLE answers. Needs the live state (telemetry). */
+#define SWOFTY_SESSION_OPS_VERSION 6
+#define SWOFTY_PIT_MINIGAME_PLAY 0
+#define SWOFTY_PIT_MINIGAME_PRESS_FOR_ME 1
+#define SWOFTY_PIT_MINIGAME_SKIP 2
+#define SWOFTY_PIT_RELEASE_GAME 0
+#define SWOFTY_PIT_RELEASE_NO_WAIT 1
+#define SWOFTY_PIT_RELEASE_NO_WAIT_IGNORE_TRAFFIC 2
 #define SWOFTY_PIT_RESTRICTION_NO_FLYING_LAP 1u
 #define SWOFTY_PIT_RESTRICTION_NO_RETURN_TO_GARAGE 2u
 
@@ -1913,6 +1928,15 @@ typedef struct SwoftyPitHold {
     uint32_t crew;
     uint32_t reserved[5];
 } SwoftyPitHold;
+
+typedef struct SwoftyManualStop {
+    uint32_t version, size;
+    uint32_t on;
+    uint32_t minigame;
+    uint32_t release;
+    uint32_t allowed;
+    uint32_t reserved[6];
+} SwoftyManualStop;
 
 typedef struct SwoftySessionOps {
     uint32_t version;
@@ -1942,6 +1966,9 @@ typedef struct SwoftySessionOps {
     int (*set_time_penalty)(uint32_t car, double seconds);
     int (*set_pit_hold)(uint32_t car, float seconds);
     int (*pit_hold)(uint32_t car, SwoftyPitHold *out);
+    int (*set_manual_stop)(uint32_t car, uint32_t on, uint32_t minigame);
+    int (*set_pit_release)(uint32_t car, uint32_t release);
+    int (*manual_stop)(uint32_t car, SwoftyManualStop *out);
 } SwoftySessionOps;
 
 /* Content ownership (standard library 1.8, experimental), from the core export SwoftyCoreContentOps; not a
