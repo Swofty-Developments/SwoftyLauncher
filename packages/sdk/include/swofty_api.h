@@ -1728,7 +1728,7 @@ typedef struct SwoftyStandings {
    the my_team.offer_result event carries once the player has chosen. forced: there is no way out, the popup comes back
    until an offer is accepted. Accepting calls switch_team with flags. */
 #define SWOFTY_MY_TEAM_VERSION 2
-enum { SWOFTY_MY_TEAM_EXISTING = 1 };
+enum { SWOFTY_MY_TEAM_EXISTING = 1, SWOFTY_MY_TEAM_COLOURS = 2 };
 /* switch_team flags. */
 enum { SWOFTY_MY_TEAM_RELEASE_OLD = 1 };
 
@@ -1742,6 +1742,13 @@ typedef struct SwoftyMyTeamInfo {
     char data_group[64];
     char team_label[64];
     char team_name[64];
+    /* The fields below are filled when size reaches them. A created team's names are the ones typed in its setup;
+       team_short_name is empty for a database team. Colours are 0xRRGGBB and hold when flags has
+       SWOFTY_MY_TEAM_COLOURS; menu_colour is the one the game's menus and result bars draw. */
+    char team_short_name[64];
+    uint32_t primary_colour;
+    uint32_t secondary_colour;
+    uint32_t menu_colour;
 } SwoftyMyTeamInfo;
 
 typedef struct SwoftyMyTeam {

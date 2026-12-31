@@ -2,15 +2,18 @@
 
 #include "core/career/career_entity.hpp"
 #include "core/career/career_ui.hpp"
+#include "core/career/content_state.hpp"
 #include "core/career/my_team/adopt_logic.hpp"
 #include "core/career/my_team/create_report_logic.hpp"
 #include "core/career/my_team/season_move_logic.hpp"
+#include "core/career/my_team/team_info_logic.hpp"
 #include "core/career/ops/entrants.hpp"
 #include "core/career/ops/tables.hpp"
 #include "core/career/wizard_state.hpp"
 #include "core/guards/career/myteam_vehicle_heal_logic.hpp"
 #include "core/guards/guard.hpp"
 #include "core/hooks/core_events.hpp"
+#include "core/runtime/build.hpp"
 #include "core/runtime/json.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -1746,7 +1749,7 @@ AdoptGuard guard;
 
 int team(SwoftyMyTeamInfo *out)
 {
-    if (!out || out->size < sizeof(SwoftyMyTeamInfo))
+    if (!out || out->size < team_info_logic::FIRST_SIZE)
         return SWOFTY_ASSET_INVALID;
     const SwoftyCareer *c = runtime::career_table();
     SwoftyCareerState st{};
@@ -1759,16 +1762,21 @@ int team(SwoftyMyTeamInfo *out)
     for (auto &r : rows) {
         if (!live::human(r.rec))
             continue;
-        std::memset(reinterpret_cast<char *>(out) + sizeof out->size, 0, sizeof *out - sizeof out->size);
-        out->team_stat = live::stat_of(r.rec.team_stat_id);
-        out->team_kind = r.rec.team_stat_id & 0xff;
-        out->vehicle_stat = live::stat_of(r.rec.vehicle_ref);
-        out->vehicle_kind = r.rec.vehicle_ref & 0xff;
-        std::string l = out->team_kind == 0 ? label(out->team_stat, true) : std::string();
-        out->flags = al::existing(out->team_kind, l) ? SWOFTY_MY_TEAM_EXISTING : 0;
-        snprintf(out->data_group, sizeof out->data_group, "%s", career::ui::loaded_group().c_str());
-        snprintf(out->team_label, sizeof out->team_label, "%s", l.c_str());
-        snprintf(out->team_name, sizeof out->team_name, "%s", l.empty() ? "" : team_display_name(l).c_str());
+        SwoftyMyTeamInfo info{};
+        info.size = sizeof info;
+        info.team_stat = live::stat_of(r.rec.team_stat_id);
+        info.team_kind = r.rec.team_stat_id & 0xff;
+        info.vehicle_stat = live::stat_of(r.rec.vehicle_ref);
+        info.vehicle_kind = r.rec.vehicle_ref & 0xff;
+        std::string l = info.team_kind == 0 ? label(info.team_stat, true) : std::string();
+        info.flags = al::existing(info.team_kind, l) ? SWOFTY_MY_TEAM_EXISTING : 0;
+        snprintf(info.data_group, sizeof info.data_group, "%s", career::ui::loaded_group().c_str());
+        snprintf(info.team_label, sizeof info.team_label, "%s", l.c_str());
+        snprintf(info.team_name, sizeof info.team_name, "%s", l.empty() ? "" : team_display_name(l).c_str());
+        uintptr_t slot = career::content::game_manager_slot(), manager = 0, entrants = 0;
+        if (slot && mem::read(slot, manager) && manager && mem::read(manager + runtime::manager_entrants_system(), entrants))
+            team_info_logic::fill(info, entrants, r.rec.team_stat_id, read_memory);
+        team_info_logic::copy_out(out, info);
         return SWOFTY_ASSET_OK;
     }
     return SWOFTY_ASSET_LATE;
