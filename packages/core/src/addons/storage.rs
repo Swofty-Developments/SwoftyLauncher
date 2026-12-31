@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use crate::build::ADDONS_DIR;
 use crate::game_folder::placed;
 use crate::install::LOADER_DIR;
+use crate::install::folders::{Folders, holds_no_files};
 use crate::{Result, io_err, with_retry};
 
 pub const DIR: &str = "addon-storage";
@@ -239,6 +240,16 @@ pub fn take_back(data: &Path, id: &str) -> Result<()> {
 /// there because it couldn't write in its folder, stays, and the game
 /// folder's copy goes. Returns the game paths it moved or dropped.
 pub fn keep(data: &Path, game: &Path, id: &str, managed: &BTreeSet<String>) -> Result<Vec<String>> {
+    keep_in(data, game, id, managed, &mut Folders::new())
+}
+
+pub(crate) fn keep_in(
+    data: &Path,
+    game: &Path,
+    id: &str,
+    managed: &BTreeSet<String>,
+    folders: &mut Folders,
+) -> Result<Vec<String>> {
     let from = game_dir(game, id);
     if !from.is_dir() {
         return Ok(Vec::new());
@@ -258,7 +269,7 @@ pub fn keep(data: &Path, game: &Path, id: &str, managed: &BTreeSet<String>) -> R
         }
         moved.push(at);
     }
-    prune(&from)?;
+    prune_with(&from, folders)?;
     Ok(moved)
 }
 
@@ -776,37 +787,20 @@ fn files(dir: &Path) -> Result<Vec<String>> {
 
 /// Remove the empty folders under `dir`, and `dir` when that empties it. An
 /// empty folder that stays locked, as a helper program or a scanner holds it,
-/// is left behind and logged: a folder with nothing in it costs the player
-/// nothing, and the next restore removes it.
+/// is left behind: a folder with nothing in it costs the player nothing.
 fn prune(dir: &Path) -> Result<bool> {
-    prune_with(dir, &|d| std::fs::remove_dir(d))
+    prune_with(dir, &mut Folders::new())
 }
 
-fn prune_with(dir: &Path, remove: &dyn Fn(&Path) -> std::io::Result<()>) -> Result<bool> {
+fn prune_with(dir: &Path, folders: &mut Folders) -> Result<bool> {
     let mut empty = true;
     for e in std::fs::read_dir(dir).map_err(io_err(dir))? {
         let e = e.map_err(io_err(dir))?;
-        if !e.file_type().is_ok_and(|t| t.is_dir()) || !prune_with(&e.path(), remove)? {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) || !prune_with(&e.path(), folders)? {
             empty = false;
         }
     }
-    if !empty {
-        return Ok(false);
-    }
-    let locked = std::cell::Cell::new(false);
-    let removed = with_retry(dir, || {
-        remove(dir).inspect_err(|e| locked.set(crate::is_locked_file_error(e)))
-    });
-    match removed {
-        Err(_) if locked.get() && holds_no_files(dir) => {
-            eprintln!(
-                "left the empty folder {} in place: it is locked by another process",
-                dir.display()
-            );
-            Ok(false)
-        }
-        r => r.map(|()| true),
-    }
+    Ok(empty && folders.remove(dir)?)
 }
 
 /// Remove `dir` and everything in it. A tree that stays locked and holds no
@@ -830,13 +824,6 @@ fn clear_tree_with(dir: &Path, remove: &dyn Fn(&Path) -> std::io::Result<()>) ->
         }
         r => r,
     }
-}
-
-fn holds_no_files(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|rd| {
-        rd.flatten()
-            .all(|e| e.file_type().is_ok_and(|t| t.is_dir()) && holds_no_files(&e.path()))
-    })
 }
 
 /// Move `from` to `to`, replacing it. Across volumes the copy keeps the
@@ -913,7 +900,7 @@ mod tests {
                 std::fs::remove_dir(d)
             }
         };
-        assert!(!prune_with(&dir, &remove).unwrap());
+        assert!(!prune_with(&dir, &mut Folders::with(&remove)).unwrap());
         assert!(dir.is_dir());
         assert!(!dir.join("sub").exists());
         assert!(tries.get() > 1);
@@ -930,7 +917,7 @@ mod tests {
             std::fs::write(&file, b"x").unwrap();
             Err(locked())
         };
-        assert!(prune_with(&dir, &remove).is_err());
+        assert!(prune_with(&dir, &mut Folders::with(&remove)).is_err());
         assert!(file.is_file());
         std::fs::remove_dir_all(&root).ok();
     }
@@ -941,7 +928,7 @@ mod tests {
         let dir = root.join("a.b");
         std::fs::create_dir_all(&dir).unwrap();
         let remove = |_: &Path| Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
-        assert!(prune_with(&dir, &remove).is_err());
+        assert!(prune_with(&dir, &mut Folders::with(&remove)).is_err());
         std::fs::remove_dir_all(&root).ok();
     }
 

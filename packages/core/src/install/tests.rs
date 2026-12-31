@@ -607,4 +607,5 @@ fn a_plan_is_vanilla_only_with_nothing_to_place_and_no_override() {
     }
 }
 
+mod leftovers;
 mod place;

@@ -1,6 +1,7 @@
 //! Rolling a game folder back to its baseline from the journals of earlier installs, and which of them a
 //! later build stranded.
 
+use super::folders::Folders;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -184,10 +185,10 @@ impl<'a> Installer<'a> {
             .is_some_and(|was| !was.join(crate::GAME_EXE).is_file() && !same_dir(was, &self.game.dir))
     }
 
-    pub(super) fn save_session_changes(&self, j: &Journal) -> Result<Vec<String>> {
+    pub(super) fn save_session_changes(&self, j: &Journal, folders: &mut Folders) -> Result<Vec<String>> {
         let ids = addon_storage::ids(j.entries.iter().map(|e| e.path.as_str()));
         let started = std::time::Instant::now();
-        let kept = self.keep_storage(&ids, std::slice::from_ref(j))?;
+        let kept = self.keep_storage(&ids, std::slice::from_ref(j), folders)?;
         for id in &ids {
             addon_storage::save_current(self.data, id)?;
         }
@@ -218,7 +219,8 @@ impl<'a> Installer<'a> {
     }
 
     pub(super) fn rollback(&self, j: Journal, hashes: &mut Hashes) -> Result<(Vec<Drift>, Vec<String>)> {
-        let kept = self.save_session_changes(&j)?;
+        let mut folders = self.folders_of(std::slice::from_ref(&j));
+        let kept = self.save_session_changes(&j, &mut folders)?;
         let started = std::time::Instant::now();
         let mut report = Vec::new();
         let stranded = self.stranded(&j);
@@ -231,13 +233,16 @@ impl<'a> Installer<'a> {
             }
         };
         let deleted = delete_created(&self.game.dir, &j, hashes);
-        for (e, _) in j
+        // Every file, the game's own among them, goes back before any folder is removed.
+        let (made, rest): (Vec<_>, Vec<_>) = j
             .entries
             .iter()
             .zip(deleted)
             .rev()
             .filter(|(_, deleted)| !deleted)
-        {
+            .map(|(e, _)| e)
+            .partition(|e| e.op == Op::CreateDir);
+        for e in rest.into_iter().chain(made) {
             match e.op {
                 Op::ReplaceFile => {
                     let path = self.path(&e.path);
@@ -276,7 +281,7 @@ impl<'a> Installer<'a> {
                 Op::CreateDir => {
                     let path = self.path(&e.path);
                     if path.is_dir() && std::fs::read_dir(&path).map_err(io_err(&path))?.next().is_none() {
-                        with_retry(&path, || std::fs::remove_dir(&path))?;
+                        folders.remove(&path)?;
                     }
                 }
                 Op::RegistryOverride => {
@@ -321,7 +326,23 @@ impl<'a> Installer<'a> {
     /// game folders to `addon-storage/` in the data folder: every file there
     /// that neither `placed.json` nor one of `open` records the launcher
     /// placing.
-    pub(super) fn keep_storage(&self, ids: &BTreeSet<String>, open: &[Journal]) -> Result<Vec<String>> {
+    /// What removes the folders a restore of the `open` journals leaves empty.
+    pub(super) fn folders_of(&self, open: &[Journal]) -> Folders<'_> {
+        let made = open
+            .iter()
+            .flat_map(|j| &j.entries)
+            .filter(|e| e.op == Op::CreateDir)
+            .map(|e| placed::key(&e.path))
+            .collect();
+        Folders::new().made_by_us(&self.game.dir, made)
+    }
+
+    pub(super) fn keep_storage(
+        &self,
+        ids: &BTreeSet<String>,
+        open: &[Journal],
+        folders: &mut Folders,
+    ) -> Result<Vec<String>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -332,7 +353,13 @@ impl<'a> Installer<'a> {
         );
         let mut kept = Vec::new();
         for id in ids {
-            kept.extend(addon_storage::keep(self.data, &self.game.dir, id, &managed)?);
+            kept.extend(addon_storage::keep_in(
+                self.data,
+                &self.game.dir,
+                id,
+                &managed,
+                folders,
+            )?);
         }
         Ok(kept)
     }

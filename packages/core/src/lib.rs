@@ -400,6 +400,20 @@ pub(crate) fn remove_placed(path: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
+/// The error for `path` that stayed locked through every retry.
+pub(crate) fn still_locked(path: &std::path::Path, e: &std::io::Error) -> Error {
+    let shown = path.display().to_string();
+    let advice = if platform::onedrive::holds(path) {
+        platform::onedrive::locked_advice(&shown)
+    } else {
+        "Close F1 25 and the EA app if they are open; if Windows Defender or another antivirus is \
+         scanning the game folder it can hold the file. Add an exclusion for the game folder, then run \
+         `swofty restore` again."
+            .to_owned()
+    };
+    Error::Other(format!("{shown}: {e} -- still locked after 5 retries. {advice}"))
+}
+
 /// Run a filesystem mutation, retrying a locked-file error with growing backoff
 /// before giving up. On a lasting lock the returned error names the likely
 /// locker (an antivirus holding the game folder) and what to do about it, so a
@@ -414,16 +428,7 @@ pub(crate) fn with_retry<T>(path: &std::path::Path, mut op: impl FnMut() -> std:
                 std::thread::sleep(std::time::Duration::from_millis(DELAYS_MS[attempt]));
                 attempt += 1;
             }
-            Err(e) if is_locked_file_error(&e) => {
-                return Err(Error::Other(format!(
-                    "{}: {e} -- still locked after {} retries. Close F1 25 and the EA app if \
-                     they are open; if Windows Defender or another antivirus is scanning the game \
-                     folder it can hold the file. Add an exclusion for the game folder, then run \
-                     `swofty restore` again.",
-                    path.display(),
-                    DELAYS_MS.len()
-                )));
-            }
+            Err(e) if is_locked_file_error(&e) => return Err(still_locked(path, &e)),
             Err(e) => return Err(io_err(path.to_path_buf())(e)),
         }
     }

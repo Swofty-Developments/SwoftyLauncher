@@ -161,6 +161,7 @@ impl Shell {
         let prefs = crate::shell::prefs::Prefs::from_config(&config);
         Self::guard_close(window, cx);
         Self::recover_in_background(&store, prefs.clear_old_session_logs, window, cx);
+        Self::hint_onedrive(&store, window, cx);
         let poll = Self::poll_game(window, cx);
         Self::rediscover_periodically(cx);
         let live = Self::poll_live(cx);
@@ -621,6 +622,31 @@ impl Shell {
         }
         Account::keep_checked(cx).detach();
         mp
+    }
+
+    /// Once for each game folder inside OneDrive, before it has caused any trouble.
+    fn hint_onedrive(store: &Store, window: &mut Window, cx: &mut Context<Self>) {
+        let store = store.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            let due = cx
+                .background_executor()
+                .spawn(async move {
+                    game::discover(&store).is_some_and(|install| {
+                        swofty_core::platform::onedrive::hint_due(&store.root, &install.dir)
+                    })
+                })
+                .await;
+            if due {
+                let note = Notification::warning(tr(
+                    "OneDrive can lock the game's files and stop mods from being added or removed. Move F1 25 \
+                     out of OneDrive, or quit OneDrive while you play.",
+                ))
+                .title(tr("F1 25 is inside OneDrive"))
+                .autohide(false);
+                cx.update(|window, cx| window.notify(note, cx)).ok();
+            }
+        })
+        .detach();
     }
 
     fn warn_if_elevated(window: &mut Window, cx: &mut Context<Self>) {
