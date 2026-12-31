@@ -59,6 +59,7 @@
 | Page | Contents |
 |---|---|
 | [Grid tables](/reference/gamedb/entrant-tables) | The line-ups of the game: how many cars, which drivers, and which line-up belongs to which mode |
+| [Driver gear and garage tables](/reference/gamedb/driver-gear-tables) | What a driver in a line-up wears, which kit the team has, the garage order, and the body and animations that go with it |
 | [Vehicle and engine tables](/reference/gamedb/vehicle-tables) | The cars of the game as rows: class, tier, engine, package and equal performance car, the F2 teams, and the rev lights of every engine |
 | [Driver and AI tables](/reference/gamedb/driver-ai-tables) | Ratings, how they become driving, AI form in a race, practice runs and assists, with the stock values |
 | [AI behaviour tables](/reference/gamedb/ai-behaviour-tables) | How an AI car overtakes, defends, uses its battery, starts a race and makes mistakes |
