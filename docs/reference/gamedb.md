@@ -5,6 +5,7 @@
 | Page | Contents |
 |---|---|
 | [File format](/reference/gamedb/format) | Header, records, key hashing, value masking, value types, path naming, row counts, datasets |
+| [Game mode and session tables](/reference/gamedb/game-mode-tables) | The 14 setup modes and their switches, session lengths and points, with the stock values |
 | [Car setup tables](/reference/gamedb/setup-tables) | Slider ranges and steps, and the setups per car package for the player and the AI, with the stock values |
 | [How the game reads it](/reference/gamedb/reading) | The lookup API in `F1_25.exe`, row counts, label lookups, missing-key crashes |
 | [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
