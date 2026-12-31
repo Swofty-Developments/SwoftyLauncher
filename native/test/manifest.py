@@ -572,6 +572,10 @@ SCRIPTS = [
     Script('sdk_headers', 'Standard library 1.6 headers compile test', ['{out}/sdk_headers_test'], cwd='test', programs=[
         Program('sdk_headers_test.exe', [Objects(['test/sdk_headers_test.cpp'], SDK_HEADERS_FLAGS, WINDOWS)]),
         Program('sdk_headers_test', [Objects(['test/sdk_headers_test.cpp'], SDK_HEADERS_FLAGS)])]),
+    Script('career_parts', 'Exported career struct walk unit test', ['{out}/career_parts_test'], cwd='test', programs=[
+        Program('career_parts_test', [Objects(['test/career_parts_test.cpp'],
+                                              ['-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness',
+                                               '-Iinclude', SDK])])]),
     Script('sdk_api_c', 'Standard library C API compile test', ['{out}/sdk_api_c_test'], cwd='test', programs=[
         Program('sdk_api_c_test.exe', [Objects(['test/sdk_api_c_test.c'], SDK_C_FLAGS, WINDOWS)]),
         Program('sdk_api_c_test', [Objects(['test/sdk_api_c_test.c'], SDK_C_FLAGS)])]),

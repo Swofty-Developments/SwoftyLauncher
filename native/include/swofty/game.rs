@@ -1471,6 +1471,7 @@ pub struct CareerSeasonDates {
 }
 const _: () = assert!(core::mem::offset_of!(CareerSeasonDates, start) == 0x0);
 const _: () = assert!(core::mem::offset_of!(CareerSeasonDates, end) == 0x8);
+const _: () = assert!(core::mem::size_of::<CareerSeasonDates>() == 0x10);
 
 #[repr(C)]
 pub struct CareerSponsorsComponent {
@@ -2043,9 +2044,11 @@ pub struct EngineManagementComponent {
     _pad_0x0: [u8; 0x2a0],
     pub records_begin: *mut EnginePartsRecord,
     pub records_end: *mut EnginePartsRecord,
+    _pad_0x2b0: [u8; 0x98],
 }
 const _: () = assert!(core::mem::offset_of!(EngineManagementComponent, records_begin) == 0x2a0);
 const _: () = assert!(core::mem::offset_of!(EngineManagementComponent, records_end) == 0x2a8);
+const _: () = assert!(core::mem::size_of::<EngineManagementComponent>() == 0x348);
 
 #[repr(C)]
 pub struct EnginePartHolder {
@@ -2060,6 +2063,7 @@ pub struct EnginePartHolder {
     _pad_0x38: [u8; 0x4],
     pub min_wear_per_lap: f32,
     pub max_wear_per_lap: f32,
+    _pad_0x44: [u8; 0x4],
 }
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, units_begin) == 0x8);
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, units_end) == 0x10);
@@ -2068,32 +2072,39 @@ const _: () = assert!(core::mem::offset_of!(EnginePartHolder, pending_change) ==
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, fitted_index) == 0x30);
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, min_wear_per_lap) == 0x3c);
 const _: () = assert!(core::mem::offset_of!(EnginePartHolder, max_wear_per_lap) == 0x40);
+const _: () = assert!(core::mem::size_of::<EnginePartHolder>() == 0x48);
 
 #[repr(C)]
 pub struct EnginePartRef {
+    _pad_0x0: [u8; 0x8],
     pub holder: *mut EnginePartHolder,
 }
-const _: () = assert!(core::mem::offset_of!(EnginePartRef, holder) == 0x0);
+const _: () = assert!(core::mem::offset_of!(EnginePartRef, holder) == 0x8);
+const _: () = assert!(core::mem::size_of::<EnginePartRef>() == 0x10);
 
 #[repr(C)]
 pub struct EnginePartUnit {
     _pad_0x0: [u8; 0x4],
     pub wear: f32,
     pub laps: f32,
+    _pad_0xc: [u8; 0x4],
 }
 const _: () = assert!(core::mem::offset_of!(EnginePartUnit, wear) == 0x4);
 const _: () = assert!(core::mem::offset_of!(EnginePartUnit, laps) == 0x8);
+const _: () = assert!(core::mem::size_of::<EnginePartUnit>() == 0x10);
 
 #[repr(C)]
 pub struct EnginePartsRecord {
     pub driver: u32,
     pub team: u32,
-    _pad_0x8: [u8; 0x10],
+    _pad_0x8: [u8; 0x8],
     pub parts: [EnginePartRef; 7],
+    _pad_0x80: [u8; 0x9e0],
 }
 const _: () = assert!(core::mem::offset_of!(EnginePartsRecord, driver) == 0x0);
 const _: () = assert!(core::mem::offset_of!(EnginePartsRecord, team) == 0x4);
-const _: () = assert!(core::mem::offset_of!(EnginePartsRecord, parts) == 0x18);
+const _: () = assert!(core::mem::offset_of!(EnginePartsRecord, parts) == 0x10);
+const _: () = assert!(core::mem::size_of::<EnginePartsRecord>() == 0xa60);
 
 #[repr(C)]
 pub struct EntrantRecord {
@@ -4038,8 +4049,10 @@ const _: () = assert!(core::mem::offset_of!(UpgradesComponent, career_time) == 0
 pub struct UpgradesRegulationChangesComponent {
     _pad_0x0: [u8; 0x290],
     pub system_status: u8,
+    _pad_0x291: [u8; 0xaf7],
 }
 const _: () = assert!(core::mem::offset_of!(UpgradesRegulationChangesComponent, system_status) == 0x290);
+const _: () = assert!(core::mem::size_of::<UpgradesRegulationChangesComponent>() == 0xd88);
 
 #[repr(C)]
 pub struct VehicleHelperSystem {

@@ -1,7 +1,7 @@
 // struct: EnginePartHolder
 // subsystem: career
-// size: ?
-// notes: the units of one part for one driver.
+// size: 0x48 L2 decomp:own disasm 0x1411c95fc,0x1411ccb32 alloc(0x48, 0x10);xref:0x1411c95fc,0x1411ccb32
+// notes: the units of one part for one driver. It owns its units: never copy it by value.
 struct EnginePartHolder {
     /* 0x008 */ EnginePartUnit *units_begin;             // L2 decomp:own disasm 0x1411d8ae0 loader;xref:0x1411d8b9f,0x1411c905a the units, 0x10 bytes each
     /* 0x010 */ EnginePartUnit *units_end;               // L2 decomp:own disasm 0x1411d8ae0 loader;xref:0x1411d8bf4 end of the units

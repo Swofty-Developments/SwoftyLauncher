@@ -143,6 +143,7 @@ struct CareerSeasonDates {
 };
 static_assert(offsetof(CareerSeasonDates, start) == 0x0);
 static_assert(offsetof(CareerSeasonDates, end) == 0x8);
+static_assert(sizeof(CareerSeasonDates) == 0x10);
 
 struct CareerSponsorsComponent {
     uint8_t _pad_0x0[0x298];
@@ -569,9 +570,11 @@ struct EngineManagementComponent {
     uint8_t _pad_0x0[0x2a0];
     EnginePartsRecord *records_begin; // L2 experimental
     EnginePartsRecord *records_end; // L2 experimental
+    uint8_t _pad_0x2b0[0x98];
 };
 static_assert(offsetof(EngineManagementComponent, records_begin) == 0x2a0);
 static_assert(offsetof(EngineManagementComponent, records_end) == 0x2a8);
+static_assert(sizeof(EngineManagementComponent) == 0x348);
 
 struct EnginePartHolder {
     uint8_t _pad_0x0[0x8];
@@ -585,6 +588,7 @@ struct EnginePartHolder {
     uint8_t _pad_0x38[0x4];
     float min_wear_per_lap; // L2 experimental
     float max_wear_per_lap; // L2 experimental
+    uint8_t _pad_0x44[0x4];
 };
 static_assert(offsetof(EnginePartHolder, units_begin) == 0x8);
 static_assert(offsetof(EnginePartHolder, units_end) == 0x10);
@@ -593,29 +597,36 @@ static_assert(offsetof(EnginePartHolder, pending_change) == 0x28);
 static_assert(offsetof(EnginePartHolder, fitted_index) == 0x30);
 static_assert(offsetof(EnginePartHolder, min_wear_per_lap) == 0x3c);
 static_assert(offsetof(EnginePartHolder, max_wear_per_lap) == 0x40);
+static_assert(sizeof(EnginePartHolder) == 0x48);
 
 struct EnginePartRef {
+    uint8_t _pad_0x0[0x8];
     EnginePartHolder *holder; // L2 experimental
 };
-static_assert(offsetof(EnginePartRef, holder) == 0x0);
+static_assert(offsetof(EnginePartRef, holder) == 0x8);
+static_assert(sizeof(EnginePartRef) == 0x10);
 
 struct EnginePartUnit {
     uint8_t _pad_0x0[0x4];
     float wear; // L2 experimental
     float laps; // L2 experimental
+    uint8_t _pad_0xc[0x4];
 };
 static_assert(offsetof(EnginePartUnit, wear) == 0x4);
 static_assert(offsetof(EnginePartUnit, laps) == 0x8);
+static_assert(sizeof(EnginePartUnit) == 0x10);
 
 struct EnginePartsRecord {
     uint32_t driver; // L2 experimental
     uint32_t team; // L2 experimental
-    uint8_t _pad_0x8[0x10];
+    uint8_t _pad_0x8[0x8];
     EnginePartRef parts[7]; // L2 experimental
+    uint8_t _pad_0x80[0x9e0];
 };
 static_assert(offsetof(EnginePartsRecord, driver) == 0x0);
 static_assert(offsetof(EnginePartsRecord, team) == 0x4);
-static_assert(offsetof(EnginePartsRecord, parts) == 0x18);
+static_assert(offsetof(EnginePartsRecord, parts) == 0x10);
+static_assert(sizeof(EnginePartsRecord) == 0xa60);
 
 struct F1SeasonStandings {
     void **vtable; // L2 experimental
@@ -1074,8 +1085,10 @@ static_assert(offsetof(UpgradesComponent, career_time) == 0x2c0);
 struct UpgradesRegulationChangesComponent {
     uint8_t _pad_0x0[0x290];
     uint8_t system_status; // L2 experimental
+    uint8_t _pad_0x291[0xaf7];
 };
 static_assert(offsetof(UpgradesRegulationChangesComponent, system_status) == 0x290);
+static_assert(sizeof(UpgradesRegulationChangesComponent) == 0xd88);
 
 struct Weekend {
     void **vtable; // L2 experimental
