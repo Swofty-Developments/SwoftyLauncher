@@ -19,7 +19,7 @@ For a tree of your own use [Career](/std/systems/career).
 | `upgrades.myteam_2025` | My Team, 2025 rules | 24 | 23 | 21 | 16 |
 | `upgrades.myteam_om_xm` | My Team, 2026 rules | 25 | 23 | 18 | 17 |
 
-The numbers are the upgrades per department in the tree of one team. Each system holds one tree per team in `trees.<team>`, with a table `upgrade` per department: `trees.mclaren.engine.upgrade`, for example. `trees.<team>.teams_linked_to` names the teams that use a tree, by season.
+The numbers are the upgrades per department in the tree of one team. The tree `user_defined` of `upgrades.2022` and `upgrades.myteam_2025` has 17 engine upgrades instead of 16. Each system holds one tree per team in `trees.<team>`, with a table `upgrade` per department: `trees.mclaren.engine.upgrade`, for example. `trees.<team>.teams_linked_to` names the teams that use a tree, by season.
 
 ## Cost and time
 
@@ -121,7 +121,7 @@ The trees keep older names: `force_india` is Aston Martin, `tororosso` is Racing
 
 ## Rule changes
 
-`regulation_changes_schedules.regulation_changes_schedule` has 21 plans for the career, one of which a career gets. A plan has a row per season with a rule change: when the rumour starts, when it is confirmed, and which departments it hits. The first plan of 2025:
+`regulation_changes_schedules.regulation_changes_schedule` has 21 plans in `upgrades.2022` and `upgrades.2026` and 3 in the two My Team systems, one of which a career gets. A plan has a row per season with a rule change: when the rumour starts, when it is confirmed, and which departments it hits. The first plan of `upgrades.2022`:
 
 | Season | `2_rumour_weekend` | `3_confirmation_weekend` | Aerodynamics | Chassis | Durability | Engine |
 |---|---|---|---|---|---|---|
@@ -136,14 +136,16 @@ Season 0 is the first season of the career.
 
 ## Engine suppliers
 
-`engine_suppliers.trees.engine_supplier_upgrades` holds the engines a My Team career can buy, with the rating they start with and the share of upgrades that survives a rule change:
+`engine_suppliers.trees.engine_supplier_upgrades` holds the engines a My Team career can buy, with the rating they start with and the share of upgrades that survives a rule change. These are the values of `upgrades.myteam_2025`:
 
 | Supplier | `engine` rating | `durability` rating | Least share kept (%) | Most share kept (%) |
 |---|---|---|---|---|
-| `ferrari` | 0.91 | 0.85 | 20 | 50 |
-| `honda` | 0.89 | 0.82 | 0 | 70 |
-| `mercedes` | 0.89 | 0.95 | 30 | 40 |
-| `renault` | 0.86 | 0.94 | 10 | 60 |
+| `ferrari` | 0.9 | 0.91 | 20 | 50 |
+| `honda` | 0.86 | 0.84 | 0 | 70 |
+| `mercedes` | 0.86 | 0.92 | 30 | 40 |
+| `renault` | 0.81 | 0.75 | 10 | 60 |
+
+The other systems have their own ratings. The 2026 systems have `redbull_ford` and `audi` in place of `renault`, both with 10 and 60 as the shares.
 
 `delivery_schedules` holds the dates on which a supplier sends its upgrades.
 
