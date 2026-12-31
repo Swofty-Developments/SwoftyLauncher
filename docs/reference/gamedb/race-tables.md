@@ -111,7 +111,7 @@ The three numbers of `damage_rate_multiplier` look like the three damage setting
 
 ## Breakdowns
 
-`canned_events.Per-race DNFs.Per-race DNF_N` has one row per track with the fewest and the most breakdowns of a race (`Failures.minimum`, `Failures.maximum`) and of each temporary fault (`Faults.<type>.minimum`, `.maximum`). On every track at most 3 cars break down.
+`canned_events.Per-race DNFs.Per-race DNF_N` has one row per track with the fewest and the most breakdowns of a race (`Failures.minimum`, `Failures.maximum`) and of each temporary fault (`Faults.<type>.minimum`, `.maximum`). The maximum is 3 on every track.
 
 - `canned_events.Failures.RaceLengthPercentages` scales both numbers: 0.4 for 9, 10 and 15 laps, 0.6 for 20 laps. Faults use 0.4 for all four.
 - `MinimumLapCount` is 10 in `canned_events.Failures`, `.Faults` and `.Accidents`.
@@ -135,7 +135,7 @@ The three numbers of `damage_rate_multiplier` look like the three damage setting
 
 ## Tyre wear per track
 
-`tyres.tyre_wear_scales.TrackTyreWearScaleSet_N` has the rows `f1`, `f2` and `classic`, each with one row per track and a number per compound. A softer compound has a lower number:
+`tyres.tyre_wear_scales.TrackTyreWearScaleSet_N` has the rows `f1`, `f2` and `classic`, each with one row per track and a number per compound. In the `f1` set a softer compound has a lower number:
 
 | Track (`f1`) | `Softer` | `Medium` | `Harder` |
 |---|---|---|---|
