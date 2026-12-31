@@ -17,6 +17,7 @@ use super::tracks::Tracks;
 use super::{Built, Pipeline};
 use crate::cache::archive_entry::{self, ArchiveEntry, Linked};
 use crate::game_folder::baseline::hex;
+use crate::parallel::{LOOKING, over_files};
 use crate::{Error, Result, io_err};
 
 /// `0` leaves the archives' zstd frames as the addons ship them.
@@ -583,13 +584,20 @@ pub(super) fn fit_frames_ahead(
     let started = Instant::now();
     let erp = |rel: &str| rel.to_ascii_lowercase().ends_with(".erp");
     let mut taken = HashSet::new();
-    let jobs: Vec<Job> = plan
+    let archives: Vec<(&String, &PathBuf)> = plan
         .data
         .iter()
         .chain(plan.added.iter())
         .filter(|(rel, _)| erp(rel))
+        .collect();
+    let lens = over_files(&archives, LOOKING, |(_, src)| {
+        std::fs::metadata(src).map_or(0, |m| m.len())
+    });
+    let jobs: Vec<Job> = archives
+        .into_iter()
+        .zip(lens)
         .enumerate()
-        .map(|(at, (rel, src))| {
+        .map(|(at, ((rel, src), len))| {
             let (name, shown) = match owner(rel, src) {
                 Some(o) => (format!("{}: {rel}", o.addon), o.shown),
                 None => (rel.clone(), rel.clone()),
@@ -606,7 +614,7 @@ pub(super) fn fit_frames_ahead(
                 out,
                 name,
                 shown,
-                len: std::fs::metadata(src).map_or(0, |m| m.len()),
+                len,
             }
         })
         .collect();
