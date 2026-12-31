@@ -324,6 +324,7 @@ export default {
                 { text: "Driver market tables", link: "/reference/gamedb/driver-market-tables", icon: "file" },
                 { text: "Race tables", link: "/reference/gamedb/race-tables", icon: "file" },
                 { text: "Practice programme tables", link: "/reference/gamedb/practice-tables", icon: "file" },
+                { text: "Race highlight tables", link: "/reference/gamedb/highlight-tables", icon: "file" },
                 { text: "Tools", link: "/reference/gamedb/tools", icon: "file" },
                 { text: "Career calendar tables", link: "/reference/gamedb/calendar-tables", icon: "file" },
                 { text: "Rivalry tables", link: "/reference/gamedb/rivalry-tables", icon: "file" },
