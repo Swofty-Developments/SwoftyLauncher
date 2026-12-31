@@ -14,7 +14,7 @@ To lock or preset options in your own content use [UI](/std/systems/ui).
 
 ## How an option is stored
 
-`options_system.options` has 20 sections with 589 options, for example `game`, `career`, `audio`, `gfx` and `controls`. An option is a row of `options_system.options.<section>.options_folder.option`. It has one of these:
+`options_system.options` has 20 sections with 589 options, for example `game`, `career`, `audio`, `gfx` and `controls`. An option is a row of `options_system.options.<section>.options_folder.option`. An option with a value has one of these (headings, for example, have neither):
 
 - a table `value` with one row per choice. `is_default` marks the default.
 - a table `value_range` with `min_value`, `max_value` and `default_value`.
@@ -154,7 +154,7 @@ The table `difficulty.settings` is older. It holds fixed sets for some modes: `f
 | `tyre_carcass` | `on` |
 | `vehicleDamage` | `realistic` |
 
-An `aiStrength` of -1, as the other rows have, probably means that the player's value stays.
+An `aiStrength` of -1, as `featured_event`, `career`, `career_f2_taster_restrictions` and `sm` have, probably means that the player's value stays.
 
 ## Example
 
