@@ -282,10 +282,13 @@ class Writer:
         return len(self.doc['accessors']) - 1
 
     def texture(self, name, png_bytes, repeat=True):
-        if not self.doc['samplers']:
-            self.doc['samplers'].append({'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497})
+        wrap = 10497 if repeat else 33071  # REPEAT or CLAMP_TO_EDGE
+        sampler = {'magFilter': 9729, 'minFilter': 9987, 'wrapS': wrap, 'wrapT': wrap}
+        samplers = self.doc['samplers']
+        if sampler not in samplers:
+            samplers.append(sampler)
         self.doc['images'].append({'name': name, 'mimeType': 'image/png', 'bufferView': self._view(png_bytes)})
-        self.doc['textures'].append({'name': name, 'sampler': 0, 'source': len(self.doc['images']) - 1})
+        self.doc['textures'].append({'name': name, 'sampler': samplers.index(sampler), 'source': len(self.doc['images']) - 1})
         return len(self.doc['textures']) - 1
 
     def material(self, name, base_color_texture=None, base_color=(1, 1, 1, 1), metallic=0.0, roughness=0.8,
