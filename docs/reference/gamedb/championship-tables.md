@@ -34,7 +34,7 @@ For a championship of your own use [Career](/std/systems/career).
 
 ## Careers
 
-`championships.Championship` has a row per career, story and lobby. `event_list` is its calendar, `game_setup_modes` the setup modes it can use:
+`championships.Championship` has a row per career and story. `event_list` is its calendar, `game_setup_modes` the setup modes it can use. Rows for the online modes are left out here:
 
 | Row | `statId` | `event_list` | `game_setup_modes` |
 |---|---|---|---|
@@ -42,16 +42,11 @@ For a championship of your own use [Career](/std/systems/career).
 | `SM_f1_24` | 6 | `default_season` | `f1` |
 | `SM_f1_25` | 7 | `default_season` | `f1` |
 | `F1_career_23` | 15 | `F1_career_22` | `f1` |
-| `F1_career_23_online` | 15 | `F1_career_22` | `f1` |
 | `F1_driver_career_24` | 20 | `F1_career_24` | `f1` |
-| `F1_driver_career_24_online` | 21 | `F1_career_24` | `f1` |
 | `F2_career_23` | 22 | `F2_career_23` | `f2` |
 | `F1_myteam_career_24` | 24 | `F1_career_24` | `f1` |
-| `F1_challenge_career_24` | 25 | `F1_career_24` | `f1` |
 | `F1_myteam_career_25` | 26 | `F1_career_25` | `f1` |
 | `F1_driver_career_25` | 27 | `F1_career_25` | `f1` |
-| `F1_driver_career_25_online` | 28 | `F1_career_25` | `f1` |
-| `F1_challenge_career_25` | 29 | `F1_career_25` | `f1` |
 | `SM_zenith_24_prologue` | 32 | `default_season` | `f1` |
 | `SM_zenith_24_a_1` | 30 | `default_season` | `f1` |
 | `SM_zenith_24_b` | 33 | `default_season` | `f1` |
@@ -67,16 +62,11 @@ A career has a table `ComCareerSetup` inside its row, with the drivers, the cars
 | Row | `entrant_list` | `custom_vehicles` |
 |---|---|---|
 | `F1_career_23` | - | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
-| `F1_career_23_online` | - | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
 | `F1_driver_career_24` | `f1_career_2024` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
-| `F1_driver_career_24_online` | `f1_career_2024` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
 | `F2_career_23` | `f2_2023` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
 | `F1_myteam_career_24` | `f1_career_2024` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
-| `F1_challenge_career_24` | `f1_career_2024` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
 | `F1_myteam_career_25` | `f1_career_2025` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
 | `F1_driver_career_25` | `f1_career_2025` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
-| `F1_driver_career_25_online` | `f1_career_2025` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
-| `F1_challenge_career_25` | `f1_career_2025` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
 | `F2_2024_career` | `f2_2024` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
 | `F1_myteam_career_26` | `f1_career_2026` | `myteam_ferrari_2026`, `myteam_mercedes_2026`, `myteam_honda_2026`, `myteam_audi_2026`, `myteam_redbull_ford_2026` |
 | `F1_driver_career_26` | `f1_career_2026` | `myteam_ferrari`, `myteam_mercedes`, `myteam_honda`, `myteam_renault` |
