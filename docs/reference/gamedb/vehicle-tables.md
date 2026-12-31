@@ -84,7 +84,7 @@ The label is the folder with the year, such as `ferrari_2025`. Some folders have
 
 `equal_performance_vehicle` names the car that stands in for a car. An F2 car names itself. The packages `f1_2024_equal_performance`, `f1_2025_equal_performance` and `f1_2026_equal_performance` also have a copy of each team car, such as `ferrari_2025_equal_performance`. In all of them `tyre_wear_scale` is 1. The rest of the row is mostly that of the normal car, but the 2026 copies have ten other values in `entrants.vehicles.vehicle.ai_vehicle_config.ers_use`. What the option does to the handling is in [Equal performance](/std/systems/car-physics#equal-performance).
 
-One seat in the line-ups for equal performance doesn't fit: in `f1_2025_equal_performance`, `aston_martin_driver_01` drives `force_india_2025_story`, while the second driver has `force_india_2025_equal_performance`. The game folder has no files for the three equal performance packages, so these line-ups may be leftovers that the game never loads.
+One seat in the line-ups for equal performance doesn't fit: in `f1_2025_equal_performance`, `aston_martin_driver_01` drives `force_india_2025_story`, while the second driver has `force_india_2025_equal_performance`. Its `equal_performance_vehicle` is `fom_car`, while the other cars there name `fom_car_2025_equal_performance`. Whether a player notices any of it isn't known. The game folder has no files for the three equal performance packages, but the content sets `2025` and `2026` name `f1_2025_equal_performance` as the replacement for `f1_2025`, in `content_sets.content_set.equal_performance_vehicle_package_override`.
 
 ## Packages
 
