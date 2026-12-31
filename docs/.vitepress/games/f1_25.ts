@@ -340,6 +340,7 @@ export default {
                 { text: "Key schema", link: "/reference/gamedb/schema", icon: "file" },
                 { text: "Objective and accolade tables", link: "/reference/gamedb/objective-tables", icon: "file" },
                 { text: "Specialist tables", link: "/reference/gamedb/specialist-tables", icon: "file" },
+                { text: "Sponsor loyalty tables", link: "/reference/gamedb/sponsor-tables", icon: "file" },
                 { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
                 { text: "Facility tables", link: "/reference/gamedb/facility-tables", icon: "file" },
               ],
