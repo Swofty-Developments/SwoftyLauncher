@@ -64,7 +64,7 @@ More fields that a new mode has to get right:
 | `tyre_regulations.race1_length_requirement` | `9_laps`, `25_percent`, `35_percent`, `50_percent`, `100_percent` |
 | `tyre_regulations.race2_length_requirement` | `9_laps`, `25_percent`, `35_percent`, `50_percent`, `100_percent` |
 
-The field is empty where a mode has no such race length, for example in `f1_elimination`.
+By the same reading the field is empty where a race never has the rule, for example in `f1_elimination`.
 
 ## Practice
 
@@ -141,7 +141,7 @@ The field is empty where a mode has no such race length, for example in `f1_elim
 | `f2_feature_race_22+` | 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 | 1 |
 | `f2_qualifying_22+` | 2 | 0 |
 
-A bonus counts for the rule in `fastest_lap_rule`. The game uses `BestOfTop10`, for F2 only.
+A bonus counts for the rule in `fastest_lap_rule`. In the table above only the F2 races have a bonus, with `BestOfTop10`. The `75_percent` row of `standard_race` in `reduced_points_data` has a bonus of 1, with `BestAndTop10`.
 
 `reduced_points_data` gives fewer points when a race ends early. For `standard_race`:
 
