@@ -44,6 +44,7 @@
 | Page | Contents |
 |---|---|
 | [Game mode and session tables](/reference/gamedb/game-mode-tables) | The setup modes and their switches, session lengths and points, with the stock values |
+| [Weekend format tables](/reference/gamedb/weekend-tables) | Which sessions a race weekend has per mode, which of them each length drives, and how the grid of each race forms |
 | [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
 | [Rule profile tables](/reference/gamedb/rule-profile-tables) | Which rules count in practice, qualifying, a race and a formation lap, and the names of all infringements and penalties |
 | [Track setting tables](/reference/gamedb/track-setting-tables) | Laps, fuel, pit stop, tyres and ERS per track, and how the data sets build on each other, with the stock values |

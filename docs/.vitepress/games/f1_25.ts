@@ -367,6 +367,7 @@ export default {
                   icon: "file",
                   items: [
                     { text: "Game mode and session tables", link: "/reference/gamedb/game-mode-tables", icon: "file" },
+                    { text: "Weekend format tables", link: "/reference/gamedb/weekend-tables", icon: "file" },
                     { text: "Race tables", link: "/reference/gamedb/race-tables", icon: "file" },
                     { text: "Rule profile tables", link: "/reference/gamedb/rule-profile-tables", icon: "file" },
                     { text: "Track setting tables", link: "/reference/gamedb/track-setting-tables", icon: "file" },
