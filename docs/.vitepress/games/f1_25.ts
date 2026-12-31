@@ -334,6 +334,7 @@ export default {
                   icon: "file",
                   items: [
                     { text: "Career calendar tables", link: "/reference/gamedb/calendar-tables", icon: "file" },
+                    { text: "Career hub tables", link: "/reference/gamedb/career-hub-tables", icon: "file" },
                     { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
                     { text: "Career start and form tables", link: "/reference/gamedb/career-start-tables", icon: "file" },
                     { text: "Contract tables", link: "/reference/gamedb/contract-tables", icon: "file" },
