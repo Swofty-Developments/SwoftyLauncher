@@ -165,7 +165,7 @@ A condition can only ask for a value that has a row in `game_values`. The table 
 | `game_value_session_type` | 3 | `session_type` |
 | `game_value_significant_damage` | 2 | `damage_taken` |
 | `game_value_specialist_achieved_new_highest_relationship_level_in_weekend` | 3 | `specialistLevel` |
-| `game_value_specialist_objectives_completed` | 7 | `specialist_type` |
+| `game_value_specialist_objectives_completed` | 7 | `specialist_type`, `use_cumulative_instead` |
 | `game_value_specialist_unlocked_level` | 2 | `all_specialists` |
 | `game_value_specific_driver_position` | 5 | `driver`, `weekend_offset` |
 | `game_value_specific_team` | 7 | `team` |
