@@ -99,10 +99,17 @@ fn repair_importer(store: &Store, profile: &str, out: &dyn Fn(&str)) {
 /// Names the addon or game file a build stopped on when it is missing or cut
 /// short, and what to do about it.
 fn named(store: &Store, g: &Game, e: anyhow::Error) -> anyhow::Error {
-    match e.downcast::<swofty_core::Error>() {
-        Ok(e) => swofty_core::build::named(store, &g.dir, e).into(),
-        Err(e) => e,
-    }
+    let e = match e.downcast::<swofty_core::Error>() {
+        Ok(e) => e,
+        Err(e) => match e.downcast_ref::<std::io::Error>() {
+            Some(io) if swofty_core::platform::disk::is_out_of_room(io) => swofty_core::Error::Io {
+                path: store.root.clone(),
+                source: std::io::ErrorKind::StorageFull.into(),
+            },
+            _ => return e,
+        },
+    };
+    swofty_core::build::named(store, &g.dir, e).into()
 }
 
 /// Names the folder and the fix when Windows refused a write in the game
@@ -152,6 +159,7 @@ fn install_checked(
     progress: &dyn Fn(usize, usize),
 ) -> Result<String> {
     crate::commands::setup::gate(store)?;
+    swofty_core::diagnostics::phases::keep_in(Some(store.root.join("state/build-steps.log")));
     Blocked::clear(&store.root).ok();
     stock::Report::clear(&store.root).ok();
     // A session's wrapper checked the copy before it got here.
@@ -214,6 +222,14 @@ fn install_checked(
             .map(|dir| (dir, swofty_core::data::space::GAME_NEEDS)),
         ..inst
     };
+    let addons = store.profile(profile)?.enabled().count();
+    let start = swofty_core::data::space::build_start_line(&store.root, &g.dir, addons);
+    swofty_core::diagnostics::phases::note(start);
+    swofty_core::diagnostics::phases::note(format!(
+        "before the build: {} MB free on the game's drive, {} MB in its cache",
+        swofty_core::platform::disk::free_space(&g.dir).map_or("?".to_owned(), |f| (f >> 20).to_string()),
+        swofty_core::cache::link::size(&g.dir) >> 20
+    ));
     let built = timed_build(store, profile, g, integrity, &plugins)?;
     if session {
         crate::commands::laps::note_integrity(

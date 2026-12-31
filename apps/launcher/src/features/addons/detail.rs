@@ -1,13 +1,14 @@
-use super::SPLIT_AT;
 use super::model::{Tab, back_offset, row_of};
 use super::panel_fit::overflows;
 use super::row::experimental_labels;
+use super::{DETAIL_W, SPLIT_AT};
 use crate::features::browser::Browser;
 use crate::services::library::{AddonItem, Changes, Source};
 use crate::shell::Shell;
+use crate::ui::kit::calm_button;
 use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, font_px, line_px, px};
-use crate::ui::theme::{Palette, ScrollArea};
+use crate::ui::theme::{Palette, ScrollArea, palette};
 use crate::ui::{Callout, back_row, chevron, fact, label, tag};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -98,7 +99,7 @@ impl Shell {
         }
         let wide = width >= 600.;
         let head = self
-            .workspace_head(m, wide, p, cx)
+            .workspace_head(m, wide, width < DETAIL_W, p, cx)
             .child(self.workspace_tabs(m, p, cx));
         let foot = self.workspace_foot(m, p, cx);
         let pad = if wide { 28. } else { 20. };
@@ -171,6 +172,7 @@ impl Shell {
             .gap(px(18.))
             .children(self.description(m, Some(width), p, cx))
             .child(options)
+            .children(self.friends_row(id, p, cx))
             .child(details)
             .into_any_element()
     }
@@ -190,8 +192,41 @@ impl Shell {
             .children(self.description(m, None, p, cx))
             .when(!side, |d| d.child(detail_what(m, &changes, p)))
             .children(self.registry_section(id, p, cx))
+            .children(self.friends_row(id, p, cx))
             .child(details)
             .into_any_element()
+    }
+
+    /// The add-on's Friends switch, once it is known to use it.
+    fn friends_row(&self, id: &str, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let on = self.addon_friends(id)?;
+        let addon = id.to_owned();
+        let switch = crate::ui::Toggle::new(format!("addon-friends-{id}"), on)
+            .on_change(cx.listener(move |this, on: &bool, _, cx| this.set_addon_friends(&addon, *on, cx)));
+        Some(
+            h_flex()
+                .justify_between()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    v_flex()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(font_px(13.))
+                                .text_color(p.text)
+                                .child(tr("Friends")),
+                        )
+                        .child(
+                            div()
+                                .text_size(font_px(12.))
+                                .text_color(p.text_muted)
+                                .child(tr("Lets this add-on see your friends and invite them")),
+                        ),
+                )
+                .child(switch)
+                .into_any_element(),
+        )
     }
 
     /// The addon's description, folded to two lines with More when `fold` gives the width it wraps at.
@@ -242,8 +277,8 @@ impl Shell {
     fn detail_changelog(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         self.registry_changelog(id, p, cx)
             .unwrap_or_else(|| match self.browser.has(id) {
-                true => tab_note(tr("The Addon Browser has no changelog for it yet"), p),
-                false => tab_note(tr("Only addons from the Addon Browser show a changelog here"), p),
+                true => tab_note(tr("Discover has no changelog for it yet"), p),
+                false => tab_note(tr("Only addons from Discover show a changelog here"), p),
             })
     }
 
@@ -312,13 +347,13 @@ impl Shell {
         let actions = h_flex()
             .gap(px(8.))
             .child(
-                Button::new("detail-update")
-                    .primary()
+                calm_button(Button::new("detail-update"), palette(cx), cx)
                     .tap_sm()
                     .icon(IconName::CircleArrowUp)
                     .label(trf!("Update to {v}", v = update.to.version))
                     .loading(working)
                     .disabled(working || self.launching())
+                    .when(self.launching(), |b| b.opacity(0.45))
                     .on_click(cx.listener(move |this, _, _, cx| Browser::install(this, &target, cx))),
             )
             .children(changelog);
@@ -387,7 +422,7 @@ impl Shell {
     /// **Turn off** while it is on.
     fn withdrawn_callout(&self, m: &AddonItem, cx: &mut Context<Self>) -> Option<AnyElement> {
         let text = self.withdrawn_note(m)?;
-        let callout = Callout::warning(text).title(tr("Withdrawn from the Addon Browser"));
+        let callout = Callout::warning(text).title(tr("Withdrawn from Discover"));
         let switchable = m.enabled && !m.locked && !self.vanilla();
         let callout = match switchable {
             true => {

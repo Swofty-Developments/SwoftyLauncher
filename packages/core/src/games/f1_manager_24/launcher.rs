@@ -213,6 +213,7 @@ mod tests {
 
     #[test]
     fn an_update_that_adds_a_program_is_off_until_the_player_turns_it_on() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let base = std::env::temp_dir().join(format!("swofty-f1m-adds-program-{}", std::process::id()));
         std::fs::remove_dir_all(&base).ok();
         let store = Store::new(&base.join("data"));
@@ -247,6 +248,7 @@ mod tests {
 
     #[test]
     fn a_host_answers_for_f1_manager_from_its_own_store_and_profiles() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let root = std::env::temp_dir().join(format!("swofty-f1m-launcher-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let store = Store::new(&root);

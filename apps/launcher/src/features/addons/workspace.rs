@@ -23,6 +23,7 @@ impl Shell {
         &self,
         m: &AddonItem,
         wide: bool,
+        tight: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -33,9 +34,11 @@ impl Shell {
             Some(icon) => addon_icon(icon, icon_size, p),
             None => fallback_icon(m, icon_size, p),
         };
-        let owner = self
-            .browser
-            .find(&man.id)
+        let listed = self.browser.find(&man.id);
+        let shared: Option<Vec<_>> = listed
+            .filter(|a| a.shared())
+            .map(|a| a.everyone().into_iter().cloned().collect());
+        let owner = listed
             .and_then(|a| a.owner())
             .map(|o| (o.id.clone(), o.name.clone()));
         let author: Option<AnyElement> = match owner {
@@ -66,10 +69,29 @@ impl Shell {
             .text_size(font_px(14.))
             .text_color(p.text_muted)
             .child(div().flex_shrink_0().child(man.version.to_string()))
-            .when_some(author, |d, a| {
-                d.child(div().flex_shrink_0().child(tr("by"))).child(a)
+            .map(|d| match shared {
+                Some(people) => {
+                    let people: Vec<_> = people.iter().collect();
+                    d.child(self.publisher_line(
+                        &people,
+                        "detail-publishers",
+                        14.,
+                        crate::features::browser::Ring::flat(p.surface),
+                        Some(&man.id),
+                        p,
+                        cx,
+                    ))
+                }
+                None => d.when_some(author, |d, a| {
+                    d.child(div().flex_shrink_0().child(tr("by"))).child(a)
+                }),
             });
-        let name_size = if wide { 46. } else { 34. };
+        let name_size = match (wide, tight) {
+            (true, _) => 46.,
+            (false, false) => 34.,
+            (false, true) => 28.,
+        };
+        let one_word = man.name.split_whitespace().nth(1).is_none();
         let requires = self.detail_chips(m, false, true, p);
         let wash = linear_gradient(
             100.,
@@ -99,8 +121,11 @@ impl Shell {
                                     .child(
                                         div()
                                             .min_w_0()
-                                            .line_clamp(2)
                                             .display(name_size)
+                                            .map(|d| match one_word {
+                                                true => d.truncate(),
+                                                false => d.line_clamp(2),
+                                            })
                                             .child(man.name.clone()),
                                     )
                                     .child(by)
@@ -243,7 +268,7 @@ impl Shell {
                 self.addons.room = room;
                 self.addons.panel_hidden = false;
             }
-            None => self.addons.panel_hidden = true,
+            None => self.close_addon_panel(cx),
         }
         cx.notify();
     }

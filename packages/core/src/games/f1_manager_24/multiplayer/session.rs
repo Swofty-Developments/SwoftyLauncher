@@ -124,7 +124,8 @@ pub fn play_room_set(root: &Path, set: &[AddonAt], now: i64) -> Result<Vec<Strin
 /// Has a room session's build give the tracks the ids the host's game has, when this player is a guest and the room
 /// says them; otherwise this install's own.
 pub fn play_room_tracks(root: &Path, room: Option<&Room>) -> Result<(), String> {
-    match room.filter(|r| !r.host && !r.track_ids.is_empty()) {
+    let api = crate::games::f1_manager_24::native::api_on();
+    match room.filter(|r| api && !r.host && !r.track_ids.is_empty()) {
         Some(r) => ids::lend(root, &r.track_ids),
         None => ids::take_back(root),
     }

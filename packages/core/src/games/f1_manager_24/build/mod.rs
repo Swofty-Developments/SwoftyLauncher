@@ -103,6 +103,9 @@ pub struct Built {
     /// The career type look the build mounted its career-scoped pak sets for; none when no addon has such a set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
+    /// Whether the look is a Create a Team career's; none when that changes none of the sets mounted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look_custom_team: Option<bool>,
     /// The career type databases the build made, in `careers/` beside the generated pak.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub careers: Vec<careers::CareerDb>,
@@ -170,6 +173,9 @@ impl Problem {
 /// A [`Problem`] for each pair of addons `on` of which one's `conflicts` names the other.
 fn conflicting(on: &[OnAddon]) -> Vec<Problem> {
     let mut pairs: Vec<(usize, usize)> = Vec::new();
+    if !crate::games::f1_manager_24::native::api_on() {
+        return Vec::new();
+    }
     for (i, a) in on.iter().enumerate() {
         for c in a.declared().conflicts {
             for (j, o) in on.iter().enumerate() {
@@ -543,6 +549,10 @@ pub fn build(
             a.custom_team = custom_team;
         }
     }
+    let look_custom_team = on
+        .iter()
+        .any(OnAddon::splits_by_own_team)
+        .then(|| source.career_custom_team());
     let look_lines = look_lines(&on, look.as_deref(), source.career_why());
     let race_base = hook::track_base(&game.track_rivals);
     let mut layered = stock::Layered::new(stock, &paks::containers(&on)).without(&paks::dropped(&on));
@@ -569,7 +579,11 @@ pub fn build(
     let standins = source.standins(&std_lib.schemas);
     let startup_intro = source.startup_intro();
     let extra = format!("{extra}\nstandins {standins:?}\nstartup_intro {startup_intro}");
-    let extra = format!("{extra}\ntrack ids {}", track_ids.stamp());
+    let api = crate::games::f1_manager_24::native::api_on();
+    let extra = match api {
+        true => format!("{extra}\napi\ntrack ids {}", track_ids.stamp()),
+        false => extra,
+    };
     let old_thinning = std::env::var_os(OLD_THINNING_ENV).is_some();
     let extra = match old_thinning {
         true => format!("{extra}\nold thinning"),
@@ -618,8 +632,11 @@ pub fn build(
             .chain(left.iter().map(|d| Problem::of(&on, d, false)))
             .chain(conflicting(&on))
             .collect(),
-        plugins: super::plugins::shipped(&on),
-        scripts: on.iter().any(|a| a.entry.is_some()),
+        plugins: match api {
+            true => super::plugins::shipped(&on),
+            false => Vec::new(),
+        },
+        scripts: api && on.iter().any(|a| a.entry.is_some()),
         warnings: left.into_iter().map(|d| d.text).collect(),
         native: on
             .iter()
@@ -627,6 +644,7 @@ pub fn build(
             .map(|a| (a.id.clone(), a.native.clone()))
             .collect(),
         look,
+        look_custom_team,
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
@@ -742,6 +760,18 @@ pub fn build(
         }
     };
     built.left_out = held.lines(&on);
+    if !api {
+        built.left_out.extend(
+            on.iter()
+                .filter(|a| !a.declared().operations.is_empty())
+                .map(|a| {
+                    format!(
+                        "{}: its DLL isn't available in F1 Manager yet, so it plays without it",
+                        a.name
+                    )
+                }),
+        );
+    }
     built.warnings.extend(unread.iter().map(|d| d.text.clone()));
     built.problems.extend(
         out.dropped
@@ -814,6 +844,7 @@ pub fn build(
         tree.put(&format!("{}/{}", super::home::DIR, p.name), p.bytes.clone());
     }
     let registry = registry::Registry {
+        api,
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         careers: careers::list(&on, &resolved, &held, &mut tree, &mut built.warnings),

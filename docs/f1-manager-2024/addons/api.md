@@ -5,6 +5,10 @@ description: The four parts of the F1 Manager 2024 addon API - records, JavaScri
 
 # What an addon can do
 
+::: warning Not switched on yet
+The released launcher doesn't have this interface switched on yet. Records and JavaScript work today. A DLL, a launcher plugin and `std.native` without a [`native`](/f1-manager-2024/addons/manifest#fields) list don't, and neither does the example addon. Don't release an addon that depends on them.
+:::
+
 <a href="/f1m-addon-example.zip" download>Download the example addon</a>, with the headers its DLL needs.
 
 An F1 Manager 2024 addon has four ways to change the game. One addon can use any of them together.

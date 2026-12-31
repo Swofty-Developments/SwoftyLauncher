@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::component::WindowExt;
@@ -12,12 +12,13 @@ use gpui_kit::*;
 use swofty_core::game::{GameId, StoreId};
 use swofty_core::games::overcooked_2::inbox::{self, Command};
 use swofty_core::games::{
-    self, Addons, CareerMigration, CareerWarning, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
+    self, Addons, CareerMigration, CareerWarning, Exit, Found, GameDef, How, Launch, Listing, Setup,
+    StaleLook, Started,
 };
 use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
 use swofty_core::session::Config;
-use swofty_i18n::{tr, trf};
+use swofty_i18n::{tr, trf, trn};
 
 use crate::features::browser::Browser;
 use crate::features::career_notice::{SeenSeasons, seasons_to_ask};
@@ -26,6 +27,7 @@ use crate::shell::notices::{Notification, Notify};
 use crate::shell::tabs::Tab;
 use crate::shell::{Page, Shell};
 use crate::ui::Answers;
+use crate::ui::scale::px;
 
 /// How often a running game is checked for having closed.
 const TICK: Duration = Duration::from_secs(1);
@@ -122,6 +124,8 @@ pub(crate) struct Accepted {
     /// Careers that need add-on tracks, and the question of which track old rounds were.
     pub(crate) careers: bool,
     pub(crate) seasons: bool,
+    /// Starting with the old copy of the launcher's files left in the game folder.
+    pub(crate) old_copies: bool,
 }
 
 /// Where Play stands for a [`Side`].
@@ -160,9 +164,9 @@ pub(crate) struct Side {
     /// The native capabilities a multiplayer room's session armed for the copy, which the Library and the play bar
     /// say; set off the UI thread.
     pub(crate) armed: Vec<String>,
-    /// The career type whose look the running game has to restart to load, when its newest career is not the one
-    /// the game mounted at launch.
-    pub(crate) stale_look: Option<String>,
+    /// The look the running game has to restart to load, when its newest career's is not the one the game mounted at
+    /// launch.
+    pub(crate) stale_look: Option<StaleLook>,
     /// The options of the game's own core, which its Swofty card lists.
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
     /// Why Play would refuse the game's next build, which its Swofty card shows.
@@ -193,6 +197,8 @@ pub(crate) struct Side {
     pub(crate) checking_undo: bool,
     /// Why no native files are placed in the copy, for Settings.
     pub(crate) native_note: Option<String>,
+    /// The copy's Steam API file is not the one Steam installed, which the play bar says; set off the UI thread.
+    pub(crate) odd_file: bool,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
     /// late.
     pub(crate) gave_up: Option<SystemTime>,
@@ -235,6 +241,7 @@ impl Side {
             unloadable: Lookup::default(),
             checking_undo: false,
             native_note: None,
+            odd_file: false,
             gave_up: None,
             following: false,
         };
@@ -773,7 +780,7 @@ impl Shell {
             Page::Profile => self
                 .profile_origin_tab()
                 .or_else(|| self.signed_in().then_some(Tab::Friends)),
-            page => page.tab_with_tools(false),
+            page => page.tab(),
         }
     }
 
@@ -782,7 +789,7 @@ impl Shell {
         if self.navigation.profile_outside {
             return None;
         }
-        self.navigation.profile_from.tab_with_tools(false)
+        self.navigation.profile_from.tab()
     }
 
     /// The catalogs the launcher holds, each with its game: the Addon Browser's on screen, then the one kept for the
@@ -927,7 +934,7 @@ impl Shell {
             Switch::Wait => {
                 window.notify(
                     Notification::info(trf!(
-                        "{game} opens once the Addon Browser has finished.",
+                        "{game} opens once Discover has finished.",
                         game = game.info().name
                     )),
                     cx,
@@ -1041,19 +1048,30 @@ impl Shell {
                                 swofty_core::games::detect::play_copy(d.info, &copies, picked.as_deref())
                                     .map(|c| &c.dir);
                             let made = copy.and_then(|dir| d.launch?.made_setup(&root, dir));
-                            (d.info.game, copies, d.loader.and_then(|l| l.core_dir()), made)
+                            let odd_file = d.info.game == GameId::F1Manager24
+                                && copy.is_some_and(|dir| {
+                                    swofty_core::games::f1_manager_24::steam_file::not_original(dir)
+                                });
+                            (
+                                d.info.game,
+                                copies,
+                                d.loader.and_then(|l| l.core_dir()),
+                                made,
+                                odd_file,
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let root = this.store.root.clone();
-                for (game, copies, core, made) in found {
+                for (game, copies, core, made, odd_file) in found {
                     if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
                         side.copies = copies;
                         side.core = core;
                         side.detected = true;
                         side.made_setup = made;
+                        side.odd_file = odd_file;
                         side.refresh_copy(&root);
                         side.follow_copy(&root);
                     }
@@ -1120,6 +1138,7 @@ impl Shell {
                     if this.games.sides.iter().any(|s| s.starting) {
                         cx.notify();
                     }
+                    let step = crate::app::app_log::ui_step("looking whether a game closed");
                     let mut ended = Vec::new();
                     for side in &mut this.games.sides {
                         if let Some(status) = side.reap() {
@@ -1137,7 +1156,8 @@ impl Shell {
                     if !ended.is_empty() {
                         this.update_discord_presence();
                     }
-                    this.manager_tick(cx);
+                    drop(step);
+                    this.manager_each_second(cx);
                     this.follow_games(cx);
                     if this.games.side().is_some_and(|s| s.def.caps().levels) {
                         this.take_level_events(cx);
@@ -1382,6 +1402,7 @@ impl Shell {
         let shelf = side.shelf;
         let room = game == GameId::F1Manager24 && self.manager_starting();
         let check_seasons = asks_seasons(&opening, room, accepted);
+        asks.ask_old_copies = !room && !accepted.old_copies;
         let intent = self.manager_intent().filter(|_| room);
         let token = self.manager_token();
         crate::app::app_log::note(&format!(
@@ -1390,6 +1411,25 @@ impl Shell {
         ));
         let asked = opening.clone();
         let pressed = SystemTime::now();
+        // Said as soon as it is known, so before the game is up.
+        let (tell, mut told) = tokio::sync::mpsc::unbounded_channel::<Said>();
+        cx.spawn_in(window, async move |_, cx| {
+            while let Some(said) = told.recv().await {
+                cx.update(|window, cx| {
+                    let note = match said {
+                        Said::GameFiles(line) => {
+                            Notification::warning(line).title(tr("Other mods in the game's folder"))
+                        }
+                        Said::NoCareer(line) => {
+                            Notification::info(line).title(tr("No career in this season yet"))
+                        }
+                    };
+                    window.notify(note.autohide(false), cx);
+                })
+                .ok();
+            }
+        })
+        .detach();
         cx.spawn_in(window, async move |this, cx| {
             let (started, report, room, fixed, warned, asks, waits) = cx
                 .background_executor()
@@ -1404,6 +1444,16 @@ impl Shell {
                         ClientNote::OtherAccount(line) => {
                             crate::app::app_log::note(&format!("play: {name}: warning: {line}"));
                             warned.push((tr("Game in another Windows account's folder"), line));
+                        }
+                        ClientNote::GameFiles(line) => {
+                            crate::app::app_log::note(&format!("play: {name}: warning: {line}"));
+                            if is_news(&GAME_FILES_SAID, &line) {
+                                tell.send(Said::GameFiles(line)).ok();
+                            }
+                        }
+                        ClientNote::SeasonWithoutCareer { season, restart } => {
+                            crate::app::app_log::note(&format!("play: {name}: no career yet in {season}"));
+                            tell.send(Said::NoCareer(no_career_line(&season, restart))).ok();
                         }
                         ClientNote::Stage(text) => {
                             if let Ok(mut s) = stage.lock() {
@@ -1438,7 +1488,7 @@ impl Shell {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
                     let waits = matches!(&ready, Err(e) if e.waits);
-                    let fixed: Vec<_> = fixes.into_iter().flat_map(fix_notices).collect();
+                    let mut fixed: Vec<_> = fixes.into_iter().flat_map(fix_notices).collect();
                     for (_, line) in &fixed {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
@@ -1449,6 +1499,11 @@ impl Shell {
                             asks.seasons = careers.warnings;
                         }
                     }
+                    // Read before the game is up: its core rewrites the marker as it loads.
+                    let looks_held = (game == GameId::F1Manager24)
+                        .then(|| swofty_core::games::f1_manager_24::saved_dir(&copy))
+                        .flatten()
+                        .and_then(|saved| swofty_core::games::f1_manager_24::native::looks_held(&saved));
                     let started = ready
                         .map_err(|e| swofty_core::Error::Other(e.why))
                         .and_then(|()| {
@@ -1456,6 +1511,17 @@ impl Shell {
                                 launch, &root, &copy, opening, set_up, accepted, &mut asks, how, &mut note,
                             )
                         });
+                    if let Some(starts) = looks_held
+                        && matches!(&started, Ok(Begun::Started(_)))
+                        && swofty_core::games::f1_manager_24::native::arms_looks(
+                            &copy,
+                            std::env::var("SWOFTY_F1M_LOOKS").ok().as_deref(),
+                        )
+                    {
+                        let line = looks_held_line(starts);
+                        crate::app::app_log::note(&format!("play: {name}: {line}"));
+                        fixed.push((tr("Season cars are off this time"), line));
+                    }
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,
@@ -1515,11 +1581,12 @@ impl Shell {
                         this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
+                    Ok(Begun::OldCopies(count)) => this.ask_old_copies(asked, accepted, count, window, cx),
                     Ok(Begun::Stranded(found, seasons)) => {
                         this.reload_side(cx);
                         this.ask_stranded(asked, asks.key, found, seasons, window, cx);
                     }
-                    Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
+                    Ok(Begun::Migrate(found)) => this.ask_migration(asked, accepted, found, window, cx),
                     Ok(Begun::Seasons(found)) => {
                         this.reload_side(cx);
                         this.ask_seasons(asked, asks.key, accepted, found, window, cx);
@@ -1582,6 +1649,7 @@ impl Shell {
                             let accepted = Accepted {
                                 careers: true,
                                 seasons: true,
+                                old_copies: true,
                             };
                             s.start_side_with(opening, true, accepted, window, cx)
                         })
@@ -1589,6 +1657,106 @@ impl Shell {
                     false
                 })
         });
+    }
+
+    /// Says that an old copy of the launcher's files in the game folder overrides the current ones, and offers to
+    /// move it away before the start.
+    fn ask_old_copies(
+        &mut self,
+        opening: Opening,
+        accepted: Accepted,
+        count: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        crate::app::app_log::note(&format!(
+            "play: {count} old copies of the launcher's files in the game folder; asking"
+        ));
+        let text = trn(
+            count,
+            "The game folder has an old copy of a file Swofty Launcher adds ({count} file in F1Manager24/Content/Paks). The game loads it over the current one, so add-ons turned on since, such as a new season, may not show. Moving it puts it in the launcher's data folder, and nothing is deleted.",
+            "The game folder has an old copy of the files Swofty Launcher adds ({count} files in F1Manager24/Content/Paks). The game loads them over the current ones, so add-ons turned on since, such as a new season, may not show. Moving them puts them in the launcher's data folder, and nothing is deleted.",
+        );
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (move_shell, move_opening) = (shell.clone(), opening.clone());
+            let (shell, opening) = (shell.clone(), opening.clone());
+            let footer = Answers::new(tr("Move and start")).or("old-copies-anyway", |b| {
+                b.outline()
+                    .label(tr("Start anyway"))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        let opening = opening.clone();
+                        let accepted = Accepted {
+                            old_copies: true,
+                            ..accepted
+                        };
+                        shell
+                            .update(cx, |s, cx| {
+                                s.start_side_with(opening, false, accepted, window, cx)
+                            })
+                            .ok();
+                    })
+            });
+            alert
+                .width(px(560.))
+                .title(tr("Old launcher files in the game folder"))
+                .description(text.clone())
+                .footer(footer)
+                .on_ok(move |_, window, cx| {
+                    window.close_dialog(cx);
+                    let opening = move_opening.clone();
+                    move_shell
+                        .update(cx, |s, cx| s.move_old_copies(opening, accepted, window, cx))
+                        .ok();
+                    false
+                })
+        });
+    }
+
+    /// Moves the old copies out of the game folder, off the UI thread, then starts the game; says why when they
+    /// couldn't all be moved, which leaves them where they were.
+    fn move_old_copies(
+        &mut self,
+        opening: Opening,
+        accepted: Accepted,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        let (Some(launch), Some(copy)) = (side.def.launch, side.copy().map(|c| c.dir.clone())) else {
+            return;
+        };
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let moved = cx
+                .background_executor()
+                .spawn(async move { launch.move_old_copies(&root, &copy) })
+                .await;
+            this.update_in(cx, |s, window, cx| match moved {
+                Ok(to) => {
+                    if let Some(to) = to {
+                        let line = trf!("They are in {folder}.", folder = to.display());
+                        crate::app::app_log::note(&format!("play: {line}"));
+                        window.notify(Notification::info(line).title(tr("Old files moved")), cx);
+                    }
+                    s.start_side_with(opening, false, accepted, window, cx);
+                }
+                Err(e) => {
+                    crate::app::app_log::action("move the old files out of the game folder").failed(&e);
+                    window.notify(
+                        Notification::error(e.to_string())
+                            .title(tr("Nothing was moved"))
+                            .autohide(false),
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Takes back the change Play made for the side game `game`, such as its Steam launch option, after the
@@ -2034,6 +2202,8 @@ impl Shell {
 enum Begun {
     Started(Box<Started>),
     Ask(Setup),
+    /// How many old copies of the launcher's files the game folder has.
+    OldCopies(usize),
     Migrate(Vec<CareerMigration>),
     Stranded(Vec<String>, Vec<CareerWarning>),
     Seasons(Vec<CareerWarning>),
@@ -2051,6 +2221,8 @@ struct Asks {
     stranded: Option<Vec<String>>,
     stranded_seen: BTreeSet<String>,
     unread: bool,
+    /// Whether this start asks about old copies of the launcher's files. A room start doesn't, as with seasons.
+    ask_old_copies: bool,
 }
 
 impl Asks {
@@ -2097,6 +2269,12 @@ fn start_game(
     note: &mut dyn FnMut(ClientNote),
 ) -> swofty_core::Result<Begun> {
     if !set_up {
+        if asks.ask_old_copies {
+            let copies = launch.old_copies(root, copy).len();
+            if copies > 0 {
+                return Ok(Begun::OldCopies(copies));
+            }
+        }
         if !accepted.careers {
             let stranded = launch.stranded_careers(root, copy);
             asks.stranded = Some(stranded.clone());
@@ -2174,6 +2352,58 @@ fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
     .into_iter()
     .filter_map(|(title, line)| Some((title, line?)))
     .collect()
+}
+
+/// Why the season's cars are stock in the start just made, and when the core tries them again.
+fn looks_held_line(starts: u32) -> String {
+    match starts {
+        1 => tr("The season's cars are stock this time because the game crashed just after they were last put on, and the next start tries them again.")
+            .to_owned(),
+        _ => trf!(
+            "The game crashed just after the season's cars were last put on, so {count} starts in a row, this one included, have stock cars, and the start after those tries them again.",
+            count = starts
+        ),
+    }
+}
+
+/// What a start tells the player as soon as it is known.
+enum Said {
+    GameFiles(String),
+    NoCareer(String),
+}
+
+/// The hint for a season that is on with no career in it.
+fn no_career_line(season: &str, restart: bool) -> String {
+    match restart {
+        true => trf!(
+            "{season} is on, but you don't have a career in it yet. Start one with New Career in the game, then save, close the game and press Play again to load its cars.",
+            season = season
+        ),
+        false => trf!(
+            "{season} is on, but you don't have a career in it yet. Start one with New Career in the game.",
+            season = season
+        ),
+    }
+}
+
+/// The last warning about the player's own mods shown in this run of the launcher.
+static GAME_FILES_SAID: Mutex<Option<String>> = Mutex::new(None);
+
+/// Whether `line` differs from the last one in `said`, which then holds it.
+fn is_news(said: &Mutex<Option<String>>, line: &str) -> bool {
+    let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
+    said.replace(line.to_owned()).as_deref() != Some(line)
+}
+
+#[cfg(test)]
+mod looks_held_tests {
+    #[test]
+    fn a_held_start_says_when_the_season_cars_are_tried_again() {
+        let next = super::looks_held_line(1);
+        assert!(next.contains("next start"), "{next}");
+        let later = super::looks_held_line(3);
+        assert!(later.contains("3 starts in a row, this one included"), "{later}");
+    }
 }
 
 #[cfg(test)]
@@ -2311,6 +2541,15 @@ mod tests {
     }
 
     #[test]
+    fn a_warning_about_the_players_mods_shows_again_only_when_it_changes() {
+        let said = std::sync::Mutex::new(None);
+        assert!(super::is_news(&said, "Cars"));
+        assert!(!super::is_news(&said, "Cars"));
+        assert!(super::is_news(&said, "Cars, Helmets"));
+        assert!(super::is_news(&said, "Cars"));
+    }
+
+    #[test]
     fn play_asks_about_seasons_once_and_never_for_a_room() {
         let none = Accepted::default();
         assert!(asks_seasons(&Opening::Game, false, none));
@@ -2337,6 +2576,7 @@ mod tests {
             Page::Shaders,
             Page::Importer,
             Page::Tools,
+            Page::Setups,
             Page::Careers,
             Page::Database,
             Page::Multiplayer,
@@ -2383,6 +2623,7 @@ mod tests {
             Page::Shaders,
             Page::Importer,
             Page::Tools,
+            Page::Setups,
             Page::Careers,
             Page::Database,
             Page::Multiplayer,

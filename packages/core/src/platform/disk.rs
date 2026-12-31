@@ -33,6 +33,16 @@ pub fn space(path: &Path) -> Option<Space> {
     sys::space(existing(path)?)
 }
 
+/// Whether the drive `path` is really on says reading from many places at once costs it time, as a hard disk does.
+/// None where it doesn't say.
+pub fn seeks(path: &Path) -> Option<bool> {
+    let real = crate::data::relocate::real_path(path);
+    existing(&real)
+        .and_then(sys::drive)
+        .and_then(sys::seekless)
+        .map(|seekless| !seekless)
+}
+
 /// Whether `e` says the volume, or this account's quota on it, is full.
 pub fn is_full(e: &std::io::Error) -> bool {
     const ERROR_HANDLE_DISK_FULL: i32 = 39;
@@ -40,6 +50,47 @@ pub fn is_full(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{QuotaExceeded, StorageFull};
     matches!(e.kind(), StorageFull | QuotaExceeded)
         || (cfg!(windows) && matches!(e.raw_os_error(), Some(ERROR_HANDLE_DISK_FULL | ERROR_DISK_FULL)))
+}
+
+/// Whether `e` says the volume itself is full: [`is_full`] but for a quota, which leaves the volume its free space.
+pub fn is_out_of_room(e: &std::io::Error) -> bool {
+    is_full(e) && e.kind() != std::io::ErrorKind::QuotaExceeded
+}
+
+/// Whether every one of `folders` is on a drive that says reading from many places at once costs it nothing, as an SSD
+/// does and a hard disk doesn't. A drive that doesn't say counts as one that seeks. A folder not made yet counts as
+/// the one it will be in.
+pub(crate) fn all_seekless<'a>(folders: impl IntoIterator<Item = &'a Path>) -> bool {
+    let mut asked = std::collections::BTreeSet::new();
+    all_real(folders, |folder| {
+        existing(folder)
+            .and_then(sys::drive)
+            .is_some_and(|drive| !asked.insert(drive) || sys::seekless(drive) == Some(true))
+    })
+}
+
+/// Whether the drive `path` is really on says it seeks, as a hard disk does. False where it doesn't say.
+pub fn hard_disk(path: &Path) -> bool {
+    seeks(path) == Some(true)
+}
+
+/// Whether `says` holds for where each of `folders` really is: a junction can lead to another drive than its path
+/// starts with.
+fn all_real<'a>(folders: impl IntoIterator<Item = &'a Path>, mut says: impl FnMut(&Path) -> bool) -> bool {
+    let folders: std::collections::BTreeSet<&Path> = folders.into_iter().collect();
+    folders
+        .into_iter()
+        .all(|folder| says(&crate::data::relocate::real_path(folder)))
+}
+
+/// How many names the file at `path` has: with more than one, deleting `path` frees nothing. None when it can't be told.
+pub(crate) fn links(path: &Path) -> Option<u64> {
+    sys::links(path)
+}
+
+/// The volume and number of the file at `path`, the same for each of its hard links. None when it can't be told.
+pub(crate) fn file_id(path: &Path) -> Option<(u64, u128)> {
+    sys::file_id(path).filter(|(_, id)| *id != 0 && *id != u128::MAX)
 }
 
 /// `bytes` in the binary gigabytes Windows shows, to one decimal.
@@ -81,6 +132,71 @@ mod sys {
         fn GetDiskFreeSpaceExW(dir: *const u16, available: *mut u64, total: *mut u64, free: *mut u64) -> i32;
         fn GetVolumePathNameW(path: *const u16, out: *mut u16, len: u32) -> i32;
         fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+        fn DeviceIoControl(
+            device: *mut std::ffi::c_void,
+            code: u32,
+            input: *const std::ffi::c_void,
+            input_len: u32,
+            output: *mut std::ffi::c_void,
+            output_len: u32,
+            returned: *mut u32,
+            overlapped: *mut std::ffi::c_void,
+        ) -> i32;
+        fn GetFileInformationByHandleEx(
+            file: *mut std::ffi::c_void,
+            class: i32,
+            info: *mut std::ffi::c_void,
+            size: u32,
+        ) -> i32;
+    }
+
+    /// What Windows tells about the file at `path` as `T`, the structure of `class`.
+    ///
+    /// # Safety
+    /// `T` must be the `repr(C)` structure `class` stands for, valid for any bytes.
+    unsafe fn info<T: Default>(path: &Path, class: i32) -> Option<T> {
+        use std::os::windows::io::AsRawHandle;
+        let file = std::fs::File::open(path).ok()?;
+        let mut info = T::default();
+        // SAFETY: the handle is open for the call, and the caller says `info` is `class`'s structure, of the size passed.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                class,
+                (&raw mut info).cast(),
+                std::mem::size_of::<T>() as u32,
+            )
+        } != 0;
+        ok.then_some(info)
+    }
+
+    pub fn file_id(path: &Path) -> Option<(u64, u128)> {
+        const FILE_ID_INFO: i32 = 18;
+        #[repr(C)]
+        #[derive(Default)]
+        struct IdInfo {
+            volume: u64,
+            id: [u8; 16],
+        }
+        // SAFETY: `IdInfo` is FILE_ID_INFO.
+        let info: IdInfo = unsafe { info(path, FILE_ID_INFO) }?;
+        Some((info.volume, u128::from_le_bytes(info.id)))
+    }
+
+    pub fn links(path: &Path) -> Option<u64> {
+        const FILE_STANDARD_INFO: i32 = 1;
+        #[repr(C)]
+        #[derive(Default)]
+        struct StandardInfo {
+            allocated: i64,
+            len: i64,
+            links: u32,
+            deleting: u8,
+            folder: u8,
+        }
+        // SAFETY: `StandardInfo` is FILE_STANDARD_INFO.
+        let info: StandardInfo = unsafe { info(path, FILE_STANDARD_INFO) }?;
+        Some(info.links.into())
     }
 
     pub fn short(path: &Path) -> Option<std::path::PathBuf> {
@@ -111,6 +227,67 @@ mod sys {
             )
         } != 0;
         ok.then_some(space)
+    }
+
+    /// The drive letter `path` starts with.
+    pub fn drive(path: &Path) -> Option<u8> {
+        use std::path::{Component, Prefix};
+        match path.components().next()? {
+            Component::Prefix(p) => match p.kind() {
+                Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(letter.to_ascii_uppercase()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether the drive `letter` says it has no seek penalty; None when it doesn't say.
+    pub fn seekless(letter: u8) -> Option<bool> {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x2D_1400;
+        const SEEK_PENALTY: u32 = 7;
+        const SHARE_READ_WRITE: u32 = 3;
+        #[repr(C)]
+        struct Query {
+            property: u32,
+            kind: u32,
+            more: [u8; 4],
+        }
+        #[repr(C)]
+        #[derive(Default)]
+        struct Descriptor {
+            version: u32,
+            size: u32,
+            seeks: u8,
+        }
+        // Asking for no access to the volume needs no admin rights.
+        let volume = std::fs::OpenOptions::new()
+            .access_mode(0)
+            .share_mode(SHARE_READ_WRITE)
+            .open(format!(r"\\.\{}:", letter as char))
+            .ok()?;
+        let query = Query {
+            property: SEEK_PENALTY,
+            kind: 0,
+            more: [0; 4],
+        };
+        let (mut out, mut len) = (Descriptor::default(), 0);
+        let size = std::mem::size_of::<Descriptor>() as u32;
+        // SAFETY: the handle is open for the call, and both buffers outlive it with the sizes passed.
+        let ok = unsafe {
+            DeviceIoControl(
+                volume.as_raw_handle(),
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                (&raw const query).cast(),
+                std::mem::size_of::<Query>() as u32,
+                (&raw mut out).cast(),
+                size,
+                &mut len,
+                std::ptr::null_mut(),
+            )
+        } != 0;
+        (ok && len >= size).then_some(out.seeks == 0)
     }
 
     pub fn volume(path: &Path) -> Option<Volume> {
@@ -152,6 +329,28 @@ mod sys {
         })
     }
 
+    pub fn links(path: &Path) -> Option<u64> {
+        std::fs::metadata(path).ok().map(|m| m.nlink())
+    }
+
+    pub fn file_id(path: &Path) -> Option<(u64, u128)> {
+        std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino().into()))
+    }
+
+    /// The device `path` is on.
+    pub fn drive(path: &Path) -> Option<u64> {
+        std::fs::metadata(path).ok().map(|m| m.dev())
+    }
+
+    /// Whether the block device `dev` says it doesn't rotate; None when it doesn't say, as for a btrfs volume. A
+    /// partition's queue is its disk's.
+    pub fn seekless(dev: u64) -> Option<bool> {
+        let at = format!("/sys/dev/block/{}:{}", libc::major(dev), libc::minor(dev));
+        let read = |queue: &str| std::fs::read_to_string(format!("{at}/{queue}/rotational")).ok();
+        let says = read("queue").or_else(|| read("../queue"))?;
+        Some(says.trim() == "0")
+    }
+
     pub fn volume(path: &Path) -> Option<Volume> {
         let dev = std::fs::metadata(path).ok()?.dev();
         let mount = path
@@ -176,6 +375,22 @@ mod sys {
     }
 
     pub fn space(_: &Path) -> Option<Space> {
+        None
+    }
+
+    pub fn links(_: &Path) -> Option<u64> {
+        None
+    }
+
+    pub fn file_id(_: &Path) -> Option<(u64, u128)> {
+        None
+    }
+
+    pub fn drive(_: &Path) -> Option<u8> {
+        None
+    }
+
+    pub fn seekless(_: u8) -> Option<bool> {
         None
     }
 
@@ -205,6 +420,12 @@ mod tests {
     fn tells_a_full_disk_from_other_errors() {
         assert!(is_full(&std::io::Error::from(std::io::ErrorKind::StorageFull)));
         assert!(is_full(&std::io::Error::from(std::io::ErrorKind::QuotaExceeded)));
+        assert!(is_out_of_room(&std::io::Error::from(
+            std::io::ErrorKind::StorageFull
+        )));
+        assert!(!is_out_of_room(&std::io::Error::from(
+            std::io::ErrorKind::QuotaExceeded
+        )));
         assert!(!is_full(&std::io::Error::from(
             std::io::ErrorKind::PermissionDenied
         )));
@@ -228,6 +449,64 @@ mod tests {
         let both = volumes([(dir.as_path(), 5), (dir.join("x").as_path(), 7)]);
         assert_eq!(both.len(), 1);
         assert_eq!((&both[0].1, both[0].2), (&v, 12));
+    }
+
+    #[test]
+    fn hard_links_are_one_file_and_a_copy_is_another() {
+        let dir = std::env::temp_dir().join(format!("swofty-file-id-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let [a, linked, copied] = ["a", "linked", "copied"].map(|n| dir.join(n));
+        std::fs::write(&a, b"one").unwrap();
+        std::fs::hard_link(&a, &linked).unwrap();
+        std::fs::copy(&a, &copied).unwrap();
+        let id = file_id(&a);
+        assert!(id.is_some());
+        assert_eq!(file_id(&linked), id);
+        assert_ne!(file_id(&copied), id);
+        assert_eq!((links(&a), links(&copied)), (Some(2), Some(1)));
+        assert_eq!(file_id(&dir.join("missing")), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_path_on_no_known_drive_counts_as_one_that_seeks() {
+        let temp = std::env::temp_dir();
+        assert!(all_seekless([]));
+        assert_eq!(seeks(Path::new("")), None);
+        assert!(!hard_disk(Path::new("")));
+        assert!(!all_seekless([Path::new("")]));
+        assert!(!all_seekless([temp.as_path(), Path::new("")]));
+        assert_eq!(
+            all_seekless([temp.as_path(), temp.as_path()]),
+            all_seekless([temp.as_path()])
+        );
+        assert_eq!(
+            all_seekless([temp.join("not/made/yet").as_path()]),
+            all_seekless([temp.as_path()])
+        );
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn a_folder_behind_a_link_is_asked_about_where_it_really_is() {
+        use crate::data::relocate::{link, real_path};
+        let root = std::env::temp_dir().join(format!("swofty-real-drive-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (disk, data) = (root.join("disk"), root.join("data"));
+        std::fs::create_dir_all(disk.join("addons")).unwrap();
+        link::create(&disk, &data).unwrap();
+        let mut asked = Vec::new();
+        let folders = [data.join("addons"), data.join("cache/maps"), data.join("addons")];
+        assert!(all_real(folders.iter().map(PathBuf::as_path), |at| {
+            asked.push(at.to_path_buf());
+            true
+        }));
+        let disk = real_path(&disk);
+        assert_eq!(asked, [disk.join("addons"), disk.join("cache/maps")]);
+        assert!(!all_real([data.as_path(), root.as_path()], |at| at != disk));
+        link::remove(&data).unwrap();
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

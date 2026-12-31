@@ -20,6 +20,7 @@ use swofty_i18n::{tr, trf, trn};
 
 use super::profile_edit::{country_name, flag};
 use super::report::ReportTarget;
+use crate::features::browser::publishers_line;
 use crate::features::multiplayer::kind_name;
 use crate::features::online::{Driver, TtLaps};
 use crate::shell::notices::Notification;
@@ -377,6 +378,11 @@ pub(crate) fn status_word(status: Status) -> &'static str {
 /// What someone is doing, as a line under their name: their activity while online, else their status.
 pub(crate) fn presence_line(presence: &Presence) -> String {
     match &presence.activity {
+        Some(a)
+            if presence.status != Status::Offline && a.addon.as_ref().is_some_and(|x| !x.text.is_empty()) =>
+        {
+            a.addon.as_ref().map_or_else(String::new, |x| x.text.clone())
+        }
         Some(a) if !a.text.is_empty() && presence.status != Status::Offline => a.text.clone(),
         _ => status_word(presence.status).to_owned(),
     }
@@ -1734,7 +1740,14 @@ impl Shell {
     ) -> Option<AnyElement> {
         let addon = self.browser.find(id)?;
         let name = addon.name.clone();
-        let author = Some(addon.author_name().to_owned()).filter(|a| !a.is_empty());
+        let author = if addon.shared() {
+            let names: Vec<&str> = addon.everyone().iter().map(|p| p.name.as_str()).collect();
+            Some(publishers_line(&names))
+        } else {
+            Some(addon.author_name())
+                .filter(|a| !a.is_empty())
+                .map(|a| trf!("by {author}", author = a))
+        };
         let summary = addon.summary.clone();
         let downloads = addon.downloads;
         let icon = self
@@ -1771,7 +1784,7 @@ impl Shell {
                                     .text_size(font_px(12.))
                                     .text_color(p.text_muted)
                                     .truncate()
-                                    .child(trf!("by {author}", author = a))
+                                    .child(a)
                             })),
                     ),
                 )
@@ -2160,6 +2173,7 @@ mod tests {
                 text: "In F1 25".into(),
                 room: None,
                 game: None,
+                addon: None,
             }),
             since: 0,
         };

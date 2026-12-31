@@ -9,7 +9,7 @@
 //! replacement (an upscaler build, a VR runtime, a graphics hook): it is
 //! logged and never stops the session. A missing one still does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -191,14 +191,33 @@ impl Depots {
         }
     }
 
+    /// Steam's list for the copy of the game in `dir`; `None` when it is not Steam's copy or the list can't be
+    /// read.
+    pub fn of_folder(dir: &Path) -> Option<Self> {
+        crate::platform::steam::find_game()
+            .filter(|i| crate::game_folder::copies::same_dir(&i.dir, dir))
+            .and_then(|i| Self::load(&i).ok())
+    }
+
+    /// Whether the file `rel`, read at `path`, is one of the game's: listed by its path, or with the content of
+    /// a listed file whose name Steam encrypted.
+    pub fn lists(&self, rel: &str, path: &Path) -> Result<bool> {
+        Ok(self.get(rel).is_some() || (!self.contents.is_empty() && self.holds_content(path)?))
+    }
+
     /// The manifests of the depots Steam lists as installed for the game, or
     /// why they can't be read. Any depot without a readable manifest makes the
     /// whole list unknown, so a partial list never reports a file as foreign.
     pub fn load(install: &GameInstall) -> std::result::Result<Self, String> {
+        Self::load_app(install, STEAM_APP_ID)
+    }
+
+    /// [`Self::load`] for the game Steam knows as `app_id`.
+    pub fn load_app(install: &GameInstall, app_id: u32) -> std::result::Result<Self, String> {
         let acf = install
             .library
             .join("steamapps")
-            .join(format!("appmanifest_{STEAM_APP_ID}.acf"));
+            .join(format!("appmanifest_{app_id}.acf"));
         let text = std::fs::read_to_string(&acf).map_err(|e| format!("{}: {e}", acf.display()))?;
         let doc = crate::platform::steam::vdf::parse(&text)
             .ok_or_else(|| format!("{} does not parse", acf.display()))?;
@@ -243,6 +262,47 @@ impl Depots {
         };
         let size = std::fs::metadata(path).map_err(io_err(path))?.len();
         Ok(Some(size == e.size && sha1_file(path)? == e.sha1))
+    }
+}
+
+/// The `.erp` files of the game's asset folders that are neither on Steam's list nor among `added`, the files
+/// add-ons placed: something else put them there.
+pub fn extra_archives(dir: &Path, depots: &Depots, added: &BTreeSet<String>) -> Vec<String> {
+    let mut files = Vec::new();
+    archives_in(&dir.join("2025_asset_groups"), "2025_asset_groups", &mut files);
+    files.retain(|rel| {
+        !added.contains(&rel.to_ascii_lowercase()) && !depots.lists(rel, &dir.join(rel)).unwrap_or(true)
+    });
+    files.sort();
+    files
+}
+
+const EXTRA_SHOWN: usize = 20;
+
+/// One line for each of the `extra` archives between `before` and `after`, the first twenty of them, then one
+/// for how many more there are.
+pub fn extra_lines(extra: &[String], before: &str, after: &str) -> Vec<String> {
+    let mut lines: Vec<String> = extra
+        .iter()
+        .take(EXTRA_SHOWN)
+        .map(|rel| format!("{before}{rel}{after}"))
+        .collect();
+    if extra.len() > EXTRA_SHOWN {
+        lines.push(format!("{before}and {} more", extra.len() - EXTRA_SHOWN));
+    }
+    lines
+}
+
+/// Every `.erp` file under `dir`, as `rel/<path>`; a macOS `._` file is not one.
+fn archives_in(dir: &Path, rel: &str, out: &mut Vec<String>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let child = format!("{rel}/{name}");
+        if e.path().is_dir() {
+            archives_in(&e.path(), &child, out);
+        } else if !name.starts_with("._") && name.to_ascii_lowercase().ends_with(".erp") {
+            out.push(child);
+        }
     }
 }
 

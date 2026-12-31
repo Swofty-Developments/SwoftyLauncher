@@ -198,6 +198,17 @@ A fast-fail ends the game with exit code `0xc0000409` and skips every exception 
 
 Codes the report names: `2` stack cookie check, `5` invalid argument, `7` fatal app exit (`abort()`). `RaiseFailFastException` ends with the code of the exception record it was given, or `0xc0000602` without one. A fast-fail the game's own code does inline, without these paths, still ends with no report; the launcher then names the exit code in the Send Logs summary.
 
+A race session that loaded and built its HUD but has not had a car complete a lap for 300 s gets one block of `[race-watch]` lines per session load. It lists the flows that are running, the screens opened, the view and pause state, grid portraits the core released, the texture generators and the video memory. Where the telemetry feature is on, the cars' speeds and pit and flag state count too, and any movement ends the watch; without it a long lap can give the lines. Waiting on the grid, in the garage or in the pause menu gives them as well, so they name no fault and change nothing. Replays, photo mode, spectating, the formation lap, red flags and rooms don't count. `SWOFTY_RACE_WATCH=0` turns it off.
+
+The game's two loading screen view models are logged as they switch on and off, and load-stall reports say how long ago one was switched on with no off seen. That is the view model's state, not a picture of what is on top. A wait that ends because the game was closed, here or in a `[stall]` line, reads `still ... when the game was closed`, never as one that got through. `SWOFTY_LOADING_VIEW_LOG=0` turns it off.
+
+```text
+[screen] loading screen on
+[screen] loading screen off after 34.2 s
+[race-watch] no lap completed for 300 s
+[race-watch] loading screen switched on 512 s ago, no off seen
+```
+
 ## The game's own log
 
 `swofty_gamelog.dll` copies the engine's own messages into `loader.log`: warnings and errors from every channel by default. To configure that copy, edit `swofty/session.json`:
@@ -276,15 +287,28 @@ These environment variables change what swofty_core and the loader log. Set them
 - `SWOFTY_PERF_HITCH_MS=<ms>`: the frame time the performance report counts as a hitch. Default 50.
 - `SWOFTY_PERF_SLOW_CALL_MS=<ms>`: the time a single hook or callback takes before the performance report lists it as a slow call. Default 8.
 - `SWOFTY_PERF_GPU_ENGINE=0`: turns the 3D engine use in the performance report off. The core then makes no GPU Engine performance counter calls.
+- `SWOFTY_PERF_MEMORY=0`: turns the memory use lines off. Without it, `loader.log` gets at most five `[perf] memory use` lines a session: in the first minute, once below 6 GB and once below 2 GB of free commit, and when the memory outside the game has grown by 3 GB since the last one. They show the game, the launcher with its web views and helpers, a second copy of the game, and well-known browsers, overlays and recorders by name. Every other program is only counted, without its name. The memory in the Windows kernel's pools and the hours since Windows last restarted follow. The same switch turns off the line that notes when a low memory warning would have appeared. No warning is shown in the game.
+- Each minute `[perf] last 60 s: launcher processes` names the memory of the launcher, its web views, its command line and each add-on's helper program by add-on id. On Windows the number is private commit. Under Proton the game cannot see them, and `swofty run` says `[memory] launcher processes` once a minute in its own output instead, where the number is resident plus swapped memory and counts the ads helper and its web views too; the two numbers don't compare. `SWOFTY_PERF_MEMORY=0` turns both off. A line too long for the log says how many entries it left out. The loader writes one `memory: private ... MiB before the addons` line with what loading the core, the addons and the mixin commit added; under Proton, which gives no private bytes, it says `memory: working set ...`, and `memory: unreadable` where neither can be read. When the game frees a save's or load's temp pool, `[game] CompressedSaveDataSerialiser: PropertyBagTempPool ...` gives the pool's size, use and peak.
 - `SWOFTY_FRAME_CAPTURE=<folder>`: writes the presented frame, overlay included, to `<folder>\frame-NNNN.png` every `SWOFTY_FRAME_CAPTURE_EVERY` seconds (default 10). Under Proton, give a Windows path such as `Z:\mnt\work\shots`. It arms the overlay's present hook even when no addon turns the overlay on, and captures only swapchains the overlay would draw on:
 
   ```text
   [capture] wrote Z:\mnt\work\.f1-pfx\AA\frames\frame-0001.png (1908x1028, format 28, 39 KB, 24 ms off the render thread)
   ```
 
-- `SWOFTY_OVERLAY_KILL=<list>`: turns overlay parts off: `all`, `paint`, `capture`, `hdr`, `input` (the window subclass for mouse and keys), `pad` (the XInput reads) or `joy` (the DirectInput hook for wheel and joystick buttons), comma-separated. `"overlay_kill"` in `swofty/assets.json` does the same.
+- `SWOFTY_OVERLAY_KILL=<list>`: turns overlay parts off: `all`, `paint`, `capture`, `hdr`, `input` (the window subclass for mouse and keys), `pad` (the XInput reads), `joy` (the DirectInput hook for wheel and joystick buttons), `sequences` (addon videos; the four sequence calls then return `SWOFTY_ASSET_UNAVAILABLE`, the overlay reserves nothing for them, and [render requests](./render) are refused) or `times` (the log line with the time of each step when the overlay renderer's setup takes 100 ms or longer), comma-separated. `"overlay_kill"` in `swofty/assets.json` does the same.
+- `SWOFTY_NO_RENDER=1`: set in the launcher's environment, not the game's. The launcher renders no [addon videos](./render) and marks every job `unavailable`. The core still logs its `[render]` lines: one per request, one per change of a job's state, and when the gate record starts and stops. Never one per frame:
+
+  ```text
+  [render] api: author.my-addon request 6c1f0e2a9b8d4e7f1a2b3c4d5e6f7a8b (web/intro/index.html, 20 byte(s) of input) -> queued
+  [render] gate: writing C:\Users\me\AppData\Local\Swofty\render\gate while 1 job(s) of this game wait
+  [render] author.my-addon job 6c1f0e2a9b8d4e7f1a2b3c4d5e6f7a8b: unavailable: SWOFTY_NO_RENDER=1
+  [render] gate: stopped; no job of this game waits
+  ```
+
 - `SWOFTY_OVERLAY_FG`: draws the overlay into the game's back buffer before frame generation, so generated frames carry it. On by default when frame generation is on in the game's settings at start. `SWOFTY_OVERLAY_FG=0` or `"overlay_fg": false` in `swofty/assets.json` turns it off, and keeps the device hooks off for a swapchain that names no present queue; `=1` or `true` turns it on whatever the game's setting.
 - `SWOFTY_OVERLAY_RIVAL=1`: arms the overlay's `Present` hook while RivaTuner Statistics Server is running. Without it the hook stays off and nothing draws over the game. `"overlay_rival": true` in `swofty/assets.json` does the same.
+- `SWOFTY_OVERLAY_FONTS=1`: draws the letters of the fonts addons load for the overlay on a thread of their own, so loading them holds up the game's start less. Text in a font is left out until its letters are there; a font that is already asked for goes first. Off by default. `"overlay_fonts": true` in `swofty/assets.json` does the same. The log says `[overlay] fonts: ... held up the threads that loaded them` at the first overlay frame, with the switch on or off, and with it on also `[overlay] fonts: the letters of ... drawn on the font worker`.
+- `SWOFTY_OVERLAY_SHADERS=1`: the overlay renderer uses its shipped compiled shaders instead of loading `d3dcompiler_47.dll` and compiling them in the game. Off by default. `"overlay_shaders": true` in `swofty/assets.json` does the same.
 - `SWOFTY_WINDOW_WAIT=0` (or `off`): leaves the game's `WaitForSingleObject` import alone. By default, when a `Present` on another thread (frame generation) has been stuck for a second while the window's thread waits for the GPU, the core handles the window messages that `Present` is waiting for. Focus, size, show and close messages are held back until the game's own message loop runs again. The EA App version's import table does not name the function; there the core takes its slot from the table the game filled at load, if exactly one place holds the function's address. `[d3d12] window wait armed` says which way it was found, `window wait off` why it was not, and `window wait: stepped in` marks a freeze it handled, at most three times a run.
 - `SWOFTY_ARM_SYNC=1`: makes the core's D3D12 hooks (overlay, post-processing, shaders, srv clamp, ray tracing build guard) and their probe device in the core's ready stage, before the game goes on, as before 1.10.0. Without it they are made on a worker while the game boots, and the game's first `D3D12CreateDevice` and `CreateDXGIFactory` calls wait for it. One line says where they are made:
 

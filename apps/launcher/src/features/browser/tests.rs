@@ -490,6 +490,38 @@ fn a_catalog_fetch_runs_once_at_a_time() {
 }
 
 #[test]
+fn a_fetch_wanted_during_another_follows_it_once() {
+    let mut feed = Feed::default();
+    assert!(feed.want_fetch(), "nothing under way");
+    assert!(feed.begin_fetch());
+    assert!(!feed.want_fetch());
+    assert!(!feed.want_fetch());
+    feed.fetched(None, true);
+    assert!(feed.take_again());
+    assert!(!feed.take_again());
+    feed.begin_fetch();
+    feed.want_fetch();
+    feed.leave_game();
+    assert!(!feed.take_again());
+}
+
+#[test]
+fn the_author_filter_keeps_an_addon_for_its_second_publisher() {
+    let a = listed_addon(serde_json::json!([]));
+    let mut shared = a.clone();
+    let publisher = |id: &str| swofty_core::catalog::Publisher {
+        id: id.into(),
+        name: id.into(),
+        avatar: None,
+    };
+    shared.publisher = Some(publisher("1"));
+    shared.publishers = vec![publisher("1"), publisher("2")];
+    assert!(super::filters::by_author(&shared, "1"));
+    assert!(super::filters::by_author(&shared, "2"));
+    assert!(!super::filters::by_author(&shared, "3"));
+}
+
+#[test]
 fn a_fetched_catalog_is_live_and_saved() {
     let mut feed = Feed::default();
     feed.begin_fetch();
@@ -643,7 +675,7 @@ fn trending_puts_the_months_most_downloaded_first() {
     let shown: Vec<usize> = (0..addons.len()).filter(|&i| i != 18).collect();
     let trending = names(&addons, &strip(&addons, &shown, Strip::Trending));
     assert_eq!(trending.first().map(String::as_str), Some("a17"));
-    assert_eq!(trending.len(), 12);
+    assert_eq!(trending.len(), 18);
     assert!(
         !trending.contains(&"a19".to_owned()),
         "nothing downloaded this month"
@@ -666,6 +698,33 @@ fn the_landing_rows_put_the_latest_first() {
     assert_eq!(
         names(&addons, &strip(&addons, &shown, Strip::New)),
         ["newest", "fresh", "old"]
+    );
+}
+
+#[test]
+fn the_new_row_shows_two_of_each_publisher_and_a_category_row_its_own() {
+    let by = |id: &str, publisher: &str, category: &str, created: &str| -> Addon {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "category": category, "created_at": created,
+            "publisher": { "id": publisher, "name": publisher }
+        }))
+        .unwrap()
+    };
+    let addons = vec![
+        by("a1", "a", "tracks", "2026-05-01T00:00:00Z"),
+        by("a2", "a", "cars", "2026-04-01T00:00:00Z"),
+        by("a3", "a", "tracks", "2026-03-01T00:00:00Z"),
+        by("b1", "b", "tracks", "2026-02-01T00:00:00Z"),
+    ];
+    let shown = [0, 1, 2, 3];
+    assert_eq!(
+        names(&addons, &strip(&addons, &shown, Strip::New)),
+        ["a1", "a2", "b1"]
+    );
+    let tracks = Strip::Category(Some(Some(swofty_core::manifest::Category::Tracks)));
+    assert_eq!(
+        names(&addons, &strip(&addons, &shown, tracks)),
+        ["a1", "a3", "b1"]
     );
 }
 
@@ -917,24 +976,23 @@ fn switching_games_discards_old_replies_even_after_switching_back() {
     let mut feed = Feed::default();
     let first = feed.visit();
     assert!(feed.begin_fetch());
-    assert!(feed.begin_pictures());
-    assert!(!feed.begin_pictures());
+    feed.pictures = Some(Default::default());
     assert!(feed.begin_sync());
     assert!(feed.current(&first));
     assert!(!Feed::default().current(&first));
     feed.leave_game();
     assert!(!feed.current(&first));
     assert!(feed.begin_fetch());
-    assert!(feed.begin_pictures());
+    assert!(feed.pictures.is_none());
     assert!(feed.begin_sync());
     assert!(feed.current(&feed.visit()));
 }
 
 #[test]
-fn the_catalogs_pictures_are_asked_for_once_in_batches_with_the_icons_first() {
+fn the_catalogs_pictures_are_wanted_once_with_the_icons_first() {
     use std::collections::BTreeSet;
 
-    use super::sync::{Picture, next_pictures};
+    use super::sync::{Picture, wanted_pictures};
 
     let addon = |id: &str, icon: &str, coop: bool| {
         let mut a = in_category(id, serde_json::Value::Null);
@@ -956,29 +1014,13 @@ fn the_catalogs_pictures_are_asked_for_once_in_batches_with_the_icons_first() {
     let room = Picture::RoomIcon("https://x/room".into());
     let face = Picture::Avatar("https://x/face".into());
     assert_eq!(
-        next_pictures(&addons, &creators, true, &none),
+        wanted_pictures(&addons, &creators, true, &none),
         [icon.clone(), room, face.clone()]
     );
     assert_eq!(
-        next_pictures(&addons, &creators, false, &none),
+        wanted_pictures(&addons, &creators, false, &none),
         [icon, face.clone()]
     );
     let asked = BTreeSet::from(["https://x/a".to_owned()]);
-    assert_eq!(next_pictures(&addons, &creators, false, &asked), [face]);
-
-    let many: Vec<Addon> = (0..40)
-        .map(|n| addon("m", &format!("https://x/{n}"), false))
-        .collect();
-    let mut asked = BTreeSet::new();
-    let mut turns = 0;
-    loop {
-        let next = next_pictures(&many, &[], false, &asked);
-        if next.is_empty() {
-            break;
-        }
-        assert!(next.len() <= 12);
-        asked.extend(next.iter().map(|p| p.url().to_owned()));
-        turns += 1;
-    }
-    assert_eq!((asked.len(), turns), (40, 4));
+    assert_eq!(wanted_pictures(&addons, &creators, false, &asked), [face]);
 }

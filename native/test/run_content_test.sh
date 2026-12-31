@@ -8,6 +8,7 @@ cd "$(dirname "$SELF")"
 OUT=$1
 "$OUT/bc7_test" content/bc7
 "$OUT/logo_cache_test"
+"$OUT/cached_archives_test"
 "$OUT/logo_build_test" content/bc7 "$OUT/logo_out"
 rm -rf "$OUT/logo_slices" "$OUT/logo_out_cold" "$OUT/logo_out_warm"
 LOGO_SLICE_DIR="$OUT/logo_slices" "$OUT/logo_build_test" content/bc7 "$OUT/logo_out_cold" | grep 'slice cache in LOGO_SLICE_DIR'
@@ -17,6 +18,7 @@ python3 content/check_logo_slices.py content/bc7/expect/logo_out.md5 "$OUT/logo_
 "$OUT/slices_test" ../../packages/sdk/std/registries
 "$OUT/garage_test"
 "$OUT/box_ui_test"
+SWOFTY_OVERLAY_LONG_ENTRIES=0 "$OUT/box_ui_test"
 python3 content/check_logo_build.py content/bc7 "$OUT/logo_out"
 "$OUT/rows_test" ../../packages/sdk/std/registries
 "$OUT/vehicle_tower_test"

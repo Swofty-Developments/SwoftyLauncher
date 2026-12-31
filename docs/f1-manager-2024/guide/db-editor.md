@@ -338,6 +338,10 @@ The command line stops with `close F1 Manager 2024 first: it keeps the career it
 
 ### A career an addon replaced
 
+::: warning Not switched on yet
+The released launcher doesn't make these copies yet.
+:::
+
 An addon can put another career in while the game runs. Your career is copied first, to the same folder, `$DATA/games/f1_manager_24/career-backups/`: `20261227-104530-before-addon-first-yourname.mod.sav`, with the time in UTC and the addon's id. `first` is the first copy of a game start, `career` another career of the same start, and `again` a later copy. The launcher keeps the `first` copies of the last 10 game starts, 8 of `career` and 4 of `again`.
 
 To get one back:
@@ -389,6 +393,9 @@ swofty --game f1_manager_24 career weather save1                          # the 
 swofty --game f1_manager_24 career weather save1 --race 3 --day race --sky "heavy rain" --temp 16
 swofty --game f1_manager_24 career weather save1 --preset wet             # dry, wet, wet-qualifying, reroll or chaos, for every race to come
 swofty --game f1_manager_24 career results save1 3 race                   # a session's classification: race, sprint, feature, q1-q3, sq1-sq3
+swofty --game f1_manager_24 career rewrite save1 3 race 12,7,38:dnf      # a new classification, by driver id: points, championships and records follow
+swofty --game f1_manager_24 career standing save1 2024 12 250            # a driver's points in a season's championship; --team for a team's
+swofty --game f1_manager_24 career release --slot 1                      # a stuck first-time tutorial turned off
 swofty --game f1_manager_24 career preset save1 equal-cars                 # max-facilities, equal-cars or underdog
 swofty --game f1_manager_24 career grid-export save1 --out grid.json
 swofty --game f1_manager_24 career grid-import save2 grid.json

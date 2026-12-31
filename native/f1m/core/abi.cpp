@@ -25,10 +25,7 @@ Status allowed(const Plugin *caller, const char *capability, const char *method)
     return core().admit(capability, method, caller ? caller->addon : std::string(), 0, true);
 }
 
-std::string career_caller(const Plugin *caller)
-{
-    return core().career_caller(SWOFTY_F1M_CAP_CAREER_LIVE, caller ? caller->addon : std::string());
-}
+std::string career_caller(const Plugin *caller) { return core().career_caller(caller ? caller->addon : std::string()); }
 
 const Plugin NO_PLUGIN;
 
@@ -83,7 +80,7 @@ SwoftyF1mStatus game_subscribe(const char *event, SwoftyF1mEventFn fn, void *use
         return to_c(s);
     if (!event || !*event || !fn)
         return to_c(Status::refused("a subscription needs an event and a function"));
-    if (const auto cap = capability_of_event(event); !cap.empty())
+    if (const auto cap = capability_of_event(event); !cap.empty() && core().api_on())
         if (Status on = core().take(cap); !on.ok())
             return to_c(on);
     uint32_t t = core().subscribe(event, fn, user);
@@ -112,8 +109,11 @@ const char *game_build() { return intern(core().build_sha()); }
 
 const char *game_session_nonce()
 {
+    const Plugin *from = CALLER;
     const Grant *g = core().grant();
-    return intern(g ? g->nonce : std::string());
+    // It lets a connection serve and speak as the launcher, so in a room only the room's addon has it.
+    const bool mine = !core().api_on() || !core().in_room() || (from && from->addon == ROOM_ADDON);
+    return intern(g && mine ? g->nonce : std::string());
 }
 
 int game_granted(const char *capability)
@@ -261,8 +261,9 @@ const char *paths_data_dir()
 
 SwoftyF1mStatus career_export(SwoftyF1mDoneFn done, void *user)
 {
-    Status s = allowed(CALLER, SWOFTY_F1M_CAP_CAREER_LIVE, "export");
-    return to_c(s.ok() ? live().career_export(answer(done, user)) : s);
+    const Plugin *caller = CALLER;
+    Status s = allowed(caller, SWOFTY_F1M_CAP_CAREER_LIVE, "export");
+    return to_c(s.ok() ? live().career_export(answer(done, user), nullptr, career_caller(caller)) : s);
 }
 
 SwoftyF1mStatus career_import(const void *bytes, size_t size, int mode, SwoftyF1mDoneFn done, void *user)
@@ -399,6 +400,11 @@ SwoftyF1mStatus bridge_emit(const char *event, const char *json)
 {
     if (!event || !*event)
         return to_c(Status::refused("an event needs a name"));
+    // The room's launcher and pages take the core's events for the game's.
+    const Plugin *from = CALLER;
+    if (core().api_on() && core().in_room() &&
+        !(from && (from->addon == ROOM_ADDON || std::string_view(event).starts_with(from->addon + "."))))
+        return to_c(Status::refused("not in a room: an addon sends only events that start with its id and a dot"));
     return to_c(core().emit(event, json ? json : ""));
 }
 

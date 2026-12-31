@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use super::dates;
-use super::routes::{Career, Kept, PENDING_FILE, Pending, Place, settle_plan, settle_with};
+use super::routes::{Career, Kept, PENDING_FILE, Pending, Place, settle_plan, settle_with, start_refused};
 use super::shift::{
     DAYS, NEVER_DAY, current_season_objectives, deadline_day, delta_table, drop_orphans, hold_triggers,
     previous_season, races, release_triggers, rewrite, validate,
@@ -5333,4 +5333,116 @@ fn the_cadillac_repair_never_touches_a_created_team_beside_the_team_the_player_m
     .unwrap();
     assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
     assert_eq!(cadillac_seats(&c), vec![(13, 1), (99, 2)]);
+}
+
+#[test]
+fn the_design_screen_shows_the_scores_of_every_start_design_in_every_season_pack() {
+    let Some(fx) = fixtures().filter(|fx| fx.join("volta.db").is_file()) else {
+        eprintln!(
+            "SKIPPED, NOT COVERED: seasons-fixtures/fresh.sav or volta.db is missing, so the design screen check did not run"
+        );
+        return;
+    };
+    let volta = std::fs::read(fx.join("volta.db")).unwrap();
+    let fresh = saves::read(&fx.join("fresh.sav")).unwrap();
+    let mut packs = 0;
+    for year in 2008_i64..=2026 {
+        if !fx.join(format!("addon-{year}/db.json")).is_file() {
+            eprintln!("NOT COVERED: no pack for {year}");
+            continue;
+        }
+        let dir = Dir::new(&format!("design-screen-{year}"));
+        let season = season_db(&fx, &dir.0, year);
+        let told = |notes: &[String]| notes.iter().any(|n| n.contains("design screen shows the scores"));
+        let (_, plain) = rewrite_save(&fresh, &season, &volta, "2026-12-27T00:00:00Z").unwrap();
+        assert!(!told(&plain.repairs), "{year}: {:?}", plain.repairs);
+        super::figures::SCORES_IN_TEST.set(true);
+        let (started, done) = rewrite_save(&fresh, &season, &volta, "2026-12-27T00:00:00Z").unwrap();
+        super::figures::SCORES_IN_TEST.set(false);
+        assert!(told(&done.repairs), "{year}: {:?}", done.repairs);
+        let db = Db::open(&started.db).unwrap();
+        let (designs, worst): (i64, f64) = db
+            .conn
+            .query_row(
+                "SELECT count(*), max(abs(v.Value - 800 * v.ExpertiseEffect \
+                   - 100 * COALESCE((SELECT sum(Value) FROM Parts_Designs_StaffEffects e WHERE e.DesignID = v.DesignID AND e.PartStat = v.PartStat), 0) \
+                   - 100 * COALESCE((SELECT sum(Value) FROM Parts_Designs_BuildingEffects e WHERE e.DesignID = v.DesignID AND e.PartStat = v.PartStat), 0))) \
+                 FROM Parts_Designs_StatValues v JOIN Parts_Designs d USING (DesignID) \
+                 WHERE d.PartType BETWEEN 3 AND 8 AND d.DesignNumber = 1 AND v.PartStat <> 15",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert!(designs > 300, "{year}: only {designs} stats");
+        assert!(worst <= 0.55, "{year}: a stat is {worst} off");
+        packs += 1;
+    }
+    assert!(packs > 0, "no season pack in seasons-fixtures");
+}
+
+const BROKEN: &str = "the rewrite leaves 4 foreign key violations (0 before): Races_DriverStandings";
+
+#[test]
+fn a_broken_database_names_the_players_database_mods_and_keeps_the_reason_as_detail() {
+    let players: Vec<String> = [
+        "~mods/Real Names/DataBase/names_P.pak",
+        "~mods/Real Names/DataBase/names_P.utoc",
+        "Saved/Paks/Big [Modular]/DataBase/big_P.pak",
+        "zz_database_P.pak",
+        "zz_more_database_P.pak",
+        "zz_helmets_P.pak",
+        "Saved/Paks/Notes/database.txt",
+        "~mods/Old/names_database_P.pak.bak",
+        "LogicMods/DataBaseViewer/viewer_P.pak",
+    ]
+    .map(String::from)
+    .to_vec();
+    let (status, body) = start_refused(BROKEN.into(), &players, None);
+    assert_eq!((status, body["code"].as_str()), (500, Some("start_failed")));
+    let shown = body["error"].as_str().unwrap();
+    for named in [
+        "Saved/Paks/Big [Modular]",
+        "zz_database_P.pak",
+        "zz_more_database_P.pak",
+        "1 more",
+    ] {
+        assert!(shown.contains(named), "{shown}");
+    }
+    let advice =
+        "Close the game, move them out of its Paks folders, press Play again, then start a new career";
+    assert!(shown.ends_with(advice), "{shown}");
+    assert!(shown.contains("most likely replace"), "{shown}");
+    assert!(
+        !shown.contains("Notes") && !shown.contains("Old") && !shown.contains("Viewer"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("foreign key") && !shown.contains("helmets"),
+        "{shown}"
+    );
+    assert_eq!(body["detail"].as_str(), Some(BROKEN));
+}
+
+#[test]
+fn a_broken_database_without_such_mods_asks_for_logs_and_other_refusals_keep_their_words() {
+    let players = [
+        "zz_helmets_P.pak",
+        "database.txt",
+        "Saved/Paks/DataBase/db_P.pak.bak",
+        "LogicMods/Modular/modular_P.pak",
+    ]
+    .map(String::from);
+    for why in [
+        BROKEN,
+        "season rewrite: NOT NULL constraint failed: Player.TeamID",
+        "season rewrite: Query returned no rows",
+    ] {
+        let (_, body) = start_refused(why.into(), &players, None);
+        let shown = body["error"].as_str().unwrap();
+        assert!(shown.contains("Send Logs") && !shown.contains(why), "{shown}");
+        assert_eq!(body["detail"].as_str(), Some(why));
+    }
+    let (_, body) = start_refused("no career type nope".into(), &players, None);
+    assert_eq!(body["error"].as_str(), Some("no career type nope"));
+    assert!(body.get("detail").is_none());
 }

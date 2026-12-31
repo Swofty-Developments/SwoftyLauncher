@@ -121,6 +121,8 @@ python3 packed_game.py make "$OUT/packed/F1_25.exe" "$PK" "$PP"
 }
 environment() {
 export WINEPREFIX="$OUT/prefix" WINEDLLOVERRIDES="version=n,b;mscoree,mshtml=;winemenubuilder.exe,winedbg.exe=d" WINEDEBUG=-all
+# The t_chain addons put a site and a redirect on one call; off is checked in case_stages.
+export SWOFTY_SHARED_CALL_SITES=1
 status=0
 LOG=$OUT/game/swofty/loader.log
 check() {
@@ -500,7 +502,8 @@ EOF
         once "leaderboard: the time trial leaderboard guard is a core mixin set of its own" "core mixin set 'swofty_core\.dll \(time trial leaderboard guard\)': 1 mixin"
         once "leaderboard: the time trial leaderboard guard is armed" '\[leaderboard\] time trial leaderboard guard armed'
         count "leaderboard: each view without a board is skipped and logged" 2 '\[leaderboard\] Time Trial leaderboard view 0x[0-9a-f]+ has no board for this track'
-        once "lap host: an addon finds the table and attaches" '\[t_laphost\] lap host version 4, size ok, swofty root set, files root set, build bits [0-3], attach 1'
+        once "lap host: an addon finds the table and attaches" '\[t_laphost\] lap host version 5, size ok, swofty root set, files root set, build bits [0-3], attach 1'
+        once "lap host: no setup is shared until the driver chooses to" '\[t_laphost\] share setup 0'
         once "lap host: the first input call answers before the device list is read and refuses a short table" '\[t_laphost\] input: answered 1, version 1, size ok, read not yet, 0 device\(s\); a short table answered 0'
         once "lap host: the core reads the input devices on a thread of its own" '\[input\] read the input devices: [0-9]+ game controller\(s\) \([0-9]+ XInput, [0-9]+ named\), [0-9]+ keyboard\(s\), [0-9]+ mouse/mice in [0-9]+ ms'
         once "lap host: the core takes the module's hook set while it collects sets" '\[t_laphost\] offer: add_hooks answered 1'
@@ -1249,7 +1252,7 @@ for guard in on off; do
     if [[ $guard == on ]]; then
         once "myteam_vehicle on: the guard is a core mixin set of its own" "core mixin set 'swofty_core\.dll \(my team vehicle base guard\)': 1 mixin"
         once "myteam_vehicle on: the guard is armed" '\[myteam\] vehicle base guard armed'
-        once "myteam_vehicle on: a base the database can't confirm missing is left to the game" "\\[myteam\\] save: My Team vehicle base 1 \\(stat id 0\\) uses vehicle 'myteam_mes_porsche_2026', whose row index reads as missing; it is not a known addon's vehicle or its entrants\\.vehicles row is in the game data, so the game's own load runs for it"
+        once "myteam_vehicle on: a base the database can't confirm missing is left to the game" "\\[myteam\\] save: My Team vehicle base 1 \\(stat id 0\\) uses vehicle 'myteam_mes_porsche_2026', whose row index reads as missing; its entrants\\.vehicles row is in the game data, or the database or the car's name can't be read, so the game's own load runs for it"
         count "myteam_vehicle on: no base is skipped without the database confirming its row is missing" 0 '\[myteam\] save: .* the base is skipped'
         check "myteam_vehicle on: the load faults where the game does, as with the guard off" '\[crash\] unhandled ACCESS_VIOLATION .*Sess_Load_VehicleAiConfig\+0x'
         [[ $code != 0 ]] && echo "ok  : myteam_vehicle on: process ended with $code" || { echo "FAIL: myteam_vehicle on: process exited 0"; status=1; }
@@ -1457,6 +1460,22 @@ check "stages: the ambiguous pattern hits more than once" 'scan \.xtls \[48 B8 5
 count "stages: no binding needs the under-hook fallback once all resolve at attach" 0 'its bytes carry an installed hook'
 once "stages: the plugin with wrong or ambiguous patterns fails its init" 'addon t_stage_refused\.dll: SwoftyAddonInit returned 0 \(FAILED\)'
 once "stages: the exe matches the KB build's timestamp and size, so the KB addresses are used" '\[core\] binding resolution: [0-9]+ of [0-9]+ pattern\(s\) carry their KB address'
+echo "==== stages, shared call sites off"
+SWOFTY_SHARED_CALL_SITES= SWOFTY_EARLY_STAGE=1 game_run "$SG/F1_25.exe" stages || exited "stages off: the game" $?
+once "stages off: a redirect on a call under an early site is refused as no call" \
+    '\[core\] addon t_stage_redirect\.dll dropped: redirect target wine-test:call_Fake_Callee is not a call rel32'
+count "stages off: no conflict line for it" 0 '\[core\] conflict: redirect wine-test:call_Fake_Callee'
+echo "==== shared call sites off, one pass"
+# t_chain_a and t_chain_c are dropped, so the game's own checks of them fail: only the log counts here.
+LOG=$OUT/game/swofty/loader.log
+rm -f "$LOG"
+SWOFTY_SHARED_CALL_SITES= game_run "$OUT/game/F1_25.exe" >/dev/null 2>&1 || true
+once "off: a site and a redirect on one call conflict" \
+    '\[core\] conflict: site wine-test:site_Fake_CalleeCall at 0x[0-9a-f]+ overlaps redirect wine-test:call_Fake_Callee at 0x[0-9a-f]+: t_chain_c\.dll\(0\) vs t_chain_a\.dll\(0\)'
+for addon in t_chain_a t_chain_c; do
+    once "off: $addon is dropped" "\[core\] addon $addon\.dll dropped: it conflicts with another addon"
+done
+LOG=$SG/swofty/loader.log
 echo "==== stages, exe size differs from the KB build"
 python3 - "$SG/swofty/addons/core/bindings.wine-test.json" <<'EOF'
 import json, sys

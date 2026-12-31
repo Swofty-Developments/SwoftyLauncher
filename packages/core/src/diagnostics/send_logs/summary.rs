@@ -161,6 +161,18 @@ impl Sources<'_> {
             )),
             None => s.push_str("  No stock-check failure on record\n"),
         }
+        if let Some((dir, depots)) =
+            game.and_then(|g| Some((g, crate::game_folder::stock::Depots::of_folder(g)?)))
+        {
+            let added = crate::game_folder::placed::Placed::load(&store.root)
+                .map(|p| p.added())
+                .unwrap_or_default();
+            let extra = crate::game_folder::stock::extra_archives(dir, &depots, &added);
+            let before = "  extra archive, not one of the game's files: ";
+            for line in crate::game_folder::stock::extra_lines(&extra, before, "") {
+                s.push_str(&format!("{line}\n"));
+            }
+        }
         let eac = game.map(eac_files).unwrap_or_default();
         if eac.is_empty() {
             s.push_str("  No EAAntiCheat.* files found in the game folder\n");
@@ -272,6 +284,22 @@ impl Bundle {
         line("F1 25", &self.game);
         if let Some(dir) = &report.game.dir {
             line("Game folder", &dir.display().to_string());
+            let sent = self.entries.iter().find(|e| e.path == super::hud::ENTRY);
+            let said = match sent {
+                Some(e) => super::hud::check(&String::from_utf8_lossy(&e.data)),
+                None => Some(
+                    self.skipped
+                        .iter()
+                        .find_map(|s| s.strip_prefix(super::hud::ENTRY))
+                        .map_or_else(
+                            || "not found in the game's Documents folder".to_owned(),
+                            |why| format!("there, but not sent: {}", why.trim_start_matches([':', ' '])),
+                        ),
+                ),
+            };
+            if let Some(said) = said {
+                line("HUD layout file", &said);
+            }
         }
         let overcooked_2 = &from.overcooked_2;
         line("Overcooked 2", &overcooked_2.line());
@@ -319,6 +347,22 @@ impl Bundle {
             s.push_str(&format!("\n\nCar package ids\n  {}\n", ids.summary(&installed)));
             if let Some(d) = ids.diagnosis(&installed, &std::collections::BTreeMap::new()) {
                 s.push_str(&format!("  found: {}\n", d.text()));
+            }
+        }
+        let stalls = self.entries.iter().filter(|e| {
+            let name = e.path.rsplit('/').next().unwrap_or_default();
+            crate::diagnostics::crash_report::is_stall_name(name)
+        });
+        let stalls: Vec<_> = stalls.map(|e| String::from_utf8_lossy(&e.data)).collect();
+        let build = self.entries.iter().find(|e| e.path == "state/build-steps.log");
+        let build = build
+            .map(|e| String::from_utf8_lossy(&e.data))
+            .unwrap_or_default();
+        let named = super::decals::lines(stalls.iter().map(AsRef::as_ref), &build);
+        if !named.is_empty() {
+            s.push_str("\n\nDecals in load-stall reports\n");
+            for l in named {
+                s.push_str(&format!("  {l}\n"));
             }
         }
         let overcooked_2_section = || {

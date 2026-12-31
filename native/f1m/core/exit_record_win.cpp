@@ -11,6 +11,7 @@
 #include <safetyhook.hpp>
 
 #include "crash.hpp"
+#include "crash_room.hpp"
 #include "exit_exception.hpp"
 #include "exit_record.hpp"
 
@@ -18,6 +19,8 @@ namespace {
 
 constexpr size_t STACK_SHOWN = 8;
 constexpr ULONG THREAD_NAME_INFORMATION = 38;
+// The stack a note may take.
+constexpr uint64_t NOTE_ROOM = 4096;
 
 using QueryThread = LONG(NTAPI *)(HANDLE, ULONG, void *, ULONG, ULONG *);
 
@@ -29,9 +32,11 @@ struct ThreadName {
 };
 
 HANDLE g_log = INVALID_HANDLE_VALUE;
+PVOID g_noting = nullptr;
 QueryThread g_query_thread = nullptr;
 std::atomic<bool> g_done{false};
 std::atomic<bool> g_began{false};
+thread_local bool t_noting = false;
 uintptr_t g_exe = 0, g_exe_size = 0;
 // Never destroyed: a static destructor would take the hooks out before the exit they are there to record.
 safetyhook::InlineHook &g_exit = *new safetyhook::InlineHook, &g_terminate = *new safetyhook::InlineHook,
@@ -145,16 +150,14 @@ void cpp_exception(const EXCEPTION_RECORD *r, f1m::exit_record::Raised *out)
     }
 }
 
-// Sees every exception first and only notes it: the search always goes on.
-LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
+__attribute__((noinline)) LONG CALLBACK note_raised(EXCEPTION_POINTERS *info)
 {
-    if (!info || !info->ExceptionRecord)
-        return EXCEPTION_CONTINUE_SEARCH;
     const EXCEPTION_RECORD *r = info->ExceptionRecord;
     const uint32_t code = r->ExceptionCode;
     const uint32_t thread = GetCurrentThreadId();
-    if (f1m::exit_record::noise(code) || f1m::crash::guarded(thread))
+    if (f1m::crash::guarded(thread))
         return EXCEPTION_CONTINUE_SEARCH;
+    t_noting = true;
     const DWORD last_error = GetLastError();
     const uint64_t now = GetTickCount64();
     if (code == 0x40010006 || code == 0x4001000A) {
@@ -179,7 +182,18 @@ LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
         g_raised.raised(thread, what);
     }
     SetLastError(last_error);
+    t_noting = false;
     return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// Sees every exception first and only notes it: the search always goes on. It only decides, without taking stack, as the
+// crash record's handler does, and passes on a fault raised while this thread is noting one.
+LONG CALLBACK on_raised(EXCEPTION_POINTERS *info)
+{
+    if (!info || !info->ExceptionRecord || t_noting || f1m::exit_record::noise(info->ExceptionRecord->ExceptionCode) ||
+        f1m::crash::stack_room() < NOTE_ROOM)
+        return EXCEPTION_CONTINUE_SEARCH;
+    [[clang::musttail]] return note_raised(info);
 }
 
 void record(const char *how, bool has_code, UINT code, void *return_slot)
@@ -245,7 +259,9 @@ void __cdecl on_abort()
 }
 
 // The first quit message of the game's own thread: a splash screen or a dialog posts one on its own thread too. One line
-// from the stack through the handle opened at the start, with nothing looked up, so it adds nothing an exit can wait on.
+// from the stack through the handle opened at the start, with nothing looked up. When the game's own code posted it, the
+// exception notes come off first: on_raised has faulted for want of stack while the game closed, and without it the game
+// should end as it asked to. A quit posted by anything else in the process leaves them on.
 void began(int code, uintptr_t from)
 {
     const uint32_t thread = f1m::crash::context().game_thread.load(std::memory_order_relaxed);
@@ -255,11 +271,14 @@ void began(int code, uintptr_t from)
     SYSTEMTIME t;
     GetSystemTime(&t);
     const bool game = from - g_exe < g_exe_size;
+    const bool off = game && g_noting && RemoveVectoredExceptionHandler(g_noting);
     char line[192];
-    const int n = snprintf(
-        line, sizeof line, "%02u:%02u:%02u.%03u exit begins: the game posted its quit message (%d), from %s+0x%llx, screen %s\n",
-        t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, code, game ? "the game" : "outside the game",
-        static_cast<unsigned long long>(game ? from - g_exe : 0), f1m::crash::context().screen.load(std::memory_order_relaxed));
+    const int n =
+        snprintf(line, sizeof line,
+                 "%02u:%02u:%02u.%03u exit begins: the game posted its quit message (%d), from %s+0x%llx, screen %s%s\n", t.wHour,
+                 t.wMinute, t.wSecond, t.wMilliseconds, code, game ? "the game" : "outside the game",
+                 static_cast<unsigned long long>(game ? from - g_exe : 0),
+                 f1m::crash::context().screen.load(std::memory_order_relaxed), off ? ", exception record off" : "");
     if (n > 0 && static_cast<size_t>(n) < sizeof line) {
         DWORD wrote = 0;
         WriteFile(g_log, line, static_cast<DWORD>(n), &wrote, nullptr);
@@ -318,7 +337,7 @@ const char *install(const wchar_t *log)
     const bool abort = hook(g_abort, L"ucrtbase.dll", "abort", reinterpret_cast<void *>(on_abort));
     if (!exit || !terminate)
         return "exit record: off (a hook did not go in)";
-    AddVectoredExceptionHandler(1, on_raised);
+    g_noting = AddVectoredExceptionHandler(1, on_raised);
     const bool quit = hook(g_quit, L"user32.dll", "PostQuitMessage", reinterpret_cast<void *>(on_quit_message));
     if (quit)
         return abort ? "exit record: on, its start too" : "exit record: on, its start too (abort is not hooked)";

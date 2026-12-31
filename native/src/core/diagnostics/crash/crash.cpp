@@ -36,12 +36,14 @@ constinit ProcessInfo process{};
 
 namespace {
 
-/* One loader.log line about the player's hardware_settings_config.xml, written at attach before the game's
+/* Two loader.log lines about the player's hardware_settings_config.xml, written at attach before the game's
    InitSequence reads it: its Documents path, whether that is under OneDrive, its size and attributes, and a read
-   test that opens without recalling a cloud-only file and does not read one at all. */
+   test that opens without recalling a cloud-only file and does not read one at all; then its speed and texture
+   settings. */
 void log_hardware_settings()
 {
     hw_settings::Probe p;
+    std::string xml;
     wchar_t docs[MAX_PATH] = {};
     using GetFolder = HRESULT(WINAPI *)(HWND, int, HANDLE, DWORD, LPWSTR);
     HMODULE shell = GetModuleHandleW(L"shell32.dll");
@@ -68,6 +70,13 @@ void log_hardware_settings()
                 if (h != INVALID_HANDLE_VALUE && ReadFile(h, buf, sizeof buf, &n, nullptr)) {
                     p.read_ok = true;
                     p.read_bytes = n;
+                    if (p.size <= hw_settings::XML_LIMIT) {
+                        std::string all(buf, n);
+                        while (all.size() < p.size && ReadFile(h, buf, sizeof buf, &n, nullptr) && n)
+                            all.append(buf, n);
+                        if (all.size() >= p.size)
+                            xml = std::move(all);
+                    }
                 } else {
                     p.read_error = GetLastError();
                 }
@@ -77,6 +86,7 @@ void log_hardware_settings()
         }
     }
     logger.api->log("%s", hw_settings::line(p).c_str());
+    logger.api->log("%s", hw_settings::quality_line(p, xml).c_str());
 }
 
 }
@@ -109,6 +119,12 @@ void crash_close_asked(const char *msg)
     capture.close_ms = GetTickCount64();
     cl("[crash] the game's window got %s; an exit within %llu s is that close, with no crash report", msg,
        (unsigned long long)(exit_logic::CLOSE_MS / 1000));
+}
+
+bool game_closing()
+{
+    ULONGLONG asked = capture.close_ms;
+    return capture.exited || (asked && GetTickCount64() - asked < exit_logic::CLOSE_MS);
 }
 
 /* The game's root flow state (StateApp) exits only when the game quits, from its menu or after its window was asked to
@@ -224,6 +240,7 @@ void crash_attach(SwoftyApi *a, const std::wstring &dir)
             continue;
         prune(d, L"crash-*.txt", KEEP_REPORTS);
         prune(d, L"crash-*.dmp", KEEP_DUMPS);
+        prune(d, L"crash-*.dmp.part", 0);
         prune(d, L"jump-*.txt", KEEP_EARLY);
     }
     AddVectoredExceptionHandler(1, veh);

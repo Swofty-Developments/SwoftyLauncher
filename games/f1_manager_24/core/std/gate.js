@@ -285,12 +285,24 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
         };
     }
 
-    function forAddon(owner, own) {
+    function refused(owner) {
+        const err = new Error("std.gate: " + owner + " did not list " + NEEDED + " in its manifest's native permissions");
+        err.status = "refused";
+        err.reason = err.message.slice("std.gate: ".length);
+        return err;
+    }
+
+    function forAddon(owner, list, own) {
+        const allowed = Array.isArray(list) && list.indexOf(NEEDED) >= 0;
         const keepHandle = (handle) => (typeof own === "function" ? own(handle) : handle);
-        const act = (fn) => Promise.resolve().then(fn);
+        const act = (fn) => (allowed ? Promise.resolve().then(fn) : Promise.reject(refused(owner)));
         const on = (event, fn) => {
             if (typeof fn !== "function")
                 return { remove() { } };
+            if (!allowed) {
+                log.scoped(owner).warn("std.gate " + event + " needs " + NEEDED + " in the manifest's native list: it never fires for " + owner);
+                return { remove() { } };
+            }
             return keepHandle(listen(event, fn, owner));
         };
         return Object.freeze({
@@ -312,6 +324,8 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
             page(event, fn) {
                 if (LEAVES.indexOf(event) < 0 || typeof fn !== "function")
                     throw new Error("std.gate.page takes one of " + LEAVES.join(", ") + " and a function");
+                if (!allowed)
+                    throw refused(owner);
                 return keepHandle(holdPage(event, fn, owner));
             },
             onStartPressed: (fn) => on("start_pressed", fn),

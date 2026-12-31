@@ -37,7 +37,7 @@ fn a_session_that_ended_in_a_started_weekend_names_the_round() {
 }
 
 #[test]
-fn a_career_with_no_race_dates_left_is_not_sent_to_a_restore() {
+fn a_career_with_no_race_dates_left_is_sent_to_a_version_before_its_last_dated_round() {
     let log = format!(
         "{STUCK_LOG}\
 2026-11-20 11:58:00.000 [1] [career] weekend already started, session never ran: round 12/22, weekend in progress, current session 1 of 7 (practice_1), 0 of 7 sessions complete, track game/hungaroring
@@ -50,7 +50,11 @@ fn a_career_with_no_race_dates_left_is_not_sent_to_a_restore() {
     assert!(d.what.contains("round 12 of 22 (hungaroring)"), "{}", d.what);
     assert!(d.what.contains("no race dates left"), "{}", d.what);
     assert!(d.steps[0].starts_with("Keep your save"), "{:?}", d.steps);
-    assert!(d.steps.iter().all(|s| !s.contains("Restore")), "{:?}", d.steps);
+    assert!(
+        d.steps[0].contains("before the weekend of round 11") && d.steps[0].contains("Round count card"),
+        "{:?}",
+        d.steps
+    );
 }
 
 #[test]
@@ -155,4 +159,37 @@ fn the_crash_alone_is_not_a_session_sent_to_team_hq() {
         .map(|l| format!("{l}\n"))
         .collect();
     assert_ne!(diagnose(&ev(&alone, &[])).map(|d| d.id), Some("sent_to_team_hq"));
+}
+
+/// Made up: a co-op career's Team HQ before its first weekend, opened twice.
+const COOP_FIRST_TEAM_HQ: &str = "\
+2027-01-01 10:00:00.000 [1] [career] career.loaded: mode driver_career, key '' (components live, component mode driver_career, Team HQ answer none), an online career
+2027-01-01 10:10:00.000 [1] [career] career.hub entered (mode driver_career)
+2027-01-01 10:10:00.000 [1] [career] weekend already started, session never ran: round 1/10, weekend in progress, current session 1 of 5 (practice_1), 0 of 5 sessions complete, track game/melbourne
+2027-01-01 10:10:01.000 [1] [career] career.hub left (mode driver_career)
+2027-01-01 10:12:00.000 [1] [career] weekend already started, session never ran: round 1/10, weekend in progress, current session 1 of 5 (practice_1), 0 of 5 sessions complete, track game/melbourne
+";
+
+#[test]
+fn a_co_op_career_at_its_first_weekend_is_not_stuck() {
+    assert_eq!(stuck_weekend(&ev(COOP_FIRST_TEAM_HQ, &[])), None);
+    let joined = COOP_FIRST_TEAM_HQ.replacen(
+        "[career] career.loaded: mode driver_career",
+        "[cover] room launch: game mode co-op career, role join",
+        1,
+    );
+    assert_eq!(stuck_weekend(&ev(&joined, &[])), None);
+}
+
+#[test]
+fn a_later_co_op_weekend_or_a_solo_career_can_still_be_stuck() {
+    let later = COOP_FIRST_TEAM_HQ.replace("round 1/10", "round 5/10");
+    assert_eq!(stuck_weekend(&ev(&later, &[])).unwrap().id, "stuck_weekend");
+    let solo = format!(
+        "{COOP_FIRST_TEAM_HQ}\
+2027-01-01 10:20:00.000 [1] [career] career.loaded: mode driver_career, key '1' (components live, component mode driver_career, Team HQ answer none)
+2027-01-01 10:21:00.000 [1] [career] weekend already started, session never ran: round 1/10, weekend in progress, current session 1 of 5 (practice_1), 0 of 5 sessions complete, track game/melbourne
+"
+    );
+    assert_eq!(stuck_weekend(&ev(&solo, &[])).unwrap().id, "stuck_weekend");
 }

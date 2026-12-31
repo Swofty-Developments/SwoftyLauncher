@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "clock.hpp"
+#include "mixin.hpp"
 #include "ue_table.hpp"
 
 #include "ue_world.hpp"
@@ -247,6 +248,52 @@ static void gone(World &w)
            "a made up handle is refused");
 }
 
+// A plugin of an addon that is not the room's, in a room: every table reads and none changes the game.
+static void in_a_room()
+{
+    World w;
+    Started s(w);
+    s.room = true;
+    s.start();
+    Started::as(ONE);
+    f1m::live().on_engine_tick(0);
+    const auto no = [](const SwoftyF1mStatus &st) { return st.code == SWOFTY_F1M_REFUSED && has(st.reason, "not in a room"); };
+    const auto *ue = f1m::ue_table();
+    SwoftyF1mObject obj = 0;
+    char text[256];
+    size_t len = 0;
+    expect(ue->find("RaceThing", nullptr, &obj).code == SWOFTY_F1M_OK &&
+               ue->get(obj, "Lap", text, sizeof text, &len).code == SWOFTY_F1M_OK,
+           "in a room a plugin finds and reads");
+    uint32_t token = 0;
+    void *at = nullptr;
+    expect(no(ue->set(obj, "Lap", "1")), "in a room it sets nothing");
+    expect(no(ue->call(obj, "Anything", "{}", text, sizeof text, &len)), "it calls nothing");
+    expect(no(ue->hook(
+               "/Script/A.B:C", [](SwoftyF1mObject, const char *, void *) { return 0; }, nullptr, nullptr, 0, &token)) &&
+               !token,
+           "it hooks nothing");
+    expect(no(ue->property(obj, "Lap", &at, nullptr, nullptr, 0)) && !at, "it gets no place to write to");
+    void *orig = nullptr;
+    expect(no(f1m::mixin_table()->wrap("career.flow.advance_days", reinterpret_cast<void *>(&in_a_room), 0, &orig, &token)),
+           "it wraps none of the game's functions");
+    const SwoftyF1mCareer *career = SwoftyF1mCoreCareer();
+    expect(no(career->flow_hold("x")) && no(career->flow_release()) && no(career->flow_advance(nullptr, nullptr)) &&
+               no(career->flow_advance_to(9, nullptr, nullptr)),
+           "the days are the room's");
+    expect(no(career->import_live("x", 1, SWOFTY_F1M_IMPORT_LIVE, nullptr, nullptr)) &&
+               no(career->import_live("x", 1, SWOFTY_F1M_IMPORT_RELOAD, nullptr, nullptr)) &&
+               no(career->load_slot("x", nullptr, nullptr)) && no(career->save_slot("x", nullptr, nullptr)) &&
+               no(career->export_live(nullptr, nullptr)),
+           "and so is the career");
+    expect(no(SwoftyF1mCoreRace()->puppet_begin()), "and the race");
+    const SwoftyF1mBridge *bridge = SwoftyF1mCoreBridge();
+    expect(no(bridge->emit("race.tick", "{}")) && no(bridge->emit("career.advanced", "{}")) &&
+               !no(bridge->emit("a.one.told", "{}")),
+           "it sends events in its own name only");
+    expect(!*SwoftyF1mCoreGame()->session_nonce(), "and it does not get the nonce the launcher serves with");
+}
+
 int main()
 {
     f1m::set_clock(check::test_time);
@@ -273,5 +320,6 @@ int main()
         swofty_f1m_plugin_unload();
         expect(loads == 0, "the entry macro runs unload");
     }
+    in_a_room();
     return check::done("f1m ue table");
 }

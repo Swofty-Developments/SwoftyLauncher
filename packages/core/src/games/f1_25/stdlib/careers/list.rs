@@ -57,12 +57,19 @@ pub struct ResumeRow {
     pub played: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addons: Vec<RowAddon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sponsors: Vec<super::MissingSponsor>,
+    /// The missing sponsors are all that keeps the row from being ready.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sponsors_only: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RowAddon {
     pub name: String,
     pub state: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dates: bool,
 }
 
 const LIST_VAR: &str = "SWOFTY_RESUME_LIST";
@@ -83,6 +90,15 @@ fn game_value(launch_env: &BTreeMap<String, String>, own: Option<String>) -> Opt
 
 fn wanted_from(value: Option<&str>) -> bool {
     value != Some("0")
+}
+
+fn only_sponsors(n: &CareerNeeds) -> bool {
+    !n.sponsors.is_empty()
+        && pill(&CareerNeeds {
+            sponsors: Vec::new(),
+            ..n.clone()
+        })
+        .1 == READY
 }
 
 fn pill(n: &CareerNeeds) -> (String, &'static str) {
@@ -112,6 +128,13 @@ fn pill(n: &CareerNeeds) -> (String, &'static str) {
     }
     if let Some(m) = &n.missing_rows {
         parts.push(m.text());
+        if severity == READY {
+            severity = VERSION;
+        }
+    }
+    if !n.sponsors.is_empty() {
+        let names: Vec<&str> = n.sponsors.iter().map(|s| s.name.as_str()).collect();
+        parts.push(format!("Missing sponsor: {}", names.join(", ")));
         if severity == READY {
             severity = VERSION;
         }
@@ -366,7 +389,7 @@ pub fn save_careers(plain: &Plain) -> (Vec<SaveCareer>, Created) {
     (generation_careers(plain, &m), created)
 }
 
-fn key_of(s: &Slot) -> String {
+pub(super) fn key_of(s: &Slot) -> String {
     match u64::from_str_radix(s.guid.trim_start_matches("0x"), 16) {
         Ok(g) if g != 0 => format!("{g:016x}"),
         _ => s.slot.to_string(),
@@ -462,6 +485,7 @@ pub fn resume_rows(
                             } else {
                                 "On".to_owned()
                             },
+                            dates: a.dates,
                         })
                         .collect()
                 })
@@ -484,6 +508,8 @@ pub fn resume_rows(
                 race: c.slot.round.map(|r| i64::from(r) + 1),
                 played: Some(c.slot.last_played),
                 addons,
+                sponsors: n.map(|n| n.sponsors.clone()).unwrap_or_default(),
+                sponsors_only: n.is_some_and(only_sponsors),
             }
         })
         .collect();
@@ -654,6 +680,7 @@ pub fn kept_modes(m: &Manifest) -> BTreeSet<String> {
 /// The needs and rows of the list for the profile `order` loads: the careers of `saved`, named from the database the
 /// build wrote in `build` with its id `aliases`, and what each needs from the career index in the data folder.
 /// `None` when that database cannot be read.
+#[allow(clippy::too_many_arguments)]
 pub fn resume_list_for(
     store: &crate::store::Store,
     game: &crate::install::Game,
@@ -662,6 +689,7 @@ pub fn resume_list_for(
     order: &[&crate::manifest::AddonManifest],
     aliases: crate::row_ids::IdAliases,
     pending: Option<&swofty_formats::lng::Lng>,
+    added_sponsors: &BTreeMap<String, String>,
 ) -> Option<(Vec<CareerNeeds>, Vec<ResumeRow>)> {
     let on: Vec<String> = order.iter().map(|m| m.id.clone()).collect();
     let registry = crate::row_ids::registry_rows(&store.root, Some(&game.dir), &on);
@@ -683,7 +711,12 @@ pub fn resume_list_for(
         .map(|c| (key_of(&c.slot), c.mode.clone()))
         .collect();
     super::mark_unowned_modes(&mut needs, &kept, &installed, &super::mode_owners(&index));
-    let rows = resume_rows(&saved.careers, &saved.created, &needs, &names);
+    super::sponsors::record(&store.root, added_sponsors, names.sponsors());
+    let owners = super::sponsors::read(&store.root);
+    super::sponsors::mark_missing_sponsors(&mut needs, &careers, names.sponsors(), &owners, &on, &installed);
+    let mut rows = resume_rows(&saved.careers, &saved.created, &needs, &names);
+    let season_teams = super::season_teams::SeasonTeams::of(store, order);
+    super::season_teams::rename(&mut rows, &saved.careers, &careers, &season_teams);
     Some((needs, rows))
 }
 
@@ -692,6 +725,66 @@ mod tests {
     use super::*;
     use crate::stdlib::careers::{MissingRows, ResumeNeed};
     use swofty_formats::gvdb::{Gvdb, Record};
+
+    #[test]
+    fn a_career_holding_a_sponsor_the_build_lacks_asks_first() {
+        let root = std::env::temp_dir().join(format!("swofty-list-sponsor-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = crate::store::Store::new(&root);
+        let game = game_copy(&root, false);
+        let index = super::super::data_path(&root);
+        std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+        let careers = serde_json::json!({"careers": [{
+            "career": "my_team_career_26:00000000000000aa", "profile": "p", "slot": "00000000000000aa",
+            "sponsors": ["acme"]
+        }]});
+        std::fs::write(&index, careers.to_string()).unwrap();
+        let built = |name: &str, codes: &[&str]| {
+            let mut records: Vec<Record> = db().records.iter().cloned().collect();
+            let count = codes.len().to_string();
+            records.push(Record::new("sponsors.sponsors._sponsor_instancecount_", 0, count));
+            for (i, code) in codes.iter().enumerate() {
+                let path = format!("sponsors.sponsors.sponsor_{i}._metadata_");
+                records.push(Record::new(&path, 2, *code));
+            }
+            let dir = root.join(name);
+            let file = dir.join(crate::build::GVDB);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, Gvdb::new(records).to_bytes()).unwrap();
+            dir
+        };
+        let saved_list = ListSave {
+            profile: "p".into(),
+            careers: vec![saved(
+                "my_team_career_26",
+                slot(1, "0x00000000000000aa", 7, 61, 0, 0, 1_800_000_000),
+            )],
+            ..ListSave::default()
+        };
+        let list = |build: &std::path::Path, added: &BTreeMap<String, String>| {
+            resume_list_for(
+                &store,
+                &game,
+                &saved_list,
+                build,
+                &[],
+                Default::default(),
+                None,
+                added,
+            )
+            .unwrap()
+        };
+        let added = BTreeMap::from([("acme".to_owned(), "a.sponsors".to_owned())]);
+
+        let (needs, rows) = list(&built("with", &["stock", "acme"]), &added);
+        assert!(needs[0].sponsors.is_empty() && rows[0].sponsors.is_empty());
+
+        let (needs, rows) = list(&built("without", &["stock"]), &BTreeMap::new());
+        assert_eq!(needs[0].sponsors.len(), 1);
+        assert_eq!(rows[0].sponsors, needs[0].sponsors);
+        assert!(rows[0].status.contains("Missing sponsor: acme") && !rows[0].ready);
+        std::fs::remove_dir_all(&root).ok();
+    }
 
     #[test]
     fn the_list_screen_is_on_unless_the_variable_is_zero() {
@@ -773,6 +866,7 @@ mod tests {
             missing_rows: rows,
             missing_mode: None,
             unowned: false,
+            sponsors: Vec::new(),
         }
     }
 

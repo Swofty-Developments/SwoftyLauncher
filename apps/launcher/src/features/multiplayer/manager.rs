@@ -22,9 +22,12 @@ use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
-use super::manager_start::{LAUNCHER_WAIT, NotStarted, fault_text, refused_start, wait_for_launchers};
-use super::model::{OwnFix, newer_line, older_line};
-use crate::app::app_log::note;
+use super::asking::{Asking, Heard};
+use super::manager_start::{
+    LAUNCHER_WAIT, NotStarted, fault_text, name_ue4ss, refused_start, wait_for_launchers,
+};
+use super::model::{OwnFix, module_log, module_why, newer_line, older_line};
+use crate::app::app_log::{note, ui_step};
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
 use crate::shell::{Page, Shell};
@@ -334,6 +337,7 @@ pub(crate) struct ManagerRooms {
     pub(crate) tools_open: Vec<&'static str>,
     /// The live-ready check this launcher last reported to the room.
     pub(crate) reported: Option<mp::report::Report>,
+    asking: Asking<RoomSays>,
     /// Whether this computer's copy can go into a room.
     pub(crate) copy_check: super::copy_check::CopyCheck,
     /// When the launcher's CPU time was last read in this room, and what it was.
@@ -389,6 +393,7 @@ impl ManagerRooms {
             trading: Default::default(),
             tools_open: Vec::new(),
             reported: None,
+            asking: Asking::default(),
             copy_check: Default::default(),
             load: None,
         }
@@ -415,6 +420,25 @@ impl ManagerRooms {
     }
 }
 
+/// How long the window waits for the module each second.
+const ROOM_SAYS_WITHIN: Duration = Duration::from_millis(250);
+
+/// How old an answer the module gave too late may be to still go on the page: without it, a module that always takes a
+/// little longer would never be heard.
+const ROOM_SAID_GOOD_FOR: Duration = Duration::from_secs(3);
+
+/// What the module says about the room this launcher is in, all empty without the module.
+#[derive(Default)]
+struct RoomSays {
+    client: Option<Arc<Client>>,
+    room: Option<Room>,
+    live: mp::Live,
+    /// The room's career replaced a save of the player's own.
+    replaced: bool,
+    /// This computer's live-ready check, while the room is watched.
+    report: Option<mp::report::Report>,
+}
+
 /// What an action needs off the UI thread.
 #[derive(Debug, Clone)]
 pub(super) struct Ask {
@@ -428,8 +452,8 @@ pub(super) struct Ask {
 
 impl Ask {
     /// The module, loaded for this sign-in.
-    fn ready(&self) -> Result<Arc<Client>, String> {
-        mp::load(&self.root, &self.token).map_err(|e| sentence(&e.why))
+    pub(super) fn ready(&self) -> Result<Arc<Client>, String> {
+        mp::load(&self.root, &self.token).map_err(|e| sentence(&module_why(&e)))
     }
 
     /// Runs `f` with where the launcher works now: the saves folder, what this computer brings to a room, and
@@ -694,9 +718,58 @@ impl Shell {
         })
     }
 
+    /// What the module says about the room now, or said within [`ROOM_SAID_GOOD_FOR`] when it took longer than
+    /// [`ROOM_SAYS_WITHIN`]; none until then.
+    fn manager_ask_room(&mut self) -> Option<RoomSays> {
+        let _step = ui_step("asking the room software about the room");
+        let Some(client) = mp::loaded() else {
+            return Some(RoomSays::default());
+        };
+        let watching = self.manager.watching.is_some();
+        let (root, copy) = (self.store.root.clone(), self.manager_copy());
+        let after = |took: Duration| {
+            note(&format!(
+                "multiplayer: F1 Manager 2024: the room software answered after {:.1} s",
+                took.as_secs_f64()
+            ));
+        };
+        let heard = self
+            .manager
+            .asking
+            .ask(ROOM_SAYS_WITHIN, ROOM_SAID_GOOD_FOR, after, move || {
+                let room = client.room();
+                RoomSays {
+                    live: client.live(),
+                    replaced: room.as_ref().is_some_and(|r| client.replaced_own_save(r)),
+                    report: room
+                        .as_ref()
+                        .filter(|_| watching)
+                        .and_then(|_| mp::report::of(&root, copy.as_deref())),
+                    room,
+                    client: Some(client),
+                }
+            });
+        match heard {
+            Heard::Said(says) => Some(says),
+            Heard::Late => {
+                note(
+                    "multiplayer: F1 Manager 2024: the room software takes long to answer; going on without it",
+                );
+                None
+            }
+            Heard::Waiting => None,
+        }
+    }
+
     /// Keeps the module's room watcher running while this launcher is in a room and signed in, and the page's view
-    /// of the room current. Runs each second.
+    /// of the room current. Runs right after the launcher did something with the room.
     pub(crate) fn manager_tick(&mut self, cx: &mut Context<Self>) {
+        self.manager.asking.outdate();
+        self.manager_each_second(cx);
+    }
+
+    /// [`Shell::manager_tick`] for each second in between, which may go by an answer that came late.
+    pub(crate) fn manager_each_second(&mut self, cx: &mut Context<Self>) {
         if super::manager_preview::hold(self, cx) {
             return;
         }
@@ -709,18 +782,21 @@ impl Shell {
         for line in mp::take_lines() {
             note(&format!("multiplayer: F1 Manager 2024: {line}"));
         }
-        let client = mp::loaded();
-        let room = client.as_ref().and_then(|c| c.room());
+        let Some(RoomSays {
+            client,
+            room,
+            live,
+            replaced,
+            report,
+        }) = self.manager_ask_room()
+        else {
+            return;
+        };
         let running = self.manager_running();
         let playing = self.manager.watching.is_some() && running;
         let want = room
             .as_ref()
             .and_then(|_| watch_token(self.account.session.as_ref(), playing));
-        let live = client.as_ref().map(|c| c.live()).unwrap_or_default();
-        let replaced = client
-            .as_ref()
-            .zip(room.as_ref())
-            .is_some_and(|(c, r)| c.replaced_own_save(r));
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         let opened = !std::mem::replace(&mut self.manager.shown_before, shown) && shown;
         if opened {
@@ -780,10 +856,7 @@ impl Shell {
         };
         // The module takes the check once it has the room's connection, so it goes out right after that and again with
         // each new one.
-        match (
-            view.room.is_some(),
-            mp::report::of(&self.store.root, self.manager_copy().as_deref()),
-        ) {
+        match (view.room.is_some(), report) {
             (true, Some(report))
                 if self.manager.watching.is_some() && self.manager.reported.as_ref() != Some(&report) =>
             {
@@ -832,6 +905,7 @@ impl Shell {
             self.career_room_check(cx);
             cx.notify();
         }
+        let _step = ui_step("following the F1 Manager 2024 room");
         self.manager_missing_check(cx);
         self.manager_addons_auto(cx);
         self.manager_addons_check(cx);
@@ -925,8 +999,11 @@ impl Shell {
             let armed = cx
                 .background_executor()
                 .spawn(async move {
-                    let saves = saves_folder()?;
-                    let client = mp::load(&root, &signed).map_err(|e| sentence(&e.why))?;
+                    // Each failure as the page says it and as the log keeps it.
+                    let both = |said: String| (said.clone(), said);
+                    let saves = saves_folder().map_err(both)?;
+                    let client =
+                        mp::load(&root, &signed).map_err(|e| (sentence(&module_why(&e)), module_log(&e)))?;
                     // The server keeps one connection per account: this one would put the other launcher out.
                     let plays = manager_other::plays(&root, copy.as_deref(), client.room().as_ref());
                     let held = manager_other::keeps_out(plays, stayed_out, manager_other::another_launcher);
@@ -936,12 +1013,14 @@ impl Shell {
                     client
                         .live_start(&signed, &Here::read(&root, &saves, copy.as_deref()))
                         .map(|()| None)
-                        .map_err(|e| sentence(&e))
+                        .map_err(|e| both(sentence(&e)))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let m = &mut this.manager;
                 m.arming = false;
+                // An answer from before would say there is no connection.
+                m.asking.outdate();
                 let held = armed.as_ref().ok().copied().flatten();
                 if held.is_some() && m.held.is_none() {
                     note(STAYS_OUT);
@@ -959,10 +1038,10 @@ impl Shell {
                         m.attach_tried = None;
                         m.attach_failed = None;
                     }
-                    Err(e) => {
-                        note(&format!("multiplayer: F1 Manager 2024: {e}"));
+                    Err((said, logged)) => {
+                        note(&format!("multiplayer: F1 Manager 2024: {logged}"));
                         m.arm_failed = Some(Instant::now());
-                        m.error = Some(e);
+                        m.error = Some(said);
                     }
                 }
                 cx.notify();
@@ -1097,7 +1176,7 @@ impl Shell {
                 .spawn(async move {
                     match mp::load_unasked(&root, &token) {
                         Ok(client) => (client.rooms(&token), None),
-                        Err(e) => (Err(Refusal::of(&e)), Some(sentence(&e.why))),
+                        Err(e) => (Err(Refusal::of(&e)), Some(sentence(&module_why(&e)))),
                     }
                 })
                 .await;
@@ -1852,7 +1931,9 @@ pub(crate) fn before_start(
             note(&format!(
                 "play: F1 Manager 2024: multiplayer: the room's start was refused: {e}"
             ));
-            refused_start(&e, &me)
+            let mut refused = refused_start(&e, &me);
+            refused.why = name_ue4ss(refused.why, Some(copy));
+            refused
         })?;
         for line in lines {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));

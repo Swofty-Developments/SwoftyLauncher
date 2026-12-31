@@ -1,5 +1,6 @@
 mod api;
 mod board;
+pub(crate) use board::LAP_BUTTON_H;
 mod images;
 mod landing;
 pub(crate) mod look;
@@ -8,6 +9,8 @@ mod model;
 mod profile;
 mod ranking;
 mod season;
+mod setups;
+mod stage;
 mod tracks;
 mod widgets;
 
@@ -90,8 +93,10 @@ pub(crate) struct Online {
     feeds: HashMap<String, Feed>,
     handles: HashMap<String, UniformListScrollHandle>,
     me: Option<Me>,
+    setups: setups::Setups,
     setup_open: Option<String>,
     setup_compare: bool,
+    setup_stage: Option<Entity<stage::SetupStage>>,
     cursor: Option<usize>,
     items: Vec<Target>,
     epoch: u64,
@@ -130,8 +135,10 @@ impl Online {
             feeds: HashMap::new(),
             handles: HashMap::new(),
             me: None,
+            setups: setups::Setups::default(),
             setup_open: None,
             setup_compare: false,
+            setup_stage: None,
             cursor: None,
             items: Vec::new(),
             epoch: 0,

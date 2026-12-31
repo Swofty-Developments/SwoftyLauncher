@@ -5,6 +5,7 @@ use swofty_formats::erp::ErpFile;
 use super::{ASSET_GROUPS, unread};
 use crate::Result;
 use crate::addons::builtin::loader_files;
+use crate::games::is_apple_double;
 
 pub fn served_at_runtime(rel: &str) -> bool {
     rel.starts_with(ASSET_GROUPS)
@@ -30,6 +31,12 @@ pub fn index_of(path: &Path) -> Option<Vec<u8>> {
     Some(index)
 }
 
+/// Whether `name`, a file name or a path with `/`, is a game archive by its name: `.erp` in either case, and
+/// not an AppleDouble file.
+pub fn is_archive_name(name: &str) -> bool {
+    !is_apple_double(name) && name.to_ascii_lowercase().ends_with(".erp")
+}
+
 /// Every archive under `dir`, as `rel/<path>`.
 pub fn erp_files(dir: &Path, rel: &str, out: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -39,9 +46,14 @@ pub fn erp_files(dir: &Path, rel: &str, out: &mut Vec<String>) {
         let name = e.file_name().to_string_lossy().into_owned();
         let path = e.path();
         let child = format!("{rel}/{name}");
-        if path.is_dir() {
+        // The listing already says what most entries are; only a link is looked up.
+        let folder = e.file_type().map_or_else(
+            |_| path.is_dir(),
+            |t| t.is_dir() || (t.is_symlink() && path.is_dir()),
+        );
+        if folder {
             erp_files(&path, &child, out);
-        } else if name.to_ascii_lowercase().ends_with(".erp") {
+        } else if is_archive_name(&name) {
             out.push(child);
         }
     }
@@ -107,6 +119,32 @@ mod tests {
         index
             .windows(needle.len())
             .any(|w| w[0] == needle[0] && w == needle.as_slice())
+    }
+
+    #[test]
+    fn an_apple_double_file_is_not_an_archive() {
+        for name in [
+            "ferrari.erp",
+            "FERRARI.ERP",
+            "a/._b/ferrari.erp",
+            "._a.erp/ferrari.erp",
+        ] {
+            assert!(is_archive_name(name), "{name}");
+        }
+        for name in ["._ferrari.erp", "teams/ferrari/wep/._ferrari.erp", "ferrari.bdl"] {
+            assert!(!is_archive_name(name), "{name}");
+        }
+        let dir = std::env::temp_dir().join(format!("swofty-erp-files-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("wep")).unwrap();
+        for name in ["wep/ferrari.erp", "wep/._ferrari.erp"] {
+            std::fs::write(dir.join(name), b"").unwrap();
+        }
+        let mut found = Vec::new();
+        erp_files(&dir, "cars", &mut found);
+        assert_eq!(found, ["cars/wep/ferrari.erp"]);
+        assert!(dir.join("wep/._ferrari.erp").is_file());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

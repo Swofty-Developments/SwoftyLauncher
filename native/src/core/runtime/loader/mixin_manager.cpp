@@ -163,7 +163,7 @@ void MixinManager::check_targets(size_t i)
         if (k == SWOFTY_MIXIN_PATCH && arg > b->expect.size())
             return drop(i, "patch on %s is longer than the binding's expect bytes", m.target.c_str());
         uintptr_t start = 0;
-        auto orig = patches.original_bytes(m.addr, start);
+        auto orig = shared_call_sites() ? patches.original_bytes(m.addr, start) : nullptr;
         if (k == SWOFTY_MIXIN_REDIRECT && (orig ? (*orig)[m.addr - start] : byte_at(m.addr)) != 0xE8)
             return drop(i, "redirect target %s is not a call rel32", m.target.c_str());
     }

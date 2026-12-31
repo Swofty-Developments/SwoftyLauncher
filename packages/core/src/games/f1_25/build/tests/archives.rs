@@ -55,6 +55,18 @@ fn warns_about_stock_archives_that_still_carry_a_resized_resource() {
             "erp: {scene} is resized, but {ui}/flow_team_hq.erp also carries it and keeps the stock copy; replace it there too, or the game may show either one"
         )]
     );
+    let both = |erp: &str| Resized {
+        erp: format!("{ui}/{erp}"),
+        resources: [scene, "eaid://ui_package/x.idf"]
+            .map(|uri| (uri.into(), "fragment 0 is 2 bytes, the stock one 1".into()))
+            .into(),
+    };
+    assert_eq!(
+        stock_holders(&dir, &[both("flow_career_hub.erp"), both("screens/laptop.erp")]),
+        [format!(
+            "erp: {scene} and 1 more resized resource(s) are also in {ui}/flow_team_hq.erp, which keeps the stock copies; replace them there too, or the game may show either one"
+        )]
+    );
     assert!(
         stock_holders(
             &dir,
@@ -323,6 +335,46 @@ fn overlays_go_in_resource_by_resource_before_a_later_merge_into_them() {
     );
     assert_eq!(merged_later(&slices, 1, &targets, &path).unwrap(), None);
     assert_eq!(merged_later(&slices, 0, &targets[..1], &path).unwrap(), None);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_overlay_whose_index_states_a_wrong_length_goes_in_resource_by_resource() {
+    let root = std::env::temp_dir().join(format!("swofty-build-wrong-length-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let logos = "eaid://ui_package/t.texarray.image";
+    let stock = logo_archive(logos, &[1, 2]);
+    let ui = "2025_asset_groups/ui_package/a.erp";
+    std::fs::create_dir_all(root.join(ui).parent().unwrap()).unwrap();
+    std::fs::write(root.join(ui), &stock).unwrap();
+    let base = |rel: &str| root.join(rel);
+    let path = root.join("ready.erp");
+    let entry = swofty_formats::erp::HEADER_LEN + 8;
+    let real = u32::from_le_bytes(stock[entry..entry + 4].try_into().unwrap());
+    let why = |stated: u32| {
+        let mut bytes = stock.clone();
+        bytes[entry..entry + 4].copy_from_slice(&stated.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        overlay_loads_whole(
+            &crate::erp::ErpBuild::new(&base),
+            &path,
+            0,
+            &[ui.to_owned()],
+            &[],
+            &BTreeSet::new(),
+            &base,
+        )
+        .unwrap()
+    };
+    assert_eq!(why(real), Ok(1));
+    assert_eq!(why(real + 1), Ok(1));
+    assert_eq!(
+        why(real + 3),
+        Err(format!(
+            "the in-game loader can't read ready.erp for {ui} as it is: its index states {} bytes for {logos}, which takes {real}",
+            real + 3
+        ))
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1208,4 +1260,49 @@ fn a_desktop_tool_export_applies_to_one_game_build_and_rolls_back() {
     placed.restore().unwrap();
     assert_eq!(std::fs::read(game.dir.join(&stock)).unwrap(), before);
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn an_overlay_with_an_incomplete_texture_goes_in_resource_by_resource() {
+    use swofty_formats::erp::{Erp, Fragment, HEADER_LEN, MAGIC, Resource, STORED};
+    let root = std::env::temp_dir().join(format!("swofty-build-unfit-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut head = vec![0u8; 40];
+    for (at, v) in [(0, 2u32), (8, 70), (12, 64), (16, 64), (20, 1), (24, 1), (28, 1)] {
+        head[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    let fragment = |data: Vec<u8>| Fragment::new(*b"temp", data.len() as u64, 0, STORED, data);
+    let mut kind = [0u8; 16];
+    kind[..13].copy_from_slice(b"GfxSurfaceRes");
+    let mut header = [0u8; HEADER_LEN];
+    header[..4].copy_from_slice(MAGIC);
+    header[4..8].copy_from_slice(&4u32.to_le_bytes());
+    let bytes = Erp {
+        header,
+        version: 4,
+        resources: vec![Resource {
+            name: "eaid://ui_package/a.tif.image".into(),
+            kind,
+            unk: vec![0; 6],
+            fragments: vec![fragment(head), fragment(vec![0; 1000])],
+            hash: [0; 16],
+        }],
+    }
+    .to_bytes()
+    .unwrap();
+    let path = root.join("ready.erp");
+    std::fs::write(&path, bytes).unwrap();
+    let base = |rel: &str| root.join(rel);
+    let found = overlay_loads_whole(
+        &crate::erp::ErpBuild::new(&base),
+        &path,
+        0,
+        &["2025_asset_groups/ui_package/a.erp".to_owned()],
+        &[],
+        &BTreeSet::new(),
+        &base,
+    )
+    .unwrap();
+    assert_eq!(found, Err("it holds an incomplete texture".to_owned()));
+    std::fs::remove_dir_all(&root).ok();
 }

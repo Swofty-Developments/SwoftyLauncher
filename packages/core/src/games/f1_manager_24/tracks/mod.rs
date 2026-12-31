@@ -544,6 +544,27 @@ impl Applier for Tracks {
                 off.join(", ")
             ));
         }
+        let mut claimed: BTreeMap<u32, &str> = BTreeMap::new();
+        let mut clash = Vec::new();
+        for p in &planned {
+            if let Some(first) = claimed.get(&p.slot.id) {
+                clash.push((p.slot.id, (*first).to_owned(), p.record.id.clone()));
+            } else {
+                claimed.insert(p.slot.id, p.record.id.as_str());
+            }
+        }
+        for (id, first, second) in &clash {
+            for p in planned
+                .iter()
+                .filter(|p| p.slot.id == *id && p.record.id == *second)
+            {
+                out.warnings.push(format!(
+                    "{}: {}: track {} is refused: {first} already takes the track id {id}",
+                    p.record.addon, p.record.file, p.record.key
+                ));
+            }
+        }
+        planned.retain(|p| !clash.iter().any(|c| c.0 == p.slot.id && c.2 == p.record.id));
         let mut built = Vec::new();
         for mut p in planned {
             if let Some(why) = p.track.levels.as_ref().and_then(|l| levels_problem(p.addon, l)) {
@@ -572,7 +593,7 @@ impl Applier for Tracks {
         let stand: Vec<(&'static Slot, &'static Slot, &StandIn)> = out
             .standins
             .iter()
-            .filter(|s| !built.iter().any(|p| p.slot.id == s.id))
+            .filter(|s| !built.iter().any(|p| p.slot.id == s.id) && !clash.iter().any(|c| c.0 == s.id))
             .filter_map(|s| {
                 Some((
                     SLOTS
@@ -689,7 +710,9 @@ impl Applier for Tracks {
                  stock names: {e}"
             )),
         }
-        out.added = added(&built, cx);
+        if crate::games::f1_manager_24::native::api_on() {
+            out.added = added(&built, cx);
+        }
         let mut listed = Vec::new();
         for p in &built {
             pictures(p, out);

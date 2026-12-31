@@ -148,6 +148,9 @@ pub struct Config {
     /// The missing tracks Play anyway was chosen for, by the F1 25 career's save slot key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub career_tracks_accepted: BTreeMap<String, BTreeSet<String>>,
+    /// The graphics memory notice the player closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graphics_memory_dismissed: Option<crate::diagnostics::gpu_memory::Dismissed>,
     /// The newest social notification each account cleared, by user id: it and the older ones stay hidden.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub notices_cleared: BTreeMap<String, String>,
@@ -197,6 +200,9 @@ pub struct Config {
     /// The folders the player added by hand for each game other than F1 25 (whose are `games.added`), by game id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub game_folders: BTreeMap<String, Vec<PathBuf>>,
+    /// The add-ons known to use the player's friends, with whether their Friends switch is on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub addon_friends: BTreeMap<String, bool>,
     /// Which social popups show (Settings › Notifications).
     #[serde(default, skip_serializing_if = "SocialPopups::is_default")]
     pub social_popups: SocialPopups,

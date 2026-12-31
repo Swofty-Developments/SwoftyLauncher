@@ -18,7 +18,7 @@ function define(file, lookup) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function load(answer) {
+function load(answer, closed) {
     const warned = [];
     const sent = [];
     const opened = [];
@@ -45,6 +45,7 @@ function load(answer) {
         "../lib/log": log,
         "../lib/trigger": trigger,
     });
+    native.setOpen(!closed);
     const wrappers = define("std/wrappers.js", { "./tracks": {}, "./gate": { drop() { } } });
     const drop = () => socket.onclose();
     return { native, wrappers, sent, opened, warned, drop, push: (event, data) => socket.onmessage({ data: JSON.stringify({ event, data }) }), order: (...args) => watcher(args) };
@@ -176,4 +177,21 @@ test("the core's own listeners open nothing and send no listen", () => {
     w.native.onConnection(() => { });
     w.native.tell("screen", { id: "hub" });
     assert.equal(w.opened.length, 0);
+});
+
+test("with the API off an addon reaches only what its manifest lists", async () => {
+    const w = load(null, true);
+    const none = w.native.forAddon("a.none", []);
+    assert.equal(await none.ready, false);
+    assert.equal((await none.call("race.read", "frame", null)).status, "refused");
+    none.on("race.tick", () => { });
+    assert.equal(w.opened.length, 0);
+    const reader = w.native.forAddon("b.reader", ["race.read"]);
+    assert.equal((await reader.call("race.read", "frame", null)).status, "ok");
+    assert.equal((await reader.call("career.flow", "hold", {})).status, "refused");
+    assert.match(reader.status("career.flow"), /did not list career.flow/);
+    reader.on("state_changed", () => { });
+    await settle();
+    assert.deepEqual(w.sent.map((m) => m.method), ["frame"]);
+    assert.deepEqual(reader.permissions, ["race.read"]);
 });

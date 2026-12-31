@@ -84,6 +84,18 @@ pub struct Activity {
     /// launcher sends none, which means F1 25 while playing.
     #[serde(default)]
     pub game: Option<String>,
+    /// What an add-on set, under the same privacy as the activity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addon: Option<AddonActivity>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddonActivity {
+    pub id: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub join: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +154,8 @@ pub struct ActivityReport {
     pub room_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addon: Option<AddonActivity>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -323,6 +337,9 @@ pub struct Me {
     pub profile: Profile,
     #[serde(default)]
     pub unread: Unread,
+    /// What the server can do beyond the first social API, such as `addon_social`.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -446,13 +463,36 @@ pub enum NotificationKind {
     RoomInvite,
     /// A friend asks you to play a game with them; `data.game` names it.
     GameInvite,
+    /// An invite an add-on sent for a friend; `data` has `game`, `addon` and `invite_id`.
+    AddonInvite,
     CommentOnAddon,
     CommentReply,
     CommentPinned,
     System,
+    /// Someone asks you to publish an addon with them; `data.invite_id` answers it, and `data.answer` says it has
+    /// been answered or taken back.
+    CopublishInvite,
+    CopublishAccepted,
+    CopublishDeclined,
+    CopublishRemoved,
+    CopublishLeft,
     #[default]
     #[serde(other)]
     Other,
+}
+
+impl NotificationKind {
+    /// Whether it is about who publishes an addon.
+    pub fn copublish(self) -> bool {
+        matches!(
+            self,
+            Self::CopublishInvite
+                | Self::CopublishAccepted
+                | Self::CopublishDeclined
+                | Self::CopublishRemoved
+                | Self::CopublishLeft
+        )
+    }
 }
 
 /// `GET /v1/social/notifications`, newest first.
@@ -664,6 +704,20 @@ mod tests {
             panic!("presence")
         };
         assert_eq!(user.presence.as_ref().unwrap().status, Status::Offline);
+    }
+
+    #[test]
+    fn reads_the_copublish_notifications_and_lets_newer_kinds_through() {
+        let page: Notifications = serde_json::from_str(
+            r#"{"items":[{"id":"1","kind":"copublish_invite","data":{"invite_id":"i"},"later":1},
+            {"id":"2","kind":"copublish_accepted"},{"id":"3","kind":"copublish_declined"},
+            {"id":"4","kind":"copublish_removed"},{"id":"5","kind":"copublish_left"},
+            {"id":"6","kind":"copublish_later"}],"unread":6}"#,
+        )
+        .unwrap();
+        let kinds: Vec<NotificationKind> = page.items.iter().map(|n| n.kind).collect();
+        assert!(kinds[..5].iter().all(|k| k.copublish()));
+        assert_eq!(kinds[5], NotificationKind::Other);
     }
 
     #[test]

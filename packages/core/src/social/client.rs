@@ -118,6 +118,29 @@ pub enum Requested {
     Friend(Friend),
 }
 
+/// Why the server did not take an answer to a co-publish invitation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InviteRefusal {
+    /// The server's sentence, when it sent one.
+    pub message: Option<String>,
+    /// The invitation was taken back, ran out or was answered already.
+    pub gone: bool,
+    /// The sign-in is no longer good.
+    pub signed_out: bool,
+}
+
+impl InviteRefusal {
+    fn read(status: u16, body: &str) -> Self {
+        let doc: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+        let text = |key: &str| doc.get(key).and_then(Value::as_str).filter(|t| !t.is_empty());
+        Self {
+            message: text("message").or_else(|| text("error")).map(str::to_owned),
+            gone: text("code") == Some("gone"),
+            signed_out: status == 401,
+        }
+    }
+}
+
 /// Who a friend request goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target<'a> {
@@ -206,6 +229,16 @@ impl Client {
                 404 => SocialError::Unavailable,
                 _ => e,
             })
+    }
+
+    /// Sends an add-on's invite (`POST /v1/social/invites`); its id.
+    pub fn addon_invite(&self, to: &str, game: &str, addon: &str, join: &str, text: &str) -> Result<String> {
+        let mut body = json!({ "to": to, "game": game, "addon": { "id": addon, "join": join } });
+        if !text.trim().is_empty() {
+            body["addon"]["text"] = text.into();
+        }
+        let answer: InviteAnswer = self.call("POST", "/v1/social/invites", Some(&body))?;
+        Ok(answer.invite.id)
     }
 
     pub fn patch_me(&self, edit: &ProfileEdit) -> Result<Profile> {
@@ -299,11 +332,35 @@ impl Client {
 
     /// Tells the server what the launcher is doing; `None` clears it.
     pub fn presence(&self, activity: Option<&ActivityReport>) -> Result<()> {
-        let body = json!({ "activity": activity });
-        self.api
-            .call_json::<Value>("PUT", "/v1/social/presence", Some(&body))
-            .map(drop)
-            .map_err(SocialError::from)
+        let put = |activity: Option<&ActivityReport>| {
+            let body = json!({ "activity": activity });
+            self.api
+                .call_json::<Value>("PUT", "/v1/social/presence", Some(&body))
+                .map(drop)
+                .map_err(SocialError::from)
+        };
+        let sent = put(activity);
+        let (Err(e), Some(report)) = (&sent, activity) else {
+            return sent;
+        };
+        let Some(addon) = &report.addon else {
+            return sent;
+        };
+        if !matches!(e.status(), 400 | 403 | 422) {
+            return sent;
+        }
+        // A refused update leaves the one before it showing, so it goes again without the add-on's part.
+        let plain = ActivityReport {
+            addon: None,
+            ..report.clone()
+        };
+        put(Some(&plain))?;
+        if matches!(e.status(), 400 | 422)
+            && let Some(api) = crate::launcher_api::current()
+        {
+            api.refused_activity(addon);
+        }
+        Ok(())
     }
 
     /// Up to `limit` messages with `user_id` before the message `before` (the newest without it), oldest first.
@@ -359,6 +416,24 @@ impl Client {
     pub fn decline_invite(&self, invite_id: &str) -> Result<()> {
         let path = format!("/v1/social/invites/{}/decline", percent(invite_id));
         self.post::<Value>(&path, &json!({})).map(drop)
+    }
+
+    /// Accepts or declines the invitation to publish an addon.
+    pub fn answer_publisher_invite(
+        &self,
+        invite_id: &str,
+        accept: bool,
+    ) -> std::result::Result<(), InviteRefusal> {
+        let verb = if accept { "accept" } else { "decline" };
+        let path = format!("/v1/publisher-invites/{}/{verb}", percent(invite_id));
+        match self.api.call_raw("POST", &path, Some(&json!({}))) {
+            Ok((200..=299, _, _)) => Ok(()),
+            Ok((status, _, body)) => Err(InviteRefusal::read(status, &body)),
+            Err(e) => Err(InviteRefusal {
+                message: Some(e.message),
+                ..InviteRefusal::default()
+            }),
+        }
     }
 
     /// The room's chat after the message `after`, or all of it kept.

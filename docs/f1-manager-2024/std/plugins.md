@@ -5,6 +5,10 @@ description: A native plugin is a DLL an F1 Manager 2024 addon ships with operat
 
 # Native plugins
 
+::: warning Not switched on yet
+The released launcher doesn't have native plugins switched on yet. It doesn't place an addon's DLL, so nothing on this page works in a player's game today, including the example addon. Don't release an addon that depends on it.
+:::
+
 <a href="/f1m-addon-example.zip" download>Download the example addon</a>, with the headers its DLL needs.
 
 A native plugin is your own code in the game: a 64-bit Windows DLL your addon names in `operations.native`. Swofty Std native loads it and hands it the whole API. There is nothing to list and nothing to ask for.
@@ -83,7 +87,11 @@ race::command(car, "pace", swofty::json::Object{{"value", 3}},
 release(SWOFTY_F1M_CAP_RACE_CONTROL);
 ```
 
-Keep a part only for as long as you need it. In a multiplayer room the parts the room uses belong to the room.
+Keep a part only for as long as you need it.
+
+### In a multiplayer room
+
+In a multiplayer room a plugin can only read; hooks and changes are off. They answer `refused` with a reason that starts with `not in a room`, and your addon's own events must start with its addon id and a dot. Handle a refused hook at load and stay loaded, so your addon doesn't show an error in rooms.
 
 ## The game
 

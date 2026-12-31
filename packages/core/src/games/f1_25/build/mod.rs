@@ -1,4 +1,5 @@
 mod addons;
+mod ahead;
 mod archives;
 mod broadcast;
 mod buildhash;
@@ -9,7 +10,7 @@ pub(crate) mod digests;
 mod failure;
 mod files;
 mod finish;
-mod frames;
+pub(crate) mod frames;
 mod hooks;
 mod inputs;
 mod loader;
@@ -24,12 +25,14 @@ mod setup;
 pub mod sound_bundles;
 mod start;
 mod tracks;
+mod vp_tables;
 
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use self::ahead::Ahead;
 use self::hooks::Hooks;
 use self::inputs::Inputs;
 use self::originals::check_originals;
@@ -46,12 +49,12 @@ use crate::install::{Game, Plan};
 use crate::launcher::ProfileTracks;
 use crate::planner::{Conflict, Planner};
 use crate::profile::conflicts::Report;
-use crate::profile::resolver::resolve;
+use crate::profile::resolver::{Discover, resolve_with};
 use crate::store::Store;
 use crate::{Error, Result};
 
 pub use self::career_tracks::{CareerTracks, career_tracks};
-pub use self::failure::{check_refusal, named, refused_fix, stale_text};
+pub use self::failure::{check_refusal, named, out_of_room, refused_fix, stale_text};
 pub use self::loader::{Plugins, build_menus, plugin_files, screen_files};
 pub use self::lock::{BuildLock, lock};
 pub use self::op_files::read_op_file;
@@ -69,6 +72,9 @@ const PACKED_BYTES: u64 = 3 << 30;
 /// How long another profile's latest build keeps its cache folders after it was last built.
 const OTHER_PROFILE_AGE: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
 const ARCHIVE_AGE: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 3600);
+/// How long a refit of an archive's frames stays unused, within [`ARCHIVE_BYTES`] like every archive.
+const FRAMES_AGE: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
+/// The rebuilt archives kept between builds, but for those an overlay links: they take no room of their own.
 const ARCHIVE_BYTES: u64 = 10 << 30;
 pub const ADDONS_DIR: &str = "addons";
 const LOCK_FILE: &str = "build.lock";
@@ -92,6 +98,10 @@ pub struct Built {
     pub row_ids: BTreeMap<String, BTreeMap<String, i64>>,
     /// The same for each track an addon adds whose row the game's database already had, the game's own tracks aside.
     pub game_rows: BTreeMap<String, BTreeMap<String, i64>>,
+    /// Each sponsor an addon adds, by code, with that addon.
+    pub sponsors: BTreeMap<String, String>,
+    /// A line for each decal set the addons add, or None where the build did not look.
+    pub decal_sets: Option<Vec<String>>,
     /// The track addons left out because the game's track lists are full.
     pub track_limit: Option<crate::tracks::TrackLimit>,
     /// The build restored a saved build with the same hash instead of building again.
@@ -125,6 +135,31 @@ pub fn source_dir(store: &Store, addon: &str, root: crate::asset::Root) -> PathB
 }
 
 pub fn build(store: &Store, profile: &str, game: &Game) -> Result<Built> {
+    let room = || crate::platform::disk::free_space(&store.root).map_or(0, |free| free >> 20);
+    let before = room();
+    let built = build_healing(store, profile, game).map_err(|e| out_of_room(&store.root, e));
+    note_decal_sets(built.as_ref().ok().and_then(|b| b.decal_sets.as_deref()));
+    crate::diagnostics::phases::note(format!(
+        "space data drive: {before} MB free before the build, {} MB after",
+        room()
+    ));
+    built
+}
+
+fn note_decal_sets(sets: Option<&[String]>) {
+    use crate::diagnostics::phases::note;
+    use crate::diagnostics::send_logs::decals::{LISTED, UNLISTED};
+    let Some(sets) = sets else {
+        note(format!("{LISTED}{UNLISTED}"));
+        return;
+    };
+    note(format!("{LISTED}{}", sets.len()));
+    for line in sets {
+        note(line.clone());
+    }
+}
+
+fn build_healing(store: &Store, profile: &str, game: &Game) -> Result<Built> {
     let mut healed: Vec<String> = Vec::new();
     let mut notes = Vec::new();
     loop {
@@ -180,7 +215,8 @@ pub fn track_limit(
     let started = std::time::Instant::now();
     let addons = store.registry()?.manifests();
     let AsBuilt { profile: p, .. } = start::as_built(store, profile, &addons)?;
-    let order = resolve(&p, &addons)?.order;
+    let discover = Discover::saved(&store.root);
+    let order = resolve_with(&p, &addons, &discover)?.order;
     let mut check = TrackLimitCheck {
         added: crate::tracks::added_count(store, &order, &addons),
         room: crate::tracks::TrackRoom::for_build(store, profile, &game.dir, in_room).0,
@@ -191,7 +227,8 @@ pub fn track_limit(
         return Ok(check);
     }
     let fitting = std::time::Instant::now();
-    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16).stop_text() {
+    if let Some(stop) = crate::stdlib::deps::for_order(profile, &order, &addons, std16, &discover).stop_text()
+    {
         return Err(Error::Dependencies(stop));
     }
     let mut on = OnAddons::new(order.iter().filter_map(|id| addons.get(id)));
@@ -247,7 +284,7 @@ pub(crate) fn build_as(store: &Store, profile: &str, game: &Game, checking: bool
 /// Check the normal build inputs and reuse a valid overlay, stopping before
 /// writing a new build if those inputs changed.
 pub fn build_cached(store: &Store, profile: &str, game: &Game) -> Result<Option<Built>> {
-    let built = build_inner(store, profile, game, false, true)?;
+    let built = build_inner(store, profile, game, false, true).map_err(|e| out_of_room(&store.root, e))?;
     Ok(built.map(|built| with_sound_bundles(store, game, built)))
 }
 
@@ -285,7 +322,12 @@ fn build_inner(
     let mut again = None;
     loop {
         match build_pass(store, profile, game, checking, cached_only, again.take())? {
-            ControlFlow::Break(built) => return Ok(built),
+            ControlFlow::Break(mut built) => {
+                if let Some(built) = &mut built {
+                    crate::content::texture_scan::drop_left_out_warnings(&built.overlay, &mut built.warnings);
+                }
+                return Ok(built);
+            }
             ControlFlow::Continue(next) => again = Some(next),
         }
     }
@@ -322,6 +364,7 @@ fn build_pass(
     } = Start::read(store, profile, &addons, &shipped)?;
     let packer = swofty_formats::erp::Packer::cached(setup::packed_dir(store)).deferring(true);
     let run = Run {
+        started: std::time::SystemTime::now(),
         store,
         game,
         profile,
@@ -350,7 +393,7 @@ fn build_pass(
         let place = short.place();
         match short.fault {
             TextureFault::Short => built.warnings.push(format!(
-                "incomplete texture: {name}: {place}: {} byte(s) where its header needs {}",
+                "incomplete texture: {name}: {place}: {} byte(s) where its header needs {}; it was not left out",
                 short.have, short.need
             )),
             TextureFault::StaleStream => built
@@ -387,6 +430,8 @@ fn build_pass(
         return Ok(ControlFlow::Break(None));
     }
     run.cancel()?;
+    // The record goes first: a removal or a build that stops part way must not leave it beside other files.
+    std::fs::remove_file(pipeline.built.overlay.join(SAVED_FILE)).ok();
     std::fs::remove_dir_all(&pipeline.built.overlay).ok();
     pipeline.planner.leave_out_db(&left_out_db);
     for l in &pipeline.built.report.left_out_db {
@@ -419,9 +464,10 @@ fn build_pass(
         ),
         Some((made, addons)) => {
             let tracks = Arc::new(BuildTracks::of(made));
-            let changed = crate::diagnostics::phases::time_part("build.hooks_again", || {
-                hooks.ask_again(run, &registry, &setup.features, &addons, &tracks)
-            })?;
+            let changed =
+                crate::diagnostics::phases::time_part("build.hooks_again", || {
+                    hooks.ask_again(run, &registry, &setup.features, &addons, &tracks)
+                })? | registry::changed_since(&inputs.hook_files, &registry::hook_files(run, &registry));
             if changed {
                 std::fs::remove_dir_all(&pipeline.built.overlay).ok();
                 crate::diagnostics::phases::note(
@@ -438,6 +484,11 @@ fn build_pass(
         }
         None => {}
     }
+    // Not sooner: a Play that reuses its last build would only be slower for it, and so would the database.
+    let ahead = match frames::off() {
+        true => Ahead::default(),
+        false => Ahead::start(&store.root.join("cache"), &inputs::refits_path(store, profile)),
+    };
     if let Some(places) = &places {
         crate::diagnostics::phases::time_part("build.database.place", || {
             pipeline.place_tracks(&inputs.tracks, places)
@@ -459,7 +510,24 @@ fn build_pass(
     crate::now_doing("placing files");
     pipeline.place_files(&inputs, archives, &ers_maps)?;
     pipeline.split_track_archives()?;
-    crate::diagnostics::phases::time_part("build.frames", || pipeline.fit_frames(&inputs.tracks))?;
+    crate::diagnostics::phases::time_part("build.vp_tables", || {
+        pipeline.fit_velocity_tables(&inputs.tracks)
+    })?;
+    let intact = crate::diagnostics::phases::time_part("build.frames", || {
+        pipeline.fit_frames(&inputs.tracks, &ahead)
+    })?;
+    drop(ahead);
+    if !intact {
+        crate::diagnostics::phases::note(
+            "frames: a placed track changed since a build kept it; building again with the track placed anew",
+        );
+        return Ok(ControlFlow::Continue(Again {
+            tracks: Arc::clone(&tracks),
+            told,
+            replies: hooks.replies(),
+            left_out_db: left_out_db.clone(),
+        }));
+    }
     crate::now_doing("placing files");
     pipeline.loader_files(&inputs, &edits, &std16)?;
     pipeline

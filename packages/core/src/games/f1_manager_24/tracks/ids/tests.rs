@@ -22,6 +22,7 @@ struct Root(PathBuf);
 
 impl Root {
     fn new(tag: &str) -> Self {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let dir = crate::games::f1_manager_24::saves::tests::temp(&format!("track-ids-{tag}"));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)

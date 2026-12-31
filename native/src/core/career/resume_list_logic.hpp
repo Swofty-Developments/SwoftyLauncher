@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "core/career/career_saves_logic.hpp"
+#include "core/career/dates_need_text.hpp"
+#include "core/career/sponsor_need_text.hpp"
 #include "core/runtime/json.hpp"
 
 // The Resume Career list screen's logic (the launcher builds the screen at Play, see resume_list.cpp). The launcher writes
@@ -33,6 +35,12 @@ struct Entry {
     // False when the build lacks the career's own team, car or driver row: the game crashes loading it.
     bool loadable = true;
     std::string group, game_mode;
+    // The addons the career lacks, when all it lacks is addons that own its race dates.
+    std::string dates_without;
+    size_t dates_count = 0;
+    std::vector<sponsor_need::Sponsor> sponsors;
+    // The missing sponsors are all that keeps the row from being ready.
+    bool only_sponsors = false;
 };
 
 struct Selection {
@@ -58,6 +66,19 @@ inline std::vector<Entry> parse(std::string_view text)
         r.ready = e["ready"].type == json::Value::Bool && e["ready"].b;
         r.loadable = e["loadable"].type != json::Value::Bool || e["loadable"].b;
         r.status = e["status"].str();
+        bool only_dates = true;
+        for (const json::Value &a : e["addons"].a) {
+            if (a["state"].str() == std::string("On"))
+                continue;
+            only_dates =
+                only_dates && a["state"].str() == std::string("Off") && a["dates"].type == json::Value::Bool && a["dates"].b;
+            r.dates_without += (r.dates_without.empty() ? "" : ", ") + std::string(a["name"].str());
+            r.dates_count++;
+        }
+        if (!only_dates)
+            r.dates_without.clear();
+        r.sponsors = sponsor_need::parse(e["sponsors"]);
+        r.only_sponsors = e["sponsors_only"].type == json::Value::Bool && e["sponsors_only"].b;
         r.group = e["group"].str();
         r.game_mode = e["game_mode"].str();
         out.push_back(std::move(r));
@@ -123,6 +144,20 @@ inline bool redirects(bool armed, size_t entries, std::string_view route, bool &
     return !new_career && redirects(armed, entries, route, my_team);
 }
 
+// The modes a career was started in during this session. The list is settings.json's, written at Play, so it cannot hold
+// such a career: that mode's continue route stays with the game's own screen, which reads the save slots as they are now.
+struct Started {
+    bool driver = false, my_team = false;
+
+    void loaded(bool in_my_team, bool from_slot)
+    {
+        if (!from_slot)
+            (in_my_team ? my_team : driver) = true;
+    }
+
+    bool unlisted(bool in_my_team) const { return in_my_team ? my_team : driver; }
+};
+
 enum class Action { Load, Ask, Refuse };
 
 inline Action press(const Entry &e)
@@ -132,9 +167,15 @@ inline Action press(const Entry &e)
     return e.ready ? Action::Load : Action::Ask;
 }
 
-inline std::string dialog_text(const Entry &e)
+inline std::string dialog_text(const Entry &e, std::string_view language = {})
 {
-    return "This career does not match this profile's add-ons (" + e.status + "). Loading it anyway can break it.";
+    if (!e.sponsors.empty() && e.only_sponsors)
+        return sponsor_need::text(e.sponsors, language);
+    if (!e.dates_without.empty())
+        return dates_need::lose_text(e.dates_without, e.dates_count, language) +
+               (e.sponsors.empty() ? std::string() : " " + sponsor_need::text(e.sponsors, language));
+    std::string out = "This career does not match this profile's add-ons (" + e.status + "). Loading it anyway can break it.";
+    return e.sponsors.empty() ? out : out + " " + sponsor_need::text(e.sponsors, {});
 }
 
 constexpr const char *REFUSE_TITLE = "Career can't load";

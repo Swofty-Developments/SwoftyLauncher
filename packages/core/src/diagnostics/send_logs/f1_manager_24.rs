@@ -40,6 +40,9 @@ const LIVE: &str = "mp/live";
 /// How many live session logs are sent, the newest first, and how much of each: its start and the rest from its end.
 const LIVE_LOGS: usize = 2;
 const LIVE_CAP: u64 = 1 << 20;
+/// How much of each of them is sent when the bundle has room left once everything else is in: their text compresses to
+/// about a twentieth.
+const LIVE_LONG: u64 = 5 << 20;
 const LIVE_HEAD: u64 = 64 << 10;
 const LAUNCH_TRACE_CAP: u64 = 256 << 10;
 /// How many of the refused uploads' notes are sent, and how much of each.
@@ -285,6 +288,9 @@ impl F1Manager24 {
             };
             at(&mut out, "Native layer", &layer);
         }
+        if let Some(file) = self.game_dir().and_then(|d| game::steam_file::check(&d)) {
+            at(&mut out, "Steam API file", &steam_file_line(&file));
+        }
         let found = self
             .game_dir()
             .map(|d| game::conflicts::find(&d))
@@ -317,6 +323,10 @@ impl F1Manager24 {
             );
         }
         if let Some(dir) = self.game_dir() {
+            let copies = game::old_copies::find(&self.store, &dir);
+            if !copies.is_empty() {
+                at(&mut out, "Likely cause", &old_copies_line(copies.len()));
+            }
             let ours = applied::Applied::read(&self.store);
             at(
                 &mut out,
@@ -415,11 +425,54 @@ impl F1Manager24 {
     }
 }
 
+/// `crash-context.log` and the run before's `crash-context.1.log`.
+fn is_crash_context(log: &Path) -> bool {
+    file_name(log).starts_with("crash-context")
+}
+
 impl Collector {
+    /// What says why the game crashed, taken before anything large can fill the bundle: Swofty Std native's crash
+    /// context, and the newest crash report's text files (`CrashContext.runtime-xml`, `.log`, `.txt`) with its
+    /// minidump when that is small.
+    pub(super) fn f1_manager_24_crash(&mut self, f1m: &F1Manager24) {
+        if !f1m.used() {
+            return;
+        }
+        for log in f1m.native_logs().iter().filter(|l| is_crash_context(l)) {
+            self.file_capped(
+                format!("{DIR}/native/{}", file_name(log)),
+                log,
+                None,
+                NATIVE_LOG_CAP,
+            );
+        }
+        if let Some(crash) = f1m.newest_crash() {
+            let name = file_name(&crash);
+            for (rel, file) in files_under(&crash, 1) {
+                let to = format!("{DIR}/crash/{name}/{rel}");
+                let lower = rel.to_ascii_lowercase();
+                if lower.ends_with(".log") {
+                    self.file_with_head(to, &file, CRASH_CAP, UE_LOG_HEAD);
+                } else if CRASH_TEXT.iter().any(|e| lower.ends_with(e)) {
+                    self.file_capped(to, &file, None, CRASH_CAP);
+                } else if lower.ends_with(".dmp") {
+                    let len = std::fs::metadata(&file).map_or(u64::MAX, |m| m.len());
+                    if len < DUMP_CAP && len <= self.budget() {
+                        self.file_capped(to, &file, None, DUMP_CAP);
+                    } else {
+                        self.skipped
+                            .push(format!("{to}: a minidump of {len} bytes, left out"));
+                    }
+                } else {
+                    self.skipped
+                        .push(format!("{to}: not a text file of the report, left out"));
+                }
+            }
+        }
+    }
+
     /// The `f1_manager_24/` part: the addons, the record of the files Play keeps, every file of the newest sessions,
-    /// the game's newest Unreal logs cut to their start and end, if there are any, Swofty Std native's logs, and the
-    /// newest crash report's text files (`CrashContext.runtime-xml`, `.log`, `.txt`) with its minidump when that is
-    /// small.
+    /// the game's newest Unreal logs cut to their start and end, if there are any, and Swofty Std native's other logs.
     pub(super) fn f1_manager_24(&mut self, f1m: &F1Manager24) {
         if !f1m.used() {
             return;
@@ -476,10 +529,10 @@ impl Collector {
                 UE_LOG_HEAD,
             );
         }
-        for log in f1m.native_logs() {
+        for log in f1m.native_logs().iter().filter(|l| !is_crash_context(l)) {
             self.file_capped(
-                format!("{DIR}/native/{}", file_name(&log)),
-                &log,
+                format!("{DIR}/native/{}", file_name(log)),
+                log,
                 None,
                 NATIVE_LOG_CAP,
             );
@@ -502,38 +555,15 @@ impl Collector {
                 None,
             );
         }
-        if let Some(crash) = f1m.newest_crash() {
-            let name = file_name(&crash);
-            for (rel, file) in files_under(&crash, 1) {
-                let to = format!("{DIR}/crash/{name}/{rel}");
-                let lower = rel.to_ascii_lowercase();
-                if lower.ends_with(".log") {
-                    self.file_with_head(to, &file, CRASH_CAP, UE_LOG_HEAD);
-                } else if CRASH_TEXT.iter().any(|e| lower.ends_with(e)) {
-                    self.file_capped(to, &file, None, CRASH_CAP);
-                } else if lower.ends_with(".dmp") {
-                    let len = std::fs::metadata(&file).map_or(u64::MAX, |m| m.len());
-                    if len < DUMP_CAP && len <= self.budget() {
-                        self.file_capped(to, &file, None, DUMP_CAP);
-                    } else {
-                        self.skipped
-                            .push(format!("{to}: a minidump of {len} bytes, left out"));
-                    }
-                } else {
-                    self.skipped
-                        .push(format!("{to}: not a text file of the report, left out"));
-                }
-            }
-        }
     }
 
-    /// A room's log, cut in the middle when it is long, with the orders, notices and stages of the part left out.
+    /// A room's log, cut in the middle when it is long, with the lines of [`ROOM_LINES`] of the part left out.
     fn live_log(&mut self, log: &Path) {
-        let to = format!("{DIR}/live/{}", file_name(log));
-        self.file_with_head_and(to, log, LIVE_CAP, LIVE_HEAD, &ROOM_LINES);
+        self.file_with_head_and(live_entry(log), log, LIVE_CAP, LIVE_HEAD, &ROOM_LINES);
     }
 
-    /// The other rooms of the last day. Collected after every other log, so they take no room from one.
+    /// The other rooms of the last day, then more of the newest ones. Collected after every other log, so they take no
+    /// room from one.
     pub(super) fn earlier_live_logs(&mut self, f1m: &F1Manager24) {
         if !f1m.used() {
             return;
@@ -559,7 +589,14 @@ impl Collector {
             }
             self.live_log(log);
         }
+        for log in newest {
+            self.lengthen(&live_entry(log), log, LIVE_LONG, LIVE_HEAD, &ROOM_LINES);
+        }
     }
+}
+
+fn live_entry(log: &Path) -> String {
+    format!("{DIR}/live/{}", file_name(log))
 }
 
 /// The first line of the `ErrorMessage` of the crash report context at `path`, which the engine writes in UTF-8 or
@@ -625,6 +662,29 @@ pub(super) fn over_std_files(rivals: &[game::build::hook::Rival]) -> String {
         mount::order(mount::Folder::Saved, &loader),
         mount::order(mount::Folder::Saved, "zzzz_swofty_P.pak"),
     )
+}
+
+fn old_copies_line(count: usize) -> String {
+    format!(
+        "old copy of the launcher's files in the game folder ({count} in Content/Paks); the game loads them over Saved/Paks"
+    )
+}
+
+fn steam_file_line(file: &game::steam_file::SteamFile) -> String {
+    use game::steam_file::State;
+
+    let state = match file.state {
+        State::Original => "the original".to_owned(),
+        State::NotOriginal => "not the original".to_owned(),
+        State::Missing => "missing".to_owned(),
+        State::NotChecked(why) => format!("not checked: {why}"),
+    };
+    let size = file.size.map(|n| format!(", {n} bytes")).unwrap_or_default();
+    let beside = file
+        .beside
+        .map(|n| format!(", steam_api64_o.dll beside it, {n} bytes"))
+        .unwrap_or_default();
+    format!("{state} ({}{size}){beside}", file.path)
 }
 
 /// The summary's UE4SS line: where it is, which dll loads it, and the mods it turns on and off.

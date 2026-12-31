@@ -15,9 +15,14 @@ mod gallery;
 mod grid;
 mod jobs;
 mod model;
+mod nav;
 mod offer;
 mod page;
 mod panels;
+#[cfg(test)]
+mod picture_tests;
+mod pictures;
+mod showcase;
 mod sidebar;
 mod state;
 mod sync;
@@ -27,7 +32,7 @@ mod tiles;
 mod tracks;
 mod updates;
 
-pub(crate) use authors::View;
+pub(crate) use authors::{Ring, View, publishers_line};
 pub(crate) use model::DetailTab;
 pub(crate) use sidebar::shelf_glyph;
 pub(crate) use state::Browser;

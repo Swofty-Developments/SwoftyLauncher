@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
@@ -25,7 +25,7 @@ use swofty_addon::view::{Body, Button, Notice, Style, Tone, View};
 
 use crate::platform::app_control::Block;
 
-use host_calls::{host_call, host_calls};
+use host_calls::{api_call, host_call, host_calls, is_api_call, player_did};
 use protocol::{JsonResult, Live, Run, reply_range, send};
 
 pub use pool::{Helpers, Pause};
@@ -102,6 +102,9 @@ impl StartLog {
     }
 }
 
+/// How long a helper being rested has to exit once its stdin is closed.
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
+
 pub struct HelperAddon {
     manifest: AddonManifest,
     spec: Launcher,
@@ -112,6 +115,10 @@ pub struct HelperAddon {
     stale: Arc<Mutex<Option<Stale>>>,
     paused: Arc<AtomicUsize>,
     settled: Duration,
+    /// A call other than a view or a summary was made, so the program may hold something to keep.
+    used: AtomicBool,
+    /// Stopped by [`Self::rest`] and not started since.
+    rested: AtomicBool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +173,8 @@ impl HelperAddon {
             stale: Arc::default(),
             paused: Arc::default(),
             settled: reads::SETTLED,
+            used: AtomicBool::new(false),
+            rested: AtomicBool::new(false),
         })
     }
 
@@ -206,6 +215,43 @@ impl HelperAddon {
 
     pub fn stop(&self) {
         *self.lock() = Run::Idle;
+    }
+
+    /// Chooses a running, idle program that has only been asked for views and summaries to be stopped, and
+    /// says whether it did. It never waits, so the UI thread may call it; [`Self::finish_rest`] ends the program.
+    /// An add-on with `startup` set is never chosen: it may work between calls.
+    pub fn mark_rest(&self) -> bool {
+        if self.spec.startup || self.used.load(Ordering::SeqCst) {
+            return false;
+        }
+        let run = match self.run.try_lock() {
+            Ok(run) => run,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        let live = matches!(*run, Run::Live(_));
+        if live {
+            self.rested.store(true, Ordering::SeqCst);
+        }
+        live
+    }
+
+    /// Ends a program [`Self::mark_rest`] chose, unless a call has reached it since: closes its stdin, waits
+    /// a short while for it to exit and kills it otherwise. Says whether it ended one.
+    pub fn finish_rest(&self) -> bool {
+        let mut run = self.lock();
+        if !self.rested() || !matches!(*run, Run::Live(_)) {
+            return false;
+        }
+        if let Run::Live(live) = std::mem::replace(&mut *run, Run::Idle) {
+            live.close(CLOSE_WAIT);
+        }
+        true
+    }
+
+    /// Whether [`Self::mark_rest`] chose the program and no call has reached it since.
+    pub fn rested(&self) -> bool {
+        self.rested.load(Ordering::SeqCst)
     }
 
     fn paused(&self) -> bool {
@@ -326,6 +372,10 @@ impl HelperAddon {
         if let Run::Dead(e, _) = &*run {
             return Err(swofty_addon::Error::Other(e.clone()));
         }
+        if !matches!(call, Call::View { .. } | Call::Summary) {
+            self.used.store(true, Ordering::SeqCst);
+        }
+        self.rested.store(false, Ordering::SeqCst);
         if matches!(*run, Run::Idle) {
             if self.paused() {
                 return Err(swofty_addon::Error::Other(format!(
@@ -474,10 +524,11 @@ impl HelperAddon {
         });
         let mut live = Live {
             child,
-            stdin,
+            stdin: Some(stdin),
             lines,
             next: 0,
             profile: cx.profile.clone(),
+            by_player: false,
         };
         let shook = self.handshake(&mut live, cx, &log, pid);
         let after = spawned.elapsed().as_secs_f32();
@@ -542,6 +593,7 @@ impl HelperAddon {
         progress: Option<&dyn Progress>,
         asked: Option<&mut Vec<reads::Asked>>,
     ) -> std::result::Result<std::result::Result<JsonResult, String>, String> {
+        live.by_player = player_did(&call);
         let id = self.request(live, cx, call)?;
         self.answer(live, cx, id, wait, progress, asked)
             .map_err(|e| e.text(wait))
@@ -626,12 +678,23 @@ impl HelperAddon {
                     i.section,
                 ),
                 Incoming::Call(Request { id: Some(host), call }) => {
-                    let kept = asked.is_some().then(|| call.clone());
-                    let answer = host_call(cx, call);
+                    // Friend data stays out of the replies a build keeps on disk.
+                    let api = is_api_call(&call);
+                    let kept = asked.is_some().then(|| match api {
+                        true => HostCall::Launcher,
+                        false => call.clone(),
+                    });
+                    let answer = match api {
+                        true => api_call(cx, &self.manifest.compat.game, call, live.by_player),
+                        false => host_call(cx, call),
+                    };
                     if let (Some(asked), Some(call)) = (asked.as_deref_mut(), kept) {
                         asked.push(reads::Asked {
                             call,
-                            answer: answer.clone(),
+                            answer: match api {
+                                true => Ok(Value::Null),
+                                false => answer.clone(),
+                            },
                         });
                     }
                     let reply = match answer {

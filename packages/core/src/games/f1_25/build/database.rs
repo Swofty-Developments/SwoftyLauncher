@@ -23,7 +23,10 @@ use crate::game_db::missing_entrants;
 use crate::game_db::owned::Added;
 use crate::game_db::record_entrants;
 use crate::online::multiplayer::fingerprint;
-use crate::planner::{Planner, Route, kept_lists_line, stock_removals_line, track_removals_line};
+use crate::planner::{
+    Planner, Route, kept_counts_line, kept_lists_line, kept_rows_line, left_lists_line, stock_removals_line,
+    track_removals_line,
+};
 use crate::profile::conflicts::MissingEntrants;
 use crate::stdlib::deps::Std;
 use crate::{Error, Result, io_err};
@@ -35,6 +38,8 @@ pub(super) struct DbEdits {
     pub stock_removals: BTreeMap<String, usize>,
     /// The entrant lists each addon renames or removes, which the build keeps.
     pub kept_lists: BTreeMap<String, Vec<String>>,
+    /// The entrant lists whose changes by each imported mod the build left out.
+    pub left_out_lists: BTreeMap<String, Vec<String>>,
     /// The imported mod that left line-ups without the entrants named, for a build without its database ops. When
     /// there is one, nothing was written.
     pub entrant_breaker: Option<(String, Vec<String>)>,
@@ -381,8 +386,28 @@ impl Pipeline<'_, '_> {
         let run = self.run;
         let Self { planner, built, .. } = self;
         let mut db_report = crate::ops::DbReport::default();
-        planner.keep_entrant_lists(crate::game_db::entrant_lists::StockLists::new(&db.shipped_db));
         planner.keep_row_ids(row_ids);
+        let imported: BTreeSet<String> = planner
+            .db_addons()
+            .into_iter()
+            .filter(|id| run.imported(id))
+            .map(str::to_owned)
+            .collect();
+        planner.keep_entrant_lists(
+            crate::game_db::entrant_lists::StockLists::new(&db.shipped_db),
+            imported.clone(),
+        );
+        if !imported.is_empty() {
+            match crate::dbedit::Catalog::open(run.store, run.game) {
+                Ok(catalog) => planner.keep_counts(
+                    imported,
+                    Box::new(move |key| crate::game_db::row_counts::keeps(&catalog, key)),
+                ),
+                Err(e) => built.warnings.push(format!(
+                    "the game's row counts could not be read, so imported mods may lower them: {e}"
+                )),
+            }
+        }
         let before = dangling(&db.db);
         let added = planner.apply_db_report(&mut db.db, &db.stock, tracked, &mut db_report)?;
         let broken: BTreeSet<Dangling> = dangling(&db.db).difference(&before).cloned().collect();
@@ -547,6 +572,14 @@ impl Pipeline<'_, '_> {
         for (id, n) in planner.take_track_removals() {
             built.warnings.push(track_removals_line(&run.name(&id), n));
         }
+        for (id, n) in planner.take_kept_counts() {
+            built.warnings.push(kept_counts_line(&run.name(&id), n));
+        }
+        for ((id, other), n) in planner.take_kept_rows() {
+            built
+                .warnings
+                .push(kept_rows_line(&run.name(&id), &run.name(&other), n));
+        }
         let waits = planner
             .take_waits()
             .into_iter()
@@ -556,9 +589,18 @@ impl Pipeline<'_, '_> {
         for (id, lists) in &kept_lists {
             built.warnings.push(kept_lists_line(&run.name(id), lists));
         }
+        let left_out_lists: BTreeMap<String, Vec<String>> = planner
+            .take_left_lists()
+            .into_iter()
+            .map(|(id, lists)| (id, lists.into_iter().collect()))
+            .collect();
+        for (id, lists) in &left_out_lists {
+            built.warnings.push(left_lists_line(&run.name(id), lists));
+        }
         DbEdits {
             stock_removals,
             kept_lists,
+            left_out_lists,
             waits,
             ..DbEdits::default()
         }
@@ -590,6 +632,8 @@ impl Pipeline<'_, '_> {
             .warnings
             .extend(season_limits(&db.db, &db.shipped_db, &copies, planner, run));
         built.row_ids = added_row_ids(&db.db, &copies);
+        built.sponsors = added_sponsors(&db.db, &copies);
+        built.decal_sets = Some(added_decal_sets(&db.db, &db.shipped_db, &copies));
         for (addon, n) in inputs
             .lent_ids
             .iter()
@@ -758,6 +802,45 @@ fn season_limits(
     out
 }
 
+// The code of each sponsor an addon adds, with that addon.
+fn added_sponsors(db: &Gvdb, copies: &[crate::dbedit::deps::Copy]) -> BTreeMap<String, String> {
+    copies
+        .iter()
+        .filter(|c| c.addon != CORE_ID && c.row.starts_with("sponsors.sponsors.sponsor_"))
+        .filter_map(|c| {
+            let code = db.get_text(&format!("{}._metadata_", c.row))?;
+            Some((code, c.addon.clone()))
+        })
+        .collect()
+}
+
+// A line for each decal set the game's own database lacks, by the id a car's decals name it by.
+fn added_decal_sets(db: &Gvdb, shipped: &Gvdb, copies: &[crate::dbedit::deps::Copy]) -> Vec<String> {
+    const TABLE: &str = "customisation.custom_decal_sets.decal_sets";
+    let sets = |d: &Gvdb| -> BTreeMap<i64, String> {
+        (0..d.instance_count(TABLE, "DecalSet").unwrap_or(0))
+            .filter_map(|i| {
+                let row = format!("{TABLE}.DecalSet_{i}");
+                let id = d.get_text(&format!("{row}.id"))?.trim().parse().ok()?;
+                Some((id, row))
+            })
+            .collect()
+    };
+    let stock = sets(shipped);
+    sets(db)
+        .into_iter()
+        .filter(|(id, _)| !stock.contains_key(id))
+        .map(|(id, row)| {
+            let label = db.get_text(&format!("{row}._metadata_")).unwrap_or_default();
+            let by = copies
+                .iter()
+                .find(|c| c.row == row)
+                .map_or("an addon", |c| c.addon.as_str());
+            format!("decal set {id} ({label}) is added by {by}")
+        })
+        .collect()
+}
+
 // Each addon's added rows of top-level tables with a stat id, as `<table>.<row>/<label>` to its id.
 pub(super) fn added_row_ids(
     db: &Gvdb,
@@ -842,4 +925,34 @@ fn track_ui_lists(run: Run, fitted: &Tracks) -> Result<Lists> {
         return Ok(Lists::default());
     }
     Ok(plan_lists(&ui_maps, &|rel: &str| run.original(rel))?.0)
+}
+
+#[cfg(test)]
+mod added_sponsor_tests {
+    use super::*;
+    use swofty_formats::gvdb::Record;
+
+    #[test]
+    fn the_sponsors_addons_add_are_named_by_code() {
+        let db = Gvdb::new(vec![
+            Record::new("sponsors.sponsors.sponsor_1._metadata_", 2, "stock"),
+            Record::new("sponsors.sponsors.sponsor_2._metadata_", 2, "acme"),
+            Record::new("sponsors.sponsors.sponsor_3._metadata_", 2, "own"),
+        ]);
+        let copy = |addon: &str, row: &str| crate::dbedit::deps::Copy {
+            addon: addon.into(),
+            row: row.into(),
+            ..Default::default()
+        };
+        let copies = [
+            copy("a.sponsors", "sponsors.sponsors.sponsor_2"),
+            copy(CORE_ID, "sponsors.sponsors.sponsor_3"),
+            copy("a.other", "entrants.teams.team_1"),
+            copy("a.gone", "sponsors.sponsors.sponsor_9"),
+        ];
+        assert_eq!(
+            added_sponsors(&db, &copies),
+            BTreeMap::from([("acme".to_owned(), "a.sponsors".to_owned())])
+        );
+    }
 }

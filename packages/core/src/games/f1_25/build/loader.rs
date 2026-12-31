@@ -129,7 +129,7 @@ pub(super) fn check_menu_originals(original: &dyn Fn(&str) -> PathBuf) -> Result
 pub fn build_menus(
     built: &mut Built,
     session: &mut SessionSettings,
-    original: &dyn Fn(&str) -> PathBuf,
+    original: crate::ui::Input,
     writer: &crate::ui::Writer,
     lang: bool,
     archives: &crate::ui::ArchiveWriter,
@@ -270,6 +270,7 @@ impl Pipeline<'_, '_> {
                         order.as_slice(),
                         aliases,
                         pending.as_ref(),
+                        &built.sponsors,
                     ) {
                         Some((needs, rows)) => {
                             built.lines.push(format!(
@@ -296,6 +297,7 @@ impl Pipeline<'_, '_> {
                 }
                 if menus {
                     let lang = planner.route(Kind::Lang) == Route::Runtime;
+                    let writers = planner.who_writes();
                     let writer = |erp: &str, res: &str| {
                         let targets = [
                             Target::Resource {
@@ -304,7 +306,7 @@ impl Pipeline<'_, '_> {
                             },
                             Target::File(erp.to_owned()),
                         ];
-                        planner.last_writer(&targets).map(|o| name(&o.to_string()))
+                        writers.last_writer(&targets).map(|o| name(&o.to_string()))
                     };
                     for (key, value) in build_menus(built, session, &resolve, &writer, lang, &archives)? {
                         planner.push(Op {

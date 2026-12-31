@@ -36,14 +36,19 @@ impl<L: FnMut(&str, &str)> Notes<L> {
 
     pub(crate) fn note(&mut self, note: ClientNote) {
         match note {
-            ClientNote::Warn(line) | ClientNote::OtherAccount(line) | ClientNote::Log(line) => {
-                (self.log)(self.tag, &line)
-            }
+            ClientNote::Warn(line)
+            | ClientNote::OtherAccount(line)
+            | ClientNote::GameFiles(line)
+            | ClientNote::Log(line) => (self.log)(self.tag, &line),
             ClientNote::Stage(text) => self
                 .stage
                 .get_or_insert_with(|| StageFile(self.stage_path.clone()))
                 .set(text),
             ClientNote::RunAsAdmin(program) => self.refused = Some(program),
+            ClientNote::SeasonWithoutCareer { season, .. } => (self.log)(
+                self.tag,
+                &format!("{season} is on, but there is no career in it yet"),
+            ),
         }
     }
 }

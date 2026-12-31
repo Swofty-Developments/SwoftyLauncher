@@ -1107,6 +1107,8 @@ fn resume_rows() -> Vec<crate::stdlib::careers::ResumeRow> {
         race: Some(4),
         played: Some(1_795_093_120),
         addons: Vec::new(),
+        sponsors: Vec::new(),
+        sponsors_only: false,
     };
     vec![
         row(0, "driver", "Nigel Mansell", "ready", "Ready"),
@@ -1514,7 +1516,7 @@ fn kids_named(scr: &Node, name: &str) -> bool {
         .any(|c| c.is_node() && c.name() == name)
 }
 
-fn assert_resolved_references(data: &[u8], input: &dyn Fn(&str) -> PathBuf, built: &[PathBuf]) {
+fn assert_resolved_references(data: &[u8], input: Input, built: &[PathBuf]) {
     let mut have = BTreeSet::new();
     for path in built {
         let f = ErpFile::open(path).unwrap();
@@ -2309,7 +2311,7 @@ fn id_of(n: &Node) -> Option<&str> {
     n.as_obj()?.get("Id")?.as_val()?.as_str()
 }
 
-fn stock_uir_groups(input: &dyn Fn(&str) -> PathBuf) -> Vec<(String, String, Node)> {
+fn stock_uir_groups(input: Input) -> Vec<(String, String, Node)> {
     let data = PathBuf::from(std::env::var_os("SWOFTY_STOCK_DATA").expect("set"));
     let baseline = std::fs::read_dir(data.join("baseline"))
         .unwrap()
@@ -2983,6 +2985,67 @@ fn the_grand_prix_track_select_takes_tabs_within_the_loader_rules() {
         let ui = read_frag(&dst, track_select_gp::UI, track_select_gp::FRAGMENT).unwrap();
         assert!(track_select_gp::has_tabs(&ui).unwrap(), "{rel}");
         let mut doc = Pkg::parse(&ui).unwrap();
+        assert!(
+            share_setup::has_row(&ui).unwrap(),
+            "{rel}: the Share Car Setup row"
+        );
+        let teams = era::template_mut(doc.root.o_mut().unwrap(), share_setup::SCREEN).unwrap();
+        let kids: Vec<&str> = teams
+            .slot(node::CHILDREN)
+            .unwrap()
+            .iter()
+            .filter(|k| k.is_node())
+            .map(|k| k.name())
+            .collect();
+        let at = kids.iter().position(|k| *k == "banner").unwrap();
+        assert_eq!(
+            kids[at + 1..at + 3],
+            [share_setup::ROW, share_setup::KEY],
+            "{rel}: right after Equal Performance"
+        );
+        let row = node::canonical(teams.child(share_setup::ROW).unwrap());
+        for want in [
+            share_setup::SHOWN,
+            share_setup::TITLE,
+            share_setup::TEXT,
+            share_setup::TITLE_NO,
+            share_setup::TOOLTIP,
+            share_setup::SLOT,
+        ] {
+            assert!(row.contains(want), "{rel}: the row has {want}");
+        }
+        let key = node::canonical(teams.child(share_setup::KEY).unwrap());
+        for want in [share_setup::TOGGLE, share_setup::ACTION, share_setup::SHOWN] {
+            assert!(key.contains(want), "{rel}: the button has {want}");
+        }
+        assert!(
+            !key.contains("equal_performance_toggle"),
+            "{rel}: the button leaves Equal Performance alone"
+        );
+        let teams = node::canonical(teams);
+        for want in [
+            share_setup::REFRESH,
+            "equal_performance_toggle",
+            share_setup::SCENE.trim_end_matches(".idf"),
+        ] {
+            assert!(teams.contains(want), "{rel}: the team select has {want}");
+        }
+        let teams = Pkg::parse(&read_frag(&dst, share_setup::SCENE, 0).unwrap()).unwrap();
+        let stack = idf::expect(era::first_root(&teams).unwrap(), "panel_stacker").unwrap();
+        let panels: Vec<String> = idf::elements(stack).into_iter().map(|(p, _)| p).collect();
+        let slot = |name: &str| {
+            panels
+                .iter()
+                .position(|p| p == name || p.ends_with(&format!(".{name}")))
+        };
+        assert!(
+            slot("ecp_info").unwrap() < slot(share_setup::SLOT).unwrap(),
+            "{panels:?}"
+        );
+        assert!(
+            slot(share_setup::SLOT).unwrap() < slot("senna_info").unwrap(),
+            "{panels:?}"
+        );
         let tpl = era::template_mut(doc.root.o_mut().unwrap(), track_select_gp::TEMPLATE).unwrap();
         let text = node::canonical(tpl);
         for want in [
@@ -3232,5 +3295,114 @@ fn a_menu_edit_under_the_limit_is_written_as_it_is() {
     )
     .unwrap();
     assert_eq!(read_frag(&dst, mfd::TEMPLATES, 0).unwrap(), want);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// Every file under `dir`, by its path there.
+fn files_in(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut left = vec![dir.to_path_buf()];
+    while let Some(at) = left.pop() {
+        for e in std::fs::read_dir(&at).unwrap().flatten() {
+            match e.file_type().unwrap().is_dir() {
+                true => left.push(e.path()),
+                false => {
+                    let rel = e.path().strip_prefix(dir).unwrap().to_string_lossy().into_owned();
+                    found.insert(rel, std::fs::read(e.path()).unwrap());
+                }
+            }
+        }
+    }
+    found
+}
+
+/// An archive another addon changed is read from the build's own folder and written there again, so a part that
+/// read it while another writes it, or read it before instead of after, would show here.
+#[test]
+#[ignore = "needs SWOFTY_STOCK_DATA, the launcher data folder that holds the game's baseline"]
+fn menus_built_over_their_own_files_come_out_the_same_on_one_thread_and_on_several() {
+    let stock = stock_input();
+    let mut settings = setup_settings();
+    let addon = &mut settings.addons[0];
+    for o in &mut addon.options {
+        o.hidden = false;
+        o.in_session = true;
+        o.binds = crate::manifest::Binds::Native;
+    }
+    addon.hub_tab = Some(crate::manifest::HubTab {
+        name: "progressive".into(),
+        title: "Progressive Settings".into(),
+        options: vec!["rnd_mode".into(), "team_moves".into()],
+        data_group: "f1_career_progressive".into(),
+    });
+    addon.mfd = Some(
+        serde_json::from_value(serde_json::json!({"title": "Progressive", "rows": ["show_hud"]})).unwrap(),
+    );
+    addon.pit_info = true;
+    settings.tile_images = vec!["home".into()];
+    let root = std::env::temp_dir().join(format!("swofty-menus-in-place-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let rels: BTreeSet<&str> = inputs().collect();
+    let unlisted = std::sync::Mutex::new(BTreeSet::new());
+    let made = |name: &str, threads: usize| {
+        let out = root.join(name);
+        for rel in &rels {
+            let at = out.join(ui_file(rel));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::copy(stock(&ui_file(rel)), at).unwrap();
+        }
+        AT_ONCE.set(Some(threads));
+        let built = build(
+            &settings,
+            &|rel| match rels.iter().any(|own| ui_file(own) == rel) {
+                true => out.join(rel),
+                false => {
+                    unlisted.lock().unwrap().insert(rel.to_owned());
+                    stock(rel)
+                }
+            },
+            &|_, _| None,
+            &out,
+            true,
+            &ArchiveWriter::new(&Packer::default()),
+        );
+        AT_ONCE.set(None);
+        let built = built.unwrap();
+        let listed: Vec<String> = built.erps.into_keys().chain(built.screens.into_keys()).collect();
+        let files = files_in(&out);
+        std::fs::remove_dir_all(&out).ok();
+        (files, listed, built.strings, built.lines, built.warnings)
+    };
+    let one = made("one", 1);
+    for part in [
+        "pause menu",
+        "hub tab",
+        "ADDONS MFD page",
+        "pit graphics",
+        "tile images",
+        "era picker",
+    ] {
+        assert!(
+            one.3.iter().any(|l| l.contains(part)),
+            "no {part} in {:#?} {:#?}",
+            one.3,
+            one.4
+        );
+    }
+    for n in 0..4 {
+        let several = made(&format!("several{n}"), 4);
+        let changed: Vec<&String> = one
+            .0
+            .iter()
+            .filter(|(rel, data)| several.0.get(*rel) != Some(data))
+            .map(|(rel, _)| rel)
+            .collect();
+        assert!(changed.is_empty(), "{changed:?}");
+        assert_eq!(several.0.len(), one.0.len());
+        assert_eq!((several.1, several.2), (one.1.clone(), one.2.clone()));
+        assert_eq!((several.3, several.4), (one.3.clone(), one.4.clone()));
+    }
+    let unlisted = unlisted.into_inner().unwrap();
+    assert!(unlisted.is_empty(), "`inputs` lacks {unlisted:?}");
     std::fs::remove_dir_all(&root).ok();
 }
