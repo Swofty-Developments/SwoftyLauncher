@@ -32,6 +32,7 @@
   "Addons, mods and tracks, profiles, the DB Editor and online time trials.": "Аддоны, моды и трассы, профили, редактор базы данных и онлайн-заезды на время.",
   "Addons, custom levels to play and share, and a level editor in the game.": "Аддоны, свои уровни, чтобы играть и делиться ими, и редактор уровней прямо в игре.",
   "Your driver in {careers} wears a look from {addons}, which is off or not installed. F1 25 may crash when you open that career. Install it again or turn it on, then press Play again.": "Ваш пилот в карьере {careers} использует внешность из {addons}, но этот аддон выключен или не установлен. F1 25 может аварийно закрыться при открытии этой карьеры. Установите его снова или включите и нажмите «Играть» ещё раз.",
+  "Drivers on the grid of {careers} come from addons that are off or not installed: {addons}. Install them or turn them on, then press Play again. Without them, F1 25 may show those drivers wrongly or crash in that career.": "Часть пилотов на стартовой решётке ({careers}) из аддонов, которые выключены или не установлены: {addons}. Установите или включите их и нажмите «Играть» ещё раз. Без них F1 25 может неправильно показывать этих пилотов или аварийно закрыться в этой карьере.",
   "Your games": "Ваши игры",
   "Pick the game to start with. You can switch any time from the bottom left.": "Выберите игру для начала. Сменить её можно в любой момент слева внизу.",
   "Looking…": "Поиск…",
