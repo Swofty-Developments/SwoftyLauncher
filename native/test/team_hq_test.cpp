@@ -786,7 +786,11 @@ static void scene_change_part_wait()
     };
     static sc::Look poll;
     sc::read_look(polled, kManager, copy, poll);
-    CHECK(poll.cars_got == 1 && !poll.bake[0].read && !extra);
+    // Both cars are busy; only the first has a request, and the poll did reach its decal service.
+    CHECK(poll.cars_got == 2);
+    CHECK(poll.cars[0].decal.service_read && poll.cars[0].decal.state == sc::kStatePart);
+    CHECK(!poll.bake[0].read && !poll.bake[1].read);
+    CHECK(!extra);
     sc::read_look(polled, kManager, copy, poll, true);
     CHECK(poll.bake[0].read && extra);
     std::string r = text(copy);
