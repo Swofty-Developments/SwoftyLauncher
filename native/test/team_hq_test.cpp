@@ -412,7 +412,9 @@ static void scene_change_that_passes()
     m.put<uint32_t>(kManager + ms::kChange, th::kIdle);
     CHECK(see(w, m, 125000) == sc::Result::passed);
     char line[sc::kLineMax];
-    w.passed_line(line, sizeof line);
+    w.passed_line(line, sizeof line, true);
+    CHECK(std::string(line).starts_with("[stall] scene change still waiting after 95 s when the game was closed (Team HQ); "));
+    w.passed_line(line, sizeof line, false);
     CHECK(std::string(line) == "[stall] scene change got through after 95 s (Team HQ); last not ready: car #1 (id 0) of "
                                "class F1_25.exe+0x57b87f0");
     CHECK(see(w, m, 126000) == sc::Result::nothing);
@@ -885,17 +887,26 @@ int main()
     {
         th::Waits w;
         char line[192];
-        CHECK(!w.flow(1, th::kEntering, "StateFrontend", "Entering", 0, line, sizeof line));
+        CHECK(!w.flow(1, th::kEntering, "StateFrontend", "Entering", 0, false, line, sizeof line));
         CHECK(!w.due(100000, line, sizeof line));
-        CHECK(!w.flow(2, th::kEntering, "StateCareerHQWorld", "Entering", 1000, line, sizeof line));
+        CHECK(!w.flow(2, th::kEntering, "StateCareerHQWorld", "Entering", 1000, false, line, sizeof line));
         CHECK(!w.due(31000, line, sizeof line));
         CHECK(w.due(32000, line, sizeof line));
         CHECK(std::string(line) == "[stall] StateCareerHQWorld has been Entering for 31 s");
         CHECK(!w.due(40000, line, sizeof line));
-        CHECK(w.flow(2, 2, "StateCareerHQWorld", "Updating", 43500, line, sizeof line));
-        CHECK(std::string(line) == "[stall] StateCareerHQWorld left Entering for Updating after 42.5 s");
-        CHECK(!w.flow(2, th::kEntering, "StateCareerHQWorld", "Entering", 50000, line, sizeof line));
-        CHECK(!w.flow(2, 2, "StateCareerHQWorld", "Updating", 51000, line, sizeof line));
+        CHECK(w.flow(2, 2, "StateCareerHQWorld", "Updating", 43500, false, line, sizeof line));
+        CHECK(std::string(line) == "[stall] StateCareerHQWorld got through after 42.5 s (Entering, then Updating)");
+        CHECK(!w.flow(2, th::kEntering, "StateCareerHQWorld", "Entering", 50000, false, line, sizeof line));
+        CHECK(!w.flow(2, 2, "StateCareerHQWorld", "Updating", 51000, false, line, sizeof line));
+        for (bool closed : {false, true}) { // a told wait that ends without getting through
+            CHECK(!w.flow(2, th::kEntering, "StateCareerHQWorld", "Entering", 60000, false, line, sizeof line));
+            CHECK(w.due(91000, line, sizeof line));
+            CHECK(w.flow(2, 3, "StateCareerHQWorld", "Exiting", 92000, closed, line, sizeof line));
+            CHECK(std::string(line) ==
+                  (closed ? "[stall] StateCareerHQWorld still waiting after 32.0 s when the game was closed (Entering, then "
+                            "Exiting)"
+                          : "[stall] StateCareerHQWorld left Entering for Exiting after 32.0 s"));
+        }
     }
     if (g_fail)
         return 1;

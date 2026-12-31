@@ -98,6 +98,8 @@ pub struct Built {
     pub row_ids: BTreeMap<String, BTreeMap<String, i64>>,
     /// The same for each track an addon adds whose row the game's database already had, the game's own tracks aside.
     pub game_rows: BTreeMap<String, BTreeMap<String, i64>>,
+    /// Each sponsor an addon adds, by code, with that addon.
+    pub sponsors: BTreeMap<String, String>,
     /// The track addons left out because the game's track lists are full.
     pub track_limit: Option<crate::tracks::TrackLimit>,
     /// The build restored a saved build with the same hash instead of building again.
