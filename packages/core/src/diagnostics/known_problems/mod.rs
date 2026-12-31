@@ -73,7 +73,7 @@ use graphics::graphics_mods;
 use hang::{hang, hang_watchdog};
 pub use logos::unbuilt_logos;
 pub use overlay_rival::hidden_overlay;
-pub use package_ids::{PACKAGE_ID_MAX, PackageIds};
+pub use package_ids::{PACKAGE_ID_MAX, PackageIds, record_database_ids};
 pub use saves::unsaved_profile;
 pub(crate) use slow_init::slow_start;
 use stall::BOOT_STALL_SECS;

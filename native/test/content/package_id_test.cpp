@@ -327,6 +327,32 @@ int main()
               "and gets its id back once no row holds it");
     }
     {
+        auto full = [&](const std::string &kept, const std::string &spare) {
+            boot(kept, 63);
+            ids::store().reserve({{"vehicle.package", {62, 63}}});
+            if (!spare.empty())
+                check(ids::store().spare_json(spare), "the launcher's list of ids to give away reads");
+        };
+        const std::string one = R"("b/one":{"id":60},"c/two":{"id":61})";
+        full(one, "");
+        check(ids::store().allocate("vehicle.package", "d/new", "2026-12-31").id < 0,
+              "a reserved row id is not given away unless the launcher lists it");
+        full(one, R"({"vehicle.package":[59,63,62]})");
+        ids::Result r = ids::store().allocate("vehicle.package", "d/new", "2026-12-31");
+        check(r.id == 63 && r.line.find("not in this build") != std::string::npos,
+              "a full pool takes the first listed id no row and no record holds: " + r.line);
+        check(ids::store().allocate("vehicle.package", "e/next", "2026-12-31").id == 62, "then the next one");
+        check(ids::store().allocate("vehicle.package", "f/last", "2026-12-31").id < 0, "and then there is none");
+        check(ids::store().pin("vehicle.package", "d/new", 63, "2026-12-31").id == 63, "a borrowed id is kept");
+        ids::store().hold("vehicle.package", {{59, "vehicle_package_92"}, {63, "the_addon_back"}});
+        ids::Result back = ids::store().recheck("vehicle.package", "d/new", "new", "2026-12-31");
+        check(back.id < 0 && ids::store().get("vehicle.package", "d/new").id < 0,
+              "when the row's add-on is back the borrower gives the id up: " + back.line);
+        full(R"("b/one":{"id":60})", R"({"vehicle.package":[63]})");
+        check(ids::store().allocate("vehicle.package", "d/new", "2026-12-31").id == 61,
+              "an id nothing keeps is used before a reserved one");
+    }
+    {
         load_pool(scan_of(table_with({0, 1, 2})));
         writes_nothing(package(300), "a pin above 254");
         ids::store().clear();

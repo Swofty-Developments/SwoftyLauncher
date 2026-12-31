@@ -78,6 +78,61 @@ void Store::reserve(std::map<std::string, std::set<int64_t>> ids)
     reserved_ = std::move(ids);
 }
 
+void Store::spare(std::map<std::string, std::vector<int64_t>> ids)
+{
+    std::lock_guard g(mu_);
+    generation_++;
+    spare_ = std::move(ids);
+}
+
+bool Store::spare_json(const std::string &text, std::string *why)
+{
+    swofty::json::Error e;
+    Value doc = swofty::json::parse(text, &e);
+    if (!e.ok() || !doc.is_object()) {
+        if (why)
+            *why = e.ok() ? "not a JSON object" : e.message;
+        return false;
+    }
+    std::map<std::string, std::vector<int64_t>> out;
+    for (auto &[registry, list] : *doc.if_object())
+        if (auto a = list.if_array())
+            for (auto &v : *a)
+                if (v.as_int(-1) >= 0)
+                    out[std::string(registry)].push_back(v.as_int(-1));
+    spare(std::move(out));
+    return true;
+}
+
+int64_t Store::spare_locked(const std::string &registry, const std::string &record) const
+{
+    auto pool = pools_.find(registry);
+    auto spare = spare_.find(registry);
+    if (pool == pools_.end() || spare == spare_.end())
+        return -1;
+    for (int64_t id : spare->second) {
+        if (taken_locked(registry, id, record))
+            continue;
+        for (auto &[lo, hi] : pool->second.ranges)
+            if (id >= lo && id <= hi)
+                return id;
+    }
+    return -1;
+}
+
+int64_t Store::last_resort_locked(const std::string &registry, const std::string &record, bool *spared)
+{
+    if (!never_shares(registry))
+        return -1;
+    int64_t id = reclaim_locked(registry, record);
+    if (id >= 0)
+        return id;
+    id = spare_locked(registry, record);
+    if (spared)
+        *spared = id >= 0;
+    return id;
+}
+
 bool Store::reserved(const std::string &registry, int64_t id) const
 {
     std::lock_guard g(mu_);
@@ -201,6 +256,7 @@ void Store::clear()
     live_.clear();
     db_.clear();
     reserved_.clear();
+    spare_.clear();
     refused_.clear();
     dirty_ = false;
     lent_ = false;
@@ -543,6 +599,9 @@ Result Store::allocate(const std::string &registry, const std::string &record, c
                     r.id = id, r.how = "reclaimed";
                 }
             }
+    bool spared = false;
+    if (r.id < 0 && never_shares(registry) && (r.id = spare_locked(registry, record)) >= 0)
+        r.how = "allocated", spared = true;
     if (r.id < 0) {
         r.how = "full";
         r.line = "[registry] stat ids: " + registry + " " + record + " refused: the " + pool_text_locked(registry) +
@@ -554,7 +613,8 @@ Result Store::allocate(const std::string &registry, const std::string &record, c
     dirty_ = true;
     r.line = "[registry] stat ids: " + registry + " " + record + " -> " + std::to_string(r.id) + " (" +
              pool_text_locked(registry) + ", " + std::to_string(free_count_locked(registry, taken, r.id)) + " free after this" +
-             (reclaimed.empty() ? std::string() : "; reused from " + reclaimed + ", which no record or career uses") + ")";
+             (reclaimed.empty() ? std::string() : "; reused from " + reclaimed + ", which no record or career uses") +
+             (spared ? "; kept for a row of an add-on that is not in this build" : "") + ")";
     return r;
 }
 
@@ -588,8 +648,8 @@ Result Store::pin(const std::string &registry, const std::string &record, int64_
     if (!label.empty() && db_locked(registry, id, label, &row)) {
         int64_t to =
             was_moved && !taken_locked(registry, e->second.id, record) ? e->second.id : next_free_locked(registry, record);
-        if (to < 0 && never_shares(registry))
-            to = reclaim_locked(registry, record);
+        if (to < 0)
+            to = last_resort_locked(registry, record);
         r.line = moved_line(registry, record, "pinned", id, row, to);
         if (to >= 0) {
             if (!was_moved || e->second.id != to) {
@@ -803,6 +863,7 @@ Store::Store(const Store &other)
     live_ = other.live_;
     db_ = other.db_;
     reserved_ = other.reserved_;
+    spare_ = other.spare_;
     refused_ = other.refused_;
     deduped_ = other.deduped_;
     dirty_ = other.dirty_;
@@ -827,6 +888,7 @@ bool Store::commit(Store &&ahead, uint64_t since)
     live_ = std::move(ahead.live_);
     db_ = std::move(ahead.db_);
     reserved_ = std::move(ahead.reserved_);
+    spare_ = std::move(ahead.spare_);
     refused_ = std::move(ahead.refused_);
     deduped_ = ahead.deduped_;
     dirty_ = ahead.dirty_;

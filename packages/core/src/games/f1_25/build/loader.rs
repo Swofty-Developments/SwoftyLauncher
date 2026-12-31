@@ -388,6 +388,13 @@ impl Pipeline<'_, '_> {
                         crate::row_ids::ALIASES_FILE
                     ));
                 }
+                if !edits.spare_ids.is_empty() {
+                    let rel = format!("{LOADER_DIR}/{}", crate::row_ids::SPARE_FILE);
+                    let src = built.overlay.join(crate::row_ids::SPARE_FILE);
+                    std::fs::create_dir_all(&built.overlay).map_err(io_err(&built.overlay))?;
+                    crate::write_json(&src, &crate::row_ids::Store::spare_file(&edits.spare_ids))?;
+                    built.plan.loader.insert(rel, src);
+                }
                 if let Some(ids) = lent_ids
                     .as_ref()
                     .and_then(|l| l.room_stat_ids(run.order))

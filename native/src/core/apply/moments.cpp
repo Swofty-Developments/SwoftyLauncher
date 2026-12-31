@@ -619,6 +619,10 @@ void attach()
         if (!kept.empty() && !ids::store().reserve_json(kept, &why))
             swofty::log("[registry] stat ids: row-ids.json unreadable (%s); its ids are not held back from the pools",
                         why.c_str());
+        std::string spare = runtime::read_file(runtime::swofty_root() + L"spare_ids.json", size_t(1) << 20);
+        if (!spare.empty() && !ids::store().spare_json(spare, &why))
+            swofty::log("[registry] stat ids: swofty\\spare_ids.json unreadable (%s); no reserved id is given away",
+                        why.c_str());
         std::string room = runtime::read_file(runtime::swofty_root() + L"room_stat_ids.json", size_t(4) << 20);
         if (!room.empty() && !room_boot()) {
             swofty::log("[registry] stat ids: swofty\\room_stat_ids.json is left from an earlier shared session and this "
