@@ -6,6 +6,7 @@
 |---|---|
 | [File format](/reference/gamedb/format) | Header, records, key hashing, value masking, value types, path naming, row counts, datasets |
 | [Car setup tables](/reference/gamedb/setup-tables) | Slider ranges and steps, and the setups per car package for the player and the AI, with the stock values |
+| [Option and difficulty tables](/reference/gamedb/option-tables) | The settings of the game: values, defaults, presets and when an option is locked |
 | [How the game reads it](/reference/gamedb/reading) | The lookup API in `F1_25.exe`, row counts, label lookups, missing-key crashes |
 | [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
 | [Modding recipes](/reference/gamedb/recipes) | Editing values, adding rows, grid size, adding a track, checking a build |
