@@ -264,6 +264,11 @@ safetyhook::MidHook *hooks()
 class ManualGuard final : public swofty_core::guards::OnDemandGuard {
     bool install() override
     {
+        // car_live.cpp's hook of this feeds on_status; without it a change would land in the middle of a stop.
+        if (!swofty::api->resolve("Game_Pitlane_SetVehicleStatus")) {
+            swofty::log("[pit manual] unavailable on this build: Game_Pitlane_SetVehicleStatus");
+            return false;
+        }
         uintptr_t at[SITES] = {};
         start_end = swofty::api->resolve(START_END);
         size_t done = !start_end
