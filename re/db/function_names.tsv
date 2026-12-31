@@ -14698,7 +14698,7 @@ addr	name
 0x140d38210	Vm_Set_UInt
 0x140d38650	Game_DeletingDtor_140d38650
 0x140d38710	Vm_Holder_AssignFromOther_140d38710
-0x140d38770	Vm_GetOrCreate_TypedChild_Desc14612bf18
+0x140d38770	Vm_Node_GetOrCreateInt64
 0x140d38bc0	Game_DeletingDtor_140d38bc0
 0x140d38c80	Vm_Holder_AssignFromOther_140d38c80
 0x140d38fd0	Vm_Set_Int
