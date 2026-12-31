@@ -186,12 +186,6 @@ pub fn install_release(
     installed
 }
 
-fn program(store: &Store) -> Option<PathBuf> {
-    let m = store.addons().ok()?.remove(ID)?;
-    let rel = m.launcher.as_ref()?.program()?.to_owned();
-    Some(store.addons_dir().join(ID).join(rel))
-}
-
 /// The files the installed copy declares that are gone, as an antivirus removes them: its DLLs, its data and its
 /// program.
 pub fn missing(store: &Store) -> Vec<String> {
