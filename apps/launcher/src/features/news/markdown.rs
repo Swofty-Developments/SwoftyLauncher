@@ -466,6 +466,17 @@ fn closing(rest: &str, marker: &str) -> Option<usize> {
     None
 }
 
+#[cfg(test)]
+mod regression_description_links {
+    use super::*;
+    #[test]
+    fn description_links() {
+        let spans = inline("[track](https://example.org/Spa_(track))!");
+        assert_eq!(spans[0].link.as_deref(), Some("https://example.org/Spa_(track)"));
+        assert_eq!(spans[1].text, "!");
+    }
+}
+
 fn bracketed(rest: &str) -> Option<(&str, &str, usize)> {
     let mut depth = 0;
     let close = rest.char_indices().find_map(|(i, c)| {
@@ -893,16 +904,5 @@ mod tests {
             )),
             ["columns[p:A ; p:B, p:C]"]
         );
-    }
-}
-
-#[cfg(test)]
-mod regression_description_links {
-    use super::*;
-    #[test]
-    fn description_links() {
-        let spans = inline("[track](https://example.org/Spa_(track))!");
-        assert_eq!(spans[0].link.as_deref(), Some("https://example.org/Spa_(track)"));
-        assert_eq!(spans[1].text, "!");
     }
 }
