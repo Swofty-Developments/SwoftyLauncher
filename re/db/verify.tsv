@@ -18148,3 +18148,4 @@ date	verifier	kind	item	claimed	verdict	evidence	notes
 2026-12-31	ae88ee684a77230b6	field	CareerSeasonDates.end	L2	agree	decomp:own disasm 0x140cb94f8 and 0x14231247c pass element+8 to difftime, (end-start+86400)/86400 is an inclusive day count	V300057 -
 2026-12-31	ae88ee684a77230b6	field	CareerTimeComponent.seasons_begin	L2	agree	decomp:own disasm 0x140cb94d3-0x140cb94f0 and 0x1423123fa-0x14231244f index [this+0x298] with stride 16 by season	V300058 -
 2026-12-31	ae88ee684a77230b6	field	CareerTimeComponent.seasons_end	L2	agree	decomp:own disasm 0x140cb94da, 0x142312401 end pointer, count is (end-begin)>>4	V300059 -
+2026-12-31	ae88ee684a77230b6	field	EnginePartHolder.fitted_index	L2	agree	decomp:own disasm 0x1411c9052 [holder+0x30] indexes the units, loader 0x1411d8b82, save writer active_index	V300060 re-read after the note dropped all ones for none
