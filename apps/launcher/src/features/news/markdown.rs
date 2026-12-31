@@ -338,6 +338,18 @@ impl Parser {
     }
 }
 
+#[cfg(test)]
+mod regression_news_fences {
+    use super::*;
+    #[test]
+    fn news_fences() {
+        assert_eq!(
+            parse("~~~~md\n~~~\n~~~~more\n~~~~~"),
+            vec![Block::Code("~~~\n~~~~more".into())]
+        );
+    }
+}
+
 pub fn parse(text: &str) -> Vec<Block> {
     let mut lines = text.lines().peekable();
     if lines.peek().map(|l| l.trim()) == Some("---") {
@@ -888,18 +900,6 @@ mod tests {
                 "::: columns\n::: column\nA\n:::\n::: column\n::: columns\nB\n:::\nC"
             )),
             ["columns[p:A ; p:B, p:C]"]
-        );
-    }
-}
-
-#[cfg(test)]
-mod regression_news_fences {
-    use super::*;
-    #[test]
-    fn news_fences() {
-        assert_eq!(
-            parse("~~~~md\n~~~\n~~~~more\n~~~~~"),
-            vec![Block::Code("~~~\n~~~~more".into())]
         );
     }
 }
