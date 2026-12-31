@@ -94,7 +94,13 @@ bool player_drives(uint32_t car)
 {
     uint32_t mode = 0;
     bool read = session_control_mode(car, &mode) == SWOFTY_ASSET_OK;
-    return has_wheel(read, mode);
+    if (has_wheel(read, mode))
+        return true;
+    if (read && table.first_takeover(car))
+        swofty::log("[pit manual] car %u: the AI has it during a manual stop; the game handles the car as automatic until "
+                    "it is handed back",
+                    car);
+    return false;
 }
 
 // Whether the car's reads get the manual answer now.
@@ -264,9 +270,10 @@ safetyhook::MidHook *hooks()
 class ManualGuard final : public swofty_core::guards::OnDemandGuard {
     bool install() override
     {
-        // car_live.cpp's hook of this feeds on_status; without it a change would land in the middle of a stop.
-        if (!swofty::api->resolve("Game_Pitlane_SetVehicleStatus")) {
-            swofty::log("[pit manual] unavailable on this build: Game_Pitlane_SetVehicleStatus");
+        // on_status comes from car_live.cpp's hook; without it a change would land in the middle of a stop.
+        if (!pit_status_hooked()) {
+            swofty::log("[pit manual] unavailable: the pit status hook is not installed, so no change could wait for a "
+                        "stop to end");
             return false;
         }
         uintptr_t at[SITES] = {};

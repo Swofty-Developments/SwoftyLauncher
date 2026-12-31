@@ -41,6 +41,8 @@ void declare_car_points(Table &t);
 void arm_session_points();
 int session_control_mode(uint32_t car, uint32_t *mode);
 void arm_car_points();
+// Whether the hook that reports every change of a car's pit status is in.
+bool pit_status_hooked();
 void set_records(RecordFn fn);
 void window_stage();
 void drop_module(void *module);

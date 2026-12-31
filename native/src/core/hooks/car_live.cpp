@@ -1101,6 +1101,8 @@ bool keep_front_wing_hits(WingAround around)
     return g_hit->install(false, "the core");
 }
 
+bool pit_status_hooked() { return g_pit && g_pit->installed(); }
+
 void arm_car_points()
 {
     if (!runtime::holds(car_proofs::POINTS))

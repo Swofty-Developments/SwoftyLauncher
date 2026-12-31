@@ -148,6 +148,8 @@ std::optional<ManualStop> manual_stop(uint32_t vehicle);
 
 Until the change takes effect `on` shows what was asked for and `active` what the car runs. A car the AI drives gets the game's own behaviour whatever is set, so the game's handover back to the player always happens.
 
+**Known limit.** The game has one handover of a car to the AI, with the pit lane flag, that does not look at the manual setting, and what starts it is not known. If it takes a manual car during a stop, the game handles that car as automatic until it gives it back, and the stop may not be counted as it would be by hand. The core log says so once under `[pit manual]`.
+
 Both settings clear when a new session starts, so set them after it has started. Nothing in the game is hooked until the first call that turns one on. The core installs all its hooks or none: on a build where one is missing the set calls answer `unavailable`, and the core log names it under `[pit manual]`. Both calls need the live state (telemetry).
 
 ## Pit page rows

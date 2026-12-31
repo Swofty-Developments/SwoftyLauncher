@@ -112,6 +112,15 @@ static void stops()
     t.reset_all();
     CHECK(t.set_manual(3, true, pm::Minigame::play) && t.manual(3));
 
+    pm::Table taken;
+    CHECK(!taken.first_takeover(3));
+    taken.on_status(3, 4);
+    CHECK(taken.first_takeover(3) && !taken.first_takeover(3) && taken.first_takeover(4) == false);
+    taken.on_status(3, 1);
+    CHECK(!taken.first_takeover(3));
+    taken.on_status(3, 2);
+    CHECK(taken.first_takeover(3));
+
     CHECK(pm::has_wheel(true, 0));
     CHECK(!pm::has_wheel(true, 1) && !pm::has_wheel(false, 0));
 }

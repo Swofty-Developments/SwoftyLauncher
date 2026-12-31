@@ -75,13 +75,21 @@ public:
         return true;
     }
 
+    // True the first time in a stop that this is asked of a car in one.
+    bool first_takeover(uint32_t car)
+    {
+        return car < CARS && !between_stops(cars_[car].status) && !cars_[car].taken.exchange(true);
+    }
+
     void on_status(uint32_t car, uint32_t status)
     {
         if (car >= CARS)
             return;
         cars_[car].status = status;
-        if (between_stops(status))
+        if (between_stops(status)) {
+            cars_[car].taken = false;
             apply(car);
+        }
     }
 
     bool set_release(uint32_t car, Release r)
@@ -118,6 +126,7 @@ public:
             c.active = 0;
             c.status = 0;
             c.release = 0;
+            c.taken = false;
         }
     }
 
@@ -129,6 +138,7 @@ private:
         std::atomic<uint32_t> wanted{0};
         std::atomic<uint32_t> active{0};
         std::atomic<uint32_t> status{0};
+        std::atomic<bool> taken{false};
         std::atomic<uint32_t> release{0};
     };
     Car cars_[CARS];
