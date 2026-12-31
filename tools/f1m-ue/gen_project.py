@@ -92,7 +92,10 @@ def read_ini(path):
     sections = {}
     order = []
     current = None
-    for line in open(path, encoding='utf-8-sig', errors='replace').read().splitlines():
+    with open(path, 'rb') as f:
+        raw = f.read()
+    encoding = 'utf-16' if raw.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'
+    for line in raw.decode(encoding).splitlines():
         s = line.strip()
         if s.startswith('[') and s.endswith(']'):
             current = s[1:-1]
@@ -111,7 +114,8 @@ def write_ini(path, sections):
         out.append(f'[{name}]')
         out.extend(lines)
         out.append('')
-    open(path, 'w', newline='\r\n').write('\n'.join(out))
+    with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
+        f.write('\n'.join(out))
 
 
 def engine_ini(game_config):
