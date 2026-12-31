@@ -560,8 +560,8 @@ def verify_range_errors(ranges, rows):
     """Overlapping ranges, and ids at or above RANGED_VERIFY_IDS_FROM outside every range of their verifier's
     owner."""
     errs = []
-    spans = sorted((int(r['first']), int(r['last']), r['owner']) for r in ranges
-                   if not validate_row('verify_ranges', r))
+    ranges = [r for r in ranges if not validate_row('verify_ranges', r)]
+    spans = sorted((int(r['first']), int(r['last']), r['owner']) for r in ranges)
     for (f1, l1, o1), (f2, l2, o2) in zip(spans, spans[1:]):
         if f2 <= l1:
             errs.append(f'verify_ranges: {o1} {f1}..{l1} and {o2} {f2}..{l2} overlap; grant ranges on the trunk only')
