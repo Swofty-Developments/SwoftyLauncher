@@ -122,9 +122,16 @@ fn game_start(log: &str) -> Option<String> {
     let device = device.map_or("not logged".to_owned(), |(after, ours)| {
         format!("{after} s after the database edits (the core's own wait {ours} s)")
     });
-    let silent = silent.map_or("none of 5 s or more logged".to_owned(), |s| format!("{s:.1} s"));
+    // Before there is a window nothing can be seen not to answer, so no silence logged is not "answered all along".
+    let answer = match (window, silent) {
+        (None, _) => "not known (no window was seen)".to_owned(),
+        (Some(from), None) => {
+            format!("none of 5 s or more logged (no window for the first {from} s)")
+        }
+        (Some(from), Some(s)) => format!("{s:.1} s (no window for the first {from} s)"),
+    };
     Some(format!(
-        "team logos {logos}{records}, first graphics device {device}, longest without an answer {silent}"
+        "team logos {logos}{records}, first graphics device {device}, longest without an answer {answer}"
     ))
 }
 

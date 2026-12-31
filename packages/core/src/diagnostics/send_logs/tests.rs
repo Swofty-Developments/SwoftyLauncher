@@ -1220,6 +1220,7 @@ fn summary_says_how_the_game_started_in_one_line() {
         &game.join("swofty/loader.log"),
         "[ 1] [apply] team.logo: 40 team logo record(s) from data files, 3 from code\n\
          [ 1] [perf] step 5373.8 ms: logo total\n\
+         [ 2] [start] the game window watch has a window from 31.6 s after the process started\n\
          [ 2] [start] the game window does not respond (Windows' own check; silent for about 5.1 s), in front\n\
          [ 2] [start] the game window answers again after 21.4 s, in front\n\
          [ 1] [start] the first graphics device came 16.2 s after the database edits, the core's own wait for it 0.0 s\n",
@@ -1230,8 +1231,25 @@ fn summary_says_how_the_game_started_in_one_line() {
         summary.contains(
             "\nGame start, game/loader.log: team logos 5.4 s (records: 40 from data files, 3 from code), \
              first graphics device 16.2 s after the database edits (the core's own wait 0.0 s), \
-             longest without an answer 21.4 s\n"
+             longest without an answer 21.4 s (no window for the first 31.6 s)\n"
         ),
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn summary_does_not_read_a_start_with_no_window_as_one_that_answered() {
+    let root = tmp("game-start-no-window");
+    let (store, game) = fake_data(&root);
+    put(
+        &game.join("swofty/loader.log"),
+        "[ 1] [perf] step 5373.8 ms: logo total\n",
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains("longest without an answer not known (no window was seen)\n"),
         "{summary}"
     );
     std::fs::remove_dir_all(&root).ok();
