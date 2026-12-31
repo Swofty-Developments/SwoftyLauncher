@@ -18,7 +18,7 @@ garage's textures folder) goes in too, a folder with every file under it.
 A large .erp that compressing would hardly make smaller goes in as it is: the launcher can then update it by the
 parts that changed, where it downloads a compressed one whole.
 """
-import json, os, sys, zipfile, zlib
+import json, os, shutil, sys, zipfile, zlib
 
 # The launcher fetches a smaller archive whole (MIN_SIZE in packages/core/src/catalog/delta/parts.rs).
 IN_PARTS_MIN = 4 << 20
@@ -207,9 +207,16 @@ def main():
             info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
             info.external_attr = 0o644 << 16
             with open(os.path.join(addon, name), 'rb') as f:
-                data = f.read()
-            info.compress_type = method(name, data)
-            z.writestr(info, data)
+                info.file_size = os.fstat(f.fileno()).st_size
+                if name.lower().endswith('.erp') and info.file_size >= IN_PARTS_MIN:
+                    data = f.read()
+                    info.compress_type = method(name, data)
+                    z.writestr(info, data)
+                    del data
+                else:
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    with z.open(info, 'w') as target:
+                        shutil.copyfileobj(f, target, length=1 << 20)
     print(f"packaged {pkg}: {', '.join(names)}")
 
 
