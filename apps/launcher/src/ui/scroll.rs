@@ -11,8 +11,18 @@ const DECAY_SECONDS: f32 = 0.04;
 const SETTLE_DISTANCE: f32 = 0.25;
 /// How much of what shows a click beside the thumb scrolls by. The rest stays in view to read on from.
 const PAGE: f32 = 0.875;
-const HOLD_DELAY: Duration = Duration::from_millis(350);
+const HOLD_DELAY: Duration = Duration::from_millis(300);
+/// How often a held button scrolls a page when motion is reduced. It glides otherwise.
 const HOLD_REPEAT: Duration = Duration::from_millis(120);
+/// How fast a glide gets, and how soon, in what shows per second.
+const GLIDE_SPEED: f32 = 10.;
+const GLIDE_GAIN: f32 = 12.;
+/// The seconds a glide takes to slow down before the thumb is under the pointer.
+const GLIDE_EASE: f32 = 0.12;
+/// The longest a frame counts for in a glide, so one that came late does not show as a leap.
+const LATE_FRAME: f32 = 0.05;
+/// Slower than one press, so the repeats of a held key run into each other.
+const REPEAT_DECAY_SECONDS: f32 = 0.1;
 /// What an arrow key scrolls, the same as a notch of the wheel.
 const KEY_LINES: f32 = 3.;
 
@@ -21,6 +31,8 @@ const KEY_LINES: f32 = 3.;
 struct Held {
     way: f32,
     to: f32,
+    /// The pixels a second it glides at, once it was held for a while.
+    speed: Option<f32>,
 }
 
 #[derive(Default)]
@@ -34,6 +46,8 @@ struct Motion {
     /// Whether it goes to the very end. A list guesses the height of what it has not drawn yet, so the end can move
     /// away once the last rows are drawn.
     to_end: bool,
+    /// Whether a key repeats while the last one still moves.
+    repeats: bool,
     dragging: bool,
     last: Option<Instant>,
     scheduled: bool,
@@ -45,20 +59,29 @@ impl Motion {
         self.pending = 0.;
         self.held = None;
         self.to_end = false;
+        self.repeats = false;
         self.last = None;
         self.scheduled = false;
         self.generation = self.generation.wrapping_add(1);
     }
 
-    fn step(&mut self, now: Instant, reduced: bool) -> f32 {
-        let elapsed = self
-            .last
+    fn elapsed(&mut self, now: Instant) -> f32 {
+        self.last
             .replace(now)
-            .map_or(0., |last| now.duration_since(last).as_secs_f32());
+            .map_or(0., |last| now.duration_since(last).as_secs_f32())
+    }
+
+    fn step(&mut self, now: Instant, reduced: bool) -> f32 {
+        let elapsed = self.elapsed(now);
+        let decay = if self.repeats {
+            REPEAT_DECAY_SECONDS
+        } else {
+            DECAY_SECONDS
+        };
         let step = if reduced || self.pending.abs() < SETTLE_DISTANCE {
             self.pending
         } else {
-            self.pending * (1. - (-elapsed / DECAY_SECONDS).exp())
+            self.pending * (1. - (-elapsed / decay).exp())
         };
         self.pending -= step;
         step
@@ -84,7 +107,7 @@ impl Motion {
         }
         self.across = across;
         self.pending = std::mem::take(&mut self.carry);
-        self.held = Some(Held { way, to });
+        self.held = Some(Held { way, to, speed: None });
         self.add_page(handle, way);
     }
 
@@ -100,9 +123,53 @@ impl Motion {
         true
     }
 
+    /// Turns a press that is still held into a glide.
+    fn glide(&mut self) -> bool {
+        let Some(held) = &mut self.held else { return false };
+        held.speed = Some(0.);
+        self.pending = 0.;
+        self.to_end = false;
+        true
+    }
+
+    /// The next piece of a glide at `speed`: faster at first, and slower as the thumb nears the pointer.
+    fn glide_on(&mut self, handle: &impl ScrollbarHandle, held: Held, speed: f32, now: Instant) -> bool {
+        let elapsed = self.elapsed(now).min(LATE_FRAME);
+        let view = viewport(handle, self.across);
+        let rest = (along(handle.offset(), self.across) - held.to) * held.way;
+        let speed = (speed + GLIDE_GAIN * view * elapsed)
+            .min(GLIDE_SPEED * view)
+            .min(rest / GLIDE_EASE);
+        if rest < SETTLE_DISTANCE {
+            self.held = None;
+            // Under the very end the list may still grow, as it does for the End key.
+            self.to_end = held.way > 0. && self.left(handle) < 1.;
+            return self.to_end;
+        }
+        self.held = Some(Held {
+            speed: Some(speed),
+            ..held
+        });
+        scroll_by(handle, self.across, held.way * speed * elapsed);
+        true
+    }
+
+    /// The button is up: a glide comes to rest instead of stopping short.
+    fn release(&mut self) {
+        if let Some(Held {
+            way,
+            speed: Some(speed),
+            ..
+        }) = self.held.take()
+        {
+            self.pending = way * speed * DECAY_SECONDS;
+        }
+    }
+
     /// Takes over from a click on the bar, for something that scrolls down.
     fn turn_down(&mut self) {
         self.held = None;
+        self.repeats = false;
         if std::mem::take(&mut self.across) {
             self.pending = 0.;
         }
@@ -128,6 +195,9 @@ impl Motion {
 
     /// Scrolls what is due at `now` and says whether to go on in the next frame.
     fn advance(&mut self, handle: &impl ScrollbarHandle, now: Instant, reduced: bool) -> bool {
+        if let Some((held, speed)) = self.held.and_then(|h| Some((h, h.speed?))) {
+            return self.glide_on(handle, held, speed, now);
+        }
         if self.to_end {
             self.pending = self.left(handle);
         }
@@ -168,6 +238,7 @@ impl<H: ScrollbarHandle + Clone> Paged<H> {
             } else {
                 state.pending
             };
+            state.repeats = on_the_way != 0.;
             state.pending = state.bounded(&self.handle, on_the_way + distance);
             if state.pending == 0. {
                 return false;
@@ -372,8 +443,8 @@ impl<H: ScrollbarHandle + Clone> RenderOnce for ScrollBar<H> {
                     }
                 });
             })
-            .capture_any_mouse_up(move |_, _, _| up.borrow_mut().held = None)
-            .on_mouse_up_out(MouseButton::Left, move |_, _, _| up_out.borrow_mut().held = None)
+            .capture_any_mouse_up(move |_, _, _| up.borrow_mut().release())
+            .on_mouse_up_out(MouseButton::Left, move |_, _, _| up_out.borrow_mut().release())
             .child(
                 canvas(
                     move |bounds, window, cx| {
@@ -653,7 +724,8 @@ fn start<H: ScrollbarHandle + Clone>(
     cx: &mut App,
 ) {
     let mut state = motion.borrow_mut();
-    if state.pending == 0. {
+    let glides = state.held.is_some_and(|h| h.speed.is_some());
+    if state.pending == 0. && !glides {
         return;
     }
     if cx.reduce_motion() {
@@ -686,14 +758,20 @@ fn hold<H: ScrollbarHandle + Clone>(
                 cx.background_executor().timer(wait).await;
                 wait = HOLD_REPEAT;
                 let more = cx.update(|window, cx| {
-                    let more = {
+                    let pages = cx.reduce_motion();
+                    let held = {
                         let mut state = motion.borrow_mut();
-                        state.generation == generation && state.page_again(&handle)
+                        state.generation == generation
+                            && if pages {
+                                state.page_again(&handle)
+                            } else {
+                                state.glide()
+                            }
                     };
-                    if more {
+                    if held {
                         start(&handle, &motion, view, window, cx);
                     }
-                    more
+                    held && pages
                 });
                 if !more.unwrap_or(false) {
                     return;

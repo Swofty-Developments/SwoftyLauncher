@@ -10,7 +10,7 @@ use gpui_kit::{
     VisualTestContext, Window, div, point, px, size,
 };
 
-use super::{Motion, PAGE};
+use super::{Motion, PAGE, SETTLE_DISTANCE};
 use crate::ui::theme::ScrollArea;
 
 const VIEW: f32 = 200.;
@@ -297,4 +297,86 @@ fn going_to_the_end_follows_it_when_the_last_rows_make_the_list_longer() {
         let to = if end { END + 3. * 45. } else { 300. };
         assert!((-list.at.get() - to).abs() < 1., "{} is not {to}", -list.at.get());
     }
+}
+
+/// Runs `motion` at 60 frames a second and returns how far each frame scrolled.
+fn frames(motion: &mut Motion, list: &Growing, now: &mut Instant, count: usize) -> Vec<f32> {
+    let mut steps = Vec::new();
+    for _ in 0..count {
+        let from = list.at.get();
+        *now += Duration::from_millis(16);
+        let more = motion.advance(list, *now, false);
+        steps.push(from - list.at.get());
+        if !more {
+            break;
+        }
+    }
+    steps
+}
+
+fn long_list() -> Growing {
+    Growing {
+        at: Cell::new(0.),
+        long: Cell::new(20. * LONG),
+        grows: Cell::new(0),
+    }
+}
+
+/// The most the speed changes from one frame to the next.
+fn jolt(steps: &[f32]) -> f32 {
+    steps.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0., f32::max)
+}
+
+#[test]
+fn a_held_button_glides_evenly_and_ends_with_the_thumb_under_the_pointer() {
+    let list = long_list();
+    let to = -10. * LONG;
+    let mut motion = Motion::default();
+    let mut now = Instant::now();
+    motion.last = Some(now);
+    motion.page(&list, point(px(0.), px(to)));
+    frames(&mut motion, &list, &mut now, 100);
+    assert!((-list.at.get() - A_PAGE).abs() < 1., "one page first");
+    assert!(motion.glide());
+    let steps = frames(&mut motion, &list, &mut now, 2000);
+    assert!(steps.len() < 1000, "it never gets there");
+    assert!(steps.iter().all(|s| *s >= 0.));
+    assert!(jolt(&steps) < VIEW * 0.03, "{}", jolt(&steps));
+    assert!((list.at.get() - to).abs() < 1.);
+    assert!(motion.held.is_none());
+}
+
+#[test]
+fn letting_go_brings_a_glide_to_rest() {
+    let list = long_list();
+    let mut motion = Motion::default();
+    let mut now = Instant::now();
+    motion.last = Some(now);
+    motion.page(&list, point(px(0.), px(-10. * LONG)));
+    motion.glide();
+    let glide = frames(&mut motion, &list, &mut now, 90);
+    motion.release();
+    let rest = frames(&mut motion, &list, &mut now, 200);
+    assert!(rest.len() < 60 && rest[0] <= glide[89] && rest[0] > glide[89] / 2.);
+    assert!(rest.windows(2).all(|w| w[1] <= w[0] + SETTLE_DISTANCE));
+}
+
+#[test]
+fn a_held_key_scrolls_evenly() {
+    let list = long_list();
+    let mut motion = Motion::default();
+    let mut now = Instant::now();
+    motion.last = Some(now);
+    motion.repeats = true;
+    let mut steps = Vec::new();
+    // Windows repeats a key about 30 times a second, every other frame.
+    for _ in 0..60 {
+        motion.pending = motion.bounded(&list, motion.pending + 60.);
+        steps.extend(frames(&mut motion, &list, &mut now, 2));
+    }
+    let steady = &steps[60..];
+    let (low, high) = steady
+        .iter()
+        .fold((f32::MAX, 0f32), |(l, h), s| (l.min(*s), h.max(*s)));
+    assert!(high / low < 1.25, "{low} to {high}");
 }
