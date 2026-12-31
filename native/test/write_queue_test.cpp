@@ -115,7 +115,7 @@ static wq::Outcome put(wq::Queue &q, const D &d, const std::wstring &path, const
         }
         if (kind == wq::Kind::remove) {
             if (!d->files.erase(path))
-                return wq::Result{3, "missing", false};
+                return wq::Result{3, "missing", false, true};
         } else if (kind == wq::Kind::append) {
             d->files[path] += *data;
         } else {
@@ -257,6 +257,7 @@ static void given_up_write()
         std::lock_guard<std::mutex> g(d->lock);
         d->broken.clear();
     }
+    expect(put(*q, d, L"v2", "+", wq::Kind::append).state == wq::Outcome::refused, "nor is the lost file appended to");
     put(*q, d, L"v2", "again");
     o = put(*q, d, L"v1", "", wq::Kind::remove);
     expect(o.state == wq::Outcome::finished && d->at(L"v1") == "(none)", "until the file has been written");
@@ -279,6 +280,149 @@ static void newer_write_takes_over()
     expect(until([&] { return d->at(L"v1") == "(none)"; }) && d->at(L"v2") == "second",
            "a newer write of the file takes its place, before what followed it");
     expect(d->done == std::vector<std::string>{"second", ""}, "and the failed one is never made");
+}
+
+static void lost_file_removed()
+{
+    auto d = std::make_shared<Disk>();
+    d->files[L"v1"] = "old";
+    d->files[L"v2"] = "older";
+    d->broken = {L"v2"};
+    d->stuck = {L"v2"};
+    auto q = queue_on(d, short_waits());
+    put(*q, d, L"v2", "new");
+    d->release();
+    expect(until([&] { return d->said("gave up writing") == 1; }) && read(*q, d, L"v2") == "older",
+           "after a give-up the file reads as the old content on disk");
+    {
+        std::lock_guard<std::mutex> g(d->lock);
+        d->broken.clear();
+    }
+    auto o = put(*q, d, L"v2", "", wq::Kind::remove);
+    expect(o.state == wq::Outcome::finished && !o.result.code && d->at(L"v2") == "(none)", "the lost file can be removed");
+    expect(put(*q, d, L"v1", "", wq::Kind::remove).state == wq::Outcome::finished && d->at(L"v1") == "(none)",
+           "and then other removals are made again");
+    expect(put(*q, d, L"v2", "x", wq::Kind::append).state == wq::Outcome::finished && d->at(L"v2") == "x", "and appends to it");
+}
+
+// Write A fails, then something on A, then a full write of A: it takes the failed one's place, and what was on A alone
+// in between goes. by_run: the newer write is already waiting when the failure happens; else it comes while the failed
+// one waits to be tried again.
+static void newer_write_drops_between(wq::Kind between, bool by_run, bool other_file)
+{
+    auto d = std::make_shared<Disk>();
+    d->files[L"a"] = "old";
+    d->stuck = {L"a"};
+    wq::Limits l = short_waits();
+    l.retry_ms = {60000, 60000, 60000};
+    auto q = queue_on(d, l);
+    put(*q, d, L"a", "first");
+    if (!by_run) {
+        d->failures = 1;
+        d->release();
+        expect(until([&] { return d->said("failed (disk says no)") == 1; }), "the write of A fails and waits");
+    }
+    // Another file's write on either side, so what is on A is not simply the end of the stream.
+    if (other_file)
+        put(*q, d, L"b", "b");
+    put(*q, d, L"a", between == wq::Kind::append ? "x" : "", between);
+    if (other_file)
+        put(*q, d, L"c", "c");
+    put(*q, d, L"a", "new");
+    if (by_run) {
+        d->failures = 1;
+        d->release();
+    }
+    until([&] { return !q->view(L"a") && !q->view(L"b") && !q->view(L"c"); });
+    expect(d->at(L"a") == "new" && read(*q, d, L"a") == "new", between == wq::Kind::append
+                                                                   ? "an append between them is not added to the newer write"
+                                                                   : "a removal between them does not delete the newer write");
+    expect(!other_file || (d->at(L"b") == "b" && d->at(L"c") == "c"), "and the other files are written");
+}
+
+enum class While { stuck, waiting, failing_once, failed_and_waiting, gives_up, given_up };
+
+static std::optional<std::string> applied(std::optional<std::string> file, wq::Kind kind, const std::string &text)
+{
+    if (kind == wq::Kind::remove)
+        return std::nullopt;
+    if (kind == wq::Kind::replace)
+        return text;
+    return file.value_or("") + text;
+}
+
+// Every pair of write, append and removal of one file, the first one failing, waiting, given up or stalled, against
+// running them in order. When that is not what comes out, an error was reported and nothing was mixed up: the file is as
+// it was, or holds what the second operation alone would give.
+static void every_pair()
+{
+    const wq::Kind kinds[] = {wq::Kind::replace, wq::Kind::append, wq::Kind::remove};
+    const char *names[] = {"write", "append", "remove"};
+    const char *states[] = {"stalled", "waiting", "failing once", "failed and waiting", "giving up", "given up"};
+    int wrong = 0, run = 0;
+    for (int state = 0; state < 6; state++)
+        for (int first = 0; first < 3; first++)
+            for (int second = 0; second < 3; second++)
+                for (bool there : {false, true}) {
+                    While when = While(state);
+                    auto d = std::make_shared<Disk>();
+                    std::optional<std::string> before;
+                    if (there)
+                        d->files[L"f"] = *(before = "old");
+                    wq::Limits l = short_waits();
+                    l.wait_ms = 20;
+                    l.min_wait_ms = 5;
+                    auto q = queue_on(d, l);
+                    auto one = [&] { return put(*q, d, L"f", first == 2 ? "" : "1", kinds[first]); };
+                    auto two = [&] { return put(*q, d, L"f", second == 2 ? "" : "2", kinds[second]); };
+                    auto lock = [&](auto change) {
+                        std::lock_guard<std::mutex> g(d->lock);
+                        change();
+                    };
+                    auto drained = [&] { return until([&] { return !q->view(L"f") && !q->view(L"x"); }); };
+                    lock([&] { d->stuck = {when == While::waiting ? L"x" : L"f"}; });
+                    if (when == While::waiting)
+                        put(*q, d, L"x", "x");
+                    if (when == While::gives_up || when == While::given_up)
+                        lock([&] { d->broken = {L"f"}; });
+                    one();
+                    wq::Outcome o{wq::Outcome::pending, {}};
+                    if (when == While::failing_once) {
+                        d->failures = 1;
+                        o = two();
+                        d->release();
+                    } else if (when == While::failed_and_waiting) {
+                        d->failures = 1;
+                        d->release();
+                        until([&] { return d->tries >= 1 && d->failures == 0; });
+                        o = two();
+                    } else if (when == While::given_up) {
+                        d->release();
+                        drained();
+                        lock([&] { d->broken.clear(); });
+                        o = two();
+                    } else {
+                        o = two();
+                        d->release();
+                    }
+                    bool ended = drained();
+                    auto in_order = applied(applied(before, kinds[first], "1"), kinds[second], "2");
+                    std::optional<std::string> got;
+                    if (std::string at = d->at(L"f"); at != "(none)")
+                        got = at;
+                    // A removal of a file that is not there is an error the caller gets either way.
+                    bool reported = o.state == wq::Outcome::refused || d->said("gave up") > 0;
+                    bool alone = kinds[second] != wq::Kind::append && got == applied(before, kinds[second], "2");
+                    bool fine = ended && (got == in_order || (reported && (got == before || alone)));
+                    run++;
+                    if (!fine) {
+                        wrong++;
+                        std::printf("FAIL: %s then %s, the first %s, file %s: got %s\n", names[first], names[second],
+                                    states[state], there ? "there" : "missing", got ? got->c_str() : "(none)");
+                    }
+                }
+    std::printf("%d pairs\n", run);
+    expect(!wrong, "every pair ends as in order, or is reported without mixing the two up");
 }
 
 static void allowance_used_up()
@@ -428,6 +572,12 @@ int main()
     order_between_files();
     given_up_write();
     newer_write_takes_over();
+    lost_file_removed();
+    for (wq::Kind between : {wq::Kind::remove, wq::Kind::append})
+        for (bool by_run : {false, true})
+            for (bool other_file : {false, true})
+                newer_write_drops_between(between, by_run, other_file);
+    every_pair();
     allowance_used_up();
     three_stuck_add_ons();
     appends();

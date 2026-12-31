@@ -17,8 +17,9 @@
 // failure is returned by the call that made it, as before.
 // When the disk does not finish one within about a second, the call stops waiting and returns ok: read, size and list
 // show the change at once, and this addon's later changes follow it in the order given. A failure found then is only
-// logged. A failing write is tried again and then given up: later writes still go on, but remove returns invalid until
-// that file has been written, so nothing is deleted that it was to replace.
+// logged. A failing write is tried again and then given up, and the file reads as the old content on disk again. Later
+// writes of other files go on. Until that file is written in full or removed, append to it returns invalid, and so does
+// remove of any other file, so nothing is deleted that it was to replace.
 // unavailable from write or append: 16 MiB of this addon's are already waiting, so this change was not taken. A DLL
 // that opens its own files itself may see the older content while a change waits.
 

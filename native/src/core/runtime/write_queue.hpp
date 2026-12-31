@@ -43,6 +43,8 @@ struct Result {
     std::string why;
     // Worth running again when nobody waited for it: the disk refused, not the request.
     bool retry = false;
+    // Nothing was left to do, as for the removal of a file that is not there.
+    bool harmless = false;
 };
 
 struct Outcome {
@@ -203,6 +205,17 @@ public:
     // job for this file is not done. True when none is left.
     bool settle(const std::wstring &path, uint64_t ms) { return s_->settle(key_of(path), ms); }
 
+    // True while a change to this file has been given up and nothing has written or removed it since.
+    bool lost(const std::wstring &path) const
+    {
+        std::wstring key = key_of(path);
+        std::lock_guard<std::mutex> g(s_->lock);
+        for (auto &[owner, stream] : s_->streams)
+            if (stream.lost.count(key))
+                return true;
+        return false;
+    }
+
     // The last wait, at exit: runs what can still run and returns how many jobs are left after at most ms. It never
     // blocks on the queue's lock, whose holder may already be gone. Only the first call waits.
     size_t close(uint64_t ms) { return s_->close(ms); }
@@ -227,8 +240,9 @@ private:
 
     struct Stream {
         std::deque<Op> ops;
-        // The keys of files whose write was given up; cleared by a full write that lands.
-        std::set<std::wstring> lost;
+        // The keys of files with a change that was given up, true when what was lost was written content. Cleared by a
+        // full write or a removal of the file that lands.
+        std::map<std::wstring, bool> lost;
         // reported: the log has said that the front job is stuck.
         bool running = false, parked = false, stalled = false, said = false, reported = false;
         unsigned failures = 0, pause = 0;
@@ -307,23 +321,67 @@ private:
                    std::all_of(changes.begin(), changes.end(), [](const Change &c) { return c.kind == Kind::remove; });
         }
 
-        // True when a given-up file has no full write on the way.
-        static bool unwritten(const Stream &s)
-        {
-            for (auto &key : s.lost) {
-                bool coming = false;
-                for (auto &op : s.ops)
-                    for (auto &c : op.changes)
-                        coming = coming || (c.kind == Kind::replace && key_of(c.path) == key);
-                if (!coming)
-                    return true;
-            }
-            return false;
-        }
-
         static bool full_write_of(const Op &op, const std::wstring &key)
         {
             return op.changes.size() == 1 && op.changes[0].kind == Kind::replace && key_of(op.changes[0].path) == key;
+        }
+
+        // True when the operation is about this file alone. A removal of both of its copies (the game folder's and the
+        // data folder's) is one.
+        static bool only_about(const Op &op, const std::wstring &key)
+        {
+            bool has = false, all = true;
+            for (auto &c : op.changes)
+                if (key_of(c.path) == key)
+                    has = true;
+                else
+                    all = false;
+            return has && (all || only_removes(op.changes));
+        }
+
+        // True when a full write or a removal of the file is waiting.
+        static bool coming(const Stream &s, const std::wstring &key)
+        {
+            return std::any_of(s.ops.begin(), s.ops.end(), [&](const Op &op) {
+                return full_write_of(op, key) || (only_removes(op.changes) && only_about(op, key));
+            });
+        }
+
+        // True while written content of some file was given up and nothing on the way replaces or removes it.
+        static bool removals_blocked(const Stream &s)
+        {
+            return std::any_of(s.lost.begin(), s.lost.end(), [&](const auto &l) { return l.second && !coming(s, l.first); });
+        }
+
+        static bool any_lost(const Stream &s, const std::vector<Change> &changes)
+        {
+            return std::any_of(changes.begin(), changes.end(),
+                               [&](const Change &c) { return s.lost.count(key_of(c.path)) != 0; });
+        }
+
+        // What a job's end means for the lost marks: a full write or a removal that lands clears its file's.
+        static void settle_lost(Stream &s, const std::vector<Change> &changes, Result &result, bool abandoned)
+        {
+            if (result.code && result.harmless && (abandoned || any_lost(s, changes)))
+                result = {};
+            if (result.code)
+                return;
+            for (auto &c : changes)
+                if (c.kind != Kind::append)
+                    s.lost.erase(key_of(c.path));
+        }
+
+        // The operations on this one file between the front and `end` are part of what a newer full write of it
+        // replaces: they go, and count as done.
+        static void drop_replaced(Stream &s, const std::wstring &key, size_t end)
+        {
+            for (size_t i = end; i-- > 1;) {
+                if (!only_about(s.ops[i], key))
+                    continue;
+                s.ops[i].ticket->done = true;
+                s.bytes -= s.ops[i].bytes;
+                s.ops.erase(s.ops.begin() + std::ptrdiff_t(i));
+            }
         }
 
         // A newer full write of the file whose write is failing takes its place at the front, so what was given after
@@ -357,11 +415,21 @@ private:
                 g.lock();
             }
             auto found = streams.find(owner);
-            if (found != streams.end() && only_removes(changes) && unwritten(found->second))
-                return {Outcome::refused, {}};
+            if (found != streams.end()) {
+                const Stream &had = found->second;
+                if (only_removes(changes) && !any_lost(had, changes) && removals_blocked(had))
+                    return {Outcome::refused, {}};
+                if (changes.size() == 1 && changes[0].kind == Kind::append && any_lost(had, changes) &&
+                    !coming(had, key_of(changes[0].path)))
+                    return {Outcome::refused, {}};
+            }
             if ((on_caller || closed) && (found == streams.end() || found->second.ops.empty())) {
                 g.unlock();
-                return {Outcome::finished, job()};
+                Result result = job();
+                g.lock();
+                if (auto it = streams.find(owner); it != streams.end())
+                    settle_lost(it->second, changes, result, false);
+                return {Outcome::finished, std::move(result)};
             }
             Stream &s = streams[owner];
             std::wstring rewrites;
@@ -401,9 +469,10 @@ private:
                 s.due = Clock::now();
             }
             s.bytes += bytes;
-            if (takes_over)
+            if (takes_over) {
+                drop_replaced(s, rewrites, s.ops.size());
                 take_over(s, std::move(op));
-            else
+            } else
                 s.ops.push_back(std::move(op));
             version++;
             if (s.parked) {
@@ -565,34 +634,54 @@ private:
             }
         }
 
-        // The front write is not going to land: later writes go on, later removals are dropped, not made.
+        // The front operation is not going to land: later writes go on. Appends to the file are dropped until it is
+        // written or removed, and after lost content, so are removals of other files.
         std::string give_up(const std::string &owner, Stream &s, const Result &result)
         {
             const Op &op = s.ops.front();
-            std::string line = "[write] " + owner + ": gave up writing " + std::to_string(op.bytes) + " byte(s) (" + result.why +
-                               "); its later writes go on";
-            bool writes = false;
-            for (auto &c : op.changes)
-                if (c.kind != Kind::remove) {
-                    s.lost.insert(key_of(c.path));
-                    writes = true;
-                }
+            bool wrote =
+                std::any_of(op.changes.begin(), op.changes.end(), [](const Change &c) { return c.kind != Kind::remove; });
+            std::string line = "[write] " + owner + ": gave up " +
+                               (wrote ? "writing " + std::to_string(op.bytes) + " byte(s)" : std::string("removing a file")) +
+                               " (" + result.why + "); its later writes go on";
+            for (auto &c : op.changes) {
+                bool &content = s.lost[key_of(c.path)];
+                content = content || c.kind != Kind::remove;
+            }
             pop(s);
-            if (!writes)
-                return line;
-            size_t dropped = 0;
+            bool block = std::any_of(s.lost.begin(), s.lost.end(), [](const auto &l) { return l.second; });
+            std::set<std::wstring> anew;
+            size_t removals = 0, appends = 0;
             for (auto it = s.ops.begin(); it != s.ops.end();) {
-                if (!only_removes(it->changes)) {
+                bool removal = only_removes(it->changes), drop = false;
+                if (removal && any_lost(s, it->changes)) {
+                    for (auto &c : it->changes)
+                        anew.insert(key_of(c.path));
+                } else if (removal) {
+                    drop = block;
+                    removals += drop;
+                } else if (it->changes.size() == 1) {
+                    std::wstring key = key_of(it->changes[0].path);
+                    if (it->changes[0].kind == Kind::replace)
+                        anew.insert(key);
+                    drop = it->changes[0].kind == Kind::append && s.lost.count(key) && !anew.count(key);
+                    appends += drop;
+                }
+                if (!drop) {
                     ++it;
                     continue;
                 }
                 it->ticket->done = it->ticket->refused = true;
+                s.bytes -= it->bytes;
                 it = s.ops.erase(it);
-                dropped++;
             }
             if (s.ops.empty())
                 s.stalled = s.said = false;
-            return line + (dropped ? " and " + std::to_string(dropped) + " later removal(s) are not made" : std::string());
+            if (removals)
+                line += "; " + std::to_string(removals) + " later removal(s) are not made";
+            if (appends)
+                line += "; " + std::to_string(appends) + " later append(s) to it are not made";
+            return line;
         }
 
         void run(std::unique_lock<std::mutex> &g, const std::string &owner, Stream &s)
@@ -613,10 +702,8 @@ private:
                 changed = stamp != s.stamp;
             }
             if (changed) {
-                lines.push_back("[write] " + owner + ": the file has changed on disk since a write of " +
-                                std::to_string(op.bytes) + " byte(s) failed, so that old write is dropped");
                 op.ticket->done = true;
-                pop(s);
+                lines.push_back(give_up(owner, s, {1, "the file has changed on disk since it failed"}));
             } else {
                 std::wstring source, path = op.changes.front().path, from = op.changes.front().from;
                 bool appends = op.changes.front().kind == Kind::append;
@@ -643,26 +730,25 @@ private:
                     lines.push_back(
                         "[write] " + owner + ": a write of " + std::to_string(op.bytes) + " byte(s) that was waited for ended " +
                         (result.code ? "in an error (" + result.why + ")" : std::string("well")) + " after " + seconds(took));
+                settle_lost(s, op.changes, result, op.ticket->abandoned);
                 op.ticket->result = result;
                 op.ticket->done = true;
                 std::wstring key = write_key(op);
-                auto newer = s.ops.end();
+                size_t newer = 0;
                 if (result.code && op.ticket->abandoned && !key.empty())
-                    for (auto it = s.ops.begin() + 1; it != s.ops.end(); ++it)
-                        if (full_write_of(*it, key))
-                            newer = it;
+                    for (size_t i = 1; i < s.ops.size(); i++)
+                        if (full_write_of(s.ops[i], key))
+                            newer = i;
                 if (!result.code) {
-                    for (auto &c : op.changes)
-                        if (c.kind == Kind::replace)
-                            s.lost.erase(key_of(c.path));
                     pop(s);
                     s.due = Clock::now();
                 } else if (!op.ticket->abandoned) {
                     pop(s);
                     s.due = Clock::now();
-                } else if (newer != s.ops.end()) {
-                    Op next = std::move(*newer);
-                    s.ops.erase(newer);
+                } else if (newer) {
+                    Op next = std::move(s.ops[newer]);
+                    s.ops.erase(s.ops.begin() + std::ptrdiff_t(newer));
+                    drop_replaced(s, key, newer);
                     take_over(s, std::move(next));
                 } else if (result.retry && (closing || s.pause < limits.retry_ms.size())) {
                     s.stalled = true;

@@ -248,7 +248,8 @@ int written(const Caller &c, const std::string &call, const wq::Outcome &o)
     if (o.state == wq::Outcome::full)
         return done(c, call, SWOFTY_ASSET_UNAVAILABLE, "too much is still waiting to be written");
     if (o.state == wq::Outcome::refused)
-        return done(c, call, SWOFTY_ASSET_INVALID, "an earlier write of this add-on failed, so nothing is removed");
+        return done(c, call, SWOFTY_ASSET_INVALID,
+                    "an earlier write of this add-on was given up: this is refused until that file is written again or removed");
     return done(c, call, o.result.code, o.result.why);
 }
 
@@ -364,7 +365,7 @@ int st_remove(const char *path)
     std::string absent = missing(c, *r, rel);
     uint64_t n = 0;
     // While an earlier write of this add-on is stuck, the job can't answer, so what will be there does.
-    if (wb::queue().stalled(c.id) && !locate(*r, rel, game, n))
+    if (wb::queue().stalled(c.id) && !wb::queue().lost(write_at(*r, rel)) && !locate(*r, rel, game, n))
         return done(c, call, SWOFTY_ASSET_INVALID, absent);
     game = game_at(*r, rel);
     std::string stays = where(c.id, rel) + " stays: the game can't remove files there";
@@ -388,7 +389,7 @@ int st_remove(const char *path)
             else if (DWORD e = GetLastError(); !gone(e))
                 return wq::Result{SWOFTY_ASSET_INVALID, "the file could not be removed", wb::worth_retrying(mine, e)};
         }
-        return removed ? wq::Result{} : wq::Result{SWOFTY_ASSET_INVALID, absent, false};
+        return removed ? wq::Result{} : wq::Result{SWOFTY_ASSET_INVALID, absent, false, true};
     };
     std::vector<wq::Change> changes{{game, wq::Kind::remove, {}, {}}};
     if (!mine.empty())
