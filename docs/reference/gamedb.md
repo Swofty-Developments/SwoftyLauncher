@@ -16,6 +16,7 @@
 | [Driver and AI tables](/reference/gamedb/driver-ai-tables) | Ratings, how they become driving, AI form in a race, practice runs and assists, with the stock values |
 | [Table catalogue](/reference/gamedb/catalogue) | Every table family with row counts and scope (generated) |
 | [Resource point tables](/reference/gamedb/resource-point-tables) | Start points per team, points per practice programme and driver perks, with the stock values |
+| [Upgrade tables](/reference/gamedb/upgrade-tables) | Research and development: the cost, time and effect of upgrades per team, rule changes and engine suppliers, with the stock values |
 | [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
 | [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
