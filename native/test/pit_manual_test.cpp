@@ -88,6 +88,34 @@ static void table()
     CHECK(!t.manual(3) && t.minigame(3) == pm::Minigame::play && t.release(3) == pm::Release::game);
 }
 
+static void stops()
+{
+    pm::Table t;
+    t.on_status(3, 1);
+    CHECK(t.set_manual(3, true, pm::Minigame::play) && t.manual(3));
+
+    for (uint32_t status : {2u, 3u, 4u, 5u, 6u, 7u, 14u}) {
+        pm::Table in_stop;
+        in_stop.on_status(3, status);
+        CHECK(in_stop.set_manual(3, true, pm::Minigame::skip));
+        CHECK(in_stop.requested(3) && !in_stop.manual(3) && in_stop.minigame(3) == pm::Minigame::play);
+        in_stop.on_status(3, 1);
+        CHECK(in_stop.manual(3) && in_stop.minigame(3) == pm::Minigame::skip);
+        in_stop.on_status(3, status);
+        CHECK(in_stop.set_manual(3, false, pm::Minigame::play));
+        CHECK(!in_stop.requested(3) && in_stop.manual(3) && in_stop.minigame(3) == pm::Minigame::skip);
+        in_stop.on_status(3, 9);
+        CHECK(!in_stop.manual(3));
+    }
+
+    t.on_status(3, 4);
+    t.reset_all();
+    CHECK(t.set_manual(3, true, pm::Minigame::play) && t.manual(3));
+
+    CHECK(pm::has_wheel(true, 0));
+    CHECK(!pm::has_wheel(true, 1) && !pm::has_wheel(false, 0));
+}
+
 static void install()
 {
     int prepared = 0, enabled = 0, removed = 0;
@@ -111,6 +139,7 @@ int main()
 {
     sessions();
     table();
+    stops();
     install();
     if (g_fail)
         return 1;

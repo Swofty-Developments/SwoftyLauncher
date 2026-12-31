@@ -3,6 +3,7 @@
 #include "core/apply/moments.hpp"
 #include "core/capacity/relocate.hpp"
 #include "core/guards/on_demand.hpp"
+#include "core/hooks/hooks.hpp"
 #include "core/hooks/pit_manual_logic.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -24,8 +25,10 @@
 // turns one of the two on; then every site below installs, or none does. The site_..._ManualStop... bindings sit where
 // the game holds the answer of a read of the feature mask (rax points at the mask, or holds it): in Game_PitLane_UpdateMovement,
 // the pit stop minigame update and its two cancels, the pit box, limit zone and control release handlers,
-// Game_Pitlane_SetVehicleStatus, the tyre rule listener and the three handovers to the AI (KeepControl). At each, for
+// Game_Pitlane_SetVehicleStatus, the tyre rule listener and one handover to the AI (KeepControl1). At each, for
 // an enabled car, manual_pit_stops is set: in rax where it holds the mask, else in a copy rax is pointed at.
+// A car the AI drives gets the game's own answer everywhere, so no handover back to the player is held up. The two
+// other handovers that read the bit give the car back to the player and are not hooked.
 //   ...MinigameStart     the posting of the two messages that start the minigame; skipped to ...MinigameStartEnd
 //   ...ButtonAnswer      al = whether the PitStop input was pressed; set for press_for_me
 //   ...ReleaseTraffic    al = Game_PitLane_IsReleaseBlockedBy; cleared for no_wait_ignore_traffic
@@ -87,6 +90,16 @@ uint32_t allowed_cars()
 
 bool live(uint32_t car) { return car < CARS && (allowed_cars() >> car & 1u); }
 
+bool player_drives(uint32_t car)
+{
+    uint32_t mode = 0;
+    bool read = session_control_mode(car, &mode) == SWOFTY_ASSET_OK;
+    return has_wheel(read, mode);
+}
+
+// Whether the car's reads get the manual answer now.
+bool answers(uint32_t car) { return table.manual(car) && live(car) && player_drives(car); }
+
 uint32_t car_of(const safetyhook::Context &c, Car from)
 {
     uint8_t car = 0xff;
@@ -120,59 +133,51 @@ struct MaskSite {
     Held held = Held::pointer;
 };
 
-#define STOP "site_Game_PitLane_ManualStop"
-#define GAME "site_Game_PitStopMg_ManualStop"
-
 constexpr MaskSite MASK[] = {
-    {STOP "Movement1", Car::record},
-    {STOP "Movement2", Car::r12},
-    {STOP "Movement3", Car::r12},
-    {STOP "Movement4", Car::r12},
-    {STOP "Movement5", Car::r12},
-    {STOP "Movement6", Car::r12},
-    {STOP "Movement7", Car::r12},
-    {STOP "Movement8", Car::r12},
-    {STOP "Movement9", Car::r12},
-    {STOP "Movement10", Car::r12},
-    {STOP "Movement11", Car::r12},
-    {STOP "Movement12", Car::r12},
-    {STOP "Movement13", Car::r12},
-    {STOP "Movement14", Car::r12},
-    {STOP "Movement15", Car::r12},
-    {STOP "Movement16", Car::r12},
-    {GAME "Update1", Car::rbp},
-    {GAME "Update2", Car::rbp},
-    {GAME "Update3", Car::rbp},
-    {GAME "Update4", Car::rbp},
-    {GAME "Update5", Car::rbp},
-    {GAME "Clear", Car::rbp},
-    {GAME "ClearMessage", Car::rbp},
-    {STOP "EnterPitBox", Car::rbx},
-    {STOP "EnterVehicle", Car::rdi, Held::value},
-    {STOP "EnterLimitZone", Car::rsi, Held::value},
-    {STOP "ExitLimitZone", Car::rdi},
-    {STOP "LimitZones1", Car::r13},
-    {STOP "LimitZones2", Car::r13},
-    {STOP "VehicleExiting", Car::rdi},
-    {STOP "ExitControlRelease", Car::rdi, Held::value},
-    {STOP "EnterControlRelease", Car::rdi, Held::value},
+    {"site_Game_PitLane_ManualStopMovement1", Car::record},
+    {"site_Game_PitLane_ManualStopMovement2", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement3", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement4", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement5", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement6", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement7", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement8", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement9", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement10", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement11", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement12", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement13", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement14", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement15", Car::r12},
+    {"site_Game_PitLane_ManualStopMovement16", Car::r12},
+    {"site_Game_PitStopMg_ManualStopUpdate1", Car::rbp},
+    {"site_Game_PitStopMg_ManualStopUpdate2", Car::rbp},
+    {"site_Game_PitStopMg_ManualStopUpdate3", Car::rbp},
+    {"site_Game_PitStopMg_ManualStopUpdate4", Car::rbp},
+    {"site_Game_PitStopMg_ManualStopUpdate5", Car::rbp},
+    {"site_Game_PitStopMg_ManualStopClear", Car::rbp},
+    {"site_Game_PitStopMg_ManualStopClearMessage", Car::rbp},
+    {"site_Game_PitLane_ManualStopEnterPitBox", Car::rbx},
+    {"site_Game_PitLane_ManualStopEnterVehicle", Car::rdi, Held::value},
+    {"site_Game_PitLane_ManualStopEnterLimitZone", Car::rsi, Held::value},
+    {"site_Game_PitLane_ManualStopExitLimitZone", Car::rdi},
+    {"site_Game_PitLane_ManualStopLimitZones1", Car::r13},
+    {"site_Game_PitLane_ManualStopLimitZones2", Car::r13},
+    {"site_Game_PitLane_ManualStopVehicleExiting", Car::rdi},
+    {"site_Game_PitLane_ManualStopExitControlRelease", Car::rdi, Held::value},
+    {"site_Game_PitLane_ManualStopEnterControlRelease", Car::rdi, Held::value},
     {"site_Game_VehicleProgressManager_ManualStopDroppedIn", Car::rbx},
-    {STOP "StatusCount", Car::rdi},
-    {STOP "StatusTime", Car::rdi},
-    {STOP "KeepControl1", Car::rbx, Held::value},
-    {STOP "KeepControl2", Car::rbx},
-    {STOP "KeepControl3", Car::rbx},
+    {"site_Game_PitLane_ManualStopStatusCount", Car::rdi},
+    {"site_Game_PitLane_ManualStopStatusTime", Car::rdi},
+    {"site_Game_PitLane_ManualStopKeepControl1", Car::rbx, Held::value},
     {"site_Sess_TyreRules_ManualStopPitStatus", Car::stack},
 };
 
-constexpr const char *START = GAME "MinigameStart";
-constexpr const char *START_END = GAME "MinigameStartEnd";
-constexpr const char *BUTTON = GAME "ButtonAnswer";
-constexpr const char *TRAFFIC = STOP "ReleaseTraffic";
-constexpr const char *PROMPT = STOP "ReleaseStartPrompt";
-
-#undef STOP
-#undef GAME
+constexpr const char *START = "site_Game_PitStopMg_ManualStopMinigameStart";
+constexpr const char *START_END = "site_Game_PitStopMg_ManualStopMinigameStartEnd";
+constexpr const char *BUTTON = "site_Game_PitStopMg_ManualStopButtonAnswer";
+constexpr const char *TRAFFIC = "site_Game_PitLane_ManualStopReleaseTraffic";
+constexpr const char *PROMPT = "site_Game_PitLane_ManualStopReleaseStartPrompt";
 
 constexpr size_t MASKS = std::size(MASK);
 constexpr size_t SITES = MASKS + 4;
@@ -182,7 +187,7 @@ uintptr_t start_end = 0;
 void answer_manual(safetyhook::Context &c, const MaskSite &site)
 {
     uint32_t car = car_of(c, site.car);
-    if (!table.manual(car) || !live(car))
+    if (!answers(car))
         return;
     if (site.held == Held::value) {
         c.rax |= MANUAL_PIT_STOPS;
@@ -200,14 +205,14 @@ template <size_t I> void mask_site(safetyhook::Context &c) { answer_manual(c, MA
 void minigame_start(safetyhook::Context &c)
 {
     uint32_t car = car_of(c, Car::rbp);
-    if (table.manual(car) && table.minigame(car) == Minigame::skip && live(car))
+    if (table.minigame(car) == Minigame::skip && answers(car))
         c.rip = start_end;
 }
 
 void button_answer(safetyhook::Context &c)
 {
     uint32_t car = car_of(c, Car::rbp);
-    if (table.manual(car) && table.minigame(car) == Minigame::press_for_me && live(car))
+    if (table.minigame(car) == Minigame::press_for_me && answers(car))
         c.rax |= 1;
 }
 
@@ -303,10 +308,11 @@ int set_manual_stop(uint32_t car, uint32_t on, uint32_t minigame)
         if (int r = refuse_or_install(car); r != SWOFTY_ASSET_OK)
             return r;
     }
-    bool before = table.manual(car);
+    bool before = table.requested(car);
     table.set_manual(car, on != 0, Minigame(minigame));
     if (before != (on != 0))
-        swofty::log("[pit manual] car %u: manual pit stop %s", car, on ? "on" : "off");
+        swofty::log("[pit manual] car %u: manual pit stop %s%s", car, on ? "on" : "off",
+                    table.manual(car) == (on != 0) ? "" : " from its next pit entry");
     return SWOFTY_ASSET_OK;
 }
 
@@ -330,12 +336,15 @@ int read(uint32_t car, SwoftyManualStop *out)
     std::memset(out, 0, size);
     out->version = 1;
     out->size = size;
-    out->on = table.manual(car);
-    out->minigame = uint32_t(table.minigame(car));
+    out->on = table.requested(car);
+    out->active = table.manual(car);
+    out->minigame = uint32_t(table.requested_minigame(car));
     out->release = uint32_t(table.release(car));
     out->allowed = allowed_cars() >> car & 1u;
     return SWOFTY_ASSET_OK;
 }
+
+void on_status(uint32_t car, uint32_t status) { table.on_status(car, status); }
 
 void reset()
 {

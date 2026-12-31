@@ -75,6 +75,7 @@ struct ManualStop {
     Minigame minigame;
     Release release;
     bool allowed; // the settings can act now
+    bool active;  // the car's stop runs as manual; differs from on during a stop the change came too late for
 };
 
 // Makes the car's pit stop manual (the player drives the pit lane and box) or hands it back to the game. unavailable on
@@ -103,7 +104,7 @@ inline std::optional<ManualStop> manual_stop(uint32_t vehicle)
     s.size = sizeof s;
     if (!t || t->version < 6 || !t->manual_stop || t->manual_stop(vehicle, &s) != SWOFTY_ASSET_OK)
         return std::nullopt;
-    return ManualStop{s.on != 0, Minigame(s.minigame), Release(s.release), s.allowed != 0};
+    return ManualStop{s.on != 0, Minigame(s.minigame), Release(s.release), s.allowed != 0, s.active != 0};
 }
 
 // Puts the car with this vehicle id in its garage the way the game's Return to Garage does, without the session

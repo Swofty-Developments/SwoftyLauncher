@@ -1902,7 +1902,9 @@ typedef struct SwoftyCareerRnd {
    set_manual_stop (on 1) makes the car's pit stop manual: the game's manual_pit_stops feature answered for that car
    alone, with minigame one of SWOFTY_PIT_MINIGAME_* for the stop's quick-time event. set_pit_release takes one of
    SWOFTY_PIT_RELEASE_*: whether the box release waits for the anti-stall start prompt and for passing traffic.
-   manual_stop reads both back into a SwoftyManualStop whose size the caller sets; allowed is 1 when they can act now.
+   manual_stop reads both back into a SwoftyManualStop whose size the caller sets; allowed is 1 when they can act now,
+   on is what was asked for and active what the car runs. A manual stop switched on or off while the car is in a pit
+   stop takes effect once it is on track or in the garage again. A car the AI drives is never changed.
    Both clear when the next session starts. Nothing is hooked until the first call that turns one on; then every site
    installs or none does, and SWOFTY_ASSET_UNAVAILABLE answers. Needs the live state (telemetry). */
 #define SWOFTY_SESSION_OPS_VERSION 6
@@ -1935,7 +1937,8 @@ typedef struct SwoftyManualStop {
     uint32_t minigame;
     uint32_t release;
     uint32_t allowed;
-    uint32_t reserved[6];
+    uint32_t active;
+    uint32_t reserved[5];
 } SwoftyManualStop;
 
 typedef struct SwoftySessionOps {

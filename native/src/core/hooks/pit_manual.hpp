@@ -12,6 +12,8 @@ namespace swofty_core::hooks::pit_manual {
 int set_manual_stop(uint32_t car, uint32_t on, uint32_t minigame);
 int set_release(uint32_t car, uint32_t release);
 int read(uint32_t car, SwoftyManualStop *out);
+// Every change of a car's pit status (car_live.cpp).
+void on_status(uint32_t car, uint32_t status);
 void reset();
 
 }

@@ -55,15 +55,33 @@ inline const char *refusal(const Session &s)
 // Whether car is one a player on this machine drives, in a session the operations work in.
 inline bool allowed(const Session &s, uint32_t car) { return car < CARS && !*refusal(s) && (*s.local_cars >> car & 1u); }
 
+// Whether the player has the car: its controller mode was read and is human (0).
+inline bool has_wheel(bool read, uint32_t mode) { return read && mode == 0; }
+
+// Whether manual may be switched for a car of this pit status: not in a stop, on track (1) or in the garage (9), or
+// before its first status (0).
+inline bool between_stops(uint32_t status) { return status == 0 || status == 1 || status == 9; }
+
+// A change of manual made during a stop waits until the stop is over, so one stop is run one way from entry to exit.
 class Table {
 public:
     bool set_manual(uint32_t car, bool on, Minigame m)
     {
         if (car >= CARS || uint32_t(m) > uint32_t(Minigame::skip))
             return false;
-        cars_[car].minigame = uint32_t(on ? m : Minigame::play);
-        cars_[car].manual = on;
+        cars_[car].wanted = uint32_t(on ? m : Minigame::play) << 1 | uint32_t(on);
+        if (between_stops(cars_[car].status))
+            apply(car);
         return true;
+    }
+
+    void on_status(uint32_t car, uint32_t status)
+    {
+        if (car >= CARS)
+            return;
+        cars_[car].status = status;
+        if (between_stops(status))
+            apply(car);
     }
 
     bool set_release(uint32_t car, Release r)
@@ -74,11 +92,18 @@ public:
         return true;
     }
 
-    bool manual(uint32_t car) const { return car < CARS && cars_[car].manual.load(std::memory_order_relaxed); }
+    bool requested(uint32_t car) const { return car < CARS && (cars_[car].wanted.load() & 1u); }
+
+    Minigame requested_minigame(uint32_t car) const
+    {
+        return car < CARS ? Minigame(cars_[car].wanted.load() >> 1) : Minigame::play;
+    }
+
+    bool manual(uint32_t car) const { return car < CARS && (cars_[car].active.load(std::memory_order_relaxed) & 1u); }
 
     Minigame minigame(uint32_t car) const
     {
-        return car < CARS ? Minigame(cars_[car].minigame.load(std::memory_order_relaxed)) : Minigame::play;
+        return car < CARS ? Minigame(cars_[car].active.load(std::memory_order_relaxed) >> 1) : Minigame::play;
     }
 
     Release release(uint32_t car) const
@@ -89,16 +114,21 @@ public:
     void reset_all()
     {
         for (auto &c : cars_) {
-            c.manual = false;
-            c.minigame = 0;
+            c.wanted = 0;
+            c.active = 0;
+            c.status = 0;
             c.release = 0;
         }
     }
 
 private:
+    void apply(uint32_t car) { cars_[car].active = cars_[car].wanted.load(); }
+
+    // wanted and active: bit 0 manual, above it the Minigame.
     struct Car {
-        std::atomic<bool> manual{false};
-        std::atomic<uint32_t> minigame{0};
+        std::atomic<uint32_t> wanted{0};
+        std::atomic<uint32_t> active{0};
+        std::atomic<uint32_t> status{0};
         std::atomic<uint32_t> release{0};
     };
     Car cars_[CARS];

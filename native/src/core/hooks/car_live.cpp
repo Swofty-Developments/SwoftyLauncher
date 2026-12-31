@@ -31,6 +31,7 @@
 #include "core/hooks/core_events.hpp"
 #include "core/hooks/hooks.hpp"
 #include "core/hooks/pit_hold.hpp"
+#include "core/hooks/pit_manual.hpp"
 #include "core/hooks/player_facts.hpp"
 #include "core/hooks/setup_layout_hooks.hpp"
 #include "core/hooks/setup_wire_hooks.hpp"
@@ -356,6 +357,7 @@ void d_pit_status(void *lane, uint8_t vehicle, uint32_t status)
     if (!known || !read_entry(after, stops_after) || after == before)
         return;
     pit_hold::on_status(vehicle, before, after);
+    pit_manual::on_status(vehicle, after);
     events::session_pit(vehicle, before, after);
     if (stops_after != stops_before)
         events::session_pit_stop(vehicle, stops_after);

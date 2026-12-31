@@ -118,6 +118,7 @@ struct ManualStop {
     Minigame minigame;
     Release release;
     bool allowed;   // the settings can act now
+    bool active;    // the car's stop runs as manual
 };
 
 Result set_manual_stop(uint32_t vehicle, bool on, Minigame minigame = Minigame::play);
@@ -136,6 +137,16 @@ std::optional<ManualStop> manual_stop(uint32_t vehicle);
 - **skip**: it does not start.
 
 `set_release` changes what the box release waits for once the crew is done. `no_wait` drops the wait for the anti-stall start prompt; `no_wait_ignore_traffic` also releases the car into passing traffic, so it can be hit.
+
+`set_manual_stop` never changes a stop that is under way:
+
+| Called | Effect |
+|---|---|
+| on track or in the garage | at once |
+| on, while the AI already drives the car through the pit lane or box | the automatic stop ends as usual; manual from the next pit entry |
+| off, in the middle of a manual stop | that stop stays manual; automatic from the next pit entry |
+
+Until the change takes effect `on` shows what was asked for and `active` what the car runs. A car the AI drives gets the game's own behaviour whatever is set, so the game's handover back to the player always happens.
 
 Both settings clear when a new session starts, so set them after it has started. Nothing in the game is hooked until the first call that turns one on. The core installs all its hooks or none: on a build where one is missing the set calls answer `unavailable`, and the core log names it under `[pit manual]`. Both calls need the live state (telemetry).
 

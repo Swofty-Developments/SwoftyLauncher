@@ -978,6 +978,7 @@ static int fake_manual_stop(uint32_t car, SwoftyManualStop *s)
     s->minigame = g_manual[1];
     s->release = g_manual[2];
     s->allowed = 1;
+    s->active = 1;
     return SWOFTY_ASSET_OK;
 }
 static void session_operations()
@@ -1068,7 +1069,7 @@ static void session_operations()
     CHECK(swofty::pitlane::set_release(3, swofty::pitlane::Release::no_wait) == sessions::Result::ok);
     auto manual = swofty::pitlane::manual_stop(3);
     CHECK(manual && manual->on && manual->minigame == swofty::pitlane::Minigame::skip &&
-          manual->release == swofty::pitlane::Release::no_wait && manual->allowed);
+          manual->release == swofty::pitlane::Release::no_wait && manual->allowed && manual->active);
     CHECK(swofty::pitlane::set_manual_stop(6, true) == sessions::Result::blocked);
     CHECK(!swofty::pitlane::manual_stop(30));
     ops.version = 5;
