@@ -433,6 +433,7 @@ core/testing/agent/agent.cpp: auto c = safetyhook::InlineHook::create(addr_of(ga
 core/testing/direct_start.cpp: auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at), link_mid); => mid sig SIG_FLOW_LINK
 core/testing/direct_start.cpp: safetyhook::InlineHook::create(reinterpret_cast<void *>(game.set_mode), reinterpret_cast<void *>(set_mode_detour)); => inline sig SIG_SET_MODE
 core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(settings_detour)); => inline sig SIG_BUILD_SETTINGS
+core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(benchmark_detour)); => inline sig SIG_BENCHMARK_SETTINGS
 core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(ftue_exit_detour)); => inline sig SIG_FTUE_EXIT
 core/testing/direct_start_tt.cpp: auto h = safetyhook::InlineHook::create(ptr<void>(game().current_track), reinterpret_cast<void *>(track_detour)); => inline sig SIG_CURRENT_TRACK
 core/testing/title_skip.cpp: auto h = safetyhook::InlineHook::create(addr_of(ga.intro_update), reinterpret_cast<void *>(intro_detour)); => inline sig SIG_INTRO_UPDATE
