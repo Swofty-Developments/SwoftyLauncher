@@ -1192,6 +1192,27 @@ fn verdicts_count_each_part_once() {
 }
 
 #[test]
+fn summary_lists_the_addon_writes_that_stalled() {
+    let root = tmp("stalled-writes");
+    let (store, game) = fake_data(&root);
+    put(
+        &game.join("swofty/loader.log"),
+        "[ 1] [write] pit: a write of 5 byte(s) is still not done after 1.0 s; the game goes on\n\
+         [ 1] [write] pit: a write of 5 byte(s) that was waited for ended well after 3.0 s\n",
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-130000");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains(
+            "\nStalled add-on writes\ngame/loader.log: 1 stalled write(s)\n  [ 1] [write] pit: a write of 5"
+        ),
+        "{summary}"
+    );
+    assert!(!summary.contains("ended well"), "{summary}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn summary_has_a_smoothness_section_from_the_loader_log() {
     let root = tmp("smooth");
     let (store, game) = fake_data(&root);

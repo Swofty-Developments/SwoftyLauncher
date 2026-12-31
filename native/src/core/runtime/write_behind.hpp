@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <optional>
 #include <string>
 
 #include <swofty/mixin.hpp>
@@ -68,26 +69,46 @@ inline bool append_to(const std::wstring &path, const std::string &data)
     return ok;
 }
 
-inline uint32_t on_disk(const std::wstring &path, write_queue::Kind kind, const std::string &data, size_t floor)
+constexpr uint64_t READER_WAIT_MS = 250;
+
+// True on a thread that must not wait for another one: it holds the loader lock (a DllMain), or the process is ending
+// and the other threads are gone.
+inline bool cannot_wait()
 {
-    if (floor && floor <= path.size() && GetFileAttributesW(path.substr(0, floor - 1).c_str()) == INVALID_FILE_ATTRIBUTES) {
-        DWORD e = GetLastError();
-        if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND)
-            return write_queue::FOLDER_GONE;
-    }
-    if (kind == write_queue::Kind::remove) {
-        if (DeleteFileW(path.c_str()))
-            return 0;
-        DWORD e = GetLastError();
-        return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? 0 : uint32_t(e);
-    }
-    for (size_t i = path.find_first_of(L"\\/", floor ? floor : 3); i != std::wstring::npos; i = path.find_first_of(L"\\/", i + 1))
-        CreateDirectoryW(path.substr(0, i).c_str(), nullptr);
-    bool ok = kind == write_queue::Kind::append ? append_to(path, data) : write_whole(path, data);
-    if (ok)
+    using Ending = BOOLEAN(NTAPI *)();
+    static const Ending ending = reinterpret_cast<Ending>(
+        reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlDllShutdownInProgress")));
+    if (ending && ending())
+        return true;
+    const char *peb = reinterpret_cast<const char *>(__readgsqword(0x60));
+    const auto *loader = *reinterpret_cast<const CRITICAL_SECTION *const *>(peb + 0x110);
+    return loader && loader->OwningThread == reinterpret_cast<HANDLE>(uintptr_t(GetCurrentThreadId()));
+}
+
+inline std::optional<uint64_t> size_on_disk(const std::wstring &path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        return std::nullopt;
+    return (uint64_t(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
+}
+
+inline uint64_t stamp_on_disk(const std::wstring &path)
+{
+    WIN32_FILE_ATTRIBUTE_DATA d{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &d))
         return 0;
-    DWORD e = GetLastError();
-    return uint32_t(e ? e : ERROR_WRITE_FAULT);
+    uint64_t written = (uint64_t(d.ftLastWriteTime.dwHighDateTime) << 32) | d.ftLastWriteTime.dwLowDateTime;
+    return written ^ (uint64_t(d.nFileSizeLow) << 1) ^ 1;
+}
+
+// False for a disk error that trying again can't help.
+inline bool worth_retrying(const std::wstring &path, DWORD error)
+{
+    DWORD a = GetFileAttributesW(path.c_str());
+    if (a != INVALID_FILE_ATTRIBUTES && (a & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY)))
+        return false;
+    return error != ERROR_INVALID_NAME && error != ERROR_PATH_NOT_FOUND && error != ERROR_DIRECTORY;
 }
 
 inline std::atomic<bool> used{false};
@@ -96,15 +117,16 @@ inline std::atomic<bool> used{false};
 inline write_queue::Queue &queue()
 {
     static write_queue::Queue *q =
-        new write_queue::Queue({on_disk, [](const std::string &line) { swofty::log("%s", line.c_str()); }});
+        new write_queue::Queue({size_on_disk, stamp_on_disk, [](const std::string &line) { swofty::log("%s", line.c_str()); }});
     used = true;
     return *q;
 }
 
-// Replaces one of the core's own files later, atomically. `what` names the file in the log, which never gets the path.
-inline void write_later(const std::wstring &path, const char *what, std::string data)
+// For a reader that opens the file itself: gives a write of it that is not done yet a short while.
+inline void settle(const std::wstring &path)
 {
-    queue().replace(path, what, std::move(data), 0, false);
+    if (used)
+        queue().settle(path, READER_WAIT_MS);
 }
 
 inline void close_at_exit()
@@ -112,7 +134,7 @@ inline void close_at_exit()
     if (!used)
         return;
     if (size_t left = queue().close(EXIT_WAIT_MS))
-        swofty::log("[write] %zu file(s) were still not written after %llu s; the game closes without them", left,
+        swofty::log("[write] %zu write(s) were still not done after %llu s; the game closes without them", left,
                     (unsigned long long)(EXIT_WAIT_MS / 1000));
 }
 

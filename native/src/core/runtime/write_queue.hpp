@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cwctype>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -13,44 +15,76 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
-// Files written on threads of their own, so a disk or a filter driver that never comes back from a write or a rename
-// holds up one of those threads and never the caller. replace, append and remove only take the operation; look and
-// under tell what the file will hold, so the caller reads its own write at once. A file has at most one operation
-// running and one waiting: a later one replaces or extends the waiting one, so an older one never lands after it. A
-// running write can't be taken back, so other files get another thread. An operation that fails keeps its content and
-// is tried again after each pause, then on the file's next operation and at the last flush. No Windows calls, so the
-// unit test runs on the host.
+// A watchdog over the add-ons' disk writes. Each write is a job run on a writer thread while the caller waits for it,
+// so it returns the job's own result with the file on disk. A job that does not finish in time no longer holds the
+// caller: the caller goes on, and until the job is done the file reads from memory (view). Each owner (an add-on) has
+// one ordered stream, so its operations land in the order given: a stuck or failed one holds the later ones back and
+// other owners' don't wait for it. No Windows calls, so the unit test runs on the host.
 namespace runtime::write_queue {
 
 enum class Kind { replace, append, remove };
 
-// Io::run's answer for a folder that was removed or renamed: the operation is dropped, not tried again.
-constexpr uint32_t FOLDER_GONE = 0xffffffffu;
+// What a job does to one file, so the file can be read before the job has run. from: the file an append copies first
+// when path is missing.
+struct Change {
+    std::wstring path;
+    Kind kind;
+    std::shared_ptr<const std::string> data;
+    std::wstring from;
+};
+
+struct Result {
+    int code = 0;
+    std::string why;
+    // Worth running again when nobody waited for it: the disk refused, not the request.
+    bool retry = false;
+};
+
+struct Outcome {
+    enum State { finished, pending, full } state;
+    Result result;
+};
 
 struct Io {
-    // Does one operation on disk; 0 when it worked, else an error code. floor: the length of the folder part of path
-    // that must already exist (0: every folder may be made). A failed append leaves the file as it was.
-    std::function<uint32_t(const std::wstring &path, Kind kind, const std::string &data, size_t floor)> run;
+    // The size of a file, or nothing when it is not there.
+    std::function<std::optional<uint64_t>(const std::wstring &)> size;
+    // A value that changes when the file on disk changes; 0 when it is not there.
+    std::function<uint64_t(const std::wstring &)> stamp;
     std::function<void(const std::string &line)> log;
 };
 
 struct Limits {
     unsigned threads = 3;
-    uint64_t slow_ms = 1000;
+    // The longest a caller waits for its own job, and the longest all callers together wait for jobs that are slow, in
+    // any `window_ms`.
+    uint64_t wait_ms = 1000, window_total_ms = 2000, window_ms = 10000;
+    // A wait shorter than this is a normal write and does not count.
+    uint64_t counted_ms = 50;
     std::array<uint64_t, 3> retry_ms = {1000, 5000, 30000};
-    // The bytes waiting or being written past which another write is refused. A queue with nothing in it takes one
-    // write of any size.
-    size_t bytes = size_t(32) << 20;
+    // The bytes one owner may have waiting. An owner with nothing waiting takes one job of any size.
+    size_t bytes = size_t(16) << 20;
 };
 
-// What a file with an operation not on disk yet holds: gone, or `tail` after the first *base bytes of the file on
-// disk (no base: `tail` is all of it).
+// A file with a job not done yet: gone, or the first `limit` bytes (no limit: all) of `source`, or of `fallback` when
+// source is missing, followed by the parts of `tail`. An empty source: tail is all of it. version changes with every
+// change to the queue.
 struct View {
     bool gone = false;
-    std::optional<uint64_t> base;
-    std::string tail;
+    std::wstring source, fallback;
+    std::optional<uint64_t> limit;
+    std::vector<std::shared_ptr<const std::string>> tail;
+    uint64_t version = 0;
+
+    uint64_t tail_size() const
+    {
+        uint64_t n = 0;
+        for (auto &t : tail)
+            n += t->size();
+        return n;
+    }
 };
 
 struct Child {
@@ -58,11 +92,36 @@ struct Child {
     bool folder = false, gone = false;
 };
 
-inline std::wstring key_of(std::wstring path)
+// One file, one key: separators, "." parts, repeated separators, the dots and spaces Windows drops from a name and the
+// case of letters don't count.
+inline std::wstring key_of(const std::wstring &path)
 {
-    for (wchar_t &c : path)
-        c = c == L'/' ? L'\\' : wchar_t(std::towlower(wint_t(c)));
-    return path;
+    std::wstring out, part;
+    auto end = [&](bool last) {
+        if (part == L".") {
+            part.clear();
+            return;
+        }
+        while (!part.empty() && (part.back() == L'.' || (last && part.back() == L' ')) && part != L"..")
+            part.pop_back();
+        if (part.empty())
+            return;
+        if (!out.empty())
+            out += L'\\';
+        for (wchar_t c : part)
+            out += wchar_t(std::towlower(wint_t(c)));
+        part.clear();
+    };
+    for (wchar_t c : path) {
+        if (c == L'/' || c == L'\\')
+            end(false);
+        else
+            part += c;
+    }
+    end(true);
+    if (!path.empty() && (path.back() == L'/' || path.back() == L'\\'))
+        out += L'\\';
+    return out;
 }
 
 class Queue {
@@ -77,112 +136,95 @@ public:
         s_->work.notify_all();
     }
 
-    // False: the queue is full (Limits::bytes) and the write was not taken. capped false: taken whatever is waiting.
-    bool replace(const std::wstring &path, const std::string &owner, std::string data, size_t floor = 0, bool capped = true)
+    // Runs `job` after the owner's earlier ones and waits for it (finished, with its result), or gives up (pending:
+    // it runs later and the changes are read from memory). full: the owner has too much waiting, nothing was taken.
+    // on_caller: no thread may be waited for here, so the job runs on this one when nothing is ahead of it.
+    Outcome submit(const std::string &owner, std::vector<Change> changes, std::function<Result()> job, bool on_caller = false)
     {
-        return s_->take(s_, path, owner, {Kind::replace, std::move(data), floor}, 0, capped);
-    }
-    // disk_size: the size of the file on disk now, 0 when it is missing. Only used while nothing is waiting for it.
-    bool append(const std::wstring &path, const std::string &owner, std::string data, uint64_t disk_size, size_t floor = 0)
-    {
-        return s_->take(s_, path, owner, {Kind::append, std::move(data), floor}, disk_size, true);
-    }
-    void remove(const std::wstring &path, const std::string &owner, size_t floor = 0)
-    {
-        s_->take(s_, path, owner, {Kind::remove, {}, floor}, 0, false);
+        return s_->submit(s_, owner, std::move(changes), std::move(job), on_caller);
     }
 
-    std::optional<View> look(const std::wstring &path) const
+    // True while one of the owner's jobs was given up on and is not done.
+    bool stalled(const std::string &owner) const
     {
         std::lock_guard<std::mutex> g(s_->lock);
-        auto it = s_->files.find(key_of(path));
-        if (it == s_->files.end())
-            return std::nullopt;
-        return it->second.view;
+        auto it = s_->streams.find(owner);
+        return it != s_->streams.end() && it->second.stalled;
     }
 
-    // The names directly in `dir` (ending in a backslash) that the files not on disk yet add to it or take from it.
+    std::optional<View> view(const std::wstring &path) const
+    {
+        std::lock_guard<std::mutex> g(s_->lock);
+        return s_->view(key_of(path));
+    }
+
+    // The names directly in `dir` that the jobs not done yet add to it or take from it.
     std::vector<Child> under(const std::wstring &dir) const
     {
         std::wstring prefix = key_of(dir);
-        std::vector<Child> out;
+        if (!prefix.empty() && prefix.back() != L'\\')
+            prefix += L'\\';
+        std::map<std::wstring, Child> found;
         std::lock_guard<std::mutex> g(s_->lock);
-        for (auto it = s_->files.lower_bound(prefix); it != s_->files.end(); ++it) {
-            if (it->first.compare(0, prefix.size(), prefix) != 0)
-                break;
-            std::wstring rest = it->second.path.substr(prefix.size());
-            size_t cut = rest.find_first_of(L"\\/");
-            Child c{rest.substr(0, cut), cut != std::wstring::npos, it->second.view.gone};
-            if (!(c.folder && c.gone))
-                out.push_back(std::move(c));
-        }
+        for (auto &[owner, stream] : s_->streams)
+            for (auto &op : stream.ops)
+                for (auto &c : op.changes) {
+                    std::wstring key = key_of(c.path);
+                    if (key.compare(0, prefix.size(), prefix) != 0)
+                        continue;
+                    size_t cut = key.find(L'\\', prefix.size());
+                    bool folder = cut != std::wstring::npos, gone = c.kind == Kind::remove;
+                    if (folder && gone)
+                        continue;
+                    // The name as the caller spelt it: the part of the path at the same depth as in the key.
+                    size_t depth = size_t(std::count(prefix.begin(), prefix.end(), L'\\')), at = 0, end = 0;
+                    for (size_t i = 0; i <= depth; i++) {
+                        at = c.path.find_first_not_of(L"\\/", end);
+                        end = std::min(c.path.find_first_of(L"\\/", at), c.path.size());
+                    }
+                    std::wstring name = c.path.substr(at, end - at);
+                    found[key.substr(prefix.size(), cut - prefix.size())] = {name, folder, gone};
+                }
+        std::vector<Child> out;
+        for (auto &[key, child] : found)
+            out.push_back(child);
         return out;
     }
 
-    // Tries every operation now and waits at most ms; returns the files still not written.
-    size_t flush(uint64_t ms)
-    {
-        std::unique_lock<std::mutex> g(s_->lock);
-        s_->report_slow();
-        s_->flushing++;
-        for (auto &[key, f] : s_->files) {
-            f.parked = false;
-            f.due = Clock::now();
-        }
-        s_->work.notify_all();
-        s_->done.wait_for(g, std::chrono::milliseconds(ms), [&] { return !s_->busy(); });
-        s_->flushing--;
-        s_->report_slow();
-        size_t left = 0;
-        for (auto &[key, f] : s_->files)
-            left += f.waiting || f.running;
-        return left;
-    }
+    // For a reader that needs the file itself: waits at most ms, within the callers' shared allowance, and only while a
+    // job for this file is not done. True when none is left.
+    bool settle(const std::wstring &path, uint64_t ms) { return s_->settle(key_of(path), ms); }
 
-    // The last flush, at exit, where the threads end soon after: later operations run on the caller. Only the first
-    // call waits.
-    size_t close(uint64_t ms)
-    {
-        {
-            std::lock_guard<std::mutex> g(s_->lock);
-            if (s_->closed)
-                return 0;
-        }
-        size_t left = flush(ms);
-        std::lock_guard<std::mutex> g(s_->lock);
-        s_->closed = true;
-        return left;
-    }
+    // The last wait, at exit: runs what can still run and returns how many jobs are left after at most ms. It never
+    // blocks on the queue's lock, whose holder may already be gone. Only the first call waits.
+    size_t close(uint64_t ms) { return s_->close(ms); }
 
 private:
     using Clock = std::chrono::steady_clock;
+    using Ms = std::chrono::milliseconds;
 
-    struct Op {
-        Kind kind;
-        std::string data;
-        size_t floor = 0;
+    struct Ticket {
+        // abandoned: nobody waits for it. timed_out: its caller gave up on it, and the log said so.
+        bool done = false, abandoned = false, timed_out = false;
+        Result result;
     };
 
-    static Op after(Op older, Op newer)
-    {
-        if (newer.kind != Kind::append)
-            return newer;
-        if (older.kind == Kind::remove)
-            return {Kind::replace, std::move(newer.data), newer.floor};
-        older.data += newer.data;
-        return older;
-    }
+    struct Op {
+        std::vector<Change> changes;
+        std::function<Result()> job;
+        std::shared_ptr<Ticket> ticket;
+        std::wstring source;
+        std::optional<uint64_t> limit;
+        size_t bytes = 0;
+    };
 
-    struct File {
-        std::wstring path;
-        std::string owner;
-        View view;
-        std::optional<Op> waiting;
-        bool running = false, parked = false, reported = false;
+    struct Stream {
+        std::deque<Op> ops;
+        bool running = false, parked = false, stalled = false, said = false;
         unsigned failures = 0, pause = 0;
-        uint64_t order = 0;
+        uint64_t order = 0, stamp = 0;
+        size_t bytes = 0;
         Clock::time_point due, since;
-        size_t size = 0;
     };
 
     struct Shared {
@@ -192,20 +234,11 @@ private:
         const Limits limits;
         std::mutex lock;
         std::condition_variable work, done;
-        std::map<std::wstring, File> files;
-        unsigned threads = 0, idle = 0, flushing = 0;
-        uint64_t order = 0;
-        bool stop = false, closed = false, full = false;
-
-        bool busy() const
-        {
-            for (auto &[key, f] : files)
-                if (f.running || (f.waiting && !f.parked))
-                    return true;
-            return false;
-        }
-
-        void say(const File &f, const std::string &what) const { io.log("[write] " + f.owner + ": " + what); }
+        std::map<std::string, Stream> streams;
+        std::deque<std::pair<Clock::time_point, uint64_t>> waited;
+        unsigned threads = 0, idle = 0;
+        uint64_t order = 0, version = 0;
+        bool stop = false, closing = false, closed = false;
 
         static std::string seconds(Clock::duration d)
         {
@@ -214,26 +247,23 @@ private:
             return b;
         }
 
-        void report_slow()
+        uint64_t allowance(uint64_t want)
         {
             auto now = Clock::now();
-            for (auto &[key, f] : files)
-                if (f.running && !f.reported && now - f.since >= std::chrono::milliseconds(limits.slow_ms)) {
-                    f.reported = true;
-                    say(f, "writing " + std::to_string(f.size) + " byte(s) is still not done after " + seconds(now - f.since));
-                }
+            while (!waited.empty() && now - waited.front().first >= Ms(limits.window_ms))
+                waited.pop_front();
+            uint64_t used = 0;
+            for (auto &w : waited)
+                used += w.second;
+            return std::min<uint64_t>(want, used >= limits.window_total_ms ? 0 : limits.window_total_ms - used);
         }
 
-        bool fits(const std::wstring &key, const Op &op)
+        void charge(Clock::time_point from)
         {
-            size_t held = 0;
-            for (auto &[k, f] : files) {
-                if (f.running)
-                    held += f.size;
-                if (f.waiting && !(k == key && op.kind == Kind::replace))
-                    held += f.waiting->data.size();
-            }
-            return !held || held + op.data.size() <= limits.bytes;
+            auto now = Clock::now();
+            uint64_t ms = uint64_t(std::chrono::duration_cast<Ms>(now - from).count());
+            if (ms >= limits.counted_ms)
+                waited.emplace_back(now, ms);
         }
 
         void spawn(const std::shared_ptr<Shared> &self)
@@ -244,130 +274,273 @@ private:
             threads++;
         }
 
-        bool take(const std::shared_ptr<Shared> &self, const std::wstring &path, const std::string &owner, Op op,
-                  uint64_t disk_size, bool capped)
+        Outcome submit(const std::shared_ptr<Shared> &self, const std::string &owner, std::vector<Change> changes,
+                       std::function<Result()> job, bool on_caller)
         {
+            size_t bytes = 0;
+            for (auto &c : changes)
+                bytes += c.data ? c.data->size() : 0;
+
             std::unique_lock<std::mutex> g(lock);
-            report_slow();
-            std::wstring key = key_of(path);
-            if (capped && !fits(key, op)) {
-                if (!full)
+            auto found = streams.find(owner);
+            if ((on_caller || closed) && (found == streams.end() || found->second.ops.empty())) {
+                g.unlock();
+                return {Outcome::finished, job()};
+            }
+            Stream &s = streams[owner];
+            // A file written again while its last write still waits at the end of the stream needs only the new one.
+            bool supersedes = false;
+            if (changes.size() == 1 && changes[0].kind != Kind::append && s.ops.size() > (s.running ? 1u : 0u)) {
+                const Op &last = s.ops.back();
+                supersedes =
+                    last.ticket->abandoned && last.changes.size() == 1 && key_of(last.changes[0].path) == key_of(changes[0].path);
+            }
+            size_t freed = supersedes ? s.ops.back().bytes : 0;
+            if (s.ops.size() > (supersedes ? 1u : 0u) && s.bytes - freed + bytes > limits.bytes) {
+                bool first = !s.said;
+                s.said = true;
+                g.unlock();
+                if (first)
                     io.log("[write] " + owner + ": " + std::to_string(limits.bytes >> 20) +
-                           " MiB are already waiting to be written; writes are refused until there is room");
-                full = true;
-                return false;
+                           " MiB are already waiting to be written; its writes are refused until there is room");
+                return {Outcome::full, {}};
             }
-            if (capped)
-                full = false;
-            auto [it, fresh] = files.try_emplace(key);
-            File &f = it->second;
-            f.path = path;
-            f.owner = owner;
-
-            if (op.kind == Kind::replace) {
-                f.view = {false, std::nullopt, op.data};
-            } else if (op.kind == Kind::remove) {
-                f.view = {true, std::nullopt, {}};
-            } else if (fresh) {
-                f.view = {false, disk_size, op.data};
-            } else {
-                f.view.gone = false;
-                f.view.tail += op.data;
+            if (supersedes) {
+                s.bytes -= freed;
+                s.ops.pop_back();
+                if (s.ops.empty()) {
+                    s.failures = s.pause = 0;
+                    s.parked = false;
+                }
             }
 
-            if (f.waiting)
-                f.waiting = after(std::move(*f.waiting), std::move(op));
-            else
-                f.waiting = std::move(op);
-            if (fresh)
-                f.order = ++order;
-            if (fresh || f.parked || !f.failures) {
-                f.parked = false;
-                f.pause = 0;
-                f.due = Clock::now();
+            auto ticket = std::make_shared<Ticket>();
+            if (s.ops.empty()) {
+                s.order = ++order;
+                s.due = Clock::now();
             }
-
-            if (closed) {
-                if (!f.running)
-                    run(g, key);
-                return true;
+            s.ops.push_back({std::move(changes), std::move(job), ticket, {}, std::nullopt, bytes});
+            s.bytes += bytes;
+            version++;
+            if (s.parked) {
+                s.parked = false;
+                s.pause = 0;
+                s.due = Clock::now();
             }
             spawn(self);
             work.notify_one();
-            return true;
+
+            uint64_t budget = s.stalled || on_caller || closed ? 0 : allowance(limits.wait_ms);
+            if (!budget) {
+                ticket->abandoned = true;
+                return {Outcome::pending, {}};
+            }
+            auto from = Clock::now();
+            bool ran = done.wait_until(g, from + Ms(budget), [&] { return ticket->done; });
+            charge(from);
+            if (ran)
+                return {Outcome::finished, std::move(ticket->result)};
+            ticket->abandoned = ticket->timed_out = true;
+            streams[owner].stalled = true;
+            std::string line = "[write] " + owner + ": a write of " + std::to_string(bytes) +
+                               " byte(s) is still not done after " + seconds(Clock::now() - from) +
+                               "; the game goes on and reads it from memory";
+            g.unlock();
+            io.log(line);
+            return {Outcome::pending, {}};
         }
 
-        std::map<std::wstring, File>::iterator next(Clock::time_point now, std::optional<Clock::time_point> &wake, size_t &due)
+        std::optional<View> view(const std::wstring &key) const
         {
-            auto best = files.end();
+            std::optional<View> v;
+            for (auto &[owner, stream] : streams)
+                for (auto &op : stream.ops)
+                    for (auto &c : op.changes) {
+                        if (key_of(c.path) != key)
+                            continue;
+                        bool first = !v;
+                        if (first)
+                            v.emplace();
+                        if (c.kind == Kind::replace) {
+                            *v = View{false, {}, {}, std::nullopt, {c.data}};
+                        } else if (c.kind == Kind::remove) {
+                            *v = View{true, {}, {}, std::nullopt, {}};
+                        } else if (first) {
+                            bool known = !op.source.empty();
+                            *v = View{false, known ? op.source : c.path, known ? std::wstring() : c.from, op.limit, {c.data}};
+                        } else {
+                            v->gone = false;
+                            v->tail.push_back(c.data);
+                        }
+                    }
+            if (v)
+                v->version = version;
+            return v;
+        }
+
+        bool pending(const std::wstring &key) const
+        {
+            for (auto &[owner, stream] : streams)
+                for (auto &op : stream.ops)
+                    for (auto &c : op.changes)
+                        if (key_of(c.path) == key)
+                            return true;
+            return false;
+        }
+
+        bool settle(const std::wstring &key, uint64_t ms)
+        {
+            std::unique_lock<std::mutex> g(lock);
+            if (!pending(key))
+                return true;
+            uint64_t budget = allowance(ms);
+            auto from = Clock::now();
+            bool ran = done.wait_until(g, from + Ms(budget), [&] { return !pending(key); });
+            charge(from);
+            return ran;
+        }
+
+        size_t close(uint64_t ms)
+        {
+            auto deadline = Clock::now() + Ms(ms);
+            bool first = true;
+            for (;;) {
+                std::unique_lock<std::mutex> g(lock, std::try_to_lock);
+                if (g) {
+                    if (closed)
+                        return 0;
+                    if (first) {
+                        closing = true;
+                        first = false;
+                        for (auto &[owner, s] : streams) {
+                            s.parked = false;
+                            s.due = Clock::now();
+                        }
+                        work.notify_all();
+                    }
+                    size_t left = 0;
+                    bool busy = false;
+                    for (auto &[owner, s] : streams) {
+                        left += s.ops.size();
+                        busy = busy || s.running || (!s.ops.empty() && !s.parked);
+                    }
+                    if (!busy || Clock::now() >= deadline) {
+                        closed = true;
+                        return left;
+                    }
+                } else if (Clock::now() >= deadline) {
+                    return 1;
+                }
+                if (g)
+                    g.unlock();
+                std::this_thread::sleep_for(Ms(2));
+            }
+        }
+
+        Stream *next(Clock::time_point now, std::optional<Clock::time_point> &wake, size_t &due, std::string &owner)
+        {
+            Stream *best = nullptr;
             due = 0;
             wake.reset();
-            for (auto it = files.begin(); it != files.end(); ++it) {
-                File &f = it->second;
-                if (!f.waiting || f.running || f.parked)
+            for (auto &[name, s] : streams) {
+                if (s.ops.empty() || s.running || s.parked)
                     continue;
-                if (f.due > now) {
-                    if (!wake || f.due < *wake)
-                        wake = f.due;
+                if (s.due > now) {
+                    if (!wake || s.due < *wake)
+                        wake = s.due;
                     continue;
                 }
                 due++;
-                if (best == files.end() || f.order < best->second.order)
-                    best = it;
+                if (!best || s.order < best->order) {
+                    best = &s;
+                    owner = name;
+                }
             }
             return best;
         }
 
-        void run(std::unique_lock<std::mutex> &g, const std::wstring &key)
+        void pop(Stream &s)
         {
-            File &f = files.at(key);
-            Op op = std::move(*f.waiting);
-            f.waiting.reset();
-            f.running = true;
-            f.reported = false;
-            f.since = Clock::now();
-            f.size = op.data.size();
-            std::wstring path = f.path;
-            g.unlock();
-            uint32_t error = io.run(path, op.kind, op.data, op.floor);
-            g.lock();
-            f.running = false;
-            f.order = ++order;
-            auto took = Clock::now() - f.since;
-            if (!f.reported && took >= std::chrono::milliseconds(limits.slow_ms))
-                say(f, "writing " + std::to_string(op.data.size()) + " byte(s) took " + seconds(took));
-            if (error == FOLDER_GONE) {
-                say(f,
-                    "its folder was removed or renamed, so a waiting write of " + std::to_string(f.size) + " byte(s) is dropped");
-                files.erase(key);
-            } else if (error) {
-                if (!f.failures++) {
-                    std::string what =
-                        op.kind == Kind::remove ? "removing a file" : "writing " + std::to_string(op.data.size()) + " byte(s)";
-                    say(f, what + " failed (error " + std::to_string(error) + "); kept in memory and tried again");
-                }
-                if (f.waiting)
-                    f.waiting = after(std::move(op), std::move(*f.waiting));
-                else
-                    f.waiting = std::move(op);
-                if (flushing || closed || f.pause >= limits.retry_ms.size())
-                    f.parked = true;
-                else
-                    f.due = Clock::now() + std::chrono::milliseconds(limits.retry_ms[f.pause++]);
-            } else {
-                if (f.failures)
-                    say(f, "written after " + std::to_string(f.failures) + " failed tries");
-                f.failures = f.pause = 0;
-                if (op.kind == Kind::append && f.view.base) {
-                    *f.view.base += op.data.size();
-                    f.view.tail.erase(0, op.data.size());
-                }
-                if (f.waiting)
-                    f.due = Clock::now();
-                else
-                    files.erase(key);
+            s.bytes -= s.ops.front().bytes;
+            s.ops.pop_front();
+            s.failures = s.pause = 0;
+            if (s.ops.empty()) {
+                s.stalled = false;
+                s.said = false;
             }
+        }
+
+        void run(std::unique_lock<std::mutex> &g, const std::string &owner, Stream &s)
+        {
+            // Only this thread removes the front of a running stream, and a deque keeps it in place as others are added
+            // behind it.
+            Op &op = s.ops.front();
+            s.running = true;
+            s.since = Clock::now();
+            std::string line;
+            bool changed = false;
+            if (s.failures) {
+                std::wstring path = op.changes.front().path;
+                g.unlock();
+                uint64_t stamp = io.stamp(path);
+                g.lock();
+                changed = stamp != s.stamp;
+            }
+            if (changed) {
+                line = "[write] " + owner + ": the file has changed on disk since a write of " + std::to_string(op.bytes) +
+                       " byte(s) failed, so that old write is dropped";
+                op.ticket->done = true;
+                pop(s);
+            } else {
+                std::wstring source, path = op.changes.front().path, from = op.changes.front().from;
+                bool appends = op.changes.front().kind == Kind::append;
+                g.unlock();
+                std::optional<uint64_t> size;
+                if (appends) {
+                    size = io.size(path);
+                    source = size || from.empty() ? path : from;
+                    if (source != path)
+                        size = io.size(source);
+                    g.lock();
+                    op.source = source;
+                    op.limit = size.value_or(0);
+                    version++;
+                    g.unlock();
+                }
+                Result result = op.job();
+                uint64_t stamp = result.code ? io.stamp(path) : 0;
+                g.lock();
+                op.ticket->result = result;
+                op.ticket->done = true;
+                if (result.code && result.retry && op.ticket->abandoned) {
+                    s.stalled = true;
+                    s.stamp = stamp;
+                    if (!s.failures++)
+                        line = "[write] " + owner + ": writing " + std::to_string(op.bytes) + " byte(s) failed (" + result.why +
+                               "); kept in memory and tried again";
+                    if (closing || s.pause >= limits.retry_ms.size())
+                        s.parked = true;
+                    else
+                        s.due = Clock::now() + Ms(limits.retry_ms[s.pause++]);
+                } else {
+                    if (op.ticket->timed_out)
+                        line = "[write] " + owner + ": a write of " + std::to_string(op.bytes) +
+                               " byte(s) that was waited for ended " +
+                               (result.code ? "in an error (" + result.why + ")" : std::string("well")) + " after " +
+                               seconds(Clock::now() - s.since);
+                    pop(s);
+                    s.due = Clock::now();
+                }
+            }
+            s.running = false;
+            s.order = ++order;
+            version++;
             done.notify_all();
+            if (!line.empty()) {
+                g.unlock();
+                io.log(line);
+                g.lock();
+            }
         }
 
         void loop(const std::shared_ptr<Shared> &self)
@@ -375,9 +548,10 @@ private:
             std::unique_lock<std::mutex> g(lock);
             while (!stop) {
                 std::optional<Clock::time_point> wake;
+                std::string owner;
                 size_t due = 0;
-                auto it = next(Clock::now(), wake, due);
-                if (it == files.end()) {
+                Stream *s = next(Clock::now(), wake, due, owner);
+                if (!s) {
                     idle++;
                     if (wake)
                         work.wait_until(g, *wake);
@@ -388,8 +562,7 @@ private:
                 }
                 if (due > 1)
                     spawn(self);
-                std::wstring key = it->first;
-                run(g, key);
+                run(g, owner, *s);
             }
         }
     };

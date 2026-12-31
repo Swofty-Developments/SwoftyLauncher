@@ -14,9 +14,8 @@
 namespace {
 
 namespace sl = runtime::storage_logic;
+namespace wb = runtime::write_behind;
 namespace wq = runtime::write_queue;
-
-wq::Queue &writes() { return runtime::write_behind::queue(); }
 
 const char *const RESULTS[] = {"ok", "late", "unavailable", "invalid"};
 
@@ -103,8 +102,24 @@ std::string where(const std::string &id, const std::string &rel)
     return "swofty/addons/" + id + (rel.empty() ? "" : "/" + rel);
 }
 
+wq::Result failed(const std::wstring &path, const char *why)
+{
+    DWORD e = GetLastError();
+    return {SWOFTY_ASSET_INVALID, why, wb::worth_retrying(path, e)};
+}
+
+void write_mark(const std::string &id, const std::wstring &path, const std::string &text)
+{
+    auto data = std::make_shared<const std::string>(text);
+    wb::queue().submit(
+        id, {{path, wq::Kind::replace, data, {}}},
+        [path, data] { return runtime::write_file(path, *data) ? wq::Result{} : failed(path, "the file could not be written"); },
+        wb::cannot_wait());
+}
+
 const Root &root_of(const std::string &id)
 {
+    std::string mark;
     AcquireSRWLockExclusive(&roots_lock);
     auto it = roots.find(id);
     if (it == roots.end()) {
@@ -120,12 +135,12 @@ const Root &root_of(const std::string &id)
                         id.c_str(), shown.c_str(), e);
         } else {
             r.data = sl::data_root(folder, runtime::wide(id));
+            make_dirs(r.data, folder.size());
             char why[256];
             snprintf(why, sizeof why,
                      "The game can't create files in %s (error %lu), so the core keeps %s's files here this session.\r\n",
                      shown.c_str(), e, id.c_str());
-            make_dirs(r.data, folder.size());
-            runtime::write_behind::write_later(r.data + runtime::wide(sl::MARK), "the data folder note", why);
+            mark = why;
             swofty::log("[storage] %s: the game can't create files in %s (error %lu), so this session its files are in "
                         "%s, and a file not there is read from %s",
                         id.c_str(), shown.c_str(), e, runtime::narrow(r.data).c_str(), shown.c_str());
@@ -134,6 +149,8 @@ const Root &root_of(const std::string &id)
     }
     const Root &r = it->second;
     ReleaseSRWLockExclusive(&roots_lock);
+    if (!mark.empty())
+        write_mark(id, r.data + runtime::wide(sl::MARK), mark);
     return r;
 }
 
@@ -153,6 +170,8 @@ std::wstring data_at(const Root &r, const std::string &rel) { return sl::join(r.
 
 std::wstring write_at(const Root &r, const std::string &rel) { return r.data.empty() ? game_at(r, rel) : data_at(r, rel); }
 
+size_t floor_of(const Root &r) { return (r.data.empty() ? r.game : r.data).size(); }
+
 std::string missing(const Caller &c, const Root &r, const std::string &rel)
 {
     if (r.data.empty())
@@ -160,14 +179,26 @@ std::string missing(const Caller &c, const Root &r, const std::string &rel)
     return rel + " is in neither " + runtime::narrow(r.data) + " nor " + where(c.id, "") + "/";
 }
 
+// The size of the part of a pending file that is on disk, and which file has it.
+uint64_t on_disk(const wq::View &v, std::wstring &from)
+{
+    if (v.source.empty())
+        return 0;
+    uint64_t n = 0;
+    if (!runtime::file_size(from = v.source, &n) && (v.fallback.empty() || !runtime::file_size(from = v.fallback, &n)))
+        return 0;
+    return v.limit ? std::min(n, *v.limit) : n;
+}
+
 bool size_of(const std::wstring &full, uint64_t &n)
 {
-    auto v = writes().look(full);
+    auto v = wb::queue().view(full);
     if (!v)
         return runtime::file_size(full, &n);
     if (v->gone)
         return false;
-    n = v->base.value_or(0) + v->tail.size();
+    std::wstring from;
+    n = on_disk(*v, from) + v->tail_size();
     return true;
 }
 
@@ -196,27 +227,33 @@ std::string first_bytes(const std::wstring &full, size_t n)
 
 std::string contents(const std::wstring &full, size_t n)
 {
-    auto v = writes().look(full);
-    if (!v)
-        return first_bytes(full, n);
-    std::string out = v->base ? first_bytes(full, size_t(*v->base)) + v->tail : std::move(v->tail);
-    out.resize(std::min(out.size(), n));
-    return out;
+    for (int again = 3;; again--) {
+        auto v = wb::queue().view(full);
+        if (!v)
+            return runtime::read_file(full, n);
+        std::wstring from;
+        uint64_t disk = on_disk(*v, from);
+        std::string out = disk ? first_bytes(from, size_t(disk)) : std::string();
+        for (auto &part : v->tail)
+            out += *part;
+        auto now = wb::queue().view(full);
+        if (!again || (now && now->version == v->version))
+            return out;
+    }
 }
 
-size_t floor_of(const Root &r) { return (r.data.empty() ? r.game : r.data).size(); }
-
-int queued(const Caller &c, const std::string &call, bool taken)
+// The result of a storage call that writes, once the queue has taken it.
+int written(const Caller &c, const std::string &call, const wq::Outcome &o)
 {
-    if (taken)
-        return done(c, call, SWOFTY_ASSET_OK);
-    return done(c, call, SWOFTY_ASSET_UNAVAILABLE, "too much is still waiting to be written");
+    if (o.state == wq::Outcome::full)
+        return done(c, call, SWOFTY_ASSET_UNAVAILABLE, "too much is still waiting to be written");
+    return done(c, call, o.result.code, o.result.why);
 }
 
 bool listing(const std::wstring &dir, std::string &out)
 {
     std::wstring folder = dir + (!dir.empty() && dir.back() == L'\\' ? L"" : L"\\");
-    std::vector<wq::Child> pending = writes().under(folder);
+    std::vector<wq::Child> pending = wb::queue().under(folder);
     std::vector<std::pair<std::wstring, bool>> names;
     WIN32_FIND_DATAW fd{};
     HANDLE h = FindFirstFileW((folder + L"*").c_str(), &fd);
@@ -233,6 +270,8 @@ bool listing(const std::wstring &dir, std::string &out)
         out += runtime::narrow(n) + (is_folder ? "/\n" : "\n");
     return h != INVALID_HANDLE_VALUE || !names.empty();
 }
+
+bool gone(DWORD e) { return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND; }
 
 int st_available() { return runtime::enabled("storage", nullptr) ? 1 : 0; }
 
@@ -274,9 +313,13 @@ int st_write(const char *path, const void *data, size_t len)
     std::string rel, why;
     if (!resolve(c, path, false, r, rel, why))
         return done(c, call, SWOFTY_ASSET_INVALID, why);
-    return queued(c, call,
-                  writes().replace(write_at(*r, rel), c.id,
-                                   len ? std::string(static_cast<const char *>(data), len) : std::string(), floor_of(*r)));
+    std::wstring full = write_at(*r, rel);
+    auto body = std::make_shared<const std::string>(len ? std::string(static_cast<const char *>(data), len) : std::string());
+    auto job = [full, body, floor = floor_of(*r)] {
+        make_dirs(full, floor);
+        return runtime::write_file(full, *body) ? wq::Result{} : failed(full, "the file could not be written");
+    };
+    return written(c, call, wb::queue().submit(c.id, {{full, wq::Kind::replace, body, {}}}, job, wb::cannot_wait()));
 }
 
 int st_append(const char *path, const void *data, size_t len)
@@ -290,19 +333,22 @@ int st_append(const char *path, const void *data, size_t len)
     std::string rel, why;
     if (!resolve(c, path, false, r, rel, why))
         return done(c, call, SWOFTY_ASSET_INVALID, why);
-    std::wstring full = write_at(*r, rel);
-    std::string more = len ? std::string(static_cast<const char *>(data), len) : std::string();
-    uint64_t n = 0;
-    if (!r->data.empty() && !size_of(full, n) && size_of(game_at(*r, rel), n)) {
-        std::string body = contents(game_at(*r, rel), size_t(n));
-        if (body.size() != n)
-            return done(c, call, SWOFTY_ASSET_INVALID,
-                        where(c.id, rel) + " could not be copied to " + runtime::narrow(r->data) + " to append to it");
-        return queued(c, call, writes().replace(full, c.id, body + more, floor_of(*r)));
-    }
-    if (writes().look(full) || !runtime::file_size(full, &n))
-        n = 0;
-    return queued(c, call, writes().append(full, c.id, std::move(more), n, floor_of(*r)));
+    std::wstring full = write_at(*r, rel), game = r->data.empty() ? std::wstring() : game_at(*r, rel);
+    auto more = std::make_shared<const std::string>(len ? std::string(static_cast<const char *>(data), len) : std::string());
+    std::string uncopied = game.empty()
+                               ? std::string()
+                               : where(c.id, rel) + " could not be copied to " + runtime::narrow(r->data) + " to append to it";
+    auto job = [full, game, more, uncopied, floor = floor_of(*r)] {
+        make_dirs(full, floor);
+        uint64_t n = 0;
+        if (!game.empty() && !runtime::file_size(full, &n) && runtime::file_size(game, &n)) {
+            std::string body = runtime::read_file(game, size_t(n));
+            if (body.size() != n || !runtime::write_file(full, body))
+                return wq::Result{SWOFTY_ASSET_INVALID, uncopied, true};
+        }
+        return wb::append_to(full, *more) ? wq::Result{} : failed(full, "the write failed");
+    };
+    return written(c, call, wb::queue().submit(c.id, {{full, wq::Kind::append, more, game}}, job, wb::cannot_wait()));
 }
 
 int st_remove(const char *path)
@@ -314,16 +360,40 @@ int st_remove(const char *path)
     std::string rel, why;
     if (!resolve(c, path, false, r, rel, why))
         return done(c, call, SWOFTY_ASSET_INVALID, why);
+    std::wstring game = game_at(*r, rel), mine = r->data.empty() ? std::wstring() : data_at(*r, rel);
+    std::string absent = missing(c, *r, rel);
     uint64_t n = 0;
-    std::wstring game = game_at(*r, rel);
-    bool in_game = size_of(game, n);
-    if (!r->data.empty() && in_game)
-        return done(c, call, SWOFTY_ASSET_INVALID, where(c.id, rel) + " stays: the game can't remove files there");
-    bool in_data = !r->data.empty() && size_of(data_at(*r, rel), n);
-    if (!in_game && !in_data)
-        return done(c, call, SWOFTY_ASSET_INVALID, missing(c, *r, rel));
-    writes().remove(write_at(*r, rel), c.id, floor_of(*r));
-    return done(c, call, SWOFTY_ASSET_OK);
+    // While an earlier write of this add-on is stuck, the job can't answer, so what will be there does.
+    if (wb::queue().stalled(c.id) && !locate(*r, rel, game, n))
+        return done(c, call, SWOFTY_ASSET_INVALID, absent);
+    game = game_at(*r, rel);
+    std::string stays = where(c.id, rel) + " stays: the game can't remove files there";
+    auto job = [game, mine, absent, stays] {
+        bool removed = false;
+        uint64_t size = 0;
+        if (mine.empty() || runtime::file_size(game, &size)) {
+            if (DeleteFileW(game.c_str())) {
+                removed = true;
+            } else if (DWORD e = GetLastError(); !gone(e)) {
+                char code[32];
+                snprintf(code, sizeof code, " (error %lu)", e);
+                return wq::Result{SWOFTY_ASSET_INVALID,
+                                  mine.empty() ? std::string("the file could not be removed") : stays + code,
+                                  wb::worth_retrying(game, e)};
+            }
+        }
+        if (!mine.empty()) {
+            if (DeleteFileW(mine.c_str()))
+                removed = true;
+            else if (DWORD e = GetLastError(); !gone(e))
+                return wq::Result{SWOFTY_ASSET_INVALID, "the file could not be removed", wb::worth_retrying(mine, e)};
+        }
+        return removed ? wq::Result{} : wq::Result{SWOFTY_ASSET_INVALID, absent, false};
+    };
+    std::vector<wq::Change> changes{{game, wq::Kind::remove, {}, {}}};
+    if (!mine.empty())
+        changes.push_back({mine, wq::Kind::remove, {}, {}});
+    return written(c, call, wb::queue().submit(c.id, std::move(changes), job, wb::cannot_wait()));
 }
 
 int st_size(const char *path, uint64_t *out)
@@ -389,28 +459,17 @@ std::wstring storage_file(const std::string &id, const std::string &path, uint64
     if (id.empty() || !sl::inside(path.c_str(), false, rel))
         return {};
     const Root &r = root_of(id);
-    for (const std::wstring &full : {r.data.empty() ? std::wstring() : data_at(r, rel), game_at(r, rel)}) {
-        if (full.empty())
-            continue;
-        auto v = writes().look(full);
-        uint64_t n = 0;
-        if ((v && v->gone) || !runtime::file_size(full, &n))
-            continue;
-        if (size)
-            *size = n;
-        return full;
-    }
-    return {};
-}
-
-bool storage_head(const std::string &id, const std::string &path, size_t want, std::string &head, uint64_t &size)
-{
-    std::string rel;
-    std::wstring full;
-    if (id.empty() || !sl::inside(path.c_str(), false, rel) || !locate(root_of(id), rel, full, size))
-        return false;
-    head = contents(full, size_t(std::min<uint64_t>(size, want)));
-    return true;
+    if (!r.data.empty())
+        wb::settle(data_at(r, rel));
+    wb::settle(game_at(r, rel));
+    std::wstring full = r.data.empty() ? std::wstring() : data_at(r, rel);
+    uint64_t n = 0;
+    if (full.empty() || !runtime::file_size(full, &n))
+        if (!runtime::file_size(full = game_at(r, rel), &n))
+            return {};
+    if (size)
+        *size = n;
+    return full;
 }
 
 std::wstring storage_write_path(const std::string &id, const std::string &path)
@@ -420,7 +479,7 @@ std::wstring storage_write_path(const std::string &id, const std::string &path)
         return {};
     const Root &r = root_of(id);
     std::wstring full = write_at(r, rel);
-    make_dirs(full, (r.data.empty() ? r.game : r.data).size());
+    make_dirs(full, floor_of(r));
     return full;
 }
 

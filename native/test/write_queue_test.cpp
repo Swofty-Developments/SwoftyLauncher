@@ -1,5 +1,5 @@
-// Host unit test for core/runtime/write_queue.hpp: files written on threads of their own. The disk here is a map that
-// can be made to wait or to fail, so a slow write, a failing one, a read after a write, two writes of one file and an
+// Host unit test for core/runtime/write_queue.hpp, the watchdog over the add-ons' writes. The disk here is a map that
+// can be made to wait or to fail, so a stuck write, a failing one, a read after a write, the order of two files and an
 // exit in the middle run without a game. native/test/run_tests.sh write_queue builds and runs it.
 #include "core/runtime/write_queue.hpp"
 
@@ -7,15 +7,19 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace wq = runtime::write_queue;
 using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
 
 static int failed;
 static void expect(bool ok, const char *what)
@@ -27,37 +31,26 @@ static void expect(bool ok, const char *what)
 struct Disk {
     std::mutex lock;
     std::map<std::wstring, std::string> files;
-    std::vector<std::string> log, written;
-    std::wstring stuck;
-    std::atomic<bool> release{false};
+    std::vector<std::string> log, done;
+    std::set<std::wstring> stuck;
     std::atomic<int> failures{0}, tries{0};
 
-    uint32_t run(const std::wstring &path, wq::Kind kind, const std::string &data)
+    void wait(const std::wstring &path)
     {
-        tries++;
-        {
-            std::unique_lock<std::mutex> g(lock);
-            while (path == stuck && !release) {
-                g.unlock();
-                std::this_thread::sleep_for(2ms);
-                g.lock();
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> g(lock);
+                if (!stuck.count(path))
+                    return;
             }
+            std::this_thread::sleep_for(2ms);
         }
+    }
+
+    void release()
+    {
         std::lock_guard<std::mutex> g(lock);
-        if (path.starts_with(L"gone\\"))
-            return wq::FOLDER_GONE;
-        if (failures > 0) {
-            failures--;
-            return 5;
-        }
-        if (kind == wq::Kind::remove)
-            files.erase(path);
-        else if (kind == wq::Kind::append)
-            files[path] += data;
-        else
-            files[path] = data;
-        written.push_back(data);
-        return 0;
+        stuck.clear();
     }
 
     std::string at(const std::wstring &path)
@@ -74,9 +67,22 @@ struct Disk {
     }
 };
 
-static std::unique_ptr<wq::Queue> queue_on(const std::shared_ptr<Disk> &d, wq::Limits limits = {})
+using D = std::shared_ptr<Disk>;
+
+static std::unique_ptr<wq::Queue> queue_on(const D &d, wq::Limits limits)
 {
-    wq::Io io{[d](const std::wstring &p, wq::Kind k, const std::string &s, size_t) { return d->run(p, k, s); },
+    wq::Io io{[d](const std::wstring &p) -> std::optional<uint64_t> {
+                  std::lock_guard<std::mutex> g(d->lock);
+                  auto it = d->files.find(p);
+                  if (it == d->files.end())
+                      return std::nullopt;
+                  return it->second.size();
+              },
+              [d](const std::wstring &p) -> uint64_t {
+                  std::lock_guard<std::mutex> g(d->lock);
+                  auto it = d->files.find(p);
+                  return it == d->files.end() ? 0 : std::hash<std::string>{}(it->second) | 1;
+              },
               [d](const std::string &line) {
                   std::lock_guard<std::mutex> g(d->lock);
                   d->log.push_back(line);
@@ -84,9 +90,64 @@ static std::unique_ptr<wq::Queue> queue_on(const std::shared_ptr<Disk> &d, wq::L
     return std::make_unique<wq::Queue>(std::move(io), limits);
 }
 
+static wq::Limits short_waits()
+{
+    wq::Limits l;
+    l.wait_ms = 100;
+    l.window_total_ms = 100000;
+    l.retry_ms = {10, 10, 10};
+    return l;
+}
+
+static wq::Outcome put(wq::Queue &q, const D &d, const std::wstring &path, const std::string &text,
+                       wq::Kind kind = wq::Kind::replace, const std::string &owner = "addon")
+{
+    auto data = std::make_shared<const std::string>(text);
+    auto job = [d, path, data, kind] {
+        d->tries++;
+        d->wait(path);
+        std::lock_guard<std::mutex> g(d->lock);
+        if (d->failures > 0) {
+            d->failures--;
+            return wq::Result{3, "disk says no", true};
+        }
+        if (kind == wq::Kind::remove) {
+            if (!d->files.erase(path))
+                return wq::Result{3, "missing", false};
+        } else if (kind == wq::Kind::append) {
+            d->files[path] += *data;
+        } else {
+            d->files[path] = *data;
+        }
+        d->done.push_back(*data);
+        return wq::Result{};
+    };
+    return q.submit(owner, {{path, kind, data, {}}}, job);
+}
+
+static std::string read(wq::Queue &q, const D &d, const std::wstring &path)
+{
+    auto v = q.view(path);
+    if (!v)
+        return d->at(path);
+    if (v->gone)
+        return "(none)";
+    std::string out;
+    if (!v->source.empty()) {
+        out = d->at(v->source);
+        if (out == "(none)")
+            out.clear();
+        if (v->limit)
+            out.resize(std::min<size_t>(out.size(), size_t(*v->limit)));
+    }
+    for (auto &t : v->tail)
+        out += *t;
+    return out;
+}
+
 template <class F> static bool until(F f)
 {
-    for (int i = 0; i < 1000; i++) {
+    for (int i = 0; i < 1500; i++) {
         if (f())
             return true;
         std::this_thread::sleep_for(2ms);
@@ -94,162 +155,200 @@ template <class F> static bool until(F f)
     return false;
 }
 
-static std::string seen(wq::Queue &q, const std::wstring &path)
+static uint64_t ms_since(Clock::time_point t)
 {
-    auto v = q.look(path);
-    return !v ? "(disk)" : v->gone ? "(gone)" : v->tail;
+    return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t).count());
 }
 
-static uint64_t ms_since(std::chrono::steady_clock::time_point t)
-{
-    return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t).count());
-}
-
-static void slow_write_and_read_after_it()
+static void normal_write()
 {
     auto d = std::make_shared<Disk>();
-    d->stuck = L"a";
-    wq::Limits l;
-    l.slow_ms = 200;
-    auto q = queue_on(d, l);
-    auto t = std::chrono::steady_clock::now();
-    q->replace(L"a", "addon", "one");
-    expect(ms_since(t) < 500, "a write on a disk that does not answer returns at once");
-    expect(seen(*q, L"A") == "one", "the next read gets the new content, whatever the case of the name");
-    expect(until([&] { return d->tries == 1; }), "the write is running");
-    q->replace(L"b", "addon", "other");
-    expect(until([&] { return d->at(L"b") == "other"; }), "a stuck write does not hold up another file");
-    std::this_thread::sleep_for(300ms);
-    q->replace(L"b", "addon", "again");
-    q->replace(L"b", "addon", "and again");
-    expect(d->said("is still not done after") == 1, "a write that does not end is logged once");
-    d->release = true;
-    expect(q->flush(2000) == 0, "everything is written once the disk answers");
-    expect(d->at(L"a") == "one" && seen(*q, L"a") == "(disk)", "and then the file on disk is what is read");
-    expect(d->said("took") == 0, "a write already logged as slow is not logged again");
+    auto q = queue_on(d, short_waits());
+    auto o = put(*q, d, L"a", "one");
+    expect(o.state == wq::Outcome::finished && !o.result.code && d->at(L"a") == "one" && !q->view(L"a"),
+           "a normal write is on disk when it returns");
+    d->failures = 1;
+    o = put(*q, d, L"a", "two");
+    expect(o.state == wq::Outcome::finished && o.result.code == 3 && o.result.why == "disk says no",
+           "a write that fails returns its error to the caller");
+    std::this_thread::sleep_for(40ms);
+    expect(d->tries == 2 && d->at(L"a") == "one" && !q->view(L"a"), "and nothing of it is kept or tried again");
+
+    constexpr int ROUNDS = 2000;
+    auto t = Clock::now();
+    for (int i = 0; i < ROUNDS; i++)
+        q->submit("addon", {}, [] { return wq::Result{}; }, true);
+    double direct = std::chrono::duration<double, std::micro>(Clock::now() - t).count() / ROUNDS;
+    t = Clock::now();
+    for (int i = 0; i < ROUNDS; i++)
+        q->submit("addon", {{L"n", wq::Kind::replace, std::make_shared<const std::string>("x"), {}}},
+                  [] { return wq::Result{}; });
+    double handed = std::chrono::duration<double, std::micro>(Clock::now() - t).count() / ROUNDS;
+    std::printf("hand-over: %.1f us a write through a writer thread, %.1f us on the caller\n", handed, direct);
 }
 
-static void two_writes()
+static void stuck_write()
 {
     auto d = std::make_shared<Disk>();
-    d->stuck = L"a";
-    auto q = queue_on(d);
-    q->replace(L"a", "addon", "first");
-    expect(until([&] { return d->tries == 1; }), "the first write is running");
-    q->replace(L"a", "addon", "second");
-    q->replace(L"a", "addon", "third");
-    expect(seen(*q, L"a") == "third", "the latest write is read");
-    std::this_thread::sleep_for(20ms);
-    expect(d->tries == 1, "one file is never written by two threads");
-    d->release = true;
-    q->flush(2000);
-    expect(d->written == std::vector<std::string>{"first", "third"}, "a waiting write is replaced by the later one, in order");
+    d->stuck = {L"a"};
+    auto q = queue_on(d, short_waits());
+    auto t = Clock::now();
+    auto o = put(*q, d, L"a", "one");
+    expect(o.state == wq::Outcome::pending && ms_since(t) >= 90 && ms_since(t) < 1000,
+           "a stuck write holds its caller only so long");
+    expect(read(*q, d, L"A") == "one" && read(*q, d, L"./a.") == "one", "and is read from memory, however the name is spelt");
+    t = Clock::now();
+    expect(put(*q, d, L"b", "later").state == wq::Outcome::pending && ms_since(t) < 50, "the add-on's next write does not wait");
+    expect(d->said("is still not done after") == 1, "the stall is logged once");
+    t = Clock::now();
+    o = put(*q, d, L"o", "other", wq::Kind::replace, "another");
+    expect(o.state == wq::Outcome::finished && d->at(L"o") == "other", "another add-on does not wait for it");
+    t = Clock::now();
+    expect(!q->settle(L"a", 50) && ms_since(t) >= 40, "a reader of the file itself waits a short while");
+    t = Clock::now();
+    expect(q->settle(L"o", 50) && ms_since(t) < 30, "and not at all for a file with nothing waiting");
+    d->release();
+    expect(q->settle(L"b", 1000) && d->at(L"a") == "one" && d->at(L"b") == "later", "all of it lands once the disk answers");
+    expect(d->done == std::vector<std::string>{"other", "one", "later"}, "in the order given");
+    expect(put(*q, d, L"c", "x").state == wq::Outcome::finished, "and writes are waited for again");
 }
 
-static void appends_and_removes()
+static void order_between_files()
+{
+    auto d = std::make_shared<Disk>();
+    d->files[L"v1"] = "old";
+    d->stuck = {L"v2"};
+    auto q = queue_on(d, short_waits());
+    put(*q, d, L"v2", "new");
+    put(*q, d, L"v1", "", wq::Kind::remove);
+    expect(read(*q, d, L"v1") == "(none)" && d->at(L"v1") == "old", "a removal behind a stuck write waits for it");
+    d->failures = 1000;
+    d->release();
+    expect(until([&] { return d->tries == 4; }), "a write nobody waited for is tried again when the disk refuses it");
+    std::this_thread::sleep_for(40ms);
+    expect(d->tries == 4 && d->at(L"v1") == "old" && read(*q, d, L"v2") == "new",
+           "and while it fails the removal never overtakes it");
+    expect(d->said("failed (disk says no)") == 1, "the failure is logged once");
+    d->failures = 0;
+    put(*q, d, L"v3", "x");
+    expect(until([&] { return d->at(L"v1") == "(none)" && d->at(L"v2") == "new" && d->at(L"v3") == "x"; }),
+           "the add-on's next write tries it again, and the rest follows");
+}
+
+static void appends()
 {
     auto d = std::make_shared<Disk>();
     d->files[L"log"] = "old.";
-    d->stuck = L"log";
-    auto q = queue_on(d);
-    q->append(L"log", "addon", "1", 4);
-    expect(until([&] { return d->tries == 1; }), "the first append is running");
-    q->append(L"log", "addon", "2", 99);
-    q->append(L"log", "addon", "3", 99);
-    auto v = q->look(L"log");
-    expect(v && v->base == 4u && v->tail == "123", "appends are read after what the file held when the first one came");
-    d->release = true;
-    q->flush(2000);
-    expect(d->at(L"log") == "old.123", "and land once each, in order");
+    d->stuck = {L"log"};
+    auto q = queue_on(d, short_waits());
+    put(*q, d, L"log", "1", wq::Kind::append);
+    put(*q, d, L"log", "2", wq::Kind::append);
+    auto v = q->view(L"log");
+    expect(v && v->limit == 4u && read(*q, d, L"log") == "old.12", "appends are read after what the file held when they began");
+    d->release();
+    q->settle(L"log", 1000);
+    expect(d->at(L"log") == "old.12", "and land once each, in order");
 
-    d->release = false;
-    d->stuck = L"c";
-    q->replace(L"c", "addon", "running");
-    expect(until([&] { return d->tries == 3; }), "a write is running");
-    q->replace(L"c", "addon", "waiting");
-    q->remove(L"c", "addon");
-    expect(seen(*q, L"c") == "(gone)", "a removed file reads as gone at once");
-    d->release = true;
-    q->flush(2000);
-    expect(d->at(L"c") == "(none)" && d->written.back() != "waiting", "an older waiting write does not bring it back");
-    q->append(L"c", "addon", "x", 0);
-    q->flush(2000);
-    expect(d->at(L"c") == "x", "a later append makes it anew");
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; i++)
+        threads.emplace_back([&] {
+            for (int k = 0; k < 200; k++)
+                put(*q, d, L"many", "x", wq::Kind::append);
+        });
+    for (auto &t : threads)
+        t.join();
+    expect(d->at(L"many").size() == 800, "appends from several threads are each written once");
 }
 
-static void failing_write()
+static void superseded_and_full()
 {
     auto d = std::make_shared<Disk>();
-    wq::Limits l;
-    l.retry_ms = {10, 10, 10};
-    auto q = queue_on(d, l);
-    d->failures = 2;
-    q->replace(L"a", "addon", "kept");
-    expect(until([&] { return d->at(L"a") == "kept"; }), "a failed write is tried again");
-    expect(until([&] { return d->said("written after 2 failed tries") == 1; }), "its success is logged once");
-    expect(d->said("failed (error 5)") == 1, "and its failure once");
-
-    d->failures = 1000;
-    d->tries = 0;
-    q->replace(L"b", "addon", "stays");
-    expect(until([&] { return d->tries == 4; }), "after the first try come three more");
-    std::this_thread::sleep_for(40ms);
-    expect(d->tries == 4 && seen(*q, L"b") == "stays", "then it rests, and its content is still read");
-    expect(q->flush(500) == 1 && d->tries == 5, "the last flush tries it once more and does not wait for another pause");
-    d->failures = 0;
-    q->replace(L"b", "addon", "new");
-    expect(until([&] { return d->at(L"b") == "new"; }), "the file's next write is tried at once");
-}
-
-static void gone_folder_and_full_queue()
-{
-    auto d = std::make_shared<Disk>();
-    d->stuck = L"big";
-    wq::Limits l;
+    d->stuck = {L"a"};
+    wq::Limits l = short_waits();
     l.bytes = 8;
     auto q = queue_on(d, l);
-    q->replace(L"gone\\a", "addon", "x");
-    expect(until([&] { return !q->look(L"gone\\a"); }), "a write into a folder that was removed is dropped");
-    expect(d->said("removed or renamed") == 1, "and said");
+    put(*q, d, L"a", "first");
+    put(*q, d, L"b", "b1");
+    put(*q, d, L"b", "b2");
+    expect(put(*q, d, L"c", "0123456789").state == wq::Outcome::full, "an add-on with too much waiting is refused");
+    expect(read(*q, d, L"c") == "(none)" && d->said("writes are refused") == 1, "what was refused is not read, and it is said");
+    expect(put(*q, d, L"o", "0123456789", wq::Kind::replace, "another").state == wq::Outcome::finished,
+           "another add-on has its own room");
+    d->release();
+    q->settle(L"b", 1000);
+    expect(d->done == std::vector<std::string>{"0123456789", "first", "b2"}, "a write replaced while it waited is not made");
+}
 
-    expect(q->replace(L"big", "addon", "0123456789"), "an empty queue takes one write of any size");
-    expect(!q->replace(L"b", "addon", "y") && !q->append(L"b", "addon", "y", 0), "a full queue refuses more");
-    expect(seen(*q, L"b") == "(disk)", "and a refused write is not read");
-    expect(d->said("writes are refused") == 1, "which is logged once");
-    expect(q->replace(L"own", "the core", "z", 0, false), "the core's own writes are still taken");
-    d->release = true;
-    q->flush(2000);
-    expect(q->replace(L"b", "addon", "y"), "room again once they are written");
-    q->flush(2000);
+static void shared_allowance()
+{
+    auto d = std::make_shared<Disk>();
+    d->stuck = {L"a", L"b", L"c"};
+    wq::Limits l = short_waits();
+    l.window_total_ms = 150;
+    auto q = queue_on(d, l);
+    auto t = Clock::now();
+    put(*q, d, L"a", "1", wq::Kind::replace, "one");
+    put(*q, d, L"b", "1", wq::Kind::replace, "two");
+    put(*q, d, L"c", "1", wq::Kind::replace, "three");
+    expect(ms_since(t) >= 130 && ms_since(t) < 400, "all add-ons together wait only so long");
+    d->release();
+    until([&] { return d->at(L"c") == "1"; });
 }
 
 static void exit_in_the_middle()
 {
     auto d = std::make_shared<Disk>();
-    d->stuck = L"a";
-    auto q = queue_on(d);
-    q->replace(L"a", "addon", "never");
-    q->replace(L"b", "addon", "saved");
-    auto t = std::chrono::steady_clock::now();
+    d->stuck = {L"a"};
+    auto q = queue_on(d, short_waits());
+    put(*q, d, L"a", "never");
+    put(*q, d, L"b", "behind it");
+    auto t = Clock::now();
     size_t left = q->close(100);
-    expect(left == 1 && ms_since(t) >= 90 && ms_since(t) < 1500, "the exit flush waits its limit for a stuck write, no more");
-    expect(d->at(L"b") == "saved", "and the other files are written");
-    t = std::chrono::steady_clock::now();
+    expect(left == 2 && ms_since(t) >= 90 && ms_since(t) < 1000, "the exit waits its limit for a stuck write, no more");
+    t = Clock::now();
     expect(q->close(100) == 0 && ms_since(t) < 50, "a second exit hook does not wait again");
-    q->replace(L"c", "addon", "late");
-    expect(d->at(L"c") == "late", "a write after the flush is done at once, by the caller");
-    d->release = true;
-    until([&] { return d->at(L"a") == "never"; });
+    expect(put(*q, d, L"c", "late", wq::Kind::replace, "another").state == wq::Outcome::finished && d->at(L"c") == "late",
+           "a write after it is made by the caller");
+    d->release();
+    until([&] { return d->at(L"b") == "behind it"; });
+}
+
+static void old_failure_at_exit()
+{
+    auto d = std::make_shared<Disk>();
+    d->files[L"a"] = "before";
+    d->stuck = {L"a"};
+    wq::Limits l = short_waits();
+    l.retry_ms = {60000, 60000, 60000};
+    auto q = queue_on(d, l);
+    put(*q, d, L"a", "old news");
+    d->failures = 1;
+    d->release();
+    expect(until([&] { return d->said("failed") == 1; }), "a write fails and waits");
+    {
+        std::lock_guard<std::mutex> g(d->lock);
+        d->files[L"a"] = "written by someone else";
+    }
+    expect(q->close(500) == 0 && d->at(L"a") == "written by someone else",
+           "the exit does not write an old failure over a file that changed since");
+}
+
+static void names()
+{
+    expect(wq::key_of(L"C:\\x\\addons/A//./b. ") == wq::key_of(L"c:\\x\\addons\\a\\b"), "one file has one key");
 }
 
 int main()
 {
-    slow_write_and_read_after_it();
-    two_writes();
-    appends_and_removes();
-    failing_write();
-    gone_folder_and_full_queue();
+    names();
+    normal_write();
+    stuck_write();
+    order_between_files();
+    appends();
+    superseded_and_full();
+    shared_allowance();
     exit_in_the_middle();
+    old_failure_at_exit();
     std::printf(failed ? "%d check(s) failed\n" : "all write_queue checks passed\n", failed);
     return failed ? 1 : 0;
 }

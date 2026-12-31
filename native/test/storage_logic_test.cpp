@@ -66,6 +66,12 @@ int main()
     expect(sl::merge_listing(std::string(sl::MARK) + "\nseasons.json\n", "data/\n") == "seasons.json\ndata/\n",
            "the data folder mark is never listed");
 
+    expect(rel("./a") == "a" && rel("a//b") == "a/b" && rel("a/.") == "a" && rel("a/./b") == "a/b",
+           "one file has one spelling: dot parts and repeated slashes are gone");
+    expect(rel("a./b. ") == "a/b" && rel("a...") == "a", "and the dots and spaces Windows drops");
+    expect(rel("a/") == "a/" && rel("d/", true) == "d", "a file name ending in a slash stays one, a folder's does not matter");
+    expect(rel(". /x") != "x" && rel(".. /x").starts_with("(refused"), "a name that is only dots and spaces is refused");
+
     {
         struct Child {
             std::wstring name;

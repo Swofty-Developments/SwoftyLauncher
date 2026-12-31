@@ -34,6 +34,7 @@
 
 #include "core/diagnostics/steps.hpp"
 #include "core/runtime/runtime.hpp"
+#include "core/runtime/write_behind.hpp"
 
 #include <swofty/mixin.hpp>
 
@@ -720,7 +721,9 @@ slices::Lowering lower_slices(Store &st)
         in.push_back({id, lookup(slices::REGISTRY, id)});
     return slices::lower(in, [](const std::string &addon, const std::string &file) {
         uint64_t size = 0;
-        return runtime::file_size(runtime::under_swofty("addons/" + addon + "/" + file), &size) && size;
+        std::wstring full = runtime::under_swofty("addons/" + addon + "/" + file);
+        runtime::write_behind::settle(full);
+        return runtime::file_size(full, &size) && size;
     });
 }
 
@@ -910,6 +913,7 @@ void apply_garages(Expansion &x, Report &report, std::string_view reg = "team.ga
             }
             if (g.kind == "scene" || g.kind == "world") {
                 std::error_code fec;
+                runtime::write_behind::settle(runtime::under_swofty("addons/" + g.addon + "/" + g.archive));
                 auto size = std::filesystem::file_size(runtime::under_swofty("addons/" + g.addon + "/" + g.archive), fec);
                 std::size_t kept = 0;
                 for (auto &group : g.groups) {

@@ -28,6 +28,36 @@ pub(super) fn smoothness_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
     out
 }
 
+const STUCK_TAIL: u64 = 16 << 20;
+const STUCK_LINES: usize = 10;
+
+/// The core's lines for add-on writes the disk did not finish in time, under the log each came from. Empty when no log
+/// has one.
+pub(super) fn stuck_write_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (label, log) in logs {
+        let Ok((tail, _)) = read_tail(log, STUCK_TAIL) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&tail);
+        let found: Vec<_> = text
+            .lines()
+            .filter(|l| l.contains("[write] ") && l.contains(" is still not done after "))
+            .collect();
+        if found.is_empty() {
+            continue;
+        }
+        out.push(format!("{label}: {} stalled write(s)", found.len()));
+        out.extend(
+            found
+                .iter()
+                .take(STUCK_LINES)
+                .map(|l| format!("  {}", l.trim_end())),
+        );
+    }
+    out
+}
+
 /// The `[system]` lines core logs at boot (each GPU's name, driver and VRAM, RAM and commit), and the
 /// newest per-minute memory line from the end of the log.
 pub(super) fn system_excerpt(head: &str, tail: &str, cap: usize) -> Vec<String> {

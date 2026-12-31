@@ -18,16 +18,43 @@ constexpr const char *MARK = ".swofty-data-folder";
 
 inline bool reserved(std::string_view name) { return name == PROBE || name == MARK; }
 
+// The relative path as the one spelling the file has: "." parts, repeated slashes and the trailing dots and spaces
+// Windows drops are gone. A path ending in a slash keeps it, as no file has such a name.
 inline bool inside(const char *path, bool allow_root, std::string &rel)
 {
-    rel = path ? path : "";
-    std::replace(rel.begin(), rel.end(), '\\', '/');
-    if (allow_root && (rel.empty() || rel == ".")) {
-        rel.clear();
-        return true;
+    std::string given = path ? path : "";
+    std::replace(given.begin(), given.end(), '\\', '/');
+    rel = given;
+    if (given.empty() || given[0] == '/' || given.find(':') != std::string::npos) {
+        if (allow_root && given.empty())
+            return true;
+        return false;
     }
-    return !rel.empty() && rel[0] != '/' && rel.find(':') == std::string::npos &&
-           ("/" + rel + "/").find("/../") == std::string::npos && !reserved(rel);
+    std::string out;
+    for (size_t at = 0; at <= given.size();) {
+        size_t slash = given.find('/', at);
+        bool last = slash == std::string::npos;
+        std::string part = given.substr(at, last ? std::string::npos : slash - at);
+        at = last ? given.size() + 1 : slash + 1;
+        if (part.empty() || part == ".")
+            continue;
+        if (part.find_first_not_of(". ") == std::string::npos)
+            return false;
+        bool end = last || given.find_first_not_of("/.", at) == std::string::npos;
+        while (!part.empty() && (part.back() == '.' || (end && part.back() == ' ')))
+            part.pop_back();
+        if (part.empty())
+            return false;
+        out += (out.empty() ? "" : "/") + part;
+    }
+    if (out.empty()) {
+        rel.clear();
+        return allow_root;
+    }
+    if (reserved(out))
+        return false;
+    rel = given.back() == '/' && !allow_root ? out + "/" : out;
+    return true;
 }
 
 inline std::wstring data_root(std::wstring folder, const std::wstring &id)
