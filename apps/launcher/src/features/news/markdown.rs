@@ -341,8 +341,11 @@ impl Parser {
 pub fn parse(text: &str) -> Vec<Block> {
     let mut lines = text.lines().peekable();
     if lines.peek().map(|l| l.trim()) == Some("---") {
-        lines.next();
-        lines.by_ref().find(|l| l.trim() == "---");
+        let mut metadata = lines.clone();
+        metadata.next();
+        if metadata.any(|l| l.trim() == "---") {
+            lines = metadata;
+        }
     }
     let mut parser = Parser::default();
     let mut fence: Option<(String, String)> = None;
@@ -885,5 +888,17 @@ mod tests {
             )),
             ["columns[p:A ; p:B, p:C]"]
         );
+    }
+}
+
+#[cfg(test)]
+mod regression_news_rule {
+    use super::*;
+    #[test]
+    fn news_rule() {
+        assert!(matches!(
+            parse("---\n\nWelcome").as_slice(),
+            [Block::Rule, Block::Paragraph(_)]
+        ));
     }
 }
