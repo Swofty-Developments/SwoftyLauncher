@@ -335,8 +335,32 @@ static DWORD faults(uint32_t (*fn)(void), uint32_t *out)
     return code;
 }
 
+// A copy that faults on either side answers false every time and the process goes on. With the toolchain's memcpy under
+// the __try, which has no unwind data, the fault was raised again without end; a copy inlined into it was not caught.
+static void failed_copies()
+{
+    auto *pages = static_cast<uint8_t *>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    DWORD old = 0;
+    VirtualProtect(pages + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+    uint8_t out[64] = {};
+    volatile size_t n = sizeof out;
+    int failed = 0;
+    for (int i = 0; i < 100; i++) {
+        failed += !f1m::guard::copy(out, pages + 0x1000, n);
+        failed += !f1m::guard::copy(out, pages + 0x1000 - 8, n);
+        failed += !f1m::guard::copy(pages + 0x1000 - 8, out, n);
+        failed += !f1m::guard::copy(out, pages + 0x1000, 4);
+        failed += !f1m::guard::copy(out, reinterpret_cast<const void *>(0x8000000000000000ull), n);
+    }
+    check(failed == 500, "a copy that faults answers false, whichever side and size, however often");
+    pages[0] = 7;
+    check(f1m::guard::copy(out, pages, n) && out[0] == 7, "and a good one copies");
+    VirtualFree(pages, 0, MEM_RELEASE);
+}
+
 int main()
 {
+    failed_copies();
     auto &st = f1m::guard::state();
     st.standin[0x110] = 0x5a;
     uint32_t got = 0;

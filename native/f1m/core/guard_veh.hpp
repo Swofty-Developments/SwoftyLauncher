@@ -51,10 +51,26 @@ inline State &state()
     return s;
 }
 
+} // namespace f1m::guard
+
+// A function of the core's own: it has unwind data, which the toolchain's memcpy does not, so the frame of a __try above
+// it is worked out right when the copy faults. One instruction, not a loop the compiler would turn into memcpy.
+// Exported so that tools/unwind_check.py finds it in the stripped DLL.
+extern "C" __declspec(dllexport) __attribute__((noinline)) inline void SwoftyF1mGuardedCopy(void *to, const void *from, size_t n)
+{
+    asm volatile("rep movsb" : "+D"(to), "+S"(from), "+c"(n) : : "memory");
+}
+
+namespace f1m::guard {
+
+// Called through a volatile pointer: the compiler takes a call it can see into for one that cannot fault and drops the
+// __try around it, and a copy it inlines is not one that __try catches.
+inline void (*volatile copy_bytes)(void *, const void *, size_t) = SwoftyF1mGuardedCopy;
+
 inline bool copy(void *to, const void *from, size_t n)
 {
     __try {
-        std::memcpy(to, from, n);
+        copy_bytes(to, from, n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;

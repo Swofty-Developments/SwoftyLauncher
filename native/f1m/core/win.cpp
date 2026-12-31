@@ -43,7 +43,7 @@ namespace {
 
 bool guarded_copy(void *to, const void *from, size_t n)
 {
-    return f1m::seh::run([&] { std::memcpy(to, from, n); });
+    return f1m::seh::run([&] { f1m::guard::copy_bytes(to, from, n); });
 }
 
 template <class F> bool into_game(uintptr_t fn, F body)
