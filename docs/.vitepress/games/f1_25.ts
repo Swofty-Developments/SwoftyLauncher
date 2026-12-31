@@ -319,6 +319,7 @@ export default {
                 { text: "Car setup tables", link: "/reference/gamedb/setup-tables", icon: "file" },
                 { text: "How the game reads it", link: "/reference/gamedb/reading", icon: "file" },
                 { text: "Email and interview tables", link: "/reference/gamedb/email-interview-tables", icon: "file" },
+                { text: "Condition tables", link: "/reference/gamedb/condition-tables", icon: "file" },
                 { text: "Modding recipes", link: "/reference/gamedb/recipes", icon: "file" },
                 { text: "Driver market tables", link: "/reference/gamedb/driver-market-tables", icon: "file" },
                 { text: "Race tables", link: "/reference/gamedb/race-tables", icon: "file" },
