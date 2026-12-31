@@ -172,11 +172,11 @@ example.livery: 2 file op(s) wait; the runtime file feature is experimental and 
 - Every op of one kind takes the same route in a build. The exceptions are `erp` changes the in-game loader can't load, which go into the game files while the rest stay on the runtime route:
 
 ```text
-erp: 2025_asset_groups/ui_package/flow_boot.erp built into the game files; 1 resource(s) change their stock layout, which the in-game loader cannot load, such as eaid://...: ...
+erp: <archive> built into the game files; 1 resource(s) in it cannot be loaded in game, such as eaid://...: ...
 erp: <archive> built into the game files; the in-game loader patches only archives under 2025_asset_groups
 ```
 
-- A changed stock layout means a changed type, argument or fragment sizes of a stock resource, such as a resized scene.
+- The in-game loader can't load a replacement with another type, argument or set of fragments than the stock resource. Another size is fine, such as an edited scene that grew, except in a pit stop scene's archive ([how changes reach the game](/reference/ops/erp#how-changes-reach-the-game)).
 - An `erp.remove-resource` puts the whole `erp` build into the game files: swofty_core cannot take a resource out of a stock archive.
 
 ```text
@@ -184,7 +184,7 @@ erp: built into the game files; 1 resource removal(s) cannot apply at runtime
 ```
 
 - `erp.add-mipmaps` files go into the game folder through the journal on both routes, as a track's mip files do.
-- An `erp.overlay` archive is listed in `resource_erps` as it is on the runtime route, without its resources being read or written again. If one of its resources would change a target's stock layout, or the `erp` build takes the build route, each resource in it goes in as an `erp.put-resource` would. The first case prints:
+- An `erp.overlay` archive is listed in `resource_erps` as it is on the runtime route, without its resources being read or written again. If one of its resources would change a target's stock layout, or is a menu file, scene or texture of another size than the stock one, which the build checks, or the `erp` build takes the build route, each resource in it goes in as an `erp.put-resource` would. The first two cases print:
 
 ```text
 erp: example.pack: its overlay archive goes in resource by resource; ...

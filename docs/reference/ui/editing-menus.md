@@ -120,19 +120,14 @@ Then press **Play** in the launcher. The build:
    ```
 
 2. Writes the new fragment, recompresses it, and updates the archive's sizes, offsets and hashes. Every other resource is copied byte for byte.
-3. Delivers the archive. The in-game loader's overlay only carries a replacement with the stock fragment size. An edited scene usually changes size, so the build writes those archives into the game files through the journal and prints:
-
-   ```text
-   erp: 2025_asset_groups/ui_package/flow_career_hub.erp built into the game files; 1 resource(s) change their stock layout, which the in-game loader cannot load, such as eaid://ui_package/art/screens/career/rnd_overview.idf: fragment 0 is 30108 bytes, the stock one 29596; stock archives that bind to the replacement read it with the stock layout
-   ```
-
+3. Delivers the scene. The in-game loader serves it from an overlay archive, whatever its size, and the game's own archive stays as it is. Without the in-game loader, the build writes the whole archive into the game files through the journal.
 4. Warns when another stock archive in the same folder also holds the resized scene and your addon doesn't replace it there:
 
    ```text
    erp: eaid://ui_package/art/screens/career/rnd_overview.idf is resized, but <archive> also carries it and keeps the stock copy; replace it there too, or the game may show either one
    ```
 
-The launcher restores the rewritten archives when the game exits. `swofty restore` puts them back by hand, such as after `swofty apply` or a crash. See [ERP operations](/reference/ops/erp#scenes) for the operation itself.
+The launcher restores any archive it wrote into the game files when the game exits. `swofty restore` puts them back by hand, such as after `swofty apply` or a crash. See [ERP operations](/reference/ops/erp#scenes) for the operation itself.
 
 ## Limits
 

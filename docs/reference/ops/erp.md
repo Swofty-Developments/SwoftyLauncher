@@ -298,10 +298,10 @@ To find an entry, extract the fragment with `tools/erpx.py` and read its tree wi
 
 ## How changes reach the game
 
-With the in-game loader, changed and added resources reach the game as overlay archives instead of rewritten archives ([deliveries](/reference/addons/asset-api#deliveries)). Both routes produce the same resource bytes. The overlay can only carry a replaced resource whose type, argument and fragment layout, fragment sizes included, match the stock entry. An archive with any other replacement, such as an edited scene that grew, is rewritten into the game files instead, and the build prints:
+With the in-game loader, changed and added resources reach the game as overlay archives instead of rewritten archives ([deliveries](/reference/addons/asset-api#deliveries)). Both routes produce the same resource bytes. The overlay can carry a replaced resource whose type, argument, and fragment names and flags match the stock entry. Its fragments may have other sizes, as an edited scene or a texture array with more slices has. An archive with any other replacement is rewritten into the game files instead. So is an archive under `scenes/pitstops/` with a replacement of another size: added resources in a pit stop scene's overlay once left the crews off the wheels, so edited scenes there stay in the game file. The build prints:
 
 ```text
-erp: 2025_asset_groups/ui_package/flow_career_hub.erp built into the game files; 1 resource(s) change their stock layout, which the in-game loader cannot load, such as eaid://ui_package/art/screens/career/rnd_overview.idf: fragment 0 is 30684 bytes, the stock one 29596; stock archives that bind to the replacement read it with the stock layout
+erp: 2025_asset_groups/animation_package/scenes/pitstops/f1/pitstop_26.erp built into the game files; 1 resource(s) in it cannot be loaded in game, such as eaid://animation_package/scenes/pitstops/f1/pitstop26.scene: fragment 0 is 25161 bytes, the stock one 24850; a pit stop scene keeps its stock sizes in game
 ```
 
 The rest of the build's archives stay on the overlay. `swofty restore` puts a rewritten archive back like any other replaced game file. A resource copied from an archive with a different argument size is still left out, and the build warns.

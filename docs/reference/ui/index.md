@@ -67,11 +67,7 @@ python3 tools/idf.py tree ui/rnd_overview.idf | grep tile_
           'tile_5' [eXRef]  pos=(-0.001875, 0.813113, 0)  scale=(0.999096, 0.999096, 1)  id=1536372253
 ```
 
-`swofty build` checks that the scene was saved from the same `.idf`, writes it into both archives, and says how it delivers a scene whose size changed:
-
-```text
-erp: 2025_asset_groups/ui_package/flow_career_hub.erp built into the game files; 1 resource(s) change their stock layout, which the in-game loader cannot load, such as eaid://ui_package/art/screens/career/rnd_overview.idf: fragment 0 is 30108 bytes, the stock one 29596; stock archives that bind to the replacement read it with the stock layout
-```
+`swofty build` checks that the scene was saved from the same `.idf`, and the game reads it from both archives. The scene may change size ([how changes reach the game](/reference/ops/erp#how-changes-reach-the-game)).
 
 `tile_5` stays empty in game until a `.ui` node attaches to its name. The addon also ships an edited `laptop_r_and_d.ui` and a native plugin that publishes the fifth department's data.
 
