@@ -7,7 +7,7 @@ use super::collect::{DATA_MOVE_DIR, Sources, files_under};
 use super::crashes::{CrashFound, crash_excerpt};
 use super::files::{file_name, modified, read_ends, read_head};
 use super::not_found::NotFound;
-use super::system::{hardware, smoothness_lines, stuck_write_lines, system_lines};
+use super::system::{game_start_lines, hardware, smoothness_lines, stuck_write_lines, system_lines};
 use super::{
     Bundle, LAUNCH_LOGS, LOADER_HEAD, OVERLAY_READ, PERF_LINES, PERF_READ, Report, has_session, perf,
     readable, size,
@@ -444,6 +444,13 @@ impl Bundle {
         for l in smoothness_lines(&logs) {
             s.push_str(&l);
             s.push('\n');
+        }
+        let starts = game_start_lines(&logs);
+        if !starts.is_empty() {
+            s.push('\n');
+            for l in starts {
+                s.push_str(&format!("{l}\n"));
+            }
         }
         let stuck = stuck_write_lines(&logs);
         if !stuck.is_empty() {

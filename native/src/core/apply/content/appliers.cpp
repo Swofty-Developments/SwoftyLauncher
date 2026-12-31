@@ -749,6 +749,10 @@ void apply_logos(Store &st, Expansion &x, Report &report)
     Live &live_teams = live();
     live_teams.manifest = x.logos;
     slices::Lowering sl = lower_slices(st);
+    std::size_t from_data = 0, from_code = 0;
+    for (auto &id : st.list("team.logo", ""))
+        (st.from_data_file("team.logo", id) ? from_data : from_code)++;
+    swofty::log("[apply] team.logo: %zu team logo record(s) from data files, %zu from code", from_data, from_code);
     if (x.logos.empty() && sl.images.empty())
         return;
     deliver_with_slices(x.logos, report, sl);

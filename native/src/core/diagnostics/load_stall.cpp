@@ -8,6 +8,7 @@
 #include "core/diagnostics/session_freeze.hpp"
 #include "core/diagnostics/session_freeze_logic.hpp"
 #include "core/diagnostics/start_watch_logic.hpp"
+#include "core/diagnostics/steps.hpp"
 #include "core/diagnostics/window_watch_logic.hpp"
 #include "core/frontend/view_state.hpp"
 #include "core/render/d3d12_hooks.hpp"
@@ -249,7 +250,10 @@ void look_at_start()
         else if (render::d3d12::thread_in_paint(thread, l.now, l.place_ms))
             l.place = sw::Place::paint;
     }
-    char line[320];
+    char after[128];
+    if (wnd && perf::last_ran(after, sizeof after))
+        l.after = after;
+    char line[480];
     if (start.line(l, line, sizeof line))
         swofty::log("%s", line);
     if (start.finish(due, now, line, sizeof line))

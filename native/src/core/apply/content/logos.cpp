@@ -453,6 +453,7 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
     perf::Stopwatch steps;
     auto step = [&](double ms, const std::string &name) {
         swofty::log(perf::STEP_LINE, ms, ("logo " + name).c_str());
+        perf::ran(("logo " + name).c_str());
         if (ms >= SLOW_STEP_MS)
             swofty::log("[core] team.logo: slow disk: the step \"%s\" took %.1f s on the game's main thread (antivirus, a disk "
                         "tool or a slow drive makes file access slow; the game's boot watchdog gives up after 180 s)",

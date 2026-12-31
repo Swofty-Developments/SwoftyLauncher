@@ -58,6 +58,69 @@ pub(super) fn stuck_write_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
     out
 }
 
+/// One "Game start" line for each log that has the core's numbers about its start.
+pub(super) fn game_start_lines(logs: &[(String, PathBuf)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (label, log) in logs {
+        let Ok((tail, _)) = read_tail(log, STUCK_TAIL) else {
+            continue;
+        };
+        if let Some(line) = game_start(&String::from_utf8_lossy(&tail)) {
+            out.push(format!("Game start, {label}: {line}"));
+        }
+    }
+    out
+}
+
+/// The words between `before` and `after` in `line`.
+fn between<'a>(line: &'a str, before: &str, after: &str) -> Option<&'a str> {
+    let rest = &line[line.find(before)? + before.len()..];
+    Some(&rest[..rest.find(after)?])
+}
+
+/// The logo step's time, the wait for the first graphics device with the core's own part of it, where the team logo
+/// records came from and the longest the window did not answer. `None` for a log with none of the first three.
+fn game_start(log: &str) -> Option<String> {
+    let (mut logos, mut device, mut records) = (None, None, None);
+    let mut silent: Option<f64> = None;
+    for line in log.lines() {
+        if let Some(ms) = between(line, "[perf] step ", " ms: logo total") {
+            logos = ms.parse::<f64>().ok();
+        } else if let Some(rest) = line
+            .split_once("[start] the first graphics device came ")
+            .map(|x| x.1)
+        {
+            device = between(rest, "", " s after").zip(between(rest, "own wait for it ", " s"));
+        } else if let Some(rest) = line.split_once("[apply] team.logo: ").map(|x| x.1)
+            && let Some(data) = between(rest, "", " team logo record(s) from data files, ")
+            && let Some(code) = between(rest, "from data files, ", " from code")
+        {
+            records = Some((data, code));
+        } else if line.contains("[start] the game window ")
+            && let Some(seconds) = ["silent for about ", "answers again after ", "still silent after "]
+                .iter()
+                .find_map(|said| between(line, said, " s"))
+                .and_then(|s| s.parse::<f64>().ok())
+        {
+            silent = Some(silent.map_or(seconds, |s| s.max(seconds)));
+        }
+    }
+    if logos.is_none() && device.is_none() && records.is_none() {
+        return None;
+    }
+    let logos = logos.map_or("not logged".to_owned(), |ms| format!("{:.1} s", ms / 1000.0));
+    let records = records.map_or(String::new(), |(data, code)| {
+        format!(" (records: {data} from data files, {code} from code)")
+    });
+    let device = device.map_or("not logged".to_owned(), |(after, ours)| {
+        format!("{after} s after the database edits (the core's own wait {ours} s)")
+    });
+    let silent = silent.map_or("none of 5 s or more logged".to_owned(), |s| format!("{s:.1} s"));
+    Some(format!(
+        "team logos {logos}{records}, first graphics device {device}, longest without an answer {silent}"
+    ))
+}
+
 /// The `[system]` lines core logs at boot (each GPU's name, driver and VRAM, RAM and commit), and the
 /// newest per-minute memory line from the end of the log.
 pub(super) fn system_excerpt(head: &str, tail: &str, cap: usize) -> Vec<String> {

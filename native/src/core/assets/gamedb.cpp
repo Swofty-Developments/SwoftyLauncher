@@ -8,6 +8,7 @@
 #include "core/assets/db_first_read.hpp"
 #include "core/assets/dbread_logic.hpp"
 #include "core/diagnostics/perf.hpp"
+#include "core/diagnostics/steps.hpp"
 #include "core/registry/table.hpp"
 
 #include <safetyhook.hpp>
@@ -654,6 +655,7 @@ void boot16(uint8_t *db)
                     rows.size(), sequence.size(), t.overwrote, t.created, t.retyped, t.skipped, bad,
                     (unsigned long long)budget.admitted_keys, (unsigned long long)budget.refused_keys);
     ap::moments::write_room(room_report);
+    perf::database_edits_done();
 }
 
 void reserve_target(safetyhook::Context &c)
