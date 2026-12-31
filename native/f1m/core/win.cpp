@@ -908,7 +908,7 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
     std::filesystem::path p(path);
     std::string name = f1m::utf8(p.filename());
     const f1m::Plugin *entry = f1m::plugins().named(name);
-    if (!entry) {
+    if (!f1m::core().may_load(name)) {
         f1m::log().line("plugin %s: not in plugins.json, so it is not loaded; the launcher puts an addon's plugin there",
                         name.c_str());
         return 1;
@@ -925,14 +925,16 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
         FreeLibrary(m);
         return 1;
     }
-    MODULEINFO image = {};
-    if (!GetModuleInformation(GetCurrentProcess(), m, &image, sizeof image)) {
-        f1m::log().line("plugin %s: its image does not read (error %lu); unloaded", name.c_str(), GetLastError());
-        FreeLibrary(m);
-        return 1;
+    if (entry) {
+        MODULEINFO image = {};
+        if (!GetModuleInformation(GetCurrentProcess(), m, &image, sizeof image)) {
+            f1m::log().line("plugin %s: its image does not read (error %lu); unloaded", name.c_str(), GetLastError());
+            FreeLibrary(m);
+            return 1;
+        }
+        const auto begin = reinterpret_cast<uintptr_t>(image.lpBaseOfDll);
+        f1m::plugins().loaded(entry, begin, begin + image.SizeOfImage);
     }
-    const auto begin = reinterpret_cast<uintptr_t>(image.lpBaseOfDll);
-    f1m::plugins().loaded(entry, begin, begin + image.SizeOfImage);
     DWORD fault = 0;
     int rc = guarded_load(load, f1m::host_for(name.c_str()), &fault);
     if (fault) {
@@ -940,7 +942,8 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
     } else if (rc != 0) {
         f1m::log().line("plugin %s: swofty_f1m_plugin_load returned %d; unloaded", name.c_str(), rc);
     } else {
-        f1m::log().line("plugin %s: loaded (%s %s)", name.c_str(), entry->addon.c_str(), entry->version.c_str());
+        f1m::log().line("plugin %s: loaded%s", name.c_str(),
+                        entry ? (" (" + entry->addon + " " + entry->version + ")").c_str() : "");
         return 0;
     }
     size_t dropped = f1m::core().unserve_where([m](void *fn) {
@@ -959,6 +962,10 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
         guarded_unload(unload, &ufault);
         if (ufault)
             f1m::log().line("plugin %s: faulted in swofty_f1m_plugin_unload too (0x%08lx)", name.c_str(), ufault);
+    }
+    if (!entry) {
+        FreeLibrary(m);
+        return 1;
     }
     f1m::core().release({}, entry->addon);
     f1m::plugins().unloaded(entry);

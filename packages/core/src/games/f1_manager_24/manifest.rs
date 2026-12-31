@@ -168,16 +168,24 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native: Vec<String>,
     /// The DLLs it ships; they are placed with the native core while the addon is on.
-    #[serde(default, skip_serializing_if = "Operations::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "api_only",
+        skip_serializing_if = "Operations::is_empty"
+    )]
     pub operations: Operations,
     /// The addons that must not be on with it, as F1 25's `conflicts` without `touches`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "api_only", skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Conflict>,
     /// Addon ids or `*` patterns to build before it, as F1 25's `load_after`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "api_only", skip_serializing_if = "Vec::is_empty")]
     pub load_after: Vec<String>,
     /// The program it runs beside the launcher, with its pages, as F1 25's `launcher` without `build`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "api_only",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub launcher: Option<Launcher>,
     /// Which of the container sets in `paks/` a `pak` addon mounts for which values of its `choice` options. Without
     /// it every set is mounted; with it only the listed sets whose `when` all hold, and a set the list leaves out
@@ -187,6 +195,20 @@ pub struct Manifest {
     /// What the addon is for, as F1 25's `category`; one this launcher doesn't know reads as none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<Value>,
+}
+
+/// A field only the API reads ([`super::native::API_ENV`]). Without it, whatever the field holds is passed over, as a
+/// launcher that doesn't know the field does.
+fn api_only<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + serde::de::DeserializeOwned,
+{
+    let value = Value::deserialize(deserializer)?;
+    if !super::native::api_on() {
+        return Ok(T::default());
+    }
+    serde_json::from_value(value).map_err(serde::de::Error::custom)
 }
 
 impl Manifest {
@@ -475,6 +497,7 @@ mod tests {
 
     #[test]
     fn a_launcher_program_is_checked_as_f1_25s_and_its_build_is_refused() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let with = |launcher: Value| manifest(serde_json::json!({ "launcher": launcher }));
         let ok = with(serde_json::json!({ "program": { "linux": "bin/tool" }, "imports": ["zip"] }));
         ok.check().unwrap();
@@ -647,6 +670,7 @@ mod tests {
 
     #[test]
     fn plugins_are_accepted_and_carried_by_the_listing() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let m = manifest(serde_json::json!({
             "native": ["game"],
             "operations": { "native": [{ "dll": "native/x.dll" }] },
@@ -662,6 +686,7 @@ mod tests {
 
     #[test]
     fn an_addon_with_a_dll_is_never_cosmetic() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let cosmetic = serde_json::json!({ "category": "performance" });
         assert_eq!(manifest(cosmetic).listing().multiplayer(), Multiplayer::Cosmetic);
         let shipped = manifest(serde_json::json!({
@@ -674,6 +699,7 @@ mod tests {
 
     #[test]
     fn plugins_and_conflicts_this_game_cannot_take_are_refused() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let refused = |extra: Value| manifest(extra).check().unwrap_err().to_string();
         let dll = |dll: &str| serde_json::json!({ "operations": { "native": [{ "dll": dll }] } });
         assert!(refused(dll("../x.dll")).contains("not a path inside"));
@@ -694,6 +720,7 @@ mod tests {
 
     #[test]
     fn a_plugin_the_manifest_lists_must_be_in_the_folder() {
+        crate::games::f1_manager_24::native::switch_api_on_for_test();
         let dir = std::env::temp_dir().join(format!("swofty-f1m-plugin-manifest-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(dir.join("native")).unwrap();
@@ -751,5 +778,34 @@ mod tests {
         std::fs::write(dir.join("paks/RS.ucas"), b"x").unwrap();
         m.check_sets(&dir).unwrap();
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn with_the_api_off_a_launcher_program_is_passed_over_as_main_passes_over_the_field() {
+        let m = manifest(
+            serde_json::json!({ "launcher": { "program": { "linux": "bin/tool" }, "build": true } }),
+        );
+        m.check().unwrap();
+        assert_eq!(m.launcher, None);
+        assert!(m.listing().launcher.is_none());
+        assert!(!<Manifest as crate::games::store::Shelved>::starts_off(&m));
+        assert!(<Manifest as crate::games::store::Shelved>::home(Path::new("data")).is_none());
+    }
+
+    #[test]
+    fn with_the_api_off_a_manifest_main_takes_is_not_refused_for_what_only_the_api_reads() {
+        for extra in [
+            serde_json::json!({ "operations": { "database": [] } }),
+            serde_json::json!({ "operations": { "native": [{ "dll": "../x.dll", "early": true }] } }),
+            serde_json::json!({ "conflicts": [{ "id": "*", "touches": "db:x" }] }),
+            serde_json::json!({ "load_after": "not a list", "launcher": 1 }),
+        ] {
+            let mut extra = extra;
+            extra["category"] = "performance".into();
+            let m = manifest(extra);
+            m.check().unwrap();
+            assert!(m.operations.is_empty() && m.conflicts.is_empty() && m.load_after.is_empty());
+            assert_eq!(m.listing().multiplayer(), Multiplayer::Cosmetic);
+        }
     }
 }

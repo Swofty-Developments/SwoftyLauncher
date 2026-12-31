@@ -127,6 +127,10 @@ public:
     Status take(std::string_view capability);
     // Whether the launcher started this game for a multiplayer room.
     bool in_room() const { return grant() && !grant()->capabilities.empty(); }
+    // The launcher switched the API on for this start (ON_DEMAND in arm.json).
+    bool api_on() const { return inputs_.on_demand; }
+    // Whether the DLL `name` may load: with the API on only one plugins.json lists.
+    bool may_load(std::string_view name) const;
     // Refused for a call that `addon` may not make in the room this game was started for; ok without a room.
     Status room_allows(std::string_view capability, std::string_view method, std::string_view addon) const;
     // Whose a call that changes the career or its slots is: `addon`'s, or nobody's in a multiplayer room.

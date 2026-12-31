@@ -1051,6 +1051,7 @@ static void relay()
            "without the api another addon's call reaches what the room's launcher serves");
     module.text("{\"reply\": " + std::to_string(other["call"]["id"].as_int()) + ", \"status\": \"ok\"}");
     expect(json(page.message())["id"].as_int() == 8, "and is answered");
+    expect(c.may_load("by-hand.dll"), "without the api a DLL plugins.json does not list loads");
     a = call(page, 9, ID, "plugin:swofty.none", "x", "null");
     expect(a["status"].as_string() == "unavailable", "a name nobody serves is unavailable");
     page.text("{\"id\": 4, \"addon\": \"" + ID +
@@ -1128,6 +1129,7 @@ static void relay_in_a_room_with_the_api()
     auto a = json(page.message());
     expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "not in a room"),
            "what the room's launcher serves is for the room's addon only");
+    expect(!c.may_load("by-hand.dll"), "with the api a DLL plugins.json does not list is not loaded");
     c.stop();
     f1m::log().close();
 }

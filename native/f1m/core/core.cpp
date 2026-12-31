@@ -529,6 +529,8 @@ Status Core::take(std::string_view capability)
     return table_.status(capability);
 }
 
+bool Core::may_load(std::string_view name) const { return !api_on() || plugins().named(name); }
+
 Status Core::room_allows(std::string_view capability, std::string_view method, std::string_view addon) const
 {
     if (!inputs_.on_demand || !in_room() || addon == ROOM_ADDON)

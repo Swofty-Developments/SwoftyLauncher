@@ -38,7 +38,7 @@ impl Shelved for Manifest {
     }
 
     fn home(root: &Path) -> Option<std::sync::Arc<dyn crate::addons::home::Home>> {
-        Some(std::sync::Arc::new(Store::new(root)))
+        super::native::api_on().then(|| std::sync::Arc::new(Store::new(root)) as _)
     }
 
     fn stop_program(id: &str) {
@@ -80,7 +80,11 @@ impl Shelved for Manifest {
     fn not_ready(&self, dir: &Path) -> Vec<crate::games::NotReady> {
         let mut why = super::tracks::not_ready(dir);
         why.extend(super::pak_import::not_ready(dir));
-        if !super::native::api_on() && !self.operations.is_empty() {
+        let ships_a_dll = || {
+            crate::read_json::<super::build::addons::Declared>(&dir.join(crate::manifest::MANIFEST_FILE))
+                .is_ok_and(|d| !d.operations.is_empty())
+        };
+        if !super::native::api_on() && ships_a_dll() {
             why.push(crate::games::NotReady::NativePlugin);
         }
         why

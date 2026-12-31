@@ -503,9 +503,11 @@ impl Folder {
                 swofty_addon::game::F1_MANAGER_24.id
             )));
         }
-        let declared: Declared = crate::read_json(&dir.join(crate::manifest::MANIFEST_FILE))?;
-        check_declared(id, &declared.operations, &declared.conflicts)?;
-        check_plugin_files(id, &declared.operations, &dir)?;
+        if crate::games::f1_manager_24::native::api_on() {
+            let declared: Declared = crate::read_json(&dir.join(crate::manifest::MANIFEST_FILE))?;
+            check_declared(id, &declared.operations, &declared.conflicts)?;
+            check_plugin_files(id, &declared.operations, &dir)?;
+        }
         let (kinds, _) = kinds(m.kind.as_ref());
         let set = self.dir.join(ADDON_DATA_DIR).join(id).join(OPTIONS_FILE);
         let saved = match crate::read_json::<Value>(&set) {

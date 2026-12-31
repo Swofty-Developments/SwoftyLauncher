@@ -80,7 +80,7 @@ SwoftyF1mStatus game_subscribe(const char *event, SwoftyF1mEventFn fn, void *use
         return to_c(s);
     if (!event || !*event || !fn)
         return to_c(Status::refused("a subscription needs an event and a function"));
-    if (const auto cap = capability_of_event(event); !cap.empty())
+    if (const auto cap = capability_of_event(event); !cap.empty() && core().api_on())
         if (Status on = core().take(cap); !on.ok())
             return to_c(on);
     uint32_t t = core().subscribe(event, fn, user);
@@ -112,7 +112,8 @@ const char *game_session_nonce()
     const Plugin *from = CALLER;
     const Grant *g = core().grant();
     // It lets a connection serve and speak as the launcher, so in a room only the room's addon has it.
-    return intern(g && (!core().in_room() || (from && from->addon == ROOM_ADDON)) ? g->nonce : std::string());
+    const bool mine = !core().api_on() || !core().in_room() || (from && from->addon == ROOM_ADDON);
+    return intern(g && mine ? g->nonce : std::string());
 }
 
 int game_granted(const char *capability)

@@ -4451,3 +4451,20 @@ fn with_the_api_off_a_build_takes_nothing_from_what_only_the_api_reads() {
     let ids: Vec<&str> = registry.addons.iter().map(|a| a.id.as_str()).collect();
     assert_eq!(ids, ["a.first", "z.base"]);
 }
+
+#[test]
+fn with_the_api_off_an_installed_addon_is_not_refused_over_its_dlls_or_conflicts() {
+    let t = Tree::new("api-off-load");
+    t.addon(
+        "a.one",
+        "ui".into(),
+        json!({
+            "operations": { "native": [{ "dll": "missing.dll", "early": true }] },
+            "conflicts": [{ "id": "*", "touches": "db:x" }],
+        }),
+    );
+    t.enable(&["a.one"]);
+    let (on, left) = Folder::new(&t.data()).on();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(on.len(), 1);
+}

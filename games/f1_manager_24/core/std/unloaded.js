@@ -11,9 +11,9 @@ define(["require", "exports", "../lib/log", "../lib/game"], function (require, e
     const FOCUS_PRIORITY = "project/utils/VoltaModuleFocusPriority";
     const EVENT = "career.load_failed";
     const NO_BACKUP_EVENT = "career.no_backup";
-    const TITLE = "The career didn't load";
+    const TITLE = "The room's career didn't load";
     const RESTORED = "The career you had open is back, and none of your saves were changed.";
-    const LOST = "Don't save: this game now holds another career's data. Autosave is off. Quit to the main menu and load your own career.";
+    const LOST = "Don't save: this game now holds the room's data. Autosave is off. Quit to the main menu and load your own career.";
     const NO_BACKUP_TITLE = "Your career couldn't be backed up";
 
     let m = null;
