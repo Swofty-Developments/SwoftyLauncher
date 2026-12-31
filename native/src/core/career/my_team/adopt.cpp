@@ -19,6 +19,8 @@
 
 #include <windows.h>
 
+#include <swofty/game/live.hpp>
+#include <swofty/game/teams.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
@@ -1746,6 +1748,17 @@ private:
 AdoptGuard guard;
 
 }
+
+namespace tl = team_info_logic;
+namespace g = swofty::game;
+static_assert(offsetof(g::EntrantsSystem, team_sets) == tl::TEAM_SETS && sizeof(g::TeamSetRef) == tl::SET_STRIDE &&
+              offsetof(g::TeamSetRef, slots) == tl::SET_SLOTS && offsetof(g::TeamSlots, begin) == tl::SLOTS_BEGIN &&
+              offsetof(g::TeamSlots, end) == tl::SLOTS_END && sizeof(g::TeamSlot) == tl::SLOT_STRIDE &&
+              offsetof(g::TeamSlot, record) == tl::SLOT_RECORD);
+static_assert(offsetof(g::TeamRecord, display_name) == tl::NAME &&
+              offsetof(g::TeamRecord, display_name_short) == tl::SHORT_NAME &&
+              offsetof(g::TeamRecord, primary_colour) == tl::PRIMARY &&
+              offsetof(g::TeamRecord, secondary_colour) == tl::SECONDARY && offsetof(g::TeamRecord, ui_team_colour) == tl::MENU);
 
 int team(SwoftyMyTeamInfo *out)
 {

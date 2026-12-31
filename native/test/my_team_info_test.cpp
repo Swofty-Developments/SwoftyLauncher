@@ -5,7 +5,6 @@
 #include <initializer_list>
 
 namespace tl = career::my_team::team_info_logic;
-namespace g = swofty::game;
 
 static int failures;
 
@@ -31,27 +30,35 @@ bool read(uintptr_t at, void *to, size_t n)
 
 template <class T> uintptr_t addr(T &v) { return reinterpret_cast<uintptr_t>(&v); }
 
+template <class T> void put(unsigned char *at, T v) { std::memcpy(at, &v, sizeof v); }
+
 struct World {
-    g::EntrantsSystem entrants{};
-    g::TeamSlots slots[2]{};
-    g::TeamSlot entries[2][2]{};
-    g::TeamRecord records[2]{};
+    unsigned char entrants[0x300]{};
+    unsigned char slots[2][0x18]{};
+    unsigned char entries[2][2 * tl::SLOT_STRIDE]{};
+    unsigned char records[2][0x580]{};
     char name[32] = "Apex Racing";
     char lang[32] = "team_name_ferrari";
 
     World()
     {
         for (int kind = 0; kind < 2; kind++) {
-            entries[kind][1].record = &records[kind];
-            slots[kind].begin = entries[kind];
-            slots[kind].end = entries[kind] + 2;
-            entrants.team_sets[kind].slots = &slots[kind];
-            records[kind].primary_colour = int32_t(0xff2d00e8u);
-            records[kind].secondary_colour = int32_t(0xff332211u);
-            records[kind].ui_team_colour = int32_t(0xfff000a0u);
+            put(entries[kind] + tl::SLOT_STRIDE + tl::SLOT_RECORD, addr(records[kind]));
+            put(slots[kind] + tl::SLOTS_BEGIN, addr(entries[kind]));
+            put(slots[kind] + tl::SLOTS_END, addr(entries[kind]) + sizeof entries[kind]);
+            put(entrants + tl::TEAM_SETS + kind * tl::SET_STRIDE + tl::SET_SLOTS, addr(slots[kind]));
+            put(records[kind] + tl::PRIMARY, 0xff2d00e8u);
+            put(records[kind] + tl::SECONDARY, 0xff332211u);
+            put(records[kind] + tl::MENU, 0xfff000a0u);
         }
-        records[0].display_name = records[0].display_name_short = lang;
-        records[1].display_name = records[1].display_name_short = name;
+        names(0, lang);
+        names(1, name);
+    }
+
+    void names(int kind, char *text)
+    {
+        put(records[kind] + tl::NAME, reinterpret_cast<uintptr_t>(text));
+        put(records[kind] + tl::SHORT_NAME, reinterpret_cast<uintptr_t>(text));
     }
 };
 
@@ -87,7 +94,7 @@ int main()
     long_name[62] = '\xc3';
     long_name[63] = '\xa9';
     long_name[79] = 0;
-    w.records[1].display_name = long_name;
+    w.names(1, long_name);
     info = {};
     tl::fill(info, addr(w.entrants), CREATED, read);
     CHECK(std::strlen(info.team_name) == 62, "a long name is cut before a split UTF-8 sequence");

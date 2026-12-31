@@ -38,12 +38,12 @@ struct Team {
     std::string data_group;
     std::string label;
     std::string name;
-    // A created team's short name; empty for a database team.
+    // A created team's short name, for a new team the same string as name; empty for a database team.
     std::string short_name;
     // 0xRRGGBB; all 0 when has_colours() is false.
     uint32_t primary_colour = 0;
     uint32_t secondary_colour = 0;
-    // The colour the game's menus and result bars draw for the team.
+    // The team's menu colour.
     uint32_t menu_colour = 0;
     bool adopted() const { return (flags & SWOFTY_MY_TEAM_EXISTING) != 0; }
     bool has_colours() const { return (flags & SWOFTY_MY_TEAM_COLOURS) != 0; }
