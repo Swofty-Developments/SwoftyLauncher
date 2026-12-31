@@ -8,7 +8,7 @@ Every value below is the stock value of the shipping database. Meanings come fro
 None of these values has been changed in game yet. A row counts for the whole game, so it also changes the modes your addon doesn't touch. For your own season add rows of its own, and leave the game's rows as they are.
 :::
 
-Almost everything is in `driver_market.driver_market.DataGroup_N`. It has two rows, `2025` and `2026`, one per season a career can start in. The paths below start inside such a row.
+Almost everything is in `driver_market.driver_market.DataGroup_N`. It has two rows, `2025` and `2026`, one per season a career can start in. The paths below start inside such a row, except the ones that start with `driver_contracts` or `driver_market`.
 
 ## Retirements
 
