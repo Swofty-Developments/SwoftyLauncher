@@ -669,7 +669,7 @@ private:
     static void merge_wheel_values(const Car &u, SwoftyLiveCar &c, SwoftyLiveCarDetail &d, uint64_t now)
     {
         auto fresh = [now](uint64_t at) { return at && now - at <= STALE_MS; };
-        auto any = [](const uint8_t(&v)[4]) { return v[0] || v[1] || v[2] || v[3]; };
+        auto any = [](const uint8_t (&v)[4]) { return v[0] || v[1] || v[2] || v[3]; };
         if (fresh(u.damage_at)) {
             if (!(d.have & SWOFTY_LIVE_HAVE_PART_DAMAGE)) {
                 d.front_wing_damage[0] = u.wing_left;
