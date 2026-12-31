@@ -427,11 +427,18 @@ def cmd_add(a):
     print(f'added {a.table} {row_key(a.table, r)}')
 
 
+def checked_rows(table):
+    rows, errors = read_table(table)
+    if errors:
+        raise SystemExit('\n'.join(errors))
+    return rows
+
+
 def cmd_set(a):
     cols, _ = TABLES[a.table]
     sets, appends = parse_assign(a.assign, cols)
     with locked():
-        rows, errs = read_table(a.table)
+        rows = checked_rows(a.table)
         r = find_row(a.table, rows, a.key)
         if not r:
             raise SystemExit(f'no {a.table} row {a.key}')
@@ -471,7 +478,7 @@ def cmd_find(a):
 
 def cmd_claim(a, release=False):
     with locked():
-        rows, _ = read_table('subsystems')
+        rows = checked_rows('subsystems')
         r = find_row('subsystems', rows, a.subsystem)
         if not r:
             raise SystemExit(f'no subsystem {a.subsystem}')
@@ -630,8 +637,8 @@ def cmd_verify(a):
     if e:
         raise SystemExit('refused:\n  ' + '\n  '.join(e))
     with locked():
-        rows, _ = read_table('verify')
-        n = next_verify_id(a.agent, rows, read_table('verify_ranges')[0])
+        rows = checked_rows('verify')
+        n = next_verify_id(a.agent, rows, checked_rows('verify_ranges'))
         r['notes'] = f'V{n:04d} ' + r['notes']
         import binding_record
         rec = binding_record.Store.get().by_item(a.item)
@@ -673,7 +680,7 @@ def cmd_import(a):
     cols, _ = TABLES[a.table]
     added = skipped = 0
     with locked():
-        rows, _ = read_table(a.table)
+        rows = checked_rows(a.table)
         for line in open(a.file):
             c = line.rstrip('\n').split('\t')
             if c == cols or len(c) != len(cols):
@@ -697,7 +704,7 @@ def export_tree(out):
     import shutil
     os.makedirs(os.path.join(out, 'structs'))
     for t, (cols, key) in TABLES.items():
-        rows, _ = read_table(t)
+        rows = checked_rows(t)
         if key and key[0] == 'addr':
             rows = sorted(rows, key=lambda r: int(r['addr'], 16))
         elif key:
