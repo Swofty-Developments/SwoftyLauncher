@@ -5,48 +5,73 @@
 | Page | Contents |
 |---|---|
 | [File format](/reference/gamedb/format) | Header, records, key hashing, value masking, value types, path naming, row counts, datasets |
-| [Hint and tutorial tables](/reference/gamedb/help-tables) | Hints, tutorials, help pages and track facts: how many there are and where they show |
-| [Game mode and session tables](/reference/gamedb/game-mode-tables) | The 14 setup modes and their switches, session lengths and points, with the stock values |
-| [Story mode tables](/reference/gamedb/story-tables) | The chapters, races, objectives and modifiers of the story mode |
-| [Car setup tables](/reference/gamedb/setup-tables) | Slider ranges and steps, and the setups per car package for the player and the AI, with the stock values |
-| [Option and difficulty tables](/reference/gamedb/option-tables) | The settings of the game: values, defaults, presets and when an option is locked |
 | [How the game reads it](/reference/gamedb/reading) | The lookup API in `F1_25.exe`, row counts, label lookups, missing-key crashes |
-| [Grid tables](/reference/gamedb/entrant-tables) | The line-ups of the game: how many cars, which drivers, and which line-up belongs to which mode |
-| [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
-| [Condition tables](/reference/gamedb/condition-tables) | The conditions behind emails, interviews and events, and every kind of game value they can ask for |
+| [Tools](/reference/gamedb/tools) | The formats crate, the launcher's database stage, the Python tools |
 | [Modding recipes](/reference/gamedb/recipes) | Editing values, adding rows, grid size, adding a track, checking a build |
 | [Limits you can change](/reference/gamedb/limit-tables) | Limits of the game that are plain values in the database, with the stock values and what else a higher limit needs |
-| [Driver market tables](/reference/gamedb/driver-market-tables) | Retirements, firings, free drivers, team ratings and secret meetings, with the stock values |
-| [Team owner tables](/reference/gamedb/owner-tables) | The team owner of My Team: experience, perks, specialisations and background, with the stock values |
-| [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
-| [Damage and mistake tables](/reference/gamedb/damage-tables) | Damage levels, garage repairs, and the spins, lock-ups and faults of the AI per track, with the stock values |
-| [Practice programme tables](/reference/gamedb/practice-tables) | Targets of the practice programmes per track and season, and the passive objectives, with the stock values |
-| [AI behaviour tables](/reference/gamedb/ai-behaviour-tables) | How an AI car overtakes, defends, uses its battery, starts a race and makes mistakes |
-| [Race highlight tables](/reference/gamedb/highlight-tables) | Which moments the game picks for the highlights after a race, and the beauty shots per track, with the stock values |
-| [Tools](/reference/gamedb/tools) | The formats crate, the launcher's database stage, the Python tools |
-| [Track setting tables](/reference/gamedb/track-setting-tables) | Laps, fuel, pit stop, tyres and ERS per track, and how the data sets build on each other, with the stock values |
-| [Career calendar tables](/reference/gamedb/calendar-tables) | Race dates, season lengths, career seasons and activities, with the stock values |
-| [Championship and trophy tables](/reference/gamedb/championship-tables) | The championships and careers of the game, their calendars, and the trophies |
-| [Rivalry tables](/reference/gamedb/rivalry-tables) | When a career rivalry starts, how it grows and when it is won, with the stock values |
-| [Invitational event tables](/reference/gamedb/invitational-tables) | The invitational events of the career: kinds, tracks, time limits and settings, with the stock values |
-| [Menu scene and showroom tables](/reference/gamedb/menu-scene-tables) | The rooms, cameras and lights behind the menus, the poses, the showroom and the videos |
-| [Driver and AI tables](/reference/gamedb/driver-ai-tables) | Ratings, how they become driving, AI form in a race, practice runs and assists, with the stock values |
-| [Rule profile tables](/reference/gamedb/rule-profile-tables) | Which rules count in practice, qualifying, a race and a formation lap, and the names of all infringements and penalties |
 | [Table catalogue](/reference/gamedb/catalogue) | Every table family with row counts and scope (generated) |
-| [Department event tables](/reference/gamedb/department-event-tables) | The events of a career team's departments: how often they come, their outcomes and follow-ups |
-| [Resource point tables](/reference/gamedb/resource-point-tables) | Start points per team, points per practice programme and driver perks, with the stock values |
-| [Upgrade tables](/reference/gamedb/upgrade-tables) | Research and development: the cost, time and effect of upgrades per team, rule changes and engine suppliers, with the stock values |
-| [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
-| [Driving display tables](/reference/gamedb/display-tables) | Proximity arrows, warnings, colours of the racing line, the rear light and the reset to the track, with the stock values |
 | [Key schema](/reference/gamedb/schema) | Fields, types and examples for the main tables (generated) |
-| [Attribute and effect tables](/reference/gamedb/effect-tables) | The attributes a career keeps, and the triggers, mods and effects that change them |
-| [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
-| [Specialist tables](/reference/gamedb/specialist-tables) | The six specialists of the career: perks, relationship and the success of the AI drivers, with the stock values |
-| [Sponsor loyalty tables](/reference/gamedb/sponsor-tables) | Places for decals per level, income per decal, and the loyalty levels of the sponsors in My Team |
+
+## Career
+
+| Page | Contents |
+|---|---|
+| [Career calendar tables](/reference/gamedb/calendar-tables) | Race dates, season lengths, career seasons and activities, with the stock values |
 | [Career money tables](/reference/gamedb/career-money-tables) | Start money, budgets, sponsor and contract money, team renown and driver recognition, with the stock values |
 | [Contract tables](/reference/gamedb/contract-tables) | Offers and counteroffers for drivers and sponsors, what a driver expects of a team, and quick practice, with the stock values |
+| [Driver market tables](/reference/gamedb/driver-market-tables) | Retirements, firings, free drivers, team ratings and secret meetings, with the stock values |
+| [Email and interview tables](/reference/gamedb/email-interview-tables) | Career emails, their moments and conditions, and the interview settings, with the stock values |
+| [Condition tables](/reference/gamedb/condition-tables) | The conditions behind emails, interviews and events, and every kind of game value they can ask for |
+| [Attribute and effect tables](/reference/gamedb/effect-tables) | The attributes a career keeps, and the triggers, mods and effects that change them |
+| [Objective and accolade tables](/reference/gamedb/objective-tables) | Objectives per race length and the career accolades of drivers and teams, with the stock values |
+| [Rivalry tables](/reference/gamedb/rivalry-tables) | When a career rivalry starts, how it grows and when it is won, with the stock values |
+| [Invitational event tables](/reference/gamedb/invitational-tables) | The invitational events of the career: kinds, tracks, time limits and settings, with the stock values |
+
+## My Team
+
+| Page | Contents |
+|---|---|
+| [Team owner tables](/reference/gamedb/owner-tables) | The team owner of My Team: experience, perks, specialisations and background, with the stock values |
 | [Facility tables](/reference/gamedb/facility-tables) | My Team facilities, their workforce, and the prices and running costs of the three-level facilities, with the stock values |
+| [Upgrade tables](/reference/gamedb/upgrade-tables) | Research and development: the cost, time and effect of upgrades per team, rule changes and engine suppliers, with the stock values |
+| [Resource point tables](/reference/gamedb/resource-point-tables) | Start points per team, points per practice programme and driver perks, with the stock values |
+| [Department event tables](/reference/gamedb/department-event-tables) | The events of a career team's departments: how often they come, their outcomes and follow-ups |
+| [Specialist tables](/reference/gamedb/specialist-tables) | The six specialists of the career: perks, relationship and the success of the AI drivers, with the stock values |
+| [Sponsor loyalty tables](/reference/gamedb/sponsor-tables) | Places for decals per level, income per decal, and the loyalty levels of the sponsors in My Team |
+
+## Race weekend
+
+| Page | Contents |
+|---|---|
+| [Game mode and session tables](/reference/gamedb/game-mode-tables) | The setup modes and their switches, session lengths and points, with the stock values |
+| [Race tables](/reference/gamedb/race-tables) | Penalties, safety car, red flag, damage, breakdowns, pit stops and tyre wear, with the stock values |
+| [Rule profile tables](/reference/gamedb/rule-profile-tables) | Which rules count in practice, qualifying, a race and a formation lap, and the names of all infringements and penalties |
+| [Track setting tables](/reference/gamedb/track-setting-tables) | Laps, fuel, pit stop, tyres and ERS per track, and how the data sets build on each other, with the stock values |
+| [Tyre tables](/reference/gamedb/tyre-tables) | Tyre ranges, compounds per track, sets per session, required tyres and stops, with the stock values |
+| [Damage and mistake tables](/reference/gamedb/damage-tables) | Damage levels, garage repairs, and the spins, lock-ups and faults of the AI per track, with the stock values |
+| [Practice programme tables](/reference/gamedb/practice-tables) | Targets of the practice programmes per track and season, and the passive objectives, with the stock values |
+
+## Grids, drivers and setups
+
+| Page | Contents |
+|---|---|
+| [Grid tables](/reference/gamedb/entrant-tables) | The line-ups of the game: how many cars, which drivers, and which line-up belongs to which mode |
+| [Driver and AI tables](/reference/gamedb/driver-ai-tables) | Ratings, how they become driving, AI form in a race, practice runs and assists, with the stock values |
+| [AI behaviour tables](/reference/gamedb/ai-behaviour-tables) | How an AI car overtakes, defends, uses its battery, starts a race and makes mistakes |
+| [Car setup tables](/reference/gamedb/setup-tables) | Slider ranges and steps, and the setups per car package for the player and the AI, with the stock values |
+| [Championship and trophy tables](/reference/gamedb/championship-tables) | The championships and careers of the game, their calendars, and the trophies |
+
+## Menus, options and story
+
+| Page | Contents |
+|---|---|
+| [Option and difficulty tables](/reference/gamedb/option-tables) | The settings of the game: values, defaults, presets and when an option is locked |
+| [Hint and tutorial tables](/reference/gamedb/help-tables) | Hints, tutorials, help pages and track facts: how many there are and where they show |
+| [Driving display tables](/reference/gamedb/display-tables) | Proximity arrows, warnings, colours of the racing line, the rear light and the reset to the track, with the stock values |
+| [Race highlight tables](/reference/gamedb/highlight-tables) | Which moments the game picks for the highlights after a race, and the beauty shots per track, with the stock values |
+| [Menu scene and showroom tables](/reference/gamedb/menu-scene-tables) | The rooms, cameras and lights behind the menus, the poses, the showroom and the videos |
 | [Scene and team boss tables](/reference/gamedb/scene-tables) | The team boss per team and season, the scenes the game picks at random, and what a scene loads |
+| [Story mode tables](/reference/gamedb/story-tables) | The chapters, races, objectives and modifiers of the story mode |
 
 To change the database from an addon, follow [Game database](/reference/data/database); [Database operations](/reference/ops/database) lists every operation.
 
