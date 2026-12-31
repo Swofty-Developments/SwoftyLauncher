@@ -41,8 +41,9 @@ constexpr size_t SCAN_BYTES = 0x4000;
 constexpr size_t OUTER_SCAN_BYTES = 0x10000;
 constexpr DWORD TEB_STACK_BASE = 0x08, TEB_STACK_ALLOCATION = 0x1478;
 constexpr int MODULE_WALK_CAP = 1024;
-// The stack a whole record and a fault inside it may take, and the stack the few lines written without one take.
-constexpr uint64_t RECORD_ROOM = 8192, LINE_ROOM = 2048;
+// The stack a whole record may take, under what an overflow with nothing reserved leaves a handler (8008 bytes on a
+// Windows runner), and the stack the few lines written without one take.
+constexpr uint64_t RECORD_ROOM = 6144, LINE_ROOM = 2048;
 
 HANDLE g_file = INVALID_HANDLE_VALUE;
 std::atomic<HANDLE> g_flag{INVALID_HANDLE_VALUE};
