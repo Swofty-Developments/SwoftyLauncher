@@ -330,6 +330,7 @@ export default {
                 { text: "Tyre tables", link: "/reference/gamedb/tyre-tables", icon: "file" },
                 { text: "Key schema", link: "/reference/gamedb/schema", icon: "file" },
                 { text: "Objective and accolade tables", link: "/reference/gamedb/objective-tables", icon: "file" },
+                { text: "Specialist tables", link: "/reference/gamedb/specialist-tables", icon: "file" },
                 { text: "Career money tables", link: "/reference/gamedb/career-money-tables", icon: "file" },
               ],
             },
