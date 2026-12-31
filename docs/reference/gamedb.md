@@ -35,6 +35,7 @@
 | [Team owner tables](/reference/gamedb/owner-tables) | The team owner of My Team: experience, perks, specialisations and background, with the stock values |
 | [Facility tables](/reference/gamedb/facility-tables) | My Team facilities, their workforce, and the prices and running costs of the three-level facilities, with the stock values |
 | [Upgrade tables](/reference/gamedb/upgrade-tables) | Research and development: the cost, time and effect of upgrades per team, rule changes and engine suppliers, with the stock values |
+| [Engine supplier tables](/reference/gamedb/engine-supplier-tables) | How the engine suppliers get better over a career: start ratings, upgrades, delivery dates and rule changes |
 | [Resource point tables](/reference/gamedb/resource-point-tables) | Start points per team, points per practice programme and driver perks, with the stock values |
 | [Department event tables](/reference/gamedb/department-event-tables) | The events of a career team's departments: how often they come, their outcomes and follow-ups |
 | [Specialist tables](/reference/gamedb/specialist-tables) | The six specialists of the career: perks, relationship and the success of the AI drivers, with the stock values |

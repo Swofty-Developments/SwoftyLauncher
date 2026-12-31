@@ -355,6 +355,7 @@ export default {
                     { text: "Team owner tables", link: "/reference/gamedb/owner-tables", icon: "file" },
                     { text: "Facility tables", link: "/reference/gamedb/facility-tables", icon: "file" },
                     { text: "Upgrade tables", link: "/reference/gamedb/upgrade-tables", icon: "file" },
+                    { text: "Engine supplier tables", link: "/reference/gamedb/engine-supplier-tables", icon: "file" },
                     { text: "Resource point tables", link: "/reference/gamedb/resource-point-tables", icon: "file" },
                     { text: "Department event tables", link: "/reference/gamedb/department-event-tables", icon: "file" },
                     { text: "Specialist tables", link: "/reference/gamedb/specialist-tables", icon: "file" },
