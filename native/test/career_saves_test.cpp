@@ -554,7 +554,7 @@ static std::string why_of(cs::Index &ix, const std::string &career, const std::s
 static void calendar_hash()
 {
     namespace ch = career::calendar_hash;
-    expect(ch::name_hash("a") == 0xe40c292cu && ch::name_hash("austria") == 0xa340d9d0u, "the name hash is FNV-1a-32");
+    expect(ch::name_hash("a") == 0xe40c292cu && ch::name_hash("austria") == 0xa342d090u, "the name hash is FNV-1a-32");
     ch::Rows rows{{0, {"austria"}}, {1, {"baku"}}, {2, {"w2"}}, {3, {"w3"}}, {4, {"w4"}}, {5, {"w5"}}};
     const uint32_t austria = ch::name_hash("austria"), gone = ch::name_hash("gone");
     ch::Saved saved{{0, austria}, {1, 11}, {2, 12}, {3, 13}, {4, 14}, {900, gone}, {555, 77}};
