@@ -344,6 +344,13 @@ impl Shell {
                 .autohide(false);
             self.addons.toasts.push(note);
         }
+        if let Some(text) = self.launching.stock_cars_warning(&self.store) {
+            crate::app::app_log::note(&format!("play: {text}"));
+            let note = Notification::warning(text)
+                .title(crate::services::play_checks::stock_cars_title())
+                .autohide(false);
+            self.addons.toasts.push(note);
+        }
         if let Some(text) = self.launching.missing_entrants_warning(&self.store) {
             crate::app::app_log::note(&format!("play: {text}"));
             let note = Notification::warning(text)

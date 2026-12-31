@@ -2800,5 +2800,7 @@
   "Misc": "Разное",
   "Subcategories": "Подкатегории",
   "Liveries, Team packs…": "Ливреи, наборы команд…",
-  "Its DLL isn't available in F1 Manager yet, so it plays without it": "Его DLL пока недоступна в F1 Manager, поэтому он работает без неё"
+  "Its DLL isn't available in F1 Manager yet, so it plays without it": "Его DLL пока недоступна в F1 Manager, поэтому он работает без неё",
+  "Some teams drive a standard car": "Некоторые команды выступают на стандартной машине",
+  "{addon}: {teams} drives a standard car because the game has no free car slot; turn off a season you don't need right now to get its own car back.": ["{addon}: {teams} — стандартная машина, потому что в игре нет свободного слота для машин; отключите ненужный сейчас сезон, чтобы вернуть свою машину.", "{addon}: {teams} — стандартная машина, потому что в игре нет свободного слота для машин; отключите ненужный сейчас сезон, чтобы вернуть свои машины.", "{addon}: {teams} — стандартная машина, потому что в игре нет свободного слота для машин; отключите ненужный сейчас сезон, чтобы вернуть свои машины."]
 }

@@ -5,7 +5,7 @@
 //! the last ones, marked "as of your last session", and nothing depends on
 //! them. Every field is optional and an unknown one is ignored.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -234,6 +234,30 @@ pub struct IdLeftOut {
     pub lists: u64,
 }
 
+/// The add-on of each team whose car keeps another package for want of an id, when that set is not the one
+/// `told` holds, which it then replaces; only add-ons still in `order` count. Empty when there is nothing new
+/// to say.
+pub fn stock_car_news(
+    cars: &BTreeMap<String, Vec<String>>,
+    order: &[String],
+    told: &mut BTreeSet<String>,
+) -> Vec<(String, Vec<String>)> {
+    let cars: Vec<(String, Vec<String>)> = cars
+        .iter()
+        .filter(|(id, teams)| order.contains(id) && !teams.is_empty())
+        .map(|(id, teams)| (id.clone(), teams.clone()))
+        .collect();
+    let now: BTreeSet<String> = cars
+        .iter()
+        .flat_map(|(id, teams)| teams.iter().map(move |t| format!("{id}/{t}")))
+        .collect();
+    if now == *told {
+        return Vec::new();
+    }
+    *told = now;
+    cars
+}
+
 pub const LEFT_OUT_WARNING: &str = "Left out for want of a free id: ";
 
 /// The one Play warning for the seasons the core left out at boot (`left_out`, by addon id, from the last
@@ -277,6 +301,8 @@ pub fn left_out_warning(
 pub struct Conflicts {
     pub registry: Vec<Conflict>,
     pub left_out: BTreeMap<String, IdLeftOut>,
+    /// The teams whose car package got no id, by add-on (`"stock_cars": { "<id>": ["<team>"] }`).
+    pub stock_cars: BTreeMap<String, Vec<String>>,
     /// The core's own status lines by addon, when it writes them (`"status": { "<id>": ["..."] }`).
     pub status: BTreeMap<String, Vec<String>>,
 }
@@ -314,9 +340,14 @@ impl Conflicts {
             .get("left_out")
             .and_then(|l| serde_json::from_value(l.clone()).ok())
             .unwrap_or_default();
+        let stock_cars = v
+            .get("stock_cars")
+            .and_then(|l| serde_json::from_value(l.clone()).ok())
+            .unwrap_or_default();
         Some(Self {
             registry,
             left_out,
+            stock_cars,
             status,
         })
     }
@@ -781,5 +812,24 @@ mod tests {
         assert!(u.is_for("p1", &[]));
         assert!(!u.is_for("p2", &[]));
         assert!(Room::parse("nope").is_none());
+    }
+
+    #[test]
+    fn a_team_on_a_standard_car_is_told_once_for_each_set() {
+        let cars = Conflicts::parse(r#"{"stock_cars":{"a.gp":["Super","Nova"],"b.off":["Gone"]}}"#)
+            .unwrap()
+            .stock_cars;
+        let order = ["a.gp".to_owned()];
+        let mut told = BTreeSet::new();
+        let news = stock_car_news(&cars, &order, &mut told);
+        assert_eq!(
+            news,
+            [("a.gp".to_owned(), vec!["Super".to_owned(), "Nova".to_owned()])]
+        );
+        assert!(stock_car_news(&cars, &order, &mut told).is_empty());
+        let both = ["a.gp".to_owned(), "b.off".to_owned()];
+        assert_eq!(stock_car_news(&cars, &both, &mut told).len(), 2);
+        assert!(stock_car_news(&BTreeMap::new(), &both, &mut told).is_empty());
+        assert!(told.is_empty());
     }
 }

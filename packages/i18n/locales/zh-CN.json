@@ -2800,5 +2800,7 @@
   "Misc": "其他",
   "Subcategories": "子分类",
   "Liveries, Team packs…": "涂装、车队包……",
-  "Its DLL isn't available in F1 Manager yet, so it plays without it": "它的 DLL 在 F1 Manager 中暂不可用，因此将在不加载它的情况下运行"
+  "Its DLL isn't available in F1 Manager yet, so it plays without it": "它的 DLL 在 F1 Manager 中暂不可用，因此将在不加载它的情况下运行",
+  "Some teams drive a standard car": "部分车队使用的是标准赛车",
+  "{addon}: {teams} drives a standard car because the game has no free car slot; turn off a season you don't need right now to get its own car back.": ["{addon}：游戏没有空余的赛车名额，{teams} 使用的是标准赛车；关闭暂时不需要的赛季即可换回自己的赛车。"]
 }

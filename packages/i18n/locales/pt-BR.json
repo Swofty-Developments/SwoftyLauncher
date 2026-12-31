@@ -2843,5 +2843,7 @@
   "Misc": "Diversos",
   "Subcategories": "Subcategorias",
   "Liveries, Team packs…": "Pinturas, pacotes de equipe…",
-  "Its DLL isn't available in F1 Manager yet, so it plays without it": "A DLL dele ainda não está disponível no F1 Manager, então ele roda sem ela"
+  "Its DLL isn't available in F1 Manager yet, so it plays without it": "A DLL dele ainda não está disponível no F1 Manager, então ele roda sem ela",
+  "Some teams drive a standard car": "Algumas equipes correm com um carro padrão",
+  "{addon}: {teams} drives a standard car because the game has no free car slot; turn off a season you don't need right now to get its own car back.": ["{addon}: {teams} corre com um carro padrão porque o jogo não tem vaga de carro livre; desative uma temporada de que você não precisa agora para ter o carro próprio de volta.", "{addon}: {teams} correm com um carro padrão porque o jogo não tem vaga de carro livre; desative uma temporada de que você não precisa agora para ter os carros próprios de volta.", "{addon}: {teams} correm com um carro padrão porque o jogo não tem vaga de carro livre; desative uma temporada de que você não precisa agora para ter os carros próprios de volta."]
 }

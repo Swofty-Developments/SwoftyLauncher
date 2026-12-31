@@ -141,6 +141,9 @@ pub struct Config {
     /// The same record for the seasons Play anyway was chosen for, kept apart from the dismissed notice.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub career_play_accepted: BTreeMap<String, BTreeMap<String, bool>>,
+    /// The teams on a standard car the player was last told of, as `<addon>/<team>`, by profile.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stock_cars_told: BTreeMap<String, BTreeSet<String>>,
     /// The saves needing add-on tracks that Start anyway was chosen for, as file name and career id, by
     /// `<game>/<profile>`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

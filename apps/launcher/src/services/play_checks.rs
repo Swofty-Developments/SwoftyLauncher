@@ -429,6 +429,61 @@ pub(crate) fn left_out_db_text(last: &swofty_core::profile::conflicts::Report) -
     })
 }
 
+pub(crate) fn stock_cars_title() -> &'static str {
+    tr("Some teams drive a standard car")
+}
+
+/// One sentence per add-on whose teams drive a standard car for want of a car package id.
+pub(crate) fn stock_cars_text(cars: &[(String, Vec<String>)]) -> Option<String> {
+    let lines: Vec<String> = cars
+        .iter()
+        .map(|(addon, teams)| {
+            let line = trn(
+                teams.len(),
+                "{addon}: {teams} drives a standard car because the game has no free car slot; turn off a season you \
+                 don't need right now to get its own car back.",
+                "{addon}: {teams} drive a standard car because the game has no free car slot; turn off a season you \
+                 don't need right now to get their own cars back.",
+            );
+            swofty_i18n::fill(&line, &[("addon", addon.clone()), ("teams", teams.join(", "))])
+        })
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// What the last session's report says is newly on a standard car, for the profile just started, and the record of
+/// it in the settings, so the same teams are not named at every Play.
+pub(crate) fn stock_cars_note(store: &Store, profile: &str) -> Option<String> {
+    let report = swofty_core::stdlib::reports::Conflicts::read(&store.root, None)?;
+    let order: Vec<String> = store
+        .profile(profile)
+        .ok()?
+        .enabled()
+        .map(str::to_owned)
+        .collect();
+    let mut config = store.config();
+    let mut told = config.stock_cars_told.get(profile).cloned().unwrap_or_default();
+    let before = told.clone();
+    let mut cars = swofty_core::stdlib::reports::stock_car_news(&report.stock_cars, &order, &mut told);
+    if told == before {
+        return None;
+    }
+    match told.is_empty() {
+        true => config.stock_cars_told.remove(profile),
+        false => config.stock_cars_told.insert(profile.to_owned(), told),
+    };
+    if let Err(e) = store.save_config(&config) {
+        crate::app::app_log::action("save settings").failed(&e);
+    }
+    let addons = store.addons().unwrap_or_default();
+    for (id, _) in &mut cars {
+        if let Some(m) = addons.get(id) {
+            id.clone_from(&m.name);
+        }
+    }
+    stock_cars_text(&cars)
+}
+
 /// [`left_out_db_text`] of the profile's last build, while the profile turns on the same addons in the same order.
 pub(crate) fn left_out_db_note(
     last: Option<&swofty_core::profile::conflicts::Report>,
