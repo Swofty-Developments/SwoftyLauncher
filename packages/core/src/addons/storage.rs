@@ -621,9 +621,10 @@ fn holder(data: &Path, id: &str, profile: &str, now: Option<&str>) -> Holder {
     }
 }
 
-/// For an addon whose folder in the game folder was removed or renamed with its storage moved there: an
-/// empty storage says nothing then, so fill it from the profile's saved copy before that copy is written
-/// over. A folder that is there, even empty, is the addon's own doing. True when it was filled.
+/// For an addon whose folder in the game folder was removed or renamed with its storage moved there:
+/// what the storage lacks went with it, so copy those files back from the profile's saved copy before
+/// that copy is written over. A file the storage has, written in the data folder, wins. A folder that
+/// is there, even empty, is the addon's own doing. True when a file was copied.
 pub(crate) fn reload_lost(data: &Path, id: &str) -> Result<bool> {
     if !recovered(data, id) {
         return Ok(false);
@@ -631,25 +632,26 @@ pub(crate) fn reload_lost(data: &Path, id: &str) -> Result<bool> {
     let Some(now) = current(data, id).filter(|p| p != NOBODY) else {
         return Ok(false);
     };
-    let storage = addon_dir(data, id);
-    let holds = |dir: &Path| dir.is_dir() && files(dir).is_ok_and(|f| !f.is_empty());
-    if holds(&storage) {
-        return Ok(false);
-    }
     let mut copy = profile_dir(data, id, &now);
     if !copy.is_dir() && !created(data).contains(&now) {
         copy = copies_dir(data, id).join(LEGACY);
     }
-    if !holds(&copy) {
-        return Ok(false);
+    let storage = addon_dir(data, id);
+    let mut copied = false;
+    for rel in shared_files(&copy)? {
+        let to = storage.join(&rel);
+        if to.exists() {
+            continue;
+        }
+        // Whole or absent: a stop half way is finished by the next restore.
+        let part = copies_dir(data, id).join(INCOMING);
+        remove_tree(&part)?;
+        copy_with_time(&copy.join(&rel), &part.join("file"))?;
+        move_over(&part.join("file"), &to)?;
+        remove_tree(&part)?;
+        copied = true;
     }
-    let copies = copies_dir(data, id);
-    let incoming = copies.join(INCOMING);
-    stage(Some(&copy), &incoming)?;
-    swap(&incoming, &storage, &copies.join(OUTGOING), &now, &|p| {
-        set_current(data, id, p)
-    })?;
-    Ok(true)
+    Ok(copied)
 }
 
 /// After a session: what the storage holds now becomes the copy of the profile it belongs to, and

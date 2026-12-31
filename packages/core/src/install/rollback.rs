@@ -197,8 +197,8 @@ impl<'a> Installer<'a> {
         for id in gone {
             if addon_storage::reload_lost(self.data, id)? {
                 eprintln!(
-                    "addon storage: {id}: its folder in the game folder is gone, so its storage is the copy saved \
-                     before the session"
+                    "addon storage: {id}: its folder in the game folder is gone, so what its storage lacked is from \
+                     the copy saved before the session"
                 );
             }
         }

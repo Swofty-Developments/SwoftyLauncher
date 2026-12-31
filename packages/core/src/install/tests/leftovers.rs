@@ -104,6 +104,7 @@ fn addon_session(name: &str) -> (Session, PathBuf, PathBuf) {
     let storage = storage::addon_dir(&s.data, ADDON);
     std::fs::create_dir_all(&storage).unwrap();
     std::fs::write(storage.join("settings.json"), "mine").unwrap();
+    std::fs::write(storage.join("ghosts.bin"), "laps").unwrap();
     storage::load_profile(&s.data, ADDON, "MODDED").unwrap();
     storage::save_current(&s.data, ADDON).unwrap();
     storage::put_back(&s.data, &s.game.dir, ADDON, &Default::default()).unwrap();
@@ -133,9 +134,41 @@ fn settings_survive_a_loader_folder_renamed_aside() {
 }
 
 #[test]
+fn the_data_folder_marker_alone_does_not_count_as_settings() {
+    let (s, stored, copy) = addon_session("settings-marker");
+    std::fs::create_dir_all(stored.parent().unwrap()).unwrap();
+    std::fs::write(stored.with_file_name(storage::MARK), "").unwrap();
+    std::fs::rename(s.path("swofty"), s.path("swofty-old")).unwrap();
+    s.roll_back().unwrap();
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "mine");
+    assert_eq!(
+        std::fs::read_to_string(copy.with_file_name("ghosts.bin")).unwrap(),
+        "laps"
+    );
+}
+
+#[test]
+fn a_file_written_in_the_data_folder_wins_and_the_others_come_back() {
+    let (s, stored, copy) = addon_session("settings-merge");
+    std::fs::create_dir_all(stored.parent().unwrap()).unwrap();
+    std::fs::write(stored.with_file_name(storage::MARK), "").unwrap();
+    std::fs::write(&stored, "new").unwrap();
+    std::fs::rename(s.path("swofty"), s.path("swofty-old")).unwrap();
+    assert!(storage::reload_lost(&s.data, ADDON).unwrap());
+    assert!(!storage::reload_lost(&s.data, ADDON).unwrap());
+    s.roll_back().unwrap();
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "new");
+    assert_eq!(
+        std::fs::read_to_string(copy.with_file_name("ghosts.bin")).unwrap(),
+        "laps"
+    );
+}
+
+#[test]
 fn settings_the_addon_deleted_stay_deleted() {
     let (s, stored, copy) = addon_session("settings-deleted");
     std::fs::remove_file(s.path("swofty/addons/a.b/settings.json")).unwrap();
+    std::fs::remove_file(s.path("swofty/addons/a.b/ghosts.bin")).unwrap();
     s.roll_back().unwrap();
     assert!(!stored.exists());
     assert!(!copy.exists());
