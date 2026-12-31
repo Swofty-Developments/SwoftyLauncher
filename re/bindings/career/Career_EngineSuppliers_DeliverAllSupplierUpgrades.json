@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "a4c23103a7acbe136",
+   "kind": "func",
+   "item": "Career_EngineSuppliers_DeliverAllSupplierUpgrades",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x141223020-0x141223120;xref:0x1456cbe60,0x1412202b3,0x1412cb1b4",
+   "notes": "gh:a4c23103a7acbe136 blind read: void, dl skips when nonzero, departments 0..5 for each accepted team; vtable 0x1456cbd40 slot +0x120; no direct caller; Steam 26566308 body 0x141223660 same instructions"
+  }
+ ],
  "proofs": [
   {
    "by": "cme-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "8fe1ee9e2b443671ee48a649bbc12759be9ec0e81a0b8f7d2f2c43fae142c881"
+  },
+  {
+   "by": "a4c23103a7acbe136",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141223020",
+    "target": "0x141223020"
+   },
+   "sigcheck": "passed",
+   "digest": "d2f05f2a28eeefb64d15972c008a68926c537aeb4649414d2bf0c4a8b30f66fa"
   }
  ]
 }

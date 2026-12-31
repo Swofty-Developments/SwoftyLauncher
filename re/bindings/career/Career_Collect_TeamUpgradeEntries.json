@@ -9,7 +9,7 @@
   "subsystem": "career",
   "proto": "uint32_t *Career_Collect_TeamUpgradeEntries(void *component, uint32_t *owner_out, uint32_t team)",
   "evidence": "decomp:re/decomp/141223200.c;xref:0x140a9f77e;xref:0x140aa413e;xref:0x140ab7086;decomp:own disasm 0x141223200-0x141223496;xref:0x14122309d",
-  "notes": "Walks the upgrade entries (component+0x278 -> +0x2e0..0x2e8, stride 0x88) of the team (byte +0x58 and u16 +0x5a) that have bit 0x10 of byte +0x4b, sorts them and writes one dword to owner_out: the first entry's +0x50 when its byte +0x81 is not 0, else 0x3fff0000. Returns owner_out. The engine supplier delivery passes that value on as the owner. On EA 1.0.145 the signature resolves once in a memory dump, at 0x14121da90; the EA exe on disk is encrypted."
+  "notes": "Walks the upgrade entries (component+0x278 -> +0x2e0..0x2e8, stride 0x88) of the team (byte +0x58 and u16 +0x5a) and writes one dword to owner_out. It sorts those with bit 0x10 of byte +0x4b and takes the first one's +0x50 when that entry's byte +0x81 is not 0; when none qualifies this way it sorts all the team's entries and does the same with the first of them, else the value is 0x3fff0000. Returns owner_out. The engine supplier delivery passes that value on as the owner. On EA 1.0.145 the signature resolves once in a memory dump, at 0x14121da90; the EA exe on disk is encrypted."
  },
  "signature": {
   "id": "career.collect_team_upgrade_entries",

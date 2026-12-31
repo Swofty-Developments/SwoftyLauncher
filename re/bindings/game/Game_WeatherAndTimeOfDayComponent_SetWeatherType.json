@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "a4c23103a7acbe136",
+   "kind": "func",
+   "item": "Game_WeatherAndTimeOfDayComponent_SetWeatherType",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x140ba0870-0x140ba0941;xref:0x140ba0572,0x140be40aa",
+   "notes": "gh:a4c23103a7acbe136 blind read: void, dl u8 type, r8b u8 force; writes +0x2db, sets two UI db refs, posts a bus message; no null checks; Steam 26566308 body 0x140ba0850 same instructions"
+  }
+ ],
  "proofs": [
   {
    "by": "cme-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "b17b5196591e08ca518403c20ae24414ab196adf3f16e71185f1aca1c25dd160"
+  },
+  {
+   "by": "a4c23103a7acbe136",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x140ba0870",
+    "target": "0x140ba0870"
+   },
+   "sigcheck": "passed",
+   "digest": "5de5e38f50a8a892e13f4345f15a97a0aa6f2d31720ea15387cadf058984e9f6"
   }
  ]
 }

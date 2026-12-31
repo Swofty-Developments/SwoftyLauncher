@@ -7,9 +7,9 @@
   "addr": "0x143511ad0",
   "level": "L2",
   "subsystem": "career",
-  "proto": "void Career_Map2_LookupByteKeysCopyString64(void *map, void *out_string, uint8_t supplier, uint8_t dept)",
+  "proto": "void *Career_Map2_LookupByteKeysCopyString64(void *map, void *out_string, uint8_t supplier, uint8_t dept)",
   "evidence": "decomp:re/decomp/143511ad0.c;xref:0x141222af8,0x141223584;decomp:own disasm 0x143511ad0-0x143511cb5",
-  "notes": "Two-level lookup: byte a in hash map this+0x20..0x54, then byte b in that entry's sub-map (+0x28..0x5c); copies the 0x40 bytes at record+0x20 into out (fixed-capacity string, cap 0x40, vtable 0x145613550/0x145613548); empty string when either key missing. Semantic meaning of the keys not provable. Old name Career_Unk_143511ad0. Raised by engine-re with --force 2026-12-09 at user request (lane owner review requested). On EA 1.0.145 the signature resolves once in a memory dump, at 0x143504260; the EA exe on disk is encrypted."
+  "notes": "Two-level lookup: byte a in hash map this+0x20..0x54, then byte b in that entry's sub-map (+0x28..0x5c); copies the 0x40 bytes at record+0x20 into out (fixed-capacity string, cap 0x40, vtable 0x145613550/0x145613548); empty string when either key missing. Semantic meaning of the keys not provable. Old name Career_Unk_143511ad0. Raised by engine-re with --force 2026-12-09 at user request (lane owner review requested). On EA 1.0.145 the signature resolves once in a memory dump, at 0x143504260; the EA exe on disk is encrypted. Returns out_string, which is a 0x58-byte string object (vtable, capacity, data pointer, 0x40 characters)."
  },
  "signature": {
   "id": "career.map2_lookup_byte_keys_copy_string64",

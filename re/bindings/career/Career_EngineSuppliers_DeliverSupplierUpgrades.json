@@ -35,7 +35,18 @@
   ],
   "used_by": []
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-31",
+   "verifier": "a4c23103a7acbe136",
+   "kind": "func",
+   "item": "Career_EngineSuppliers_DeliverSupplierUpgrades",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x1412234a0-0x141223826;xref:0x1412230b5,0x1412230c6,0x1412230d7,0x1412230e8,0x1412230f9,0x14122310a",
+   "notes": "gh:a4c23103a7acbe136 blind read: void, rdx team (id +0xc), r8b dept, r9d dword passed on to research start; due tier is count of dates <= now minus 1; no null checks or lock; delivered upgrades reach state 3 and are skipped on a repeat; Steam 26566308 body 0x141223ae0 same instructions"
+  }
+ ],
  "proofs": [
   {
    "by": "cme-bindings",
@@ -74,6 +85,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "ee927868331cc5795e252a2f9094fabf3b6176d3210036a208580de5f4be9d36"
+  },
+  {
+   "by": "a4c23103a7acbe136",
+   "date": "2026-12-31",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1412234a0",
+    "target": "0x1412234a0"
+   },
+   "sigcheck": "passed",
+   "digest": "d59e0d92fb238b501c85f33ae12ddedf11ebe11ec3e18dd0980f98189ec87d74"
   }
  ]
 }

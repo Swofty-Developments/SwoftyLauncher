@@ -1585,6 +1585,8 @@ inline constexpr address<"Game_VotingManager_CastVote"> Game_VotingManager_CastV
 inline constexpr address<"Game_VotingManager_Destroy"> Game_VotingManager_Destroy{}; // L2 experimental
 inline constexpr address<"Game_VotingManager_HandleStatus"> Game_VotingManager_HandleStatus{}; // L2 experimental
 inline constexpr address<"Game_VotingManager_SetStatus"> Game_VotingManager_SetStatus{}; // L2 experimental
+using Game_WeatherAndTimeOfDayComponent_SetWeatherType_t = void(void *self, uint8_t mode, uint8_t force);
+inline constexpr fn<"Game_WeatherAndTimeOfDayComponent_SetWeatherType", Game_WeatherAndTimeOfDayComponent_SetWeatherType_t> Game_WeatherAndTimeOfDayComponent_SetWeatherType{}; // L2 experimental
 using Game_WeekendSetup_ReadRowsThreeProperties_t = void(void *self);
 inline constexpr fn<"Game_WeekendSetup_ReadRowsThreeProperties", Game_WeekendSetup_ReadRowsThreeProperties_t> Game_WeekendSetup_ReadRowsThreeProperties{}; // L2 experimental
 inline constexpr address<"Game_WonDriverChampionship_Initialise"> Game_WonDriverChampionship_Initialise{}; // L2 experimental

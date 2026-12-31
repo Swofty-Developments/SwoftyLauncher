@@ -4547,6 +4547,12 @@ pub type Career_DriverContractsMyTeam_ApplyMeetingOutcome_t =
 pub type Career_DriverMarket_BuildCandidateSet_ByTeamAndAge_t =
     unsafe extern "C" fn(self_: *mut c_void, outMap: *mut c_void, teamId: *mut u32) -> *mut c_void;
 pub type Career_DriverNumbers_CheckExisting_t = unsafe extern "C" fn(car_numbers: *mut c_void, driver: u32);
+pub type Career_EngineSuppliers_DeliverAllSupplierUpgrades_t =
+    unsafe extern "C" fn(component: *mut c_void, skip: u8);
+pub type Career_EngineSuppliers_DeliverSupplierUpgrades_t =
+    unsafe extern "C" fn(component: *mut c_void, team_model: *mut c_void, dept: u8, owner: u32);
+pub type Career_EngineSuppliers_GetEntityByteByKey_141220930_t =
+    unsafe extern "C" fn(component: *mut c_void, team: u32) -> u8;
 pub type Career_Eval_Curve_t = unsafe extern "C" fn(curve: *mut c_void, x: f32) -> f32;
 pub type Career_Eval_FacilityNodeEffectCurve_t = unsafe extern "C" fn(node: *mut c_void) -> c_int;
 pub type Career_EventList_FindActiveEventAtDay_t =
@@ -4610,7 +4616,7 @@ pub type Career_Load_SaveNode_ValueAndBagList_t =
 pub type Career_Load_UpgradeTreeWaypointPath_t = unsafe extern "C" fn(self_: *mut c_void, a2: u64);
 pub type Career_Load_UpgradeTypeMetadata_t = unsafe extern "C" fn(self_: *mut c_void, a2: u64);
 pub type Career_Map2_LookupByteKeysCopyString64_t =
-    unsafe extern "C" fn(map: *mut c_void, out_string: *mut c_void, supplier: u8, dept: u8);
+    unsafe extern "C" fn(map: *mut c_void, out_string: *mut c_void, supplier: u8, dept: u8) -> *mut c_void;
 pub type Career_Msg_OnBankAccountFundsMessage_t =
     unsafe extern "C" fn(owner: *mut c_void, msg: *mut c_void) -> u64;
 pub type Career_MyTeamContract_Get_SelectedTalksEntry_t =
@@ -5360,6 +5366,8 @@ pub type Game_Vfx_UpdateWheelTyreInstance_t = unsafe extern "C" fn(
     wheel_params: *const c_void,
 );
 pub type Game_VideoExportModule_Initialise_t = unsafe extern "C" fn(module: *mut c_void) -> c_int;
+pub type Game_WeatherAndTimeOfDayComponent_SetWeatherType_t =
+    unsafe extern "C" fn(self_: *mut c_void, mode: u8, force: u8);
 pub type Game_WeekendSetup_ReadRowsThreeProperties_t = unsafe extern "C" fn(self_: *mut c_void);
 pub type Game_Write_AnalyticsJsonObject_t =
     unsafe extern "C" fn(out: *mut c_void, ctx: *mut c_void, rec: i64, writer: i64) -> *mut c_void;
@@ -5604,6 +5612,8 @@ pub type Ne_RobinHoodMap_Rehash_Pool64_t =
 pub type Ne_RobinHoodMap_Rehash_StrKeyPtr_Node192_t =
     unsafe extern "C" fn(map: *mut c_void, newBuckets: u64, freeOld: u8);
 pub type Ne_RobinHoodMap_Rehash_U64Key_Elem16_t = unsafe extern "C" fn(map: *mut c_void, newBuckets: u64);
+pub type Ne_RobinHoodMap_StrPtr_FindIndexNode10_B_t =
+    unsafe extern "C" fn(map: *mut c_void, node: *mut c_void) -> u64;
 pub type Ne_RobinHoodMap_U64_Rehash_Elem24_t = unsafe extern "C" fn(map: *mut c_void, new_bucket_count: u64);
 pub type Ne_RobinHoodNodeMap_Rehash_CStrKey_Node176_t =
     unsafe extern "C" fn(map: *mut c_void, newBuckets: u64, forceFree: c_char);
@@ -7946,6 +7956,21 @@ pub mod bindings {
     };
     pub const Career_DriverNumbers_CheckExisting: Binding = Binding {
         id: "Career_DriverNumbers_CheckExisting",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Career_EngineSuppliers_DeliverAllSupplierUpgrades: Binding = Binding {
+        id: "Career_EngineSuppliers_DeliverAllSupplierUpgrades",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Career_EngineSuppliers_DeliverSupplierUpgrades: Binding = Binding {
+        id: "Career_EngineSuppliers_DeliverSupplierUpgrades",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Career_EngineSuppliers_GetEntityByteByKey_141220930: Binding = Binding {
+        id: "Career_EngineSuppliers_GetEntityByteByKey_141220930",
         kind: "func",
         status: Status::Experimental,
     };
@@ -15609,6 +15634,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_WeatherAndTimeOfDayComponent_SetWeatherType: Binding = Binding {
+        id: "Game_WeatherAndTimeOfDayComponent_SetWeatherType",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_WeekendSetup_ReadRowsThreeProperties: Binding = Binding {
         id: "Game_WeekendSetup_ReadRowsThreeProperties",
         kind: "func",
@@ -19061,6 +19091,11 @@ pub mod bindings {
     };
     pub const Ne_RobinHoodMap_Rehash_U64Key_Elem16: Binding = Binding {
         id: "Ne_RobinHoodMap_Rehash_U64Key_Elem16",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Ne_RobinHoodMap_StrPtr_FindIndexNode10_B: Binding = Binding {
+        id: "Ne_RobinHoodMap_StrPtr_FindIndexNode10_B",
         kind: "func",
         status: Status::Experimental,
     };
