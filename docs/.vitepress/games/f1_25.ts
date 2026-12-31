@@ -395,6 +395,7 @@ export default {
                   icon: "file",
                   items: [
                     { text: "Option and difficulty tables", link: "/reference/gamedb/option-tables", icon: "file" },
+                    { text: "Option menu tables", link: "/reference/gamedb/option-menu-tables", icon: "file" },
                     { text: "Hint and tutorial tables", link: "/reference/gamedb/help-tables", icon: "file" },
                     { text: "Driving display tables", link: "/reference/gamedb/display-tables", icon: "file" },
                     { text: "Race highlight tables", link: "/reference/gamedb/highlight-tables", icon: "file" },

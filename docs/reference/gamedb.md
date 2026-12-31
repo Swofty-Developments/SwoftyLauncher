@@ -66,6 +66,7 @@
 | Page | Contents |
 |---|---|
 | [Option and difficulty tables](/reference/gamedb/option-tables) | The settings of the game: values, defaults, presets and when an option is locked |
+| [Option menu tables](/reference/gamedb/option-menu-tables) | Where an option stands in the settings menu, and which option or mode locks another |
 | [Hint and tutorial tables](/reference/gamedb/help-tables) | Hints, tutorials, help pages and track facts: how many there are and where they show |
 | [Driving display tables](/reference/gamedb/display-tables) | Proximity arrows, warnings, colours of the racing line, the rear light and the reset to the track, with the stock values |
 | [Race highlight tables](/reference/gamedb/highlight-tables) | Which moments the game picks for the highlights after a race, and the beauty shots per track, with the stock values |
