@@ -349,14 +349,8 @@ impl Bundle {
                 s.push_str(&format!("  found: {}\n", d.text()));
             }
         }
-        let stock_cars = crate::stdlib::reports::Conflicts::read(&store.root, None)
-            .map(|c| c.stock_cars)
-            .unwrap_or_default();
-        if !stock_cars.is_empty() {
-            s.push_str("\nTeams on a standard car for want of a car package id (last session)\n");
-            for (addon, teams) in &stock_cars {
-                s.push_str(&format!("  {addon}: {}\n", teams.join(", ")));
-            }
+        if let Some(build) = crate::games::def(swofty_addon::game::GameId::F1_25).build {
+            s.push_str(&build.stock_car_summary(&store.root));
         }
         let stalls = self.entries.iter().filter(|e| {
             let name = e.path.rsplit('/').next().unwrap_or_default();

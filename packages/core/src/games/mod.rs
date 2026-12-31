@@ -72,6 +72,12 @@ pub trait Build: Sync {
         Ok(())
     }
 
+    /// The section of a report's summary on the teams the last session left on a standard car, empty when there
+    /// are none.
+    fn stock_car_summary(&self, _root: &Path) -> String {
+        String::new()
+    }
+
     /// Builds what Play places for the copy in `game_dir` with the addons on in `root`, in the data folder, without
     /// changing the copy or starting the game; gives a line for each thing built or left out.
     fn build(&self, _root: &Path, _game_dir: &Path) -> crate::Result<Vec<String>> {

@@ -244,6 +244,20 @@ pub fn stock_cars_of_build<'a>(
     (report.stock_cars_build.as_deref() == Some(build.as_str())).then_some(&report.stock_cars)
 }
 
+pub fn stock_car_summary(root: &Path) -> String {
+    let cars = Conflicts::read(root, None)
+        .map(|c| c.stock_cars)
+        .unwrap_or_default();
+    let mut s = String::new();
+    if !cars.is_empty() {
+        s.push_str("\nTeams on a standard car for want of a car package id (last session)\n");
+        for (addon, teams) in &cars {
+            s.push_str(&format!("  {addon}: {}\n", teams.join(", ")));
+        }
+    }
+    s
+}
+
 /// The add-on of each team whose car keeps another package for want of an id, when that set is not the one
 /// `told` holds, which it then replaces; only add-ons still in `order` count. Empty when there is nothing new
 /// to say.
