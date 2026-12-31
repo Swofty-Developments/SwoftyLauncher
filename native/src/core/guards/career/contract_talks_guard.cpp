@@ -86,7 +86,7 @@ const runtime::Sig S_TEAM_4{"site_Career_ContractCards_TeamRead4",
 
 const ct::Entrant stand_in;
 guards::LogFirst<ct::LOG_LIMIT> said("such cards");
-safetyhook::MidHook h_built, h_team[ct::CARDS];
+safetyhook::MidHook h_built, h_team_0, h_team_1, h_team_2, h_team_3, h_team_4;
 
 struct Game {
     bool read(uint64_t a, ct::Card &out) { return mem::read(static_cast<uintptr_t>(a), out); }
@@ -134,6 +134,7 @@ void setup()
     const safetyhook::MidHookFn reads[] = {team_read<&safetyhook::Context::rdx>, team_read<&safetyhook::Context::rsi>,
                                            team_read<&safetyhook::Context::rdx>, team_read<&safetyhook::Context::r14>,
                                            team_read<&safetyhook::Context::r12>};
+    safetyhook::MidHook *const hooks[] = {&h_team_0, &h_team_1, &h_team_2, &h_team_3, &h_team_4};
     uintptr_t at[ct::CARDS + 1] = {};
     for (size_t i = 0; i <= ct::CARDS; i++) {
         at[i] = runtime::find(*sigs[i], "contract talks guard", "career");
@@ -146,7 +147,7 @@ void setup()
         return;
     bool all = true;
     for (size_t i = 0; i < ct::CARDS; i++)
-        all = place(h_team[i], at[i], sigs[i]->what, reads[i]) && all;
+        all = place(*hooks[i], at[i], sigs[i]->what, reads[i]) && all;
     if (all)
         swofty::log("[career] contract talks guard armed: a contract card whose driver the career's entrant list does not hold "
                     "is left empty instead of faulting");
