@@ -145,11 +145,11 @@ The answers on the facilities and the cash lead to `career.my_team_facilities.ba
 
 ## Rewards
 
-`career.my_team_rewards.reward_definitions` has 753 rewards. Perks, sponsors, renown and events all name them by label, so a change here counts in every place that uses the reward:
+`career.my_team_rewards.reward_definitions` has 755 rewards. Perks, sponsors, renown and events all name them by label, so a change here counts in every place that uses the reward:
 
 | Table | Rows |
 |---|---|
-| `MyTeamModReward` | 334 |
+| `MyTeamModReward` | 336 |
 | `MyTeamActivityReward` | 88 |
 | `MyTeamSponsorUnlockReward` | 88 |
 | `MyTeamModOneShotReward` | 80 |
