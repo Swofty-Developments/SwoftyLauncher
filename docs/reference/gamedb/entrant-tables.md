@@ -27,9 +27,6 @@ To build a grid of your own, start with [Teams](/std/systems/teams) and [Session
 | `f2` | 22 | no | `f2_2026`, `f2_2025`, `f2_2024` | 2 |
 | `f1_generic` | 20 | no | `f1_generic` | 3 |
 | `f1_custom_team` | 22 | no | `f1_custom_team` | 5 |
-| `f1_world` | 20 | no | `f1_world` | 6 |
-| `f1_elimination` | 5 | no | `f1_generic`, `f1_tr` | 8 |
-| `multiclass` | 18 | no | `multiclass` | 10 |
 | `f1_26` | 22 | no | `f1_2026` | 9 |
 | `f1_generic_2026` | 22 | no | `f1_generic_2026` | 11 |
 | `f1_custom_team_2026` | 24 | no | `f1_custom_team_2026` | 12 |
@@ -50,61 +47,57 @@ The game keeps the `stat_id` of a setup mode in 0 to 31. More on that is in [Sta
 
 `entrants.entrant_lists.entrant_list`:
 
-| Row | Seats | `season` | `leaderboard` | `stat_id` |
-|---|---|---|---|---|
-| `classic` | 1 | - | `classic` | 1 |
-| `f1_generic` | 20 | `season_2025` | `f1` | 13 |
-| `f1_world` | 20 | `season_2025` | - | 30 |
-| `f2_2023` | 22 | `season_2023` | `f2` | 38 |
-| `f1_2024_beta` | 20 | `season_2024` | `f1` | 16 |
-| `f1_2024` | 20 | `season_2024` | `f1` | 40 |
-| `f1_career_2024` | 0 | `season_2024` | - | 41 |
-| `f1_career_2024_driver_pool` | 17 | `season_2023` | - | 42 |
-| `f1_career_2024_reserve_drivers` | 21 | `season_2023` | - | 43 |
-| `career_f2_2023_for_f1_2024` | 22 | `season_2023` | - | 44 |
-| `f1_custom_team` | 2 | `season_2025` | `f1` | 45 |
-| `f1_2024_story_prologue` | 11 | `season_2024` | `f1` | 55 |
-| `f1_2024_story` | 22 | `season_2024` | `f1` | 46 |
-| `f1_2025_story` | 22 | `season_2025` | `f1` | 47 |
-| `f1_career_2025` | 0 | `season_2025` | - | 48 |
-| `f1_2025` | 20 | `season_2025` | `f1` | 49 |
-| `f1_career_2025_driver_pool` | 2 | `season_2025` | - | 50 |
-| `f1_career_2025_reserve_drivers` | 26 | `season_2025` | - | 51 |
-| `f1_2025_with_konnersport` | 2 | `season_2025` | `f1` | 54 |
-| `f1_tr` | 20 | `season_2025` | - | 56 |
-| `f2_2026` | 22 | `season_2026` | `f2_26` | 104 |
-| `f2_2025` | 22 | `season_2025` | `f2` | 95 |
-| `f2_2024` | 22 | `season_2024` | `f2` | 57 |
-| `career_f2_2024_for_f1_2025` | 17 | `season_2025` | - | 52 |
-| `f1_2024_story_zenith_prologue` | 1 | `season_2024` | `f1` | 65 |
-| `f1_2024_story_zenith_a` | 22 | `season_2024` | `f1` | 58 |
-| `f1_2024_story_zenith_b` | 22 | `season_2024` | `f1` | 94 |
-| `multiclass` | 18 | `season_2025` | `f1` | 59 |
-| `f1_2024_equal_performance` | 20 | `season_2024` | `f1` | 60 |
-| `f1_custom_team_2024_equal_performance` | 2 | `season_2024` | `f1` | 61 |
-| `f1_2025_equal_performance` | 20 | `season_2025` | `f1` | 62 |
-| `f1_custom_team_2025_equal_performance` | 2 | `season_2025` | `f1` | 63 |
-| `f1_2025_with_zenith` | 2 | `season_2025` | `f1` | 64 |
-| `f1_beta` | 20 | `season_2025` | `f1` | 66 |
-| `f1_2026` | 22 | `season_2026` | `f1_26` | 67 |
-| `f1_2026_equal_performance` | 22 | `season_2026` | `f1` | 69 |
-| `f1_2025_driver_pool` | 18 | `season_2025` | - | 96 |
-| `f1_career_2026` | 0 | `season_2026` | - | 97 |
-| `f1_career_2026_driver_pool` | 0 | `season_2026` | - | 98 |
-| `f1_career_2026_reserve_drivers` | 24 | `season_2026` | - | 99 |
-| `career_f2_2025_for_f1_2026` | 21 | `season_2025` | - | 100 |
-| `f1_generic_2026` | 22 | `season_2026` | `f1_26` | 101 |
-| `f1_custom_team_2026` | 2 | `season_2026` | `f1_26` | 102 |
-| `f1_2026_driver_pool` | 17 | `season_2026` | - | 103 |
+| Row | Seats | `season` | `stat_id` |
+|---|---|---|---|
+| `classic` | 1 | - | 1 |
+| `f1_generic` | 20 | `season_2025` | 13 |
+| `f2_2023` | 22 | `season_2023` | 38 |
+| `f1_2024_beta` | 20 | `season_2024` | 16 |
+| `f1_2024` | 20 | `season_2024` | 40 |
+| `f1_career_2024` | 0 | `season_2024` | 41 |
+| `f1_career_2024_driver_pool` | 17 | `season_2023` | 42 |
+| `f1_career_2024_reserve_drivers` | 21 | `season_2023` | 43 |
+| `career_f2_2023_for_f1_2024` | 22 | `season_2023` | 44 |
+| `f1_custom_team` | 2 | `season_2025` | 45 |
+| `f1_2024_story_prologue` | 11 | `season_2024` | 55 |
+| `f1_2024_story` | 22 | `season_2024` | 46 |
+| `f1_2025_story` | 22 | `season_2025` | 47 |
+| `f1_career_2025` | 0 | `season_2025` | 48 |
+| `f1_2025` | 20 | `season_2025` | 49 |
+| `f1_career_2025_driver_pool` | 2 | `season_2025` | 50 |
+| `f1_career_2025_reserve_drivers` | 26 | `season_2025` | 51 |
+| `f1_2025_with_konnersport` | 2 | `season_2025` | 54 |
+| `f2_2026` | 22 | `season_2026` | 104 |
+| `f2_2025` | 22 | `season_2025` | 95 |
+| `f2_2024` | 22 | `season_2024` | 57 |
+| `career_f2_2024_for_f1_2025` | 17 | `season_2025` | 52 |
+| `f1_2024_story_zenith_prologue` | 1 | `season_2024` | 65 |
+| `f1_2024_story_zenith_a` | 22 | `season_2024` | 58 |
+| `f1_2024_story_zenith_b` | 22 | `season_2024` | 94 |
+| `f1_2024_equal_performance` | 20 | `season_2024` | 60 |
+| `f1_custom_team_2024_equal_performance` | 2 | `season_2024` | 61 |
+| `f1_2025_equal_performance` | 20 | `season_2025` | 62 |
+| `f1_custom_team_2025_equal_performance` | 2 | `season_2025` | 63 |
+| `f1_2025_with_zenith` | 2 | `season_2025` | 64 |
+| `f1_beta` | 20 | `season_2025` | 66 |
+| `f1_2026` | 22 | `season_2026` | 67 |
+| `f1_2026_equal_performance` | 22 | `season_2026` | 69 |
+| `f1_2025_driver_pool` | 18 | `season_2025` | 96 |
+| `f1_career_2026` | 0 | `season_2026` | 97 |
+| `f1_career_2026_driver_pool` | 0 | `season_2026` | 98 |
+| `f1_career_2026_reserve_drivers` | 24 | `season_2026` | 99 |
+| `career_f2_2025_for_f1_2026` | 21 | `season_2025` | 100 |
+| `f1_generic_2026` | 22 | `season_2026` | 101 |
+| `f1_custom_team_2026` | 2 | `season_2026` | 102 |
+| `f1_2026_driver_pool` | 17 | `season_2026` | 103 |
 
-Another 24 rows start with `f1cg`. They hold old seasons from 2010 to 2024 for a card mode.
+Line-ups of the online modes are left out here, in both tables.
 
 A row with 0 seats takes them from the line-ups in `entrant_list_references`, as the careers do. `…_driver_pool` and `…_reserve_drivers` are drivers without a seat.
 
 | Field | What it says |
 |---|---|
 | `season` | The season it belongs to |
-| `leaderboard` | The group of leaderboards |
 | `entrant_list_references` | Other line-ups it takes seats from |
 | `previous_season_driver_standings`, `previous_season_team_standings` | The order of last season, a row of `entrants.standings` |
 | `fixed_garage_assignments` | A row of `entrants.standings` that sets the order of the garages, in some rows |
