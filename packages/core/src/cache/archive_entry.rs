@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::build::digests::{Times, times_of};
+use super::times::{Times, times_of};
 
 /// An archive the archive cache keeps under its key, `<key[..2]>/<key>.erp`, with a record beside it of
 /// the size and CRC-32 it was kept with. The archive shares its inode with every file linked to it, so a
