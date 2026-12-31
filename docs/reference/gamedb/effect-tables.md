@@ -25,17 +25,15 @@ One chain of My Team, as an example:
 | `mods.Mods[_metadata_=MyTeam].mod_definitions.ModDefinitionOneShot` | `MyTeam_EngineeringWorkforce_DailyIncrease` | `trigger` is `OnCareerDay`, `effects` is `MyTeam_EngineeringWorkforce_DailyIncrease` |
 | `attributes.Attributes[_metadata_=MyTeam].effect_definitions.EffectDefinition` | `MyTeam_EngineeringWorkforce_DailyIncrease` | `attribute` is `MyTeam_EngineeringWorkforce_Fractional`, `effect_type` is `additive` |
 
-## The five sets
+## The sets
 
 | Set | Attributes | Effects | Triggers | Mods |
 |---|---|---|---|---|
-| `F1World` | 83 | 111 | 66 | 464 |
 | `StoryMode` | 4 | 0 | 0 | 0 |
 | `DriverCareer` | 6 | 0 | 10 | 10 |
 | `MyTeam` | 180 | 222 | 41 | 222 |
-| `F1CG` | 7 | 3 | 0 | 3 |
 
-A set counts for one part of the game. `F1World` has online parts, so leave its rows as they are.
+A set counts for one part of the game. The table leaves out the sets of the online modes.
 
 ## Attributes
 
@@ -240,8 +238,8 @@ All 180 attributes of My Team:
 
 | `effect_type` | Effects | What it does |
 |---|---|---|
-| `additive` | 186 | Adds its value |
 | `stackablemultiplicative` | 127 | The same, and several of them add up |
+| `additive` | 72 | Adds its value |
 | `multiplicative` | 15 | Multiplies by its value |
 | `message` | 8 | Sends a message |
 
