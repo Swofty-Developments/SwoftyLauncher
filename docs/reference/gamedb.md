@@ -59,6 +59,7 @@
 | [Driver and AI tables](/reference/gamedb/driver-ai-tables) | Ratings, how they become driving, AI form in a race, practice runs and assists, with the stock values |
 | [AI behaviour tables](/reference/gamedb/ai-behaviour-tables) | How an AI car overtakes, defends, uses its battery, starts a race and makes mistakes |
 | [Car setup tables](/reference/gamedb/setup-tables) | Slider ranges and steps, and the setups per car package for the player and the AI, with the stock values |
+| [Livery and decal tables](/reference/gamedb/livery-tables) | Ready-made car looks with colours and race numbers, the places where decals fit, and the random designs |
 | [Championship and trophy tables](/reference/gamedb/championship-tables) | The championships and careers of the game, their calendars, and the trophies |
 
 ## Menus, options and story

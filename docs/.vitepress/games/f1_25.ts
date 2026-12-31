@@ -385,6 +385,7 @@ export default {
                     { text: "Driver and AI tables", link: "/reference/gamedb/driver-ai-tables", icon: "file" },
                     { text: "AI behaviour tables", link: "/reference/gamedb/ai-behaviour-tables", icon: "file" },
                     { text: "Car setup tables", link: "/reference/gamedb/setup-tables", icon: "file" },
+                    { text: "Livery and decal tables", link: "/reference/gamedb/livery-tables", icon: "file" },
                     { text: "Championship and trophy tables", link: "/reference/gamedb/championship-tables", icon: "file" },
                   ],
                 },
